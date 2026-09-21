@@ -153,6 +153,15 @@ Two rules decide this order.
 | **25** | Keep watching for a second working day, now for `"gate":"MONITOR_QUEUE_ENFORCE"` on call-control lines | 181 | The reach half is the one that can be wrong about somebody's real job. A supervisor transferring a direct extension-to-extension call will read `not-a-queue-call`, which is expected |
 | **26** | `MONITOR_QUEUE_ENFORCE=enforce` (the same switch as step 19) | 181 | **Check first** that warm transfer and conference merge still work on two real handsets — §5. A guard that refuses everybody looks identical to one that works |
 
+| **27** | `apply-socket-transcript-identity.sh` | 181, **socket-api** | **The transcript pair, carrier first.** It CHAINS ON step 21 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester, their extension and step 8's minted reach on the TRANSCRIPT loop (`transcript`, `transcript-stop`, `transcript-restart`, `transcript-prerecorded`) and on the QUEUE CACHE loop (`update-group`, `update-ivr`, `update-profile`, `update-number`, `update-queue`), deleting the browser's `domain`, `tenant_proof`, `callerUniqueId`, `calledUniqueId`, `confId`, `fsServer` and reach first. `sipCallId` is deliberately kept — it is the only identifier the web phone sends. A refusal uses the existing `call-control-refused` contract. Ships with `HANGUP_IDENTITY_ENFORCE` unset. Restart socket-api |
+| **28** | `apply-esl-transcript-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last of all.** It CHAINS ON step 22 and refuses any other base by md5, exit 3. Every leg that can reach `uuid_audio_stream` or `uuid_setvar` is proved off the LIVE channel first; the transcript is filed under the STAMPED tenant, never `e.domain`; the queue domain is proved before `callcenter_config`; and this package's tenant proof is put in FRONT of the other lane's conference-member decision without touching their code. Ships in **report**. SYSTEMD: `systemctl restart esl-manager` |
+| **29** | Watch `journalctl -u esl-manager \| grep -E 'transcript-tenant\|queue-cache'` for a full working day | 181 | **This path is BUSY.** `transcript.request received` ran **439** times in the seven days to 21 Sep on this host, against the control `CHANNEL_BRIDGE` 20,086. A `no-tenant-on-request` means step 27 is not live. A `tenant-mismatch` in report mode is the defect this row exists for, happening for real. Nothing new needs to be flipped: steps 24 and 26 already carry it, which is why they come first |
+| **30** | `apply-default-socket-internal-sender.sh` | 181, default-api | **SENDER BEFORE REQUIRER.** It makes `callSocketApi` send `Authorization: Bearer <PRIVATE_CALL_SECRET>` — the header `middlewares/PrivateCallAuth.js` already enforces. On its own it changes NO behaviour: it adds a header nothing checks yet. It must land before step 32 or the AI receptionist's warm transfer stops the moment enforcement is turned on. Restart default-api |
+| **31** | Give socket-api `PRIVATE_CALL_SECRET`, **and rotate it on both services** | 181 | **An ENV step, not a file edit — and a precondition, not a formality. See the third hard precondition below.** The value default-api uses today is a literal compiled into socket-api's own bundle, so until it is rotated the credential authenticates nothing. socket-api has no such variable at all today (0 in its `.env` AND 0 in `/proc/<pid>/environ`), so it is running on that literal |
+| **32** | `apply-socket-internal-call-auth.sh` | 181, **socket-api** | **The requirer, and it CHAINS ON step 27.** It replaces `InternalServerCall`'s Host-header test with the socket's real peer address AND the internal service credential. Ships in **report** under two independent switches, both unset: `INTERNAL_CALL_ENFORCE` for the nineteen routes that already name the middleware, `INTERNAL_WEBHOOK_ENFORCE` for `POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook`, which had NO check at all. Restart socket-api |
+| **33** | Watch `grep '"kind":"internal-call"'` in socket-api's log for a full working day | 181 | Every line carries `peer_ip` and `host_claim` side by side, so the day shows plainly how many callers were passing on nothing but a header. **`INTERNAL_WEBHOOK_ENFORCE` must NOT be flipped until a report line names the machine caller of those two routes** — it is not established, and the pm2 log cannot show it because neither handler logs anything |
+| **34** | `INTERNAL_CALL_ENFORCE=enforce`, restart socket-api | 181 | **Check first** that step 30 is live, that step 31 has run AND the secret has been rotated, and that report mode showed zero would-refuse lines for real callers. Touches no file, and is undone by unsetting it |
+
 ### Hard preconditions — two steps that must NOT be flipped yet
 
 **1 · `HANGUP_IDENTITY_ENFORCE=enforce` is blocked until the website handles a
@@ -198,6 +207,67 @@ Steps 17 and 19 do **not** depend on this: the refusal that actually matters,
 the tenant one, lives in esl-manager, which has no channel back to the browser
 in any case.
 
+**3 · `INTERNAL_CALL_ENFORCE` is blocked until the internal service secret is
+ROTATED on both services.** This is not a process step, it is the finding.
+socket-api's compiled settings carry
+
+```js
+PRIVATE_CALL_SECRET: process.env.PRIVATE_CALL_SECRET || "<a JWT literal>"
+```
+
+and that literal is **byte for byte default-api's live value**. Compared by md5
+only — the value was never printed, copied or written down by this package:
+both are `4ba642f1fd8a9066e8650db4b23436e9`, 259 bytes. socket-api is running on
+the fallback: the variable is absent from `/var/www/prod/socket-api/.env`
+(control `PORT`, 1) **and from the running process's own `/proc/<pid>/environ`**.
+
+A credential that is a literal inside a JavaScript file is not a credential. So:
+
+- e21 reads `process.env.PRIVATE_CALL_SECRET` **only**, never the bundle's
+  fallback, and **fails OPEN while the variable is unset** — a missing env var
+  must never be able to take these routes down.
+- The **peer-address** test is the half that is worth something on day one, and
+  it does not depend on the secret at all.
+- Until step 31's rotation has happened on BOTH services, turning
+  `INTERNAL_CALL_ENFORCE` on buys the peer test and nothing else. Say that
+  plainly rather than implying the routes are now authenticated.
+
+**And the same string is a socket login.** Two places in socket-api's bundle
+treat it as a handshake token: `ensureVerifiedUser` returns EARLY on it, and
+the connection handler sets `socket.user = { type: "transcribe" }`. This lane's
+guards degrade correctly against that user — it has no `domain` and no
+`extension`, so the stamp returns false and the switch half reads
+`no-tenant-on-request` — but it is a bypass of the verification every edit in
+this chain stands on. **OPEN. It belongs to whoever owns socket-api's
+authentication, and the rotation in step 31 is what closes it.**
+
+**4 · The two bare routes must not be enforced until their caller is known.**
+`POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook` had no
+check at all. Their NATS subjects reach socket-api and socket-presence-api only
+and **neither reaches an ESL command**, so they are not a call-control risk.
+But **who calls them is not established**, and the obvious evidence is
+worthless: grepping socket-api's pm2 log returns 0 for both because neither
+handler contains a `console.log`. That is why they sit on their own switch,
+`INTERNAL_WEBHOOK_ENFORCE`, independent of the other nineteen. Leave it unset
+until a report line names the caller and that caller has been given the
+credential.
+
+**THE STAMPED FIELDS ROW 9's HANDLER NEEDS, WRITTEN DOWN.** Another lane's
+`conf-member-control` decision (`__mcmConfCtl.decide`) cannot run today — its
+helper is declared in webpack module 263, exported zero times, and referenced
+bare from module 693, so it throws `ReferenceError`. **That patch is not
+touched or repaired here.** If it is later repaired, the two fields its
+`decide` reads off the request are:
+
+| field | who writes it | what it is compared against |
+|---|---|---|
+| `domain` | e16, from the verified token | the live conference member's own `domain` |
+| `requested_extension` | e16, from the verified token | normalised, and required to be a member of the same conference |
+
+e19 additionally puts THIS package's tenant proof in front of their call, in
+the same handler, so a foreign-tenant member id is refused by our layer before
+their code runs either way.
+
 **2 · `PERMISSION_ENFORCE` for e13's sixteen call-report routes is blocked
 until the role trees carry the key (audit D-A8).** Measured on 181 by SELECT,
 with `call_recording_listen` as the positive control and `zzfakekeyzz` (0) as
@@ -232,6 +302,12 @@ within the max age rather than at the end of the token's life.
 
 | Undo | How |
 |---|---|
+| 34 | unset `INTERNAL_CALL_ENFORCE` (and `INTERNAL_WEBHOOK_ENFORCE`), restart socket-api. **Touches no file** |
+| 32 | `apply-socket-internal-call-auth.sh --rollback`, restart socket-api |
+| 31 | remove `PRIVATE_CALL_SECRET` from socket-api's environment. **Touches no application file.** Rotating the secret back is a separate decision and should not be done casually |
+| 30 | `apply-default-socket-internal-sender.sh --rollback`, restart default-api |
+| 28 | `apply-esl-transcript-tenant.sh --rollback`, `systemctl restart esl-manager` |
+| 27 | `apply-socket-transcript-identity.sh --rollback`, restart socket-api |
 | 26 / 24 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
 | 22 | `apply-esl-callctl-tenant.sh --rollback`, `systemctl restart esl-manager` |
 | 21 | `apply-socket-callctl-identity.sh --rollback`, restart socket-api |
@@ -370,6 +446,51 @@ change a real customer's role, PIN, policy value or credentials to run a proof.
 **CDR:** rows must be written for the calls in B and C alike — the refusal in C
 must not disturb the underlying call, and the two customers must hear nothing
 change. Confirm both calls are still up after C.
+
+### The transcript pairs — TWO disposable companies, two handsets
+
+**Control first, and run it BEFORE deploying steps 27-28 as well as after.**
+The whole point is that transcribing your own call must keep working.
+
+Set up two disposable companies, **A** and **B**, each with one agent handset.
+Delete both afterwards.
+
+| # | Who, on which handset | Do this | Expect BEFORE step 27-28 | Expect in REPORT (after 27-28) | Expect in ENFORCE (after 24) |
+|---|---|---|---|---|---|
+| T1 | **CONTROL** — agent in A, on their own live call | press Transcribe in the web phone | live text appears | live text appears, **no `transcript-tenant` line in the log** | live text appears |
+| T2 | **CONTROL** — the same agent | press Stop, then Resume | transcription stops and resumes | the same, no log line | the same |
+| T3 | agent in A, holding a `sipCallId` from a live call in **B** (read it out of B's own console; never guess) | emit `transcript` with that `sipCallId` | **B's call starts streaming** — this is the defect | it still starts, **and one `"decision":"would-refuse","reason":"tenant-mismatch"` line names A's requester and B's channel domain** | **nothing is issued. `"decision":"refused"`, and B's call audio never leaves the platform** |
+| T4 | the same, with `transcript-stop` and a `callerUniqueId` from B | emit it | **B's transcription stops** | it still stops, logged `would-refuse` | nothing is issued |
+| T5 | **CONTROL, THE ONE THAT PROVES A REFUSAL IS THE GUARD AND NOT AN OUTAGE** — agent in B, on their own call | press Transcribe, at the same moment as T3 | works | works | **works** |
+| T6 | supervisor in A whose contact centres include the agent's queue | transcribe that agent's live call | works | works | works |
+| T7 | supervisor in A whose contact centres do NOT include it | the same | works | works, logged `would-refuse` / `queue-not-in-reach` | refused once `MONITOR_QUEUE_ENFORCE` is on (step 26) |
+| T8 | admin in A | save a change to a contact centre in A | the queue reloads | the same, no line | the same |
+| T9 | admin in A, with a `domain` naming **B** on the wire | the same | **B's queue reloads** | logged `would-refuse` / `no-tenant-on-request` or `queue-other-tenant` | the command carries A's domain, never B's |
+
+**How to read T3 and T4 honestly.** "B's call audio never leaves the platform"
+means the audio stream is never started, not that some exfiltration was
+blocked: the stream target is a server-fixed `ws://localhost:5555` that no
+browser can move, and that was verified statically (§2.7.5). What enforce stops
+is one company recording, reading and stopping another company's conversation.
+
+### The internal-route pairs — steps 32-34
+
+These are HTTP, not handsets. Run them **from the box**, and do not try to reach
+port 3003 from anywhere else — whether the edge can route to it was never
+tested and must not be.
+
+| # | Request | Expect in REPORT | Expect with `INTERNAL_CALL_ENFORCE=enforce` |
+|---|---|---|---|
+| I1 | **CONTROL** — the AI receptionist's real warm transfer, through default-api | works | **works** (this is what step 30 exists for) |
+| I2 | from the box, `Host: localhost`, WITH the bearer | 200 | 200 |
+| I3 | from the box, WITHOUT the bearer | 200, one `"reason":"no-credential"` line | 403 |
+| I4 | from the box, a WRONG bearer | 200, `"reason":"credential"` | 403 |
+| I5 | **CONTROL** — confirm the log line carries `peer_ip` and `host_claim` together | both present | both present |
+
+**Before I3 and I4 mean anything, step 31's rotation must have happened.** While
+`PRIVATE_CALL_SECRET` is unset on socket-api the credential test fails open and
+logs `secret-not-configured`; while it is set to the value published in the
+bundle, anyone who can read that file can pass it.
 
 ### The hang-up pairs — TWO disposable companies, two handsets
 

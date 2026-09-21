@@ -287,17 +287,17 @@ the `conferenceMembers` store, the live channel).
 | 6 | socket `add-call-conf`, no `confId` | `addCallToConf` → `I()` | `uuid_transfer` ×2 | `callerUniqueId`/`childUniqueId` **B**, else `y(sipCallId, owner)` **S**; `conferenceOwner` **B**; `confId` derived `${a}_${b}` **S** | **no** | **e16 + e17** |
 | 7 | socket `merge-call` | `mergeCall` | `uuid_transfer` ×2, `conference … dial` | legs **S** (`bridgeCalls`) but keyed on `sipCallId` **B**; `sipUser` **B** must equal the row's user; `newcall` **B** (the dial string); `domain` **S** (the row's) | partly — the row is server state, the key is not | **e16 + e17** |
 | 8 | socket `park-call` | `parkCall` | `valet_info`, `valet_park` | leg `y(sipCallId, owner)` **S**, keyed on `sipCallId` **B** and `conferenceOwner` **B**; lot `e.domain` **B** **wins over** the row's | partly — and the LOT was browser-named | **e16 + e17** |
-| 9 | socket `conf-member-control` | `confMemberControl` | `conference mute/deaf` | `confId` **B**, `uniqueId` **B**, `domain`/`requested_extension` **T** | yes — another lane's guard, **but see the WARNING at the top** | e16 stamps it; the decision is not this lane's |
+| 9 | socket `conf-member-control` | `confMemberControl` | `conference mute/deaf` | `confId` **B**, `uniqueId` **B**, `domain`/`requested_extension` **T** | yes — another lane's guard, **but see the WARNING at the top** | **closed by e19** — our proof runs FIRST, in front of their `__mcmConfCtl.decide`, which is not touched. See 2.7.5 |
 | 10 | socket `presence` | — | none | — | n/a | n/a |
 | 11 | socket `call-monitor` | `MonitorController.monitorCall` | `originate … &eavesdrop()/&intercept()` | `uuid` **B**; `domain`/`supervisor_extension` **T**; `endpoint_override` **B, deleted** | yes — e09 + e10 | already closed |
-| 12 | socket `transcript` / `-stop` / `-restart` | `TranscriptController` | `uuid_audio_stream` ×2, `uuid_setvar` ×3 | `sipCallId`/`callerUniqueId`/`calledUniqueId`/`confId` **B**, resolved against the platform-wide live-call store; `domain` **B** wins over the row's | **NO** | **OPEN — 2.7.4** |
-| 13 | HTTP `POST /api/v1/monitor-call` (socket-api) | relayed to `monitorCall` | as row 11 | body-built, no domain, no extension, no reach | no — behind `InternalServerCall`, whose rule is **UNREAD** | fail-closed under enforce; §6 |
-| 14 | HTTP `POST /api/v1/transfer-call` (socket-api) | relayed to `transferUuid` | as row 3 | **the whole body**, `type` forced to `call-transfer` and nothing else. `value` is **NOT** forced here | **NO — and this is the sharpest thing in the sweep. See 2.7.3** | fail-closed under enforce by e17, with a precondition |
+| 12 | socket `transcript` / `-stop` / `-restart` | `TranscriptController` | `uuid_audio_stream` ×2, `uuid_setvar` ×3 | `sipCallId`/`callerUniqueId`/`calledUniqueId`/`confId` **B**, resolved against the platform-wide live-call store; `domain` **B** wins over the row's | **NO** | **closed by e18 + e19** — and it was worse than 2.7.4 said. See 2.7.5 |
+| 13 | HTTP `POST /api/v1/monitor-call` (socket-api) | relayed to `monitorCall` | as row 11 | body-built, no domain, no extension, no reach | no — behind `InternalServerCall`, whose rule is **UNREAD** | fail-closed under enforce; §6. **`InternalServerCall` is now READ — closed by e20 + e21.** See 2.7.6 |
+| 14 | HTTP `POST /api/v1/transfer-call` (socket-api) | relayed to `transferUuid` | as row 3 | **the whole body**, `type` forced to `call-transfer` and nothing else. `value` is **NOT** forced here | **NO — and this is the sharpest thing in the sweep. See 2.7.3** | fail-closed under enforce by e17, with a precondition; **the middleware in front of it closed by e20 + e21** |
 | 15 | HTTP `POST /api/v1/publish-event` (socket-api) | `user.publish.general.event` | none | body | n/a — no ESL command | n/a |
-| 16 | socket cache loop | `addQueue`/`updateQueue`/`removeQueue` | `callcenter_config queue load\|reload\|unload <value>@<domain>` | `value` **B**, `domain` **B** | **no** — but it acts on a QUEUE, not a channel or a registration | **OPEN — named, not closed** |
+| 16 | socket cache loop | `addQueue`/`updateQueue`/`removeQueue` | `callcenter_config queue load\|reload\|unload <value>@<domain>` | `value` **B**, `domain` **B** | **no** — but it acts on a QUEUE, not a channel or a registration | **closed by e18 + e19** — the domain is the stamped tenant, the name passes the command-line allowlist |
 | 17 | `sofia profile … flush_inbound_reg` | `__mcmPlanFlush` | `sofia` | profile/domain/users, all server-side; `i()` and `a()` validate | yes | already closed |
 | 18 | campaign `originate` | `CampaignController` | `originate` | the dial string is built from the campaign row and the carrier row, **S**; no browser field is interpolated | yes | already closed |
-| 19 | `originateCallInternal` | — | `originate` | `domain`, `extension`, `number`, `from` — all from the click-to-call route's own lookup, not from a socket | not re-verified here | **named, not re-measured** |
+| 19 | `originateCallInternal` | — | `originate` | `domain`, `extension`, `number`, `from`, all interpolated into `{sip_h_X-Domain=…}group/user_…` with the context FIXED at `XML internal` | **re-measured: it has NO CALLER.** `.originateCallInternal(` **0** in the whole bundle, against the controls `.confMemberControl(` 1 and `.startTrans(` 3 and the negative `.zzqqNotAMethod(` 0. The campaign path calls `CampaignController.originateCall` (row 18) instead | **OPEN — unreachable, not guarded.** Nothing can reach it today, so nothing is built; if a caller is ever added, its four inputs are unguarded. See 2.7.7 |
 
 ### 2.7.3 · `POST /api/v1/transfer-call` — the sharpest row, and what it really is
 
@@ -360,7 +360,14 @@ creation are the busy ones, and both are gated by e17, so both are named in the
 live pairs in `../README.md` §5. Two extra `uuid_getvar` calls per action cost
 nothing at these volumes.
 
-### 2.7.4 · The row this lane did NOT close, named with its evidence
+### 2.7.4 · The row that lane did NOT close, named with its evidence
+
+> **SUPERSEDED, 21 Sep 2026.** Rows 12, 16 and 19 below were left open by the
+> call-control lane. Rows 12 and 16 are now **closed by e18 + e19**; row 19 was
+> re-measured and is **unreachable**. What follows is that lane's reading, kept
+> for the record; the re-derivation from today's live bytes, including one
+> thing this reading understated and one thing it overstated, is in **2.7.5**,
+> and the sweep run again backwards from the command string is in **2.7.7**.
 
 **Row 12 — the transcript loop — is OPEN.** `transcript`, `transcript-stop` and
 `transcript-restart` are accepted from any signed-in browser in a *different*
@@ -396,6 +403,329 @@ does not read, move or end a call. Named so it is not lost.
 **Row 19 is named, not re-measured.** `originateCallInternal` builds its dial
 string from a click-to-call lookup rather than from a socket payload. This lane
 did not re-derive that route's own authorization.
+
+---
+
+## 2.7.5 · ROW 12 RE-DERIVED FROM TODAY'S LIVE BYTES, and the question that decides how bad it is
+
+Read on **104.194.8.181** (`mcm-api-new`), read-only, 21 September 2026, from
+`live-bytes/20260921-1403/`. Both bundles were re-hashed at the start and at
+the end of this work and had **not moved**: socket-api
+`93518945669af4363c6c261adae54400` (100,560 B, mtime 14:03:35) and esl-manager
+`1d1c58dc0c1da978fae1f559970d5753` (217,738 B, mtime 14:03:32). No new
+`live-bytes/` folder was needed. **No socket event was emitted, no call was
+touched, nothing was written and nothing was left on that host.**
+
+### WHERE THE AUDIO GOES — asked first, answered first
+
+**The stream target is server-fixed and a browser CANNOT move it.** It is the
+string literal `ws://localhost:5555 mono 16k`, two occurrences in the whole
+bundle, built by a closure that takes no URL from anywhere:
+
+```js
+(e,n) => e + " start ws://localhost:5555 mono 16k " + JSON.stringify({...})
+```
+
+No env var names it either — the only `AUDIO_STREAM` names in the bundle are
+three timing numbers (`TRANSCRIPT_AUDIO_STREAM_START_DELAY_MS`,
+`…_RETRY_NO_AUDIO_MS`, `…_RETRY_STOP_START_DELAY_MS`). **So this is NOT
+call-audio exfiltration to an attacker-named endpoint.** It is a privacy
+exposure and a disruption, which is bad enough.
+
+### WHAT IT IS
+
+A signed-in person of company A who knows an identifier from company B could:
+
+- **start** company B's call streaming to the platform transcriber, and read
+  the text afterwards, because
+- the transcript is **filed under a tenant the caller chose**:
+  `v = String(e.domain || u.domain || "").trim()` puts the BROWSER's domain
+  first and the resolved call's second, and that `v` becomes `domain:j` in the
+  metadata beside the audio and on every transcript and sentiment event
+  published afterwards; and
+- **stop** a transcription that was running, destroying somebody's record of
+  their own call.
+
+### AND ONE THING §2.7.4 UNDERSTATED
+
+`_resolveTranscriptionTargets(state, payload)` seeds its id set **from the
+payload**, before it looks at the resolved call at all:
+
+```js
+i(n?.callerUniqueId), i(n?.calledUniqueId),   // n is the BROWSER payload
+i(t?.callerUniqueId), i(t?.calledUniqueId),   // t is the resolved call
+```
+
+`stopTrans` acts on every id in that set and returns early only when the set is
+EMPTY. So `transcript-stop` carrying `{callerUniqueId: <any uuid>}` reached
+`uuid_audio_stream <that uuid> pause` with **no store lookup and no match
+required** — a raw pass-through from a browser to an ESL command line.
+`restartTrans` needs a call to be found first, but then uses the same set, so
+finding your OWN call unlocked acting on anybody's uuid.
+
+### WHY socket-api LET IT THROUGH
+
+The transcript loop is a **different loop, subject and webpack module** from
+the nine-event loop, exactly as the sweep said. Measured: `ensureVerifiedUser`
+is called **zero** times in it — the control is the `call-monitor` handler
+directly above, which does call it. The loop adds `type` and publishes the
+payload to NATS `transcript.request` byte for byte.
+
+### HOW BUSY THE PATH IS — this is not a dormant row
+
+`journalctl -u esl-manager`, seven days to 21 Sep, on 104.194.8.181:
+`transcript.request received` **439**, against the control `CHANNEL_BRIDGE`
+**20,086**. Report mode must be watched for a full working day before anything
+is flipped.
+
+### WHAT THE LEGITIMATE CALLER SENDS — measured, so the fix can be proved safe
+
+In this repository, in the three web phone files that emit these events:
+
+| file:line | what it emits |
+|---|---|
+| `src/components/dialpad/utils/transcription-request.ts:98-103` | `transcriptEventForStatus` → `transcript` / `transcript-stop` / `transcript-restart` |
+| `src/components/dialpad/components/dialpad-transcript-manager.tsx:287` | auto-start on an answered call |
+| `src/components/dialpad/components/dialpad-maxi-tab-transcript.tsx:425,508,539` | the manual start / resume / stop buttons |
+| `src/context/socket-events-context.tsx:3891` | `transcript-prerecorded` |
+
+Across those files: `domain` **0**, `callerUniqueId` **0**, `calledUniqueId`
+**0**, `confId` **0** — against the positive control `sipCallId` **4 / 7 / 5**
+in the same three files. The web phone sends `sipCallId` and descriptive
+fields, and nothing else. Deleting the domain and the uuid aliases therefore
+changes no legitimate caller. That is measured, not assumed, and the harness
+replays all three shapes in both modes.
+
+### WHAT WAS BUILT
+
+**e18** (socket-api, `MCM_TRANSCRIPT_IDENTITY_V1`, chained on e16) stamps the
+transcript loop AND the queue cache loop: every browser alias that could stand
+in for a tenant, a requester or a reach is deleted, then the tenant, the
+requester, their extension and e09's minted reach are written from the verified
+token. `sipCallId` is deliberately NOT deleted — it is the legitimate caller's
+only identifier.
+
+**e19** (esl-manager, `MCM_TRANSCRIPT_TENANT_ESL_V1`, chained on e17) proves
+every leg off the LIVE channel with `uuid_getvar <uuid> sip_h_X-Domain` before
+any `uuid_audio_stream` or `uuid_setvar`; files the transcript under the
+stamped tenant instead of `e.domain`; makes the action atomic; proves the
+queue domain before `callcenter_config`; and puts our proof in front of the
+conference-member decision.
+
+**THE GUARD IS SELF-CONTAINED INSIDE WEBPACK MODULE 926, AND THAT IS THE
+POINT.** `TranscriptController` is module 926, whose import line is
+`const a=t(280),r=t(737),i=t(535),l=t(313),o=t(923),s=t(925),c=t(970)`.
+`__mcmHangup` and `__mcmCallCtl` are `const`s in module **693** and neither is
+exported, so module 926 cannot see either name. Referencing one would have been
+a static ReferenceError — **the exact defect the WARNING at the top of this
+document records in another lane's patch**. The harness asserts, by stripping
+strings and regex literals out of the guard's own source, that it names no
+identifier outside module 926's vocabulary, and asserts PARITY: on six
+identical inputs `__mcmTrans.decide` and `__mcmHangup.decide` return the same
+verdict and the same reason.
+
+### TWO THINGS TRIED AND THEN UNDONE, recorded rather than hidden
+
+1. Making `_resolveTranscriptionTargets` stop seeding from the payload is the
+   cleanest reading of the defect and is **wrong here**. `cleanupTrans` is
+   called from the `CHANNEL_HANGUP` handler with ids taken off the tracked
+   call, and by then the call may already have left the `bridgeCalls` store, so
+   the ids would come back empty and automatic cleanup would silently stop. The
+   input is kept and PROVED instead of deleted.
+
+2. Gating `cleanupTrans` itself. It has exactly ONE caller in the bundle, at
+   byte 93197 in `__onChannelHangup`, and **no browser can reach it**: the NATS
+   `transcript.request` dispatcher has cases for `transcript`,
+   `transcript-stop` and `transcript-restart` only and warns on anything else.
+   That caller carries no stamp, so under enforce the gate would have refused
+   every automatic cleanup on every hangup. It is not gated.
+
+### WHO CAN READ THE TEXT AFTERWARDS — named, NOT closed
+
+The transcript is published on `transcript.events`,
+`transcript.transcript-event` and `transcript.transcript-sentiment` carrying
+`domain`, `company_uuid` and `accountcode`. **What consumes those subjects is
+another service's access control and this lane did not audit it.** e19 makes
+the domain on those events true; it does not decide who may read them.
+
+### THE COMPANY / OFFICE / PERSON TRANSCRIPTION RULE — NOT improvised
+
+The brief said to honour it *if the server can read it cheaply*. It cannot,
+here: `TranscriptController` is in esl-manager, which has no settings-engine
+client in its bundle and reaches the database only through the NATS services.
+Adding one is a new dependency in a switch-side process on the busiest path in
+the module. **Recorded as a follow-up, not improvised.** The right place is
+socket-api's carrier half, which already calls `socket-verify` and could carry
+the person's transcription setting in the same minted claim e09 established.
+
+---
+
+## 2.7.6 · `InternalServerCall` IS NOT UNREAD ANY MORE
+
+Three lanes recorded it as "only the `.d.ts` exists". Webpack inlined the
+TypeScript into the bundle under `./src/middleware/InternalServerCall.ts`. The
+whole rule:
+
+```js
+const InternalServerCall = (req, res, next) => {
+    const allowedHost = "localhost";
+    const allowedHostPrefixes = ["10.0.20.", "10.0.10."];
+    const host = req?.hostname;
+    if (host == allowedHost || allowedHostPrefixes.some((p) => host.startsWith(p))) next();
+    else return res.status(403).json({ error: { message:
+        "Access forbidden: requests only allowed from internal server #3" } });
+};
+```
+
+`req.hostname` in Express comes from the **Host header, which the caller
+writes**. It is not the peer address and it is not a secret. **The rule is:
+anything that can open a TCP connection to this port and send `Host: localhost`
+passes.** It tests what a request claims, not where it came from.
+
+Measured in the bundle, with controls: `req.socket.remoteAddress` **0**,
+`req.ip` **0**, `authorization` **0**, `trust proxy` **0**, against the
+positive control `req.hostname` **1** in the same middleware and the negative
+control `zzqq_not_in_this_bundle` **0**.
+
+**Nineteen routes name it. TWO name nothing at all**: `POST /api/update-asr`
+and `POST /api/v1/callcenter-update-webhook`, which publish NATS `asr.update`
+and `user.call.activity`. Those two subjects are subscribed only by socket-api
+itself and socket-presence-api (measured across every dist tree under
+`/var/www/prod` and `/opt/esl-manager`; control `callcenter.monitor`, found in
+socket-api and esl-manager), so **neither reaches an ESL command** and neither
+is in this package's channel-affecting scope.
+
+**WHAT WAS NOT RUN.** Whether the edge can route such a request to port 3003
+was NOT tested and must not be. Nobody sent a request to that host. The
+barriers named in §6 — bound to 127.0.0.1:3003, dropped at the firewall,
+proxied by no enabled nginx site — are network facts and are what is actually
+holding today.
+
+### THE CREDENTIAL IS PUBLISHED IN socket-api's OWN BUNDLE, AND IS WHAT IS RUNNING
+
+Found while writing the fix, and it is the sharpest thing in this lane.
+socket-api's compiled settings object contains
+
+```js
+PRIVATE_CALL_SECRET: process.env.PRIVATE_CALL_SECRET || "<a JWT literal>"
+```
+
+Compared **by md5 only** — the value was never printed, copied or written down:
+
+| | md5 | bytes |
+|---|---|---|
+| default-api `.env` `PRIVATE_CALL_SECRET` | `4ba642f1fd8a9066e8650db4b23436e9` | 259 |
+| socket-api bundle's compiled fallback | `4ba642f1fd8a9066e8650db4b23436e9` | 259 |
+
+**The same string.** And socket-api is running on the fallback, not on an env
+var: `PRIVATE_CALL_SECRET` is **0** in `/var/www/prod/socket-api/.env` (control
+`PORT` 1) **and 0 in the running process's own `/proc/<pid>/environ`**. Its JWT
+payload decodes to an `iss` of "Online JWT Builder" with `username` and `pass`
+fields.
+
+**Two consequences, both named rather than quietly fixed.**
+
+**a · A credential that is a literal in a JavaScript file is not a credential.**
+So e21 reads `process.env.PRIVATE_CALL_SECRET` ONLY — never the bundle's
+fallback — and fails OPEN while the variable is unset. The peer-address test is
+the half that is worth something on day one. **Rotating this secret on both
+services is a hard precondition in `../README.md`, not something this package
+does.**
+
+**b · The same string is a socket login.** Two places in the bundle:
+
+```js
+if (!raw || raw === secret_1.default.PRIVATE_CALL_SECRET) return socket.user;   // inside ensureVerifiedUser
+if (authToken === secret_1.default.PRIVATE_CALL_SECRET) { socket.user = { type: "transcribe" }; }
+```
+
+Presenting the published string as a socket handshake token returns **early**
+from `ensureVerifiedUser` — the one function every edit in this chain relies on
+— with `socket.user = {type:"transcribe"}`. This lane's guards degrade
+correctly against it (that user has no `domain` and no `extension`, so e18's
+stamp returns false and e19 sees `no-tenant-on-request`), but it is a bypass of
+the verification itself. **OPEN — it belongs to whoever owns socket-api's
+authentication, not to this edit.**
+
+### WHAT WAS BUILT
+
+**e20** (default-api, `MCM_SOCKET_INTERNAL_SENDER_V1`) makes `callSocketApi`
+send `Authorization: Bearer <PRIVATE_CALL_SECRET>` — the same header
+`middlewares/PrivateCallAuth.js` already enforces. It sends a header nothing
+checks yet, so on its own it changes no behaviour. **Sender before requirer.**
+`AIController.aiTransferCall` is the one legitimate caller of
+`POST /api/v1/transfer-call` and it goes through this service, so it is covered.
+
+**e21** (socket-api, `MCM_INTERNAL_CALL_AUTH_V1`, chained on e18) replaces the
+rule with the socket's real peer address AND that credential, report-first
+under `INTERNAL_CALL_ENFORCE`, and gives the two bare routes a check at all
+under a SEPARATE switch, `INTERNAL_WEBHOOK_ENFORCE`.
+
+**WHY A SEPARATE SWITCH, AND A ZERO THAT PROVES NOTHING.** Grepping socket-api's
+pm2 log for `update-asr` and `callcenter-update-webhook` returns 0 — and **that
+zero is worthless**: neither handler contains a `console.log`, so the log could
+not show them if they ran every second. The only meaningful zero in that window
+is `transfer-call ~ req.body` **0**, whose handler does log (controls:
+`[take-call]` **18**, `zzqqnothing` **0**). Because the legitimate machine
+caller of those two routes is **not established**, they get their own switch so
+it can be discovered in report mode. **Do not flip it until the report lines
+name a caller.**
+
+The comparison in e21 is hand-written and that is deliberate: `crypto` is not
+in this bundle at all (measured `crypto` 0, `createHash` 0), every node builtin
+here arrives through `__webpack_require__("fs")`-style calls that resolve only
+for modules webpack was told to include, and requiring one that is not there
+would be a crash at first request. `mcmSameSecret` folds the length difference
+in and then runs a fixed 256 iterations whatever the inputs are.
+
+---
+
+## 2.7.7 · THE SWEEP RUN ONCE MORE, BACKWARDS FROM THE COMMAND STRING
+
+The table has grown in every lane, so this time the sweep did not start from
+known events. It enumerated **every command site in esl-manager** — 42 of them,
+found by matching `command:`/`.api(` against the bundle — and walked each one
+BACKWARDS to its entry point. Commands present: `uuid_transfer` 7,
+`uuid_getvar` 6, `uuid_setvar` 5, `uuid_kill` 2, `uuid_audio_stream` 8,
+`uuid_dump` 1, `valet_park` 1, `valet_info` 4, `conference` 105, `originate` 36,
+`sofia` 6, `callcenter_config` 3, `sched_hangup` 1, `bgapi` 1.
+
+Four sites were **not** in the 19-row table. All four are resolved here.
+
+| new row | site | what it is | verdict |
+|---|---|---|---|
+| **20** | `T = async(e,n) => { const t = async(t,a) => api("uuid_setvar", \`${e} ${t} ${a}\`) }` | the generic three-argument setvar helper behind `transferUuid`. Its variable NAMES are the seven literals `forward_type`, `forward_value`, `forward_name`, `sip_h_X-ForwardType`, `sip_h_X-ForwardValue`, `sip_h_X-ForwardName`, `ai_agent_status` — exactly e17's `SETVAR_ALLOW` | **already closed by e17** (row 3). No browser names a variable |
+| **21** | `conference \`${e} kick all\`` in `Ke(confId, fsServer)` | the conference teardown when the owner's leg hangs up. Both call sites are in `__onChannelHangup` and the member-left handler; `confId` comes from `Ge(e)`, the conference store, driven by a FreeSWITCH channel event | **closed — no browser input reaches it.** Server-derived, recorded so it is not re-found |
+| **22** | `startConferenceTranscription` / `stopConferenceTranscription` → `uuid_audio_stream … start ws://localhost:5555`, `uuid_setvar <uuid> transcript <confId>_conference_transcript.json` | a SECOND transcript path, in module 926. It takes `e.confId`, filters `conferenceMembers`, and falls back to `e.domain` exactly as `startTrans` did | **OPEN — unreachable today, and named.** Each name occurs **once** in the whole bundle: the definition, and **no caller** (control: `.startTrans(` 3, `.confMemberControl(` 1; negative `.zzqqNotAMethod(` 0). Zero in socket-api. It is dead code one line away from being live, and it carries the same `e.domain` fallback |
+| **23** | `InternalServerCall`, and the two routes with no middleware | see 2.7.6 | **closed by e20 + e21** for the rule; the published credential and the `type:"transcribe"` socket login are **OPEN** and named |
+
+**Row 19 re-measured.** `originateCallInternal(e)` builds
+`originate {sip_h_X-Domain=${e.domain},…,sip_from_user=${e.extension},origination_caller_id_number=${e.number},caller_id_number=${e.from}}group/user_${e.extension}@${e.domain} ${e.number} XML internal`.
+Four browser-shaped inputs, and the context is FIXED at `XML internal`. **It
+has no caller**: `.originateCallInternal(` **0** in the whole bundle, against
+the controls above. The campaign path calls `CampaignController.originateCall`
+(row 18) instead. So nothing can steer it today because nothing can reach it.
+It is left **OPEN — unreachable, not guarded**, with the design note that if a
+caller is ever added, the four inputs need the same treatment rows 3-8 got.
+
+### ROW 9, and what this lane could and could not do about it
+
+e16 stamps `conf-member-control`. The decision lives in another lane's live
+patch whose helper `__mcmConfCtl` is declared in module **263** and exported
+**zero** times (`n.__mcmConfCtl` 0, against the control
+`n.__mcmMonitor=__mcmMonitor` 1), while module **693** references it bare three
+times. On a static reading their handler throws `ReferenceError`. **Their patch
+is not touched and not repaired here.**
+
+What this lane did instead: e19 puts OUR proof in FRONT of their call, in the
+same handler, using the decision e17 already built. So a foreign-tenant member
+id is refused by our layer **before their code runs**, whether or not their
+code is ever repaired. The harness asserts the ordering, asserts we do not
+redeclare their helper, and asserts that the two stamped fields their `decide`
+reads — **`domain` and `requested_extension`, both written by e16** — are the
+ones present. Those two field names are also written down in `../README.md` so
+that a later repair of their patch has them.
+
 
 ---
 
