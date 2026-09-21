@@ -91,6 +91,21 @@ try {
   for (const name of ['group_mailbox_test.py', 'patcher_contract_test.py']) {
     run('python3', [join(root, 'backend-patches/c10-voicemail-levels/tests', name)]);
   }
+  /* C14's two Python suites, for the same reason C10's are here: what they test
+     is Python on the switch, and there is no honest way to make either a .cjs.
+       test_switch_policy_parity   the four edits, run over function bodies
+                                   LIFTED OUT OF THE REAL ROUTER with `ast` —
+                                   not a transcription of them — with the
+                                   before/after diff counted as the control
+       test_patcher_contract       the patcher driven against a local copy of
+                                   the real CHAINED bytes: check writes nothing
+                                   anywhere, apply/backup/idempotence/rollback,
+                                   a foreign file refused with exit 3, and a
+                                   file missing a marker it stacks on refused
+                                   too, each with its allowed control */
+  for (const name of ['test_switch_policy_parity.py', 'test_patcher_contract.py']) {
+    run('python3', [join(root, 'backend-patches/switch/c14-switch-policy-parity', name)]);
+  }
   // Two suites that live beside the backend change they guard rather than in
   // tests/, because they are about a patch rather than about a src/lib module.
   // They are run from the repository root, not from the scratch fixture: each
@@ -242,6 +257,12 @@ try {
      every module loaded inside a replica of the live tree. */
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
+  /* The browser resolver and the SWITCH resolver, over ONE JSON fixture, in one
+     process. Each language already has a suite that passes against its own idea
+     of the truth table, which is exactly how two implementations drift: neither
+     fails when they disagree with each other. This spawns python3 to run the
+     real lifted `resolve_policy_node` and compares it row by row. */
+  run(process.execPath, [join(root, 'tests/switch-resolver-parity-test.cjs')]);
   /* The closed-hours controls RENDERED, not just the rule under them. D2 was a
      P0 because the library was right and two screens were wrong: each editor
      decided for itself which control to show, and two hid the working one. A
