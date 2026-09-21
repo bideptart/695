@@ -591,31 +591,18 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   text-transform: none;
 }
 .pp-groupmark {
-  position: relative;
   flex: none;
-  width: 26px;
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: var(--pp-accent);
-}
-/* Drawn rather than typed: a glyph plus and minus never share a centre, and
-   the bar that rotates away gives the open and shut states one movement. */
-.pp-groupmark::before,
-.pp-groupmark::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 11px;
-  height: 2px;
-  border-radius: 2px;
-  background: #ffffff;
-  transform: translate(-50%, -50%);
-}
-.pp-groupmark::after { transform: translate(-50%, -50%) rotate(90deg); }
-.pp-groupmark[data-open='yes']::after { transform: translate(-50%, -50%) rotate(0deg); }
-@media (prefers-reduced-motion: no-preference) {
-  .pp-groupmark::after { transition: transform 180ms ease; }
+  background: var(--pp-ink);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
 }
 @media (max-width: 640px) {
   .pp-groupbtn { padding: 12px; gap: 8px; }
@@ -634,88 +621,4 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-/* ---------------------------------------------------------------------------
-   The AI agent band: words left, illustration right, stacking on a phone.
-   --------------------------------------------------------------------------- */
-.pp-band {
-  display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-  align-items: center;
-  gap: 40px;
-  padding: 44px;
-  background: var(--pp-surface);
-  border: 1px solid var(--pp-line);
-  border-radius: var(--pp-radius);
-}
-
-.pp-band-words { min-width: 0; }
-
-.pp-band-title {
-  margin: 0;
-  font-size: 30px;
-  line-height: 1.2;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--pp-ink);
-}
-
-.pp-band-lead {
-  margin: 12px 0 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--pp-ink-2);
-  max-width: 46ch;
-}
-
-.pp-band-points {
-  margin: 22px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.pp-band-points li {
-  position: relative;
-  padding-left: 22px;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--pp-ink-2);
-}
-
-/* The bullet is drawn, so it keeps its colour and size at every text size. */
-.pp-band-points li::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 8px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--pp-accent);
-}
-
-.pp-band-btn { width: auto; margin-top: 26px; padding: 0 22px; }
-
-.pp-band-media { min-width: 0; }
-
-.pp-band-art { display: block; width: 100%; height: auto; }
-
-/* Text inside the illustration, sized in the drawing's own units. */
-.pp-art-quote { font-size: 19px; font-weight: 600; fill: var(--pp-ink); }
-.pp-art-chip { font-size: 15px; font-weight: 600; fill: var(--pp-ink-2); }
-.pp-art-label { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; fill: var(--pp-ink-3); }
-.pp-art-day { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; fill: var(--pp-ink-3); }
-.pp-art-num { font-size: 16px; font-weight: 700; fill: var(--pp-ink); }
-.pp-art-on { fill: #ffffff; }
-.pp-art-title { font-size: 16px; font-weight: 700; fill: var(--pp-ink); }
-.pp-art-meta { font-size: 13px; fill: var(--pp-ink-3); }
-
-@media (max-width: 900px) {
-  .pp-band { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 28px; }
-  .pp-band-title { font-size: 25px; }
-  .pp-band-btn { width: 100%; }
 }
