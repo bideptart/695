@@ -106,7 +106,7 @@ export const GUARD_ROWS_REPORT = 90;
 /** Keys with at least one call site that refuses today. */
 export const KEYS_WITH_AN_ENFORCING_SITE = 7;
 
-export type AreaEnforcement = 'refused' | 'partly' | 'recorded';
+export type AreaEnforcement = 'refused' | 'partly' | 'recorded' | 'unguarded';
 
 export interface PermissionArea {
   id: string;
@@ -122,6 +122,18 @@ export interface PermissionArea {
   enforcedVia: readonly string[];
   /** Where the recording-only routes are. */
   recordedVia: readonly string[];
+  /**
+   * PE-7-b. Routes that RETURN this area's data and ask the permission tree
+   * NOTHING AT ALL.
+   *
+   * The census counts route x guard rows, so a route with no guard contributes
+   * no row — and an area could therefore be called "refused" on the strength of
+   * routes that guard something else entirely. Call reports was exactly that:
+   * all eight enforcing rows manage report SCHEDULES, while every route that
+   * hands back the calls themselves carries `AuthMiddleware` and nothing more.
+   * Naming them here is what lets an unguarded route pull an area's status DOWN.
+   */
+  unguardedDataRoutes?: readonly string[];
 }
 
 /**
@@ -208,10 +220,34 @@ export const PERMISSION_AREAS: readonly PermissionArea[] = [
     id: 'call_reports',
     label: 'Call reports',
     keys: ['reports.action.call'],
+    /* All eight manage report SCHEDULES — /report/schedules/{types,list,get,
+       create,update,toggle,delete,run-now}. Not one of them returns a call. */
     enforceRows: 8,
     reportRows: 0,
-    enforcedVia: ['routers/TenantRouter/tenantReportSchedules.js (/api/tenant)'],
+    enforcedVia: ['routers/TenantRouter/tenantReportSchedules.js (/api/tenant), schedule management only'],
     recordedVia: [],
+    /* Read on 181 (104.194.8.181) from /var/www/prod/default-api/dist/routers/
+       tenantRoute.js, md5 37524bfa48a28e9d5a3dd9634c81bb16, mtime 2026-09-15
+       17:34:22 UTC, on 21 Sep 2026. Every one carries AuthMiddleware and no
+       RequirePermission. CONTROL: the same grep over the same file finds
+       RequirePermission on lines 51, 52, 55, 56, 57 and 61, so the absence is
+       the file's and not the reader's. */
+    unguardedDataRoutes: [
+      'routers/tenantRoute.js:32 POST /api/tenant/call-history',
+      'routers/tenantRoute.js:33 POST /api/tenant/local-call-list',
+      'routers/tenantRoute.js:34 POST /api/tenant/report/call-list',
+      'routers/tenantRoute.js:35 POST /api/tenant/report/phone-call-list',
+      'routers/tenantRoute.js:36 POST /api/tenant/report/call-analytics',
+      'routers/tenantRoute.js:37 POST /api/tenant/report/inbound-calls',
+      'routers/tenantRoute.js:38 POST /api/tenant/report/call-volume',
+      'routers/tenantRoute.js:41 POST /api/tenant/report/call-queue',
+      'routers/tenantRoute.js:42 POST /api/tenant/report/call-queue/list',
+      'routers/tenantRoute.js:43 POST /api/tenant/report/call-queue/series',
+      'routers/tenantRoute.js:44 POST /api/tenant/calls/graph',
+      'routers/tenantRoute.js:45 DELETE /api/tenant/report/call-list/delete/:uuid',
+      'routers/tenantRoute.js:46 POST /api/tenant/report/history/:uuid',
+      'routers/tenantRoute.js:73 POST /api/tenant/xml/call-logs',
+    ],
   },
   {
     id: 'messaging',
@@ -316,12 +352,22 @@ export const PERMISSION_AREAS: readonly PermissionArea[] = [
 /**
  * The label for an area, computed from its rows and never written by hand.
  *
- * "refused" requires at least one enforce-mode row AND no report-mode row.
- * "partly" is the honest answer where both exist — it is the state People is
- * actually in, and rounding it up to "refused" is how the withdrawn sentence
- * went wrong.
+ * An UNGUARDED data route beats everything else. It is the only input here that
+ * is an absence rather than a count, and it has to be able to pull a status
+ * down on its own: an area whose data can be fetched with no permission check
+ * is not "refused" however many of its OTHER routes refuse.
+ *
+ * After that: "refused" requires at least one enforce-mode row AND no
+ * report-mode row. "partly" is the honest answer where both exist — it is the
+ * state People is actually in, and rounding it up to "refused" is how the
+ * withdrawn sentence went wrong.
  */
-export const deriveAreaStatus = (area: Pick<PermissionArea, 'enforceRows' | 'reportRows'>): AreaEnforcement => {
+export const deriveAreaStatus = (
+  area: Pick<PermissionArea, 'enforceRows' | 'reportRows'> & {
+    unguardedDataRoutes?: readonly string[];
+  },
+): AreaEnforcement => {
+  if ((area.unguardedDataRoutes?.length ?? 0) > 0) return 'unguarded';
   if (area.enforceRows <= 0) return 'recorded';
   return area.reportRows > 0 ? 'partly' : 'refused';
 };
@@ -331,6 +377,7 @@ export const AREA_STATUS_WORDS: Record<AreaEnforcement, string> = {
   refused: 'refused by the server today',
   partly: 'refused on some routes, only recorded on others',
   recorded: 'recorded, not yet refused',
+  unguarded: 'recorded, and the routes that return this data are not guarded at all',
 };
 
 export interface AreaRow {
@@ -346,9 +393,18 @@ export interface AreaRow {
 export const permissionAreaRows = (): AreaRow[] =>
   PERMISSION_AREAS.map((area) => {
     const status = deriveAreaStatus(area);
-    const cite = status === 'recorded' ? area.recordedVia : area.enforcedVia;
+    const cite =
+      status === 'unguarded'
+        ? (area.unguardedDataRoutes ?? [])
+        : status === 'recorded'
+          ? area.recordedVia
+          : area.enforcedVia;
     const extra =
-      status === 'partly' ? ` · records only on ${area.recordedVia.join(', ')}` : '';
+      status === 'partly'
+        ? ` · records only on ${area.recordedVia.join(', ')}`
+        : status === 'unguarded'
+          ? ` · the ${area.enforceRows} route${area.enforceRows === 1 ? '' : 's'} that do refuse guard something else: ${area.enforcedVia.join(', ')}`
+          : '';
     return {
       id: area.id,
       label: area.label,
@@ -387,6 +443,7 @@ export const PERMISSIONS_ARE_CHECKED_NOTE = (() => {
   const refused = areasWith('refused');
   const partly = areasWith('partly');
   const recorded = areasWith('recorded');
+  const unguarded = areasWith('unguarded');
   const parts = [
     `These permissions decide what the app puts on screen. The server reads the same tree when it answers a request, but on ${ENFORCEMENT_READ_ON} most of it was set to WRITE DOWN a refusal rather than make one: of ${GUARD_ROWS_TOTAL} guarded routes on the platform, ${GUARD_ROWS_REPORT} record and ${GUARD_ROWS_ENFORCE} refuse.`,
   ];
@@ -401,6 +458,11 @@ export const PERMISSIONS_ARE_CHECKED_NOTE = (() => {
       `Recorded but NOT yet refused — a permission you remove here still shapes what is shown, but the server will not stop a request: ${inWords(recorded)}.`,
     );
   }
+  if (unguarded.length) {
+    parts.push(
+      `Not guarded at all on the routes that return the data — a signed-in person can ask for it directly whatever this page says: ${inWords(unguarded)}.`,
+    );
+  }
   parts.push(
     'This is a server setting your provider can change without a website release, so treat this as a reading taken on the date above rather than a permanent state.',
   );
@@ -410,7 +472,12 @@ export const PERMISSIONS_ARE_CHECKED_NOTE = (() => {
 /** The short form, for a screen with no room for the full table. */
 export const PERMISSIONS_ARE_CHECKED_SHORT = (() => {
   const refused = areasWith('refused');
-  return `On ${ENFORCEMENT_READ_ON}, ${GUARD_ROWS_REPORT} of ${GUARD_ROWS_TOTAL} guarded routes recorded a refusal rather than making one. Only ${inWords(refused)} were refused outright. Everything else here shapes what you see.`;
+  /* The day the last "refused" area loses that status this must not read
+     "Only  were refused outright." */
+  const refusedClause = refused.length
+    ? `Only ${inWords(refused)} were refused outright.`
+    : 'No area was refused outright.';
+  return `On ${ENFORCEMENT_READ_ON}, ${GUARD_ROWS_REPORT} of ${GUARD_ROWS_TOTAL} guarded routes recorded a refusal rather than making one. ${refusedClause} Everything else here shapes what you see.`;
 })();
 
 /**

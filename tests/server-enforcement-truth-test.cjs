@@ -195,6 +195,74 @@ check('6.CONTROL a fabricated "refused" area with no enforcing route is caught',
   assert.strictEqual(truth.deriveAreaStatus(honest), 'refused', 'derive must still say refused when it is');
 });
 
+/* ---- 6b. PE-7-b: an unguarded data route must pull a status DOWN --------- */
+/* The census counts route x guard rows, so a route with NO guard contributes no
+   row and cannot lower anything. Call reports was labelled "refused by the
+   server today" on the strength of eight enforcing rows that all manage report
+   SCHEDULES, while every route that returns the calls themselves asks the
+   permission tree nothing. */
+
+for (const row of tableRows) {
+  const area = areas.find((a) => a.id === row.id);
+
+  check(`6b.${row.id} an "unguarded" label names the routes it means`, () => {
+    if (row.status !== 'unguarded') return;
+    assert.ok(
+      (area.unguardedDataRoutes || []).length > 0,
+      `${row.id} is labelled unguarded with an empty unguardedDataRoutes list`,
+    );
+    for (const route of area.unguardedDataRoutes) {
+      assert.ok(row.citation.includes(route), `${row.id} does not cite ${route}`);
+    }
+  });
+
+  check(`6b.${row.id} an area with an unguarded data route is never "refused"`, () => {
+    if ((area.unguardedDataRoutes || []).length === 0) return;
+    assert.notStrictEqual(row.status, 'refused', `${row.id} claims refusal over an open side door`);
+    assert.notStrictEqual(row.status, 'partly', `${row.id} understates: its data routes have no guard`);
+  });
+}
+
+check('6b.call_reports is no longer labelled refused', () => {
+  const reports = tableRows.find((r) => r.id === 'call_reports');
+  assert.strictEqual(reports.status, 'unguarded');
+  assert.ok(
+    !/refused by the server today/.test(reports.statusWords),
+    'call reports must not claim the server refuses anybody for them',
+  );
+  /* The eight rows are real and still cited — they are just about something
+     else, and the citation has to say so rather than drop them. */
+  assert.ok(/schedule/i.test(reports.citation), 'the citation must say what the 8 rows actually guard');
+});
+
+/* CONTROL for 6b. Without this, "unguarded pulls it down" would also pass on a
+   build where the field is ignored and call reports happens to be right for
+   some other reason. The SAME object, with and without the list. */
+check('6b.CONTROL the unguarded list is what lowers the status, nothing else', () => {
+  const wouldBeRefused = { enforceRows: 8, reportRows: 0 };
+  assert.strictEqual(
+    truth.deriveAreaStatus(wouldBeRefused),
+    'refused',
+    'control: 8 enforce and 0 report is refused when no data route is open',
+  );
+  assert.strictEqual(
+    truth.deriveAreaStatus({ ...wouldBeRefused, unguardedDataRoutes: ['routers/x.js:1 POST /a'] }),
+    'unguarded',
+    'one unguarded data route must pull "refused" down on its own',
+  );
+  /* And it outranks "partly" too, which is the next-worst way to understate. */
+  assert.strictEqual(
+    truth.deriveAreaStatus({ enforceRows: 3, reportRows: 3, unguardedDataRoutes: ['routers/x.js:1 POST /a'] }),
+    'unguarded',
+  );
+  assert.strictEqual(truth.deriveAreaStatus({ enforceRows: 3, reportRows: 3 }), 'partly');
+  /* An empty list is not an absence of one. */
+  assert.strictEqual(
+    truth.deriveAreaStatus({ ...wouldBeRefused, unguardedDataRoutes: [] }),
+    'refused',
+  );
+});
+
 /* ---- 7. the rendered sentence cannot overstate --------------------------- */
 
 const note = truth.PERMISSIONS_ARE_CHECKED_NOTE;
@@ -217,6 +285,15 @@ check('7.3 the five areas PE-7-a was raised over are named as NOT refused', () =
   const recordedClause = note.slice(note.indexOf('Recorded but NOT yet refused'));
   for (const label of mustBeRecorded) {
     assert.ok(recordedClause.includes(label), `${label} must sit in the recorded clause`);
+  }
+});
+check('7.3b the note carries the unguarded clause and names its areas', () => {
+  const unguardedLabels = tableRows.filter((r) => r.status === 'unguarded').map((r) => r.label);
+  if (!unguardedLabels.length) return;
+  const clause = note.slice(note.indexOf('Not guarded at all on the routes that return the data'));
+  assert.ok(clause.length > 0, 'the note must carry the unguarded clause');
+  for (const label of unguardedLabels) {
+    assert.ok(clause.includes(label), `${label} must sit in the unguarded clause`);
   }
 });
 check('7.4 People is described as partly, not as refused', () => {
