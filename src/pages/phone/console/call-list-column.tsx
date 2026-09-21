@@ -612,10 +612,27 @@ const CallListColumn = ({
         // Name the other legs of a merged call on its conference row.
         if (row.detail !== 'Merged call') return row;
         const key = conferenceKey(row.raw);
-        const parties = all
-          .filter((o) => o !== row && key && conferenceKey(o.raw) === key)
-          .map((o) => (o.name && o.name !== 'Unknown Contact' ? o.name : o.number))
-          .filter(Boolean);
+        // The row's own party: the number this leg first dialled, once the CDR writer records it.
+        const own = String(row.raw?.display_caller_number || '').trim();
+        const ownParty =
+          digitsOf(own).length >= 7
+            ? (() => {
+                const c = findContact(contactsWithLookups, own);
+                return (c?.name || `${c?.first_name || ''} ${c?.last_name || ''}`.trim() || own) as string;
+              })()
+            : resolveName?.(own) && resolveName(own) !== own && own !== String(row.raw?.caller_id_number || '')
+              ? resolveName(own)
+              : '';
+        const parties = Array.from(
+          new Set(
+            [
+              ownParty,
+              ...all
+                .filter((o) => o !== row && key && conferenceKey(o.raw) === key)
+                .map((o) => (o.name && o.name !== 'Unknown Contact' ? o.name : o.number)),
+            ].filter(Boolean),
+          ),
+        );
         return parties.length ? { ...row, detail: `With ${parties.join(', ')}` } : row;
       })
       .sort((a, b) => sortStamp(b.raw) - sortStamp(a.raw));
