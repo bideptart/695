@@ -82,6 +82,78 @@ at md5 **`7987759224da77813ec04901128988f5`**. The test pins
   does not install, and the module the release DOES install has no coverage in that suite.
   Fixing D-A1 by simply fetching the ref would leave this hole open.
 
+### Fresh-clone gates, continued
+
+| # | Gate (fresh clone, host 215) | Claimed | Observed | State |
+|---|---|---|---|---|
+| F6 | `npx vite build --mode unified` | builds | exit 0, "✓ built in 48.65s", `dist/` produced with `assets/ index.html packs/ scripts/` | CONFIRMED |
+| F7 | `npx playwright test --project=mocked` | 16 passed | exit 0, **16 passed (1.6m)**, 0 skipped. Includes two named CONTROL tests | CONFIRMED |
+| F8 | `bash scripts/scan-for-secrets.sh` | clean | exit 0. Runs three positive controls of its own (planted private key / bearer / cloud key, all found). "none new" on all three; one ALLOWLISTED still-OPEN hit — see D-A5 | CONFIRMED (with D-A5 outstanding) |
+
+## 7. Repo hygiene
+
+| # | Check | Result | Control | State |
+|---|---|---|---|---|
+| H1 | Competitor name in code added by this release | `git diff origin/main...HEAD -- src tests scripts backend-patches`, added lines only, 4 patterns: **11 hits, all 11 inside `tests/reference-platform-naming-test.cjs` itself** (the detector declaring what it detects). Zero in product code or UI strings | Same grep against `origin/main` finds **25 files** — the grep works | CONFIRMED |
+| H2 | Repo's own naming test | `node tests/reference-platform-naming-test.cjs` exit 0, "14 passed, 0 failed (3843 files swept)". Reports "inherited backlog still open: 18 of 23 files, pre-existing on origin/main" — not introduced here | The test carries its own planted-offence assertions | CONFIRMED |
+| H3 | Control bytes / NUL | `node tests/no-control-bytes-test.cjs` exit 0, "9 passed, 0 failed" | test's own planted control | CONFIRMED |
+| H4 | Credentials under `backend-patches/**/live-bytes*` | 8-pattern grep over all six package `live-bytes` trees, both dated `live-bytes-181` reads, AND the 728-file live dist closure extracted from `default-api-and-tenant-api-dist.tgz`: **1 hit, a false positive** (`tenant-api/dist/helpers/recordingAccess.js:48 const RECORDING_ACCESS_KEY = "recording_access"` — a settings-key name). No `.env` assignments, bearer tokens, private keys or connection strings | Planted file with all five shapes (password assignment, mongodb URI with password, bearer header, AKIA key, PEM header) — **all five found**. See the note below on the first control failing | CONFIRMED |
+| H5 | Comments are one line | **FAILS.** See D-A6 | — | OPEN |
+
+**A control that failed, reported because it matters.** My first credential grep returned zero
+across every live-byte tree. The planted-secret control returned zero as well, so the zero was
+worthless — an inline double-quoted ERE was being mangled by the shell, not a clean tree. Re-run
+from a pattern file (`grep -rInEf`), the control fired on all five shapes and the real scan then
+returned the single false positive above. The H4 result rests on the second run only.
+
+### D-A4 (P2) live Kamailio database password committed to GitHub
+
+`backend-patches/switch-live/etc/kamailio/kamailio.cfg:144`
+
+```
+#!trydef DBURL "mysql://kamailio:kamailiorw@localhost/kamailio"
+```
+
+No other `DBURL` definition exists in the file, so this `#!trydef` is the effective value, and
+the file is a copy of the live switch config (commit `56f20745`, "Bring the server-only switch
+code under version control"). `kamailiorw` is also the Kamailio package default, so this may be
+an unchanged distro default rather than a hardened credential — which is itself worth the
+owner knowing. **The repo's own `scripts/scan-for-secrets.sh` does not flag this line**; my
+independent pattern did. Severity is bounded by `@localhost` (not reachable off-box), hence P2
+rather than P0, but it is on a GitHub branch.
+
+### D-A5 (P1, already tracked as OPEN by the repo's own scanner) FreeSWITCH bearer token on GitHub
+
+`backend-patches/switch-live/etc/freeswitch/scripts/functions.lua:454`
+
+```
+local curlcmd = "/etc/freeswitch/scripts/curl -H 'Authorization: Bearer YWRtaW46c29tZVN1cGVyU2VjcmV0' '" .. cmd .. "'";
+```
+
+`base64 -d` → `admin:someSuperSecret`. `scan-for-secrets.sh` prints it as
+`ALLOWLISTED (still OPEN)`, so the release is honest about it; it is listed here because a
+release-readiness decision should see it, not because it is hidden.
+
+### D-A6 (P2 — owner's stated rule) 527 multi-line comment blocks added to `src/`
+
+The shared rules and the owner's standing instruction are "comments are ONE line at most; no
+long comment blocks in files". Counting added comment lines in
+`git diff origin/main...HEAD -- src`: **527 runs of 4+ lines, 103 runs of 20+ lines**, longest
+**126 lines**. Worst offenders:
+
+| lines | file |
+|---|---|
+| 126 | `src/lib/company-apply-push.ts` |
+| 108 | `src/lib/settings-lock.ts` |
+| 108 | `src/lib/role-model.ts` |
+| 90 | `src/lib/role-model.ts` (second block) |
+| 89 | `src/lib/voicemail-pin-policy.ts` |
+| 79 | `src/lib/server-enforcement-truth.ts` |
+
+This is a deliberate documentation style used consistently across the programme, so it may be
+a WONTFIX the owner is happy with — but it is not what the rule says, and no one has recorded
+a decision to change the rule. Left OPEN for the owner, not for a builder to "fix" blindly.
+
 ### D-A3 (P2 — coverage, honestly declared) the narrow-viewport render half never runs
 
 `narrow viewport (375px): 18 passed, 0 failed, 1 skipped` — the suite prints
