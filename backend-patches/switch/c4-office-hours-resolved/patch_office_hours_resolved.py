@@ -49,11 +49,20 @@ import os
 import py_compile
 import shutil
 import sys
+import tempfile
 import time
 
 DEFAULT_TARGET = "/opt/fs-xml-api-1.2.5/dialplan_service.py"
 BACKUP_TAG = "bak-officehours-c4"
 APPLIED_MARKER = "MCM_C4_OFFICE_HOURS"
+
+# D10. The exact bytes this patch was written for: the live dialplan on 181,
+# md5 from the rescue manifest (read 20 Sep 06:08:29, re-verified 21 Sep).
+# C4 goes on FIRST, so the file it expects is the pristine one. Anything else
+# has drifted since this was written and is refused (exit 3) rather than
+# edited unread.
+EXPECTED_MD5S = ("390acb4386a1696ad8fb7ade24bd4449",)
+EXIT_WRONG_TARGET = 3
 
 # --- edit 1: the office clock reader, inserted above site_operational_hours ---
 OLD_1 = '''# site_hours: a location's own opening hours (Company > Locations > management).
@@ -218,6 +227,53 @@ def md5_of(path):
         return hashlib.md5(fh.read()).hexdigest()
 
 
+def compile_quietly(path):
+    """py_compile with the .pyc sent to a temp directory.
+
+    D11. The default writes `__pycache__/<name>.pyc` next to the file, so a
+    `--check` that reported "nothing written" was writing a 300 KB artefact
+    into /opt/fs-xml-api-1.2.5 on the live switch host."""
+    previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        with tempfile.TemporaryDirectory(prefix="c4-compile-") as scratch:
+            py_compile.compile(path, cfile=os.path.join(scratch, "candidate.pyc"),
+                               doraise=True)
+    finally:
+        if previous is None:
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+        else:
+            os.environ["PYTHONDONTWRITEBYTECODE"] = previous
+
+
+def accepted_md5s(argv):
+    """The md5s this run may write to. `--accept-md5 <hex>` lets an operator who
+    has read a drifted file authorise it by naming its hash."""
+    extra = []
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            extra.append(argv[index + 1].strip().lower())
+        elif arg.startswith("--accept-md5="):
+            extra.append(arg.split("=", 1)[1].strip().lower())
+    return tuple(EXPECTED_MD5S) + tuple(extra)
+
+
+def require_known_target(target, argv):
+    """D10. Refuse a file this patch was not written for, by its bytes."""
+    actual = md5_of(target)
+    allowed = accepted_md5s(argv)
+    if actual in allowed:
+        return actual
+    sys.stderr.write(
+        "ABORT: %s is not the file this patch was written for.\n"
+        "  its md5   %s\n"
+        "  expected  %s\n"
+        "  The live dialplan has drifted since this patch was written. Read the\n"
+        "  file, then re-run with --accept-md5 %s if the difference is understood.\n"
+        % (target, actual, ", ".join(allowed), actual))
+    raise SystemExit(EXIT_WRONG_TARGET)
+
+
 def newest_backup(target):
     folder = os.path.dirname(os.path.abspath(target)) or "."
     base = os.path.basename(target) + "." + BACKUP_TAG + "-"
@@ -225,10 +281,22 @@ def newest_backup(target):
     return os.path.join(folder, names[-1]) if names else None
 
 
-def rollback(target):
+def rollback(target, argv):
     backup = newest_backup(target)
     if not backup:
         raise SystemExit("ABORT: no backup written by this patcher was found beside %s" % target)
+    allowed = accepted_md5s(argv)
+    # D12. Check the BACKUP before trusting it. The old code only proved
+    # "restored == newest backup", which holds even when the backup is itself a
+    # wrong or already-patched file, and the README claimed more than that.
+    backup_md5 = md5_of(backup)
+    if backup_md5 not in allowed:
+        sys.stderr.write(
+            "ABORT: the backup is not the file this patch was written for.\n"
+            "  backup    %s\n  its md5   %s\n  expected  %s\n"
+            "  Restoring it would put bytes nobody has checked onto the switch.\n"
+            % (backup, backup_md5, ", ".join(allowed)))
+        raise SystemExit(EXIT_WRONG_TARGET)
     before = md5_of(target)
     shutil.copy2(backup, target)
     after = md5_of(target)
@@ -236,12 +304,16 @@ def rollback(target):
         src = fh.read()
     if APPLIED_MARKER in src:
         raise SystemExit("ABORT: the restored file still carries the marker")
-    if after != md5_of(backup):
+    if after != backup_md5:
         raise SystemExit("ABORT: the restored file does not match the backup")
+    if after not in allowed:
+        raise SystemExit("ABORT: the restored file md5 %s is not a known-good one (%s)"
+                         % (after, ", ".join(allowed)))
     print("rolled back from %s" % backup)
-    print("  md5 before %s -> after %s (backup %s)" % (before, after, md5_of(backup)))
+    print("  md5 before %s -> after %s" % (before, after))
+    print("  the backup's own md5 %s is a known-good one" % backup_md5)
     print("  marker absent, py_compile:", end=" ")
-    py_compile.compile(target, doraise=True)
+    compile_quietly(target)
     print("ok")
     print("restart fs-xml-api so the running process picks it up.")
 
@@ -255,7 +327,7 @@ def main():
     if not os.path.isfile(target):
         raise SystemExit("ABORT: not found: %s" % target)
     if roll:
-        return rollback(target)
+        return rollback(target, argv)
 
     with io.open(target, "r", encoding="utf-8") as fh:
         src = fh.read()
@@ -267,6 +339,8 @@ def main():
         print("ALREADY APPLIED, no-op. md5 %s" % md5_of(target))
         return
 
+    require_known_target(target, argv)
+
     out = src
     for old, new in EDITS:
         found = out.count(old)
@@ -277,17 +351,15 @@ def main():
     if APPLIED_MARKER not in out:
         raise SystemExit("ABORT: result did not contain the expected marker")
 
-    candidate = target + ".candidate-c4"
-    with io.open(candidate, "w", encoding="utf-8") as fh:
-        fh.write(out)
-    try:
-        py_compile.compile(candidate, doraise=True)
-    finally:
-        os.remove(candidate)
+    with tempfile.TemporaryDirectory(prefix="c4-candidate-") as scratch:
+        candidate = os.path.join(scratch, "dialplan_candidate.py")
+        with io.open(candidate, "w", encoding="utf-8") as fh:
+            fh.write(out)
+        compile_quietly(candidate)
 
     if not apply_it:
         print("CHECK OK (nothing written). 5 anchors matched, the result compiles.")
-        print("  target md5 %s" % md5_of(target))
+        print("  target md5 %s (a known-good one)" % md5_of(target))
         print("  run again with --apply to write it.")
         return
 
@@ -297,7 +369,7 @@ def main():
     with io.open(target, "w", encoding="utf-8") as fh:
         fh.write(out)
     try:
-        py_compile.compile(target, doraise=True)
+        compile_quietly(target)
     except py_compile.PyCompileError as exc:
         shutil.copy2(backup, target)
         raise SystemExit("ABORT: py_compile failed, restored backup:\\n%s" % exc)
