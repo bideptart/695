@@ -155,46 +155,131 @@ red button working. That is also the control the deploy procedure runs first.
 
 ---
 
+## 2.6 · THE SWEEP the first attempt owed — every path to a channel command
+
+The independent audit of 21 Sep confirmed the finding and bounced the first fix
+as OPEN, with a diagnosis I accept in full: **it was written against the bytes
+the finding quoted, not against every input that reaches `uuid_kill`.** This is
+the table that should have existed first. Read from
+`live-bytes/20260921-1403/esl-manager/lib/index.js` and from the decoded
+socket-api bundle, 21 Sep 2026.
+
+| event in the nine-event loop | esl handler | channel command(s) | uuid input | tenant proved? |
+|---|---|---|---|---|
+| `call-hangup` | `hangupUuid` | `uuid_kill` × 3 | `t = uuid\|call_uuid\|callUuid\|uniqueId` **(browser)**; `a = ye(t)\|\|t` (derived); `i = b_leg_uuid\|bLegUuid` **(BROWSER)** `\|\| ge(a,r)` (derived) | **V2: each target independently** |
+| `remove-call-conf` | `removeCallToConf` | `uuid_kill` | `uniqueId` **(browser)** | **V2: conference member + tenant** |
+| `call-transfer` | `transferUuid` | `uuid_transfer` | `uuid\|call_uuid\|callUuid\|uniqueId` **(browser)** | **NO** — socket-api stamps `domain` and forces `value` to the caller's own extension and refuses a blank one (`MCM_TAKE_CALL`), but esl-manager never compares the stamp with the channel. Separate lane |
+| `call-seperate` | `seperateCall` | `uuid_setvar`, `uuid_transfer` | `uniqueId` **(browser)** | **NO** — not touched here |
+| `merge-call` | `mergeCall` | `uuid_transfer`, `conference` | leg resolved from the redux `bridgeCalls` store, keyed on a browser `sipCallId` | partly — the uuid is server state, the key is not |
+| `park-call` | `parkCall` | `valet_info`, `valet_park` | resolved via `y()` + `bridgeCalls`; refuses when the leg or domain will not resolve | partly |
+| `add-call-conf` | `addCallToConf` | `conference … dial` | `confId`, `sipCallId`s **(browser)** | **NO** — not touched here |
+| `conf-member-control` | `confMemberControl` | `conference mute/deaf` | `confId` + `uniqueId` **(browser)** | **YES** — the conference-control lane proves member, tenant and requester off switch state. **But see the WARNING** |
+| `presence` | — (no `case` in the dispatch) | none | — | n/a |
+
+Controls for this table: `uuid_kill` **2**, `uuid_transfer` **4**,
+`sip_h_X-Domain` **16**, `cc_queue_id` **4** (after the reach edit),
+`zzqq_not_in_this_bundle` **0**. `hangupUuid` has exactly **one** caller, the
+`case "call-hangup"` arm.
+
+### WARNING — a live defect this sweep found, in another lane's deployed patch
+
+`confMemberControl` and `addCallToConf` are in webpack **module 551** and
+reference `__mcmConfCtl` **bare**, three times. The bundle contains exactly
+**one** `const __mcmConfCtl`, at byte 157479, inside **module 737**, and module
+737 does **not** export it: `grep -c "n.__mcmConfCtl"` = **0**, against the
+control `n.__mcmMonitor=__mcmMonitor` = **1**, which is how module 551
+legitimately reaches the monitor helpers as `c.__mcmMonitor`. The name is not
+declared or imported anywhere inside module 551's body.
+
+**On a static reading those two handlers throw `ReferenceError` when their
+event arrives.** I did not run the bundle. `journalctl -u esl-manager --since
+"2026-09-21 14:03"` shows **0** matches for `__mcmConfCtl is not defined`
+against **6,000** lines of control traffic — which is consistent with "no
+conference-member event has arrived since that patch landed at 14:03", not with
+"it works". This is **not this lane's patch and not fixed here**; it is
+reported so the conference-control lane can settle it. It is also why the
+hang-up guard depends on `__mcmConfCtl` for nothing and carries its own copy of
+the three member tests.
+
+---
+
 ## 3 · What was built
 
 Two md5-chained dist edits, both **report-first**, neither deployed.
 
-### 3.1 socket-api — `MCM_HANGUP_TENANT_V1`, chained after the monitor-scope edit
+### 3.0 What the audit bounced, and where each answer lives
+
+| defect | grade | answer | where |
+|---|---|---|---|
+| **D-A1** `b_leg_uuid` escapes the tenant proof entirely | CRITICAL | every uuid the handler can kill is decided independently; browser-supplied uuids get the full check, server-derived ones inherit from the uuid they came from. `b_leg_uuid`/`bLegUuid` also deleted at the carrier | `e15` `decideTargets`, `e14` |
+| **D-A5** `remove-call-conf` is a second, wholly unguarded kill path | HIGH | stamped at the carrier; proved at the switch off the conference member list | `e14`, `e15` `decideConfRemoval` |
+| **D-A4** the guard never checks that socket-api stamped the tenant | HIGH | only `tenant_proof === "socket-api"` counts, and that field is deleted on all nine events before being written back from a verified token | `e14`, `e15` `identity()` |
+| **D-A3** a browser-chosen `data.extension` wins "own leg" | MEDIUM | `extension` is stamped too; own-leg identity comes only from the stamped `requested_extension` | `e14`, `e15` |
+| **D-A7** `ownByTracked` skips the domain test when the tracked row has none | LOW/MED | a tracked row with no domain, or another company's, now refuses | `e15` step 2 |
+| **D-A2** a browser-sent `allowed_queue_uuids` is not deleted first | LOW | deleted before the minted one is written | `e14` |
+| **D-A6** a refused button is silent in enforce | MEDIUM | `mcmRefuseHangup` answers the ack, else emits `call-hangup-refused`. **Flipping `HANGUP_IDENTITY_ENFORCE` stays BLOCKED** until the website listens | `e14`, `../README.md` §4 |
+| **D-A8** flipping e13 would refuse most non-owner users | HIGH (rollout) | recorded as a hard precondition with the numbers, plus the migration step request | `../README.md` §4 |
+
+### 3.1 socket-api — `MCM_HANGUP_TENANT_V2`, chained after the monitor-scope edit
 
 `apply-socket-hangup-identity.sh` / `edits/e14_socket_hangup_identity.py`.
 
-* Every `call-hangup`, rescue or not, calls `ensureVerifiedUser` and stamps
-  `domain`, `requested_by`, `requested_extension`, `supervisor_extension` and
-  `tenant_proof` **from the verified token, overwriting whatever the browser
-  sent**, plus `allowed_queue_uuids` from the minted reach.
+* Every `call-hangup` **and every `remove-call-conf`**, rescue or not, calls
+  `ensureVerifiedUser` and stamps `domain`, `requested_by`,
+  `requested_extension`, `supervisor_extension`, `extension` and `tenant_proof`
+  **from the verified token, overwriting whatever the browser sent**, plus
+  `allowed_queue_uuids` from the minted reach.
+* `tenant_proof` is **deleted on all nine events** and written back only on
+  those two, and only when the token really produced a domain and an extension.
+  A browser therefore cannot forge it on any path through this loop.
+* A browser-sent `allowed_queue_uuids`, `b_leg_uuid` and `bLegUuid` are
+  **deleted** before the stamp. The partner leg can then only be the one the
+  server derives itself.
 * If the minter is not deployed, the reach key is left **off** the payload
   rather than written as `[]` — `[]` means "none" and would refuse every
   cross-user hang-up. Absent is the honest encoding, and it reads downstream as
   `no-reach-on-request`.
-* The loop's handler gains `_ack`, socket.io's acknowledgement callback, so a
-  refusal can say why instead of the button appearing to do nothing.
+* The loop's handler gains `_ack`, socket.io's acknowledgement callback.
+  `SocketController.mcmRefuseHangup` answers through it when the client supplied
+  one, and otherwise **emits `call-hangup-refused`** to the requesting socket:
+  `{status, ok:false, event, error, target_uuid}`. No emitter listens for it
+  yet, which is why flipping `HANGUP_IDENTITY_ENFORCE` is blocked.
 * `data.rescue` is kept, and the rescue branch is untouched, so the existing
   `rescue-action` log line keeps being written.
 * **The stamp is unconditional. The refusal is not.** `HANGUP_IDENTITY_ENFORCE`,
   default report, ships unset, and even in enforce it refuses only a socket
   with no verified tenant at all.
 
-### 3.2 esl-manager — `MCM_HANGUP_TENANT_ESL_V1`, chained after the reach edit
+### 3.2 esl-manager — `MCM_HANGUP_TENANT_ESL_V2`, chained after the reach edit
 
 `apply-esl-hangup-tenant.sh` / `edits/e15_esl_hangup_tenant.py`.
 
 A self-contained `__mcmHangup` IIFE in webpack module 551, beside
-`CallController`, and one call inserted **before `Ne(l, ...s)`** — the line
-that tells the live board and the CDR side the call ended — so a refusal never
-leaves a call marked ended that is still up. Decision order:
+`CallController`. **The decision is taken per TARGET, not per request**, and
+sits **before `Ne(l, ...mcmKill)`** — the line that tells the live board and the
+CDR side the call ended — so a refused leg is neither killed nor reported as
+ended. `Ne` and the kill loop both run over the filtered list.
+
+`decideTargets` is handed `[{uuid: t, source:"browser"}, {uuid: a,
+source:"derived", from: t}, {uuid: i, source: <browser if it equals the raw
+b_leg_uuid, else derived>, from: t}]`. A **browser** target gets the whole
+decision below on its own merits. A **derived** target is allowed only if the
+uuid it was derived from was allowed. Decision order, per target:
 
 | # | Situation | report | enforce |
 |---|---|---|---|
-| 1 | no tenant stamped | allow + `no-tenant-on-request` | **refuse** |
-| 2 | channel unreadable | allow + `channel-unreadable` | refuse, **unless** esl-manager's own tracked record says it is your own leg (`own-leg-unreadable-channel`) |
+| 1 | no **server-stamped** tenant (`tenant_proof !== "socket-api"`) | allow + `no-tenant-on-request` | **refuse** |
+| 2 | channel unreadable | allow + `channel-unreadable` | refuse, **unless** the tracked record carries a domain **equal to the stamped tenant** and the stamped extension (`own-leg-unreadable-channel`) |
 | 3 | channel's tenant ≠ stamped tenant | allow + `tenant-mismatch` | **refuse** |
-| 4 | your own leg | **allow, always, in every mode** | allow |
+| 4 | your own leg, by the **stamped** extension | **allow, always, in every mode** | allow |
 | 5 | somebody else's call | the reach rule, `MONITOR_QUEUE_ENFORCE` | the reach rule |
+
+`remove-call-conf` takes step 1 and then three tests off **switch state**: the
+target must BE a member of that conference (`conferenceMembers`, keyed by
+`confId`); that member's domain must equal the stamped tenant; and the
+requester's own extension must appear among the members. Removing yourself is
+always allowed. An empty member list is `conference-unreadable` — report
+allows, enforce refuses.
 
 The tenant is `sip_h_X-Domain` read off the target channel, falling back to the
 channel-name domain — the same `xDomain || target.domain` the live monitor
@@ -215,7 +300,9 @@ before `HANGUP_TENANT_ENFORCE=enforce`, and this file must be updated to say so.
 1. The agent's own red button does not use this path at all (§2.5).
 2. socket-api only **adds** fields. It cannot drop a request in report mode.
 3. Own-leg is decided before the reach is consulted and is allowed in every
-   mode, including when the channel cannot be read.
+   mode, including when the channel cannot be read — provided the tracked
+   record proves the tenant. **D-A7 narrowed this**: a tracked row with no
+   domain now refuses. Nobody is stranded by that, because of point 1.
 4. Both halves ship in report. Three separate environment variables, on two
    processes, have to be set to the exact word `enforce` before anything is
    refused, and each is undone by removing a drop-in.
@@ -225,15 +312,28 @@ before `HANGUP_TENANT_ENFORCE=enforce`, and this file must be updated to say so.
 
 ## 4 · What proves it
 
-`exercise/verify-hangup-tenant.cjs`, 136 checks, inside
+`exercise/verify-hangup-tenant.cjs`, 172 checks, inside
 `exercise/run-lifecycle.sh` (243 checks), inside `npm run test:core`.
 
-It lifts the **real patched** `__mcmHangup` out of the **real patched** bundle
-and runs it in a vm with a stubbed ESL, and builds the payload it is handed by
-running the **real patched** socket-api bytes through JSON. Every refusal has an
-ALLOWED control of the same shape. Three mutants — tenant comparison removed,
-reach refusal removed, own-leg removed — are each detected, so a green run
-means something.
+**It asserts on the KILL LIST, not on a verdict.** That is the whole lesson of
+D-A1. The harness lifts the **real patched** `hangupUuid` prologue out of the
+**real patched** bundle — the lines that derive `t`, `a` and `i` from the
+payload and then call the guard — and checks the list of uuids the switch would
+really be handed. `ye`, `ge`, `Te`, the tracked map and the ESL are stubbed;
+none of them is the guard. The payload it is handed is built by running the
+**real patched** socket-api bytes through JSON.
+
+All three of the auditor's attacks are permanent cases, each with its control,
+plus a **generative sweep**: every key of a real payload is given company B's
+live call uuid in turn, and no arrangement may put that uuid in the kill list
+under enforce — with an own-tenant uuid in each of the four target aliases as
+the control that proves the sweep is not passing on a guard that refuses
+everything.
+
+Five mutants are each detected: tenant comparison removed, reach refusal
+removed, stamp requirement removed, own-leg removed, and **V1's exact defect** —
+treating `b_leg_uuid` as server-derived — which puts company B's call straight
+back in the kill list.
 
 Not proved, and stated so: **nothing here is a live call.** No SIP trace, no
 `fs_cli` output, no CDR row. That is §5.
@@ -245,19 +345,51 @@ Not proved, and stated so: **nothing here is a live call.** No SIP trace, no
 1. **Not deployed, not live-verified.** The live pairs are in `../README.md`
    §5, including the two-company, two-handset hang-up procedure. They need the
    owner's approval and two disposable companies.
-2. **The `_ack` path has no browser on the other end yet.** All six emitters
-   send no acknowledgement callback, so in enforce mode today the button would
-   simply do nothing rather than explain. Wiring the six call sites to pass a
-   callback and show the message is frontend work this lane did not do.
-3. **Multi-FreeSWITCH.** `ESLController.api` resolves `""` for a call on a
+2. **D-A6: the refusal has a server half and no client half yet.** The server
+   now answers the ack, or emits `call-hangup-refused`
+   `{status, ok:false, event, error, target_uuid}`. Nothing listens for it. The
+   six call sites that must pass an ack and render the message are
+   `src/pages/monitoring/all-calls/index.tsx:322`,
+   `src/pages/monitoring/all-users/index.tsx:249`,
+   `src/pages/monitoring/department/index.tsx:158`,
+   `src/pages/monitoring/call-queue/index.tsx:258`,
+   `src/pages/dashboard/live-dashboard/index.tsx:412` and
+   `src/pages/auto-dialer/campaign/campagin-summary/index.tsx:1295`, plus
+   `src/components/dialpad/components/dialpad-conference-members-list.tsx:118`
+   for the conference path. Until they do,
+   **`HANGUP_IDENTITY_ENFORCE=enforce` is BLOCKED.** It is a UI follow-up this
+   lane did not do.
+3. **Three of the nine events are still unproven at the switch**:
+   `call-transfer`, `call-seperate` and `add-call-conf` (§2.6). `call-transfer`
+   is the sharpest of the three — socket-api already forces the destination to
+   the caller's own extension, so it is a denial-of-service on somebody else's
+   call rather than a redirection, but esl-manager still compares nothing. Each
+   needs the same treatment and none is in this lane.
+4. **The conference-control lane's `__mcmConfCtl` scope bug** (§2.6 WARNING) is
+   reported, not fixed.
+5. **Multi-FreeSWITCH.** `ESLController.api` resolves `""` for a call on a
    different `fsServer`, which reads as `channel-unreadable`. All measured
    traffic is `127.0.0.1`, so this is not a problem today; step 16 of the ORDER
    exists to catch it if it becomes one.
-4. **Direct extension-to-extension calls have no `cc_queue_id`**, so once reach
+6. **Direct extension-to-extension calls have no `cc_queue_id`**, so once reach
    enforcement is on, a supervisor cannot end one unless their reach is `null`.
    That is the same behaviour the monitor guard already has, and it is a policy
    question for the owner, not a bug.
-5. **`InternalServerCall`'s rule is still unread.** §6 below. Unchanged.
+7. **`InternalServerCall`'s rule is still unread.** §6 below. Unchanged.
+
+### The question the auditor asked, answered plainly
+
+**After this change, does any path remain by which a browser-supplied
+identifier reaches a channel-affecting ESL command unproven?**
+
+**Yes — three, and they are named above.** For the two kill paths this lane
+owns, `call-hangup` and `remove-call-conf`, the answer is no: every uuid that
+can reach `uuid_kill` is proved against the live channel or the live conference
+member list, per target, under enforce. For `call-transfer`, `call-seperate`
+and `add-call-conf` the answer is yes: a browser-supplied uuid still reaches
+`uuid_transfer`, `uuid_setvar` and `conference … dial` with nothing comparing
+it to the caller's tenant. They are out of this lane's scope and must not be
+described as closed.
 
 ---
 

@@ -139,12 +139,69 @@ Two rules decide this order.
 | **12** | Watch `journalctl -u esl-manager \| grep monitor-queue` under real traffic for a full working day | 181 | The same discipline as step 9, for the half that actually refuses. A `would-refuse` with reason `no-reach-on-request` means step 8 is not live; any other reason means somebody's real job is wider than their membership row says |
 | **13** | `MONITOR_QUEUE_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | The step that makes the switch refuse. There is **no drop-in today** (`/etc/systemd/system/esl-manager.service.d/` does not exist, measured 21 Sep), so this means creating one. Touches no application file, and is undone by removing it |
 
-| **14** | `apply-socket-hangup-identity.sh` | 181, **socket-api** | **The hang-up pair, carrier first.** It CHAINS ON step 8 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester and step 8's minted reach on EVERY `call-hangup`, not only when the browser set `rescue`. Additive fields only; nothing existing is dropped, and the rescue branch is left exactly as it is. Ships with `HANGUP_IDENTITY_ENFORCE` unset, so it can refuse nothing. Restart socket-api |
-| **15** | `apply-esl-hangup-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last.** It CHAINS ON step 11 and refuses any other base by md5, exit 3. Before `uuid_kill` it reads the target channel's `sip_h_X-Domain` and compares it with the stamped tenant. Ships in **report**: `HANGUP_TENANT_ENFORCE` unset and `MONITOR_QUEUE_ENFORCE` whatever step 13 left it. SYSTEMD: `systemctl restart esl-manager` |
+| **14** | `apply-socket-hangup-identity.sh` | 181, **socket-api** | **The hang-up pair, carrier first.** It CHAINS ON step 8 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester, their extension and step 8's minted reach on EVERY `call-hangup` **and every `remove-call-conf`**, not only when the browser set `rescue`, and deletes the browser's `tenant_proof`, `b_leg_uuid`, `bLegUuid` and `allowed_queue_uuids` first. Additive fields only; the rescue branch is left exactly as it is. Ships with `HANGUP_IDENTITY_ENFORCE` unset, so it can refuse nothing. Restart socket-api |
+| **15** | `apply-esl-hangup-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last.** It CHAINS ON step 11 and refuses any other base by md5, exit 3. Before `uuid_kill` it proves **every** target uuid the handler can kill, not just the one the request named, and guards the second kill path, `removeCallToConf`. Ships in **report**: `HANGUP_TENANT_ENFORCE` unset and `MONITOR_QUEUE_ENFORCE` whatever step 13 left it. SYSTEMD: `systemctl restart esl-manager` |
 | **16** | Watch `journalctl -u esl-manager \| grep hangup-tenant` for a full working day of real traffic | 181 | **ZERO false positives before any flip.** A `no-tenant-on-request` means step 14 is not live. A `channel-unreadable` means the call was on a FreeSWITCH this esl-manager cannot query — real traffic measured 21 Sep was all `fsServer:"127.0.0.1"`, so any other value is new information. A `tenant-mismatch` in report mode is the defect this lane exists for, happening for real |
 | **17** | `HANGUP_TENANT_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | **Tenant first, reach later.** This is the half that is never a policy choice: no signed-in person of one company may end another company's call. Touches no application file and is undone by removing the drop-in |
 | **18** | Keep watching for a second working day, now for `gate":"MONITOR_QUEUE_ENFORCE` lines | 181 | The reach half is the one that can be wrong about somebody's real job. `not-a-queue-call` on a direct extension-to-extension call is expected and is why this step is separate |
 | **19** | `MONITOR_QUEUE_ENFORCE=enforce` (if step 13 has not already set it), `systemctl restart esl-manager` | 181 | The step that stops a supervisor ending a call in a contact centre that is not theirs. **Check first** that the agent's own web phone still ends its own call — it uses a SIP BYE and does not come through here at all, so it is the control that proves a refusal is the guard and not an outage |
+| **20** | `HANGUP_IDENTITY_ENFORCE=enforce` on socket-api | 181 | **BLOCKED — do not run this yet.** See the two hard preconditions below |
+
+### Hard preconditions — two steps that must NOT be flipped yet
+
+**1 · `HANGUP_IDENTITY_ENFORCE=enforce` is blocked until the website handles a
+refusal (audit D-A6).** The server half is built: on a refusal socket-api
+answers through socket.io's acknowledgement callback when the client supplied
+one, and otherwise emits **`call-hangup-refused`** to the requesting socket:
+
+```js
+socket.on("call-hangup-refused", (r) => { /* r = { status, ok:false, event, error, target_uuid } */ });
+```
+
+`status` is 401 for an unverified socket; `error` is already plain English
+("Sign in again to end a call."); `event` is `call-hangup` or
+`remove-call-conf`. **No emitter listens for it and none passes an ack**, so
+flipping the switch today means a button that does nothing and says nothing.
+The seven call sites a UI lane must change:
+
+| file:line | button |
+|---|---|
+| `src/pages/monitoring/all-calls/index.tsx:322` | end a call, all-calls board |
+| `src/pages/monitoring/all-users/index.tsx:249` | end a call, all-users board |
+| `src/pages/monitoring/department/index.tsx:158` | end a call, department board |
+| `src/pages/monitoring/call-queue/index.tsx:258` | end a call, queue board |
+| `src/pages/dashboard/live-dashboard/index.tsx:412` | end a call, live dashboard |
+| `src/pages/auto-dialer/campaign/campagin-summary/index.tsx:1295` | campaign rescue hang-up |
+| `src/components/dialpad/components/dialpad-conference-members-list.tsx:118` | remove a conference member |
+
+Steps 17 and 19 do **not** depend on this: the refusal that actually matters,
+the tenant one, lives in esl-manager, which has no channel back to the browser
+in any case.
+
+**2 · `PERMISSION_ENFORCE` for e13's sixteen call-report routes is blocked
+until the role trees carry the key (audit D-A8).** Measured on 181 by SELECT,
+with `call_recording_listen` as the positive control and `zzfakekeyzz` (0) as
+the negative: `reports.action.call` is held by **24 of 51** `role_features`
+rows and **14 of 16** `custom_roles`. Per system role, AGENT, MANAGER and
+SUB-ADMIN each have **9 rows with no `reports` node at all**, and
+`evaluatePermission` treats an absent key exactly like an explicit `false`.
+Live user counts: ADMIN 83 (exempt — `permissionTree.js:165` returns
+`{ok:true, reason:"owner"}`), MANAGER **4,009**, AGENT 25, SUB-ADMIN 74.
+
+So flipping e13 to enforce would refuse **potentially most of the 4,108
+non-owner users**. e13 ships `{ mode: "report" }` and nothing refuses today.
+
+**The additive migration this needs — a request, not a change.** The role-model
+package is another lane's and is not edited here. What it must add, per plan:
+
+> Add `reports.action.call` to every `role_features` and `custom_roles` tree
+> that has no `reports` node, defaulting to the value that row already carries
+> for `reports.action.call_recording_listen`, and to `false` where neither
+> exists. Additive only: never overwrite a key already present, never remove
+> one. Then re-run the counts above and require 51/51 and 16/16 before anyone
+> considers `PERMISSION_ENFORCE`.
+
+Sandbox database only. **Never run a migration on 181.**
 
 `MONITOR_SCOPE_MAX_AGE_SECONDS` (default 30, floor 5) bounds how long a minted
 claim may be acted on. socket-api re-calls `socket-verify` once the claim it
@@ -155,6 +212,7 @@ within the max age rather than at the end of the token's life.
 
 | Undo | How |
 |---|---|
+| 20 | unset `HANGUP_IDENTITY_ENFORCE`, restart socket-api. **Touches no file** |
 | 19 / 17 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
 | 15 | `apply-esl-hangup-tenant.sh --rollback`, `systemctl restart esl-manager` |
 | 14 | `apply-socket-hangup-identity.sh --rollback`, restart socket-api |
@@ -260,6 +318,7 @@ company's own live-calls board.
 
 | # | Do this | Expect |
 |---|---|---|
+| A0 | **Prove the bytes are the ones you shipped.** `md5sum /opt/esl-manager/lib/index.js /var/www/prod/socket-api/dist/src/index.js` must equal the post-apply md5s the patchers printed; then `systemctl show -p ExecMainStartTimestamp esl-manager` against `stat -c %y` on the file — **the process must be newer than the file.** Timestamps, never pids | both match |
 | A1 | **CONTROL, FIRST, before anything is enforced.** As **G**, end your own call from the web phone's red button | The call ends. This is the control that matters most, and it must be run before and after every flip. It does not even use this path — it is a SIP BYE — so if it ever stops working, the cause is not this guard |
 | A2 | **CONTROL.** As **S**, end **G**'s SALES call from the live-calls board | The call ends, and `journalctl -u esl-manager \| grep hangup-tenant` writes **nothing**: S is in reach, so there is no line at all |
 | A3 | As **T** (an agent, reach `[]`), end **G**'s call from whatever board T can see | In report: it ends, and one `{"kind":"hangup-tenant","decision":"would-refuse","reason":"reach-empty"}`. After step 19: it does NOT end, `"decision":"refused"`, and G's customer hears nothing change |
@@ -267,6 +326,9 @@ company's own live-calls board.
 | A5 | **CONTROL** as **O** (reach `null`), end **T**'s SUPPORT call | It ends, in every mode. An owner who cannot end a call means the guard is refusing everybody |
 | B1 | **THE CROSS-COMPANY PAIR.** Signed in as **S** of company A, send `call-hangup` with **X**'s call uuid from company B | In report: one `{"decision":"would-refuse","reason":"tenant-mismatch","gate":"HANGUP_TENANT_ENFORCE"}` **and the call in B ends** — that is the defect, seen happening. After step 17: `"decision":"refused"`, **and X's call is still up and audible** |
 | B2 | **CONTROL, in the same minute as B1.** As **B**'s own supervisor, end **X**'s call | It ends. Without this the refusal in B1 proves only that something refused |
+| B3 | **AUDIT D-A1, the attack that bounced the first fix.** Same browser, same session as B1: `{uuid: <A's own live call>, b_leg_uuid: <B's live call>}` | **A's call ends and B's call SURVIVES**, in report and in enforce alike — this one is closed by derivation, not by a switch. The log carries one line for the refused leg. Repeat with `bLegUuid`. **Until this passes on the live system, no hang-up row may be marked CONFIRMED** |
+| B4 | **AUDIT D-A5.** Same browser: emit `remove-call-conf` with `{confId: <A's conference>, uniqueId: <B's live call>}` | In report: logged `tenant-mismatch` and B's call ends. After step 17: refused, **B's call survives**. **CONTROL:** removing a real member of A's own conference still works |
+| B5 | **AUDIT D-A4.** Roll back ONLY `apply-socket-hangup-identity.sh`, leave `HANGUP_TENANT_ENFORCE=enforce`, and repeat B1 with the browser setting `data.domain` to **B's** domain | **B's call survives**, refused as `no-tenant-on-request`. Then re-apply step 14 before going further |
 | C | **CDR.** Pull the call records for every call above | A row for each real call, with its true duration. The refusals in A3, A4 and B1 must leave the underlying call's CDR exactly as an ordinary hang-up would — a refused hang-up writes **no** CDR of its own, because no call ended |
 | D | Repeat A1 after every flip | Still ends. An agent who cannot end their own call is the outage this whole design is shaped around |
 
@@ -471,13 +533,15 @@ bash exercise/run-lifecycle.sh                                   -> 0   243 chec
 
   node exercise/module-load-and-symbols.cjs                      -> 0    48 checks
   node exercise/verify-patched-behaviour.cjs                     -> 0    69 checks
-  node exercise/verify-hangup-tenant.cjs                         -> 0   136 checks
+  node exercise/verify-hangup-tenant.cjs                         -> 0   172 checks
+      it asserts on the KILL LIST lifted from the real patched hangupUuid,
+      not on a verdict: five mutants, incl. the audit's own D-A1 defect
 
 bash exercise/run-after-d1.sh                                    -> 0    26 checks
       D-1's REAL script first, then both AuthController patches on top,
       reverse rollback, and an out-of-order rollback refused
 
-node tests/patch-marker-rollback-test.cjs                        -> 0   203 checks
+node tests/patch-marker-rollback-test.cjs                        -> 0   207 checks
       every apply-*.sh passes §2.a-2.g, and the four markers of the monitoring
       and hang-up chains are named outright rather than left to discovery
 
@@ -505,8 +569,8 @@ Every one ran. Nothing below is a claim about a phase that was skipped.
 | `apply-auth-monitor-claims.sh` | `52f2989a…008e` → `cea078b9…7740` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-auth-logout-self-only.sh` | `52f2989a…008e` → `84fe5a10…d89b` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-socket-monitor-scope.sh` | `89a61bd6…5df0` → `847ff134…775f` | 0 | 0 | 0 | 0 → `89a61bd6…5df0` | **3** |
-| `apply-socket-hangup-identity.sh` | `0e459ea4…a865e` → `9dca56e7…0205` | 0 | 0 | 0 | 0 → `0e459ea4…a865e` | **3** |
-| `apply-esl-hangup-tenant.sh` | `0bb599e1…43e3` → `b49170bd…cfc6` | 0 | 0 | 0 | 0 → `0bb599e1…43e3` | **3** |
+| `apply-socket-hangup-identity.sh` (V2) | `0e459ea4…a865e` → `a73ad0aa…38d7` | 0 | 0 | 0 | 0 → `0e459ea4…a865e` | **3** |
+| `apply-esl-hangup-tenant.sh` (V2) | `0bb599e1…43e3` → `6e3aa236…8f3f` | 0 | 0 | 0 | 0 → `0bb599e1…43e3` | **3** |
 
 Exit **3** is the refusal. In every foreign-tree case the altered file's md5 did
 not move.
