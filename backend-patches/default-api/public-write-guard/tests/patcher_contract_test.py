@@ -34,7 +34,7 @@ REPO = PKG.parents[2]
 PATCHER = PKG / "patch_public_write_guard.py"
 TARBALL = REPO / "backend-patches/live-bytes-181/20260921T1830Z/default-api-and-tenant-api-dist.tgz"
 
-ROUTERS = ["routers/contactRoute.js", "routers/videoRoute.js", "routers/smsV1Route.js"]
+ROUTERS = ["routers/contactRoute.js", "routers/videoRoute.js", "routers/smsV1Route.js", "routers/livekitRoute.js"]
 MODULE = "middlewares/PublicWriteGuard.js"
 GUARDED = [
     ("routers/contactRoute.js", "/api/contact/activity-call/save"),
@@ -43,6 +43,13 @@ GUARDED = [
     ("routers/videoRoute.js", "/api/video/save-recording"),
     ("routers/smsV1Route.js", "/api/v1/webhook/send-voicemail"),
     ("routers/smsV1Route.js", "/api/v1/webhook/meeting/save-recording"),
+    ("routers/livekitRoute.js", "/api/livekit/agent/profile"),
+    ("routers/livekitRoute.js", "/api/livekit/schedule-call/profile"),
+    ("routers/livekitRoute.js", "/api/livekit/agent/knowledge"),
+    ("routers/livekitRoute.js", "/api/livekit/chat/reply-charge"),
+    ("routers/livekitRoute.js", "/api/livekit/call/billing-check"),
+    ("routers/livekitRoute.js", "/api/livekit/session/event"),
+    ("routers/livekitRoute.js", "/api/livekit/calls/:room/end"),
 ]
 
 checks = 0

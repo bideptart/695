@@ -80,6 +80,7 @@ EXPECT_MD5 = {
     "routers/contactRoute.js": "cfab70f66a38b9f5d351fc1d939d3123",
     "routers/videoRoute.js": "eba851476b0e355a06dd83ecbbaaa3e2",
     "routers/smsV1Route.js": "1027dcb567b4555281dc1ccbc7f02bf2",
+    "routers/livekitRoute.js": "b15cf02c063c0e5a1f81dfc632c72722",
 }
 
 # rel -> (import anchor, [(route anchor, mounted path)])
@@ -111,6 +112,30 @@ TARGETS = {
              "/api/v1/webhook/send-voicemail"),
             ('smsV1Route.post("/webhook/meeting/save-recording", (0, responseHelper_1.catchErrors)(videoRecordingWebhook));',
              "/api/v1/webhook/meeting/save-recording"),
+        ],
+    ),
+    # PWG-2. The seven LiveKit agent callbacks. Their callers are the platform's
+    # OWN agents on 181 (/opt/mcm-livekit/services/{chat-agent/server.mjs,
+    # call-agent/agent_runtime/db.py}), not LiveKit Cloud, and both ALREADY send
+    # Authorization: Bearer <the same secret default-api holds>. So this needs no
+    # caller-side change: the sender already sends what the requirer will require.
+    "routers/livekitRoute.js": (
+        'const livekitRoute = express_1.default.Router();\n',
+        [
+            ('livekitRoute.post("/agent/profile", (0, responseHelper_1.catchErrors)(livekitAgentProfile));',
+             "/api/livekit/agent/profile"),
+            ('livekitRoute.post("/schedule-call/profile", (0, responseHelper_1.catchErrors)(livekitScheduleCallProfile));',
+             "/api/livekit/schedule-call/profile"),
+            ('livekitRoute.post("/agent/knowledge", (0, responseHelper_1.catchErrors)(livekitAgentKnowledge));',
+             "/api/livekit/agent/knowledge"),
+            ('livekitRoute.post("/chat/reply-charge", (0, responseHelper_1.catchErrors)(livekitChargeChatReply));',
+             "/api/livekit/chat/reply-charge"),
+            ('livekitRoute.post("/call/billing-check", (0, responseHelper_1.catchErrors)(livekitCheckCallBilling));',
+             "/api/livekit/call/billing-check"),
+            ('livekitRoute.post("/session/event", (0, responseHelper_1.catchErrors)(livekitSessionEvent));',
+             "/api/livekit/session/event"),
+            ('livekitRoute.post("/calls/:room/end", (0, responseHelper_1.catchErrors)(livekitEndCall));',
+             "/api/livekit/calls/:room/end"),
         ],
     ),
 }
