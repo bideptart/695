@@ -67,14 +67,14 @@ And the code branches on brand in real screens. For example
 `mycountrymobile.com` or **Acepeak**. Counted across the frontend:
 **MyCountryMobile 6 references, Acepeak 5.**
 
-**Three questions only you can answer, and they change what ten teams build:**
+**Three questions — the first two are now ANSWERED (21 Sep): MyCountryMobile only, and its Stripe key is live.** The third stands:
 
 1. **Which brand or brands launch on 1 October?** If it is more than one, every
    test in every brief has to be run more than once.
 2. **Is the Stripe key for the launching brand live, or still a test key?**
 3. **If a second brand launches, who owns its marketing site?**
 
-**My recommendation: launch one brand on 1 October.** A second brand doubles
+**DECIDED 21 September 2026: MyCountryMobile only.** The reasoning, kept because it explains the decision:  A second brand doubles
 the testing and doubles the ways a payment can go to the wrong account, for no
 extra revenue in the first month. Add the second in phase two, once the first
 has taken real money without incident.
@@ -90,14 +90,14 @@ has taken real money without incident.
 | **W3** | **Have a lawyer read the terms and the privacy policy** against what the product actually does now: takes card payments, **records calls**, stores those recordings with a third party, sends SMS, and runs AI over conversations | A written sign-off, or a list of changes. **Call recording and AI processing are the two most likely gaps** — both usually need explicit disclosure and in some places consent. |
 | **W4** | **Add the pages a buyer looks for before paying:** refund and cancellation policy, acceptable use, contact and support hours, and a status page link | Each page exists and is linked from the footer. |
 | **W5** | **Emergency calling notice.** Selling phone service usually carries an obligation to tell customers what happens when they dial 911, **before** they need it. Part 7 item V8 finds out what the switch actually does; this item publishes it | The notice is on the site and shown during sign-up. **Confirm the wording with the lawyer from W3.** |
-| **W6** | **Decide the brand question above**, and write the answer down where all ten teams can read it | A one-paragraph decision in the master plan. |
+| **W6** | ✅ **ANSWERED 21 Sep 2026: MyCountryMobile only launches on 1 October.** Acepeak follows in phase two. **No work — but check that Acepeak is not advertised or reachable as a launched product on the day** | The site sells one brand. Control: an Acepeak sign-up path either does not exist or is clearly marked as not yet available. |
 | **W7** | **Check the site is not advertising things version one does not do.** Every claim on the site should be something Part 4's twenty journeys actually prove | A list of claims, each marked true / true in phase two / remove. Anything in the middle column is reworded now, not after a customer complains. |
 
 ---
 
 ## Must land by Day 5
 
-W1, W2, W6. All three are decisions or checks, not builds, and all three change
+W1, W2. (W6 is answered.) All three are decisions or checks, not builds, and all three change
 what other teams do.
 
 ## Must land by Day 8

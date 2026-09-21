@@ -108,6 +108,7 @@ fields are filled by us calling it, not only by Stripe metadata.
 
 | ID | What to build | Where | The test that proves it |
 |---|---|---|---|
+| **P0** | **🔴 Protect the live Stripe account, then prove one real charge.** Confirmed 21 Sep: the launching brand's key is **live**. (a) Every local and staging environment uses **test-mode keys only** — audit that nobody is pointed at the live account. (b) The live key does not leave 181: not in a laptop `.env`, not in chat, not committed. (c) Then make **one** real charge, small amount, refunded immediately, with the owner present | `mycountrymobile_db.website_settings` on 181; every team's environment | (a) `stripe_publish_key` in every non-production environment starts `pk_test_`. Control: the production one starts `pk_live_`. (b) `git log -p --all -- .env` finds no Stripe key in any repo being pushed. (c) The real charge appears in the Stripe dashboard **and** its refund does, both named in the handover. |
 | **P1** | **Usage counters** — SMS, MMS, AI voice minutes, AI replies, per company per period. Copy the storage meter's shape | `default-api` | Send one SMS: the counter goes from *n* to *n+1*. Control: a failed send does **not** increment it. |
 | **P2** | **The allowance-to-wallet switch.** One rating function: is this covered by the allowance? If not, charge the wallet at the rate-card rate and write a `Balance Deduct` row | `default-api` | Exhaust a 20-SMS allowance on a disposable test company, send one more: a `Balance Deduct` row appears with the right amount. Control: the 20th send writes none. |
 | **P3** | **Prove rule 3.** International usage draws from the wallet from the **first** unit, never from the allowance | `default-api` | Send one SMS to a non-US number with the full allowance untouched: a `Balance Deduct` row appears and the allowance is **unchanged**. This is the single most valuable test in this brief. |
@@ -123,7 +124,8 @@ fields are filled by us calling it, not only by Stripe metadata.
 
 ## Must land by Day 5
 
-P1, P2, P3, P5. **Without P1–P3 the plans are decoration** — a customer on a
+**P0 on Day 1** — it protects a live payment account from twenty-five new
+people, and (a) and (b) are hours of work, not days. Then P1, P2, P3, P5. **Without P1–P3 the plans are decoration** — a customer on a
 20-SMS plan can send 20,000 and nothing notices.
 
 ## Must land by Day 9
@@ -145,9 +147,19 @@ there is time and harmless to defer.
   in `src/lib/`.
 - **Do not rebuild the storage meter.** It is complete and it is your template.
 - **Do not seed plans against the wrong country list.** See rule 3.
-- **Do not charge a real card to test.** Use Stripe test mode, or a disposable
-  company agreed with the owner in advance, and clean up.
+- **Do not charge a real card to test.** The launching brand's Stripe key is
+  **live** (confirmed 21 Sep). Use Stripe test mode. The only real charge before
+  1 October is the single deliberate one in P0(c), with the owner present.
 - Part 3 owns the billing permission check (S7). Coordinate; do not duplicate.
+
+## One more thing, from the owner's decisions of 21 September
+
+**MyCountryMobile only launches on 1 October.** `website_settings` on 181 holds
+one row per brand, each with its own `stripe_account_name`, `stripe_publish_key`
+and `stripe_secret_key`. **Confirm every charge in your testing is attributed to
+the MyCountryMobile row and not another brand's**, and say in your handover which
+row you tested against. A payment landing in the wrong brand's account is the
+kind of error that is easy to make and slow to unpick.
 
 ## What I did not verify
 

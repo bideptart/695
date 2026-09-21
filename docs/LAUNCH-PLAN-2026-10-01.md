@@ -100,6 +100,35 @@ mid-sprint that one more feature belongs in version one.
 
 ---
 
+## 3a. Owner decisions on record — 21 September 2026
+
+| Decision | Answer | What it changes |
+|---|---|---|
+| **Which brand launches on 1 October** | **MyCountryMobile only.** Acepeak follows in phase two | Every test in every brief runs **once**, not twice. Anything Acepeak-specific is out of scope. Part 5A item W6 is closed |
+| **Is the launching brand's Stripe key live** | **Yes — live. Real cards can be charged** | Payments are not a launch blocker. **But it makes accidental real charges possible during ten days of testing** — see the warning below and Part 9 item P0 |
+| **Who owns the public marketing website** | **The owner** | It has its own brief, `PART-05A-public-website.md`, for whoever maintains the site — not an eleventh dev company |
+| **Get Started connected to the website** | **Promoted to Part 5's number-one job** | Reverses board row Q-3, which called onboarding "secondary". That was right while the goal was expanding existing customers; launching reverses the goal |
+
+### ⚠️ The live Stripe key is a hazard for the next ten days
+
+You are about to give roughly twenty-five people from ten outside companies a
+system wired to a **live** payment account. The danger is not malice, it is a
+tester clicking "buy plan" on the wrong environment.
+
+**Three rules, and they belong in every team's induction on Day 1:**
+
+1. **Nobody tests payments against the live key.** Stripe test-mode keys only,
+   in every local and staging environment.
+2. **The live key does not leave 181.** It is not copied into a `.env` on a
+   developer laptop, not pasted into a chat, not committed. Four of six
+   service repositories have already committed `.env` files once — Part 1 item
+   R3 is cleaning that up, and Part 3 item S10 rotates what leaked.
+3. **One real charge, once, deliberately.** Part 9 item P0 proves a real card
+   works end to end, on a small amount, refunded immediately, with the owner
+   present. That is the only live charge before 1 October.
+
+---
+
 ## 4. The ten parts
 
 | # | Part | Team profile | Blocks others? |
