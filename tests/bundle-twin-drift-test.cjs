@@ -155,6 +155,58 @@ for (const key of KNOWN_DRIFT) {
 }
 console.log('known drift still open: ' + seenKnown.size + ' of ' + KNOWN_DRIFT.size);
 
+/* RC2 phase 4. EVERY shipped bundle must record a COMPLETE history.
+ *
+ * Ten of the sixteen were incremental against prerequisite commits that exist
+ * only in /home/ucaas/UCAAS/mcm-repos on host 215, so if 215 were lost those
+ * ten could not be applied anywhere. `git bundle verify` run from an EMPTY
+ * repository is the honest test: a repository that already holds the
+ * prerequisite would pass either way. All sixteen are now complete and under
+ * the ~50 MB ceiling; a bundle over it would legitimately stay incremental,
+ * name its prerequisite in its README, and be listed here instead. */
+{
+  const { execFileSync } = require('child_process');
+  const os = require('os');
+  const bundles = files.filter((f) => f.endsWith('.bundle'));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mcm-bundle-verify-'));
+  const empty = path.join(scratch, 'empty');
+  fs.mkdirSync(empty);
+  const git = (cwd, args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git(empty, ['init', '-q']);
+  const complete = (bundle) => {
+    try { return /complete history/.test(git(empty, ['bundle', 'verify', bundle])); }
+    catch { return false; }
+  };
+  const incomplete = bundles.filter((b) => !complete(b));
+  for (const b of incomplete) console.error('INCREMENTAL  ' + path.relative(ROOT, b));
+  ok('there are bundles to check', bundles.length > 0);
+  ok('every shipped bundle records a complete history, from an EMPTY repo',
+     incomplete.length === 0);
+
+  /* THE CONTROL. The same check, on a bundle built to be incremental on
+     purpose. Without it a green row would only mean `git bundle verify` never
+     says no. */
+  const src = path.join(scratch, 'src');
+  fs.mkdirSync(src);
+  git(src, ['init', '-q']);
+  git(src, ['config', 'user.email', 'control@example.invalid']);
+  git(src, ['config', 'user.name', 'control']);
+  fs.writeFileSync(path.join(src, 'a.txt'), 'one\n');
+  git(src, ['add', 'a.txt']);
+  git(src, ['commit', '-q', '-m', 'one']);
+  fs.writeFileSync(path.join(src, 'a.txt'), 'two\n');
+  git(src, ['add', 'a.txt']);
+  git(src, ['commit', '-q', '-m', 'two']);
+  const partial = path.join(scratch, 'partial.bundle');
+  git(src, ['bundle', 'create', partial, 'HEAD~1..HEAD', '--branches']);
+  const whole = path.join(scratch, 'whole.bundle');
+  git(src, ['bundle', 'create', whole, '--all']);
+  ok('the control: an INCREMENTAL bundle is reported as not complete', !complete(partial));
+  ok('the control: a complete bundle of the same repo IS reported complete', complete(whole));
+  fs.rmSync(scratch, { recursive: true, force: true });
+}
+
 /* THE CONTROL. The check has to be able to fail, or a zero means nothing. */
 {
   const synthetic = [
