@@ -213,14 +213,27 @@ excluded; `siteRoute.candidate.js` is excluded because `app.js` does not mount i
 
 ---
 
-## 5. The 13 guards that ask for a key nobody has
+## 5. The 13 guards that asked for a key nobody has — now fixed
 
-This is the finding that should gate the decision.
+This was the finding that gated the decision. **The keys have since been
+corrected** (section 5a); this section records what was wrong and how it was
+proved.
 
 The seeded role trees live in `role_features.permission` (MySQL
 `mycountrymobile_db` on 181): **4 roles** (`ADMIN`, `AGENT`, `MANAGER`,
-`SUB-ADMIN`), **17 plan rows** each for the three non-owner roles, **8 distinct
-trees** per role. `ADMIN` has no row at all and passes everything by design.
+`SUB-ADMIN`).
+
+> **Correction, made after the first draft of this document.** An earlier version
+> of this section said "17 plan rows each". That was wrong, and it made the
+> numbers worse than reality. Each of the three non-owner roles has 17
+> `role_features` rows, but **9 of them have `permission = NULL`** and only **8
+> carry a real tree** (and those 8 are all distinct). The first measurement
+> parsed the NULL rows as empty trees and counted them as refusals.
+> A NULL row is **not** a refusal: `selectTree()` falls through to the next
+> candidate — the PREDEFINED `roles` row, then `users.permission`, then the
+> default-plan tree. Everything below uses the **8 real trees**.
+> Measured with `SUM(permission IS NULL)`: 9 for each of AGENT, MANAGER and
+> SUB-ADMIN. `ADMIN` has no row at all and passes everything by design.
 
 Two key shapes the routers ask for **do not exist anywhere in those trees**:
 
@@ -244,28 +257,144 @@ these 13 refuse **every** non-`ADMIN` caller on **every** plan.
 - An invented key `zzz.nope` reads `None` against every tree, so the reader is
   not returning true for everything.
 
+### The live log proves it independently
+
+The guard writes a reason code with every report-mode line. In the live pm2 log
+on 181 (`/root/.pm2/logs/default-api-error-23.log`) there are **915**
+`permissionGuard: report mode, would have refused` lines. Cross-tabulating the
+reason against whether the key is one of the broken shapes:
+
+| reason | broken key shape | lines |
+|---|---|---|
+| `missing` | **yes** | **113** |
+| `refused` | no | 801 |
+| `scope` | no | 1 |
+
+**Every single `missing` is a broken shape, and every `refused` is not — zero
+exceptions.** `missing` means the dotted path was not found; `refused` means it
+was found and was `false`. That is the guard's own verdict, arrived at
+independently of my reading of the trees.
+
+(Note: the same log holds **11,016** `planGuard` would-have-refused lines. Those
+are a different guard on `PLAN_ENFORCE` and are not counted here.)
+
+---
+
+## 5a. The fix: 13 keys corrected to the shape the trees store
+
+**Decision taken by the coordinator, 21 Sep: the seeded trees are canonical and
+the router key strings are the bug.** Changing data in 82 tenant databases to
+match a typo in code would be the wrong direction, and the website already
+agrees with the trees.
+
+Both routers built their keys from a single constant, so 13 call sites are
+fixed by two edits.
+
+| File | Line | Was | Now |
+|---|---|---|---|
+| `src/routers/didRoute.ts` | 17→18 | `const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action"` | `const NUMBERS = "virtual_numbers.action"` |
+| `src/routers/callQueueRoute.ts` | 9→10 | `const QUEUES = "phone_system_action.access.QUEUE.action"` | `const QUEUES = "phone_system_action.action"` |
+
+Resulting key mapping, old → new:
+
+| Old key (resolved nowhere) | New key | Routes |
+|---|---|---|
+| `virtual_numbers.access.VIRTUAL_NUMBER.action.buy` | `virtual_numbers.action.buy` | `POST /api/did/create-order` |
+| `…action.release` | `virtual_numbers.action.release` | `DELETE /api/did/delete-did/:did_number`, `POST /api/did/undo-release/:uuid` |
+| `…action.assign_number` | `virtual_numbers.action.assign_number` | `/assign-number`, `/assign-did/:uuid`, `/remove-assign-did` |
+| `…action.remove_forwarding` | `virtual_numbers.action.remove_forwarding` | `/remove-forward-call-actions`, `GET /release-forwarding/:did_number` |
+| `…action.set_forwarding` | `virtual_numbers.action.set_forwarding` | `/assign-to-ivr`, `/call-forwarding` |
+| `…action.update_forwarding` | `virtual_numbers.action.update_forwarding` | `PATCH /api/did/:uuid` |
+| `phone_system_action.access.QUEUE.action.add` | `phone_system_action.action.add` | `POST /api/call-queue/save` (add branch) |
+| `phone_system_action.access.QUEUE.action.edit` | `phone_system_action.action.edit` | `POST /api/call-queue/save` (edit branch) |
+| `phone_system_action.access.QUEUE.action.delete` | `phone_system_action.action.delete` | `DELETE /api/call-queue/remove` |
+
+**They stay in REPORT mode. This change does not start refusing anyone.**
+
+### Why these are the right replacements — the website agrees with the trees
+
+| Evidence | Where |
+|---|---|
+| The website asks for `virtual_numbers.action.view` — the tree shape, no `access` level | `src/router/index.tsx:1150`, `:1169`, `:1181`, `:1196` (9 uses) |
+| The website treats `phone_system_action.access.QUEUE` as a **`feature:`** — an area gate, not a path to verbs | `src/router/index.tsx:1367`, `:1398`, `:1410`, `:1422` (6 uses) |
+| The website asks for verbs at `phone_system_action.action.<verb>` under **`permission:`** | `src/router/index.tsx:622`, `:733`, `:1286`, `:1298` (18 uses of `.view`, 1 of `.edit`) |
+| The trees store exactly those paths | `virtual_numbers.action` has `assign_number, buy, release, remove_forwarding, set_forwarding, update_forwarding, view`; `phone_system_action.action` has `add, delete, edit, view` |
+
+So the website's own split — `feature:` for the area, `permission:` for the verb
+— is the semantics the routers should have used. `access.QUEUE` is deliberately
+left alone: it is the boolean area gate and remains valid.
+
+One honest note: the compiled `callQueueRoute.js` never referenced the bare
+`access.QUEUE` gate at all — every occurrence was followed by `.action`. So after
+the patch that file contains zero `access.QUEUE` references, and that is correct,
+not a lost check. The area gate is enforced by the website, not by this router.
+
+### The test that would have caught all 13
+
+`tests/permission-key-shape-test.cjs`, wired into `test:core`. It extracts every
+key from the **first argument of every `RequirePermission` call** — in the source
+twin *and* in the compiled bytes read from 181 — and evaluates each against all
+24 real trees. A key that resolves in no tree fails the build.
+
+`RequireInScope` keys are deliberately **excluded** and recorded separately
+(`account_setting.access.USER.action.restore`, `person.suspend`,
+`person.reactivate`, `person.signout`). `PermissionGuard` documents it as the
+scope check alone, "for routes that have no tree key", so its key is a label.
+An earlier draft of the test validated them and produced a false positive.
+
 ---
 
 ## 6. Blast radius, measured against the real trees
 
-For each role, every report-mode key evaluated against all 17 of its seeded
-trees using the same reader as `helpers/permissionTree.js`.
+87 report-mode (key, route) pairs on mounted routers, each evaluated against all
+**8 real trees** per role using the same reader as `helpers/permissionTree.js`.
 
-| Role | Keys granted on at least one plan | Keys refused on every plan | Granted on some plans only |
+### Before the key fix
+
+| Role | Granted on all 8 | Granted on some | **Refused on every tree** |
 |---|---|---|---|
-| `AGENT` | 74 | **13** | 74 |
-| `MANAGER` | 74 | **13** | 74 |
-| `SUB-ADMIN` | 74 | **13** | 74 |
-| `ADMIN` | all | 0 | 0 — the account owner bypasses the tree |
+| `AGENT` | 4 | 70 | **13** |
+| `MANAGER` | 8 | 66 | **13** |
+| `SUB-ADMIN` | 10 | 64 | **13** |
 
-The 13 refused-everywhere keys are exactly the two broken shapes in section 5.
+### After the key fix
 
-**"Granted on some plans only" is the second hazard.** Not one of the 74 keys is
-granted on all 17 plans. Examples (AGENT): `campaign.action.view` 3/17,
-`contact.action.delete` 5/17, `messages.action.send_fax` 2/17,
-`billing.action.change_plan` 5/17. So turning enforcement on would refuse real
-users based on which plan their company is on, and the trees were seeded, not
-chosen by any customer.
+| Role | Granted on all 8 | Granted on some | **Refused on every tree** |
+|---|---|---|---|
+| `AGENT` | 4 | 83 | **0** |
+| `MANAGER` | 8 | 79 | **0** |
+| `SUB-ADMIN` | 10 | 77 | **0** |
+| `ADMIN` | all | — | 0 — the account owner bypasses the tree |
+
+Per switch area, after the fix, counting cases refused on every tree for every
+role: **numbers 0, contacts 0, sites 0, queues 0.**
+
+**The key fix removes the "locked out entirely" problem completely.**
+
+**"Granted on some trees only" is the hazard that remains.** For AGENT, only 4
+of 87 pairs are granted on all 8 trees; 83 depend on which tree the company's
+plan resolves to. So flipping to enforce would still refuse real users based on
+their plan, and those trees were seeded, not chosen by any customer.
+
+### What the live log says would actually have happened
+
+The 915 real `permissionGuard` would-have-refused lines in the pm2 log on 181,
+re-evaluated for the same caller's role against the corrected key:
+
+| | Requests |
+|---|---|
+| Logged as would-have-refused | **915** |
+| Would now **pass**, purely because the key was corrected | **113** |
+| Would **still** be refused after the fix | **802** |
+
+And of those 802, **789 are one key**: `campaign.action.summary`, for `AGENT`.
+The rest: `video.action.create` 8, `video.action.delete` 3,
+`contact.action.edit` 1, `account_setting.access.USER.action.edit` 1.
+
+So for the four areas this switch controls, after the key fix, the whole log
+window contains **exactly one** request that would still be refused
+(`contact.action.edit` ×1). `campaign.action.summary` is **not** covered by this
+switch — `campaignRoute` still has its own `mcmShadow`.
 
 ---
 
@@ -291,19 +420,37 @@ that had the hard-coded constant. The other report-mode routers
 are **not** covered by this switch; they are listed in the table and are a
 follow-up.
 
-### Recommended order, given the measurements
+### Recommended flip order
 
-1. **Do not use `all` or `inherit` yet.** Either would refuse every non-owner
-   role on all 11 Numbers routes and both Call-queue routes, on every plan,
-   because of the key-shape bug in section 5.
-2. Fix the two key shapes first — either correct the routers to the shape the
-   tree uses, or reseed the trees to the shape the routers ask for. That is a
-   decision about which is canonical and is **not** made in this lane.
-3. `contacts` is the safest first area: its key shape is correct and
-   `contact.action.*` is granted on 5–8 of 17 plans.
-4. Before any area is switched on, read a week of the existing
-   `permissionGuard: report mode, would have refused` log lines for that area.
-   They already exist — that is what report mode has been doing.
+**Nothing has been flipped. This is a recommendation, not an action.**
+
+1. **Deploy the key fix first, still in report mode.** `didroute-keys` and
+   `callqueue-keys` in the dist patcher. This changes no refusal — every guard
+   involved is in report mode — but it makes the log tell the truth. Today 113
+   of the 915 log lines are noise from a key that could never match.
+2. **Watch the would-have-refused log for a clean window.** The count to watch
+   is `permissionGuard … "reason":"refused"` for the four areas. `"reason":
+   "missing"` should fall to **0** once the fix is live; if it does not, a key
+   was missed and the build gate in `permission-key-shape-test.cjs` will say so.
+   ```
+   ssh root@104.194.8.181 'grep "permissionGuard: report mode" /root/.pm2/logs/default-api-error-23.log \
+     | grep -c "\"reason\":\"missing\""'      # expect 0 after the fix
+   ```
+3. **Flip one area at a time**, smallest blast radius first. On the evidence
+   above the order is `queues` → `numbers` → `sites` → `contacts`: after the fix
+   the log window holds zero would-be refusals for the first three and exactly
+   one for contacts.
+   ```
+   ROUTE_PERMISSION_ENFORCE=queues            # then restart default-api
+   ```
+4. **Leave `all` and `inherit` until last.** Both pull in every area at once,
+   and `inherit` additionally hands the four areas to `PERMISSION_ENFORCE`,
+   which is already `enforce`.
+5. **`campaign.action.summary` is the real remaining blocker** — 789 of the 802
+   post-fix refusals, all `AGENT`. It is **not** covered by this switch.
+   Whoever takes on `campaignRoute` should decide whether AGENT is genuinely
+   meant to be denied campaign summaries, or whether that is a second seeding
+   error, **before** campaign enforcement is contemplated.
 
 ---
 

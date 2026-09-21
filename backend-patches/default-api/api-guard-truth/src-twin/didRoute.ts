@@ -14,7 +14,8 @@ import { AuditTrail, NUMBER_RULES } from "@/middlewares/AuditTrail";
 import { RequirePermission } from "@/middlewares/PermissionGuard";
 import { routeGuardMode } from "@/helpers/routeGuardMode";
 // Per-operation permissions (audit row 9.4). ROUTE_PERMISSION_ENFORCE decides report vs enforce; default report.
-const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action";
+// Was "virtual_numbers.access.VIRTUAL_NUMBER.action", a path no seeded tree has; the trees and the website use this one.
+const NUMBERS = "virtual_numbers.action";
 const shadow = routeGuardMode("numbers");
 
 const didRoute = express.Router();

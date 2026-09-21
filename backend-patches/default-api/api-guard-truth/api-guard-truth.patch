@@ -1,7 +1,7 @@
 From 531af18890110433fb92a49092f193252d8825bd Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 08:37:36 +0000
-Subject: [PATCH 1/2] API guard truth: one env switch for the shadow guards,
+Subject: [PATCH 1/3] API guard truth: one env switch for the shadow guards,
  auth on didw/list, a narrowed public plan list
 
 Measured on 181 (reliablesite, /var/www/prod/default-api) before anything was
@@ -314,7 +314,7 @@ index 2bfd172..8db8e51 100644
 From 75cdc44869ba35746d2f449a3a4b56e67b80ff0a Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 08:55:50 +0000
-Subject: [PATCH 2/2] PublicPlanFields: lazy-require jsonwebtoken and make the
+Subject: [PATCH 2/3] PublicPlanFields: lazy-require jsonwebtoken and make the
  session check injectable
 
 The plan list is public, so this middleware never refuses - it only decides
@@ -381,6 +381,93 @@ index a8e1cf6..9f8b85e 100644
  };
  
  export default PublicPlanFields;
+-- 
+2.43.0
+
+
+From 581dd4cdf68ac11c21a7655f38891ff8efcd591c Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:18:40 +0000
+Subject: [PATCH 3/3] Guard keys: ask for the path the seeded trees actually
+ store
+
+The coordinator's decision, 21 Sep: the trees are canonical, the router key
+strings are the bug. Changing data in 82 tenant databases to match a typo in
+code would be the wrong direction.
+
+Both routers built every key from one constant, so 13 call sites move with two
+edits:
+
+  didRoute      virtual_numbers.access.VIRTUAL_NUMBER.action -> virtual_numbers.action
+  callQueueRoute  phone_system_action.access.QUEUE.action    -> phone_system_action.action
+
+The trees store virtual_numbers.action.{assign_number,buy,release,
+remove_forwarding,set_forwarding,update_forwarding,view} and
+phone_system_action.action.{add,delete,edit,view}. access.QUEUE is a boolean
+area gate, not a path to verbs, which is why walking through it reached nothing.
+
+The website already agreed with the trees, and it makes the same distinction the
+routers missed: router/index.tsx uses `feature: phone_system_action.access.QUEUE`
+for the area and `permission: phone_system_action.action.view` for the verb, and
+asks for virtual_numbers.action.view with no access level at all.
+
+The live log proves it independently of any reading of the trees. The guard
+writes its own reason code, and across 915 permissionGuard would-have-refused
+lines on 181 the split is exact: all 113 "missing" are one of these broken
+shapes, all 801 "refused" are not, zero exceptions. "missing" means the path was
+not found; "refused" means it was found and false.
+
+Effect, re-evaluating those same 915 real requests for the same caller's role:
+113 become passes, 802 would still be refused, and 789 of those 802 are one key,
+campaign.action.summary for AGENT, which this switch does not cover.
+
+Blast radius of flipping ROUTE_PERMISSION_ENFORCE, against the 8 real seeded
+trees per role: keys refused on every tree fall from 13 to 0 for AGENT, MANAGER
+and SUB-ADMIN alike. Per area after the fix: numbers 0, contacts 0, sites 0,
+queues 0.
+
+These guards stay in REPORT mode. Nothing starts refusing.
+
+A correction to my own earlier measurement: I reported 17 seeded trees per role.
+There are 17 role_features rows but 9 have permission = NULL, so there are 8 real
+trees. The first pass parsed the NULLs as empty trees and counted them as
+refusals, which made the numbers worse than reality. A NULL row is not a refusal
+- selectTree falls through to the next candidate.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/routers/callQueueRoute.ts | 3 ++-
+ src/routers/didRoute.ts       | 3 ++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 3e408de..8d88ae1 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -6,7 +6,8 @@ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+ import { routeGuardMode } from "@/helpers/routeGuardMode";
+ // Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+-const QUEUES = "phone_system_action.access.QUEUE.action";
++// Was "phone_system_action.access.QUEUE.action", but access.QUEUE is a boolean area gate; the verbs live here.
++const QUEUES = "phone_system_action.action";
+ const shadow = routeGuardMode("queues");
+ const callQueueRoute = express.Router();
+ 
+diff --git a/src/routers/didRoute.ts b/src/routers/didRoute.ts
+index 14e36d4..abe4fe9 100644
+--- a/src/routers/didRoute.ts
++++ b/src/routers/didRoute.ts
+@@ -14,7 +14,8 @@ import { AuditTrail, NUMBER_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+ import { routeGuardMode } from "@/helpers/routeGuardMode";
+ // Per-operation permissions (audit row 9.4). ROUTE_PERMISSION_ENFORCE decides report vs enforce; default report.
+-const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action";
++// Was "virtual_numbers.access.VIRTUAL_NUMBER.action", a path no seeded tree has; the trees and the website use this one.
++const NUMBERS = "virtual_numbers.action";
+ const shadow = routeGuardMode("numbers");
+ 
+ const didRoute = express.Router();
 -- 
 2.43.0
 

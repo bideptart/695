@@ -6,7 +6,8 @@ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
 import { RequirePermission } from "@/middlewares/PermissionGuard";
 import { routeGuardMode } from "@/helpers/routeGuardMode";
 // Per-operation permissions (audit row 9.4) - see didRoute for the switch.
-const QUEUES = "phone_system_action.access.QUEUE.action";
+// Was "phone_system_action.access.QUEUE.action", but access.QUEUE is a boolean area gate; the verbs live here.
+const QUEUES = "phone_system_action.action";
 const shadow = routeGuardMode("queues");
 const callQueueRoute = express.Router();
 

@@ -78,6 +78,30 @@ FIXES = {
         ),
         "what": "only an administrator may save a company settings section",
     },
+    "didroute-keys": {
+        "rel": "routers/didRoute.js",
+        "md5_before": "b6e56b547b736310cc0a9a8dc78c53cf",
+        # every occurrence, and the count is pinned
+        "replace_all": ("virtual_numbers.access.VIRTUAL_NUMBER.action.", "virtual_numbers.action."),
+        "expect_count": 11,
+        "sentinels": [
+            "PermissionGuard_1.RequirePermission",
+            'didRoute.post("/create-order", AuthMiddleware_1.default',
+        ],
+        "what": "11 Numbers guard keys corrected to the shape the seeded trees store",
+    },
+    "callqueue-keys": {
+        "rel": "routers/callQueueRoute.js",
+        "md5_before": "e409dee03a3ed6bf5bbe3fd772c090f4",
+        # access.QUEUE stays: it is the boolean area gate. Only the verb path moves.
+        "replace_all": ("phone_system_action.access.QUEUE.action", "phone_system_action.action"),
+        "expect_count": 5,
+        "sentinels": [
+            "mcmAddOrEdit",
+            "const mcmShadow = { mode: \"report\" }",
+        ],
+        "what": "Call-queue guard keys corrected (2 live call sites, 3 in dead commented wiring)",
+    },
 }
 
 
@@ -137,13 +161,21 @@ def run_fix(name, fix, root, apply_it):
             return 1
     print(f"    sentinels: {len(fix['sentinels'])}/{len(fix['sentinels'])} present")
 
-    count = text.count(fix["anchor"])
-    if count != 1:
-        print(f"    REFUSED: anchor matched {count} times, expected exactly 1")
-        return 1
-    print("    anchor  : matched exactly once")
-
-    new = text.replace(fix["anchor"], fix["replace"], 1)
+    if "replace_all" in fix:
+        old, repl = fix["replace_all"]
+        count = text.count(old)
+        if count != fix["expect_count"]:
+            print(f"    REFUSED: found {count} occurrence(s), expected exactly {fix['expect_count']}")
+            return 1
+        print(f"    occurrences: exactly {count}, as expected")
+        new = text.replace(old, repl) + f"\n/*{MARKER}*/\n"
+    else:
+        count = text.count(fix["anchor"])
+        if count != 1:
+            print(f"    REFUSED: anchor matched {count} times, expected exactly 1")
+            return 1
+        print("    anchor  : matched exactly once")
+        new = text.replace(fix["anchor"], fix["replace"], 1)
     if "needs_import" in fix:
         find, repl, token = fix["needs_import"]
         if token not in new:

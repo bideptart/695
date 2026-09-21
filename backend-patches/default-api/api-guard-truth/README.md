@@ -11,6 +11,42 @@ why enforcement should **not** simply be switched on yet.
 
 ---
 
+---
+
+## THE RULE: these are dist patchers ONLY. Do not rebuild default-api from source.
+
+**Two independent lanes have now proved the same thing: the live compiled
+JavaScript on 181 is AHEAD of every committed branch.** `dist/` has been
+hand-patched repeatedly and those changes were never absorbed back into source.
+
+Measured on 181: **44 compiled files carry an `MCM_*` hand-patch marker**, across
+**31 distinct markers**. For this lane's files the drift includes **authentication
+that exists only in the compiled bytes**.
+
+> **A `npm run build` followed by a deploy would silently revert all of it.**
+> For this lane that means `POST /api/didw/order` — which places a **real carrier
+> order** — plus `/reservation/general` and `/reservation/quantity` would go back
+> to answering the open internet with no login, and the B-NEW-4 fail-closed
+> permission gate would disappear.
+
+So, until the rescued live changes are committed to source and verified:
+
+1. **Apply these packages as dist patchers only.** Never as a rebuild.
+2. **Do not run `npm run build` and deploy `default-api`** from any branch.
+3. The live bytes this lane depends on are copied, read-only and md5-verified,
+   into `backend-patches/default-api/rescued-dist-only-source/` — see
+   `MANIFEST-api-guard-truth.md` there for the file list, the md5s, and the
+   proof of what each one has that no branch has.
+4. The bundle in this folder is the **source twin** of the dist patches: it
+   exists so the fix is reviewable and so a future rebuild does not lose it. It
+   is **not** a licence to rebuild today.
+
+The source commit in the bundle deliberately re-adds the `auth` that live has
+and source lost, so that whenever the rebuild does finally happen it cannot
+regress those three routes. That is a mitigation, not a green light.
+
+---
+
 ## What is in this folder
 
 | File | What it is |
@@ -49,10 +85,17 @@ git log -p FETCH_HEAD
 |---|---|---|
 | `didw-list` | `dist/routers/didWRoute.js` | `POST /api/didw/list` requires a signed-in caller |
 | `settings-admin` | `dist/routers/TenantRouter/tenantCompanySettings.js` | `POST /api/tenant/user/company-settings/save` requires an administrator |
+| `didroute-keys` | `dist/routers/didRoute.js` | 11 Numbers guard keys corrected to the shape the seeded trees store |
+| `callqueue-keys` | `dist/routers/callQueueRoute.js` | Call-queue guard keys corrected (2 live call sites; 3 more in dead commented wiring) |
 
-The dist patcher deliberately does **not** carry items 1, 2, 4 or 5. Those are
-source changes for the next real build; patching 86 call sites in compiled
-JavaScript by hand would be far riskier than the problem it solves.
+The two `*-keys` fixes **change no refusal**: every guard involved is in report
+mode. They stop the guard asking for a key that could never match, which today
+makes 113 of the 915 report-mode log lines on 181 pure noise.
+
+The dist patcher deliberately does **not** carry the `ROUTE_PERMISSION_ENFORCE`
+switch or the plan-list narrowing. Those are source changes for the next real
+build; patching 86 call sites in compiled JavaScript by hand would be far riskier
+than the problem it solves.
 
 ### Warning that matters more than the rest
 
@@ -72,6 +115,8 @@ authentication from that route.** The same is true of
 |---|---|---|
 | `dist/routers/didWRoute.js` | `a6abd6de3db828d4736b3e1c794bb8f7` | `cf85185886a83799e53abb35bbe64350` |
 | `dist/routers/TenantRouter/tenantCompanySettings.js` | `f4e1d0f0608908409aad6fab15b8f291` | `cc0b09a92f9b652074f2c47cfd4be3f3` |
+| `dist/routers/didRoute.js` | `b6e56b547b736310cc0a9a8dc78c53cf` | `bb4c980d5106644712ba5c4250a8d7ee` |
+| `dist/routers/callQueueRoute.js` | `e409dee03a3ed6bf5bbe3fd772c090f4` | `15865394a855dbfe43b3081d83a0fe78` |
 
 The patcher pins the "before" values and **refuses** a file that does not match.
 If it refuses, the live file has drifted since 21 Sep — re-read it and rebuild
@@ -186,7 +231,37 @@ print("kept ok  :", all(k in r for k in ("uuid","plan_name","cost","tier")))'
 # logged-OUT browser and confirm the plan cards still render with prices.
 ```
 
-### D. The env switch must still be off
+### D. The key fix — prove it by the guard's own reason code
+
+The key fix changes no refusal, so there is no 403 to look for. The proof is in
+the log: the guard writes `"reason":"missing"` when the dotted path is not found
+and `"reason":"refused"` when it is found and false.
+
+```bash
+L=/root/.pm2/logs/default-api-error-23.log
+
+# BEFORE the patch (measured 21 Sep): 113 "missing", 801 "refused", 1 "scope"
+ssh root@104.194.8.181 "grep 'permissionGuard: report mode' $L | grep -c '\"reason\":\"missing\"'"
+
+# AFTER the patch and a restart, exercise the Numbers and Call-queue screens as a
+# NON-admin, then count again. The count of NEW "missing" lines must be 0.
+ssh root@104.194.8.181 "grep 'permissionGuard: report mode' $L | tail -200 | grep -c '\"reason\":\"missing\"'"
+
+# CONTROL - the guard is still running and still logging at all.
+# "refused" lines must keep appearing, or the absence of "missing" proves nothing.
+ssh root@104.194.8.181 "grep 'permissionGuard: report mode' $L | tail -200 | grep -c '\"reason\":\"refused\"'"
+
+# CONTROL - the old key shape must be gone from the running file, and the count
+# of guards must be unchanged (the patch corrected keys, it did not remove guards).
+ssh root@104.194.8.181 "grep -c 'virtual_numbers.access.VIRTUAL_NUMBER' /var/www/prod/default-api/dist/routers/didRoute.js"   # expect 0
+ssh root@104.194.8.181 "grep -c 'RequirePermission' /var/www/prod/default-api/dist/routers/didRoute.js"                        # expect 11, same as before
+```
+
+That second control is the important one. A drop in `"missing"` to zero could
+also mean the guard stopped running; only a continuing stream of `"refused"`
+lines rules that out.
+
+### E. The env switch must still be off
 
 ```bash
 ssh root@104.194.8.181 'grep -c ROUTE_PERMISSION_ENFORCE /var/www/prod/default-api/.env'
