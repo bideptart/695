@@ -118,3 +118,127 @@ export const describeStarter = (
   const template = templateForRole(map, roleId, templates);
   return template ? `Starts with the "${template.name || 'unnamed'}" template.` : '';
 };
+
+/* ---- The EDIT path ------------------------------------------------------
+ *
+ * Everything above is the ADD path and has been shipped since `efc7fd93`. What
+ * was missing is what happens when an EXISTING person's role changes: nothing
+ * did. An admin moving somebody onto Supervisor got the role and none of the
+ * settings that role is supposed to start with, and no mention that a template
+ * existed.
+ *
+ * THREE RULES, and they are the whole design:
+ *
+ *   EXPLICIT   it is offered, never applied. A role change that silently
+ *              rewrote somebody's phone settings is the opposite of what the
+ *              lock work is for.
+ *   PREVIEWED  every key that would change is listed by name before anything
+ *              is sent.
+ *   NEVER OVERWRITES A CHOICE  a key the person already holds is left exactly
+ *              as it is and is reported as skipped. A starter template is a
+ *              starting point; somebody who has been here a year is past it.
+ */
+
+/** One key a starter template would add to a person who has no answer for it. */
+export interface StarterChange {
+  /** The top-level settings key. */
+  key: string;
+  /** Plain English, for the preview list. */
+  label: string;
+  /** What the template would set it to. */
+  to: unknown;
+}
+
+export interface StarterOffer {
+  /** The template the new role links to, or null when it links to none. */
+  template: StarterTemplate | null;
+  /** Keys the person has no answer for. These are what would be added. */
+  adds: StarterChange[];
+  /** Keys the person has already chosen. These are never touched. */
+  keeps: StarterChange[];
+  /**
+   * The settings blob to send, or null when there is nothing to add. It is the
+   * person's own settings with only the `adds` merged in, so a save built from
+   * it cannot lose anything the person already had.
+   */
+  settings: Record<string, unknown> | null;
+}
+
+/* The same prettifier the rest of the product uses for a settings key, without
+   importing the policy tables: this module is pure and has no dependencies, and
+   a template may carry keys no policy table knows about. */
+const KEY_LABELS: Record<string, string> = {
+  recording: 'call recording',
+  transcription: 'automatic transcription',
+  ai_call_monitoring: 'AI call monitoring',
+  display_number: 'the number people show',
+  operational_hours: 'opening hours',
+  voicemail_pin: 'the voicemail rule',
+  international_calling: 'international dialling',
+};
+
+const labelFor = (key: string): string => KEY_LABELS[key] || String(key).replace(/_/g, ' ');
+
+/**
+ * What the new role's template would do to this person, without doing it.
+ *
+ * `currentSettings` is the person's settings blob as the drawer loaded it. A key
+ * the person holds — including one they explicitly set to `false` — counts as an
+ * answer and is never replaced. A key stored as `null` is not an answer, which
+ * is the same reading the C5 resolver takes of a person's node.
+ */
+export const offerStarterOnRoleChange = ({
+  currentSettings,
+  map,
+  roleId,
+  templates,
+}: {
+  currentSettings: unknown;
+  map: RoleTemplateMap;
+  roleId: string | null | undefined;
+  templates: StarterTemplate[];
+}): StarterOffer => {
+  const template = templateForRole(map, roleId, templates);
+  const starter = settingsFromTemplate(template);
+  const current =
+    currentSettings && typeof currentSettings === 'object' && !Array.isArray(currentSettings)
+      ? (currentSettings as Record<string, unknown>)
+      : {};
+
+  if (!template || !starter) return { template, adds: [], keeps: [], settings: null };
+
+  const adds: StarterChange[] = [];
+  const keeps: StarterChange[] = [];
+
+  Object.keys(starter).forEach((key) => {
+    const change = { key, label: labelFor(key), to: starter[key] };
+    const held = current[key];
+    if (held === undefined || held === null) adds.push(change);
+    else keeps.push(change);
+  });
+
+  if (adds.length === 0) return { template, adds, keeps, settings: null };
+
+  const settings: Record<string, unknown> = { ...current };
+  adds.forEach((change) => {
+    settings[change.key] = change.to;
+  });
+  return { template, adds, keeps, settings };
+};
+
+/** The sentence above the preview. Never a bare "a template will be applied". */
+export const describeStarterOffer = (offer: StarterOffer): string => {
+  if (!offer.template) return '';
+  const name = offer.template.name || 'unnamed';
+  if (offer.adds.length === 0) {
+    return `This role starts with the "${name}" template, and this person already has a setting of their own for everything in it. Nothing would change.`;
+  }
+  const names = offer.adds.map((change) => change.label);
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  const kept =
+    offer.keeps.length > 0
+      ? ` ${offer.keeps.length} setting${offer.keeps.length === 1 ? '' : 's'} they chose themselves would be left alone.`
+      : '';
+  return `This role starts with the "${name}" template. It would set ${list} for this person.${kept}`;
+};

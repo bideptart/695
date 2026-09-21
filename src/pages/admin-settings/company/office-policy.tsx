@@ -57,6 +57,16 @@ import {
   type OfficePolicySection,
 } from '@/lib/site-policy-api';
 import { siteList } from '@/services/api';
+import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
+import {
+  buildApplyScopeRequest,
+  runIdFor,
+  scopableFields,
+  type ApplyScope,
+  type ScopePlan,
+} from '@/lib/company-apply-scope';
+import { probeApplyScope, runApplyScope } from '@/lib/apply-scope-api';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   voicemail_pin: 'voicemail',
@@ -211,6 +221,23 @@ const OfficePolicy = () => {
     setValue('settings', next, { shouldDirty: true });
   };
 
+    /* WHO DOES THIS APPLY TO. The same question the company level asks, asked
+     here too: an office default that changes is a parent default that changes.
+     Both save triggers go through it — the header button and the form submit —
+     because a dialog one of two buttons skips is not a dialog. */
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [endpointPresent, setEndpointPresent] = useState(false);
+  const { users: directoryUsers = [], ensureUsersDirectory } = useUsersDirectory();
+  useEffect(() => {
+    let live = true;
+    probeApplyScope().then((present) => {
+      if (live) setEndpointPresent(present);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: async () => {
       let savedCount = 0;
@@ -275,6 +302,35 @@ const OfficePolicy = () => {
       });
     },
   });
+
+  /* The rules this save moves, from the feature table. Nothing governed moved
+     means there is nobody to ask about, so the save goes straight through. */
+  const changingFields = () => scopableFields(settings, 'office');
+
+  const askScope = () => {
+    if (changingFields().length === 0) {
+      save();
+      return;
+    }
+    ensureUsersDirectory?.();
+    setScopeOpen(true);
+  };
+
+  /* Saved first, then the plan is run. The plan for "only new people" was built
+     from the office's settings as they are NOW, which is what pinning somebody
+     where they are means. */
+  const onScopeConfirm = (scope: ApplyScope, plan: ScopePlan) => {
+    setScopeOpen(false);
+    save(undefined, {
+      onSuccess: () => {
+        if (plan.nothingToWrite || !endpointPresent) return;
+        void runApplyScope(buildApplyScopeRequest(plan, runIdFor(plan))).then((result) => {
+          handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
+        });
+      },
+    });
+    void scope;
+  };
 
   const ruleRows = (section: OfficePolicySection, what: string) => {
     const field = SECTION_FIELD[section];
@@ -389,7 +445,7 @@ const OfficePolicy = () => {
             type="button"
             variant="primary"
             disabled={saving || !isDirty || policiesError || companyError}
-            onClick={() => save()}
+            onClick={() => askScope()}
           >
             {saving ? 'Saving…' : 'Save office rules'}
           </Button>
@@ -402,7 +458,7 @@ const OfficePolicy = () => {
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            save();
+            askScope();
           }}
         >
           {policiesError || companyError ? (
@@ -632,6 +688,21 @@ const OfficePolicy = () => {
           ) : null}
         </form>
       </FormProvider>
+
+      <ApplyScopeDialog
+        open={scopeOpen}
+        setOpen={setScopeOpen}
+        level="office"
+        companySettings={settings}
+        previousCompanySettings={buildDraft(companyDefaults?.settings || {}, rows)}
+        people={directoryUsers.filter(
+          (person: any) => String(person?.site_uuid || person?.user_info?.site_uuid || '') === locationId,
+        )}
+        fields={changingFields()}
+        endpointPresent={endpointPresent}
+        saving={saving}
+        onConfirm={onScopeConfirm}
+      />
     </AdminPage>
   );
 };
