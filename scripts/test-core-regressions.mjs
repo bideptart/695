@@ -95,6 +95,12 @@ try {
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
     'backend-patches/account-people-truth/tests/decisions.test.cjs',
     'backend-patches/account-people-truth/tests/patcher.test.cjs',
+    /* express    the same three middlewares MOUNTED on a real Express app and
+                  driven over a loopback socket: ordering, req.auth population,
+                  the JSON body and the real status codes. The pure decisions
+                  above cannot see any of that. Falls back to a node:http chain
+                  runner where express does not resolve, and prints which. */
+    'backend-patches/account-people-truth/tests/express.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
