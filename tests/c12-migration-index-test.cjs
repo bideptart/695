@@ -203,7 +203,7 @@ const guardKey = (row) => {
 
 /** THE MUTANT: the plain UNIQUE (company_uuid, extension) this migration used
     to carry. Both columns are NOT NULL on 181, so every row gets a key. */
-const plainKey = (row) => `${row.company_uuid} ${String(row.extension)}`;
+const plainKey = (row) => `${row.company_uuid}\u0000${String(row.extension)}`;
 
 /** What MySQL would do: the first repeated non-NULL key, or null for "builds". */
 const firstCollision = (rows, key) => {
