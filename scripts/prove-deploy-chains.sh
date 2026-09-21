@@ -168,6 +168,27 @@ DA="$R/default-api"
 TA="$R/tenant-api"
 BPC1="$BP/c1-guard-dist"
 
+# ---------------------------------------------------------------------------
+head2 "0b. PRE-FLIGHT: a symbol C7 reads, in a file nothing in this release patches"
+# c7-delete-keeps-routing derives a number's owner through
+# `exports.__mcmOwnerFromRouting` in dist/models/DIDNumber.js. No package in
+# this release writes that file, so if the symbol is not there - or is there
+# twice - C7 is reading something nobody in this programme put there. C7 itself
+# refuses exit 3 without it; this catches it before a single hop runs.
+DIDMODEL="$D/models/DIDNumber.js"
+check "DIDNumber.js is on the replica" "present" \
+  "$([ -f "$DIDMODEL" ] && echo present || echo absent)"
+check "DIDNumber.js is the file C7 was written against" \
+  "c090b57dc8d88dda3e1841aaae17f295" "$(md5 "$DIDMODEL")"
+check "exports.__mcmOwnerFromRouting occurs EXACTLY once" "1" \
+  "$(grep -c 'exports\.__mcmOwnerFromRouting' "$DIDMODEL" 2>/dev/null; true)"
+# THE CONTROL. A zero, or a one, proves nothing until the same search finds
+# something known to be absent and something known to be there.
+check "the control: a symbol that is NOT in this file reads as 0" "0" \
+  "$(grep -c 'exports\.__mcmZzqqNotARealSymbol' "$DIDMODEL" 2>/dev/null; true)"
+check "the control: a symbol that IS in this file is found" "1" \
+  "$([ "$(grep -c 'DIDNumber' "$DIDMODEL" 2>/dev/null; true)" -gt 0 ] && echo 1 || echo 0)"
+
 # A hop. Runs a real patcher against the replica and records the md5 ladder.
 #
 #   hop <label> <file-under-replica> <expected-before> <command...>
@@ -316,9 +337,21 @@ hop "account-people-truth" "default-api/dist/controllers/UserController.js" \
   "658852094e6598ad7a11d4bd7fc7d5d0" \
   bash "$BP/account-people-truth/apply-dist.sh" "$DA" --apply
 roll bash "$BP/account-people-truth/apply-dist.sh" "$DA" --rollback
+# The UserController.js order is FORCED, not chosen. c6b pins the WHOLE file
+# and refuses anything else; c7 now does too (RC2 phase 3). So c6b/user must go
+# on before c7, and c6b/person-delete-routing LAST of the three.
+hop "c6b user-controller" "default-api/dist/controllers/UserController.js" "-" \
+  python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" \
+    --root "$DA" --apply
+roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" --root "$DA" --rollback
 hop "c7-delete-keeps-routing" "default-api/dist/controllers/UserController.js" "-" \
   python3 "$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py" \
     --target "$D/controllers/UserController.js" --apply
+rollraw "python3 '$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py' --target '$D/controllers/UserController.js' --rollback \"\$(ls -1t '$D'/controllers/UserController.js.bak-c7-delete-keeps-routing-* | head -1)\""
+hop "c6b person-delete-routing LAST" "default-api/dist/controllers/UserController.js" "-" \
+  python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py" \
+    --root "$DA" --apply
+roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py" --root "$DA" --rollback
 hop "c14-reserved-role-names" "default-api/dist/controllers/Roles/index.js" \
   "009cd40eb17f207677f07795d118f1d3" \
   python3 "$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py" \
@@ -363,6 +396,11 @@ hop "c6 person-purge" "default-api/dist/services/DeletedUserService.js" \
 roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_person_purge.py" --root "$DA" --rollback
 
 # ---- step 8: C10 ----------------------------------------------------------
+hop "c6b did-controller THIRD" "default-api/dist/controllers/DID/DidController.js" \
+  "0e895ba5c57236e7a3a20cb92ccedb1f" \
+  python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_did_controller.py" --root "$DA" --apply
+roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_did_controller.py" --root "$DA" --rollback
+
 hop "c10 voicemail pin policy" "default-api/dist/middlewares/VoicemailPinPolicy.js" \
   "770c85807b8ffa8b64c5a41bccf8a172" \
   python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_pin_policy.py" --root "$DA" --apply
@@ -427,6 +465,45 @@ hop "crm integration health" "crm-integration-api/dist/src/index.js" "-" \
   python3 "$BP/crm-integration-api/patch_integration_health.py" \
     --path "$R/crm-integration-api/dist/src/index.js" --apply
 roll bash "$BP/crm-integration-api/rollback-integration-health.sh" --apply --path "$R/crm-integration-api/dist/src/index.js"
+
+head2 "3b. the refusals that have to happen, each with an acceptance beside it"
+# A whole-file mismatch used to be a NOTE in c7 and c14: they patched a file
+# they had not checked and said so in passing. Both refuse exit 3 now. The
+# CONTROL is the accepted case: without it, exit 3 would only mean "it refuses
+# everything".
+FOREIGN="$WORK/foreign"
+rm -rf "$FOREIGN"; mkdir -p "$FOREIGN/controllers/Roles" "$FOREIGN/models" "$FOREIGN/lib"
+tar -xzf "$CLOSURE" -C "$FOREIGN" --strip-components=2 \
+    default-api/dist/controllers/UserController.js \
+    default-api/dist/controllers/Roles/index.js \
+    default-api/dist/models/DIDNumber.js 2>/dev/null
+printf '\n// a byte nobody in this programme wrote\n' >> "$FOREIGN/controllers/UserController.js"
+printf '\n// a byte nobody in this programme wrote\n' >> "$FOREIGN/controllers/Roles/index.js"
+before_u="$(md5 "$FOREIGN/controllers/UserController.js")"
+python3 "$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py" \
+  --target "$FOREIGN/controllers/UserController.js" --apply > "$LOGS/c7-refusal.log" 2>&1
+check "c7 REFUSES a whole-file mismatch, exit 3" "3" "$?"
+check "c7 wrote nothing" "$before_u" "$(md5 "$FOREIGN/controllers/UserController.js")"
+grep -q "REFUSED: whole-file md5 is" "$LOGS/c7-refusal.log"
+check "  and says which md5 it found and which it accepts" "0" "$?"
+before_r="$(md5 "$FOREIGN/controllers/Roles/index.js")"
+python3 "$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py" \
+  --target "$FOREIGN/controllers/Roles/index.js" --apply > "$LOGS/c14-refusal.log" 2>&1
+check "c14 REFUSES a whole-file mismatch, exit 3" "3" "$?"
+check "c14 wrote nothing" "$before_r" "$(md5 "$FOREIGN/controllers/Roles/index.js")"
+# THE CONTROLS. The same trees with the extra byte taken off must be accepted.
+CTRL="$WORK/refusal-control"
+rm -rf "$CTRL"; mkdir -p "$CTRL/controllers/Roles" "$CTRL/models" "$CTRL/lib"
+tar -xzf "$CLOSURE" -C "$CTRL" --strip-components=2 \
+    default-api/dist/controllers/UserController.js \
+    default-api/dist/controllers/Roles/index.js \
+    default-api/dist/models/DIDNumber.js 2>/dev/null
+python3 "$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py" \
+  --target "$CTRL/controllers/UserController.js" --apply > "$LOGS/c7-control.log" 2>&1
+check "  CONTROL: c7 accepts the same tree unaltered" "0" "$?"
+python3 "$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py" \
+  --target "$CTRL/controllers/Roles/index.js" --apply > "$LOGS/c14-control.log" 2>&1
+check "  CONTROL: c14 accepts the same tree unaltered" "0" "$?"
 
 head2 "4. the FULLY patched tree loads"
 # Run on the fully patched tree, never per package: RequireWorkdayPermission

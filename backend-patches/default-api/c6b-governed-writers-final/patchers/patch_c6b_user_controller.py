@@ -67,7 +67,16 @@ import _patchkit as kit  # noqa: E402
 
 MARKER = "MCM_C6B_GOVERNED_FIELD"
 REL = "dist/controllers/UserController.js"
-KNOWN_MD5 = "b346ec0601c72e79bf94fdd17a98aa4d"
+# One entry per POSITION IN THE CHAIN, re-cut in RC2 phase 3 by replaying the
+# whole consolidated deploy order on one replica of 181's 21 Sep bytes. The
+# lane measured this patcher on its own; the deploy order puts two packages on
+# UserController.js before it. Neither hash replaces the other.
+KNOWN_MD5 = {
+    "b346ec0601c72e79bf94fdd17a98aa4d":
+        "181 on 21 Sep 2026, nothing else applied - what the lane measured",
+    "fbf01b0c2eedcf0c9ad5831efec05d1d":
+        "after D-1 settings-privilege and account-people-truth - the deploy order",
+}
 
 GUARD_SOURCE = os.path.join(HERE, "..", "src", "governedFieldGuard.js")
 GUARD_REL = "dist/services/governedFieldGuard.js"

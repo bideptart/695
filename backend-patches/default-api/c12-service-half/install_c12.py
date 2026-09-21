@@ -177,7 +177,10 @@ EDITS = [
         "pre_md5": {
             "b346ec0601c72e79bf94fdd17a98aa4d": "live on 181, nothing else applied",
             "739699b954badc5439c945acb7652d86":
-                "after D-1, account-people-truth and c7-delete-keeps-routing - the deploy order",
+                "after D-1, account-people-truth and c7-delete-keeps-routing",
+            "4f182a38093ba70ef0397ad3d3c5a5d6":
+                "the same plus c6b/user-controller and c6b/person-delete-routing"
+                " - the deploy order once security/governed-writers-final is in",
         },
         "block_from": "    restore(req, res) {",
         "block_to": "    roles(req, res) {",

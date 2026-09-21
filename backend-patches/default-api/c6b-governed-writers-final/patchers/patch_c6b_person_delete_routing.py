@@ -65,7 +65,16 @@ import _patchkit as kit  # noqa: E402
 
 MARKER = "MCM_C6B_ROUTING_AUDIT"
 REL = "dist/controllers/UserController.js"
-KNOWN_MD5 = "21c49b549b22d642db3b8271cc277a3e"
+# One entry per POSITION IN THE CHAIN, re-cut in RC2 phase 3. The lane measured
+# this patcher with only c6b/user and C7 in front; the consolidated deploy order
+# puts D-1 and account-people-truth in front of those. The RELATIVE order is
+# forced and unchanged: c6b/user -> C7 -> this, LAST of the three.
+KNOWN_MD5 = {
+    "21c49b549b22d642db3b8271cc277a3e":
+        "after c6b/user-controller then C7, measured by the lane on its own",
+    "1accce1e0444a891679926de2ff83c90":
+        "after D-1, account-people-truth, c6b/user-controller and C7 - the deploy order",
+}
 
 LIVE_MD5 = "b346ec0601c72e79bf94fdd17a98aa4d"
 POST_C6B_USER_MD5 = "0889f2dd6f2fcb2e30c5b884f1c64428"

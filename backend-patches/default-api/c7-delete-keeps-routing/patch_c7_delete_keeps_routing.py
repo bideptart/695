@@ -34,6 +34,33 @@ TAG = "c7-delete-keeps-routing"
 EXPECTED_PRE_MD5 = "b346ec0601c72e79bf94fdd17a98aa4d"
 EXPECTED_BLOCK_MD5 = "1e47c2ffbca2d5477babe632deb843d3"
 
+# RC2 phase 3. A whole-file mismatch used to print a NOTE and patch anyway,
+# which meant "the region I own is unchanged" was the only thing anybody had
+# checked. It is a REFUSAL now, exit 3, against a SET with one entry per
+# POSITION IN THE CHAIN. UserController.js is the busiest file in the
+# programme - six packages want it - so the set is how the order is recorded.
+ACCEPTED_PRE_MD5S = {
+    "b346ec0601c72e79bf94fdd17a98aa4d":
+        "181 on 21 Sep 2026, nothing from this programme applied",
+    "0889f2dd6f2fcb2e30c5b884f1c64428":
+        "after c6b/user-controller alone - what c6b's own contract test drives",
+    "1e66fc73f24e9d5aa12a2d55a16b986d":
+        "after D-1 settings-privilege, account-people-truth and c6b/user-controller"
+        " - where the consolidated deploy order puts this step",
+}
+
+
+def accepted_pre(argv):
+    """`--accept-md5 <hex>` ADDS one hash for a single run. It never replaces
+    the set, and there is no blanket override."""
+    out = dict(ACCEPTED_PRE_MD5S)
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            out[argv[index + 1].strip().lower()] = "named on the command line for this run"
+        elif arg.startswith("--accept-md5="):
+            out[arg.split("=", 1)[1].strip().lower()] = "named on the command line for this run"
+    return out
+
 # Lane P's anchor, counted before and after so a reviewer can see it unchanged.
 LANE_P_ANCHOR = "cleanupDeletedUserReferences"
 
@@ -168,10 +195,18 @@ def main():
         print("         written for. Nothing was written.")
         return 3
 
-    if md5(source) != EXPECTED_PRE_MD5:
-        print(f"NOTE: whole-file md5 is not {EXPECTED_PRE_MD5} (the bytes read on 181,")
-        print("      21 Sep 2026). The anchor block still matches exactly, so the")
-        print("      region this patch owns is unchanged. Read the diff before --apply.")
+    allowed = accepted_pre(sys.argv[1:])
+    if md5(source) not in allowed:
+        print(f"REFUSED: whole-file md5 is {md5(source)}. This patcher accepts:")
+        for known, why in allowed.items():
+            print(f"  {known}  {why}")
+        print("      The anchor block matching is NOT enough: it only says the region")
+        print("      this patch owns is unchanged, and says nothing about the rest of")
+        print("      the file it will be written back into. Re-cut the pin as a SET")
+        print("      for this position (scripts/recut-pins-for-deploy-day.md), or pass")
+        print("      --accept-md5 <hex> for one run if the difference is understood.")
+        print("      Nothing was written.")
+        return 3
 
     patched = source.replace(before, after, 1)
 
@@ -218,10 +253,10 @@ def rollback(target, backup):
         return 3
 
     saved = read(backup)
-    if md5(saved) != EXPECTED_PRE_MD5:
-        print(f"NOTE: the backup's md5 is {md5(saved)}, not the {EXPECTED_PRE_MD5}")
-        print("      this patch was written against. Restoring it anyway restores")
-        print("      exactly what was on disk when --apply ran, which is the point.")
+    if md5(saved) not in accepted_pre(sys.argv[1:]):
+        print(f"NOTE: the backup's md5 is {md5(saved)}, which is not a position this")
+        print("      patcher names. Restoring it anyway restores exactly what was on")
+        print("      disk when --apply ran, which is the point of a rollback.")
     if MARKER in saved:
         print(f"REFUSED: {backup} already contains {MARKER}; it is not a pre-patch file.")
         return 3

@@ -32,6 +32,26 @@ TAG = "c14-reserved-role-names"
 # The bytes this patch was written against: Roles/index.js on 104.194.8.181,
 # read 21 September 2026.
 EXPECTED_PRE_MD5 = "009cd40eb17f207677f07795d118f1d3"
+
+# RC2 phase 3. A whole-file mismatch used to print a NOTE and patch anyway, so
+# "the region I own is unchanged" was the only thing anybody had checked. It is
+# a REFUSAL now, exit 3, against a SET with one entry per POSITION IN THE CHAIN.
+ACCEPTED_PRE_MD5S = {
+    "009cd40eb17f207677f07795d118f1d3":
+        "181 on 21 Sep 2026; no other package in this release patches this file",
+}
+
+
+def accepted_pre(argv):
+    """`--accept-md5 <hex>` ADDS one hash for a single run. It never replaces
+    the set, and there is no blanket override."""
+    out = dict(ACCEPTED_PRE_MD5S)
+    for index, arg in enumerate(argv):
+        if arg == "--accept-md5" and index + 1 < len(argv):
+            out[argv[index + 1].strip().lower()] = "named on the command line for this run"
+        elif arg.startswith("--accept-md5="):
+            out[arg.split("=", 1)[1].strip().lower()] = "named on the command line for this run"
+    return out
 EXPECTED_BLOCK_MD5 = "5d8aae8cef50967fc2e80776a6755370"
 
 # Counted before and after so a reviewer can see the rest of the method intact.
@@ -142,10 +162,16 @@ def main():
         print("This file is not the one the patch was written for. Nothing was written.")
         return 3
 
-    if md5(source) != EXPECTED_PRE_MD5:
-        print(f"NOTE: whole-file md5 is not {EXPECTED_PRE_MD5} (the bytes read on 181,")
-        print("      21 Sep 2026). The anchor block still matches exactly, so the")
-        print("      region this patch owns is unchanged. Read the diff before --apply.")
+    allowed = accepted_pre(sys.argv[1:])
+    if md5(source) not in allowed:
+        print(f"REFUSED: whole-file md5 is {md5(source)}. This patcher accepts:")
+        for known, why in allowed.items():
+            print(f"  {known}  {why}")
+        print("      The anchor block matching is NOT enough: it says only that the")
+        print("      region this patch owns is unchanged. Re-cut the pin as a SET for")
+        print("      this position, or pass --accept-md5 <hex> for one run if the")
+        print("      difference is understood. Nothing was written.")
+        return 3
 
     patched = source.replace(before, after, 1)
 
@@ -218,10 +244,10 @@ def rollback(target, backup):
         return 3
 
     saved = read(backup)
-    if md5(saved) != EXPECTED_PRE_MD5:
-        print(f"NOTE: the backup's md5 is {md5(saved)}, not the {EXPECTED_PRE_MD5}")
-        print("      this patch was written against. Restoring it anyway restores")
-        print("      exactly what was on disk when --apply ran, which is the point.")
+    if md5(saved) not in accepted_pre(sys.argv[1:]):
+        print(f"NOTE: the backup's md5 is {md5(saved)}, which is not a position this")
+        print("      patcher names. Restoring it anyway restores exactly what was on")
+        print("      disk when --apply ran, which is the point of a rollback.")
     if MARKER in saved:
         print(f"REFUSED: {backup} already contains {MARKER}; it is not a pre-patch file.")
         return 3

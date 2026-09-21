@@ -624,7 +624,12 @@ is(
   if (!fs.existsSync(file)) return;
   const body = fs.readFileSync(file, 'utf8');
   ok(`R-2: ${id}'s patcher defaults to writing nothing`, body.includes('--check default'));
-  ok(`R-2: ${id}'s patcher pins an md5`, /KNOWN_MD5 = "[0-9a-f]{32}"/.test(body));
+  /* RC2 phase 3: a pin may be ONE hash or a {hex: why} map with one entry per
+     position in the chain, because the deploy order puts other packages on
+     these files first. Either shape counts; no pin at all still fails. */
+  ok(`R-2: ${id}'s patcher pins an md5`,
+     /KNOWN_MD5 = "[0-9a-f]{32}"/.test(body)
+     || /KNOWN_MD5 = \{[\s\S]*?"[0-9a-f]{32}":/.test(body));
 });
 
 /* The two homes of display_number must BOTH be claimed by the two writers whose
