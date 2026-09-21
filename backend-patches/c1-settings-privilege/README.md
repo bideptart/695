@@ -156,7 +156,47 @@ touches it, and nothing on 181 was changed.
 
 ---
 
-## 6 · Test commands and their real exit codes
+## 6 · The contract with the screen lane
+
+`build/c1-screens-wiring-20260921` (`d5acbf91`) wired four screens against API
+shapes it had to **propose**, because the C1 package documents guards and a
+migration but no endpoints. This is the server half, and what is still missing.
+
+| Screen constant | Endpoint | Built here? | Notes |
+|---|---|---|---|
+| `ROLE_MODEL_CAPABILITY` | `GET /api/meta/role-model` | **YES** | Auth only. Returns `{capabilities:{role_model:{…}}}` with strict booleans, plus a `reasons` map for the auditor. Never hard-coded true — see below. |
+| `PERSON_SCOPE_SET` | `POST /api/person/scope/:uuid` | **YES** (already existed; hardened by D-1) | The only writer of privileged keys. Stamps `granted_by`/`granted_at`; refuses wider-than-own, self-edit and non-owner `ALL`; every outcome audited. |
+| `PERSON_SCOPES` | `POST /api/person/scope` | already existed | unchanged |
+| per-company role tree write / reset | — | **NO** | Not built. `decideRoleChange` untouched. Reserved-name refusal (C14) not implemented server-side. |
+| `membership_role` on department / contact-centre members | — | **NO** | Not built. No `group_type` validation, no supervisor-on-a-department 422. |
+| `supervisors_may_change_duty` switch | read by the PE-5 guard | guard exists; **no write endpoint** | The guard reads it; nothing yet writes it. |
+
+**One field the screens propose that this server does not accept.** The screen
+constant sends `is_admin` and `admin_office_ids` in the `PERSON_SCOPE_SET` body.
+`admin_office_ids` is accepted (including the explicit `ALL`, owner-only).
+**`is_admin` is NOT, and must not be**: an admin flag in a request body is a
+grant, and grants come from the role, through `roleGuard`/`RoleResolverService`,
+never from a field beside a scope. The frontend should drop `is_admin` from the
+`PERSON_SCOPE_SET` payload in `src/services/api/routes.tsx`; the role is already
+changed through the role endpoints. **I did not edit their screens.**
+
+**How each capability is decided** — from something checkable on the running
+box, never a flag someone can set by hand:
+
+| Capability | True only when |
+|---|---|
+| `office_scope` | the office axis is in the build **and** `ADMIN_SCOPE_ENFORCE=enforce` **and** D-1's choke point is installed (without it a scope is self-writable, so the screen would promise a protection that is not there) |
+| `per_company_roles` | `roles` carries migration 001's unique index on `(company_uuid, name)`, read from `information_schema.STATISTICS` |
+| `membership_roles` | **never, today** — nothing installs a role field on membership rows, and that is said out loud rather than guessed |
+| `supervisor_duty_switch` | `QueueDutyScopeService` is in the build **and** the choke point is installed |
+
+On today's live box (`ADMIN_SCOPE_ENFORCE=report`, migration 001 not run) this
+route tells the screens that **office scope and per-company roles are NOT
+available**, so they render read-only. That is the correct answer.
+
+---
+
+## 7 · Test commands and their real exit codes
 
 Exit codes were redirected to a file and echoed, never read through a pipe.
 All on **215**, in this worktree.
@@ -164,7 +204,11 @@ All on **215**, in this worktree.
 ```
 node backend-patches/c1-settings-privilege/tests/settings-privilege-test.cjs   -> 0   34 checks
   the same suite, MUTANT build (MCM_D1_MUTANT=1)                              -> 1   it can fail
+node backend-patches/c1-settings-privilege/tests/monitor-scope-test.cjs        -> 0   39 checks
+node backend-patches/c1-settings-privilege/tests/capability-contract-test.cjs  -> 0   24 checks
 node tests/patch-marker-rollback-test.cjs                                     -> 0   29 checks
+npm run test:core                                                             -> 0   all three wired in
+npx tsc -b --force                                                            -> 0
 tsc --noEmit (default-api source, before my edits)                            -> 2   8 errors
 tsc --noEmit (default-api source, after my edits)                             -> 2   the SAME 8, diffed byte for byte
 ```
