@@ -40,13 +40,20 @@ export const probeApplyScope = async (): Promise<boolean> => {
     await apiClient({
       method: 'POST',
       url: APPLY_SCOPE_PATH,
+      /* RE-AUDIT R-5. The probe has to speak the contract the server now
+         enforces. The old probe sent `fields: []` and `people: []`, both of
+         which the endpoint refuses with 422 — so the probe would have failed
+         against the very endpoint it was looking for, and the dialog would have
+         offered one choice forever after the deploy.
+
+         `never_chose` writes nothing whatever happens, and `dry_run` writes
+         nothing again. Belt and braces, because this fires on a page load. */
       data: {
         scope: 'never_chose',
         level: 'company',
-        fields: [],
+        feature: 'recording',
         dry_run: true,
         run_id: 'probe',
-        people: [],
       },
       /* A probe must never put a red toast in front of somebody. */
       hideToastOnError: true,
@@ -61,6 +68,14 @@ export const probeApplyScope = async (): Promise<boolean> => {
     if (status === 404 || status === 405) {
       detected = 'absent';
       return false;
+    }
+    /* AN ANSWER IS AN ANSWER. 403 (this admin does not administer everybody),
+       409 (nothing saved to apply) and 422 (this probe's own feature key) all
+       come from the endpoint HAVING RUN. Treating them as absent would hide the
+       chooser from exactly the office admins it was built for. */
+    if (status === 403 || status === 409 || status === 422) {
+      detected = 'present';
+      return true;
     }
     return false;
   }
@@ -158,7 +173,6 @@ export const runApplyScopePlan = async (
   let alreadyRun = requests.length > 0;
   const messages: string[] = [];
   for (const request of requests) {
-    // eslint-disable-next-line no-await-in-loop
     const result = await runApplyScope(request);
     changed += result.changed;
     unchanged += result.unchanged;
