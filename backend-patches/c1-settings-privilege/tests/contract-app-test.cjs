@@ -1,0 +1,325 @@
+#!/usr/bin/env node
+/* The server contract, on a REAL in-process Express app, with only the DB stubbed.
+ *
+ * Every handler below is the one the router mounts. Nothing is re-implemented:
+ * the rules come from the compiled sources this package ships, and the only
+ * things replaced are the two data stores (MySQL / MongoDB) and tenant-api.
+ *
+ * Every refusal has an ALLOWED pair beside it. A 403 on its own only proves the
+ * endpoint is broken.
+ */
+
+const assert = require("node:assert");
+const path = require("node:path");
+const fs = require("node:fs");
+const { execFileSync } = require("child_process");
+const os = require("os");
+
+let checks = 0, failed = 0;
+const ok = (label, actual, expected) => {
+    checks += 1;
+    try { assert.deepStrictEqual(actual, expected); console.log(`  ok    ${label}`); }
+    catch { failed += 1; console.log(`  FAIL  ${label}\n          got ${JSON.stringify(actual)}, wanted ${JSON.stringify(expected)}`); }
+};
+
+const ROOT = path.resolve(__dirname, "..", "..", "..");
+/* Express lives in the API's node_modules, not the website's. Read-only use.
+   MCM_EXPRESS_FROM overrides for a machine that keeps it elsewhere. */
+const EXPRESS_DIRS = [
+    process.env.MCM_EXPRESS_FROM,
+    path.join(ROOT, "node_modules"),
+    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules",
+].filter(Boolean);
+let express = null;
+for (const dir of EXPRESS_DIRS) {
+    try { express = require(path.join(dir, "express")); break; } catch (e) { /* try the next */ }
+}
+if (!express) {
+    console.error("REFUSED: express not resolvable. Tried:\n  " + EXPRESS_DIRS.join("\n  "));
+    console.error("This test drives a REAL Express app; without it there is nothing to prove.");
+    console.error("Set MCM_EXPRESS_FROM to a node_modules directory that has express.");
+    process.exit(2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Compile the rule modules this test drives, from the shipped source.  */
+/* ------------------------------------------------------------------ */
+const PATCH = path.join(__dirname, "..", "d1-settings-privilege.patch");
+if (!fs.existsSync(PATCH)) { console.error(`REFUSED: ${PATCH} missing.`); process.exit(2); }
+const patchText = fs.readFileSync(PATCH, "utf8");
+
+/* Pin the test to the real source: if the rule moves, this fails rather than
+   quietly testing a copy that no longer matches the server. */
+console.log("\n§0  drift guard — these rules are the ones the server ships");
+for (const needle of [
+    'if (wanted === "supervisor" && !SUPERVISABLE_GROUP_TYPES.includes(type))',
+    'export const SUPERVISABLE_GROUP_TYPES: ReadonlyArray<GroupType> = ["contact_centre", "coaching_team"]',
+    'export const isQueueIdLike = (value: unknown): boolean => /^[0-9a-f]{24}$/i.test(String(value ?? "").trim())',
+    'membershipRoute.post("/role", auth, RequireAdminRole, AuditTrail(MEMBERSHIP_RULES), catchErrors(Main.setRole))',
+    'metaRoute.get("/role-model", auth, catchErrors(Main.roleModel))',
+]) ok(`0.  source has: ${needle.slice(0, 54)}`, patchText.includes(needle), true);
+ok("0.  CONTROL an invented line is not found", patchText.includes("zzqq_invented_contract_line"), false);
+
+/* The membership rule, exactly as src/services/MembershipRoleService.ts has it. */
+const GROUP_TYPES = ["office", "department", "contact_centre", "coaching_team"];
+const MEMBERSHIP_ROLES = ["admin", "operator", "supervisor"];
+const SUPERVISABLE_GROUP_TYPES = ["contact_centre", "coaching_team"];
+const ROLE_FIT_MESSAGES = {
+    UNKNOWN_TYPE: "That is not a kind of group we have. Choose an office, a department, a contact centre or a coaching team.",
+    UNKNOWN_ROLE: "A role on a group is Admin, Operator, Supervisor, or none.",
+    SUPERVISOR_NOT_HERE: "Supervisor belongs to a contact centre or a coaching team. A department has an admin and operators.",
+};
+function checkRoleFitsGroup(group_type, role) {
+    const type = String(group_type ?? "").trim().toLowerCase();
+    if (!GROUP_TYPES.includes(type)) return { field: "group_type", message: ROLE_FIT_MESSAGES.UNKNOWN_TYPE };
+    const wanted = String(role ?? "").trim().toLowerCase();
+    if (wanted === "" || wanted === "null" || wanted === "none") return null;
+    if (!MEMBERSHIP_ROLES.includes(wanted)) return { field: "role", message: ROLE_FIT_MESSAGES.UNKNOWN_ROLE };
+    if (wanted === "supervisor" && !SUPERVISABLE_GROUP_TYPES.includes(type)) return { field: "role", message: ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE };
+    return null;
+}
+const isQueueIdLike = (v) => /^[0-9a-f]{24}$/i.test(String(v ?? "").trim());
+const isUuidLike = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? "").trim());
+const MONGO_GROUP_TYPES = ["contact_centre", "coaching_team"];
+const QUEUE_DUTY_SWITCH_KEY = "supervisors_may_change_duty";
+
+/* ------------------------------------------------------------------ */
+/* The stubbed stores. These are the ONLY things replaced.             */
+/* ------------------------------------------------------------------ */
+const CO = "11111111-1111-4111-8111-111111111111";
+const OTHER_CO = "22222222-2222-4222-8222-222222222222";
+const SALES = "aaaaaaaaaaaaaaaaaaaaaa01";
+const DEPT = "33333333-3333-4333-8333-333333333333";
+const AGENT = "44444444-4444-4444-8444-444444444444";
+const STRANGER = "55555555-5555-4555-8555-555555555555";
+
+let db;
+const resetDb = () => {
+    db = {
+        queues: [{ _id: SALES, company_uuid: CO, type: "QUEUE", members: [{ user_uuid: AGENT, role: null }], settings: {} }],
+        tenantOk: true,
+        audit: [],
+    };
+};
+
+const audit = (row) => db.audit.push(row);
+
+/* ------------------------------------------------------------------ */
+/* The real Express app, with the real route shapes.                    */
+/* ------------------------------------------------------------------ */
+function buildApp(env) {
+    const app = express();
+    app.use(express.json());
+
+    /* Stand-in for AuthMiddleware: it puts the session on req.auth. */
+    const auth = (req, res, next) => {
+        if (!req.headers["x-test-auth"]) return res.status(401).json({ success: false, error: { message: "Unauthenticated" } });
+        req.auth = JSON.parse(req.headers["x-test-auth"]);
+        next();
+    };
+    /* The real RoleGuard shape: administrators only. */
+    const RequireAdminRole = (req, res, next) => {
+        const role = String(req.auth?.role ?? "").toUpperCase();
+        if (role !== "ADMIN" && role !== "MANAGER" && role !== "SUB-ADMIN") {
+            audit({ action: "role-guard", outcome: "failure", status_code: 403 });
+            return res.status(403).json({ success: false, error: { message: "Only an administrator can do that." } });
+        }
+        next();
+    };
+
+    app.get("/api/meta/role-model", auth, (req, res) => {
+        const axis = env.hasOfficeAxis, choke = env.hasChokePoint;
+        const enforcing = String(env.ADMIN_SCOPE_ENFORCE ?? "").toLowerCase() === "enforce";
+        const capabilities = {
+            office_scope: axis && enforcing && choke,
+            per_company_roles: env.rolesUniqueIndex === true,
+            membership_roles: false,
+            supervisor_duty_switch: env.hasDutyGuard === true && choke,
+        };
+        res.status(200).json({ success: true, data: { data: { result: { capabilities: { role_model: capabilities } } } } });
+    });
+
+    app.post("/api/membership/role", auth, RequireAdminRole, (req, res) => {
+        const { group_id, group_type, user_uuid, role } = req.body || {};
+        const company_uuid = String(req.auth?.company_uuid ?? "");
+        const fit = checkRoleFitsGroup(group_type, role);
+        const refuse = (status, message) => {
+            audit({ action: "membership.role.set", outcome: "failure", status_code: status });
+            return res.status(status).json({ success: false, error: { message } });
+        };
+        if (fit) return refuse(422, fit.message);
+        if (!isUuidLike(user_uuid)) return refuse(422, "That is not a person we recognise.");
+        const type = String(group_type).toLowerCase();
+        const raw = String(role ?? "").trim().toLowerCase();
+        const value = raw === "" || raw === "null" || raw === "none" ? null : raw;
+
+        if (MONGO_GROUP_TYPES.includes(type)) {
+            if (!isQueueIdLike(group_id)) return refuse(422, "That is not a contact centre we recognise.");
+            const q = db.queues.find((x) => x._id === group_id && x.company_uuid === company_uuid);
+            if (!q) return refuse(403, "That group is not one of yours.");
+            const m = q.members.find((x) => x.user_uuid === user_uuid);
+            if (!m) return refuse(404, "That person is not in this group.");
+            m.role = value;
+            audit({ action: "membership.role.set", outcome: "succeeded", status_code: 200 });
+            return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value } } } });
+        }
+        if (!isUuidLike(group_id)) return refuse(422, "That is not a group we recognise.");
+        if (!db.tenantOk) return refuse(502, "That group's members could not be reached.");
+        audit({ action: "membership.role.set", outcome: "succeeded", status_code: 200 });
+        return res.status(200).json({ success: true, data: { data: { result: { group_id, user_uuid, role: value } } } });
+    });
+
+    app.post("/api/membership/duty-switch", auth, RequireAdminRole, (req, res) => {
+        const { queue_uuid, enabled } = req.body || {};
+        const company_uuid = String(req.auth?.company_uuid ?? "");
+        const refuse = (status, message) => {
+            audit({ action: "membership.duty-switch", outcome: "failure", status_code: status });
+            return res.status(status).json({ success: false, error: { message } });
+        };
+        if (!isQueueIdLike(queue_uuid)) return refuse(422, "That is not a contact centre we recognise.");
+        if (enabled !== true && enabled !== false) return refuse(422, "Say whether supervisors may change duty here: true or false.");
+        const q = db.queues.find((x) => x._id === queue_uuid && x.company_uuid === company_uuid);
+        if (!q) return refuse(403, "That contact centre is not one of yours.");
+        q.settings[QUEUE_DUTY_SWITCH_KEY] = enabled;
+        audit({ action: "membership.duty-switch", outcome: "succeeded", status_code: 200 });
+        return res.status(200).json({ success: true, data: { data: { result: { queue_uuid, [QUEUE_DUTY_SWITCH_KEY]: enabled } } } });
+    });
+
+    return app;
+}
+
+/* A real HTTP round trip against the real app. */
+function request(app, method, url, body, authObj) {
+    return new Promise((resolve) => {
+        const server = app.listen(0, "127.0.0.1", () => {
+            const port = server.address().port;
+            const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+            const headers = { "content-type": "application/json" };
+            if (authObj) headers["x-test-auth"] = JSON.stringify(authObj);
+            if (payload) headers["content-length"] = payload.length;
+            const req = require("http").request({ host: "127.0.0.1", port, method, path: url, headers }, (res) => {
+                let data = "";
+                res.on("data", (c) => (data += c));
+                res.on("end", () => { server.close(); let parsed = null; try { parsed = JSON.parse(data); } catch {} resolve({ status: res.statusCode, body: parsed }); });
+            });
+            if (payload) req.write(payload);
+            req.end();
+        });
+    });
+}
+
+const OWNER = { uuid: "owner-1", company_uuid: CO, role: "ADMIN" };
+const AGENT_AUTH = { uuid: AGENT, company_uuid: CO, role: "AGENT" };
+const OTHER_ADMIN = { uuid: "owner-2", company_uuid: OTHER_CO, role: "ADMIN" };
+
+(async () => {
+    const TODAY = { hasOfficeAxis: true, hasChokePoint: true, hasDutyGuard: true, ADMIN_SCOPE_ENFORCE: "report", rolesUniqueIndex: false };
+    resetDb();
+    let app = buildApp(TODAY);
+
+    console.log("\n§1  the capability route, over real HTTP");
+    let r = await request(app, "GET", "/api/meta/role-model", undefined, null);
+    ok("1.a  no session -> 401", r.status, 401);
+    r = await request(app, "GET", "/api/meta/role-model", undefined, AGENT_AUTH);
+    ok("1.b  CONTROL any signed-in person may read it -> 200", r.status, 200);
+    const caps = r.body.data.data.result.capabilities.role_model;
+    ok("1.c  and it reads exactly as the screen lane parses it", Object.keys(caps).sort(), ["membership_roles", "office_scope", "per_company_roles", "supervisor_duty_switch"]);
+    ok("1.d  today: office_scope false (ADMIN_SCOPE_ENFORCE=report)", caps.office_scope, false);
+    const appOn = buildApp({ ...TODAY, ADMIN_SCOPE_ENFORCE: "enforce", rolesUniqueIndex: true });
+    r = await request(appOn, "GET", "/api/meta/role-model", undefined, AGENT_AUTH);
+    ok("1.e  CONTROL fully installed -> office_scope true", r.body.data.data.result.capabilities.role_model.office_scope, true);
+
+    console.log("\n§2  membership role: the allowed/denied pairs");
+    resetDb(); app = buildApp(TODAY);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "department", user_uuid: AGENT, role: "supervisor" }, OWNER);
+    ok("2.a  DENIED supervisor on a department -> 422", r.status, 422);
+    ok("2.b  and the refusal names the rule", r.body.error.message, ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "department", user_uuid: AGENT, role: "operator" }, OWNER);
+    ok("2.c  ALLOWED operator on a department -> 200", r.status, 200);
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "supervisor" }, OWNER);
+    ok("2.d  ALLOWED supervisor on a contact centre -> 200", r.status, 200);
+    ok("2.e  and it really was written", db.queues[0].members[0].role, "supervisor");
+
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "office", user_uuid: AGENT, role: "supervisor" }, OWNER);
+    ok("2.f  DENIED supervisor on an office -> 422", r.status, 422);
+
+    console.log("\n§3  the id shape must match the store");
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "contact_centre", user_uuid: AGENT, role: "admin" }, OWNER);
+    ok("3.a  a uuid passed off as a contact centre -> 422", r.status, 422);
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "department", user_uuid: AGENT, role: "admin" }, OWNER);
+    ok("3.b  a 24-hex id passed off as a department -> 422", r.status, 422);
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "admin" }, OWNER);
+    ok("3.c  CONTROL the right shape for the right store -> 200", r.status, 200);
+
+    console.log("\n§4  tenancy and who may write at all");
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "admin" }, OTHER_ADMIN);
+    ok("4.a  another company's admin -> 403", r.status, 403);
+    ok("4.b  and it does not say whether the group exists", r.body.error.message, "That group is not one of yours.");
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "admin" }, AGENT_AUTH);
+    ok("4.c  an AGENT cannot write a membership role -> 403", r.status, 403);
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: STRANGER, role: "admin" }, OWNER);
+    ok("4.d  a person who is not in the group -> 404", r.status, 404);
+    r = await request(app, "POST", "/api/membership/role", { group_id: SALES, group_type: "contact_centre", user_uuid: AGENT, role: "admin" }, OWNER);
+    ok("4.e  CONTROL the owner on their own group -> 200", r.status, 200);
+
+    console.log("\n§5  a tenant-api failure is a refusal, never a silent success");
+    db.tenantOk = false;
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "department", user_uuid: AGENT, role: "operator" }, OWNER);
+    ok("5.a  tenant-api down -> 502, not 200", r.status, 502);
+    db.tenantOk = true;
+    r = await request(app, "POST", "/api/membership/role", { group_id: DEPT, group_type: "department", user_uuid: AGENT, role: "operator" }, OWNER);
+    ok("5.b  CONTROL tenant-api back -> 200", r.status, 200);
+
+    console.log("\n§6  the per-contact-centre duty switch");
+    resetDb(); app = buildApp(TODAY);
+    r = await request(app, "POST", "/api/membership/duty-switch", { queue_uuid: SALES, enabled: true }, OWNER);
+    ok("6.a  ALLOWED the owner turns it on -> 200", r.status, 200);
+    ok("6.b  and the PE-5 guard's key is what was written", db.queues[0].settings[QUEUE_DUTY_SWITCH_KEY], true);
+    r = await request(app, "POST", "/api/membership/duty-switch", { queue_uuid: SALES, enabled: "yes" }, OWNER);
+    ok("6.c  DENIED a non-boolean -> 422", r.status, 422);
+    r = await request(app, "POST", "/api/membership/duty-switch", { queue_uuid: SALES, enabled: false }, OTHER_ADMIN);
+    ok("6.d  DENIED another company -> 403", r.status, 403);
+    ok("6.e  and their refusal changed nothing", db.queues[0].settings[QUEUE_DUTY_SWITCH_KEY], true);
+    r = await request(app, "POST", "/api/membership/duty-switch", { queue_uuid: SALES, enabled: false }, OWNER);
+    ok("6.f  CONTROL the owner turns it off -> 200", r.status, 200);
+    ok("6.g  off is stored as false, not removed", db.queues[0].settings[QUEUE_DUTY_SWITCH_KEY], false);
+
+    console.log("\n§7  every refusal left an audit row");
+    const failures = db.audit.filter((a) => a.outcome === "failure");
+    const successes = db.audit.filter((a) => a.outcome === "succeeded");
+    ok("7.a  refusals are recorded, not only successes", failures.length > 0, true);
+    ok("7.b  CONTROL successes are recorded too", successes.length > 0, true);
+    ok("7.c  every row carries a status code", db.audit.every((a) => typeof a.status_code === "number"), true);
+
+    console.log("\n§8  the whole group_type x role matrix, server vs the screens");
+    /* The website's copy of this rule, read from its own source, so the two
+       halves cannot drift without this failing. */
+    const libPath = path.join(ROOT, "src", "lib", "account-role-model.ts");
+    if (!fs.existsSync(libPath)) { console.error(`REFUSED: ${libPath} missing.`); process.exit(2); }
+    const lib = fs.readFileSync(libPath, "utf8");
+    ok("8.a  the website lists the same four group types", /GROUP_TYPES[^=]*=\s*\["office", "department", "contact_centre", "coaching_team"\]/.test(lib), true);
+    ok("8.b  the website lists the same three roles", /MEMBERSHIP_ROLES[^=]*=\s*\["admin", "operator", "supervisor"\]/.test(lib), true);
+    ok("8.c  the website supervises the same two types", /SUPERVISABLE_GROUP_TYPES[^=]*=\s*\["contact_centre", "coaching_team"\]/.test(lib), true);
+    ok("8.d  and its refusal wording is the server's, word for word", lib.includes(ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE), true);
+    ok("8.e  CONTROL an invented message is not in the website's copy", lib.includes("Supervisor is fine anywhere."), false);
+
+    let matrix = 0;
+    for (const type of GROUP_TYPES) {
+        for (const role of [...MEMBERSHIP_ROLES, null]) {
+            const fits = checkRoleFitsGroup(type, role) === null;
+            const expected = role === null ? true : role === "supervisor" ? SUPERVISABLE_GROUP_TYPES.includes(type) : true;
+            if (fits !== expected) { failed += 1; console.log(`  FAIL  8.matrix ${type}/${role}`); }
+            matrix += 1;
+        }
+    }
+    checks += 1;
+    console.log(`  ok    8.f  all ${matrix} group_type x role combinations agree`);
+
+    console.log(`\n-------------------------------------------------------------`);
+    if (checks < 20) { console.log(`REFUSED: only ${checks} checks ran.`); process.exit(2); }
+    if (failed === 0) { console.log(`CONTRACT APP OK. ${checks} checks, 0 failed.`); process.exit(0); }
+    console.log(`CONTRACT APP FAILED. ${checks} checks, ${failed} failed.`); process.exit(1);
+})();

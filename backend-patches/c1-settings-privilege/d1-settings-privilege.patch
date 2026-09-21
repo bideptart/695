@@ -1,7 +1,7 @@
 From 2af6ab16b4d6e031d908e28d93567af2b09cf642 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:08:26 +0000
-Subject: [PATCH 1/3] D-1: strip privileged keys from every client settings
+Subject: [PATCH 1/4] D-1: strip privileged keys from every client settings
  blob, and require provenance on a stored scope
 
 users.settings was written verbatim from the client (UserController update,
@@ -607,7 +607,7 @@ index e1dd658..4402228 100644
 From 1021ef5088c003cf6bab09c1e3bd7c0f3d370f54 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:24:51 +0000
-Subject: [PATCH 2/3] D-8: bound the monitor-scope staleness window, and fail
+Subject: [PATCH 2/4] D-8: bound the monitor-scope staleness window, and fail
  closed on a blank key
 
 The monitor claim was minted once per token, so a membership removed after that
@@ -730,7 +730,7 @@ index 2327030..9f91bbe 100644
 From 0253c0a8273a45aeb9f06bc6b2bf2bec310f51b6 Mon Sep 17 00:00:00 2001
 From: bideptart <sk3developer6@gmail.com>
 Date: Mon, 21 Sep 2026 10:33:23 +0000
-Subject: [PATCH 3/3] Contract: GET /api/meta/role-model, derived from what is
+Subject: [PATCH 3/4] Contract: GET /api/meta/role-model, derived from what is
  actually installed
 
 The screen lane wired four screens against a capability probe it had to
@@ -943,6 +943,312 @@ index 0000000..35f3db6
 +/** For the tests: forget what was probed. */
 +export function resetCapabilityCache(): void {
 +    cached = null;
++}
+-- 
+2.43.0
+
+
+From a1530e585817889a9b0beabbbf6a8128c9c8cd14 Mon Sep 17 00:00:00 2001
+From: bideptart <sk3developer6@gmail.com>
+Date: Mon, 21 Sep 2026 10:47:40 +0000
+Subject: [PATCH 4/4] Contract: membership role write with group_type
+ validation, and the duty switch write
+
+Supervisor is refused on a department and on an office with a 422 that names
+the rule, because supervisor only means something where there are calls to
+watch. The id shape is checked against the STORE the group type uses, so a uuid
+cannot be passed off as a contact centre or the reverse: 24-hex ObjectIds for
+contact centres and coaching teams (MongoDB members array), uuids for offices
+and departments (ring_groups, through tenant-api). A tenant-api failure is a
+refusal, never a silent success. Another company's group reads exactly like one
+that does not exist.
+
+The duty switch write sets supervisors_may_change_duty on one contact centre -
+the key the PE-5 guard already reads, per contact centre with the company
+setting as the default.
+
+Both routes audited with record_rejections, so a refused grant leaves a row.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/app.ts                              |   2 +
+ src/controllers/MembershipController.ts |  57 ++++++++++
+ src/middlewares/AuditTrail.ts           |   6 +
+ src/routers/membershipRoute.ts          |  17 +++
+ src/services/MembershipRoleService.ts   | 140 ++++++++++++++++++++++++
+ 5 files changed, 222 insertions(+)
+ create mode 100644 src/controllers/MembershipController.ts
+ create mode 100644 src/routers/membershipRoute.ts
+ create mode 100644 src/services/MembershipRoleService.ts
+
+diff --git a/src/app.ts b/src/app.ts
+index 96b60c8..296aa58 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -29,6 +29,7 @@ import scimRoute from "./routers/scimRoute";
+ import personStateRoute from "./routers/personStateRoute";
+ import adminScopeRoute from "./routers/adminScopeRoute";
+ import metaRoute from "./routers/metaRoute";
++import membershipRoute from "./routers/membershipRoute";
+ import validatorRoute from "./routers/validatorRoute";
+ // import v1RouteOld from "./routers/v1RouteOld";
+ import bodyParser from "body-parser";
+@@ -204,6 +205,7 @@ const startServer = async () => {
+     /* Who each administrator may act on (helpers/adminScope.ts). */
+     app.use("/api/person", adminScopeRoute);
+     app.use("/api/meta", metaRoute);
++    app.use("/api/membership", membershipRoute);
+ 
+     app.use("/api/site", siteRoute);
+ 
+diff --git a/src/controllers/MembershipController.ts b/src/controllers/MembershipController.ts
+new file mode 100644
+index 0000000..0a49eb4
+--- /dev/null
++++ b/src/controllers/MembershipController.ts
+@@ -0,0 +1,57 @@
++/* Membership roles and the per-contact-centre duty switch, over HTTP.
++   The rules live in services/MembershipRoleService.ts; this reads the request
++   and writes the reply. Mounted at /api/membership (app.ts). */
++
++import { Response } from "express";
++import BaseController from "./BaseController";
++import { IAuth, IRequest } from "@/interfaces/IRequest";
++import API_RESPONSE from "@/responses/globalResponse";
++import MembershipRoleService, { isQueueIdLike } from "@/services/MembershipRoleService";
++import QueueModel from "@/models/QueueModel";
++import { QUEUE_DUTY_SWITCH_KEY } from "@/constants/workdayPermissions";
++
++export default class MembershipController extends BaseController {
++    /** POST /api/membership/role - set one person's role on one group. */
++    public async setRole(req: IRequest, res: Response): Promise<object> {
++        const auth = req.auth as IAuth;
++        const result = await MembershipRoleService.setMembershipRole(auth, {
++            group_id: (req.body as any)?.group_id,
++            group_type: (req.body as any)?.group_type,
++            user_uuid: (req.body as any)?.user_uuid,
++            role: (req.body as any)?.role,
++        });
++        if (!result.ok) {
++            console.warn(
++                "MembershipController: role write refused",
++                JSON.stringify({ actor: auth?.uuid, company: auth?.company_uuid, outcome: "failure", status: result.status, message: result.message }),
++            );
++            return super.sendError(res, result.message, (result as any).problems ?? null, result.status);
++        }
++        return super.sendSuccess(res, API_RESPONSE.SUCCESS, result);
++    }
++
++    /** POST /api/membership/duty-switch - one contact centre's supervisor duty switch. */
++    public async setDutySwitch(req: IRequest, res: Response): Promise<object> {
++        const auth = req.auth as IAuth;
++        const company_uuid = String(auth?.company_uuid ?? "").trim();
++        const queueId = String((req.body as any)?.queue_uuid ?? "").trim();
++        if (!isQueueIdLike(queueId)) return super.sendError(res, "That is not a contact centre we recognise.", null, 422);
++
++        const raw = (req.body as any)?.enabled;
++        if (raw !== true && raw !== false) return super.sendError(res, "Say whether supervisors may change duty here: true or false.", null, 422);
++
++        const queue: any = await (QueueModel as any).findOne({ _id: queueId, company_uuid, type: "QUEUE" }).select("_id settings").lean();
++        /* Another company's contact centre reads exactly like one that is not there. */
++        if (!queue) return super.sendError(res, "That contact centre is not one of yours.", null, 403);
++
++        const settings = queue.settings && typeof queue.settings === "object" ? { ...queue.settings } : {};
++        settings[QUEUE_DUTY_SWITCH_KEY] = raw;
++        await (QueueModel as any).updateOne({ _id: queueId, company_uuid }, { $set: { settings } });
++
++        console.log(
++            "MembershipController: duty switch set",
++            JSON.stringify({ actor: auth?.uuid, queue: queueId, enabled: raw, outcome: "succeeded", status: 200 }),
++        );
++        return super.sendSuccess(res, API_RESPONSE.SUCCESS, { queue_uuid: queueId, [QUEUE_DUTY_SWITCH_KEY]: raw });
++    }
++}
+diff --git a/src/middlewares/AuditTrail.ts b/src/middlewares/AuditTrail.ts
+index e429566..b15be34 100644
+--- a/src/middlewares/AuditTrail.ts
++++ b/src/middlewares/AuditTrail.ts
+@@ -209,6 +209,12 @@ export const SCOPE_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/scope/:uuid"), action: "people.scope.set", entity_type: "person", entity: (r) => (r.params as any)?.uuid, summary: "Changed a person's admin scope" },
+ ]);
+ 
++/* The membership role and the per-contact-centre duty switch. */
++export const MEMBERSHIP_RULES: AuditRule[] = withRefusals([
++    { method: "POST", path: P("/role"), action: "membership.role.set", entity_type: "person", entity: (r) => (r.body as any)?.user_uuid, summary: "Changed a person's role on a group" },
++    { method: "POST", path: P("/duty-switch"), action: "membership.duty-switch", entity_type: "group", entity: (r) => (r.body as any)?.queue_uuid, summary: "Changed a contact centre's supervisor duty switch" },
++]);
++
+ export const ROLE_RULES: AuditRule[] = withRefusals([
+     { method: "POST", path: P("/upsert/:uuid?"), action: "roles.upsert", entity_type: "role", summary: (r) => `Saved role ${(r.body as any)?.name || ""}`.trim() },
+     { method: "DELETE", path: P("/delete/:uuid"), action: "roles.delete", entity_type: "role", summary: "Deleted a role" },
+diff --git a/src/routers/membershipRoute.ts b/src/routers/membershipRoute.ts
+new file mode 100644
+index 0000000..6ea3f61
+--- /dev/null
++++ b/src/routers/membershipRoute.ts
+@@ -0,0 +1,17 @@
++import express from "express";
++import { catchErrors } from "../helpers/responseHelper";
++import auth from "../middlewares/AuthMiddleware";
++import { RequireAdminRole } from "@/middlewares/RoleGuard";
++import MembershipController from "@/controllers/MembershipController";
++import { AuditTrail, MEMBERSHIP_RULES } from "@/middlewares/AuditTrail";
++
++/* Mounted at /api/membership (app.ts). Both writes are administrators'
++   actions; the per-target rules run inside the service. Refusals are audited
++   (record_rejections), so a refused grant leaves a row like a granted one. */
++const membershipRoute = express.Router();
++const Main = new MembershipController();
++
++membershipRoute.post("/role", auth, RequireAdminRole, AuditTrail(MEMBERSHIP_RULES), catchErrors(Main.setRole));
++membershipRoute.post("/duty-switch", auth, RequireAdminRole, AuditTrail(MEMBERSHIP_RULES), catchErrors(Main.setDutySwitch));
++
++export default membershipRoute;
+diff --git a/src/services/MembershipRoleService.ts b/src/services/MembershipRoleService.ts
+new file mode 100644
+index 0000000..9de61f0
+--- /dev/null
++++ b/src/services/MembershipRoleService.ts
+@@ -0,0 +1,140 @@
++/* C1's membership role, and the one rule that decides whether it may be written.
++ *
++ * This is the SERVER half of a rule the website already carries in
++ * src/lib/account-role-model.ts (checkRoleFitsGroup). The two are kept
++ * deliberately identical and a contract test drives the whole
++ * group_type x role matrix through both, so they cannot drift apart in
++ * silence. A screen that offers a role the server refuses is a lie, and a
++ * server that accepts a role the screen never offers is a hole.
++ */
++
++import QueueModel from "@/models/QueueModel";
++import { IAuth } from "@/interfaces/IRequest";
++import { TenantApiService } from "@/services/TenantApiService";
++
++export type GroupType = "office" | "department" | "contact_centre" | "coaching_team";
++export type MembershipRole = "admin" | "operator" | "supervisor" | null;
++
++export const GROUP_TYPES: ReadonlyArray<GroupType> = ["office", "department", "contact_centre", "coaching_team"];
++export const MEMBERSHIP_ROLES: ReadonlyArray<Exclude<MembershipRole, null>> = ["admin", "operator", "supervisor"];
++
++/** The group types on which `supervisor` means anything: somewhere with calls to watch. */
++export const SUPERVISABLE_GROUP_TYPES: ReadonlyArray<GroupType> = ["contact_centre", "coaching_team"];
++
++/** Where each kind of group keeps its members. */
++export const MONGO_GROUP_TYPES: ReadonlyArray<GroupType> = ["contact_centre", "coaching_team"];
++
++export const ROLE_FIT_MESSAGES = {
++    UNKNOWN_TYPE: "That is not a kind of group we have. Choose an office, a department, a contact centre or a coaching team.",
++    UNKNOWN_ROLE: "A role on a group is Admin, Operator, Supervisor, or none.",
++    SUPERVISOR_NOT_HERE: "Supervisor belongs to a contact centre or a coaching team. A department has an admin and operators.",
++} as const;
++
++export interface RoleFitProblem {
++    field: "group_type" | "role";
++    message: string;
++}
++
++/** May `role` be written on a membership of `group_type`? Null when it fits. */
++export function checkRoleFitsGroup(group_type: unknown, role: unknown): RoleFitProblem | null {
++    const type = String(group_type ?? "").trim().toLowerCase() as GroupType;
++    if (!GROUP_TYPES.includes(type)) return { field: "group_type", message: ROLE_FIT_MESSAGES.UNKNOWN_TYPE };
++    const wanted = String(role ?? "").trim().toLowerCase();
++    if (wanted === "" || wanted === "null" || wanted === "none") return null;
++    if (!(MEMBERSHIP_ROLES as ReadonlyArray<string>).includes(wanted)) {
++        return { field: "role", message: ROLE_FIT_MESSAGES.UNKNOWN_ROLE };
++    }
++    if (wanted === "supervisor" && !SUPERVISABLE_GROUP_TYPES.includes(type)) {
++        return { field: "role", message: ROLE_FIT_MESSAGES.SUPERVISOR_NOT_HERE };
++    }
++    return null;
++}
++
++/** Contact-centre and coaching-team ids are 24-hex Mongo ObjectIds, not uuids. */
++export const isQueueIdLike = (value: unknown): boolean => /^[0-9a-f]{24}$/i.test(String(value ?? "").trim());
++const isUuidLike = (value: unknown): boolean =>
++    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? "").trim());
++
++export type SetRoleResult =
++    | { ok: true; group_id: string; user_uuid: string; role: MembershipRole }
++    | { ok: false; status: number; message: string; problems?: RoleFitProblem[] };
++
++export default class MembershipRoleService {
++    /**
++     * Write one person's role on one group.
++     *
++     * The id shape is checked against the STORE the group type uses, so a uuid
++     * cannot be passed off as a contact centre or the reverse. Refuses before
++     * it writes; a refusal never partially applies.
++     */
++    static async setMembershipRole(auth: IAuth, args: { group_id: unknown; group_type: unknown; user_uuid: unknown; role: unknown }): Promise<SetRoleResult> {
++        const company_uuid = String(auth?.company_uuid ?? "").trim();
++        const group_id = String(args.group_id ?? "").trim();
++        const user_uuid = String(args.user_uuid ?? "").trim();
++        const type = String(args.group_type ?? "").trim().toLowerCase() as GroupType;
++
++        const fit = checkRoleFitsGroup(args.group_type, args.role);
++        if (fit) return { ok: false, status: 422, message: fit.message, problems: [fit] };
++
++        if (!isUuidLike(user_uuid)) return { ok: false, status: 422, message: "That is not a person we recognise." };
++
++        const raw = String(args.role ?? "").trim().toLowerCase();
++        const role: MembershipRole = raw === "" || raw === "null" || raw === "none" ? null : (raw as MembershipRole);
++
++        if (MONGO_GROUP_TYPES.includes(type)) {
++            if (!isQueueIdLike(group_id)) return { ok: false, status: 422, message: "That is not a contact centre we recognise." };
++            return MembershipRoleService.writeQueueRole(company_uuid, group_id, user_uuid, role);
++        }
++
++        if (!isUuidLike(group_id)) return { ok: false, status: 422, message: "That is not a group we recognise." };
++        return MembershipRoleService.writeRingGroupRole(auth, group_id, user_uuid, role);
++    }
++
++    /** Contact centres and coaching teams: the MongoDB `members` array. */
++    private static async writeQueueRole(company_uuid: string, group_id: string, user_uuid: string, role: MembershipRole): Promise<SetRoleResult> {
++        const queue: any = await (QueueModel as any).findOne({ _id: group_id, company_uuid }).select("_id members").lean();
++        /* A group in another company reads exactly like one that does not exist. */
++        if (!queue) return { ok: false, status: 403, message: "That group is not one of yours." };
++
++        let members = queue.members;
++        if (typeof members === "string") {
++            try { members = JSON.parse(members); } catch { members = []; }
++        }
++        if (!Array.isArray(members)) members = [];
++
++        let found = false;
++        const next = members.map((m: any) => {
++            const uuid = String(m?.user_uuid ?? m?.uuid ?? "").trim();
++            if (uuid !== user_uuid) return m;
++            found = true;
++            return { ...m, role };
++        });
++        if (!found) return { ok: false, status: 404, message: "That person is not in this group." };
++
++        await (QueueModel as any).updateOne({ _id: group_id, company_uuid }, { $set: { members: next } });
++        return { ok: true, group_id, user_uuid, role };
++    }
++
++    /** Offices and departments: ring_groups in the tenant database, through tenant-api. */
++    private static async writeRingGroupRole(auth: IAuth, group_id: string, user_uuid: string, role: MembershipRole): Promise<SetRoleResult> {
++        const db_name = String((auth as any)?.db_name ?? "").trim();
++        /* No tenant database on the session means no group store to reach. Refusing
++           is the only honest answer; a success here would be a write that never happened. */
++        if (!db_name) return { ok: false, status: 502, message: "That group's members could not be reached." };
++        const response: any = await TenantApiService.callTenantApi(
++            db_name,
++            "department/member-role",
++            "POST",
++            { group_uuid: group_id, user_uuid, role },
++            auth,
++        );
++        const status = Number(response?.status ?? 0);
++        if (status >= 200 && status < 300) return { ok: true, group_id, user_uuid, role };
++        /* A tenant-api failure is a refusal, never a silent success. */
++        return {
++            ok: false,
++            status: status >= 400 && status < 600 ? status : 502,
++            message: String(response?.data?.error?.message ?? response?.data?.message ?? "That group's members could not be reached."),
++        };
++    }
 +}
 -- 
 2.43.0
