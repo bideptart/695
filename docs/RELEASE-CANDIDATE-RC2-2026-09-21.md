@@ -313,6 +313,12 @@ reverse, against a replica of today's live bytes. The numbers are in
   switch reads it. Without it the office API refuses `routing_options` with a
   400 before the transaction opens; setting it before the switch reads it turns
   three honest read-only previews into three inert controls.
+  It is now **hop 6** in `docs/DEPLOY-CHAINS-RC2-2026-09-21.md` §1
+  (`dist/services/policyRegistry.js`, `58ffc7c9` → `cde344f5`) and
+  `scripts/prove-deploy-chains.sh` §5b proves it — apply, capability present,
+  contract test, re-apply no-op, a foreign file refused, rollback. Until this
+  release it was named in this bullet and **nowhere else** (audit D-A10), so a
+  developer following the byte detail would never have run it.
 
 > **Honest limit, stated by the package itself:** there is still **no patch
 > wiring `routing_options` into `build_inbound_dialplan`**. The resolver and its

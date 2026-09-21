@@ -124,7 +124,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 10 | e11 admin-scope-provenance | `helpers/adminScope.js` | `d666440a` | `70007c1b` |
 | 11 | e12 admin-scope-route-rules | `services/AdminScopeService.js` | `3cf64a4f` | `1c3ffc70` |
 | 12 | `contact-center-authz` queue-scope guard | `routers/tenantRoute.js` | `37524bfa` | `2d69373d` |
-| 13 | e13 tenant-report-permission | `routers/tenantRoute.js` | `2d69373d` | `2431c607` |
+| 13 | e13 tenant-report-permission ⚠ see the note below the table | `routers/tenantRoute.js` | `2d69373d` | `2431c607` |
 | 14 | `contact-center-authz` queue-series scope | `controllers/Tenant/TenantController.js` | `11feac22` | `94401c96` |
 | 15 | `c2-recordings-scope` | `routers/mediaRoute.js` | `460c4100` | `b00e2893` |
 | 16 | `c2-ai-recap-scope` | `routers/aiRoute.js` | `2b4e8378` | `4da28469` |
@@ -158,7 +158,35 @@ Also proved in the same run: every dry run leaves the **whole-tree** fingerprint
 unchanged; `node --check` passes on every patched `.js`; the fully patched tree
 passes `c1-guard-dist`'s module-load and symbol harness (an unknown guard key
 throws at **module load**, so that check is run on the finished tree, never per
-package); and all 37 rollbacks exit 0 in exact reverse.
+package); and all rollbacks exit 0 in exact reverse. The current counts are in
+the RESULT block the script prints; this document quotes them in §0.
+
+### Two preconditions that govern steps in this table (AUDIT D-A11)
+
+Both were written down only in `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md`, and
+this is the document a developer opens for the byte detail. RC2:195-196 claims
+the two "disagree with nothing"; on these two points this one was silent, which
+is not the same thing. Repeated here so the step and its condition are in one
+place.
+
+**Step 13, `e13 tenant-report-permission`.** Installing it is safe. FLIPPING it
+to enforce is not: the call-report routes would then refuse most of the **4,108
+non-owner users**, because the permission key it asks for resolves in no seeded
+role tree until the per-company role-tree migration has run — and the owner has
+ruled that migration out on 181 (sandbox only). So: apply the step, leave the
+switch on `report`, and do not flip it until that migration has landed
+somewhere it is allowed to land. RC2:423-431 is the longer version.
+
+**Step 0, `audit-outcome`.** It is **Step 0 of the whole release**, not a file
+that "needs no ordering beyond its own phase" — nothing records a refusal
+before it, so every guard deployed ahead of it refuses silently. §4 of this
+document previously filed it under the one-package files; that was wrong and is
+corrected there. Its own MySQL migration is 0.1 and must precede the files at
+0.2. `c1-role-model` and `c1-settings-privilege` both name it step 0.
+`apply-audit-outcome-columns.sh` **cannot be piped over ssh** — its S0-6 guard
+needs `BASH_SOURCE`, so copy the file to the host and run it there.
+`scripts/prove-deploy-chains.sh` does **not** exercise Step 0, and says so
+rather than implying coverage it has not got.
 
 ---
 
@@ -257,6 +285,33 @@ Unchanged from the previous release and re-proved in this one.
 
 Hop 3.5 also installs `group_mailbox.py`, md5 `5ba26a208410abab84eed735f340877c`.
 
+### Hop 6 — a DIFFERENT file, on default-api, and it goes LAST of the C13 work
+
+AUDIT D-A10. `default-api/c13-routing-options` was named in the deploy order and
+**nowhere in this document or in the proof script**, so a developer following
+the byte detail finished the chain above and never ran it. It is now hop 6 and
+`scripts/prove-deploy-chains.sh` §5b proves it.
+
+| # | Package | File | Entry point | md5 before | md5 produced |
+|---|---|---|---|---|---|
+| 6 | `default-api/c13-routing-options` | `/var/www/prod/default-api/dist/services/policyRegistry.js` | `node patch-dist-routing-options.cjs <file> --apply` | `58ffc7c9` | `cde344f5` |
+
+Marker: `"routing_options"` on `OFFICE_POLICY_CONTRACTS.operational_hours`, plus
+`capabilities: { routing_options: true }`.
+
+> **It goes AFTER hops 1–5, and the reason is not cosmetic.** This hop is what
+> tells the three office-policy editors the field is really read. Run it BEFORE
+> the switch reads the key and three honest read-only previews become three
+> inert controls. Leave it out and the office API refuses `routing_options`
+> with a **400 before the transaction opens**, so the whole C13 lane is dead on
+> the website while the switch half looks deployed.
+
+> **Restart:** this is default-api, not fs-xml-api. It needs default-api's own
+> restart, not the single `systemctl restart fs-xml-api` above.
+
+Rollback: `node patch-dist-routing-options.cjs <file> --rollback` — it verifies
+the backup's md5 and refuses a restored file that still carries the marker.
+
 **Markers**, in order: `MCM_C4_OFFICE_HOURS` · `MCM_C13_ROUTING_OPTIONS` ·
 `MCM_C14_SWITCH_POLICY_PARITY` · `MCM_C10_GROUP_MAILBOX` · the C12
 caller-ID-name marker · the C12 room-members marker.
@@ -348,10 +403,18 @@ live.** `systemctl restart esl-manager` — it is not in `pm2 list`.
 
 ## 4. Files only one package touches
 
-51 live files are touched by exactly one package each and need no ordering
-beyond their own phase. The notable ones are `services/AuditLogService.js` and
-`models/CompanyAuditLog.js` (`audit-outcome`), `middlewares/PermissionGuard.js`
-and `controllers/SitePolicyController.js`.
+51 live files are touched by exactly one package each. Being touched by one
+package means no ordering **between packages on that file** — it does not mean
+no ordering at all. The notable ones are `middlewares/PermissionGuard.js` and
+`controllers/SitePolicyController.js`.
+
+> **CORRECTION (AUDIT D-A11).** `services/AuditLogService.js` and
+> `models/CompanyAuditLog.js` (`audit-outcome`) were listed here, which read as
+> "no ordering beyond their own phase". That contradicted RC2:198, which makes
+> `audit-outcome` **Step 0 of the release**. It is Step 0: nothing records a
+> refusal before it, so any guard deployed ahead of it refuses silently and
+> leaves no trace. Its migration is 0.1 and precedes its files at 0.2. See the
+> note under the ladder in §0.
 
 ---
 

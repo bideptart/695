@@ -601,6 +601,37 @@ check "the switch rollback restores the pre-patch bytes" "0" "$?"
 python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
 check "both C4/C13 argument orders read the same target" "0" "$?"
 
+# ---------------------------------------------------------------------------
+# AUDIT D-A10. `default-api/c13-routing-options` was in the deploy ORDER and in
+# neither this script nor DEPLOY-CHAINS, so a developer following the byte
+# detail would complete the call-router chain and never run it. It goes LAST of
+# the C13 work, AFTER the two switch patches above: it is the hop that adds
+# `capabilities.routing_options: true` to the office catalogue. Run before the
+# switch reads the key, it turns three honest read-only previews into three
+# inert controls; left out, the office API refuses `routing_options` with a 400
+# before the transaction opens.
+head2 "5b. default-api c13-routing-options — LAST of the C13 work"
+C13REG="$R/default-api/dist/services/policyRegistry.js"
+C13PATCH="$BP/default-api/c13-routing-options/patch-dist-routing-options.cjs"
+dryrun_writes_nothing "c13 routing options (default-api)" \
+  node "$C13PATCH" "$C13REG"
+hop "c13 routing options (default-api)" "default-api/dist/services/policyRegistry.js" \
+  "58ffc7c95e8f3e2951043565ec2ac7a5" \
+  node "$C13PATCH" "$C13REG" --apply
+roll node "$C13PATCH" "$C13REG" --rollback
+grep -q "capabilities: { routing_options:" "$C13REG"
+check "the office catalogue now reports the capability" "0" "$?"
+node "$BP/default-api/c13-routing-options/test-routing-options-contract.cjs" "$C13REG" \
+  > "$LOGS/c13-contract.log" 2>&1
+check "the registry contract test passes on the patched file" "0" "$?"
+# A second --apply must be a no-op, and a foreign file must be refused.
+node "$C13PATCH" "$C13REG" --apply > "$LOGS/c13-reapply.log" 2>&1
+check "a second --apply is a no-op" "0" "$?"
+grep -q "ALREADY APPLIED" "$LOGS/c13-reapply.log"
+check "and it says already applied" "0" "$?"
+refuse "c13 routing options: a foreign file" "default-api/dist/services/MediaApiService.js" "1" \
+  node "$C13PATCH" "$R/default-api/dist/services/MediaApiService.js" --apply
+
 head2 "THE LADDER"
 printf '%s\n' "$LADDER" | awk -F'|' 'NF==4 {printf "  %-40s %-54s %s -> %s\n", $1, $2, substr($3,1,8), substr($4,1,8)}'
 
