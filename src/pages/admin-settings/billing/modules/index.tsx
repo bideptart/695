@@ -39,7 +39,7 @@ const KNOWN: Record<string, { label: string; where?: string }> = {
   monitoring_features: { label: 'Live monitoring', where: 'Performance' },
   meeting: { label: 'Meetings & video', where: 'Meetings' },
   integration: { label: 'Integrations', where: 'Admin ▸ Integration' },
-  knowledge_base: { label: 'AI tools', where: 'Admin ▸ AI Tools' },
+  knowledge_base: { label: 'AI tools', where: 'Admin ▸ Captain' },
   compliance: { label: 'Compliance', where: 'Admin ▸ Compliance' },
   billing: { label: 'Billing', where: 'Admin ▸ Billing' },
 };

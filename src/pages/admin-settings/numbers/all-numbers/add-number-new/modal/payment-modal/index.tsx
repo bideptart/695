@@ -5,13 +5,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import {
   allNumbersList,
+  assignDIDNumber,
   buyFaxDidNumbers,
   didAssign,
   didCompleteProcess,
   didCreateOrder,
 } from '@/services/api';
 import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
-import { forgetPendingPurchase, rememberPendingPurchase } from '@/lib/pending-number-purchases';
+import {
+  forgetPendingPurchase,
+  getPendingPurchase,
+  rememberPendingPurchase,
+} from '@/lib/pending-number-purchases';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
 
@@ -93,6 +98,39 @@ const PaymentModal = ({
           fetchNumbers: () => allNumbersList({ page: 1, limit: 200 }),
         }).then((outcome) => {
           if (outcome === 'arrived') {
+            /* Assign it HERE, where the person who bought it is standing.
+
+               The numbers page can do this too, and does - but only if somebody
+               opens it, and the buyer has no reason to. Worse, this watcher
+               used to delete the record on arrival, so by the time Numbers was
+               ever opened the intention was gone for good. Whoever sees the
+               arrival first carries it out; `forgetPendingPurchase` runs only
+               once the assignment is settled. */
+            const intended = getPendingPurchase(didNumber)?.assignTo;
+
+            if (intended?.uuid) {
+              assignDIDNumber({ uuid: intended.uuid, did_number: didNumber })
+                .then(() => {
+                  forgetPendingPurchase(didNumber);
+                  invalidateNumberLists(queryClient);
+                  handleAlert({
+                    text: `${didNumber} is ready and assigned to ${intended.name}.`,
+                    type: 'success',
+                  });
+                })
+                .catch(() => {
+                  /* Left in the pending store on purpose: the numbers page
+                     retries on arrival, so a failure here is a delay rather
+                     than a loss. */
+                  invalidateNumberLists(queryClient);
+                  handleAlert({
+                    text: `${didNumber} arrived but could not be assigned to ${intended.name}. It is in Numbers - assign it there.`,
+                    type: 'error',
+                  });
+                });
+              return;
+            }
+
             forgetPendingPurchase(didNumber);
             invalidateNumberLists(queryClient);
             handleAlert({

@@ -459,9 +459,10 @@ var CATALOGUE_ADD_ONS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
@@ -473,6 +474,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";
@@ -497,9 +499,13 @@ var priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
-  const monthly = num(monthlyCost?.original_price);
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
   if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: "quote", reason: "discounted month above the list month" };
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
   const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
@@ -524,7 +530,15 @@ var priceView = (plan, cycle) => {
       savePct: savePct > 0 ? savePct : null
     };
   }
-  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  const monthSavePct = monthlyList !== null && monthlyList > 0 && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: "priced",
+    cycle: "MONTHLY",
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null
+  };
 };
 
 // src/lib/plan-catalogue.ts
