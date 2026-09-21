@@ -435,6 +435,50 @@ const preferencesPayloadTheOldWay = (storedAtLoadTime, edit) => ({
   ok('10.b2 SET_PATHS declares the live path', SET_PATHS.has('international_calling.countries'));
 }
 
+/* ---- 10.b-d MA-5-d: the same key arriving as a BARE ARRAY --------------- */
+{
+  /* No row on 181 carries this shape today - §10.b's JSON_TABLE walk found no
+     top-level ARRAY at all - so this is latent, not live. It becomes live the
+     day a payload builder sends the older list form. What used to happen was
+     not a failed merge: `setAt` replaces any array it meets on its way down
+     with a fresh object, so the whole list was rewritten as
+     `{ countries: [] }` and the person's countries were gone. */
+  const OWNS = ['international_calling'];
+  const plan = planColumnSave({
+    loadedValue: { international_calling: ['GB', 'US'] },
+    freshValue: { international_calling: ['GB', 'US', 'IN'] },   // other tab added IN
+    proposedValue: { international_calling: ['US', 'GB'] },      // this tab only reordered
+    owns: OWNS,
+  });
+  const sent = plan.value.international_calling;
+  ok('10.b-d1 the list is still a list, not an object', Array.isArray(sent));
+  ok('10.b-d2 THE DEFECT: it is not rewritten as { countries: [] }',
+    !(sent && !Array.isArray(sent) && 'countries' in sent));
+  is('10.b-d3 and every member survives', sent.slice().sort(), ['GB', 'IN', 'US']);
+
+  /* CONTROL 1: this tab genuinely removing one must still remove it, or
+     10.b-d3 could be passed by a function that ignores the proposal. */
+  const removing = planColumnSave({
+    loadedValue: { international_calling: ['GB', 'US'] },
+    freshValue: { international_calling: ['GB', 'US', 'IN'] },
+    proposedValue: { international_calling: ['GB'] },
+    owns: OWNS,
+  });
+  ok('10.b-d4 CONTROL removing US still removes it', !removing.value.international_calling.includes('US'));
+  ok("10.b-d5 CONTROL and the other tab's IN is kept", removing.value.international_calling.includes('IN'));
+
+  /* CONTROL 2: the live object shape must be untouched by this fix. */
+  const objectShape = planColumnSave({
+    loadedValue: { international_calling: { allowed: true, countries: ['GB'] } },
+    freshValue: { international_calling: { allowed: true, countries: ['GB', 'IN'] } },
+    proposedValue: { international_calling: { allowed: true, countries: ['GB', 'FR'] } },
+    owns: OWNS,
+  });
+  is('10.b-d6 CONTROL the object shape still merges one level down',
+    objectShape.value.international_calling.countries.slice().sort(), ['FR', 'GB', 'IN']);
+  is('10.b-d7 CONTROL and keeps its siblings', objectShape.value.international_calling.allowed, true);
+}
+
 /* ---- 10.c MA-5-b: a normalised, untouched key must not clobber ---------- */
 {
   /* The audit's reproduction, exactly. */
