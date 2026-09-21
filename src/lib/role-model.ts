@@ -118,10 +118,10 @@ import { permissionLeaves, planFeaturesOf, isGranted } from './custom-role-ceili
  *
  * WHICH HALF OF THIS IS VERIFIED. The Unified column below was read off 181 and
  * every count in this file carries its control. The reference-product column is
- * **the programme lead's relayed summary of Dialpad's documentation. This lane
+ * **the programme lead's relayed summary of the reference platform's documentation. This lane
  * did not open that documentation.** That summary has been corrected twice
  * already — five tiers, then six, then seven — so it is treated here as a thing
- * to build against, not as a thing verified. Where it and Dialpad's own docs
+ * to build against, not as a thing verified. Where it and the reference platform's own docs
  * disagree, the docs win and this file is wrong.
  *
  *   Reference concept       This platform              New row?
@@ -212,7 +212,7 @@ export const ROLE_REACH: Record<SystemRole, ReachLevel> = {
 /**
  * REGIONAL ADMIN — asked about the reference product, answered from the code.
  *
- * Dialpad ships five fixed admin access types: Company, Regional, Office,
+ * The reference platform ships five fixed admin access types: Company, Regional, Office,
  * Department and User. The owner's spec says a Regional Admin "is simply a
  * Location Admin assigned to several locations". That is a real modelling
  * question — a sixth role row, or a scope over the location role? — so it was
@@ -232,7 +232,7 @@ export const ROLE_REACH: Record<SystemRole, ReachLevel> = {
  * So a MANAGER carrying three location uuids reaches exactly those three
  * offices. That reproduces Regional Admin behaviourally, and no sixth role is
  * needed to get it. **Recommendation: do not add one.** What differs from
- * Dialpad is naming and presentation, not reach — Dialpad calls it a fixed
+ * the reference platform is naming and presentation, not reach — it calls it a fixed
  * access type, this platform expresses it as a scope over the location role.
  *
  * The part that is NOT proven, and is the owner's to decide: nobody has ever
@@ -689,7 +689,7 @@ export const sentinelBreaches = (role: unknown, tree: unknown): string[] => {
  * the reference product and this platform do not agree and the difference is
  * the kind that ships quietly.
  *
- * Dialpad separates Departments from Contact Centers: departments suit smaller
+ * The reference platform separates Departments from Contact Centers: departments suit smaller
  * operations, contact centers add call monitoring and advanced analytics as
  * volume grows — and Supervisors live on the **contact centre** side ("Contact
  * Center Admins and Supervisors can monitor agent availability... either for

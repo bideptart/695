@@ -83,8 +83,8 @@
  *             without holding any lock, which would make the required value a
  *             backdoor lock-breaker.
  *
- * Dialpad is the programme's benchmark and `help.dialpad.com` returns HTTP 403 to
- * direct fetches, so nothing in this file is labelled verified Dialpad behaviour.
+ * The reference platform is the programme's benchmark and the reference help centre returns HTTP 403 to
+ * direct fetches, so nothing in this file is labelled verified reference behaviour.
  * The three headings above are labelled in docs/LANE-T-PIN-AND-PHONE-RULES-2026-09-20.md.
  */
 

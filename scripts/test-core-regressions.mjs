@@ -91,6 +91,12 @@ try {
      only - it executes no patcher and touches no host. Run from the repo root
      because it sweeps backend-patches/ rather than a src/lib module. */
   run(process.execPath, [join(root, 'tests/patchers-default-dry-run-test.cjs')]);
+  /* The reference platform is never named in code. Audit defect D-4: 49 added
+     lines named it, two of them as an exported identifier and a type literal.
+     Sweeps src, tests, scripts and backend-patches; docs/ is exempt because
+     the audit and the research notes have to be able to say what was compared
+     against what. */
+  run(process.execPath, [join(root, 'tests/reference-platform-naming-test.cjs')]);
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

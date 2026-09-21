@@ -36,7 +36,7 @@ const {
   contactCentreJsonPath,
   CONTACT_CENTRE_TREE_MODULE,
   MONITORING_KEY_SPLIT,
-  DIALPAD_SOURCES,
+  REFERENCE_SOURCES,
 } = require(path.join(__dirname, 'contact-center-roles.build.cjs'));
 
 const live = require(path.join(__dirname, 'contact-center-live-fixture.json'));
@@ -100,7 +100,7 @@ for (const capability of CONTACT_CENTRE_CAPABILITIES) {
   ok(capability.title.length > 0, `${capability.id}: has a title`);
   ok(capability.precedence.length > 0,
     `${capability.id}: states where its precedence comes from (board R-2b: no global rule)`);
-  ok(['verified-dialpad', 'reasonable-inference', 'unified-decision', 'unresolved']
+  ok(['verified-reference', 'reasonable-inference', 'unified-decision', 'unresolved']
     .includes(capability.claim.basis), `${capability.id}: carries a claim label`);
   ok(capability.claim.source.length > 0, `${capability.id}: names its source`);
   ok(capability.liveState.length > 0, `${capability.id}: says what the live platform does`);
@@ -135,15 +135,15 @@ ok(CONTACT_CENTRE_CAPABILITIES.some((c) => c.queueScoped),
 const bases = new Set(CONTACT_CENTRE_CAPABILITIES.map((c) => c.claim.basis));
 ok(bases.size >= 2,
   'the capabilities carry more than one kind of claim: verified and inferred are separated');
-ok(bases.has('verified-dialpad'),
+ok(bases.has('verified-reference'),
   'at least one capability is grounded in the reference product, not invented');
 ok(bases.has('reasonable-inference'),
   'at least one capability is honestly labelled as inferred rather than dressed as verified');
 
-for (const key of Object.keys(DIALPAD_SOURCES)) {
-  ok(/accessed 2026-09-20/.test(DIALPAD_SOURCES[key]),
+for (const key of Object.keys(REFERENCE_SOURCES)) {
+  ok(/accessed 2026-09-20/.test(REFERENCE_SOURCES[key]),
     `source ${key} records its access date`);
-  ok(/403/.test(DIALPAD_SOURCES[key]),
+  ok(/403/.test(REFERENCE_SOURCES[key]),
     `source ${key} records that the direct fetch was refused — the weakness is in the data, ` +
     'not only in a paragraph of the report');
 }
@@ -284,7 +284,7 @@ for (const who of [owner, ccAdminOfSales, supervisorOfSales, agentInSales, subAd
   const d = decideContactCentreAccess(supervisorOfSales, ask('monitor.listen', { queue_uuid: SUPPORT }));
   ok(!d.ok,
     'WRONG QUEUE: a supervisor may not listen to a call in a contact centre they do not ' +
-    'supervise. Dialpad: "You must be a Contact Center Admin or Supervisor of the specific ' +
+    'supervise. The reference platform: "You must be a Contact Center Admin or Supervisor of the specific ' +
     'contact center in order to see its calls."');
   eq(d.reason, 'not-attached-to-queue', 'refused on attachment');
 }
@@ -328,7 +328,7 @@ ok(MANAGER_QUEUE_SCOPE_IS_UNRESOLVED,
   const d = decideContactCentreAccess(supervisorOfSales, ask('agent.availability', { queue_uuid: SALES }));
   ok(!d.ok,
     'MISSING PERMISSION: by default a supervisor may NOT change another agent\'s ' +
-    'availability. Dialpad ships this off for supervisors and on for contact-centre admins.');
+    'availability. The reference platform ships this off for supervisors and on for contact-centre admins.');
   eq(d.reason, 'role-may-not', 'refused because nobody granted it');
   ok(/administrator has allowed it/.test(d.message),
     'and the sentence tells the person it is grantable, rather than reading as a flat no');

@@ -88,7 +88,7 @@ import { isSystemRole } from './role-model';
  */
 export type ClaimBasis =
   /** Read from the reference product's own documentation. `source` names it. */
-  | 'verified-dialpad'
+  | 'verified-reference'
   /** Follows from something verified, but the documentation does not say it. */
   | 'reasonable-inference'
   /** This platform's own choice, made because the two products differ. */
@@ -106,22 +106,22 @@ export interface Claim {
  * THE SOURCES.
  *
  * **A limitation stated up front, because it changes how much these are worth.**
- * `help.dialpad.com` refused every direct fetch from this host — HTTP 403 to
+ * the reference help centre refused every direct fetch from this host — HTTP 403 to
  * both the fetch tool and curl with a browser user-agent, on 20 September 2026.
- * The Dialpad wording below therefore comes from **search-engine extracts of
+ * The reference platform's wording below therefore comes from **search-engine extracts of
  * those pages**, not from opening them. That is weaker than reading the page,
- * and it is labelled `verified-dialpad` only where two independent extracts
+ * and it is labelled `verified-reference` only where two independent extracts
  * agreed. Anyone who can open these pages should re-check them and correct this
  * file where it is wrong.
  */
-export const DIALPAD_SOURCES = {
-  adminPermissions: 'help.dialpad.com/docs/admin-permissions-in-dialpad (accessed 2026-09-20, via search extract; direct fetch 403)',
-  adminTypes: 'help.dialpad.com/docs/admin-types-in-dialpad (accessed 2026-09-20, via search extract; direct fetch 403)',
-  supervisor: 'help.dialpad.com/docs/working-as-a-contact-center-supervisor (accessed 2026-09-20, via search extract; direct fetch 403)',
-  manageContactCentre: 'help.dialpad.com/docs/manage-a-contact-center (accessed 2026-09-20, via search extract; direct fetch 403)',
-  realTime: 'help.dialpad.com/docs/real-time-contact-center-management (accessed 2026-09-20, via search extract; direct fetch 403)',
-  agentState: 'help.dialpad.com/docs/agent-state-behavior-change (accessed 2026-09-20, via search extract; direct fetch 403)',
-  departmentsVsCc: 'help.dialpad.com/docs/differences-between-departments-contact-centers (accessed 2026-09-20, via search extract; direct fetch 403)',
+export const REFERENCE_SOURCES = {
+  adminPermissions: 'reference help centre docs/admin-permissions (accessed 2026-09-20, via search extract; direct fetch 403)',
+  adminTypes: 'reference help centre docs/admin-types (accessed 2026-09-20, via search extract; direct fetch 403)',
+  supervisor: 'reference help centre docs/working-as-a-contact-center-supervisor (accessed 2026-09-20, via search extract; direct fetch 403)',
+  manageContactCentre: 'reference help centre docs/manage-a-contact-center (accessed 2026-09-20, via search extract; direct fetch 403)',
+  realTime: 'reference help centre docs/real-time-contact-center-management (accessed 2026-09-20, via search extract; direct fetch 403)',
+  agentState: 'reference help centre docs/agent-state-behavior-change (accessed 2026-09-20, via search extract; direct fetch 403)',
+  departmentsVsCc: 'reference help centre docs/differences-between-departments-contact-centers (accessed 2026-09-20, via search extract; direct fetch 403)',
 } as const;
 
 /* ------------------------------------------------------------------------ */
@@ -132,7 +132,7 @@ export const DIALPAD_SOURCES = {
  * The two contact-centre roles, as role-name strings.
  *
  * `SUPERVISOR` is Lane G's proposed row, kept under its existing name so the
- * eight live files that already handle the string keep working. It IS Dialpad's
+ * eight live files that already handle the string keep working. It IS the reference platform's
  * Contact Center Supervisor; Lane G scoped it to departments only because it
  * believed queues did not exist.
  *
@@ -171,7 +171,7 @@ export const normaliseRole = (value: unknown): string =>
  * HOW MANY ROLE ROWS THIS LANE PROPOSES: **two**, taking the platform from
  * four to six, and NEITHER is worth creating on its own.
  *
- *   Dialpad concept            This platform                   Row?
+ *   Reference concept          This platform                   Row?
  *   ------------------------   -----------------------------   ----
  *   Company Admin              ADMIN                           exists
  *   Regional Admin             MANAGER + several location uuids exists (Lane G)
@@ -200,7 +200,7 @@ export const normaliseRole = (value: unknown): string =>
  * administrator — wider than SUB-ADMIN, which is not what it is for. The two
  * rows and `CONTACT_CENTRE_SCOPE_SHAPE` below are one change, not three.
  *
- * **The unresolved question, recorded rather than decided.** Dialpad's own
+ * **The unresolved question, recorded rather than decided.** The reference platform's own
  * admin-permissions page appears to say a Contact Center Admin "is also
  * referred to as Department Administrator", while its departments-vs-contact-
  * centres page and its manage-a-contact-centre page treat them as separate
@@ -251,8 +251,8 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
       'attached to; a company or office admin reaches every queue inside their own scope. ' +
       'No user-level override exists for this and none is proposed.',
     claim: {
-      basis: 'verified-dialpad',
-      source: DIALPAD_SOURCES.manageContactCentre,
+      basis: 'verified-reference',
+      source: REFERENCE_SOURCES.manageContactCentre,
     },
     liveState:
       'POST /api/call-queue/save and DELETE /api/call-queue/remove carry ' +
@@ -272,8 +272,8 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
     claim: {
       basis: 'reasonable-inference',
       source:
-        'Dialpad documents assigning agents and supervisors per contact centre ' +
-        `(${DIALPAD_SOURCES.manageContactCentre}); it does not state a separate permission ` +
+        'The reference platform documents assigning agents and supervisors per contact centre ' +
+        `(${REFERENCE_SOURCES.manageContactCentre}); it does not state a separate permission ` +
         'for membership alone. Inferred, not read.',
     },
     liveState:
@@ -290,10 +290,10 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
     queueScoped: true,
     precedence:
       'The live call\'s own queue, resolved at request time — not a stored setting. The ' +
-      'caller must be attached to the queue the call is in. Dialpad: "You must be a ' +
+      'caller must be attached to the queue the call is in. The reference platform: "You must be a ' +
       'Contact Center Admin or Supervisor of the specific contact center in order to see ' +
       'its calls under Live Calls and Hold Queue."',
-    claim: { basis: 'verified-dialpad', source: DIALPAD_SOURCES.realTime },
+    claim: { basis: 'verified-reference', source: REFERENCE_SOURCES.realTime },
     liveState:
       'NOT ENFORCED ANYWHERE ON THE SERVER. The browser emits socket event "call-monitor"; ' +
       'socket-api authenticates the caller and takes domain and extension from the verified ' +
@@ -311,7 +311,7 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
       'Same as monitor.listen: the call\'s queue at request time. Kept as its own ' +
       'capability because intervening changes the customer\'s call and listening does not, ' +
       'so a company may reasonably grant one and withhold the other.',
-    claim: { basis: 'verified-dialpad', source: DIALPAD_SOURCES.supervisor },
+    claim: { basis: 'verified-reference', source: REFERENCE_SOURCES.supervisor },
     liveState: 'Identical to monitor.listen: no role check exists on the path.',
   },
   {
@@ -321,13 +321,13 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
     grantable: ['SUPERVISOR'],
     queueScoped: true,
     precedence:
-      'A per-contact-centre setting, overriding the role default. Dialpad ships this ON ' +
+      'A per-contact-centre setting, overriding the role default. The reference platform ships this ON ' +
       'for Contact Center Admins and OFF for Contact Center Supervisors, and lets an ' +
       'Office or Company Admin turn it on per contact centre ("Allow contact centre ' +
       'supervisor to change agent global status"). **This is the clearest case on this ' +
       'list that precedence is per feature**: for this one capability a per-queue setting ' +
       'outranks the role default, which is not true of monitor.listen next to it.',
-    claim: { basis: 'verified-dialpad', source: DIALPAD_SOURCES.agentState },
+    claim: { basis: 'verified-reference', source: REFERENCE_SOURCES.agentState },
     liveState:
       'PARTLY ENFORCED, AND WIDER THAN THE DEFAULT SHOULD BE. POST /api/call-queue/agent/duty ' +
       'carries RequireWorkdayPermission("duty.own", { othersKey: "duty.others" }) — always ' +
@@ -352,7 +352,7 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
       'own day and no further, which is what campaign-api\'s comment on ' +
       '"reports.agents.view" already says: "AGENT: true here means their own day; the ' +
       'report route scopes it."',
-    claim: { basis: 'verified-dialpad', source: DIALPAD_SOURCES.supervisor },
+    claim: { basis: 'verified-reference', source: REFERENCE_SOURCES.supervisor },
     liveState:
       'SPLIT, AND THE SPLIT IS THE DEFECT. POST /api/call-queue/agent/duty/list carries ' +
       'RequireWorkdayPermission("reports.agents.view"). The four ' +
@@ -373,7 +373,7 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
       basis: 'reasonable-inference',
       source:
         'campaign-api WORKDAY_DEFAULTS already separates "reports.agents.view" from ' +
-        '"reports.agents.export" on 181. Dialpad\'s documentation was not read on this ' +
+        '"reports.agents.export" on 181. The reference platform\'s documentation was not read on this ' +
         'point; the separation is this platform\'s and is kept.',
     },
     liveState:
@@ -392,7 +392,7 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
       'The recording\'s own call, and through it the queue that call was in. A recording ' +
       'is the most sensitive thing on this list and is the one capability where a wrong ' +
       'answer is a data-protection incident rather than a nuisance.',
-    claim: { basis: 'verified-dialpad', source: DIALPAD_SOURCES.supervisor },
+    claim: { basis: 'verified-reference', source: REFERENCE_SOURCES.supervisor },
     liveState:
       'TENANT-SAFE, QUEUE-UNSCOPED. Board P0-5 proved server-side authorisation holds at ' +
       'default-api with real tokens: minted-token attack 403 with a permission key, control ' +
@@ -413,8 +413,8 @@ export const CONTACT_CENTRE_CAPABILITIES: ContactCentreCapability[] = [
     claim: {
       basis: 'reasonable-inference',
       source:
-        'Dialpad sells workforce management as a separate product with its own roles ' +
-        `(${DIALPAD_SOURCES.adminPermissions} references WFM roles). Those were not read. ` +
+        'The reference platform sells workforce management as a separate product with its own roles ' +
+        `(${REFERENCE_SOURCES.adminPermissions} references WFM roles). Those were not read. ` +
         'This capability is modelled from the routes this platform already ships.',
     },
     liveState:

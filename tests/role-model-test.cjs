@@ -90,7 +90,7 @@ ok(levelFitsRole('MANAGER', 'company'), 'a location admin may be widened to the 
 ok(!levelFitsRole('MANAGER', 'group'), 'LOCATION_ADMIN_LEVEL: groups are for group admins');
 ok(!levelFitsRole('AGENT', 'location'), 'an agent administers nobody, so no level fits');
 
-/* REGIONAL ADMIN. Dialpad's fixed access type is reproduced by a MANAGER
+/* REGIONAL ADMIN. The reference platform's fixed access type is reproduced by a MANAGER
    carrying several locations: adminScope.js validates a LIST with no upper
    bound and tests membership across it. The model must therefore accept a
    location level for MANAGER regardless of how many sites are meant, which is

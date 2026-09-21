@@ -34,8 +34,8 @@
  *
  * Labelled, because the difference matters when somebody later disagrees.
  *
- *   [verified]  Dialpad, "Manage Your Users",
- *               https://help.dialpad.com/docs/manage-your-users, read
+ *   [verified]  The reference platform, "Manage Your Users",
+ *               reference help centre docs/manage-your-users, read
  *               20 September 2026: a transferred user "keeps the license,
  *               phone number, and settings they had previously, with no other
  *               change to the user's account besides the office they are
@@ -58,7 +58,7 @@
  *               purchase is not something this platform should do. The plan
  *               says the number is released and the person will need a new one.
  *   [open]      Historic call_history rows keep the office they were stamped
- *               with. Dialpad does not document whether per-office reporting
+ *               with. The reference platform does not document whether per-office reporting
  *               moves a leaver's history with them. Left as-is and said aloud,
  *               rather than guessed.
  *
@@ -286,7 +286,7 @@ export const planTransfer = ({
     lines.push({
       code: 'price-level-mismatch',
       level: 'blocked',
-      /* [verified] Dialpad refuses a cross-border move between offices on
+      /* [verified] The reference platform refuses a cross-border move between offices on
          different price levels. Said here as the billing consequence rather
          than the rule, because "price level" means nothing to the reader. */
       message: `${officeName(from)} and ${officeName(to)} are billed at different rates, so a person cannot be moved between them. Put both offices on the same rate first.`,
