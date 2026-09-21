@@ -114,8 +114,29 @@ the checker carries a positive control (a planted absent registration is found).
 
 All of these were re-run on the phase-3 tree, on host **215**, with the exit
 code taken from the command and read out of a redirected file, never through a
-pipe. The planted-error control was run as a **scratch file under `src/lib/`
-that was deleted immediately afterwards**; it is not in the repository.
+pipe. Measured on this tree, 21 Sep 2026:
+
+```
+prove-deploy-chains.sh = 0   227 checks, 0 failures
+npm run test:core      = 0
+npx tsc -b --force     = 0
+  planted control      = 1   src/lib/__compiler-reality-check.ts(2,14): error TS2322
+npx eslint .           = 0   101 problems (0 errors, 101 warnings)
+npx vite build --mode unified --outDir <scratch> = 0   5818 modules, 46.72s
+npx playwright test --project=mocked            = 0   16 passed (1.6m)
+bash scripts/scan-for-secrets.sh                = 0
+```
+
+The planted-error control was a **scratch file under `src/lib/` deleted
+immediately afterwards**; it is not in the repository, and the working tree is
+clean.
+
+> **The browser suite needs a local build first.** `playwright.config.ts` starts
+> `vite preview`, which serves the gitignored `dist/` in the repository root. A
+> build only to a scratch `--outDir` leaves that empty and the run dies with
+> *"Timed out waiting 120000ms from config.webServer"* - which reads like a
+> broken test and is not one. Run `npx vite build --mode unified` once with no
+> `--outDir` before the browser tests. Never to a deployed dist.
 
 `node_modules`: a per-entry symlink farm into the donor tree, with a **real local
 `.tmp`**, so `tsc -b` wrote no build info into anyone else's worktree. Nothing
