@@ -44,7 +44,10 @@ export default defineConfig({
   projects: [
     {
       name: 'mocked',
-      testMatch: /.*\.spec\.ts/,
+      // Everything except *.live.spec.ts, which belongs to the project below.
+      // Without the exclusion the live file also ran here and skipped itself,
+      // and would have RUN here the moment somebody exported BASE_URL.
+      testMatch: /.*(?<!\.live)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'], baseURL: PREVIEW_URL },
     },
     {
