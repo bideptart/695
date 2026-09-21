@@ -36,11 +36,12 @@ var import_AuthMiddleware = __toESM(require("../middlewares/AuthMiddleware"));
 var import_RoleGuard = require("../middlewares/RoleGuard");
 var import_PermissionGuard = require("../middlewares/PermissionGuard");
 var import_AuditTrail = require("../middlewares/AuditTrail");
+var import_auditRules = require("../lib/c12/auditRules");
 var import_C12StructureController = __toESM(require("../controllers/C12StructureController"));
 var import_c12Permissions = require("../constants/c12Permissions");
 const shadow = { mode: "report" };
 const c12Route = import_express.default.Router();
-c12Route.use((0, import_AuditTrail.AuditTrail)(import_AuditTrail.C12_RULES));
+c12Route.use((0, import_AuditTrail.AuditTrail)(import_auditRules.C12_RULES));
 const Main = new import_C12StructureController.default();
 c12Route.get(
   "/extension/next-free",
