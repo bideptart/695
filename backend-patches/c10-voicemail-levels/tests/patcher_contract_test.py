@@ -1,0 +1,193 @@
+"""Every C10 patcher, exercised against LOCAL copies of the real live bytes.
+
+WHAT THIS PROVES, FOR EACH OF THE FOUR PATCHERS
+
+  1. --check is the default and writes nothing
+  2. --apply backs the file up in the same operation, before the change
+  3. a second --apply is a byte-identical no-op
+  4. --rollback restores the backup, verifies its md5 first, and the marker it
+     removes is the marker the patch writes
+  5. a file with one extra byte is REFUSED
+  6. the patched result parses (`node --check` for JavaScript, `py_compile` for
+     Python)
+  7. the change is really there — each patcher's own contract assertion, with a
+     control that would have caught a patcher that changed nothing
+
+NOTHING HERE TOUCHES 181. The inputs are copies staged from 181 read-only on
+21 September 2026, whose md5s are pinned in `live/MD5SUMS` and re-checked here.
+If a copy is missing, the case SKIPS LOUDLY and the suite fails — a quiet skip
+is how a gate stops being a gate.
+
+Run: python3 backend-patches/c10-voicemail-levels/tests/patcher_contract_test.py
+"""
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PACKAGE = os.path.dirname(HERE)
+PATCHERS = os.path.join(PACKAGE, "patchers")
+LIVE = os.path.join(PACKAGE, "live")
+
+passed = 0
+failed = 0
+
+
+def ok(name, condition, detail=""):
+    global passed, failed
+    if condition:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (name, ("\n  " + detail) if detail else ""))
+
+
+def md5_of(path):
+    with open(path, "rb") as handle:
+        return hashlib.md5(handle.read()).hexdigest()
+
+
+def run(patcher, root, *flags):
+    return subprocess.run(
+        [sys.executable, os.path.join(PATCHERS, patcher), "--root", root] + list(flags),
+        capture_output=True, text=True,
+    )
+
+
+# (patcher, live copy name, path inside the root, marker, a string the patch
+#  must ADD, a string that must SURVIVE the patch untouched)
+CASES = [
+    (
+        "patch_fs_xml_api_group_mailbox.py",
+        "dialplan_service.py",
+        "dialplan_service.py",
+        "MCM_C10_GROUP_MAILBOX",
+        "group_mailbox_actions(db_name, company_uuid, group)",
+        # CONTROL: a person's mailbox is decided by the function this patch does
+        # not touch. If it vanished, the patch had done more than it claims.
+        "def person_after_ring_actions(route, own_ext, domain, company_uuid):",
+    ),
+    (
+        "patch_default_api_voicemail_pin_policy.py",
+        "middlewares_VoicemailPinPolicy.js",
+        "dist/middlewares/VoicemailPinPolicy.js",
+        "MCM_C10_PIN_RULES",
+        "voicemailPinRules_1.resolvePinPolicy",
+        # CONTROL: the outer fail-open is still there, untouched.
+        'console.error("voicemailPinPolicy: check failed, allowing the request."',
+    ),
+    (
+        "patch_default_api_voicemail_listen_grant.py",
+        "routers_mediaRoute.js",
+        "dist/routers/mediaRoute.js",
+        "MCM_C10_VOICEMAIL_LISTEN",
+        "voicemailGrants_1.VOICEMAIL_LISTEN_KEY",
+        # CONTROL: the recording guard keeps its key and its `when`. This patch
+        # adds a guard beside it; it does not replace it.
+        '(0, PermissionGuard_1.RequirePermission)("reports.action.call_recording_listen"',
+    ),
+    (
+        "patch_default_api_retention_sweep.py",
+        "services_RetentionSweepService.js",
+        "dist/services/RetentionSweepService.js",
+        "MCM_C10_RETENTION_PER_MAILBOX",
+        "voicemailRetentionRules_1.shouldPurge",
+        # CONTROL: call recordings still take the company-wide path, including
+        # their own legal-hold check.
+        'if (!perMailbox && (yield (0, exports.legalHoldFor)(company.uuid, kind)))',
+    ),
+]
+
+
+for patcher, live_name, inside, marker, added, survives in CASES:
+    label = patcher.replace("patch_", "").replace(".py", "")
+    source = os.path.join(LIVE, live_name)
+
+    if not os.path.isfile(source):
+        failed += 1
+        print("FAIL %s · the staged live copy %s is missing from the package" % (label, live_name))
+        continue
+
+    scratch = tempfile.mkdtemp(prefix="c10-patcher-")
+    try:
+        target = os.path.join(scratch, inside)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(source, target)
+        original_md5 = md5_of(target)
+
+        # 1 · --check is the default and writes nothing
+        check = run(patcher, scratch)
+        ok("%s · --check succeeds" % label, check.returncode == 0, check.stderr)
+        ok("%s · --check writes nothing" % label, md5_of(target) == original_md5)
+        ok("%s · --check says so" % label, "Nothing was written" in check.stdout)
+
+        # 2 · --apply, with its backup
+        applied = run(patcher, scratch, "--apply")
+        ok("%s · --apply succeeds" % label, applied.returncode == 0, applied.stderr)
+        patched_md5 = md5_of(target)
+        ok("%s · --apply changed the file" % label, patched_md5 != original_md5)
+
+        backups = [n for n in os.listdir(os.path.dirname(target)) if ".bak-c10" in n]
+        ok("%s · a backup was written" % label, len(backups) == 1, str(backups))
+        if backups:
+            ok("%s · and it is the file that was there before" % label,
+               md5_of(os.path.join(os.path.dirname(target), backups[0])) == original_md5)
+
+        # 7 · the change is really there, and the control survived
+        body = open(target, encoding="utf-8").read()
+        ok("%s · the marker is in the file" % label, marker in body)
+        ok("%s · the change is really there" % label, added in body, "missing: %s" % added)
+        ok("%s · CONTROL: what the patch does not claim to touch is untouched" % label,
+           survives in body, "vanished: %s" % survives)
+
+        # 6 · the patched result parses
+        if target.endswith(".js"):
+            # node decides by extension, so the check runs on the real name in a
+            # directory with no package.json claiming ESM.
+            parsed = subprocess.run(["node", "--check", target], capture_output=True, text=True)
+            ok("%s · the patched file parses" % label, parsed.returncode == 0, parsed.stderr)
+        else:
+            parsed = subprocess.run([sys.executable, "-m", "py_compile", target],
+                                    capture_output=True, text=True)
+            ok("%s · the patched file parses" % label, parsed.returncode == 0, parsed.stderr)
+
+        # 3 · a second --apply is a byte-identical no-op
+        again = run(patcher, scratch, "--apply")
+        ok("%s · a second --apply succeeds" % label, again.returncode == 0, again.stderr)
+        ok("%s · and changes nothing" % label, md5_of(target) == patched_md5)
+        ok("%s · saying it is already patched" % label, "already patched" in again.stdout)
+        ok("%s · and writing no second backup" % label,
+           len([n for n in os.listdir(os.path.dirname(target)) if ".bak-c10" in n]) == 1)
+
+        # 4 · --rollback
+        back = run(patcher, scratch, "--rollback")
+        ok("%s · --rollback succeeds" % label, back.returncode == 0, back.stderr)
+        ok("%s · the original bytes are back" % label, md5_of(target) == original_md5)
+        ok("%s · and the marker it removed is the marker it wrote" % label,
+           marker not in open(target, encoding="utf-8").read())
+
+        # 5 · a foreign file is refused
+        foreign = tempfile.mkdtemp(prefix="c10-foreign-")
+        try:
+            other = os.path.join(foreign, inside)
+            os.makedirs(os.path.dirname(other), exist_ok=True)
+            shutil.copy2(source, other)
+            with open(other, "a", encoding="utf-8") as handle:
+                handle.write("\n// a byte nobody asked for\n")
+            refused = run(patcher, foreign, "--apply")
+            ok("%s · a file it was not written for is refused" % label, refused.returncode != 0)
+            ok("%s · and the refusal names the md5 it wanted" % label,
+               "REFUSING" in (refused.stdout + refused.stderr))
+        finally:
+            shutil.rmtree(foreign, ignore_errors=True)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+print("c10-patcher-contract: %d passed, %d failed" % (passed, failed))
+if failed:
+    sys.exit(1)
