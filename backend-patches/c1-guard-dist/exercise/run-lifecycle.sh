@@ -157,6 +157,9 @@ one "$PKG/apply-auth-logout-self-only.sh" "$D" "controllers/AuthController.js" \
 one "$PKG/apply-socket-monitor-scope.sh" "socket-api/dist" "src/index.js" \
     'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {'
 
+one "$PKG/apply-esl-monitor-reach.sh" "esl-manager/lib" "index.js" \
+    'const varValue=function(raw){' 'const varVal=function(raw){'
+
 note ""
 note "==========================================================================="
 note "  the guard-key gate: an unknown key must REFUSE, not deploy an outage"
@@ -190,6 +193,16 @@ node "$HERE/verify-patched-behaviour.cjs" "$WORK" > "$LOGS/behaviour.log" 2>&1
 BRC=$?
 sed 's/^/  /' "$LOGS/behaviour.log"
 check "behaviour checks all passed" "0" "$BRC"
+
+note ""
+note "==========================================================================="
+note "  the switch half: allowed/denied pairs through the real patched bytes,"
+note "  the socket-api payload end to end, and a mutant that must be detected"
+note "==========================================================================="
+node "$HERE/verify-esl-monitor-reach.cjs" "$WORK" > "$LOGS/esl-reach.log" 2>&1
+ERC=$?
+sed 's/^/  /' "$LOGS/esl-reach.log"
+check "esl-manager reach checks all passed" "0" "$ERC"
 
 note ""
 note "==========================================================================="
