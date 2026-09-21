@@ -54,6 +54,7 @@
 
 import { resolveEffectivePolicy, type EffectivePolicy } from '@/lib/effective-policy';
 import { featureFor, isLockable, type SettingLevel } from '@/lib/settings-features';
+import { readPath } from '@/lib/company-rule-flags';
 import type { PolicyField } from '@/lib/company-policy-fields';
 
 /** Where the value in force came from. `default` means no level set one. */
@@ -121,6 +122,28 @@ const NO_AUTHOR: LockAuthor = { name: null, when: null };
 const asSource = (source: EffectivePolicy['source']): ValueSource =>
   source === 'user' ? 'person' : source === 'none' ? 'default' : source;
 
+/* The three flag keys describe the RULE, never a person. `stripRuleFlags` on 181
+   (companyRuleFlags.js:194) exists for exactly this and says so in its own
+   comment: "They are dropped whenever a company node is copied onto a person or
+   compared for a lock." A screen handed `resolved.value` with them still
+   attached round-trips the company's `apply` and `locked` into the person's own
+   record on the next save. */
+const RULE_FLAG_KEYS = ['apply', 'locked', 'override'];
+
+const isPlainObject = (value: unknown): value is Record<string, any> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const stripRuleFlags = (value: any): any => {
+  if (Array.isArray(value)) return value.map(stripRuleFlags);
+  if (!isPlainObject(value)) return value;
+  const out: Record<string, any> = {};
+  Object.keys(value).forEach((key) => {
+    if (RULE_FLAG_KEYS.includes(key)) return;
+    out[key] = stripRuleFlags(value[key]);
+  });
+  return out;
+};
+
 /**
  * One feature, resolved across the three levels.
  *
@@ -160,10 +183,50 @@ export const resolveSetting = ({
 
   const mayUse = (level: SettingLevel, blob: any) => (feature.levels.includes(level) ? blob : null);
 
+  /* ---- The two corrections this layer makes to the deployed cascade ------
+   *
+   * `resolveEffectivePolicy` is a faithful transcription of what 181 runs, and
+   * it stays one — `tests/effective-policy-test.cjs` pins it against
+   * `resolvePolicyNode` over all 72 flag combinations, and a browser that
+   * silently disagreed with the switch would be worse than either answer. So
+   * the two corrections the C5 audit found are made HERE, where C5's own
+   * screens read, and are declared rather than buried:
+   *
+   *   1. A PERSON NODE STORED AS `null` IS NOT A CHOICE. The deployed cascade
+   *      counts `userValue !== undefined`, so a null — which is what these JSON
+   *      columns come back holding where a screen once wrote one — reads as
+   *      "Set by you" to somebody who set nothing, and under a valueless lock
+   *      adds "your own setting is still what runs" about a value that does not
+   *      exist. The company side is already read this way; this makes the person
+   *      side agree. An explicit `false` is untouched: that IS a choice.
+   *
+   *   2. A LOCK ASSERTS NO VALUE (§3.2). When the locking level did not itself
+   *      apply a value, the person's own value stands and is frozen — whatever
+   *      a level ABOVE the lock applied as a default. The deployed cascade
+   *      adopts the person's value only when nothing was applied above it, so
+   *      an office lock over an applied company default moves the person off
+   *      their own value onto the company's. That breaks §3.1's "user beats
+   *      office beats company" in the one case where an admin would least
+   *      expect somebody's recording setting to change. It cannot happen today
+   *      (`site_policy_sections` held 0 rows against a control of 111 sites on
+   *      181) and C4 is what makes it reachable.
+   *
+   * The switch has the same office branch and needs the same correction before
+   * an office lock can be trusted end to end. That is a VoIP change, not this
+   * one, and it is written down rather than assumed.
+   */
+  const settingsPath = feature.personPaths.find((p) => p.column === 'settings')?.path ?? key;
+  const personBlob = mayUse('person', person);
+  const personNode = personBlob == null ? undefined : readPath(personBlob, settingsPath);
+  const personHasValue = personNode !== undefined && personNode !== null;
+
   const resolved = resolveEffectivePolicy({
     company: mayUse('company', company),
     office: mayUse('office', office),
-    user: mayUse('person', person),
+    /* Correction 1, applied by handing the cascade what it would have been
+       handed if the null had never been written. The cascade itself is
+       unchanged and still answers exactly as 181 answers. */
+    user: personHasValue ? personBlob : null,
     /* The cascade is keyed by the governed-field name, which every feature in
        the deployed registry shares with its table row. A person-only feature
        reaches here with both parent blobs already nulled, so the cascade can
@@ -171,15 +234,24 @@ export const resolveSetting = ({
     field: key as PolicyField,
   });
 
-  const source = asSource(resolved.source);
   /* Not lockable means not locked, whatever a stray flag says. The table is the
      authority on which features a lock may reach. */
   const lockedAt = lockable ? resolved.lockedBy : null;
   const locked = lockedAt !== null && enabled;
 
+  let value = resolved.value;
+  let source = asSource(resolved.source);
+
+  /* Correction 2. `source !== lockedAt` is "the level that locked did not
+     assert a value of its own". */
+  if (lockedAt !== null && source !== lockedAt && personHasValue) {
+    value = personNode;
+    source = 'person';
+  }
+
   return {
     key,
-    value: resolved.value,
+    value: stripRuleFlags(value),
     source,
     locked,
     lockedAt: locked ? lockedAt : null,
@@ -187,7 +259,7 @@ export const resolveSetting = ({
       ? (lockedAt === 'company' ? companyLockAuthor : officeLockAuthor) ?? NO_AUTHOR
       : null,
     editable: !locked,
-    freezesOwnValue: locked && source === 'person' && resolved.userHasValue,
+    freezesOwnValue: locked && source === 'person' && personHasValue,
     lockable,
   };
 };

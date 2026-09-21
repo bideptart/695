@@ -59,31 +59,52 @@
  * `tests/parity.test.cjs` beside this file pins the two together.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveSetting = exports.ruleFlags = exports.canonical = exports.greetingSlotViolations = exports.projectColumn = exports.readPath = exports.parseRecord = exports.GOVERNED_COLUMNS = exports.GREETING_SLOTS = exports.PERSON_PATHS = void 0;
-/* ---- The feature table, server side ------------------------------------- */
-/* Where each governed rule's value lands on a PERSON's record, per column.
- * This is the half `dist/services/policyRegistry.js` does not carry: the
- * registry says which LEVELS own a feature, and this says which of the person's
- * four columns can carry it. Transcribed from the browser's
- * src/lib/settings-features.ts, which is transcribed from the registry. */
+exports.resolveSetting = exports.ruleFlags = exports.stripRuleFlags = exports.lockedFieldsIn = exports.canonical = exports.greetingSlotViolations = exports.leafViolations = exports.projectColumn = exports.readPath = exports.parseRecord = exports.governedColumnsInRequest = exports.GOVERNED_COLUMNS = exports.GREETING_SLOTS = exports.PERSON_PATHS = void 0;
+const inSettings = (path) => ({
+    column: "settings",
+    path,
+    settingsPath: path,
+    compare: "material",
+});
 exports.PERSON_PATHS = {
     voicemail: [
-        { column: "settings", path: "voicemail_pin" },
-        { column: "greetings", path: "voicemail" },
+        inSettings("voicemail_pin"),
+        /* The recording, not the PIN. Projecting it would land the greeting's
+           `value` on `settings.voicemail_pin.value` and read as a changed PIN. */
+        { column: "greetings", path: "voicemail", settingsPath: null, compare: "slot" },
     ],
-    recording: [{ column: "settings", path: "recording" }],
-    transcription: [{ column: "settings", path: "transcription" }],
-    ai_call_monitoring: [{ column: "settings", path: "ai_call_monitoring" }],
-    display_number: [{ column: "settings", path: "display_number" }],
+    recording: [inSettings("recording")],
+    transcription: [inSettings("transcription")],
+    ai_call_monitoring: [inSettings("ai_call_monitoring")],
+    /* Three homes. One save from My Phone writes the `call_forwarding` column
+       AND `users.caller_id` (AuthController.js:4080-4095 on 181), and
+       `materialDisplayNumber` reads neither, so both are compared as leaves. */
+    display_number: [
+        inSettings("display_number"),
+        {
+            column: "call_forwarding",
+            path: "outgoing_calls.default_caller_id",
+            settingsPath: null,
+            compare: "leaf",
+        },
+        { column: "caller_id", path: "", settingsPath: null, compare: "leaf" },
+    ],
     business_hours: [
-        { column: "settings", path: "operational_hours" },
-        /* The second door. `closed_hour_action` is inside the office contract's
-           allowed keys for `operational_hours` too (policyRegistry.js), so it is
-           part of this feature at every level, not a separate rule. */
-        { column: "call_forwarding", path: "incoming_calls.closed_hour_action" },
+        inSettings("operational_hours"),
+        /* The second door, hung at its FULL settings path. `closed_hour_action`
+           is inside the office contract's allowed keys for `operational_hours`
+           too (policyRegistry.js), so it is part of this feature at every level.
+           Hanging it at `operational_hours` instead made `materialBusinessHours`
+           read the destination's type as the HOURS type and lose the rest. */
+        {
+            column: "call_forwarding",
+            path: "incoming_calls.closed_hour_action",
+            settingsPath: "operational_hours.closed_hour_action",
+            compare: "material",
+        },
     ],
-    regional: [{ column: "settings", path: "operational_hours.regional" }],
-    role: [{ column: "settings", path: "role" }],
+    regional: [inSettings("operational_hours.regional")],
+    role: [inSettings("role")],
 };
 /* The four recordings. Each is written under BOTH the name the router reads and
    the short name 4,162 records already carry, so both spellings are projected
@@ -98,8 +119,37 @@ exports.GREETING_SLOTS = {
    accepted by the endpoint and carries no governed rule, so it is deliberately
    absent: projecting it would produce an empty blob that the comparison would
    then have to special-case. */
-exports.GOVERNED_COLUMNS = ["settings", "call_forwarding", "greetings"];
+exports.GOVERNED_COLUMNS = ["settings", "call_forwarding", "greetings", "caller_id"];
 const isPlainObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+/**
+ * EVERY governed column a request is writing.
+ *
+ * Two endpoints write a person's record and they do it in two different shapes:
+ *
+ *   POST /api/update-user-setting   { key, value }  — one named column
+ *   POST /api/user/update/:uuid?    plain body fields — `settings`, `greetings`,
+ *                                   `call_forwarding` and `caller_id` all at once
+ *                                   (UserController.js:1470 on 181)
+ *
+ * The guard used to resolve ONE column and judge the whole body on it. On the
+ * second route that column came back null and the request was waved through;
+ * when a body carried `settings` AND `call_forwarding`, the column resolved to
+ * `settings` and the forwarding half was never looked at. Both are answered by
+ * returning every governed column present and judging each of them.
+ */
+const governedColumnsInRequest = (body) => {
+    if (!isPlainObject(body))
+        return [];
+    const key = String(body.key || "").trim();
+    if (key && exports.GOVERNED_COLUMNS.indexOf(key) !== -1 && body.settings === undefined) {
+        return [{ column: key, value: body.value }];
+    }
+    return exports.GOVERNED_COLUMNS.filter((column) => body[column] !== undefined).map((column) => ({
+        column,
+        value: body[column],
+    }));
+};
+exports.governedColumnsInRequest = governedColumnsInRequest;
 const parseRecord = (value) => {
     if (typeof value === "string") {
         try {
@@ -153,24 +203,89 @@ const projectColumn = (column, record) => {
         exports.PERSON_PATHS[field].forEach((location) => {
             if (location.column !== column)
                 return;
-            if (!pathIsSafe(location.path))
+            if (location.compare !== "material")
+                return;
+            if (!location.settingsPath)
+                return;
+            if (!pathIsSafe(location.path) || !pathIsSafe(location.settingsPath))
                 return;
             const value = (0, exports.readPath)(parsed, location.path);
             if (value === undefined)
                 return;
-            /* Re-hung under the field's own SETTINGS path, because that is what
-               `lockedFieldViolations` reads. `ruleNodePath(field)` is that path
-               and is exactly the settings-column entry in the table. */
-            const settingsPath = (exports.PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
-            if (!settingsPath)
-                return;
-            setPath(projected, settingsPath, value);
+            /* Re-hung at the location's OWN settings path, not at the feature's
+               settings root. `materialBusinessHours` reads
+               `operational_hours.closed_hour_action`; a node hung one level up
+               was read as the hours type and the week schedule, so only a change
+               of destination TYPE was ever seen as a change. */
+            setPath(projected, location.settingsPath, value);
             found = true;
         });
     });
     return found ? projected : null;
 };
 exports.projectColumn = projectColumn;
+/* The value a leaf home holds, for the columns that are not JSON records.
+   `caller_id` is a plain string column, so "the whole column" is the value. */
+const readLeaf = (record, path) => {
+    if (path === "")
+        return record === undefined ? undefined : record;
+    const parsed = (0, exports.parseRecord)(record);
+    if (parsed === null)
+        return undefined;
+    return (0, exports.readPath)(parsed, path);
+};
+/* A caller id compared the way a phone number is the same phone number: the
+   digits, with a leading + if there is one, and nothing else. `sanitizeNumber`
+   on 181 strips spaces and punctuation before writing, so two spellings of one
+   number must not read as a change and refuse an honest save. */
+const materialLeaf = (value) => {
+    if (value === undefined || value === null)
+        return "";
+    if (typeof value === "object")
+        return (0, exports.canonical)(value);
+    return String(value).trim().replace(/[^\d+]/g, "");
+};
+/**
+ * Locked features whose LEAF homes a save would change.
+ *
+ * The counterpart to `lockedFieldViolations` for the homes no material reader
+ * reads. `lockedFields` is the list of features the company or office has
+ * locked — the caller asks its own policy service for it, exactly as it does
+ * for the settings comparison, so there is no second opinion about what a lock
+ * is.
+ */
+const leafViolations = (lockedFields, column, storedRecord, incomingRecord) => {
+    if (!Array.isArray(lockedFields) || lockedFields.length === 0)
+        return [];
+    if (incomingRecord === undefined)
+        return [];
+    const violations = [];
+    lockedFields.forEach((field) => {
+        const locations = exports.PERSON_PATHS[field];
+        if (!locations)
+            return;
+        locations.forEach((location) => {
+            if (location.column !== column)
+                return;
+            if (location.compare !== "leaf")
+                return;
+            if (!pathIsSafe(location.path))
+                return;
+            const incoming = readLeaf(incomingRecord, location.path);
+            /* A save that carries nothing for this home is not a change to it —
+               the update path only touches what it is sent. */
+            if (incoming === undefined)
+                return;
+            const stored = readLeaf(storedRecord, location.path);
+            if (materialLeaf(stored) === materialLeaf(incoming))
+                return;
+            if (violations.indexOf(field) === -1)
+                violations.push(field);
+        });
+    });
+    return violations;
+};
+exports.leafViolations = leafViolations;
 /**
  * Which greeting slots a save would change that the company has locked.
  *
@@ -229,7 +344,45 @@ const canonical = (value) => {
     return `{${keys.map((key) => `${JSON.stringify(key)}:${(0, exports.canonical)(value[key])}`).join(",")}}`;
 };
 exports.canonical = canonical;
+/**
+ * The features a settings blob locks, by name.
+ *
+ * Read through `ruleFlags` below, which is the same reading of apply/locked/
+ * legacy-override that `readRuleFlags` does on 181. The middleware needs this
+ * because `lockedViolations` answers "what changed" and the leaf comparison
+ * needs "what is locked" before it can ask.
+ */
+const lockedFieldsIn = (companySettings) => {
+    const parsed = (0, exports.parseRecord)(companySettings);
+    if (parsed === null)
+        return [];
+    return Object.keys(exports.PERSON_PATHS).filter((field) => {
+        const path = (exports.PERSON_PATHS[field].find((l) => l.column === "settings") || {}).path;
+        return path ? (0, exports.ruleFlags)((0, exports.readPath)(parsed, path)).locked : false;
+    });
+};
+exports.lockedFieldsIn = lockedFieldsIn;
 /* ---- The resolver twin -------------------------------------------------- */
+/* The three flag keys describe the RULE, never a person. `stripRuleFlags` on
+   181 (companyRuleFlags.js:194) exists for exactly this and says so in its own
+   comment; the resolver was handing a company node to screens with them still
+   attached, so a screen rendering the effective value round-tripped the
+   company's `apply` and `locked` onto the person's own record. */
+const RULE_FLAG_KEYS = ["apply", "locked", "override"];
+const stripRuleFlags = (value) => {
+    if (Array.isArray(value))
+        return value.map(exports.stripRuleFlags);
+    if (!isPlainObject(value))
+        return value;
+    const out = {};
+    Object.keys(value).forEach((key) => {
+        if (RULE_FLAG_KEYS.indexOf(key) !== -1)
+            return;
+        out[key] = (0, exports.stripRuleFlags)(value[key]);
+    });
+    return out;
+};
+exports.stripRuleFlags = stripRuleFlags;
 const ruleFlags = (node) => {
     const obj = isPlainObject(node) ? node : {};
     const apply = obj.apply;
@@ -254,47 +407,63 @@ const resolveSetting = ({ key, company = null, office = null, person = null, loc
     const personNode = person == null ? undefined : (0, exports.readPath)(person, path);
     const companyFlags = (0, exports.ruleFlags)(companyNode);
     const officeFlags = (0, exports.ruleFlags)(officeNode);
+    /* A node stored as `null` is not a choice. The JSON columns come back with
+       nulls where a screen once wrote one, and reading that as "the person set
+       this" makes the source tag say "Set by you" to somebody who set nothing —
+       and, under a valueless lock, adds "your own setting is still what runs"
+       about a value that does not exist. An explicit `false` IS a choice and is
+       untouched by this. The company side was already read this way. */
+    const personHasValue = personNode !== undefined && personNode !== null;
+    const companyHasValue = companyNode !== undefined && companyNode !== null;
+    const officeHasValue = officeNode !== undefined && officeNode !== null;
     let value;
     let source = "default";
     let lockedAt = null;
-    if (companyFlags.apply && companyNode !== undefined) {
+    if (companyFlags.apply && companyHasValue) {
         value = companyNode;
         source = "company";
     }
     if (companyFlags.locked) {
         lockedAt = "company";
-        if (source === "default" && personNode !== undefined) {
-            value = personNode;
-            source = "person";
-        }
     }
     else {
-        if (officeFlags.apply && officeNode !== undefined) {
+        if (officeFlags.apply && officeHasValue) {
             value = officeNode;
             source = "office";
         }
         if (officeFlags.locked) {
             lockedAt = "office";
-            if (source === "default" && personNode !== undefined) {
-                value = personNode;
-                source = "person";
-            }
         }
-        else if (personNode !== undefined) {
+        else if (personHasValue) {
             value = personNode;
             source = "person";
         }
+    }
+    /* A LOCK ASSERTS NO VALUE (§3.2). When the level that locked did not itself
+       apply a value, the person's own value stands and is frozen — whatever a
+       level ABOVE the lock has applied as a default. Only a person with no value
+       of their own falls through to that default.
+       This is the office branch the audit found wrong: an office lock with no
+       office value was moving a person off their own value onto the company's,
+       because the old test was "has anything been applied at all" rather than
+       "did the locking level assert a value". The company branch answered
+       correctly by accident, since nothing else can have run by then; written
+       once here, it answers correctly on purpose at both levels. */
+    if (lockedAt !== null && source !== lockedAt && personHasValue) {
+        value = personNode;
+        source = "person";
     }
     if (!lockable)
         lockedAt = null;
     return {
         key,
-        value: value === undefined ? null : value,
+        /* D-7: the company's own `apply`/`locked` never travel to a screen. */
+        value: value === undefined ? null : (0, exports.stripRuleFlags)(value),
         source,
         locked: lockedAt !== null,
         lockedAt,
         editable: lockedAt === null,
-        freezesOwnValue: lockedAt !== null && source === "person" && personNode !== undefined,
+        freezesOwnValue: lockedAt !== null && source === "person" && personHasValue,
     };
 };
 exports.resolveSetting = resolveSetting;

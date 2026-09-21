@@ -77,79 +77,89 @@ OLD_FROM_REQUEST = '''const settingsFromRequest = (req) => {
     return parseSettings((_b = (_a = req.body) === null || _a === void 0 ? void 0 : _a.settings) !== null && _b !== void 0 ? _b : (((_c = req.body) === null || _c === void 0 ? void 0 : _c.key) === "settings" ? req.body.value : null));
 };'''
 
-NEW_FROM_REQUEST = '''/* ''' + MARKER + ''': which column is being written, or null for one this guard
-   does not govern. `POST /api/update-user-setting` sends {key, value} for one of
-   four columns (AuthValidator.js:206-216) and this middleware understood only
-   "settings" — so My Phone (call_forwarding) and Greetings (greetings) fell
-   straight through it. That is §10.4's leak, in one line. */
-const columnFromRequest = (req) => {
-    var _a, _b;
-    if (((_a = req.body) === null || _a === void 0 ? void 0 : _a.settings) !== undefined)
-        return "settings";
-    const key = String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.key) || "").trim();
-    return settingsResolver_1.GOVERNED_COLUMNS.indexOf(key) === -1 ? null : key;
-};
-/* The body, seen as a settings blob. A non-settings column is PROJECTED into
+NEW_FROM_REQUEST = '''/* ''' + MARKER + ''': EVERY governed column the body is writing, not one.
+   `POST /api/update-user-setting` sends {key, value} for one of four columns
+   (AuthValidator.js:206-216); `POST /api/user/update/:uuid?` sends `settings`,
+   `greetings`, `call_forwarding` and `caller_id` as PLAIN BODY FIELDS
+   (UserController.js:1470). This middleware understood one shape and one
+   column, so the second route fell straight through it and a body carrying two
+   columns was judged on `settings` alone. That is §10.4's leak. */
+const governedColumnsInRequest = (req) => settingsResolver_1.governedColumnsInRequest(req === null || req === void 0 ? void 0 : req.body);
+/* One column, seen as a settings blob. A non-settings column is PROJECTED into
    that shape so `lockedFieldViolations` can compare it unchanged — the stored
    side goes through the same projection below, so like is compared with like. */
-const settingsFromRequest = (req, column) => {
-    var _a;
-    if (!column)
-        return null;
-    const raw = column === "settings" && ((_a = req.body) === null || _a === void 0 ? void 0 : _a.settings) !== undefined
-        ? req.body.settings
-        : req.body.value;
-    return settingsResolver_1.projectColumn(column, raw);
-};'''
+const settingsFromColumn = (entry) => settingsResolver_1.projectColumn(entry.column, entry.value);'''
 
 OLD_INCOMING = '''        const incoming = settingsFromRequest(req);
         if (!incoming)
             return next();'''
 
 NEW_INCOMING = '''        /* ''' + MARKER + ''' */
-        const column = columnFromRequest(req);
-        const incoming = settingsFromRequest(req, column);
-        const incomingGreetings = column === "greetings" ? req.body.value : null;
-        if (!incoming && !incomingGreetings)
+        const governedColumns = governedColumnsInRequest(req);
+        const greetingsEntry = governedColumns.filter((entry) => entry.column === "greetings")[0];
+        const incomingGreetings = greetingsEntry ? greetingsEntry.value : null;
+        if (!governedColumns.length)
             return next();'''
 
 OLD_ATTRIBUTES = 'attributes: ["uuid", "site_uuid", "settings"],'
-NEW_ATTRIBUTES = 'attributes: ["uuid", "site_uuid", "settings", "call_forwarding", "greetings"], /* ' + MARKER + ' */'
+NEW_ATTRIBUTES = 'attributes: ["uuid", "site_uuid", "settings", "call_forwarding", "greetings", "caller_id"], /* ' + MARKER + ' */'
 
 OLD_STORED = '''        const storedSettings = parseSettings(stored.settings) || {};
-        const policyComparableIncoming = withStoredPrivatePin(incoming, storedSettings);'''
-
-NEW_STORED = '''        /* ''' + MARKER + ''': the stored side of whichever column is being
-           written, through the same projection as the incoming side. For
-           "settings" this is exactly what it always was. */
-        const storedSettings = (column === "settings"
-            ? parseSettings(stored.settings)
-            : settingsResolver_1.projectColumn(column, stored.get(column))) || {};
-        const policyComparableIncoming = withStoredPrivatePin(incoming || {}, storedSettings);'''
-
-OLD_VIOLATIONS = '''        const [companyViolations, officeViolations] = yield Promise.all([
+        const policyComparableIncoming = withStoredPrivatePin(incoming, storedSettings);
+        const [companyViolations, officeViolations] = yield Promise.all([
             CompanyPolicyService_1.default.lockedViolations(auth, storedSettings, policyComparableIncoming),
             SitePolicyService_1.default.lockedViolations(auth.company_uuid, stored.site_uuid, storedSettings, policyComparableIncoming),
         ]);'''
 
-NEW_VIOLATIONS = '''        const [companyViolations, officeViolations] = yield Promise.all([
-            CompanyPolicyService_1.default.lockedViolations(auth, storedSettings, policyComparableIncoming),
-            SitePolicyService_1.default.lockedViolations(auth.company_uuid, stored.site_uuid, storedSettings, policyComparableIncoming),
-        ]);
-        /* ''' + MARKER + ''': the four greeting slots. Not POLICY_FIELDS rules —
-           their flags live on the company's own greetings record and the switch
-           reads `locked` off that block directly (greeting_file_for,
-           dialplan_service.py:3634) — so they are asked separately and folded
-           into the same list. A read that cannot answer contributes nothing,
-           which is the fail-open this middleware already has everywhere else. */
+NEW_STORED = '''        /* ''' + MARKER + ''': EVERY governed column in the body is judged, each
+           against the stored side of the SAME column through the SAME
+           projection, so like is compared with like. For "settings" this is
+           exactly the comparison that was always here. Judging one column and
+           waving the rest through is the defect this replaces. */
+        const companyViolations = [];
+        const officeViolations = [];
+        const storedColumn = (name) => (name === "settings"
+            ? parseSettings(stored.settings)
+            : settingsResolver_1.projectColumn(name, stored.get(name))) || {};
+        for (const entry of governedColumns) {
+            const incoming = settingsFromColumn(entry);
+            if (!incoming)
+                continue;
+            const storedSettings = storedColumn(entry.column);
+            const policyComparableIncoming = withStoredPrivatePin(incoming, storedSettings);
+            const [companyForColumn, officeForColumn] = yield Promise.all([
+                CompanyPolicyService_1.default.lockedViolations(auth, storedSettings, policyComparableIncoming),
+                SitePolicyService_1.default.lockedViolations(auth.company_uuid, stored.site_uuid, storedSettings, policyComparableIncoming),
+            ]);
+            (companyForColumn || []).forEach((field) => companyViolations.push(field));
+            (officeForColumn || []).forEach((field) => officeViolations.push(field));
+        }
+        /* The homes no material reader reads, and the greeting slots. Both need
+           the company's own record rather than a violation list, so the policy
+           is read once and both are asked of it.
+           `display_number` is the reason the leaf half exists: one My Phone save
+           writes `call_forwarding.outgoing_calls.default_caller_id` AND
+           `users.caller_id` (AuthController.js:4080-4095), and
+           `materialDisplayNumber` reads neither, so a locked Default Caller ID
+           was changed by the person on both columns.
+           A read that cannot answer contributes nothing, which is the fail-open
+           this middleware already has everywhere else. */
         let greetingViolations = [];
-        if (incomingGreetings) {
+        let leafViolations = [];
+        const needsPolicy = governedColumns.some((entry) => entry.column !== "settings");
+        if (needsPolicy) {
             try {
                 const policy = yield CompanyPolicyService_1.default.readPolicy(auth);
-                greetingViolations = settingsResolver_1.greetingSlotViolations(policy && policy.greetings, stored.get("greetings"), incomingGreetings);
+                if (incomingGreetings) {
+                    greetingViolations = settingsResolver_1.greetingSlotViolations(policy && policy.greetings, stored.get("greetings"), incomingGreetings);
+                }
+                const lockedFields = settingsResolver_1.lockedFieldsIn(policy && policy.settings);
+                governedColumns.forEach((entry) => {
+                    settingsResolver_1.leafViolations(lockedFields, entry.column, stored.get(entry.column), entry.value).forEach((field) => leafViolations.push(field));
+                });
             }
-            catch (greetingError) {
-                console.error("companyPolicyLock: greeting policy read failed, allowing the slots.", (greetingError === null || greetingError === void 0 ? void 0 : greetingError.message) || greetingError);
+            catch (policyError) {
+                console.error("companyPolicyLock: policy read failed, allowing the slots and leaves.", (policyError === null || policyError === void 0 ? void 0 : policyError.message) || policyError);
             }
         }'''
 
@@ -161,9 +171,10 @@ OLD_ENFORCED = '''        const enforced = Array.from(new Set([
 NEW_ENFORCED = '''        const enforced = Array.from(new Set([
             ...(companyMode === "enforce" ? companyViolations : []),
             ...(officeMode === "enforce" ? officeViolations : []),
-            /* ''' + MARKER + ''': a greeting slot is a company rule, so it follows
-               the company mode. */
+            /* ''' + MARKER + ''': a greeting slot and a leaf home are both company
+               rules, so they follow the company mode. */
             ...(companyMode === "enforce" ? greetingViolations : []),
+            ...(companyMode === "enforce" ? leafViolations : []),
         ])).filter((field) => field !== "role");'''
 
 OLD_REPORTED = '''        const reported = Array.from(new Set([
@@ -175,17 +186,17 @@ NEW_REPORTED = '''        const reported = Array.from(new Set([
             ...(companyMode === "enforce" ? [] : companyViolations),
             ...(officeMode === "enforce" ? [] : officeViolations),
             ...(companyMode === "enforce" ? [] : greetingViolations), /* ''' + MARKER + ''' */
+            ...(companyMode === "enforce" ? [] : leafViolations),
         ]))'''
 
 EDITS = [
     ("require the resolver", OLD_REQUIRE, NEW_REQUIRE),
-    ("read the column being written", OLD_FROM_REQUEST, NEW_FROM_REQUEST),
-    ("project the incoming body", OLD_INCOMING, NEW_INCOMING),
-    ("load the two extra columns", OLD_ATTRIBUTES, NEW_ATTRIBUTES),
-    ("project the stored record", OLD_STORED, NEW_STORED),
-    ("ask about greeting slots", OLD_VIOLATIONS, NEW_VIOLATIONS),
-    ("enforce greeting slots", OLD_ENFORCED, NEW_ENFORCED),
-    ("report greeting slots", OLD_REPORTED, NEW_REPORTED),
+    ("read every governed column being written", OLD_FROM_REQUEST, NEW_FROM_REQUEST),
+    ("collect the columns from the body", OLD_INCOMING, NEW_INCOMING),
+    ("load the three extra columns", OLD_ATTRIBUTES, NEW_ATTRIBUTES),
+    ("judge every column, then the slots and the leaves", OLD_STORED, NEW_STORED),
+    ("enforce slots and leaves", OLD_ENFORCED, NEW_ENFORCED),
+    ("report slots and leaves", OLD_REPORTED, NEW_REPORTED),
 ]
 
 
