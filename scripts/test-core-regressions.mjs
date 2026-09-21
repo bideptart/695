@@ -247,6 +247,11 @@ try {
      the real write path with a fake mysql first on PATH, so it needs no
      database, and proves it can fail against a deliberately broken copy. */
   run(process.execPath, [join(root, 'tests/migrate-out-dir-test.cjs')]);
+  /* N-1. D-1's provenance and the admin-scope route's rules had no deployment
+     path at all. Applies the real apply-*.sh to copies of the real live bytes,
+     drives the patched helper, and lifts the real setScope out of the patched
+     service. MCM_N1_MUTANT=1 leaves the two edits off and must fail. */
+  run(process.execPath, [join(root, 'tests/admin-scope-provenance-test.cjs')]);
   /* The closed-hours controls RENDERED, not just the rule under them. D2 was a
      P0 because the library was right and two screens were wrong: each editor
      decided for itself which control to show, and two hid the working one. A
