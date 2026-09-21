@@ -2,7 +2,10 @@
 
 **Branch:** `integration/customer-account-20260921`
 **Base:** `origin/main` at `ce734c30` (fetched 21 Sep 2026)
-**Tip:** `5870d1c7`
+**Size at the tip the auditor read, `c310d42d`: 89 commits, 75 of them
+non-merge.** An earlier draft of this document said 97. That was wrong, and the
+audit was right to reject it — §10 records the correction and the six defect
+fixes that followed.
 **Status: TESTED.** Not CONFIRMED, not MERGED, not DEPLOYED. Nothing on this
 branch has been installed, restarted, migrated or backfilled on any host.
 
@@ -138,6 +141,14 @@ the lane U merge and adds nothing.
 | `src/lib/audit-outcome.ts`, `src/lib/rollout-registry.ts`, `tests/audit-outcome-test.cjs`, `tests/rollout-registry-test.cjs` | 4 | Add/add from the lane U merge. Ours was empty in every hunk and lane U's side was a pure appended section, so the addition was kept. A helper refused any hunk with content on both sides |
 | `docs/PROGRAM-BOARD.md`, `docs/RELEASE-LOG.md` | 2 attempts | Docs. The role-alias board sequence conflicted on its first commit and the "DEPLOYED" note conflicted in both files. Both attempts were aborted and **`origin/main`'s version kept**, with every skipped SHA recorded in §5, rather than letting a docs conflict block the candidate |
 
+**Correction to "board docs left at `origin/main`'s version", after the audit.**
+True of `docs/RELEASE-LOG.md` and `docs/PLATFORM-MAP.md` — both blob SHAs are
+identical to main's, checked. **Not true of `docs/PROGRAM-BOARD.md`**, which is
+**+10 lines** over main: a LANE F section added by `a0cb5b4b`, which arrived
+inside the audit-outcome merge rather than through the role-alias sequence this
+section is about. The sentence meant "none of the 14 skipped board commits was
+applied", and that still holds; as written it claimed more than that.
+
 No real code conflict had to be resolved against newer `main` behaviour. Nothing
 was left out for being unsafe to resolve.
 
@@ -161,6 +172,14 @@ At the tip, the whole gate as the project defines it:
 | `npx vite build` alone | **0** |
 | `npx eslint` on the six files resolved by hand | **0** |
 | `node --check scripts/test-core-regressions.mjs` | **0** |
+
+**Correction to the eslint line, after the audit.** Six files is not the
+project. `npx eslint .` at this tip exits **1**, `✖ 190 problems (89 errors,
+101 warnings)`. The control is the same command on `origin/main`: also exit
+**1**, also **190 problems (89 errors, 101 warnings)** — byte-identical totals.
+So this candidate adds **no lint regression**, which is what the narrower claim
+was reaching for; but the claim as written read as "the project lints clean",
+and it does not.
 
 `--force` was used on every typecheck: worktrees share `node_modules` and the
 `tsbuildinfo` with it, so an incremental green is weak evidence.
@@ -212,12 +231,63 @@ backup's own name. **None has been run anywhere.**
 * Lane G's migration SQL has still never met a MySQL server.
 * Lane G's contact-centre comments are known stale; lane R's §8 note is the
   correction and was deliberately not applied.
-* The board documents on this branch are `origin/main`'s, not the role-alias
-  lane's. Anyone reading them should read `docs/HANDOVER-REGISTER-2026-09-20.md`
-  and `docs/CORRECTION-PACKAGE-S1-S2-S3.md` instead.
+* None of the 14 skipped board commits was applied, so the board documents do
+  not carry the role-alias lane's corrections. `docs/RELEASE-LOG.md` and
+  `docs/PLATFORM-MAP.md` are byte-identical to `origin/main`;
+  `docs/PROGRAM-BOARD.md` is main's plus 10 lines from `a0cb5b4b`. Anyone
+  reading them should read `docs/HANDOVER-REGISTER-2026-09-20.md` and
+  `docs/CORRECTION-PACKAGE-S1-S2-S3.md` instead.
 * No live proof of anything. Every claim here is about files and exit codes on
   215.
 
 ---
 
-*Builder's record. The next word belongs to an auditor.*
+## 10. What the audit found, and what was done about it
+
+The independent audit of this branch at `c310d42d`
+(`docs/AUDIT-INTEGRATION-CANDIDATE-2026-09-21.md` on
+`origin/audit/integration-candidate-20260921` at `0e5b0ffa`) **CONFIRMED the
+merge** — provenance, exclusions, the union of the test lists, and the three
+green gates — and bounced **six defects the lanes carried in**. All six are
+fixed as separate commits on top of `c310d42d`; nothing was rewritten, because
+other branches are already built on it.
+
+| # | What was wrong | Fixed by | Commit |
+|---|---|---|---|
+| D-1 (P0) | Six dist patchers **wrote by default**: `check_only = "--check" in sys.argv`. Four default their target to the live `/var/www/prod/default-api/dist`, so a bare run on 181 would have rewritten the live bundle | The gate is now `"--apply" not in sys.argv`. `--check` still accepted, unchanged in meaning. A **seventh** the audit missed, `patch_tenant_client_auth_header.py`, fixed with them. Five wrapper scripts now pass `--apply` on their apply path. `tests/patchers-default-dry-run-test.cjs` sweeps all 355 patchers and fails on any new offender | `1507de7f` |
+| D-2 | `patch_audit_outcome.py` shipped no rollback | `--rollback` / `--rollback --apply`, md5-verified on both sides of the restore, then `node --check`. Refuses a backup it did not write (13), a file it was not written for (11), a patched file with no backup (12), an edited helper (14) | `3955e540` |
+| D-3 | `tests/company-voicemail-rules-test.cjs` shipped and was registered by nobody | Registered. Its "19 passed, 0 failed" is now in the gate log | `e5c68b0c` |
+| D-4 | 49 added code lines named the reference platform, including exported `DIALPAD_SOURCES` and the literal `'verified-dialpad'` | `REFERENCE_SOURCES`, `'verified-reference'`, "the reference platform". Six files and every importer. `tests/reference-platform-naming-test.cjs` sweeps 2,786 files | `d7686b20` |
+| D-5 | The S-2 test defaulted to the **pre-fix** twin, exiting 1 with "PWNED-BY-ALPHA". Both delivered bundles were **thin** | The default drives the fixed file, shipped beside the patch; the pre-fix twin is now case 9's named control and must still show the attack succeeding. Both bundles rebuilt self-contained and verified by cloning them in a repository that holds none of their history | `8eebae05` |
+| D-6 + claims 12, 14 | 97 commits (it is 89 / 75), eslint "0" (six files, not the project), "board docs left at main's version" (true of two of three) | Corrected in place, above | this commit |
+
+### Two things the fixes turned up that are NOT this lane's to fix
+
+1. **43 patchers already on `origin/main` write by default**, the same defect as
+   D-1. They belong to `build/ci-and-browser-tests-20260921` — one builder per
+   file — so `patchers-default-dry-run-test.cjs` carries them as a named
+   backlog that may shrink and never grow. Any *new* offender fails the gate.
+2. **`origin/main` names the reference platform in two customer-visible UI
+   strings**, in `src/pages/admin-settings/company/company-policies.tsx:91` and
+   `:866` — "Keep indefinitely (Dialpad default)" and "Like Dialpad, content is
+   kept indefinitely by default". That is worse than anything D-4 found, since
+   D-4's 49 lines never reached the shipped bundle. Not edited here: this lane
+   did not write them and they are in `main`. **Reported to the coordinator.**
+
+### Exit codes after the six fixes
+
+| Command | Exit |
+|---|---|
+| `npm run test:core` | **0** |
+| `npx tsc -b --force` | **0** |
+| `npx eslint .` | **1** — `190 problems (89 errors, 101 warnings)`, identical to `origin/main`'s 190, so no regression |
+| `node backend-patches/crm-integration-api/tests/crm-owner-scope-test.cjs` | **0** — 23 passed, was 1 |
+| `git bundle verify` on both delivered bundles | **0** — "records a complete history", was "lacks these prerequisite commits" |
+
+Still true after the fixes: **nothing has been applied, restarted, migrated or
+backfilled on any host.** The D-1 and D-2 behavioural proofs were run against
+scratch files in a temp directory, never against 181.
+
+---
+
+*Builder's record. Status ends at TESTED. The next word belongs to an auditor.*
