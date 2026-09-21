@@ -138,13 +138,13 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
           when this is on. No share means the call goes on unrecorded. */}
       <SettingCard
         title="Agent screen capture"
-        description="Record what is on the agent's screen during this queue's calls, alongside the audio."
+        description="Record what is on the agent's screen during this contact centre's calls, alongside the audio."
         status="active"
         note="Lives in the app: the agent is asked to share their screen for the shift, and each call in this contact centre is recorded from answer to hang-up. Supervisors open it from the call record. Kept as long as call recordings are."
       >
         <SettingRow
           label="Also record the agent's screen"
-          description="Off — audio only, as before. On — the agent's screen is recorded on every call from this queue they answer while sharing."
+          description="Off — audio only, as before. On — the agent's screen is recorded on every call from this contact centre they answer while sharing."
           control={
             <Switch
               className="cursor-pointer"
@@ -159,7 +159,7 @@ const QueueSettings: FC<any> = ({ scriptList, setModalState }) => {
 
       <SettingCard
         title="What the agent reads on the call"
-        description="A script shown in the agent's call panel while they are talking to this queue's callers."
+        description="A script shown in the agent's call panel while they are talking to this contact centre's callers."
         status="app-only"
         note="A script is something an agent reads. Nothing outside this app acts on it, and a caller never sees it."
       >
