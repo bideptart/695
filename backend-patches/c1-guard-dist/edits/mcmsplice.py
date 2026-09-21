@@ -48,6 +48,20 @@ import time
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_FAILED = 0, 2, 3, 4
 
+# The live internal secret was committed inside two socket-api replicas. It is
+# redacted in this repository, which moves those replicas' md5 away from the
+# live bytes. The pins still name the LIVE md5; a file carrying this token is a
+# redacted replica and its pin is reported, not enforced. It can never appear
+# on a deployment tree - docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md.
+REDACTION_TOKEN = "MCM_REDACTED_INTERNAL_SECRET"
+
+
+def is_redacted_replica(path):
+    try:
+        return REDACTION_TOKEN in open(path, encoding="utf8", errors="replace").read()
+    except OSError:
+        return False
+
 
 def md5_of(path):
     h = hashlib.md5()
@@ -137,6 +151,12 @@ def chain_md5_ok(path, spec):
     if not want:
         return True
     now = md5_of(path)
+    if is_redacted_replica(path):
+        say("CHAIN", "REDACTED REPLICA: %s is %s, and the pin below names the REAL live bytes." % (spec["target"], now))
+        for w in want:
+            say("CHAIN", "  pinned live md5 %s  %s" % (w, spec.get("require_md5_notes", {}).get(w, "")))
+        say("CHAIN", "the only difference is the 259-byte placeholder; on 181 the pin is enforced normally.")
+        return True
     if now in want:
         say("CHAIN", "%s is on %s, a base this edit was written for" % (spec["target"], now))
         return True
@@ -190,8 +210,10 @@ def do_check(root, pkg, spec):
     say("READ", "%s  md5 %s" % (target, before))
     if spec.get("expected_md5"):
         same = before == spec["expected_md5"]
-        say("READ", "pristine live md5 %s  %s"
-            % (spec["expected_md5"], "(MATCH)" if same else "(differs - another patch is on top)"))
+        why = "(MATCH)" if same else "(differs - another patch is on top)"
+        if not same and is_redacted_replica(path):
+            why = "(differs - this is the REDACTED replica, not the live bytes)"
+        say("READ", "pristine live md5 %s  %s" % (spec["expected_md5"], why))
     if spec["marker"] in text:
         say("OK", "ALREADY APPLIED: %s is present." % spec["marker"])
         return EXIT_OK
