@@ -48,6 +48,21 @@ import time
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_FAILED = 0, 2, 3, 4
 
+# The live internal secret was committed inside two socket-api replicas. It is
+# redacted in this repository, which moves those replicas' md5 away from the
+# live bytes. The pin is STILL ENFORCED: a spec that has to work on both trees
+# names both md5s outright, so a third patch nobody tested is still refused.
+# This token only makes the messages say which tree is in front of you.
+# See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md.
+REDACTION_TOKEN = "MCM_REDACTED_INTERNAL_SECRET"
+
+
+def is_redacted_replica(path):
+    try:
+        return REDACTION_TOKEN in open(path, encoding="utf8", errors="replace").read()
+    except OSError:
+        return False
+
 
 def md5_of(path):
     h = hashlib.md5()
@@ -143,6 +158,9 @@ def chain_md5_ok(path, spec):
     say("REFUSED", "%s expects the target to be on one of these md5s first:" % spec["marker"])
     for w in want:
         say("REFUSED", "  %s  %s" % (w, spec.get("require_md5_notes", {}).get(w, "")))
+    if is_redacted_replica(path):
+        say("REFUSED", "this tree is the REDACTED replica, not the live bytes - its md5s are the")
+        say("REFUSED", "ones marked 'redacted replica' above, never the live ones.")
     say("REFUSED", "it is on %s. Apply the earlier step in the ORDER first, or re-pin." % now)
     return False
 
@@ -153,6 +171,11 @@ def anchors_ok(text, spec):
         got = text.count(needle)
         if got != want:
             bad.append((needle, want, got))
+    # A secret literal is variable-length, so some anchors have to be patterns.
+    for pattern, want in spec.get("anchors_re", []):
+        got = len(re.findall(pattern, text))
+        if got != want:
+            bad.append(("regex " + pattern, want, got))
     if bad:
         say("REFUSED", "this is not the file %s was written for." % spec["marker"])
         for needle, want, got in bad:
@@ -190,8 +213,10 @@ def do_check(root, pkg, spec):
     say("READ", "%s  md5 %s" % (target, before))
     if spec.get("expected_md5"):
         same = before == spec["expected_md5"]
-        say("READ", "pristine live md5 %s  %s"
-            % (spec["expected_md5"], "(MATCH)" if same else "(differs - another patch is on top)"))
+        why = "(MATCH)" if same else "(differs - another patch is on top)"
+        if not same and is_redacted_replica(path):
+            why = "(differs - this is the REDACTED replica, not the live bytes)"
+        say("READ", "pristine live md5 %s  %s" % (spec["expected_md5"], why))
     if spec["marker"] in text:
         say("OK", "ALREADY APPLIED: %s is present." % spec["marker"])
         return EXIT_OK
@@ -205,6 +230,12 @@ def do_check(root, pkg, spec):
             say("FAILED", "edit %r: expected %d site(s), found %d" % (name, count, got))
             return EXIT_FAILED
         say("WOULD", "edit %r at %d site(s)" % (name, got))
+    for name, pattern, _repl, count in spec.get("edits_re", []):
+        got = len(re.findall(pattern, text))
+        if got != count:
+            say("FAILED", "edit %r (regex): expected %d site(s), found %d" % (name, count, got))
+            return EXIT_FAILED
+        say("WOULD", "edit %r (regex) at %d site(s)" % (name, got))
     if md5_of(path) != before:
         say("FAILED", "the file moved during a dry run. Refusing.")
         return EXIT_FAILED
@@ -282,6 +313,13 @@ def do_apply(root, pkg, spec):
                 say("FAILED", "edit %r: expected %d site(s), found %d. Restored." % (name, count, got))
                 return EXIT_FAILED
             out = out.replace(find, repl)
+        # A function replacement, so backslashes in the text are never re-escaped.
+        for name, pattern, repl, count in spec.get("edits_re", []):
+            out, n = re.subn(pattern, lambda m, r=repl: r, out)
+            if n != count:
+                shutil.copy2(backup, path)
+                say("FAILED", "edit %r (regex): expected %d site(s), replaced %d. Restored." % (name, count, n))
+                return EXIT_FAILED
         with open(path, "w", encoding="utf8") as fh:
             fh.write(out)
         ok, why = node_check(path)
