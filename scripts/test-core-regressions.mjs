@@ -47,6 +47,10 @@ try {
      every module loaded inside a replica of the live tree. */
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
+  /* S-3/C2. The three halves of the monitoring chain meet on ONE field, checked
+     by applying all of them to copies of the real live bytes. The switch half's
+     own allowed/denied pairs run inside run-lifecycle.sh above. */
+  run('bash', [join(root, 'backend-patches/contact-center-authz/tests/verify-monitor-queue-chain.sh')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

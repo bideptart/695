@@ -462,6 +462,35 @@ console.log("\n  14. MUTANT: with the refusal removed, the pairs above must FAIL
     check("so the test above can go red, and a green means something", true, mResult.ok === true);
 }
 
+/* ------------------------------------------------------------------ 15 */
+console.log("\n  15. two guards on one bundle must be REFUSED, not stacked");
+{
+    const clashRoot = path.join(work, "esl-retired-clash");
+    fs.mkdirSync(clashRoot, { recursive: true });
+    const live = fs.readFileSync(path.join(PKG, "live-bytes", "esl-manager", "lib", "index.js"), "utf8");
+    /* The retired S-3 guard, as it would look on a bundle it had been applied to. */
+    fs.writeFileSync(path.join(clashRoot, "index.js"),
+        live.replace("const varValue=function(raw){",
+            "/*MCM_MONITOR_QUEUE_V1 no monitor_scope on the request*/const varValue=function(raw){"));
+    const before = fs.readFileSync(path.join(clashRoot, "index.js"), "utf8");
+
+    let code = 0;
+    try { execFileSync("bash", [path.join(PKG, "apply-esl-monitor-reach.sh"), "--apply", "--root", clashRoot], { stdio: "pipe" }); }
+    catch (e) { code = e.status === undefined ? 1 : e.status; }
+    check("a bundle carrying the RETIRED guard is refused with exit 3", 3, code);
+    check("  and not one byte was written", before, fs.readFileSync(path.join(clashRoot, "index.js"), "utf8"));
+
+    /* CONTROL: the same directory without the retired guard must be accepted,
+       or the exit 3 above would only mean "this patcher refuses everything". */
+    const cleanRoot = path.join(work, "esl-retired-clash-control");
+    fs.mkdirSync(cleanRoot, { recursive: true });
+    fs.writeFileSync(path.join(cleanRoot, "index.js"), live);
+    let clean = 0;
+    try { execFileSync("bash", [path.join(PKG, "apply-esl-monitor-reach.sh"), "--apply", "--root", cleanRoot], { stdio: "pipe" }); }
+    catch (e) { clean = e.status === undefined ? 1 : e.status; }
+    check("CONTROL: the same bundle WITHOUT it is accepted", 0, clean);
+}
+
 console.log("\n  checks passed: " + pass + "    checks failed: " + fail);
 process.exit(fail === 0 ? 0 : 1);
 

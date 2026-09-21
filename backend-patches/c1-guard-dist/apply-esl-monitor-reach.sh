@@ -68,13 +68,14 @@ if [ -n "$TARGET" ] && [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  # The clash this lane exists to settle: S-3's retired patcher wrote a guard
-  # that reads a field socket-api never sends. Two guards would refuse twice.
-  if grep -q "MCM_MONITOR_QUEUE_V1" "$ROOT/$TARGET"; then
-    echo "  REFUSED: this bundle already carries MCM_MONITOR_QUEUE_V1, the RETIRED"
-    echo "           S-3 guard. It reads data.monitor_scope, which nothing sends."
-    echo "           Roll that one off first. Nothing was written."
-    exit 3
+  # The clash this lane exists to settle. The refusal itself is an anchor in
+  # e10_esl_monitor_reach.py, so it holds for --check too; this is only the
+  # friendlier message. Matched on the retired guard's own log text rather than
+  # its marker, so this script names exactly one marker.
+  if grep -q "no monitor_scope on the request" "$ROOT/$TARGET"; then
+    echo "  This bundle already carries the RETIRED S-3 monitor guard, which"
+    echo "  reads data.monitor_scope - a field nothing sends. Roll that one off"
+    echo "  first. See ../contact-center-authz/RETIRED-patch_esl_monitor_queue.md"
   fi
 fi
 

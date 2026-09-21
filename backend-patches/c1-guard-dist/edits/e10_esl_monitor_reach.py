@@ -154,6 +154,10 @@ SPEC = {
         ("sip_h_X-Domain", 16),
         ("callcenter.monitor", 3),
         ("MCM_MONITOR_SNIPPET_START", 1),
+        # The retired S-3 guard must not be on the bundle: two guards would
+        # refuse twice, and that one reads a field nothing sends. Zero here is
+        # meaningful because every other row above is a positive control.
+        ("MCM_MONITOR_QUEUE_V1", 0),
     ],
     "edits": [
         ("the reach guard, after the tenant proof and before any originate",
