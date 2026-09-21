@@ -31,13 +31,40 @@ This patch:
 `company_greetings` are NOT touched. A person's mailbox behaves exactly as it
 does today.
 
-WHAT THIS DOES NOT DO
+AUDIT D-12 — THE RECORD THIS IS WIRED TO
 
-The office rung of the greeting ladder is not wired on the switch. The helper
-passes `None` for the office defaults, so the ladder here is: the group's own
-recording, then the company default, then the stock prompt. The office level
-needs the office-policy read that C4 makes work; until then this would have
-been a rung that silently did nothing.
+`department_record` selected four columns and built seven keys, none of them
+`voicemail`, so `group_mailbox_enabled()` was False for every department that
+has ever existed. `switch/c14-switch-policy-parity` edit 3 adds that key, read
+from `forward_call_actions.voicemail`, and this patcher no longer works without
+it. THE STORAGE DECISION, taken from the live schema on 181:
+
+  a department's mailbox lives at `ring_groups.forward_call_actions.voicemail`
+
+because `ring_groups` has NO `settings` column in any of the 83 tenant schemas,
+`forward_call_actions` is the json column the Departments screen already writes
+whole, and `department_record` already SELECTs it. Nothing is migrated.
+
+AUDIT D-5 — THE OFFICE RUNG AND THE OFFICE IDENTITY
+
+This patcher used to pass `None` for the office greetings, so that rung of the
+ladder was dead at its only call site. It now reads them through
+`site_policy_section(company_uuid, site_uuid, "voicemail_pin")` — the same
+office section C10's office rung already uses — and `department_record` now
+carries the department's own `site_uuid`, taken from `ring_groups.site` (a text
+column holding {"label","value"}; the value resolves against central
+`sites.uuid` in every tenant that has a department, 29 of 29 rows sampled on
+181). `site_policy_sections` holds 0 rows platform-wide today, so the ladder
+answers exactly as it does now — but the rung is ALIVE rather than hard-coded
+to None, and it starts working the day an office greeting is saved.
+
+WHAT THIS STILL DOES NOT DO
+
+MWI / message-waiting notification for a GROUP mailbox is not built. A person's
+MWI keys on `users.extension`; a department has no `users` row, so telling a
+phone that a department's mailbox has a new message needs a second subscriber
+source and a rule for WHO is told — the spec says the listen-grant holders, and
+that grant is minted by another lane. It is listed in the README's "Not done".
 
 SAFETY
 
@@ -70,10 +97,38 @@ DEFAULT_ROOT = "/opt/fs-xml-api-1.2.5"
 ROUTER = "dialplan_service.py"
 MODULE = "group_mailbox.py"
 
-# md5 of dialplan_service.py as deployed, read from 181 on 21 September 2026
-# (6755 lines). A different md5 means the file has moved on and these anchors
-# were not written for it.
-KNOWN_MD5 = "390acb4386a1696ad8fb7ade24bd4449"
+# md5 of dialplan_service.py as deployed on 181. RE-CUT BY CONTENT on 21 Sep
+# 2026 at 16:52 UTC (AUDIT D-11): another session patched the switch at
+# 14:02:59 UTC and the old pin 390acb4386a1696ad8fb7ade24bd4449 died with it.
+# All four anchors below were counted against these bytes and each occurs
+# exactly once.
+KNOWN_MD5 = "22be917025c0fb7b5d84f815a3f76630"
+
+# WHERE THIS SITS IN THE CHAIN ON dialplan_service.py
+#
+#   0  the three foreign patches already on 181 .... 22be9170...  <- KNOWN_MD5
+#   1  switch/c4-office-hours-resolved
+#   2  switch/c13-open-closed-routing
+#   3  switch/c14-switch-policy-parity   (adds the `voicemail` key this needs)
+#   3.5 THIS PATCHER
+#   4  fs-xml-api/c12-caller-id-name
+#   5  fs-xml-api/c12-room-operators
+#
+# It goes AFTER C14 because C14 edit 3 is what puts a `voicemail` key on the
+# department record; without it this patch applies cleanly and changes nothing,
+# which is worse than refusing. It is checked, not assumed: REQUIRED_MARKERS.
+#
+# EVERY PIN IN THAT LIST IS A PIN AGAINST BYTES THAT WILL MOVE AGAIN. The live
+# file changed three times on 21 September alone. ON DEPLOY DAY THE PINS ARE
+# RE-CUT: read the file, run the chain, and give each patcher the hash the
+# PREVIOUS step printed with --accept-md5. That is not a blanket override —
+# every anchor is still exact, and REQUIRED_MARKERS is untouched by it.
+REQUIRED_MARKERS = [
+    ("MCM_C14_SWITCH_POLICY_PARITY",
+     "backend-patches/switch/c14-switch-policy-parity — it is what puts the "
+     "`voicemail` key on the department record. Without it this patch installs "
+     "a mailbox that can never switch on."),
+]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE_SOURCE = os.path.join(HERE, "..", "src", MODULE)
@@ -95,22 +150,47 @@ except Exception:  # pragma: no cover - the un-deployed state
     _c10_resolve_group_mailbox = None
 
 
+def group_office_greetings(company_uuid, site_uuid):
+    """The OFFICE rung of the greeting ladder. {} when there is no office.
+
+    AUDIT D-5: the only call site used to pass None here, so the rung existed
+    and could never fire. The office's voicemail settings live in the
+    `voicemail_pin` office section -- the same section C10's office retention
+    and PIN rungs read -- so the greetings hang off it rather than needing a
+    store of their own. `site_policy_sections` holds 0 rows platform-wide
+    today, so this returns {} and the ladder answers exactly as it does now.
+    """
+    if not company_uuid or not site_uuid:
+        return {}
+    try:
+        section = site_policy_section(company_uuid, site_uuid, "voicemail_pin") or {}
+        if not isinstance(section, dict):
+            return {}
+        return _as_object(section.get("greetings"))
+    except Exception as e:
+        # A greeting is never worth failing a call over. Fall to the company.
+        log("error", "office greeting lookup failed, falling to the company one: %s" % e,
+            company=str(company_uuid), site=str(site_uuid))
+        return {}
+
+
 def group_mailbox_actions(db_name, company_uuid, group):
     """The deposit into a group's own mailbox, or [] to leave today's route.
 
     [] is never "hang up": the caller falls through to the group's failover and
     then to the number's own no-answer rule, exactly as before this existed.
 
-    The greeting ladder is the group's own recording, then the company default,
-    then the stock prompt. A PERSON's greeting is never consulted -- there is no
-    call to person_record here, and that absence is the whole point.
+    The greeting ladder is the group's own recording, then its OFFICE's, then
+    the company default, then the stock prompt. A PERSON's greeting is never
+    consulted -- there is no call to person_record here, and that absence is
+    the whole point.
     """
     if _c10_resolve_group_mailbox is None or not group:
         return []
     try:
         greetings = company_greetings(db_name) if db_name else {}
-        # The office rung is not wired on the switch yet; see the patcher header.
-        decision = _c10_resolve_group_mailbox(group, None, greetings)
+        office = group_office_greetings(company_uuid, (group or {}).get("site_uuid"))
+        decision = _c10_resolve_group_mailbox(group, office, greetings)
     except Exception as e:
         log("error", "group mailbox decision failed, using the old fallback: %s" % e)
         return []
@@ -167,9 +247,73 @@ NEW_BRANCH = '''        group_after = []
                 group["failover"], group.get("extension") or "", domain, company_uuid)
         fallback = group_after or after_ring'''
 
+# --------------------------------------------------------------------------
+# Edit 3 - department_record reads the column that holds the office.
+# AUDIT D-5. `site` is a text column holding {"label","value"}; the value is a
+# central sites.uuid. Confirmed present in all 83 tenant schemas on 181.
+# --------------------------------------------------------------------------
+
+OLD_SELECT = '''                "SELECT name, extension, members, forward_call_actions "
+                "FROM `%s`.ring_groups WHERE uuid = %%s LIMIT 1" % db_name,'''
+
+NEW_SELECT = '''                # ''' + MARKER + ''': `site` as well, so a department has an
+                # office identity and the office rung of the greeting ladder
+                # has something to resolve against.
+                "SELECT name, extension, members, site, forward_call_actions "
+                "FROM `%s`.ring_groups WHERE uuid = %%s LIMIT 1" % db_name,'''
+
+
+# --------------------------------------------------------------------------
+# Edit 4 - and puts it on the record, as a bare uuid.
+# --------------------------------------------------------------------------
+
+OLD_RECORD = '''        "extension": str(row.get("extension") or ""),
+        "extensions": extensions,'''
+
+NEW_RECORD = '''        "extension": str(row.get("extension") or ""),
+        # ''' + MARKER + ''': the department's own office, normalised out of the
+        # {"label","value"} the Departments screen stores. "" means this
+        # department states no office, and the office rung simply does not fire.
+        "site_uuid": _c10_group_site_uuid(row.get("site")),
+        "extensions": extensions,'''
+
+
+# --------------------------------------------------------------------------
+# Edit 5 - the normaliser the record uses. Beside department_record, so a
+# reader meets it where it is used.
+# --------------------------------------------------------------------------
+
+OLD_RECORD_FN = '''def department_record(db_name, group_uuid):'''
+
+NEW_RECORD_FN = '''def _c10_group_site_uuid(raw):
+    """A department's office uuid out of `ring_groups.site`, or "".
+
+    ''' + MARKER + '''. That column is TEXT and holds
+    {"label": "<office name>", "value": "<sites.uuid>"} on every tenant that has
+    a department (29 of 29 rows sampled on 181, 21 Sep 2026). A bare uuid string
+    is accepted too. Anything else means no office was stated, and "" is the
+    honest answer rather than a guess.
+    """
+    if raw in (None, ""):
+        return ""
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return ""
+        if stripped[0] not in "{[":
+            return stripped
+    node = _as_object(raw)
+    return str(node.get("value") or node.get("uuid") or node.get("site_uuid") or "").strip()
+
+
+def department_record(db_name, group_uuid):'''
+
 EDITS = [
     ("add group_mailbox_actions", OLD_HELPER_ANCHOR, NEW_HELPER),
     ("prefer the group's own mailbox", OLD_BRANCH, NEW_BRANCH),
+    ("read the office column", OLD_SELECT, NEW_SELECT),
+    ("put the office on the record", OLD_RECORD, NEW_RECORD),
+    ("normalise the office uuid", OLD_RECORD_FN, NEW_RECORD_FN),
 ]
 
 
@@ -219,6 +363,13 @@ def main():
     parser.add_argument("--apply", action="store_true",
                         help="write the change (default is --check)")
     parser.add_argument("--rollback", action="store_true", help="restore the newest backup")
+    parser.add_argument("--accept-md5", default="", metavar="MD5",
+                        help="accept this md5 instead of the pinned one. AUDIT D-11: "
+                             "several packages patch this file and each pins the bytes "
+                             "it was written against, so on deploy day every pin is "
+                             "re-cut. Give the hash the PREVIOUS step in the chain "
+                             "printed. Every anchor is still exact and the required "
+                             "marker check is untouched by this.")
     args = parser.parse_args()
 
     router = os.path.join(args.root, ROUTER)
@@ -228,7 +379,7 @@ def main():
         raise SystemExit("REFUSING: %s does not exist." % router)
 
     if args.rollback:
-        return rollback(router, module)
+        return rollback(router, module, (args.accept_md5 or "").strip().lower())
 
     current = read(router)
     current_md5 = md5_of(router)
@@ -242,17 +393,32 @@ def main():
         print("\nNothing to do. A second run is a no-op, which is the point.")
         return 0
 
-    if current_md5 != KNOWN_MD5:
+    accepted = (args.accept_md5 or "").strip().lower()
+    if current_md5 != KNOWN_MD5 and current_md5 != accepted:
         """Exit 3, not 1: "this is not the file I was written for" is a
         different answer from "I broke", and a deploy script has to be able to
         tell them apart without reading English."""
         print(
             "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
-            "for. Read the live bytes again and re-cut the anchors rather than\n"
-            "forcing a patch onto a file nobody has looked at."
-            % (current_md5, KNOWN_MD5)
+            "for. If this is the output of an earlier step in the chain, re-run with\n"
+            "  --accept-md5 %s\n"
+            "after checking that hash is the one that step PRINTED. Otherwise read\n"
+            "the live bytes again and re-cut the anchors rather than forcing a patch\n"
+            "onto a file nobody has looked at."
+            % (current_md5, KNOWN_MD5, current_md5)
         )
         return 3
+    if accepted and current_md5 == accepted != KNOWN_MD5:
+        print("accepted %s by --accept-md5 (the pinned hash is %s)" % (current_md5, KNOWN_MD5))
+
+    """AUDIT D-12. The group mailbox reads a `voicemail` key that only
+    c14-switch-policy-parity puts on the department record. Applying without it
+    installs a mailbox that can never switch on, which looks like success."""
+    for marker, why in REQUIRED_MARKERS:
+        if marker not in current:
+            print("REFUSING: %s is not in this file.\n"
+                  "Apply %s first." % (marker, why))
+            return 3
 
     if not os.path.isfile(MODULE_SOURCE):
         raise SystemExit("REFUSING: %s is missing from this package." % MODULE_SOURCE)
@@ -303,7 +469,7 @@ def main():
     return 0
 
 
-def rollback(router, module):
+def rollback(router, module, accepted=""):
     directory = os.path.dirname(router)
     prefix = os.path.basename(router) + ".bak-c10-group-mailbox-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -317,12 +483,21 @@ def rollback(router, module):
     """PHASE ONE: the backup is the file this patcher replaced, or nothing is
     restored. Checked before a single byte moves."""
     backup_md5 = md5_of(newest)
-    if backup_md5 != KNOWN_MD5:
+    if backup_md5 != KNOWN_MD5 and backup_md5 != accepted:
         print(
-            "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
-            "patcher replaced. Restoring it would install bytes nobody checked."
-            % KNOWN_MD5
+            "REFUSING: that backup's md5 is %s, not the %s this patcher pins, so it\n"
+            "may not be the file this patcher replaced. Restoring it would install\n"
+            "bytes nobody checked. If this patch was applied part way down the chain\n"
+            "with --accept-md5, roll back with the same --accept-md5 %s."
+            % (backup_md5, KNOWN_MD5, backup_md5)
         )
+        return 3
+    """The backup must also be a file this patch had NOT yet been applied to,
+    whatever its md5 — otherwise a rollback restores a patched file and prints
+    success."""
+    if MARKER in read(newest):
+        print("REFUSING: that backup already carries %s, so it is not the "
+              "pre-patch file." % MARKER)
         return 3
 
     # The marker this rollback removes is the marker the patch writes. Checked
