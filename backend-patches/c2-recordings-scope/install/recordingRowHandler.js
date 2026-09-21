@@ -1,9 +1,14 @@
 "use strict";
 /* MCM_RECORDING_SCOPE_V1 - POST /api/v1/report/recording-row.
-   Answers ONE question for default-api's media guard: which call row does this
-   media file belong to? It returns only the binding facts the decision needs -
-   no audio, no URL, no caller details - and is reachable on the same private
-   port and the same header gate as every other tenant-api route. */
+   Answers ONE question for default-api's media and AI-recap guards: which call
+   row does this media file - or this call uuid - belong to? It returns only the
+   binding facts the decision needs - no audio, no URL, no caller details - and
+   is reachable on the same private port and the same header gate as every other
+   tenant-api route.
+
+   file_name and call_uuid are two ways to name ONE row, answered by one
+   handler so the media guard and the recap guard cannot decide on different
+   rows. Exactly one of the two must be given. */
 Object.defineProperty(exports, "__esModule", { value: true });
 
 var tenantScope = require("./tenantRecordingScope");
@@ -13,9 +18,11 @@ var str = function (v) { return String(v === null || v === undefined ? "" : v).t
 function recordingRowHandler(request, response) {
     var globalReq = request || {};
     var tenantDbName = str(globalReq.tenantDbName);
-    var fileName = str((globalReq.body || {}).file_name);
-    if (!tenantDbName || !fileName) {
-        return response.status(422).json({ success: false, error: { message: "file_name is required" } });
+    var body = globalReq.body || {};
+    var fileName = str(body.file_name);
+    var callUuid = str(body.call_uuid);
+    if (!tenantDbName || (!fileName && !callUuid)) {
+        return response.status(422).json({ success: false, error: { message: "file_name or call_uuid is required" } });
     }
     var CallsHistory;
     try {
@@ -26,7 +33,10 @@ function recordingRowHandler(request, response) {
     } catch (error) {
         return response.status(500).json({ success: false, error: { message: "Could not open the call history" } });
     }
-    return tenantScope.recordingRowFor(CallsHistory, fileName)
+    var lookup = fileName
+        ? tenantScope.recordingRowFor(CallsHistory, fileName)
+        : tenantScope.recordingRowForCall(CallsHistory, callUuid);
+    return lookup
         .then(function (row) {
             if (row === undefined) {
                 return response.status(500).json({ success: false, error: { message: "Call lookup failed" } });
