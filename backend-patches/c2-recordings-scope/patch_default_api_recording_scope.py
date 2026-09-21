@@ -48,7 +48,10 @@ INSTALL = {
     GUARD: "install/RecordingScopeGuard.js",
 }
 
-ROUTER_REQUIRE_ANCHOR = '/*MCM_AUDIT_TRAIL_V1*/const AuditTrail_1 = require("../middlewares/AuditTrail");'
+# Anchored on the require alone, not on the audit lane's marker beside it: a
+# marker in this file reads as one this patcher writes, and its rollback would
+# then have to key on another lane's marker to satisfy the marker test.
+ROUTER_REQUIRE_ANCHOR = 'const AuditTrail_1 = require("../middlewares/AuditTrail");'
 ROUTER_REQUIRE_ADD = (
     '\n/*' + MARKER + '*/const RecordingScopeGuard_1 = require("../middlewares/RecordingScopeGuard");'
 )

@@ -14,10 +14,11 @@ DRY RUN BY DEFAULT. Pass --apply to write, --rollback to undo.
   routers/api.js                  EDIT registers report/recording-row
 
 WHAT THE LIVE BYTES ALREADY HAD, that the git source does NOT.
-`utils/callHistoryFilter.js` on 181 carries resolveCallLogScope and
+The compiled call-history filter on 181 carries resolveCallLogScope and
 ownCallsOnly. Neither exists in tenant-api's source tree. A rebuild from source
 would silently delete a live scope control, which is why the source patch in
 this package carries them forward and why this patcher verifies md5 first.
+This patcher does not touch that file; it adds the queue tier beside it.
 """
 
 import argparse
