@@ -39,11 +39,15 @@ const REPO = path.resolve(__dirname, "..", "..", "..", "..");
 
 const CANDIDATES = [
     process.env.MCM_API_SRC,
+        /* This lane's worktree FIRST. An earlier one is still on disk with the
+       same files at an older commit, and a test that found it would pass
+       against source nobody is shipping. */
+    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/c12dep/default-api",
     "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/default-api-c12-service",
     "/home/ucaas/UCAAS/mcm-repos/default-api",
 ].filter(Boolean);
 
-const API = CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "src", "services", "C12MembershipService.ts")));
+const API = CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "src", "lib", "c12", "refusalStatus.ts")));
 if (!API) {
     console.error("REFUSED: no default-api checkout carrying the C12 services. Set MCM_API_SRC.");
     process.exit(2);
