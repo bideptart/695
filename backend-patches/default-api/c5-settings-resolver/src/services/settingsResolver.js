@@ -59,7 +59,7 @@
  * `tests/parity.test.cjs` beside this file pins the two together.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveSetting = exports.ruleFlags = exports.stripRuleFlags = exports.lockedFieldsIn = exports.canonical = exports.greetingSlotViolations = exports.leafViolations = exports.projectColumn = exports.readPath = exports.parseRecord = exports.governedColumnsInRequest = exports.GOVERNED_COLUMNS = exports.GREETING_SLOTS = exports.PERSON_PATHS = void 0;
+exports.resolveSetting = exports.ruleFlags = exports.stripRuleFlags = exports.lockedFieldsIn = exports.canonical = exports.greetingSlotViolations = exports.leafViolations = exports.projectColumn = exports.readPath = exports.parseRecord = exports.governedColumnsInRequest = exports.GOVERNED_COLUMNS = exports.isLockableAt = exports.NOT_LOCKABLE = exports.FEATURE_LEVELS = exports.GREETING_SLOTS = exports.PERSON_PATHS = void 0;
 const inSettings = (path) => ({
     column: "settings",
     path,
@@ -106,6 +106,44 @@ exports.PERSON_PATHS = {
     regional: [inSettings("operational_hours.regional")],
     role: [inSettings("role")],
 };
+/* WHICH LEVELS MAY GOVERN EACH FEATURE, and whether a lock may reach it.
+ *
+ * RE-AUDIT R-5. The apply-scope endpoint has to refuse a feature key the level
+ * it is running at may not govern, and it cannot ask the browser. The browser's
+ * `SETTING_FEATURES[key].levels` and `isLockable(key)` are the authority; these
+ * are the same answers, and `../../tests/parity.test.cjs` pins every row against
+ * the real table so a divergence fails the gate rather than reaching a customer.
+ *
+ * `international_calling` is the reason this exists: one level, the person's,
+ * and the switch reads it there. A company push may never claim it.
+ */
+exports.FEATURE_LEVELS = {
+    voicemail: ["company", "office", "person"],
+    recording: ["company", "office", "person"],
+    transcription: ["company", "office", "person"],
+    ai_call_monitoring: ["company", "office", "person"],
+    display_number: ["company", "office", "person"],
+    business_hours: ["company", "office", "person"],
+    regional: ["company", "person"],
+    role: ["company", "person"],
+    international_calling: ["person"],
+    voicemail_pin_policy: ["company", "office"],
+    voicemail_to_email: ["company", "office", "person"],
+    voicemail_to_text: ["company", "office", "person"],
+    voicemail_retention: ["company", "office", "person"],
+};
+/* The one feature a lock may not reach. Listed as the exception rather than
+   repeated on every row, and pinned against the table the same way. */
+exports.NOT_LOCKABLE = ["international_calling"];
+/* Governed BY that level, AND reachable by a lock. Both halves matter. */
+const isLockableAt = (feature, level) => {
+    if (!Object.prototype.hasOwnProperty.call(exports.FEATURE_LEVELS, feature))
+        return false;
+    if (exports.NOT_LOCKABLE.indexOf(feature) !== -1)
+        return false;
+    return exports.FEATURE_LEVELS[feature].indexOf(level) !== -1;
+};
+exports.isLockableAt = isLockableAt;
 /* The four recordings. Each is written under BOTH the name the router reads and
    the short name 4,162 records already carry, so both spellings are projected
    or a save changes half of a locked slot. */

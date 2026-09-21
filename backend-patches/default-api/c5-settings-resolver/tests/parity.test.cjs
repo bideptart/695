@@ -299,6 +299,41 @@ try {
   ok("CONTROL: the comparison can fail — these two deliberately disagree",
     controlBrowser.locked === true && controlServer.locked === false);
 
+  /* RE-AUDIT R-5. The server twin now carries the LEVELS each feature may be
+     governed at, because the apply-scope endpoint has to refuse a feature the
+     level it is running at may not govern and cannot ask the browser. Every row
+     is pinned against the real table, both ways, so neither can drift. */
+  is(
+    "the server twin knows about exactly the features the table does",
+    Object.keys(server.FEATURE_LEVELS).sort(),
+    Object.keys(browserFeatures.SETTING_FEATURES).sort(),
+  );
+  Object.keys(browserFeatures.SETTING_FEATURES).forEach((key) => {
+    is(`${key}: the two tables agree on which levels may govern it`,
+      server.FEATURE_LEVELS[key], browserFeatures.SETTING_FEATURES[key].levels);
+    is(`${key}: and on whether a lock may reach it`,
+      server.NOT_LOCKABLE.indexOf(key) === -1, browserFeatures.isLockable(key));
+    /* The combined answer the endpoint actually asks. */
+    ["company", "office", "person"].forEach((level) => {
+      is(`${key}: lockable at ${level}`,
+        server.isLockableAt(key, level),
+        browserFeatures.isLockable(key) && browserFeatures.SETTING_FEATURES[key].levels.includes(level));
+    });
+  });
+  /* CONTROLS: the answer is not a constant. One of each, named. */
+  ok("CONTROL: a person-only feature is not lockable at company",
+    server.isLockableAt("international_calling", "company") === false);
+  ok("CONTROL: but recording is",
+    server.isLockableAt("recording", "company") === true);
+  ok("CONTROL: regional is not governed at office",
+    server.isLockableAt("regional", "office") === false);
+  ok("CONTROL: while it is at company",
+    server.isLockableAt("regional", "company") === true);
+  ok("CONTROL: an unknown key is refused everywhere",
+    server.isLockableAt("not_a_feature", "company") === false);
+  ok("CONTROL: and a prototype key cannot sneak through",
+    server.isLockableAt("constructor", "company") === false);
+
   /* The two feature tables list the same person paths. */
   Object.keys(server.PERSON_PATHS).forEach((key) => {
     const declared = browserFeatures.featureFor(key);

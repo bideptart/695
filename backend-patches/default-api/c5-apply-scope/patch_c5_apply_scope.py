@@ -42,6 +42,9 @@ MARKER = "C5_APPLY_SCOPE"
 DEFAULT_ROOT = "/var/www/prod/default-api"
 ROUTE = "dist/routers/companySelfRoute.js"
 CONTROLLER = "dist/controllers/CompanyApplyScopeController.js"
+# RE-AUDIT R-6: the model for the undo snapshot. Additive; the controller works
+# without it and `undo` says so honestly until the migration has been run.
+MODEL = "dist/models/ApplyScopeRun.js"
 RESOLVER = "dist/services/settingsResolver.js"
 
 # md5 of companySelfRoute.js as deployed, read from 181 on 21 September 2026
@@ -50,25 +53,42 @@ KNOWN_MD5 = "2a2fee1fdacf2898bbbe708ed4006ed2"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTROLLER_SOURCE = os.path.join(HERE, "src", "controllers", "CompanyApplyScopeController.js")
+MODEL_SOURCE = os.path.join(HERE, "src", "models", "ApplyScopeRun.js")
 
 
 OLD_REQUIRE = 'const RoleGuard_1 = require("../middlewares/RoleGuard");'
 NEW_REQUIRE = OLD_REQUIRE + '''
 /* ''' + MARKER + ''' */
-const CompanyApplyScopeController_1 = __importDefault(require("../controllers/CompanyApplyScopeController"));'''
+const CompanyApplyScopeController_1 = __importDefault(require("../controllers/CompanyApplyScopeController"));
+const PermissionGuard_1 = require("../middlewares/PermissionGuard");
+const CompanyPolicyLock_1 = require("../middlewares/CompanyPolicyLock");'''
 
 OLD_ROUTES = 'companySelfRoute.post("/self/update", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, responseHelper_1.catchErrors)(updateSelf));'
 NEW_ROUTES = OLD_ROUTES + '''
-/* ''' + MARKER + ''': "who does this apply to?" — everyone, or only new people.
-   Admin-only, like every other route on this router: it writes other people's
-   settings. The middle answer needs no endpoint and this one says so rather
-   than pretending to work. */
-const { run: applyScope } = new CompanyApplyScopeController_1.default();
-companySelfRoute.post("/apply-scope", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, responseHelper_1.catchErrors)(applyScope));'''
+/* ''' + MARKER + ''': "who does this apply to?" - everyone, or only new people.
+   The middle answer needs no endpoint and this one says so rather than
+   pretending to work.
+
+   RE-AUDIT R-5. THE SAME GUARDS AS THE COMPANY-SETTINGS SAVE, and for the same
+   reason: this route decides other people's settings. Auth, the admin role, the
+   section's own permission key - the identical one `siteRoute.js:29` uses for
+   the policy save - and CompanyPolicyLock.
+
+   The lock middleware is the odd one here and is deliberate. The controller
+   refuses any body key outside its contract, so there is no settings blob for
+   the middleware to judge today. It is mounted so that the day somebody widens
+   that contract, the platform's own refusal is already in the chain rather than
+   something the next person has to remember. Defence in depth, said out loud.
+
+   `undo` carries the identical chain: putting a value back is as much a write
+   as taking it away. */
+const { run: applyScope, undo: applyScopeUndo } = new CompanyApplyScopeController_1.default();
+companySelfRoute.post("/apply-scope", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)("account_setting.access.SITE.action.edit", { mode: "report" }), CompanyPolicyLock_1.CompanyPolicyLock, (0, responseHelper_1.catchErrors)(applyScope));
+companySelfRoute.post("/apply-scope/undo", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)("account_setting.access.SITE.action.edit", { mode: "report" }), CompanyPolicyLock_1.CompanyPolicyLock, (0, responseHelper_1.catchErrors)(applyScopeUndo));'''
 
 EDITS = [
-    ("require the controller", OLD_REQUIRE, NEW_REQUIRE),
-    ("mount POST /api/company/apply-scope", OLD_ROUTES, NEW_ROUTES),
+    ("require the controller and the two guards", OLD_REQUIRE, NEW_REQUIRE),
+    ("mount POST /api/company/apply-scope and its undo", OLD_ROUTES, NEW_ROUTES),
 ]
 
 
@@ -113,13 +133,14 @@ def main():
 
     route = os.path.join(args.root, ROUTE)
     controller = os.path.join(args.root, CONTROLLER)
+    model = os.path.join(args.root, MODEL)
     resolver = os.path.join(args.root, RESOLVER)
 
     if not os.path.isfile(route):
         raise SystemExit("REFUSING: %s does not exist." % route)
 
     if args.rollback:
-        return rollback(route, controller)
+        return rollback(route, controller, model)
 
     current = read(route)
     current_md5 = md5_of(route)
@@ -143,6 +164,9 @@ def main():
     if not os.path.isfile(CONTROLLER_SOURCE):
         raise SystemExit("REFUSING: %s is missing from this package." % CONTROLLER_SOURCE)
 
+    if not os.path.isfile(MODEL_SOURCE):
+        raise SystemExit("REFUSING: %s is missing from this package." % MODEL_SOURCE)
+
     if not os.path.isfile(resolver):
         raise SystemExit(
             "REFUSING: %s is not installed. The controller requires it.\n"
@@ -155,6 +179,7 @@ def main():
     for name, _, _ in EDITS:
         print("  - %s" % name)
     print("new file %s" % controller)
+    print("new file %s" % model)
 
     if not args.apply:
         print("\n--check only. Nothing was written. Re-run with --apply to change the file.")
@@ -181,14 +206,24 @@ def main():
         os.remove(controller)
         raise SystemExit("REFUSING: the controller does not parse; the route was put back.\n%s" % message)
 
+    os.makedirs(os.path.dirname(model), exist_ok=True)
+    shutil.copy2(MODEL_SOURCE, model)
+    ok, message = node_check(model)
+    if not ok:
+        shutil.copy2(backup, route)
+        os.remove(controller)
+        os.remove(model)
+        raise SystemExit("REFUSING: the model does not parse; the route was put back.\n%s" % message)
+
     print("patched %s  (md5 %s)" % (route, md5_of(route)))
     print("wrote   %s  (md5 %s)" % (controller, md5_of(controller)))
+    print("wrote   %s  (md5 %s)" % (model, md5_of(model)))
     print("\nNOT RELOADED. The process is still running the old code until somebody\n"
           "restarts it, and that is a separate, approved step.")
     return 0
 
 
-def rollback(route, controller):
+def rollback(route, controller, model):
     directory = os.path.dirname(route)
     prefix = os.path.basename(route) + ".bak-c5-apply-scope-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -213,9 +248,10 @@ def rollback(route, controller):
                          % (restored_md5, backup_md5))
     print("restored md5 %s — matches the backup" % restored_md5)
 
-    if os.path.isfile(controller):
-        os.remove(controller)
-        print("removed %s" % controller)
+    for installed in (controller, model):
+        if os.path.isfile(installed):
+            os.remove(installed)
+            print("removed %s" % installed)
     print("\nNOT RELOADED.")
     return 0
 
