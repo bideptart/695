@@ -70,6 +70,16 @@ export type MockOptions = {
   otpAttemptsRemaining?: number;
   /** Sign in as somebody who is NOT an administrator. Used for the refusals. */
   notAnAdmin?: boolean;
+  /**
+   * The C12 restore refusal, which `refuse` cannot express: the SAME path has
+   * to answer differently depending on what was sent.
+   *
+   * A plain restore is refused with 409 EXTENSION_TAKEN_SINCE_REMOVAL offering
+   * `next`. A restore carrying `use_next_free_extension` succeeds — unless
+   * `staysTaken` is set, in which case it is refused again with the SAME
+   * number, which is the stale-offer case the screen must not loop on.
+   */
+  extensionTakenOnRestore?: { next: string; staysTaken?: boolean };
 };
 
 export type Recorder = {
@@ -316,6 +326,41 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       case pathname.endsWith('/api/update-user-setting'):
         return json(ok({ key: body?.key, value: body?.value }, 'Saved'));
+
+      /* --- removed people, and the 72-hour restore ------------------------ */
+      case pathname.endsWith('/api/user/list-deleted'):
+        return json(ok({
+          restore_window_hours: 72,
+          rows: [{
+            uuid: OTHER_UUID,
+            first_name: 'Grace',
+            last_name: 'Hopper',
+            email: 'grace@example.invalid',
+            extension: '2001',
+            role: 'AGENT',
+            deleted_at: '2026-09-20T09:00:00.000Z',
+            restore_until: '2026-09-23T09:00:00.000Z',
+          }],
+        }));
+
+      case pathname.includes('/api/user/restore/'): {
+        const taken = options.extensionTakenOnRestore;
+        if (!taken) return json(ok({}, 'Person restored'));
+        const accepted = Boolean((body as any)?.use_next_free_extension);
+        if (accepted && !taken.staysTaken) return json(ok({}, 'Person restored'));
+        /* The shape emitted by C12RestoreService.planRestore. */
+        return json({
+          success: false,
+          message: `Extension 2001 now belongs to Cy Reed. Restore Grace Hopper on ${taken.next}, the next free extension, or free 2001 first.`,
+          data: {
+            code: 'EXTENSION_TAKEN_SINCE_REMOVAL',
+            holder: { kind: 'user', name: 'Cy Reed', extension: '2001' },
+            person: { uuid: OTHER_UUID, name: 'Grace Hopper', extension: '2001' },
+            next_free_extension: taken.next,
+            retry: { use_next_free_extension: true },
+          },
+        } as Json, 409);
+      }
 
       /* --- everything else ----------------------------------------------- */
       default:

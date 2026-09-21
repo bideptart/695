@@ -262,6 +262,10 @@ try {
   /* C1 was built, library-tested and unreachable. Reads the router the way the
      browser does, then sweeps every page module for one nobody can open. */
   run(process.execPath, [join(root, 'tests/page-reachability-test.cjs')]);
+  /* The one refused restore that has an answer, and the three that do not.
+     Run from the repo because it checks its own fixtures against the real
+     C12RestoreService.js beside it. */
+  run(process.execPath, [join(root, 'tests/restore-offer-test.cjs')]);
   /* MA-3-a. The Video menu row and the Video route must answer the same
      question. Run from the root because it drives the real adminSettingArr. */
   run(process.execPath, [join(root, 'tests/feature-gate-test.cjs')]);
