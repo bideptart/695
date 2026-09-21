@@ -40,6 +40,7 @@ import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
+import { ADMIN_SCOPE_RECORDED_NOTE } from '@/lib/server-enforcement-truth';
 import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { getDepartmentList, getPersonScopes, getUserList, setPersonScope, siteList } from '@/services/api';
@@ -279,15 +280,12 @@ const AdminScopePage = () => {
                   ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
-              status="active"
-              note={
-                <>
-                  Enforced on the server for remove, edit, role change, restore and suspend: a
-                  request outside somebody's scope is refused. Lists and reports do not filter by
-                  scope yet, so an administrator still sees everybody. The account owner always
-                  covers the whole company.
-                </>
-              }
+              /* PE-7. This card said "a request outside somebody's scope is
+                 refused". On 181 the refusal switch is set to record, so it
+                 was not. The measurement, and why every sentence about it
+                 carries its date, are in lib/server-enforcement-truth.ts. */
+              status="coming-soon"
+              note={ADMIN_SCOPE_RECORDED_NOTE}
             >
               {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
                 <SettingRow
