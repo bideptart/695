@@ -24,6 +24,9 @@
 import { type FC, useId } from 'react';
 import { SettingSource, LockedFieldNote } from '@/components/mcm/setting-source';
 import type { ResolvedSetting } from '@/lib/settings-resolver';
+/* The one wording of the not-yet label. Typed out here before, which is the
+   softer-version drift c12-api's comment exists to stop. */
+import { NOT_YET_LABEL } from '@/lib/c12-api';
 import {
   RING_SECONDS_MAX,
   RING_SECONDS_MIN,
@@ -71,7 +74,7 @@ export const RingAndVoicemailGroup: FC<RingAndVoicemailGroupProps> = ({
   onSecondsChange,
   destinationControl,
   enforced = true,
-  pendingNote = 'Available after the next release.',
+  pendingNote = `${NOT_YET_LABEL}.`,
 }) => {
   const fieldId = useId();
   const secondsId = `${fieldId}-seconds`;

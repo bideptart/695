@@ -55,6 +55,8 @@
 # from 181 (see tests/patcher.test.cjs), which is a different and weaker claim.
 
 set -euo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 API="${1:-/var/www/prod/default-api}"
 MODE="check"

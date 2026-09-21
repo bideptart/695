@@ -1981,6 +1981,167 @@ export const saveCompanySettingsSection = (data: {
   return apiClient(config);
 };
 
+/* C12 structure setups. hideToastOnError on every one: src/lib/c12-api.ts
+   probes these routes to find out whether the server has them at all, and a
+   404 that pops a red toast on every page load is not a probe. */
+export const c12GetCompanyCallerIdName = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_COMPANY_CALLER_ID_NAME_GET.METHOD,
+    url: routes.C12_COMPANY_CALLER_ID_NAME_GET.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveCompanyCallerIdName = (data: { name: string }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_COMPANY_CALLER_ID_NAME_SAVE.METHOD,
+    url: routes.C12_COMPANY_CALLER_ID_NAME_SAVE.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveNumberCallerIdName = (uuid: string, data: { name: string }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_NUMBER_CALLER_ID_NAME_SAVE.METHOD,
+    url: routes.C12_NUMBER_CALLER_ID_NAME_SAVE.URL.replace(':uuid', uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12NextFreeExtension = (office?: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_NEXT_FREE.METHOD,
+    url: routes.C12_EXTENSION_NEXT_FREE.URL,
+    params: office ? { office } : undefined,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12CheckExtension = (data: {
+  extension: string;
+  site_uuid?: string | null;
+  ignore_uuid?: string | null;
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_CHECK.METHOD,
+    url: routes.C12_EXTENSION_CHECK.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SetPersonManager = (uuid: string, data: { manager_uuid: string | null }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PERSON_MANAGER_SET.METHOD,
+    url: routes.C12_PERSON_MANAGER_SET.URL.replace(':uuid', uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12PeopleByManager = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PEOPLE_BY_MANAGER.METHOD,
+    url: routes.C12_PEOPLE_BY_MANAGER.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+/* The manager picker's only source. The server has already filtered it to
+   people this person may report to, so the list cannot offer what the save
+   refuses - and the save re-checks anyway. */
+export const c12SearchManagers = (params: { person: string; q?: string; limit?: number }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PEOPLE_SEARCH.METHOD,
+    url: routes.C12_PEOPLE_SEARCH.URL,
+    params,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SetExtension = (
+  user_uuid: string,
+  data: { extension: string; site_uuid?: string | null },
+) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_SET.METHOD,
+    url: routes.C12_EXTENSION_SET.URL.replace(':user_uuid', user_uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12ExtensionPool = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_POOL_GET.METHOD,
+    url: routes.C12_EXTENSION_POOL_GET.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveOfficeRange = (
+  site_uuid: string,
+  data: { name?: string; prefix?: string | null; range_start?: string | null; range_end?: string | null },
+) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_OFFICE_RANGE_SAVE.METHOD,
+    url: routes.C12_OFFICE_RANGE_SAVE.URL.replace(':site_uuid', site_uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12MakeDefaultOffice = (site_uuid: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_OFFICE_MAKE_DEFAULT.METHOD,
+    url: routes.C12_OFFICE_MAKE_DEFAULT.URL.replace(':site_uuid', site_uuid),
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12ContactCentreLicences = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_CONTACT_CENTRE_LICENCES.METHOD,
+    url: routes.C12_CONTACT_CENTRE_LICENCES.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12CheckRoster = (data: { queue_uuid?: string | null; user_uuids: string[] }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_CONTACT_CENTRE_CHECK_ROSTER.METHOD,
+    url: routes.C12_CONTACT_CENTRE_CHECK_ROSTER.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12Rooms = (office?: string | null) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_ROOMS.METHOD,
+    url: routes.C12_ROOMS.URL,
+    params: office ? { office } : undefined,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 export const listAuditLog = (params: { limit?: number; page?: number } = {}) => {
   const config: CustomAxiosRequestConfig = {
     method: routes.AUDIT_LOG_LIST.METHOD,

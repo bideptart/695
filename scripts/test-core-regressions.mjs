@@ -21,7 +21,7 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'save-confirmed', 'incoming-alert-visibility', 'person-profile-fields', 'rollout-registry', 'audit-outcome', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'company-settings-save', 'recording-policy', 'person-record-echo', 'effective-policy', 'location-clock', 'greeting-in-use', 'integration-health', 'person-transfer', 'account-record-save', 'personal-greetings-payload', 'build-env-contract', 'settings-lock', 'policy-instruction', 'voicemail-pin-policy', 'company-phone-rules', 'menu-skill-contract', 'reserved-role-names', 'change-log', 'menu-numbers', 'points-here', 'account-role-model', 'per-company-role-tree', 'role-model-capability', 'group-words', 'room-membership-rule', 'routing-options', 'routing-capability', 'company-apply-push', 'company-apply-scope', 'role-templates', 'settings-features', 'settings-resolver', 'locked-field-guard', 'voicemail-cascade', 'voicemail-retention', 'voicemail-mailbox', 'voicemail-grants', 'ring-and-voicemail', 'company-ring-time', 'voicemail-listen-capability']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'save-confirmed', 'incoming-alert-visibility', 'person-profile-fields', 'rollout-registry', 'audit-outcome', 'custom-role-ceiling', 'role-model', 'contact-center-roles', 'company-settings-save', 'recording-policy', 'person-record-echo', 'effective-policy', 'location-clock', 'greeting-in-use', 'integration-health', 'person-transfer', 'account-record-save', 'personal-greetings-payload', 'build-env-contract', 'settings-lock', 'policy-instruction', 'voicemail-pin-policy', 'company-phone-rules', 'menu-skill-contract', 'reserved-role-names', 'change-log', 'menu-numbers', 'points-here', 'account-role-model', 'per-company-role-tree', 'role-model-capability', 'group-words', 'room-membership-rule', 'routing-options', 'routing-capability', 'company-apply-push', 'company-apply-scope', 'role-templates', 'settings-features', 'settings-resolver', 'locked-field-guard', 'voicemail-cascade', 'voicemail-retention', 'voicemail-mailbox', 'voicemail-grants', 'ring-and-voicemail', 'company-ring-time', 'voicemail-listen-capability', 'extension-pool', 'manager-line', 'caller-id-name', 'default-office', 'contact-centre-licences', 'room-operators', 'number-destination']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
@@ -61,10 +61,10 @@ try {
     ]);
   }
 
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-live-fixture.json', 'role-model-test.cjs', 'contact-center-live-fixture.json', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs', 'points-here-test.cjs', 'account-role-model-test.cjs', 'per-company-role-tree-test.cjs', 'patch-marker-rollback-test.cjs', 'logout-gate-superset-test.cjs', 'recordings-scope-test.cjs', 'role-model-capability-test.cjs', 'role-model-contract-test.cjs', 'routing-options-test.cjs', 'routing-capability-test.cjs', 'company-apply-push-test.cjs', 'company-apply-scope-test.cjs', 'role-templates-test.cjs', 'settings-features-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs', 'account-concurrency-test.cjs', 'account-url-tree-test.cjs', 'people-invite-truth-test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-live-fixture.json', 'role-model-test.cjs', 'contact-center-live-fixture.json', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs', 'points-here-test.cjs', 'account-role-model-test.cjs', 'per-company-role-tree-test.cjs', 'patch-marker-rollback-test.cjs', 'logout-gate-superset-test.cjs', 'recordings-scope-test.cjs', 'role-model-capability-test.cjs', 'role-model-contract-test.cjs', 'routing-options-test.cjs', 'routing-capability-test.cjs', 'company-apply-push-test.cjs', 'company-apply-scope-test.cjs', 'role-templates-test.cjs', 'settings-features-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs', 'account-concurrency-test.cjs', 'account-url-tree-test.cjs', 'people-invite-truth-test.cjs', 'extension-pool-test.cjs', 'manager-line-test.cjs', 'caller-id-name-test.cjs', 'default-office-test.cjs', 'contact-centre-licences-test.cjs', 'room-operators-test.cjs', 'number-destination-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-test.cjs', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs', 'points-here-test.cjs', 'account-role-model-test.cjs', 'per-company-role-tree-test.cjs', 'patch-marker-rollback-test.cjs', 'logout-gate-superset-test.cjs', 'recordings-scope-test.cjs', 'role-model-capability-test.cjs', 'role-model-contract-test.cjs', 'routing-options-test.cjs', 'routing-capability-test.cjs', 'company-apply-push-test.cjs', 'company-apply-scope-test.cjs', 'role-templates-test.cjs', 'settings-features-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs', 'account-concurrency-test.cjs', 'account-url-tree-test.cjs', 'people-invite-truth-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'save-confirmed-test.cjs', 'rollout-registry-test.cjs', 'audit-outcome-test.cjs', 'custom-role-ceiling-test.cjs', 'role-model-test.cjs', 'contact-center-roles-test.cjs', 'contact-center-connect-test.cjs', 'contact-center-queue-authz-test.cjs', 'company-settings-save-test.cjs', 'recording-policy-test.cjs', 'person-record-echo-test.cjs', 'effective-policy-test.cjs', 'location-clock-test.cjs', 'greeting-in-use-test.cjs', 'integration-health-test.cjs', 'person-transfer-test.cjs', 'account-record-save-test.cjs', 'personal-greetings-payload-test.cjs', 'build-env-contract-test.cjs', 'account-section-isolation-test.cjs', 'settings-lock-test.cjs', 'policy-instruction-test.cjs', 'voicemail-pin-policy-test.cjs', 'company-phone-rules-test.cjs', 'menu-skill-contract-test.cjs', 'reserved-role-names-test.cjs', 'change-log-test.cjs', 'menu-numbers-test.cjs', 'points-here-test.cjs', 'account-role-model-test.cjs', 'per-company-role-tree-test.cjs', 'patch-marker-rollback-test.cjs', 'logout-gate-superset-test.cjs', 'recordings-scope-test.cjs', 'role-model-capability-test.cjs', 'role-model-contract-test.cjs', 'routing-options-test.cjs', 'routing-capability-test.cjs', 'company-apply-push-test.cjs', 'company-apply-scope-test.cjs', 'role-templates-test.cjs', 'settings-features-test.cjs', 'settings-resolver-test.cjs', 'locked-field-guard-test.cjs', 'voicemail-cascade-test.cjs', 'voicemail-retention-cascade-test.cjs', 'group-mailbox-test.cjs', 'voicemail-grants-test.cjs', 'ring-and-voicemail-test.cjs', 'account-concurrency-test.cjs', 'account-url-tree-test.cjs', 'people-invite-truth-test.cjs', 'extension-pool-test.cjs', 'manager-line-test.cjs', 'caller-id-name-test.cjs', 'default-office-test.cjs', 'contact-centre-licences-test.cjs', 'room-operators-test.cjs', 'number-destination-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   /* The backend twin of the audit-outcome decision, and the patched
@@ -135,6 +135,37 @@ try {
                   above cannot see any of that. Falls back to a node:http chain
                   runner where express does not resolve, and prints which. */
     'backend-patches/account-people-truth/tests/express.test.cjs',
+  //   twin-drift  the six C12 decision modules exist in this repo and again in
+  //              default-api. This fails the moment one moves without the other,
+  //              which is how a screen starts allowing what the server refuses.
+  //   permission-keys  C12's guard keys, against the SHAPES of the 24 real
+  //              permission trees read off 181. Two of the shapes the live
+  //              routes beside C12 use resolve in none of them.
+  //   drive-c12-services  the three C12 services compiled from their real
+  //              TypeScript and driven with fake models: allowed/denied pairs,
+  //              a refusal must write nothing, and a mutant build with the
+  //              licence ceiling removed must let through what the real one
+  //              refuses.
+  //   install-resolves  every file the C12 dist package installs, loaded inside
+  //              a replica of 181's live dist made from the real bytes, with
+  //              every require path and every symbol checked against what the
+  //              live module really exports. Two mutants prove the checker can
+  //              fail.
+  //   install-patcher  install_c12.py through every mode against a throwaway
+  //              copy of that tree: the dry run writes nothing, apply is
+  //              idempotent, rollback returns every md5, and each refusal has
+  //              an acceptance beside it.
+  //   install-http  the installed routes over a real socket through the real
+  //              RoleGuard, PermissionGuard and AuditTrail, driving the ten
+  //              allowed/denied pairs. A refusal must leave the write log empty
+  //              and campaign-api uncalled; a mutant with the licence gate
+  //              removed must let the refused roster through.
+    'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-resolves.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-patcher.test.cjs',
+    'backend-patches/default-api/c12-service-half/tests/install-http.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
@@ -231,6 +262,28 @@ try {
   /* MA-3-a. The Video menu row and the Video route must answer the same
      question. Run from the root because it drives the real adminSettingArr. */
   run(process.execPath, [join(root, 'tests/feature-gate-test.cjs')]);
+  /* src/lib/c12-api.ts: the probe's status map, and the envelope every C12
+     screen reads its answer out of. Spawned rather than bundled because it
+     needs @/services/api aliased to a stub. It found the shipped readers
+     unwrapping one level too few, which returned undefined for every field
+     with no error anywhere. */
+  run(process.execPath, [join(root, 'tests/c12-api-test.cjs')]);
+  /* The six C12 screens read as text: every control is behind the probe, every
+     one that stays visible when the server has not got the routes still wears
+     the honest label, and nobody writes a softer wording of a sentence that
+     has one place. Static on purpose, and says so. */
+  run(process.execPath, [join(root, 'tests/c12-screens-test.cjs')]);
+  /* The two C12 switch packages, run as the switch would import them. They are
+     Python, so they cannot be bundled into the fixture above; they are spawned
+     from the repository root and import nothing but their own module. Both
+     exist because a TypeScript module agreeing with itself proves nothing
+     about what fs-xml-api does with the same inputs. */
+  for (const script of [
+    'backend-patches/fs-xml-api/c12-caller-id-name/tests/test_resolver.py',
+    'backend-patches/fs-xml-api/c12-room-operators/tests/test_room_members.py',
+  ]) {
+    run('python3', [join(root, script)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

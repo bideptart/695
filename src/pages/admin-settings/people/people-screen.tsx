@@ -69,6 +69,12 @@ import {
   PersonTab,
 } from '@/lib/people-screen';
 import { INVITE_REVOKE_LIVE, REVOKE_NOT_LIVE_NOTE, revokeInvite } from '@/lib/invite-revoke';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  describeC12Error,
+  probeC12,
+  readPeopleByManager,
+} from '@/lib/c12-api';
 
 type BulkAction = 'role' | 'suspend' | 'remove' | 'signout';
 
@@ -250,6 +256,47 @@ const PeopleScreen: FC = () => {
 
   const roleLabels = useMemo(() => Array.from(new Set(rows.map((r) => r.roleLabel).filter(Boolean))).sort(), [rows]);
 
+  /* Grouping by manager is the server's answer, not this screen's: only the
+     server can see everybody, including the people no page of the list holds.
+     Asked once whether that route is here at all - where it is not, the
+     control is not offered rather than offered and dead. */
+  const c12 = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasManagerApi = c12.data?.present === true;
+  const [grouped, setGrouped] = useState(false);
+  const flatTab = tab !== 'removed' && tab !== 'reserved';
+  const showGrouped = grouped && hasManagerApi && flatTab;
+
+  const byManager = useQuery({
+    queryKey: ['c12PeopleByManager'],
+    queryFn: readPeopleByManager,
+    enabled: showGrouped,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const managerView = useMemo(() => {
+    const groups = byManager.data?.groups || [];
+    const named = groups.filter((group) => group.manager_uuid);
+    const unassigned = groups.find((group) => !group.manager_uuid) || null;
+    const listed = groups.reduce((sum, group) => sum + (group.people?.length || 0), 0);
+    return {
+      named,
+      unassigned,
+      label: byManager.data?.unassigned_label || 'Unassigned',
+      /* A grouping that quietly drops people is the failure this exists to
+         prevent, so the shortfall is shown rather than swallowed. */
+      missing: Math.max(0, Number(byManager.data?.total || 0) - listed),
+      total: Number(byManager.data?.total || 0),
+    };
+  }, [byManager.data]);
+
+  const rowByUuid = useMemo(() => new Map(rows.map((row) => [row.uuid, row])), [rows]);
+
   const canActOn = (row: PersonRow) => {
     if (!isAdministrator) return false;
     if (row.uuid === myUuid) return false;
@@ -362,6 +409,18 @@ const PeopleScreen: FC = () => {
               {LAST_SEEN_FILTERS.map((f) => <option key={f.key} value={f.key}>Last signed in: {f.label}</option>)}
             </select>
             <div className="flex-1" />
+            {hasManagerApi && (
+              <div className="inline-flex rounded-md border" role="group" aria-label="How the list is arranged">
+                <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}
+                  className={`min-h-11 rounded-l-md px-3 text-sm ${grouped ? 'text-muted-foreground' : 'bg-primary/10 font-semibold text-primary'}`}>
+                  Flat list
+                </button>
+                <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}
+                  className={`min-h-11 rounded-r-md border-l px-3 text-sm ${grouped ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground'}`}>
+                  By manager
+                </button>
+              </div>
+            )}
             <Button variant="outline" size="sm" onClick={exportRoster} disabled={!visible.length}>Export CSV</Button>
           </div>
         )}
@@ -425,6 +484,59 @@ const PeopleScreen: FC = () => {
                   ))}
               </tbody>
             </table>
+          ) : showGrouped ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-xs text-muted-foreground">
+                Grouped by who each person reports to. Everybody with no manager is listed under &ldquo;{managerView.label}&rdquo;.
+              </p>
+              {byManager.isLoading ? (
+                <p className="py-6 text-muted-foreground">Loading the reporting lines…</p>
+              ) : byManager.isError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                  {describeC12Error(byManager.error, 'The reporting lines could not be loaded.')}{' '}
+                  <button type="button" className="underline" onClick={() => byManager.refetch()}>Try again</button>
+                </div>
+              ) : (
+                <>
+                  {managerView.missing > 0 && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+                      <p className="text-xs text-amber-900">
+                        {managerView.missing} of {managerView.total} people are not in any group below, so this view is not showing everybody. Use the flat list until that is put right.
+                      </p>
+                    </div>
+                  )}
+                  {[...managerView.named, ...(managerView.unassigned?.people?.length ? [managerView.unassigned] : [])].map((group) => (
+                    <section key={group.manager_uuid || 'unassigned'} className="rounded-lg border">
+                      <h3 className="flex items-center gap-2 border-b px-3 py-2 text-sm font-semibold">
+                        {group.manager_uuid ? group.label : managerView.label}
+                        <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{group.people?.length || 0}</span>
+                      </h3>
+                      <ul className="divide-y">
+                        {(group.people || []).map((member) => {
+                          const row = rowByUuid.get(member.uuid);
+                          return (
+                            <li key={member.uuid} className="flex items-center justify-between gap-2 px-3 py-2">
+                              <div className="min-w-0">
+                                <div className="truncate font-medium">{member.name}</div>
+                                <div className="truncate text-xs text-muted-foreground">
+                                  {row?.email || '—'}{row?.extension ? ` · ext ${row.extension}` : ''}
+                                </div>
+                              </div>
+                              {row && (
+                                <CustomTooltip text="Edit"><button aria-label={`Edit ${member.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openFor(row, 'updateForwarding')}><Pencil className="w-4 h-4" /></button></CustomTooltip>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                  {!managerView.named.length && !managerView.unassigned?.people?.length && (
+                    <p className="py-6 text-muted-foreground">Nobody to group yet.</p>
+                  )}
+                </>
+              )}
+            </div>
           ) : (
             <table className="w-full text-sm">
               <thead>

@@ -1124,7 +1124,11 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 value={FORWARDING_TAB_CONSTANT.BASIC_INFORMATION}
                 className="mcm-userform-body"
               >
-                <BasicInformation {...{ chooseTemplate, setChooseTemplate }} customClass="h-full" />
+                <BasicInformation
+                  {...{ chooseTemplate, setChooseTemplate }}
+                  customClass="h-full"
+                  person={data}
+                />
               </TabsContent>
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS}

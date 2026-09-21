@@ -217,7 +217,9 @@ export const resolveSetting = ({
    */
   const settingsPath = feature.personPaths.find((p) => p.column === 'settings')?.path ?? key;
   const personBlob = mayUse('person', person);
-  const personNode = personBlob == null ? undefined : readPath(personBlob, settingsPath);
+  /* A caller may hand over a blob already keyed by feature, which is how the cascade itself reads it. */
+  const personNode =
+    personBlob == null ? undefined : (readPath(personBlob, settingsPath) ?? readPath(personBlob, key));
   const personHasValue = personNode !== undefined && personNode !== null;
 
   const resolved = resolveEffectivePolicy({

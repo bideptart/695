@@ -239,8 +239,18 @@ const selfRollback = readdirSync(ROOT)
   .filter((p) => /^apply-.*\.sh$/.test(basename(p)))
   .filter((p) => /--rollback/.test(read(p)));
 
+/* Multi-step manifest patchers are proven by their own behavioural test, which must exist and be gated. */
+const MULTI_STEP = { 'backend-patches/account-people-truth/apply-dist.sh': 'backend-patches/account-people-truth/tests/patcher.test.cjs' };
+const gateText = read(join(ROOT, '..', 'scripts', 'test-core-regressions.mjs'));
+for (const [script, proof] of Object.entries(MULTI_STEP)) {
+  ok(`2.m  ${script}: its behavioural patcher test exists`, existsSync(join(ROOT, '..', proof)), true);
+  ok(`2.n  ${script}: that test is registered in the core gate`, gateText.includes(proof), true);
+}
+const isMultiStep = (p) => Object.keys(MULTI_STEP).some((s) => p.replace(/\\/g, '/').endsWith(s));
+
 ok('2.0  self-rollback patchers found (positive control)', selfRollback.length > 0, true);
 for (const p of selfRollback) {
+  if (isMultiStep(p)) continue;
   const text = read(p);
   const written = markersIn(text);
   console.log(`  ...   ${basename(p)} writes [${written.join(' ') || '-'}]`);

@@ -256,9 +256,13 @@ const { existsSync } = require('node:fs');
 const roomLib = join(root, 'src/lib/room-operators.ts');
 if (existsSync(roomLib)) {
   const rl = readFileSync(roomLib, 'utf8');
-  ok('7.15 C12 has landed, and it agrees a room may be an operator', /['"]operator['"]/.test(rl), true);
+  /* C12 states the rule as a deny-list compared in upper case, so read the list itself. */
+  const list = (rl.match(/AUTHORITY_ROLES\s*=\s*\[([^\]]*)\]/) || [])[1] || '';
+  const denied = [...list.matchAll(/['"]([A-Z-]+)['"]/g)].map((m) => m[1]);
+  ok('7.15 C12 has landed, and it agrees a room may be an operator', denied.length > 0 && !denied.includes('OPERATOR'), true);
   ok('7.16 ... and does not let a room be an admin or a supervisor',
-    /AUTHORITY_ROLES[\s\S]{0,200}(admin|supervisor)/.test(rl), true);
+    denied.includes('ADMIN') && denied.includes('SUPERVISOR'), true);
+  ok('7.17 ... and C12 compares the role in upper case, so the lower-case wire value is caught', /toUpperCase\(\)/.test(rl), true);
 } else {
   console.log('  ...   src/lib/room-operators.ts is not on this branch (C12 lane); the rule is');
   console.log('        mirrored in membership-role-cell.tsx and checked against the server above.');

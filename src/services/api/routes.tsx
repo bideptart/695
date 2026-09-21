@@ -1101,6 +1101,70 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/tenant/user/company-settings/history',
   },
+  /* C12 structure setups. These routes may not exist on the server this build
+     is talking to - the API and the app deploy separately - so every screen
+     that uses one asks src/lib/c12-api.ts first and keeps its honest read-only
+     label when the answer is no. */
+  C12_COMPANY_CALLER_ID_NAME_GET: {
+    METHOD: 'GET',
+    URL: '/api/c12/company/caller-id-name',
+  },
+  C12_COMPANY_CALLER_ID_NAME_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/company/caller-id-name',
+  },
+  C12_NUMBER_CALLER_ID_NAME_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/number/:uuid/caller-id-name',
+  },
+  C12_EXTENSION_NEXT_FREE: {
+    METHOD: 'GET',
+    URL: '/api/c12/extension/next-free',
+  },
+  C12_EXTENSION_CHECK: {
+    METHOD: 'POST',
+    URL: '/api/c12/extension/check',
+  },
+  C12_PERSON_MANAGER_SET: {
+    METHOD: 'PUT',
+    URL: '/api/user/:uuid/manager',
+  },
+  C12_PEOPLE_BY_MANAGER: {
+    METHOD: 'GET',
+    URL: '/api/c12/people/by-manager',
+  },
+  C12_PEOPLE_SEARCH: {
+    METHOD: 'GET',
+    URL: '/api/c12/people/search',
+  },
+  C12_EXTENSION_SET: {
+    METHOD: 'PUT',
+    URL: '/api/c12/extension/:user_uuid',
+  },
+  C12_EXTENSION_POOL_GET: {
+    METHOD: 'GET',
+    URL: '/api/c12/extension/pool',
+  },
+  C12_OFFICE_RANGE_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/extension-range',
+  },
+  C12_OFFICE_MAKE_DEFAULT: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/make-default',
+  },
+  C12_CONTACT_CENTRE_LICENCES: {
+    METHOD: 'GET',
+    URL: '/api/c12/contact-centre/licences',
+  },
+  C12_CONTACT_CENTRE_CHECK_ROSTER: {
+    METHOD: 'POST',
+    URL: '/api/c12/contact-centre/check-roster',
+  },
+  C12_ROOMS: {
+    METHOD: 'GET',
+    URL: '/api/c12/rooms',
+  },
   /* The server's configuration-change log (people, roles, numbers, sites, desk
      phones, recording access). Administrators only. */
   AUDIT_LOG_LIST: {

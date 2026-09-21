@@ -549,8 +549,8 @@ export interface SettingWriter {
  * This list is the other half of "the table is the single source of truth". A
  * table of homes with no table of writers still lets a value in through a door
  * nobody listed — which is the shape of every defect in the C5 audit.
- * `backend-patches/default-api/c5-settings-resolver/tests/governed-writers.test.cjs`
- * checks this list against the writer inventory grepped off 181 and fails when
+ * `tests/settings-features-test.cjs` checks this list against the writer inventory in
+ * `backend-patches/default-api/c5-settings-resolver/live/` grepped off 181 and fails when
  * a writer can reach a governed column with `guard: 'not-governed'`.
  */
 export const SETTING_WRITERS: SettingWriter[] = [
