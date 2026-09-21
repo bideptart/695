@@ -53,8 +53,8 @@ import { UPSERT_TEMPLATE_SCHEMA } from '@/pages/admin-settings/templates/user-se
 const SECTION_COLUMN = 'user-settings-template-settings cs-section flex w-full flex-col gap-4';
 
 import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
-import { buildApplyScopeRequest, runIdFor, scopableFields, type ApplyScope, type ScopePlan } from '@/lib/company-apply-scope';
-import { probeApplyScope, runApplyScope } from '@/lib/apply-scope-api';
+import { buildApplyScopeRequests, runIdFor, scopableFields, type ApplyScope, type ScopePlan } from '@/lib/company-apply-scope';
+import { probeApplyScope, runApplyScopePlan } from '@/lib/apply-scope-api';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const CompanyRulesForm = ({ tab }: { tab: string }) => {
@@ -223,7 +223,9 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
     setScopeOpen(false);
     saveRules(() => {
       if (plan.nothingToWrite || !endpointPresent) return;
-      void runApplyScope(buildApplyScopeRequest(plan, runIdFor(plan))).then((result) => {
+      /* R-5: one request per rule, and each names its rule rather than
+         carrying a value. */
+      void runApplyScopePlan(buildApplyScopeRequests(plan, runIdFor(plan))).then((result) => {
         handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
       });
     });

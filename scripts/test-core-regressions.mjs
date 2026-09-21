@@ -219,6 +219,17 @@ try {
      the audit and the research notes have to be able to say what was compared
      against what. */
   run(process.execPath, [join(root, 'tests/reference-platform-naming-test.cjs')]);
+  /* RE-AUDIT R-10. A raw NUL byte in a source file makes plain grep print
+     nothing about it, so "the search found no hits" becomes a lie. Two
+     resolver twins carried one. Sweeps the same trees and plants a byte of its
+     own as the control. */
+  run(process.execPath, [join(root, 'tests/no-control-bytes-test.cjs')]);
+  /* RE-AUDIT R-3. One object must not give two answers about the same lock.
+     `company-policy.ts` answered `resolve()` from the corrected cascade and
+     `freezesOwnValue()` from the deployed one, and the person's own settings
+     screen asked the second. Re-measures the divergence itself as its control,
+     so the day the two agree this fails loudly rather than passing emptily. */
+  run(process.execPath, [join(root, 'tests/policy-one-answer-test.cjs')]);
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

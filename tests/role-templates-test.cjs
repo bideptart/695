@@ -73,4 +73,88 @@ const subject = { recording: { automatic: { enabled: false } } };
 offerStarterOnRoleChange({ currentSettings: subject, map: editMap, roleId: 'supervisor', templates: editTemplates });
 t('EDIT: the person record handed in is not mutated', JSON.stringify(subject) === beforeEdit);
 
+
+/* ===== RE-AUDIT R-9. The offer must respect locks ======================== */
+/* The defect, in one sentence: under a VALUELESS company lock the person has no
+   value of their own, which is exactly the condition this function used to read
+   as "safe to add". So a role change offered to write a person-level value for
+   a rule the company had locked, previewed it as an ordinary addition, and the
+   save went through because the admin path is allowed by design. The person's
+   own screen then read "Set by you" for a setting they never touched and cannot
+   change. */
+
+const locks = (...keys) => (key) => keys.indexOf(key) !== -1;
+
+const lockedOffer = offerStarterOnRoleChange({
+  currentSettings: {},                       /* THE VALUELESS LOCK CASE: no value at all */
+  map: editMap, roleId: 'supervisor', templates: editTemplates,
+  isLocked: locks('recording'),
+});
+t('R-9: a locked key is NOT offered as an add', !lockedOffer.adds.some((c) => c.key === 'recording'));
+t('R-9: it is reported in its own bucket instead', lockedOffer.locked.length === 1 && lockedOffer.locked[0].key === 'recording');
+t('R-9: and it never reaches the settings blob that would be saved',
+  lockedOffer.settings !== null && lockedOffer.settings.recording === undefined);
+t('R-9: the unlocked key in the same template is still offered',
+  lockedOffer.adds.length === 1 && lockedOffer.adds[0].key === 'transcription');
+
+/* CONTROL: the same call with nothing locked DOES offer it, so the assertions
+   above are about the lock and not about the fixture. */
+const unlockedControl = offerStarterOnRoleChange({
+  currentSettings: {}, map: editMap, roleId: 'supervisor', templates: editTemplates,
+  isLocked: locks(),
+});
+t('R-9 CONTROL: with nothing locked, the same key IS offered',
+  unlockedControl.adds.some((c) => c.key === 'recording') && unlockedControl.locked.length === 0);
+t('R-9 CONTROL: and it does reach the blob', unlockedControl.settings.recording !== undefined);
+
+/* A locked key the person DOES hold is a keep, not an add, and not a lie: it is
+   still reported as held by the rule rather than as their own choice. */
+const lockedAndHeld = offerStarterOnRoleChange({
+  currentSettings: { recording: { automatic: { enabled: false } } },
+  map: editMap, roleId: 'supervisor', templates: editTemplates,
+  isLocked: locks('recording'),
+});
+t('R-9: a locked key the person holds is still not offered',
+  !lockedAndHeld.adds.some((c) => c.key === 'recording') && lockedAndHeld.locked.length === 1);
+t('R-9: and their stored value is untouched', lockedAndHeld.settings.recording.automatic.enabled === false);
+
+/* Everything locked: nothing to offer, and it says the right reason. */
+const allLocked = offerStarterOnRoleChange({
+  currentSettings: {}, map: editMap, roleId: 'supervisor', templates: editTemplates,
+  isLocked: locks('recording', 'transcription'),
+});
+t('R-9: everything locked means nothing to send', allLocked.adds.length === 0 && allLocked.settings === null);
+t('R-9: and the sentence says it is the company rule, not their own choice',
+  describeStarterOffer(allLocked).includes('set by a company rule'));
+
+t('R-9: the preview names the locked settings',
+  describeStarterOffer(lockedOffer).includes('call recording') &&
+  describeStarterOffer(lockedOffer).includes('set by a company rule'));
+
+/* THE HONESTY LABEL. A caller that supplies no reader has not checked anything,
+   and must not be read as "nothing is locked". */
+const unchecked = offerStarterOnRoleChange({
+  currentSettings: {}, map: editMap, roleId: 'supervisor', templates: editTemplates,
+});
+t('R-9: no reader means the check was NOT performed', unchecked.lockCheck === 'not-performed');
+t('R-9: and the preview says so out loud',
+  describeStarterOffer(unchecked).includes('has not been checked against your company rules'));
+t('R-9: a supplied reader reports its reach', lockedOffer.lockCheck === 'full');
+
+const companyOnly = offerStarterOnRoleChange({
+  currentSettings: {}, map: editMap, roleId: 'supervisor', templates: editTemplates,
+  isLocked: locks('recording'), lockCheck: 'company-only',
+});
+t('R-9: a company-only check says which tier it could not see',
+  companyOnly.lockCheck === 'company-only' &&
+  describeStarterOffer(companyOnly).includes('Office rules for this person were not read'));
+
+/* And the screen really does supply one. A library that can be honest and a
+   caller that never asks it to is the same defect wearing a better coat. */
+const screenSource = require('fs').readFileSync(
+  require('path').join(__dirname, '..', 'src/pages/admin-settings/people/update-forwarding/index.tsx'), 'utf8');
+t('R-9: the role-change screen passes a lock reader', screenSource.includes('isLocked: isFeatureLocked'));
+t('R-9: and declares how far it can see', screenSource.includes("lockCheck: 'company-only'"));
+t('R-9: and reads the rule at the path the record really uses', screenSource.includes('ruleNodePath('));
+
 console.log(`\n  ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

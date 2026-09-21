@@ -220,17 +220,34 @@ export const resolveSetting = ({
    *
    * `resolveEffectivePolicy` takes the person's value from `ruleNodePath(key)`.
    * This used to take it from the feature table's `personPaths` settings entry
-   * instead. For all nine `PolicyField` features the two are the same string
-   * and `tests/settings-resolver-test.cjs` pins that — but they are NOT the
-   * same for C10's voicemail keys, whose table path describes the RAW person
-   * record (`voicemail_pin.voicemail_to_text`) while the cascade is handed a
-   * NORMALISED blob keyed by the feature name. `personHasValue` then read false
-   * for somebody who had opted out, correction 1 nulled their node, and the
-   * company's value won a contest the person should have won.
+   * instead, which was wrong for C10's voicemail keys: their table path
+   * describes the RAW person record (`voicemail_pin.voicemail_to_text`) while
+   * the cascade is handed a NORMALISED blob keyed by the feature name.
+   *
+   * The re-audit measured all three candidate readings against `ruleNodePath()`
+   * in the LIVE `companyRuleFlags.js` on 181, for all eight governed fields.
+   * This lane's own settings personPath agrees with `ruleNodePath` on all eight.
+   * THE BARE FEATURE KEY IS WRONG FOR THREE OF THEM: `voicemail` is stored at
+   * `voicemail_pin`, `business_hours` at `operational_hours`, and `regional` at
+   * `operational_hours.regional`. Falling back to the key reads `person.regional`
+   * where the record holds `operational_hours.regional` — a silent "this person
+   * has never chosen" about somebody who has.
+   *
+   * So there is no fallback any more. `ruleNodePath` is the single reading, and
+   * for a key it does not know it returns the key itself, which is the same
+   * answer the fallback gave for the one feature that needed it
+   * (`international_calling`, where key, personPath and node path are one
+   * string). What went is the case where BOTH readings existed and the wrong
+   * one could win.
+   *
+   * The 1741-case parity suite could not have caught this: it resolved only
+   * `recording` and `international_calling`, and both are keys where path and
+   * key coincide. It now runs the whole truth table on every governed feature
+   * where key differs from path, and a mutant that reads by the bare key has to
+   * fail it.
    */
   const settingsPath = ruleNodePath(key);
   const personBlob = mayUse('person', person);
-  /* No fallback to the bare key: for three features ruleNodePath is not the key, and falling back reads the wrong node. */
   const personNode = personBlob == null ? undefined : readPath(personBlob, settingsPath);
   const personHasValue = personNode !== undefined && personNode !== null;
 

@@ -264,7 +264,28 @@ export const useCompanyPolicy = ({ enabled }: { enabled: boolean }): CompanyPoli
       const lock = lockOf(field);
       return lock.lockedBy ? describeFieldLock(lock) : '';
     },
-    freezesOwnValue: (field: PolicyField) => (isActive ? lockOf(field).freezesOwnValue : false),
+    /* RE-AUDIT R-3. ONE OBJECT, ONE ANSWER.
+     *
+     * This used to read `resolveFieldLock` — the DEPLOYED cascade — while
+     * `resolve()` on the same object read the CORRECTED one. Under an office
+     * lock that asserts no value, over an applied company default, for somebody
+     * who chose for themselves, the two disagreed: `resolve()` said the person
+     * is frozen on their own value, `freezesOwnValue()` said they are not.
+     *
+     * `src/components/common-settings/index.tsx` — the person's OWN settings
+     * screen — asks this question for all seven governed features, so the
+     * screen that most needs the honest sentence "your own setting is still
+     * what runs; it can no longer be changed here" was the one screen that
+     * suppressed it.
+     *
+     * Unreachable today: `site_policy_sections` held 0 rows against a control
+     * of 111 sites on 181 on 21 Sep 2026. C4 is what makes it reachable, which
+     * is why it is fixed now rather than when it starts being visible.
+     *
+     * `effective-policy.ts` is deliberately NOT changed — it is pinned to the
+     * deployed `resolvePolicyNode` by its own 235-case suite, and that pin is
+     * right. The correction belongs on this side of it. */
+    freezesOwnValue: (field: PolicyField) => (isActive ? resolveKey(field).freezesOwnValue : false),
     /* The other half: whether this company value should be put onto a person. */
     applies: (field: PolicyField) => {
       if (!isActive) return false;

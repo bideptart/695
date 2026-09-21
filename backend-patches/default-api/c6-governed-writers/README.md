@@ -22,6 +22,22 @@ Two separate deliverables share this directory because they share the patch kit:
 | `dist/controllers/DID/DidwwController.js` | C6 only | **first** | `506e597b5d089ebc1b642591aae657fa` (original) |
 | `dist/services/DeletedUserService.js` | C6 only | **first** | `5aa482d1d0080c5485ca901a376c6af1` (original) |
 | `dist/services/RetentionSweepService.js` | `c10-voicemail-levels/patchers/patch_default_api_retention_sweep.py`, then C6 | **second** | `f23492674a7a32f2294b4db78d8e8cc1` (post-C10) |
+| `dist/helpers/CommonHelper.js` | three unpinned packages, then C6/R-1 | **last** | `5b4c2de0688aa3fe9ae815ab63a67000` (live today) |
+| `dist/controllers/CronController.js` | five unpinned packages, then C6/R-1 | **last** | `1b62a0ce82c0f72fe50ab5a6b1a9e497` (live today) |
+
+### The two R-1 files, and why "last" is the honest word
+
+`patch_default_after_ring_voicemail.py`, `plans-billing/patch_sms_allowance.py` and
+`renewal-price-lock/patch_default_api_renewal_honours_snapshot.py` all name
+`CommonHelper.js`. `patch_did_renewal_never_deletes_included.py`,
+`patch_auto_recharge_hardening.py`, `plans-billing/addons/patch_addon_cron.py`,
+`own-plan-visibility/patch_default_api_storage_cron_own_plan.py` and
+`signup-v2/patch_default_api_renewal_price_lock.py` all name `CronController.js`.
+**None of the eight pins an md5**, so none of them can refuse and none can be
+ordered against. The two R-1 patchers pin the bytes that are on 181 **today**,
+which are already downstream of whichever of those eight has been applied. So
+C6/R-1 is last in the chain on both files, and anything applied after it must
+re-cut its own anchors.
 
 ```
 # Part 1
@@ -29,6 +45,10 @@ python3 patchers/patch_c6_did_controller.py   --root /var/www/prod/default-api -
 python3 patchers/patch_c6_didww_own.py        --root /var/www/prod/default-api --apply
 python3 patchers/patch_c6_didww_provider.py   --root /var/www/prod/default-api --apply
 python3 patchers/patch_c6_person_purge.py     --root /var/www/prod/default-api --apply
+
+# Part 1b - RE-AUDIT R-1, the two doors neither sweep saw. Order-independent.
+python3 patchers/patch_c6_common_helper_release.py --root /var/www/prod/default-api --apply
+python3 patchers/patch_c6_cron_purge_release.py    --root /var/www/prod/default-api --apply
 
 # Part 2 — AFTER c10-voicemail-levels
 python3 patchers/patch_c6_queue_retention.py  --root /var/www/prod/default-api --apply

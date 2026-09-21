@@ -26,7 +26,7 @@ import { getHolidaysFormVal, getHolidaysPayload, handleAlert } from '@/lib/utils
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { seedDeviceRingTime } from '@/lib/company-ring-time';
 import { getCompanyNewUserDefaults } from '@/lib/company-new-user-defaults';
-import { readRuleFlags } from '@/lib/company-rule-flags';
+import { readRuleFlags, ruleNodePath } from '@/lib/company-rule-flags';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/pages/admin-settings/numbers/set-number-forwarding/constants';
 import Loader from '@/components/custom/loader';
@@ -192,6 +192,25 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
     (data as any)?.custom_role_uuid || (data as any)?.role_uuid || (data as any)?.settings?.role?.value || '',
   ).trim();
   const chosenRoleId = String(watch('settings.role')?.value || '').trim();
+  /* RE-AUDIT R-9. The offer used to know nothing about locks, and a valueless
+     lock leaves the person with no value — which is exactly the condition the
+     offer treated as safe to fill. So changing somebody's role offered to write
+     a person-level value for a rule the company had locked, previewed it as an
+     ordinary addition, and the save went through because the admin path is
+     allowed by design.
+
+     Read off the company rule this screen already holds. `ruleNodePath` is used
+     so a feature stored somewhere other than its own name — `business_hours`
+     lives at `operational_hours` — is read where the record really keeps it.
+
+     OFFICE TIER NOT READ. This screen has the company record for the whole
+     account but not the TARGET person's office rows, and fetching them is a
+     separate query. So the check is declared `company-only` and the preview
+     says so, rather than implying a completeness it does not have. No office
+     has saved a policy yet (`site_policy_sections` held 0 rows against a
+     control of 111 sites on 181, 21 Sep 2026), so nothing is missed today. */
+  const isFeatureLocked = (key: string) =>
+    readRuleFlags((companyDefaults as any)?.settings, ruleNodePath(key as any)).locked;
   const starterOffer =
     chosenRoleId && chosenRoleId !== storedRoleId
       ? offerStarterOnRoleChange({
@@ -199,6 +218,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
           map: roleTemplates,
           roleId: chosenRoleId,
           templates: starterTemplates as StarterTemplate[],
+          isLocked: isFeatureLocked,
+          lockCheck: 'company-only',
         })
       : null;
 
