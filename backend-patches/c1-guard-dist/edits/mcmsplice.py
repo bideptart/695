@@ -173,6 +173,11 @@ def anchors_ok(text, spec):
         got = text.count(needle)
         if got != want:
             bad.append((needle, want, got))
+    # A secret literal is variable-length, so some anchors have to be patterns.
+    for pattern, want in spec.get("anchors_re", []):
+        got = len(re.findall(pattern, text))
+        if got != want:
+            bad.append(("regex " + pattern, want, got))
     if bad:
         say("REFUSED", "this is not the file %s was written for." % spec["marker"])
         for needle, want, got in bad:
@@ -227,6 +232,12 @@ def do_check(root, pkg, spec):
             say("FAILED", "edit %r: expected %d site(s), found %d" % (name, count, got))
             return EXIT_FAILED
         say("WOULD", "edit %r at %d site(s)" % (name, got))
+    for name, pattern, _repl, count in spec.get("edits_re", []):
+        got = len(re.findall(pattern, text))
+        if got != count:
+            say("FAILED", "edit %r (regex): expected %d site(s), found %d" % (name, count, got))
+            return EXIT_FAILED
+        say("WOULD", "edit %r (regex) at %d site(s)" % (name, got))
     if md5_of(path) != before:
         say("FAILED", "the file moved during a dry run. Refusing.")
         return EXIT_FAILED
@@ -304,6 +315,13 @@ def do_apply(root, pkg, spec):
                 say("FAILED", "edit %r: expected %d site(s), found %d. Restored." % (name, count, got))
                 return EXIT_FAILED
             out = out.replace(find, repl)
+        # A function replacement, so backslashes in the text are never re-escaped.
+        for name, pattern, repl, count in spec.get("edits_re", []):
+            out, n = re.subn(pattern, lambda m, r=repl: r, out)
+            if n != count:
+                shutil.copy2(backup, path)
+                say("FAILED", "edit %r (regex): expected %d site(s), replaced %d. Restored." % (name, count, n))
+                return EXIT_FAILED
         with open(path, "w", encoding="utf8") as fh:
             fh.write(out)
         ok, why = node_check(path)
