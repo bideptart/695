@@ -8,3 +8,13 @@ export const ROLE_NAME_RULE =
 
 export const ROLE_DESCRIPTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9\s.,()_\-#&/]*$/;
 export const ROLE_DESCRIPTION_RULE = 'Only letters, numbers, spaces, and basic punctuation are allowed';
+
+/* The reserved names live in lib so the regression gate can compile them on
+   their own; schema.ts reaches them through here with the other spelling
+   rules. */
+export {
+  BUILT_IN_ROLE_NAMES,
+  RESERVED_ROLE_NAMES,
+  reservedRoleName,
+  reservedRoleNameRule,
+} from '@/lib/reserved-role-names';

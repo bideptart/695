@@ -1,0 +1,150 @@
+From 9dd60dd050a1eb0b2377435d1076c4c4f5e9566d Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:21:40 +0000
+Subject: [PATCH] Reserve "super admin" as a custom role name
+
+A company could create a custom role called "Super Admin". Four built-in names
+were already refused, because a custom role NAMED admin once made its holders
+the account owner; "super admin" was not, and the same shape is still open.
+
+The sizing question first, because it decides how big this is. The server DOES
+match role names as strings, and the evidence is from the live dist on
+104.194.8.181:
+
+  controllers/AuthController.js:145   MFA_ADMIN_ROLES = ["ADMIN","SUB-ADMIN",
+                                      "SUPER-ADMIN","SUPERADMIN"] matched
+                                      against users.role, and :203/:208 read
+                                      roles.name and custom_roles.name and
+                                      accept ANY name containing "ADMIN".
+  constants/workdayPermissions.js:67  key === "SUPER-ADMIN" is treated as the
+                                      account owner's column.
+  services/alerts/QueueAlertService.js:129
+                                      /supervisor/ against roles.name.
+
+All three are DEFENSIVE - they widen who counts as an administrator, none of
+them grants anything, and none of them crosses a company boundary. The
+workday branch is unreachable with today's data: users.role holds only
+ADMIN 83, MANAGER 4009, SUB-ADMIN 75, AGENT 22 and nothing else (181, 21 Sep),
+and users.role is written from the resolved role key, never from a role's
+name. So this stays tidy-up, not an escalation. It is still worth closing: it
+is the same shape the four reserved names exist to close, and it makes the
+word mean two things in one product.
+
+The build: lib/reservedRoleNames.ts holds the list and one normaliser that
+takes the separators out, so "Super Admin", "SUPER-ADMIN", "Super_Admin" and
+"super  admin" are one word. upsertCustomRole refuses it on create and on
+rename - both arrive at that one method - with a 422 naming the reserved word.
+
+"Billing Admin" is still accepted, and so is every custom role name live
+today: Full access, Custom Sub-Admin, Company Admin, Reports and monitoring,
+Call flow builder, Custom Subadmin (181, 21 Sep, 16 rows).
+
+The list is kept here rather than in helpers/roleGuard.ts because that file
+does not exist at this base - it is one of the uncommitted guard files of
+section 10.9, and this module needs nothing from it.
+
+tsc --noEmit: the same 46 pre-existing errors as the base, none in either file.
+
+Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/controllers/Roles/index.ts |  8 +++++
+ src/lib/reservedRoleNames.ts   | 59 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 67 insertions(+)
+ create mode 100644 src/lib/reservedRoleNames.ts
+
+diff --git a/src/controllers/Roles/index.ts b/src/controllers/Roles/index.ts
+index 708d76d..9259bd0 100644
+--- a/src/controllers/Roles/index.ts
++++ b/src/controllers/Roles/index.ts
+@@ -12,6 +12,7 @@ import CustomRole from "@/models/CustomRole";
+ import { IQuery } from "@/interfaces/IQuery";
+ import User from "@/models/User";
+ import RoleFeature from "@/models/RoleFeature";
++import { reservedRoleName, reservedRoleNameMessage } from "@/lib/reservedRoleNames";
+ 
+ interface UpsertRequest {
+     name: string;
+@@ -193,6 +194,13 @@ export default class RolesController extends BaseController {
+             });
+         }
+ 
++        /* Reserved names, on create AND on rename - both arrive here. See
++           lib/reservedRoleNames.ts for which words and why. */
++        const reserved = reservedRoleName(name);
++        if (reserved) {
++            return super.sendError(res, reservedRoleNameMessage(name, reserved), null, 422);
++        }
++
+         const requestObj: any = {};
+ 
+         if (name) requestObj.name = name;
+diff --git a/src/lib/reservedRoleNames.ts b/src/lib/reservedRoleNames.ts
+new file mode 100644
+index 0000000..822913c
+--- /dev/null
++++ b/src/lib/reservedRoleNames.ts
+@@ -0,0 +1,59 @@
++/* Names a company may not give a custom role (item C14).
++ *
++ * The built-in names were reserved because a custom role's NAME used to be
++ * copied into users.role, so a role called ADMIN made its holders the account
++ * owner. "Super admin" was never on that list, and the same shape is still
++ * reachable: name matching survives on the server
++ * (controllers/AuthController.ts mfaIsAdmin reads custom_roles.name) and on
++ * two website screens, and the word already means something else in this
++ * product - the people who run the platform, not a customer's own staff.
++ *
++ * Matching is done with the separators taken out, so "Super Admin",
++ * "SUPER-ADMIN", "Super_Admin" and "super  admin" are one word. "Billing
++ * Admin" is NOT reserved and must stay accepted: that one is deliberate, and
++ * company-security.tsx documents why - it is meant to carry admin powers.
++ *
++ * Pure: no database, no request, so both the server and its tests can use it. */
++
++/** The five keys users.role can hold. Kept here as literals rather than
++    imported, so this module has no dependency on the role guard. */
++export const BUILT_IN_ROLE_NAMES: ReadonlyArray<string> = [
++    "ADMIN",
++    "SUB-ADMIN",
++    "MANAGER",
++    "AGENT",
++    "SUPERVISOR",
++];
++
++/** The built-in five, plus "super admin" in the three spellings the screens
++    and the server already match on. */
++export const RESERVED_ROLE_NAMES: ReadonlyArray<string> = [
++    ...BUILT_IN_ROLE_NAMES,
++    "SUPER-ADMIN",
++    "SUPERADMIN",
++    "SUPER ADMIN",
++];
++
++/** " Super_Admin " and "super  admin" both become SUPERADMIN. */
++export const canonicalRoleName = (value: unknown): string =>
++    String(value ?? "")
++        .trim()
++        .toUpperCase()
++        .replace(/[\s_-]+/g, "");
++
++/** The reserved name a proposed role name collides with, or null. */
++export const reservedRoleName = (value: unknown): string | null => {
++    const key = canonicalRoleName(value);
++    if (!key) return null;
++    return RESERVED_ROLE_NAMES.find((reserved) => canonicalRoleName(reserved) === key) ?? null;
++};
++
++/** True when the collision is with one of the five built-in role keys. */
++export const isBuiltInRoleName = (reserved: string): boolean =>
++    BUILT_IN_ROLE_NAMES.some((name) => canonicalRoleName(name) === canonicalRoleName(reserved));
++
++/** The refusal, naming the reserved word so the person knows what to change. */
++export const reservedRoleNameMessage = (proposed: unknown, reserved: string): string =>
++    isBuiltInRoleName(reserved)
++        ? `"${String(proposed)}" is the name of a built-in role. Choose a different name.`
++        : `"${String(proposed)}" uses the reserved name "${reserved}". Choose a different name.`;
+-- 
+2.43.0
+
