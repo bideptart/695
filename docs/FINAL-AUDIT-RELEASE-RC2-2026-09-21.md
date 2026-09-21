@@ -82,6 +82,56 @@ at md5 **`7987759224da77813ec04901128988f5`**. The test pins
   does not install, and the module the release DOES install has no coverage in that suite.
   Fixing D-A1 by simply fetching the ref would leave this hole open.
 
+### D-A7 (P1) the core gate cannot run on any machine that is not 215
+
+My fresh clone was made **on 215**, so `/home/ucaas/UCAAS/mcm-repos` resolved and this did not
+show up as a failure. Reading the code rather than trusting the green:
+
+**11 core-gate tests reach outside the repository into the shared checkout**
+`/home/ucaas/UCAAS/mcm-repos`: `c7-delete-keeps-routing-test.cjs`,
+`c14-reserved-role-names-test.cjs`, `c12-service-half/tests/install-resolves.test.cjs`,
+`c12-service-half/tests/install-http.test.cjs`, `d7-queue-delete-cleanup-test.cjs`,
+`d6-menu-delete-keeps-routing-test.cjs`, `account-people-truth/tests/express.test.cjs`,
+`c1-settings-privilege/tests/contract-app-test.cjs`, `crm-integration-api/tests/crm-owner-scope-test.cjs`,
+`tests/reserved-role-names-parity-test.cjs`, `tests/bundle-twin-drift-test.cjs`.
+
+Most degrade safely — `c7-delete-keeps-routing-test.cjs:52` lists bare `"typescript"` ahead of
+the absolute path, so it resolves from the repo's own `node_modules`. The one that does not:
+
+`backend-patches/default-api/c12-service-half/tests/install-http.test.cjs:68-72`
+
+```
+const NM = [
+    process.env.MCM_API_NODE_MODULES,
+    "/home/ucaas/UCAAS/mcm-repos/default-api/node_modules",
+].filter(Boolean).find((dir) => dir && fs.existsSync(path.join(dir, "express")));
+if (!NM) refuse("no default-api node_modules carrying express. Set MCM_API_NODE_MODULES.");
+```
+
+There is no bare `"express"` candidate, and **`express` is not in this repository's
+`node_modules`** (`ls node_modules | grep -cx express` → **0**; control: `node_modules/vite` and
+`node_modules/typescript` are both present, so the listing works). `MCM_API_NODE_MODULES` is
+**documented nowhere** in `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md`,
+`docs/DEPLOY-CHAINS-RC2-2026-09-21.md`, `scripts/recut-pins-for-deploy-day.md` or `README.md`.
+
+Good news, stated plainly: this fails **loudly**, not silently. `refuse()` exits 2, and the c7
+harness prints `HARNESS: cannot load typescript` and exits 2. There is no skip-reads-as-a-pass
+here. But a developer who clones this release on a machine that is not 215 cannot run the core
+gate, and nothing in the release documents tells them why or what to set.
+
+### D-A8 (P2) two scripts hardcode a path into a deleted agent worktree
+
+- `backend-patches/campaign-api/tools-stageB/gen_patch_stageB_timers.py:11`
+  `OUT = Path("/root/mycountrymobile-web/.claude/worktrees/agent-a6a45d4726f7bdcfb/backend-patches/campaign-api/patch_stageB_timers.py")`
+- `backend-patches/campaign-api/tools-stageB/prove_patch_stageB_timers.py:11` — same path.
+
+That worktree does not exist. Neither script is in the core gate, so nothing catches it. Any
+attempt to regenerate or re-prove that patcher from this release will write to, or read from,
+a path that is gone.
+
+Scope note: the other ~40 absolute-path hits are prose in READMEs naming the canonical host,
+which the project's rules require. Those are not defects.
+
 ### Fresh-clone gates, continued
 
 | # | Gate (fresh clone, host 215) | Claimed | Observed | State |
