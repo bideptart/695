@@ -1,3 +1,51 @@
+/* How long a voicemail is kept — the company value that is live today, and the
+ * four-level cascade C10 adds over it.
+ *
+ * -----------------------------------------------------------------------------
+ * WHAT WAS HERE BEFORE, AND IS UNCHANGED
+ *
+ * `readVoicemailRetention` reads exactly one place, `settings.company_policies
+ * .data_retention.voicemails`, because that is exactly what the nightly sweep
+ * reads: `retentionRuleFrom` and `readCompanyPolicies` in
+ * `/var/www/prod/default-api/dist/services/RetentionSweepService.js:90` and
+ * `:116` on 181 (read 21 September 2026, md5 a5a6899d99ba40c902a0b7999b9c4db6).
+ * That function and its three companions below are untouched: they are what the
+ * running system does, and a screen that stopped agreeing with them would be
+ * lying about a deletion.
+ *
+ * §9.4 of the specification is the defect: "a company-wide value with no office,
+ * department or person level beneath it. Today a company cannot say 'the contact
+ * centre keeps messages for a year, everyone else for thirty days.'"
+ *
+ * -----------------------------------------------------------------------------
+ * THE FOURTH LEVEL, AND WHY IT IS NOT A SECOND RESOLVER
+ *
+ * Retention is the only voicemail setting with FOUR levels: company -> office ->
+ * department or contact centre -> person. The one resolver
+ * (`settings-resolver.ts`) has three, because the two implementations running on
+ * 181 have three, and growing it to four would put this browser out of step with
+ * the switch on every other setting as well.
+ *
+ * So `resolveVoicemailRetention` calls that resolver for the three levels it
+ * owns and INTERPOSES the group level between office and person, under the same
+ * two rules the resolver itself uses: nearest wins, and a parent lock outranks
+ * everything below it. That interposition is ~20 lines, it is right here beside
+ * the cascade it belongs to, and it is what `tests/voicemail-retention-cascade-
+ * test.cjs` drives directly.
+ *
+ * -----------------------------------------------------------------------------
+ * A LEGAL HOLD BEATS EVERY LEVEL, INCLUDING A LOCK. A hold is not a retention
+ * value; it is a refusal to delete. It can sit on the company (the live
+ * `retention_policies` table, `legal_hold = 1`, read at
+ * RetentionSweepService.js:136) or, as C10 adds, on one mailbox. Held, the
+ * resolved answer is `indefinite` with a reason, whatever any level said.
+ *
+ * PURE. No React, no network, no clock of its own. */
+
+import { resolveSetting, type LockAuthor } from '@/lib/settings-resolver';
+import { readRuleFlags } from '@/lib/company-rule-flags';
+import { VOICEMAIL_RETENTION_KEY } from '@/lib/voicemail-cascade';
+
 export type VoicemailRetentionPolicy =
   | { mode: 'indefinite'; days: null }
   | { mode: 'days'; days: number }
@@ -84,4 +132,237 @@ export const voicemailDeletionLabel = (
   if (!date) return `Deletes after ${policy.days} ${policy.days === 1 ? 'day' : 'days'}`;
   if (date.getTime() <= now.getTime()) return 'Scheduled for deletion';
   return `Deletes ${formatDate(date, timeZone)}`;
+};
+
+/* ========================================================================= */
+/* C10 — the four-level cascade, and the legal hold that beats it            */
+/* ========================================================================= */
+
+/** Company, office, department/contact centre, person — most general first. */
+export const RETENTION_LEVELS = ['company', 'office', 'group', 'person'] as const;
+export type RetentionLevel = (typeof RETENTION_LEVELS)[number];
+
+/** Which level supplied the answer. `default` means no level set one. */
+export type RetentionSource = RetentionLevel | 'default';
+
+/* A department and a contact centre are different things (§5) and hold
+   retention the same way, so one level covers both and the noun says which. */
+export type RetentionGroupKind = 'department' | 'contact_centre';
+
+export interface LegalHold {
+  /** Where the hold sits. A company hold covers every mailbox under it. */
+  scope: 'company' | 'mailbox';
+  /** The mailbox a `mailbox` hold is on, by extension. */
+  mailbox?: string | null;
+  /** Why, in the words the purge log will print. */
+  reason?: string | null;
+  /** Who placed it and when, when the store records it. */
+  placedBy?: LockAuthor | null;
+}
+
+export interface ResolvedRetention {
+  /** The rule in force, after any hold. */
+  value: VoicemailRetentionPolicy;
+  /** Which level supplied it. A hold is not a source — see `heldBy`. */
+  source: RetentionSource;
+  /** The group kind, when `source` is `group`. */
+  groupKind: RetentionGroupKind | null;
+  /** True when a parent level stops the levels below changing it. */
+  locked: boolean;
+  lockedAt: 'company' | 'office' | null;
+  lockedBy: LockAuthor | null;
+  editable: boolean;
+  /** The hold in force, or null. A hold forces `value` to `indefinite`. */
+  heldBy: LegalHold | null;
+  /** What the rule would have been had the hold not been there. */
+  ruleWithoutHold: VoicemailRetentionPolicy;
+}
+
+/** One stored retention node, in the shape any level writes it. */
+export const readRetentionNode = (raw: unknown): VoicemailRetentionPolicy | null => {
+  const node = objectFrom(raw);
+  if (node.mode === 'immediate') return { mode: 'immediate', days: null };
+  if (node.mode === 'indefinite') return DEFAULT_POLICY;
+  if (node.mode !== 'days') return null;
+  const days = Number(node.days);
+  if (!Number.isFinite(days) || days < 1) return null;
+  return { mode: 'days', days: Math.min(MAX_DAYS, Math.floor(days)) };
+};
+
+export const writeRetentionNode = (policy: VoicemailRetentionPolicy): Record<string, any> =>
+  policy.mode === 'days' ? { mode: 'days', days: policy.days } : { mode: policy.mode, days: null };
+
+/* The resolver reads flags and value off ONE node, so each level is normalised
+   into that shape from wherever it really stores the rule. */
+const retentionNode = (
+  policy: VoicemailRetentionPolicy | null,
+  flags: { apply: boolean; locked: boolean },
+): Record<string, any> =>
+  policy
+    ? { [VOICEMAIL_RETENTION_KEY]: { apply: flags.apply, locked: flags.locked, value: policy } }
+    : {};
+
+/** The company's blob. The live `company_policies` path is what the sweep reads. */
+export const normaliseCompanyRetention = (settings: unknown): Record<string, any> => {
+  const root = objectFrom(settings);
+  const block = objectFrom(root.voicemail_pin);
+  /* C10's own node wins when an admin has saved one; otherwise the value the
+     nightly sweep is running on today, so nothing changes under anyone. Read
+     through `readRetentionNode` rather than `readVoicemailRetention`, which
+     answers `indefinite` for a company that has said nothing — a real answer
+     there, and here it would make every company look like it had set a rule. */
+  const policy =
+    readRetentionNode(block.retention) ??
+    readRetentionNode(objectFrom(objectFrom(root.company_policies).data_retention).voicemails);
+  const flags = readRuleFlags(root, 'voicemail');
+  /* Retention is always applied — it is a compliance rule, not a starting
+     point. Whether it is LOCKED against the levels below is the admin's choice. */
+  return retentionNode(policy, { apply: true, locked: flags.locked });
+};
+
+/** One office's `voicemail_pin` policy row settings. */
+export const normaliseOfficeRetention = (sectionSettings: unknown): Record<string, any> => {
+  const block = objectFrom(sectionSettings);
+  return retentionNode(readRetentionNode(block.retention), {
+    apply: true,
+    locked: block.locked === true,
+  });
+};
+
+/** A person's own settings blob. */
+export const normalisePersonRetention = (settings: unknown): Record<string, any> => {
+  const policy = readRetentionNode(objectFrom(objectFrom(settings).voicemail_pin).retention);
+  return policy ? { [VOICEMAIL_RETENTION_KEY]: { value: policy } } : {};
+};
+
+/** A department's or contact centre's record. Two shapes, both seen in tenant data. */
+export const readGroupRetention = (group: unknown): VoicemailRetentionPolicy | null => {
+  const record = objectFrom(group);
+  const settings = objectFrom(record.settings);
+  return (
+    readRetentionNode(objectFrom(settings.voicemail).retention) ??
+    readRetentionNode(objectFrom(record.voicemail).retention)
+  );
+};
+
+export interface ResolveRetentionInput {
+  /** The company record's settings blob. */
+  company?: unknown;
+  /** The office's `voicemail_pin` policy row settings. */
+  officeSection?: unknown;
+  /** The department or contact centre this mailbox belongs to, if any. */
+  group?: unknown;
+  groupKind?: RetentionGroupKind | null;
+  /** The person's own settings blob, when the mailbox is a person's. */
+  person?: unknown;
+  /** Every hold that could cover this mailbox. A company hold wins. */
+  holds?: LegalHold[];
+  /** The mailbox's extension, for matching a `mailbox` hold. */
+  mailbox?: string | null;
+  companyLockAuthor?: LockAuthor | null;
+  officeLockAuthor?: LockAuthor | null;
+}
+
+const HELD: VoicemailRetentionPolicy = { mode: 'indefinite', days: null };
+
+/** The hold that covers this mailbox, or null. A company hold covers everything. */
+export const holdFor = (
+  holds: LegalHold[] | undefined,
+  mailbox?: string | null,
+): LegalHold | null => {
+  const all = Array.isArray(holds) ? holds : [];
+  const company = all.find((hold) => hold && hold.scope === 'company');
+  if (company) return company;
+  const ext = String(mailbox ?? '').trim();
+  if (!ext) return null;
+  return (
+    all.find((hold) => hold && hold.scope === 'mailbox' && String(hold.mailbox ?? '').trim() === ext) ??
+    null
+  );
+};
+
+/**
+ * Company → office → department/contact centre → person, most specific winning,
+ * with a parent lock outranking everything below it and a legal hold outranking
+ * the lot.
+ *
+ * The three levels the one resolver owns go through it. The group level is
+ * interposed here, under the same two rules — see the file header.
+ */
+export const resolveVoicemailRetention = (input: ResolveRetentionInput): ResolvedRetention => {
+  const base = resolveSetting({
+    key: VOICEMAIL_RETENTION_KEY,
+    company: normaliseCompanyRetention(input.company),
+    office: normaliseOfficeRetention(input.officeSection),
+    person: normalisePersonRetention(input.person),
+    companyLockAuthor: input.companyLockAuthor ?? null,
+    officeLockAuthor: input.officeLockAuthor ?? null,
+  });
+
+  const fromResolver =
+    base.value && typeof base.value === 'object'
+      ? ((base.value as any).value as VoicemailRetentionPolicy | null)
+      : null;
+
+  let rule: VoicemailRetentionPolicy = fromResolver ?? DEFAULT_POLICY;
+  let source: RetentionSource = base.source as RetentionSource;
+  let groupKind: RetentionGroupKind | null = null;
+
+  /* The interposition. A group may override an office or a company, and may not
+     override a parent LOCK or the person's own value — exactly the ladder the
+     resolver runs, one rung longer. */
+  const groupRule = readGroupRetention(input.group);
+  if (groupRule && !base.locked && base.source !== 'person') {
+    rule = groupRule;
+    source = 'group';
+    groupKind = input.groupKind ?? 'department';
+  }
+
+  const held = holdFor(input.holds, input.mailbox);
+
+  return {
+    value: held ? HELD : rule,
+    source,
+    groupKind,
+    locked: base.locked,
+    lockedAt: base.lockedAt,
+    lockedBy: base.lockedBy,
+    editable: !base.locked && !held,
+    heldBy: held,
+    ruleWithoutHold: rule,
+  };
+};
+
+/** Where this answer came from, in one short tag beside the control. */
+export const retentionSourceTag = (
+  resolved: Pick<ResolvedRetention, 'source' | 'groupKind' | 'heldBy'>,
+  names?: { office?: string | null; group?: string | null },
+): string => {
+  if (resolved.heldBy) return 'Held — nothing is deleted';
+  if (resolved.source === 'company') return 'From company default';
+  if (resolved.source === 'office') {
+    const name = String(names?.office ?? '').trim();
+    return name ? `From ${name}` : 'From your office';
+  }
+  if (resolved.source === 'group') {
+    const name = String(names?.group ?? '').trim();
+    if (name) return `From ${name}`;
+    return resolved.groupKind === 'contact_centre'
+      ? 'From this contact centre'
+      : 'From this department';
+  }
+  if (resolved.source === 'person') return 'Set by you';
+  return 'Not set';
+};
+
+/** What the purge job prints when it skips a message, in plain words. */
+export const describeRetentionSkip = (resolved: ResolvedRetention): string => {
+  if (resolved.heldBy) {
+    const where =
+      resolved.heldBy.scope === 'company' ? 'the whole company' : `mailbox ${resolved.heldBy.mailbox}`;
+    const why = String(resolved.heldBy.reason ?? '').trim();
+    return `legal hold on ${where}${why ? ` (${why})` : ''}`;
+  }
+  if (resolved.value.mode === 'indefinite') return 'kept until somebody deletes it';
+  return '';
 };

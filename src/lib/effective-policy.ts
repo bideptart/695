@@ -130,6 +130,20 @@ export interface EffectivePolicyInput {
   /** The person's own settings blob, or null. */
   user: any;
   field: PolicyField;
+  /**
+   * Whether an office may govern this field at all.
+   *
+   * Omitted, this is `OFFICE_GOVERNED_FIELDS.indexOf(field) !== -1`, which is
+   * exactly what it has always been. It is an input rather than a lookup only
+   * so the C5 feature table — which declares the levels of every feature,
+   * including ones that are not `PolicyField`s — can answer for its own rows
+   * instead of a second list having to be kept in step with it.
+   *
+   * `tests/settings-resolver-test.cjs` asserts the two answers are identical
+   * for all nine features the table and the deployed registry share, so this
+   * cannot become a way of quietly disagreeing with the switch.
+   */
+  officeGoverned?: boolean;
 }
 
 const valueAt = (settings: any, field: PolicyField): any =>
@@ -149,8 +163,12 @@ export const resolveEffectivePolicy = ({
   office,
   user,
   field,
+  officeGoverned: officeGovernedInput,
 }: EffectivePolicyInput): EffectivePolicy => {
-  const officeGoverned = OFFICE_GOVERNED_FIELDS.indexOf(field) !== -1;
+  const officeGoverned =
+    officeGovernedInput === undefined
+      ? OFFICE_GOVERNED_FIELDS.indexOf(field) !== -1
+      : officeGovernedInput === true;
 
   const companyFlags: RuleFlags = readRuleFlags(company, field);
   /* An office may not govern what the registry did not give it. Reading flags

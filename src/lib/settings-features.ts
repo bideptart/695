@@ -166,6 +166,64 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     [{ column: 'settings', path: 'international_calling' }],
     { lockable: false, inheritValue: false },
   ),
+
+  /* ---- C10: the four voicemail settings that cascade ---------------------
+   *
+   * §6.1 of the specification lists six voicemail settings. Two of them do NOT
+   * cascade and so have no row here: the mailbox itself ("no — each has its own,
+   * or none") and who else may listen ("per mailbox, no"). Those two live in
+   * `voicemail-mailbox.ts`. The other four are cascade features and belong in
+   * this table, which is why C10 adds them here rather than building a second
+   * resolver of its own.
+   *
+   * ALL FOUR SHARE ONE OFFICE SECTION. `voicemail_pin` is already one of the six
+   * `OFFICE_POLICY_SECTIONS`, here, in `effective-policy.ts`, in
+   * `dist/services/policyRegistry.js:73` and in `dialplan_service.py:1781` on 181
+   * (read 21 Sep 2026). Putting retention and the PIN policy inside that existing
+   * section means no seventh section has to be added to four lists on two hosts.
+   *
+   * THE PATHS BELOW ARE NORMALISED NAMES, NOT STORAGE PATHS. Each of these four
+   * is stored somewhere different at each level — the company PIN minimum lives
+   * at `company_policies.voicemail.min_pin_length`, the office one in the
+   * `voicemail_pin` policy row, retention at `company_policies.data_retention
+   * .voicemails`. `voicemail-cascade.ts` reads each level from where it really
+   * is and hands the resolver one common shape. That normaliser is the ONLY
+   * place that knows the storage, which is the point. */
+
+  voicemail_pin_policy: definition(
+    'voicemail_pin_policy',
+    'the voicemail PIN rule',
+    /* No person level on purpose: the admin sets the RULE, the person sets the
+       PIN. A person holding their own minimum length would be no minimum. */
+    ['company', 'office'],
+    'voicemail_pin',
+    [],
+  ),
+  voicemail_to_email: definition(
+    'voicemail_to_email',
+    'emailing a copy of a voicemail',
+    ['company', 'office', 'person'],
+    'voicemail_pin',
+    [{ column: 'settings', path: 'voicemail_notify' }],
+  ),
+  voicemail_to_text: definition(
+    'voicemail_to_text',
+    'the written copy of a voicemail',
+    ['company', 'office', 'person'],
+    'voicemail_pin',
+    [{ column: 'settings', path: 'voicemail_pin.voicemail_to_text' }],
+  ),
+  /* Retention is the one with a fourth level — a department or contact centre
+     sits between the office and the person. The deployed three-tier resolvers
+     cannot carry it, so `resolveVoicemailRetention` interposes that one level
+     around this row rather than a fourth copy of the cascade being written. */
+  voicemail_retention: definition(
+    'voicemail_retention',
+    'how long a voicemail is kept',
+    ['company', 'office', 'person'],
+    'voicemail_pin',
+    [{ column: 'settings', path: 'voicemail_pin.retention' }],
+  ),
 };
 
 export const FEATURE_KEYS = Object.keys(SETTING_FEATURES);
