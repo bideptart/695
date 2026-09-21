@@ -355,3 +355,15 @@
   max-height: 260px;
   overflow: auto;
 }
+
+/* The add screen lent to the overlay dialler. The root rule assumes it owns a
+   whole page; inside the overlay's panel it must not. */
+.mcm-console.mcm-console-embed {
+  background: transparent;
+  height: auto;
+  min-height: 0;
+  overflow: auto;
+}
+.mcm-console.mcm-console-embed .console-add {
+  margin-top: 0;
+}
