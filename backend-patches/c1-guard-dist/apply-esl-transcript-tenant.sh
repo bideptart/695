@@ -24,10 +24,12 @@
 #   MONITOR_QUEUE_ENFORCE   the reach, shared with the monitor guard
 # Anything but the exact word `enforce` logs one would-refuse line and allows.
 #
-# ONE THING IS NOT A REFUSAL AND HAPPENS IN REPORT MODE TOO: the transcription
-# target list no longer takes uuids straight out of the payload. That was a
-# pass-through from a browser to an ESL command line with no store lookup at
-# all, and removing an input is not something a switch should gate.
+# THE PAYLOAD-SEEDED UUIDS ARE PROVED, NOT DELETED. transcript-stop with a
+# foreign `callerUniqueId` reached `uuid_audio_stream <that uuid> pause` with no
+# store lookup at all. Deleting that input looks right and is not: the
+# CHANNEL_HANGUP handler's automatic cleanup passes ids the same way, and by
+# then the call may already have left the store. So every id is put through the
+# per-target proof instead, which is what this package's method says anyway.
 #
 # esl-manager is a SYSTEMD service, not pm2: systemctl restart esl-manager.
 #
@@ -91,12 +93,12 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_CALLCTL_TENANT_ESL_V1" "$ROOT/$TARGET"; then
+  if ! grep -q '__mcmCallCtl' "$ROOT/$TARGET"; then
     echo "  The call-control proving half is NOT on this bundle. The ORDER puts"
     echo "  apply-esl-callctl-tenant.sh first - step 22 - so one restart carries all of it."
   fi
   echo "  Check BEFORE enforcing: socket-api must already carry this lane's other"
-  echo "  half - grep its bundle for MCM_TRANSCRIPT_IDENTITY_V1 - or every transcription"
+  echo "  half - grep its bundle for mcmStampTenant - or every transcription"
   echo "  request arrives with no tenant and enforce refuses all of them."
   echo "  This path is BUSY: transcript.request ran 439 times in the seven days to"
   echo "  21 Sep on this host. Watch report mode for a full working day."

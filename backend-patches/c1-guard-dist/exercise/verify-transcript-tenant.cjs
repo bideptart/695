@@ -160,9 +160,21 @@ function loadHandler(bundleText, open, close, params) {
 }
 
 /* ------------------------------------------------------------- the bundles */
+/* run-lifecycle.sh's one() rolls every root back at phase 4, so each patch is
+ * re-applied here before it is read - the same thing verify-callctl-tenant.cjs
+ * does, for the same reason. */
+const { execFileSync } = require("child_process");
+const PKG = path.resolve(__dirname, "..");
+const applyTo = (script, root) => {
+    try { execFileSync("bash", [path.join(PKG, script), "--apply", "--root", root], { stdio: "pipe" }); return 0; }
+    catch (e) { return e.status === undefined ? 1 : e.status; }
+};
 const eslRoot = path.join(work, "apply-esl-transcript-tenant", "root");
 const socketRoot = path.join(work, "apply-socket-transcript-identity", "root");
 const authRoot = path.join(work, "apply-socket-internal-call-auth", "root");
+check("esl-manager re-applied for these checks", 0, applyTo("apply-esl-transcript-tenant.sh", eslRoot));
+check("socket-api re-applied for these checks", 0, applyTo("apply-socket-transcript-identity.sh", socketRoot));
+check("socket-api internal-route auth re-applied", 0, applyTo("apply-socket-internal-call-auth.sh", authRoot));
 for (const p of [path.join(eslRoot, "index.js"), path.join(socketRoot, "src", "index.js")]) {
     if (!fs.existsSync(p)) { console.error("missing patched bundle: " + p); process.exit(2); }
 }
@@ -170,6 +182,10 @@ const T = fs.readFileSync(path.join(eslRoot, "index.js"), "utf8");
 const SOCK = fs.readFileSync(path.join(socketRoot, "src", "index.js"), "utf8");
 const AUTH = fs.existsSync(path.join(authRoot, "src", "index.js"))
     ? fs.readFileSync(path.join(authRoot, "src", "index.js"), "utf8") : SOCK;
+check("the esl bundle carries the marker", true, T.indexOf("MCM_TRANSCRIPT_TENANT_ESL_V1") !== -1);
+check("the carrier carries its marker", true, SOCK.indexOf("MCM_TRANSCRIPT_IDENTITY_V1") !== -1);
+check("the internal-route auth carries its marker", true, AUTH.indexOf("MCM_INTERNAL_CALL_AUTH_V1") !== -1);
+check("the esl bundle is still one line", 1, T.split("\n").filter((l) => l.length).length);
 
 const REPORT = {};
 const TENANT_ON = { HANGUP_TENANT_ENFORCE: "enforce" };

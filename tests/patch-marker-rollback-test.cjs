@@ -261,6 +261,10 @@ const REGISTERED = [
   'MCM_HANGUP_TENANT_ESL_V2',
   'MCM_CALLCTL_IDENTITY_V1',
   'MCM_CALLCTL_TENANT_ESL_V1',
+  'MCM_TRANSCRIPT_IDENTITY_V1',
+  'MCM_TRANSCRIPT_TENANT_ESL_V1',
+  'MCM_SOCKET_INTERNAL_SENDER_V1',
+  'MCM_INTERNAL_CALL_AUTH_V1',
 ];
 const walked = uniq(selfRollback.flatMap((p) => markersIn(read(p))));
 for (const m of REGISTERED) {

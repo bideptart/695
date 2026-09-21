@@ -93,12 +93,12 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_TRANSCRIPT_IDENTITY_V1" "$ROOT/$TARGET"; then
+  if ! grep -q "mcmStampTenant" "$ROOT/$TARGET"; then
     echo "  The transcript carrier half is NOT on this bundle. The ORDER puts"
     echo "  apply-socket-transcript-identity.sh first - step 27."
   fi
   echo "  SENDER BEFORE REQUIRER: default-api must already be sending the credential"
-  echo "  - grep its dist/services/SocketApiService.js for MCM_SOCKET_INTERNAL_SENDER_V1"
+  echo "  - grep its dist/services/SocketApiService.js for mcmInternalSecret"
   echo "  - and socket-api's .env must carry the same PRIVATE_CALL_SECRET, before"
   echo "  INTERNAL_CALL_ENFORCE is ever set to enforce."
 fi
