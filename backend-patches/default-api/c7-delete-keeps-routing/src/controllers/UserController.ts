@@ -1104,7 +1104,16 @@ export default class UserController extends BaseController {
 
             /* The bulk hook can only see the update's own values, so it settles
                every one of them at "none". Re-derive each row from the routing
-               it kept, the way models/DIDNumber.ts derives it on every write. */
+               it kept, the way models/DIDNumber.ts derives it on every write.
+
+               Here that is a static import, so it either resolves when this is
+               built or nothing builds at all. The COMPILED twin cannot rely on
+               that -- it reaches the derivation across a file boundary in a
+               running process, and a models/DIDNumber.js rolled back to one
+               without it would throw inside this transaction and stop every
+               removal in every company. So the dist block carries the same
+               rule inline as a fallback. If this derivation changes, change
+               that copy in the same commit. */
             for (const number of heldNumbers) {
                 const owner = ownerFromRouting(number.forward_call_actions, null);
                 await DIDNumber.update(owner, {

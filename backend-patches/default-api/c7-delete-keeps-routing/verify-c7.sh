@@ -42,6 +42,23 @@ fi
 
 echo "lane P anchor   $(grep -c 'cleanupDeletedUserReferences' "${TARGET}") occurrence(s)  <- must stay 1"
 
+# The patched block derives a number's owner through a symbol in ANOTHER file.
+# A backup without it sits beside the live one on 181, and restoring that under
+# an applied C7 would send every removal down the block's own fallback.
+DEP="$(dirname "${TARGET}")/../models/DIDNumber.js"
+if [ -f "${DEP}" ]; then
+    DEP_FOUND=$(grep -c 'exports.__mcmOwnerFromRouting' "${DEP}")
+    DEP_CONTROL=$(grep -c 'exports.default = DIDNumber' "${DEP}")
+    echo "owner derivation  ${DEP_FOUND} occurrence(s) in models/DIDNumber.js  <- must be 1"
+    echo "control           ${DEP_CONTROL}  <- must be > 0, or the count above proves nothing"
+    if [ "${DEP_CONTROL}" -gt 0 ] && [ "${DEP_FOUND}" -eq 0 ]; then
+        echo "                  WARNING: absent. Removals still work (the block falls"
+        echo "                  back to its own copy) but this is not the expected file."
+    fi
+else
+    echo "owner derivation  models/DIDNumber.js NOT FOUND beside the controller"
+fi
+
 if command -v node >/dev/null 2>&1; then
     if node --check "${TARGET}" >/dev/null 2>&1; then
         echo "node --check    pass"

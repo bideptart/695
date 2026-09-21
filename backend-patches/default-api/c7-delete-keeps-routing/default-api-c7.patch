@@ -598,3 +598,54 @@ index 0000000..7524a64
 -- 
 2.43.0
 
+From 2752bb53f93f35b9d7710ba6089c6040eb262dfa Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:44:31 +0000
+Subject: [PATCH] Say why the compiled twin of the owner derivation carries a
+ fallback
+
+D1 from the audit of 21 September, source side. Here ownerFromRouting is a
+static import: it either resolves when this is built or nothing builds. The
+compiled twin cannot rely on that -- it reaches models/DIDNumber.js across a
+file boundary in a running process, and a DIDNumber.js rolled back to one
+without the symbol would throw inside this transaction and stop every removal
+in every company. A backup exactly like that is sitting beside the live file
+on 104.194.8.181 (DIDNumber.js.bak-numberowner-20260914-*).
+
+So the dist block carries the same rule inline as a fallback, and this comment
+says so, so that a change here is not made without changing that copy.
+
+Comment only. No behaviour changes in this file.
+
+Status: CLAIMED. Nothing is deployed and nothing is CONFIRMED.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/controllers/UserController.ts | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/controllers/UserController.ts b/src/controllers/UserController.ts
+index bc2f339..3c17b27 100644
+--- a/src/controllers/UserController.ts
++++ b/src/controllers/UserController.ts
+@@ -1104,7 +1104,16 @@ export default class UserController extends BaseController {
+ 
+             /* The bulk hook can only see the update's own values, so it settles
+                every one of them at "none". Re-derive each row from the routing
+-               it kept, the way models/DIDNumber.ts derives it on every write. */
++               it kept, the way models/DIDNumber.ts derives it on every write.
++
++               Here that is a static import, so it either resolves when this is
++               built or nothing builds at all. The COMPILED twin cannot rely on
++               that -- it reaches the derivation across a file boundary in a
++               running process, and a models/DIDNumber.js rolled back to one
++               without it would throw inside this transaction and stop every
++               removal in every company. So the dist block carries the same
++               rule inline as a fallback. If this derivation changes, change
++               that copy in the same commit. */
+             for (const number of heldNumbers) {
+                 const owner = ownerFromRouting(number.forward_call_actions, null);
+                 await DIDNumber.update(owner, {
+-- 
+2.43.0
+

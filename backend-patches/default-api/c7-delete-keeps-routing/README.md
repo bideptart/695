@@ -30,10 +30,30 @@ it exists to protect had already been nulled. A colleague's number got the
 careful path; the person's own number — which is what a company makes its main
 number — got the blunt one.
 
-**Counts, read on 104.194.8.181 (`ssh mcm-api-new`) on 21 September 2026,
-`SELECT` only:** `did_numbers` holds **70** rows and **57** of them carry a
-`user_uuid`. (The specification's "35 of 47" was read on 20 September; the shape
-of the problem is the same, the estate has grown.)
+**Counts, read on 104.194.8.181 (`ssh mcm-api-new`), `SELECT` only.**
+Corrected 21 September after the audit re-derived them: the first version of
+this README mixed the deleted and the live populations.
+
+| Population | Rows | Carrying a `user_uuid` |
+|---|---|---|
+| Including soft-deleted | **70** | **55** |
+| Live only (`deleted_at IS NULL`) | **47** | **36** |
+
+The live figures are the population the specification's §10.1 describes
+("35 of 47"). An earlier draft of this README said "70 rows and 57 of them",
+which is not either count; it is withdrawn.
+
+**Two more corrections the audit is right about, and they narrow the claim:**
+
+- `removalRouting`'s SELECT did not fail for every number. It failed **for the
+  numbers the removed person owned** — 30 of them — because those had already
+  been nulled. It matched correctly for the other 12. An earlier sentence here
+  said "its SELECT never matched", which is too broad.
+- `settings` is **NULL on all 36** owned live numbers today, so the
+  `settings: null` half of the destructive statement currently destroys nothing
+  on live data. The live loss today is `forward_call_actions` on 30 numbers.
+  Still worth fixing — `settings` can be populated at any time, and the screens
+  write it — but the live loss is narrower than the first draft implied.
 
 ## What changed
 
@@ -270,3 +290,101 @@ Then re-apply the patch and restart.
   table the owner has decided to drop. It still destroyed the routing of every
   other number. C7 supersedes it: no number's routing is destroyed, and no new
   table is read.
+
+---
+
+# After the audit of 21 September 2026
+
+C7 was **CONFIRMED** by the independent audit
+(`docs/AUDIT-C7-C9-C14-2026-09-21.md` on `origin/audit/c7-c9-c14-20260921`).
+Three things were filed against it and are now closed here. Nothing about the
+fix itself changed.
+
+## D1 — the patcher assumed a symbol in another file · **P1, deploy safety**
+
+The patched block derives a number's owner through
+`DIDNumber_1.__mcmOwnerFromRouting`, which lives in
+`dist/models/DIDNumber.js` — a file the patcher never read. It is there today
+(1 occurrence, against a control of 1 for `exports.default = DIDNumber` from the
+same grep, on 181). But a backup **without** it is sitting in the same
+directory:
+
+```
+dist/models/DIDNumber.js                                → 1
+dist/models/DIDNumber.js.bak-numberowner-20260914-...   → 0
+dist/models/DIDNumber.js.bak-numbers-lane-20260915-...  → 1
+```
+
+Restore the 14 September one with C7 applied and, before this change, every
+`UserController.delete` threw `TypeError: ... is not a function` inside the
+transaction: **nobody in any company could be removed**, and it was a 500, not
+a refusal.
+
+**Both halves are now closed.**
+
+1. **The patcher asserts it.** `--check` and `--apply` read
+   `dist/models/DIDNumber.js`, require `exports.__mcmOwnerFromRouting` exactly
+   once, and print a positive control (`exports.default = DIDNumber`) beside the
+   count so a zero is a real absence rather than a broken grep. `--apply`
+   **refuses with exit 3** when it is missing, and an already-applied run warns
+   instead of passing quietly. Exercised both ways on byte-identical local
+   copies of the real 181 bytes.
+2. **The runtime cannot throw.** The patched block now reads
+   `typeof DIDNumber_1.__mcmOwnerFromRouting === "function"` and, when it is
+   not, derives the owner from the same rule written out inline. A missing
+   symbol costs nothing; it certainly does not stop a removal.
+   `verify-c7.sh` reports the dependency too, with the same control.
+
+**The inline copy is a duplicate and is named as one.** If
+`lib/numberOwner.ts` changes, that copy changes in the same commit. The test
+drives both branches and asserts the fallback agrees with
+`lib/numberOwner.ts` on every shape they share — the `room` type is the live
+model's own and has no source twin yet, so it is excluded and said so.
+
+## D3 — nothing pinned the ordering · **P2, test coverage**
+
+The audit's mutation **M2** moved the protective block back after the ownership
+update and the harness still passed 36/36. Four assertions now read the
+extracted method's own text and fail when it is moved; re-running M2 gives
+exit 1 with two named failures.
+
+**And the audit is right that the ordering is belt-and-braces.** Once the
+nulling is gone, reversing the order ends in the same place, because the strip's
+own `DIDNumber.update` carries routing and the model hook re-derives the owner
+either way. That is stated in the test beside the one assertion that passes
+under M2, so nobody reads it as coverage it is not. The strip stays **before**
+the ownership update, inside the same transaction, because that is the order
+that does not depend on a hook in another file to come out right.
+
+## D4 — a dead second copy of this delete · **filed, deliberately not touched**
+
+`src/controllers/CRMController.ts:296-320` (live
+`dist/controllers/CRMController.js:262-268`) holds the identical
+`{ user_uuid: null, type: "P", forward_call_actions: null, settings: null }`
+statement, plus a `User.destroy`, and passes **no transaction** to any of its
+three writes although it opens one.
+
+**It is unreachable today.** `crmRoute.js:8` imports
+`../controllers/CRM/CRMController` — a different file, with no
+`forward_call_actions` in it at all. Searching the whole live dist for anything
+importing `controllers/CRMController` returns **0**, against a control of **3**
+for `controllers/UserController` (`ScimService.js:23`, `userRoute.js:8`,
+`Admin/UserController.js:53`) from the identical search. So the zero is a real
+absence.
+
+**It is left alone on purpose** — changing dead code is changing code nobody has
+tested, and it is outside C7's brief. **For the owner's developer: this is a
+landmine.** Whoever wires that controller up next inherits the exact defect C7
+fixes, plus three writes that are not in a transaction. Fix it or delete it
+before it is routed, not after.
+
+## D5 — restore does not give the number back · **not a C7 regression**
+
+`dist/services/DeletedUserService.js` restores the user row, the licence and
+the queue seats, and never touches `did_numbers.user_uuid`. The screen already
+says so honestly (`UserController.js:977`: *"Person restored. Any call routing
+that pointed at them was not put back."*). Under C7 the loss on restore becomes
+much smaller — hours, greeting, voicemail and recording rules all survive — but
+the number is still un-owned and the emptied slot is still empty.
+**State: HONEST.** The label is accurate, the capability is not built, and
+C7's brief does not ask for it.

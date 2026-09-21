@@ -523,6 +523,58 @@ function check(name, cond, detail) {
         closed.forward_call_actions !== null && closed.settings !== null);
 
     console.log("");
+    console.log("D1 -- THE DIST BLOCK'S FALLBACK WHEN THE DERIVATION IS MISSING");
+    /* The compiled block reaches models/DIDNumber.js for the derivation. A
+       backup without it is sitting beside the live file on 181, and restoring
+       it under an applied C7 would make every removal throw. The block carries
+       the same rule inline; this drives BOTH branches. */
+    const distBlock = fs.readFileSync(
+        path.join(SHIPPED, "expected/UserController.delete-block.after.js"), "utf8");
+    const pickOwnerOf = (block) => {
+        const at = block.indexOf("const __mcmOwnerOf");
+        if (at < 0) return null;
+        const end = block.indexOf("\n                for (const number of heldNumbers)", at);
+        return end < 0 ? null : block.slice(at, end);
+    };
+    const ownerOfText = pickOwnerOf(distBlock);
+    check("11 the dist block defines __mcmOwnerOf", !!ownerOfText, "not found");
+    if (ownerOfText) {
+        const build = (model) =>
+            new Function("DIDNumber_1", `${ownerOfText}\n return __mcmOwnerOf;`)(model);
+        const present = build({ __mcmOwnerFromRouting: () => ({ owner_type: "from-model", owner_uuid: "x" }) });
+        check("11 the model's derivation is used when it is there",
+            present(null, null).owner_type === "from-model");
+        const missing = build({});
+        check("11 and a missing derivation does not throw",
+            (() => { try { missing(null, null); return true; } catch (e) { return false; } })());
+        const cases = [
+            [routingToAQueue(), "queue", "queue-support"],
+            [{ call_handling: { business_hours: { type: "IVR", value: "menu-1" } } }, "menu", "menu-1"],
+            [{ call_handling: { business_hours: { type: "EXTENSION", value: "1000" } } }, "person", "1000"],
+            [{ call_handling: { business_hours: { type: "", value: "" } } }, "none", null],
+            [null, "none", null],
+            ["not json at all", "none", null],
+        ];
+        for (const [routing, type, id] of cases) {
+            const got = missing(typeof routing === "string" ? routing : JSON.stringify(routing), null);
+            check(`11 fallback: ${type} from ${JSON.stringify(type)} routing`,
+                got.owner_type === type && got.owner_uuid === id,
+                JSON.stringify(got));
+        }
+        /* And it agrees with the source derivation, so the two cannot drift
+           apart unnoticed. The room shape is the live model's own and has no
+           source twin yet, so it is excluded and said so. */
+        const fromSource = loadNumberOwner().ownerFromRouting;
+        for (const [routing] of cases.slice(0, 4)) {
+            const a = missing(JSON.stringify(routing), null);
+            const b = fromSource(JSON.stringify(routing), null);
+            check("11 fallback agrees with lib/numberOwner for " + String(a.owner_type),
+                a.owner_type === b.owner_type && a.owner_uuid === b.owner_uuid,
+                JSON.stringify([a, b]));
+        }
+    }
+
+    console.log("");
     console.log("NON-VACUOUS CONTROL -- the same harness must SEE the data loss");
     let beforeText = null;
     let beforeFrom = "";

@@ -37,6 +37,24 @@ EXPECTED_BLOCK_MD5 = "1e47c2ffbca2d5477babe632deb843d3"
 # Lane P's anchor, counted before and after so a reviewer can see it unchanged.
 LANE_P_ANCHOR = "cleanupDeletedUserReferences"
 
+# The patched block derives a number's owner through a symbol that lives in a
+# DIFFERENT file. Every other precondition in this script is asserted; this one
+# used to be assumed, and the risk is concrete: a backup without it is sitting
+# in the same directory on 181 (DIDNumber.js.bak-numberowner-20260914-*).
+# The patched code carries its own fallback so a missing symbol can never stop
+# a removal, but a tree that does not have it is not the tree this patch was
+# written for and --apply refuses it.
+DEPENDENCY_RELATIVE = os.path.join("..", "models", "DIDNumber.js")
+DEPENDENCY_SYMBOL = "exports.__mcmOwnerFromRouting"
+# Proves the search shape works on the same file, so a zero above is a real
+# absence and not a broken grep.
+DEPENDENCY_CONTROL = "exports.default = DIDNumber"
+
+
+def dependency_path_for(target):
+    """dist/controllers/UserController.js -> dist/models/DIDNumber.js"""
+    return os.path.normpath(os.path.join(os.path.dirname(target), DEPENDENCY_RELATIVE))
+
 
 def md5(text):
     return hashlib.md5(text.encode("utf-8")).hexdigest()
@@ -67,6 +85,25 @@ def node_check(path):
     finally:
         if temporary and os.path.exists(probe):
             os.remove(probe)
+
+
+def check_dependency(target):
+    """Is the owner derivation where the patched block expects it?"""
+    path = dependency_path_for(target)
+    print(f"  dependency     {path}")
+    if not os.path.isfile(path):
+        print(f"                 MISSING -- no {DEPENDENCY_RELATIVE} beside the controller")
+        return False
+    text = read(path)
+    found = text.count(DEPENDENCY_SYMBOL)
+    control = text.count(DEPENDENCY_CONTROL)
+    print(f"                 {DEPENDENCY_SYMBOL}: {found} occurrence(s)")
+    print(f"                 control ({DEPENDENCY_CONTROL}): {control} -- must be > 0")
+    if control == 0:
+        print("                 INCONCLUSIVE: the control found nothing either, so")
+        print("                 the count above proves nothing. Not the expected file.")
+        return False
+    return found == 1
 
 
 def describe(path, source):
@@ -102,10 +139,17 @@ def main():
     print(f"[{TAG}] target, as found:")
     describe(args.target, source)
 
+    dependency_ok = check_dependency(args.target)
+
     if MARKER in source:
         print(f"[{TAG}] ALREADY APPLIED ({MARKER} present). Nothing to do.")
         ok, detail = node_check(args.target)
         print(f"  node --check   {'pass' if ok else 'FAIL: ' + detail}")
+        if not dependency_ok:
+            print("  WARNING: the owner derivation is not where the patched block looks")
+            print("           for it. The block falls back to its own copy, so removals")
+            print("           still work -- but models/DIDNumber.js is not the file this")
+            print("           patch was applied against. Check what changed it.")
         return 0 if ok else 4
 
     occurrences = source.count(before)
@@ -113,6 +157,15 @@ def main():
     if occurrences != 1:
         print(f"REFUSED: the anchor block was found {occurrences} times, expected exactly 1.")
         print("This file is not the one the patch was written for. Nothing was written.")
+        return 3
+
+    if not dependency_ok:
+        print(f"REFUSED: {DEPENDENCY_SYMBOL} was not found exactly once in")
+        print(f"         {dependency_path_for(args.target)}.")
+        print("         The patched block derives a number's owner through it. The")
+        print("         block carries its own fallback so a removal can never throw,")
+        print("         but a tree without that symbol is not the tree this patch was")
+        print("         written for. Nothing was written.")
         return 3
 
     if md5(source) != EXPECTED_PRE_MD5:

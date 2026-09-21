@@ -91,8 +91,34 @@
                     },
                     transaction,
                 });
+                /* The derivation lives in models/DIDNumber.js. If that file is
+                   ever rolled back to one without it, this must NOT throw
+                   inside the transaction and stop every removal in every
+                   company -- so the same rule is written out here as the
+                   fallback. It is the model's, kept in step by hand. */
+                const __mcmOwnerOf = typeof DIDNumber_1.__mcmOwnerFromRouting === "function"
+                    ? DIDNumber_1.__mcmOwnerFromRouting
+                    : (fca) => {
+                        const byRoute = { EXTENSION: "person", DEPARTMENT: "group", QUEUE: "queue", IVR: "menu", AI: "ai", PHONE: "outside", VOICEMAIL: "voicemail" };
+                        let parsed = null;
+                        try {
+                            parsed = typeof fca === "object" ? fca : (fca ? JSON.parse(String(fca)) : null);
+                        }
+                        catch (e) {
+                            parsed = null;
+                        }
+                        const hours = parsed && parsed.call_handling ? parsed.call_handling.business_hours : null;
+                        const type = String((hours && hours.type) || "").trim().toUpperCase();
+                        if (type === "EXTENSION" && String((hours && hours.target) || "").trim().toLowerCase() === "room") {
+                            return { owner_type: "room", owner_uuid: String((hours && hours.device_uuid) || "").trim() || null };
+                        }
+                        const owner_type = byRoute[type] || "none";
+                        if (owner_type === "none")
+                            return { owner_type, owner_uuid: null };
+                        return { owner_type, owner_uuid: String((hours && hours.value) || "").trim() || null };
+                    };
                 for (const number of heldNumbers) {
-                    const owner = (0, DIDNumber_1.__mcmOwnerFromRouting)(number.forward_call_actions, null);
+                    const owner = __mcmOwnerOf(number.forward_call_actions, null);
                     yield DIDNumber_1.default.update(owner, {
                         where: { uuid: number.uuid, company_uuid },
                         transaction,
