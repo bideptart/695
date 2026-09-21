@@ -405,10 +405,14 @@ try {
   /* D-8. The dist patchers, exercised against local copies of the real live
      bytes: dry-run, apply, re-apply, two-phase rollback, foreign tree, then
      every module loaded inside a replica of the live tree. It also runs the
-     three behavioural harnesses, each against the REAL patched bytes:
-     verify-patched-behaviour.cjs, verify-esl-monitor-reach.cjs, and
-     verify-hangup-tenant.cjs - who may end whose call, with an allowed control
-     beside every refusal and three mutants that must be caught. */
+     five behavioural harnesses, each against the REAL patched bytes:
+     verify-patched-behaviour.cjs, verify-esl-monitor-reach.cjs,
+     verify-hangup-tenant.cjs - who may end whose call - verify-callctl-tenant.cjs
+     - who may move, merge, park or transfer it - and verify-transcript-tenant.cjs
+     - who may record or transcribe it, whose contact centre a queue reload
+     touches, and what socket-api's internal HTTP routes really check. Each
+     asserts on the COMMANDS ISSUED, with an allowed control beside every
+     refusal and mutants that must be caught. */
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-lifecycle.sh')]);
   run('bash', [join(root, 'backend-patches/c1-guard-dist/exercise/run-after-d1.sh')]);
   /* N-5/N-6. migrate.cjs must claim only what holds on loopback, and a dry run

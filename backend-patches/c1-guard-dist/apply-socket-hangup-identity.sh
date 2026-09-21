@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # socket-api stamps the verified tenant on EVERY call-hangup, not only a rescue.
 #
+# V2. The independent security audit of 21 Sep bounced V1 as OPEN; this
+# revision answers D-A1, D-A2, D-A3, D-A4 and D-A6 and also stamps
+# `remove-call-conf`, the second event in the same loop that can kill a
+# channel. `--rollback` still reverses a box carrying the previous generation:
+# the edit description lists it, and the manifest decides which marker the
+# file is checked for.
+#
 # Step 14 of the ORDER. It CHAINS ON the monitor-scope edit (step 8) and
 # refuses any other base: edits/e14_socket_hangup_identity.py pins the md5 the
 # target must be on before this edit runs, and an unpinned base exits 3
@@ -29,7 +36,7 @@ MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
 # Keep the package clean: no __pycache__ beside the edit descriptions.
 export PYTHONDONTWRITEBYTECODE=1
 
-MARKER="MCM_HANGUP_TENANT_V1"
+MARKER="MCM_HANGUP_TENANT_V2"
 EDITS="e14_socket_hangup_identity.py"
 TARGET="src/index.js"
 DEFAULT_ROOT="/var/www/prod/socket-api/dist"
@@ -100,6 +107,7 @@ if [ "$MODE" = "apply" ] && [ $rc -eq 0 ]; then
   echo ""
   echo "  A patched file on disk is NOT a patched file in the running process."
   echo "  Restarting socket-api is a DEPLOY and needs the owner's word."
-  echo "  It ships in REPORT mode: HANGUP_IDENTITY_ENFORCE is what refuses."
+  echo "  It ships in REPORT mode: HANGUP_IDENTITY_ENFORCE is what refuses, and"
+  echo "  flipping it is BLOCKED until the website listens for call-hangup-refused."
 fi
 exit $rc

@@ -139,12 +139,159 @@ Two rules decide this order.
 | **12** | Watch `journalctl -u esl-manager \| grep monitor-queue` under real traffic for a full working day | 181 | The same discipline as step 9, for the half that actually refuses. A `would-refuse` with reason `no-reach-on-request` means step 8 is not live; any other reason means somebody's real job is wider than their membership row says |
 | **13** | `MONITOR_QUEUE_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | The step that makes the switch refuse. There is **no drop-in today** (`/etc/systemd/system/esl-manager.service.d/` does not exist, measured 21 Sep), so this means creating one. Touches no application file, and is undone by removing it |
 
-| **14** | `apply-socket-hangup-identity.sh` | 181, **socket-api** | **The hang-up pair, carrier first.** It CHAINS ON step 8 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester and step 8's minted reach on EVERY `call-hangup`, not only when the browser set `rescue`. Additive fields only; nothing existing is dropped, and the rescue branch is left exactly as it is. Ships with `HANGUP_IDENTITY_ENFORCE` unset, so it can refuse nothing. Restart socket-api |
-| **15** | `apply-esl-hangup-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last.** It CHAINS ON step 11 and refuses any other base by md5, exit 3. Before `uuid_kill` it reads the target channel's `sip_h_X-Domain` and compares it with the stamped tenant. Ships in **report**: `HANGUP_TENANT_ENFORCE` unset and `MONITOR_QUEUE_ENFORCE` whatever step 13 left it. SYSTEMD: `systemctl restart esl-manager` |
+| **14** | `apply-socket-hangup-identity.sh` | 181, **socket-api** | **The hang-up pair, carrier first.** It CHAINS ON step 8 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester, their extension and step 8's minted reach on EVERY `call-hangup` **and every `remove-call-conf`**, not only when the browser set `rescue`, and deletes the browser's `tenant_proof`, `b_leg_uuid`, `bLegUuid` and `allowed_queue_uuids` first. Additive fields only; the rescue branch is left exactly as it is. Ships with `HANGUP_IDENTITY_ENFORCE` unset, so it can refuse nothing. Restart socket-api |
+| **15** | `apply-esl-hangup-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last.** It CHAINS ON step 11 and refuses any other base by md5, exit 3. Before `uuid_kill` it proves **every** target uuid the handler can kill, not just the one the request named, and guards the second kill path, `removeCallToConf`. Ships in **report**: `HANGUP_TENANT_ENFORCE` unset and `MONITOR_QUEUE_ENFORCE` whatever step 13 left it. SYSTEMD: `systemctl restart esl-manager` |
 | **16** | Watch `journalctl -u esl-manager \| grep hangup-tenant` for a full working day of real traffic | 181 | **ZERO false positives before any flip.** A `no-tenant-on-request` means step 14 is not live. A `channel-unreadable` means the call was on a FreeSWITCH this esl-manager cannot query — real traffic measured 21 Sep was all `fsServer:"127.0.0.1"`, so any other value is new information. A `tenant-mismatch` in report mode is the defect this lane exists for, happening for real |
 | **17** | `HANGUP_TENANT_ENFORCE=enforce` on esl-manager, `systemctl restart esl-manager` | 181 | **Tenant first, reach later.** This is the half that is never a policy choice: no signed-in person of one company may end another company's call. Touches no application file and is undone by removing the drop-in |
 | **18** | Keep watching for a second working day, now for `gate":"MONITOR_QUEUE_ENFORCE` lines | 181 | The reach half is the one that can be wrong about somebody's real job. `not-a-queue-call` on a direct extension-to-extension call is expected and is why this step is separate |
 | **19** | `MONITOR_QUEUE_ENFORCE=enforce` (if step 13 has not already set it), `systemctl restart esl-manager` | 181 | The step that stops a supervisor ending a call in a contact centre that is not theirs. **Check first** that the agent's own web phone still ends its own call — it uses a SIP BYE and does not come through here at all, so it is the control that proves a refusal is the guard and not an outage |
+| **20** | `HANGUP_IDENTITY_ENFORCE=enforce` on socket-api | 181 | **BLOCKED — do not run this yet.** See the two hard preconditions below |
+| **21** | `apply-socket-callctl-identity.sh` | 181, **socket-api** | **The call-control pair, carrier first.** It CHAINS ON step 14 and refuses any other base by md5, exit 3. It widens step 14's own block from the two events that can kill a channel to the **eight** that can act on one — `call-transfer`, `call-seperate`, `merge-call`, `add-call-conf`, `park-call` and `conf-member-control` as well — and deletes `forward_value`, `forwardValue`, `forward_name`, `forwardName` and `name` beside the two uuid aliases step 14 already deleted. A refusal now also emits `call-control-refused`; `call-hangup-refused` is **still emitted unchanged** for the two hang-up events, so nothing that listens for it breaks. Additive fields only. Ships with `HANGUP_IDENTITY_ENFORCE` unset. Restart socket-api |
+| **22** | `apply-esl-callctl-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last of all.** It CHAINS ON step 15 and refuses any other base by md5, exit 3. Every identifier that can reach `uuid_transfer`, `uuid_setvar`, `valet_park` or `conference … dial` goes through the SAME per-target decision step 15 built — there is one tenant decision on the box, not two. A conference is proved off the live member list, never off the name a browser sent. No browser string reaches an ESL command line outside a narrow allowlist, and no browser can name a channel variable. Ships in **report**. SYSTEMD: `systemctl restart esl-manager` |
+| **23** | Watch `journalctl -u esl-manager \| grep -E 'call-control\|hangup-tenant'` for a full working day | 181 | **ZERO false positives before any flip.** The action's own line is `"kind":"call-control"`; the per-target line underneath it is `"kind":"hangup-tenant"`, and that is the one that carries the specific reason. Grep for BOTH. A `no-tenant-on-request` on a transfer means step 21 is not live — **or** that the transfer came in over `POST /api/v1/transfer-call`, which carries no stamp at all (§6.2). Measured traffic for these five events over the seven days to 21 Sep is in §6.2; if it is still zero, that is a reason to be careful about the flip, not a reason to be confident |
+| **24** | `HANGUP_TENANT_ENFORCE=enforce` (this is the same switch as step 17 — if step 17 has run, step 24 is already done) | 181 | **Check first** that `POST /api/v1/transfer-call` has either been given a stamp or been confirmed unused. Under enforce that route stops working, the same way `/api/v1/monitor-call` does (§6). That is fail-closed and correct, and it is a behaviour change somebody must be told about before it happens |
+| **25** | Keep watching for a second working day, now for `"gate":"MONITOR_QUEUE_ENFORCE"` on call-control lines | 181 | The reach half is the one that can be wrong about somebody's real job. A supervisor transferring a direct extension-to-extension call will read `not-a-queue-call`, which is expected |
+| **26** | `MONITOR_QUEUE_ENFORCE=enforce` (the same switch as step 19) | 181 | **Check first** that warm transfer and conference merge still work on two real handsets — §5. A guard that refuses everybody looks identical to one that works |
+
+| **27** | `apply-socket-transcript-identity.sh` | 181, **socket-api** | **The transcript pair, carrier first.** It CHAINS ON step 21 and refuses any other base by md5, exit 3. It stamps the verified tenant, the requester, their extension and step 8's minted reach on the TRANSCRIPT loop (`transcript`, `transcript-stop`, `transcript-restart`, `transcript-prerecorded`) and on the QUEUE CACHE loop (`update-group`, `update-ivr`, `update-profile`, `update-number`, `update-queue`), deleting the browser's `domain`, `tenant_proof`, `callerUniqueId`, `calledUniqueId`, `confId`, `fsServer` and reach first. `sipCallId` is deliberately kept — it is the only identifier the web phone sends. A refusal uses the existing `call-control-refused` contract. Ships with `HANGUP_IDENTITY_ENFORCE` unset. Restart socket-api |
+| **28** | `apply-esl-transcript-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last of all.** It CHAINS ON step 22 and refuses any other base by md5, exit 3. Every leg that can reach `uuid_audio_stream` or `uuid_setvar` is proved off the LIVE channel first; the transcript is filed under the STAMPED tenant, never `e.domain`; the queue domain is proved before `callcenter_config`; and this package's tenant proof is put in FRONT of the other lane's conference-member decision without touching their code. Ships in **report**. SYSTEMD: `systemctl restart esl-manager` |
+| **29** | Watch `journalctl -u esl-manager \| grep -E 'transcript-tenant\|queue-cache'` for a full working day | 181 | **This path is BUSY.** `transcript.request received` ran **439** times in the seven days to 21 Sep on this host, against the control `CHANNEL_BRIDGE` 20,086. A `no-tenant-on-request` means step 27 is not live. A `tenant-mismatch` in report mode is the defect this row exists for, happening for real. Nothing new needs to be flipped: steps 24 and 26 already carry it, which is why they come first |
+| **30** | `apply-default-socket-internal-sender.sh` | 181, default-api | **SENDER BEFORE REQUIRER.** It makes `callSocketApi` send `Authorization: Bearer <PRIVATE_CALL_SECRET>` — the header `middlewares/PrivateCallAuth.js` already enforces. On its own it changes NO behaviour: it adds a header nothing checks yet. It must land before step 32 or the AI receptionist's warm transfer stops the moment enforcement is turned on. Restart default-api |
+| **31** | Give socket-api `PRIVATE_CALL_SECRET`, **and rotate it on both services** | 181 | **An ENV step, not a file edit — and a precondition, not a formality. See the third hard precondition below.** The value default-api uses today is a literal compiled into socket-api's own bundle, so until it is rotated the credential authenticates nothing. socket-api has no such variable at all today (0 in its `.env` AND 0 in `/proc/<pid>/environ`), so it is running on that literal |
+| **32** | `apply-socket-internal-call-auth.sh` | 181, **socket-api** | **The requirer, and it CHAINS ON step 27.** It replaces `InternalServerCall`'s Host-header test with the socket's real peer address AND the internal service credential. Ships in **report** under two independent switches, both unset: `INTERNAL_CALL_ENFORCE` for the nineteen routes that already name the middleware, `INTERNAL_WEBHOOK_ENFORCE` for `POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook`, which had NO check at all. Restart socket-api |
+| **33** | Watch `grep '"kind":"internal-call"'` in socket-api's log for a full working day | 181 | Every line carries `peer_ip` and `host_claim` side by side, so the day shows plainly how many callers were passing on nothing but a header. **`INTERNAL_WEBHOOK_ENFORCE` must NOT be flipped until a report line names the machine caller of those two routes** — it is not established, and the pm2 log cannot show it because neither handler logs anything |
+| **34** | `INTERNAL_CALL_ENFORCE=enforce`, restart socket-api | 181 | **Check first** that step 30 is live, that step 31 has run AND the secret has been rotated, and that report mode showed zero would-refuse lines for real callers. Touches no file, and is undone by unsetting it |
+
+### Hard preconditions — two steps that must NOT be flipped yet
+
+**1 · `HANGUP_IDENTITY_ENFORCE=enforce` is blocked until the website handles a
+refusal (audit D-A6).** The server half is built: on a refusal socket-api
+answers through socket.io's acknowledgement callback when the client supplied
+one, and otherwise emits **`call-hangup-refused`** to the requesting socket:
+
+```js
+socket.on("call-hangup-refused", (r) => { /* r = { status, ok:false, event, error, target_uuid } */ });
+```
+
+`status` is 401 for an unverified socket; `error` is already plain English
+("Sign in again to end a call."); `event` is `call-hangup` or
+`remove-call-conf`.
+
+**After step 21 there are TWO event names, and the old one is unchanged.**
+`call-hangup-refused` is still emitted for `call-hangup` and
+`remove-call-conf`, exactly as documented above, so an emitter that listens for
+it keeps working. `call-control-refused` is emitted for **all eight** acting
+events, with the same `{status, ok:false, event, error, target_uuid}` body, so
+a UI lane can listen for one name and cover everything:
+
+```js
+socket.on("call-control-refused", (r) => { /* r.event is any of the eight */ });
+```
+
+When the client supplied an acknowledgement callback the answer goes through it
+and **no event is emitted at all** — that is unchanged too. **No emitter listens for it and none passes an ack**, so
+flipping the switch today means a button that does nothing and says nothing.
+The seven call sites a UI lane must change:
+
+| file:line | button |
+|---|---|
+| `src/pages/monitoring/all-calls/index.tsx:322` | end a call, all-calls board |
+| `src/pages/monitoring/all-users/index.tsx:249` | end a call, all-users board |
+| `src/pages/monitoring/department/index.tsx:158` | end a call, department board |
+| `src/pages/monitoring/call-queue/index.tsx:258` | end a call, queue board |
+| `src/pages/dashboard/live-dashboard/index.tsx:412` | end a call, live dashboard |
+| `src/pages/auto-dialer/campaign/campagin-summary/index.tsx:1295` | campaign rescue hang-up |
+| `src/components/dialpad/components/dialpad-conference-members-list.tsx:118` | remove a conference member |
+
+Steps 17 and 19 do **not** depend on this: the refusal that actually matters,
+the tenant one, lives in esl-manager, which has no channel back to the browser
+in any case.
+
+**3 · `INTERNAL_CALL_ENFORCE` is blocked until the internal service secret is
+ROTATED on both services.** This is not a process step, it is the finding.
+socket-api's compiled settings carry
+
+```js
+PRIVATE_CALL_SECRET: process.env.PRIVATE_CALL_SECRET || "<a JWT literal>"
+```
+
+and that literal is **byte for byte default-api's live value**. Compared by md5
+only — the value was never printed, copied or written down by this package:
+both are `4ba642f1fd8a9066e8650db4b23436e9`, 259 bytes. socket-api is running on
+the fallback: the variable is absent from `/var/www/prod/socket-api/.env`
+(control `PORT`, 1) **and from the running process's own `/proc/<pid>/environ`**.
+
+A credential that is a literal inside a JavaScript file is not a credential. So:
+
+- e21 reads `process.env.PRIVATE_CALL_SECRET` **only**, never the bundle's
+  fallback, and **fails OPEN while the variable is unset** — a missing env var
+  must never be able to take these routes down.
+- The **peer-address** test is the half that is worth something on day one, and
+  it does not depend on the secret at all.
+- Until step 31's rotation has happened on BOTH services, turning
+  `INTERNAL_CALL_ENFORCE` on buys the peer test and nothing else. Say that
+  plainly rather than implying the routes are now authenticated.
+
+**And the same string is a socket login.** Two places in socket-api's bundle
+treat it as a handshake token: `ensureVerifiedUser` returns EARLY on it, and
+the connection handler sets `socket.user = { type: "transcribe" }`. This lane's
+guards degrade correctly against that user — it has no `domain` and no
+`extension`, so the stamp returns false and the switch half reads
+`no-tenant-on-request` — but it is a bypass of the verification every edit in
+this chain stands on. **OPEN. It belongs to whoever owns socket-api's
+authentication, and the rotation in step 31 is what closes it.**
+
+**4 · The two bare routes must not be enforced until their caller is known.**
+`POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook` had no
+check at all. Their NATS subjects reach socket-api and socket-presence-api only
+and **neither reaches an ESL command**, so they are not a call-control risk.
+But **who calls them is not established**, and the obvious evidence is
+worthless: grepping socket-api's pm2 log returns 0 for both because neither
+handler contains a `console.log`. That is why they sit on their own switch,
+`INTERNAL_WEBHOOK_ENFORCE`, independent of the other nineteen. Leave it unset
+until a report line names the caller and that caller has been given the
+credential.
+
+**THE STAMPED FIELDS ROW 9's HANDLER NEEDS, WRITTEN DOWN.** Another lane's
+`conf-member-control` decision (`__mcmConfCtl.decide`) cannot run today — its
+helper is declared in webpack module 263, exported zero times, and referenced
+bare from module 693, so it throws `ReferenceError`. **That patch is not
+touched or repaired here.** If it is later repaired, the two fields its
+`decide` reads off the request are:
+
+| field | who writes it | what it is compared against |
+|---|---|---|
+| `domain` | e16, from the verified token | the live conference member's own `domain` |
+| `requested_extension` | e16, from the verified token | normalised, and required to be a member of the same conference |
+
+e19 additionally puts THIS package's tenant proof in front of their call, in
+the same handler, so a foreign-tenant member id is refused by our layer before
+their code runs either way.
+
+**2 · `PERMISSION_ENFORCE` for e13's sixteen call-report routes is blocked
+until the role trees carry the key (audit D-A8).** Measured on 181 by SELECT,
+with `call_recording_listen` as the positive control and `zzfakekeyzz` (0) as
+the negative: `reports.action.call` is held by **24 of 51** `role_features`
+rows and **14 of 16** `custom_roles`. Per system role, AGENT, MANAGER and
+SUB-ADMIN each have **9 rows with no `reports` node at all**, and
+`evaluatePermission` treats an absent key exactly like an explicit `false`.
+Live user counts: ADMIN 83 (exempt — `permissionTree.js:165` returns
+`{ok:true, reason:"owner"}`), MANAGER **4,009**, AGENT 25, SUB-ADMIN 74.
+
+So flipping e13 to enforce would refuse **potentially most of the 4,108
+non-owner users**. e13 ships `{ mode: "report" }` and nothing refuses today.
+
+**The additive migration this needs — a request, not a change.** The role-model
+package is another lane's and is not edited here. What it must add, per plan:
+
+> Add `reports.action.call` to every `role_features` and `custom_roles` tree
+> that has no `reports` node, defaulting to the value that row already carries
+> for `reports.action.call_recording_listen`, and to `false` where neither
+> exists. Additive only: never overwrite a key already present, never remove
+> one. Then re-run the counts above and require 51/51 and 16/16 before anyone
+> considers `PERMISSION_ENFORCE`.
+
+Sandbox database only. **Never run a migration on 181.**
 
 `MONITOR_SCOPE_MAX_AGE_SECONDS` (default 30, floor 5) bounds how long a minted
 claim may be acted on. socket-api re-calls `socket-verify` once the claim it
@@ -155,6 +302,16 @@ within the max age rather than at the end of the token's life.
 
 | Undo | How |
 |---|---|
+| 34 | unset `INTERNAL_CALL_ENFORCE` (and `INTERNAL_WEBHOOK_ENFORCE`), restart socket-api. **Touches no file** |
+| 32 | `apply-socket-internal-call-auth.sh --rollback`, restart socket-api |
+| 31 | remove `PRIVATE_CALL_SECRET` from socket-api's environment. **Touches no application file.** Rotating the secret back is a separate decision and should not be done casually |
+| 30 | `apply-default-socket-internal-sender.sh --rollback`, restart default-api |
+| 28 | `apply-esl-transcript-tenant.sh --rollback`, `systemctl restart esl-manager` |
+| 27 | `apply-socket-transcript-identity.sh --rollback`, restart socket-api |
+| 26 / 24 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
+| 22 | `apply-esl-callctl-tenant.sh --rollback`, `systemctl restart esl-manager` |
+| 21 | `apply-socket-callctl-identity.sh --rollback`, restart socket-api |
+| 20 | unset `HANGUP_IDENTITY_ENFORCE`, restart socket-api. **Touches no file** |
 | 19 / 17 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
 | 15 | `apply-esl-hangup-tenant.sh --rollback`, `systemctl restart esl-manager` |
 | 14 | `apply-socket-hangup-identity.sh --rollback`, restart socket-api |
@@ -240,11 +397,100 @@ the live-calls board. **S** supervises SALES only.
 | E | **CONTROL** as **O** (owner, reach `null`): **T**'s SUPPORT call | Audio connects. Proves `null` still means every contact centre |
 | F | **CONTROL**: a direct extension-to-extension call between two colleagues, as **O** | Audio connects. As **S**, the same call: refused, reason `not-a-queue-call` |
 | G | **CONTROL** as **G** (an agent, reach `[]`): **G** tries to listen to a colleague | Refused, reason `reach-empty` |
+
+### The call-control pairs for steps 21-26 — TWO disposable companies, two handsets
+
+**NOT FIRED HERE.** Nothing in this package has touched a live call. These need
+the owner's approval and **two disposable companies**, because the thing being
+proved is a boundary between companies and one company cannot demonstrate it.
+
+Set up: company **ALPHA** (domain `A`) with agents **G** (extension `EA1`) and
+**H** (`EA2`), and supervisor **S** who supervises ALPHA's SALES only. Company
+**BETA** (domain `B`) with agent **X** (`EB1`). Two real handsets in ALPHA, one
+in BETA. Put a live call up in each company and note both uuids and both SIP
+Call-IDs from the live-calls board.
+
+**Run every CONTROL first, BEFORE flipping anything.** A guard that refuses
+everybody looks identical to a guard that works, and that failure mode has
+already cost this project one deploy.
+
+| # | Do this | Expect |
+|---|---|---|
+| **P0** | **CONTROL, before step 21 is even applied.** As **G**, take a call to your phone from the work list; park it; merge two of your own calls; add **H** to that conference | All four work. This is the "before" picture. If any of them is already broken, it is not this lane |
+| **P1** | Apply steps 21 and 22. Restart socket-api, then `systemctl restart esl-manager`. Leave both switches unset | Nothing refuses. Repeat **P0** in full: all four still work |
+| **P2** | Watch `journalctl -u esl-manager \| grep -E 'call-control\|hangup-tenant'` for a full working day | **Zero** `would-refuse` lines from real staff. A `no-tenant-on-request` on a transfer means step 21 is not live, or the transfer came over `POST /api/v1/transfer-call` |
+| **P3** | **CONTROL FIRST.** Set `HANGUP_TENANT_ENFORCE=enforce`, `systemctl restart esl-manager`. As **G**, repeat **P0** in full | All four STILL work. Do not go on to P4 until this passes |
+| **P4** | As **S** in ALPHA, using **BETA's** call uuid: press take-call on the work list (or POST the socket event) | The call in BETA does **not** move. One `{"kind":"call-control","decision":"refused","reason":"target-not-yours"}` line, with a `{"kind":"hangup-tenant",…,"reason":"tenant-mismatch"}` line beside it naming BETA's domain |
+| **P5** | **CONTROL** for P4: as **S**, the same button on **H's** call in ALPHA's SALES | The call moves. Proves P4 refused the tenant, not the button |
+| **P6** | As **S** in ALPHA, park **BETA's** call by its SIP Call-ID | Nothing is parked. No `valet_park` in the journal, and no `park-<BETA's domain>` lot anywhere |
+| **P7** | **CONTROL** for P6: as **G**, park your own call | It parks, and the lot is `park-<ALPHA's domain>`. Pick it up from another ALPHA handset to prove the slot really works |
+| **P8** | As **S** in ALPHA, add BETA's leg to an ALPHA conference by naming BETA's uuid | Nothing joins. `target-not-yours` |
+| **P9** | As **S** in ALPHA, name a conference id built from **BETA's** two uuids and try to add somebody to it | Nothing joins. `conference-other-tenant` if BETA's conference has members, `target-not-yours` if it does not |
+| **P10** | **CONTROL** for P8 and P9: **G** and **H** in ALPHA merge, then **G** adds a third ALPHA colleague to that conference | Both work, and all three can hear each other. **This is the outage control.** Warm transfer and conference merge are the two things a mistake here would break |
+| **P11** | As **S**, transfer with a name containing a newline or a `%0A` (curl the socket, or POST the HTTP route) | No command at all. `unsafe-argument` |
+| **P12** | Step 26: `MONITOR_QUEUE_ENFORCE=enforce`, restart. As **S** (SALES only), take a call in ALPHA's **SUPPORT** queue | Refused, `queue-not-in-reach` |
+| **P13** | **CONTROL** for P12: as **S**, the same on a SALES call; and as the ALPHA **owner** (reach `null`) on the SUPPORT call | Both work |
+| **P14** | **CONTROL, the one that is not this guard at all:** as **G**, end your own call with the red button on the web phone | It ends. The web phone uses a SIP BYE (`src/context/dialpad-context.tsx`, JsSIP `session.terminate`) and never comes through here. If this breaks, something else did it |
+| **P15** | Before step 24, check the AI receptionist's hand-off: `grep -c "transfer-call ~ req.body" /root/.pm2/logs/socket-api-out-*.log` | It was **0** on 21 Sep. If it is no longer 0, an AI hand-off is in real use and **step 24 will break it** until that route carries a stamp. See RESCUE-HANGUP-EVIDENCE.md §2.7.3 |
+
+**The negative control for the whole exercise.** Run **P4** while both switches
+are still unset. It must **succeed** and write one `would-refuse` line. If it
+already refuses in report mode, something other than this guard is refusing and
+the rest of these results mean nothing.
+
+**Clean up:** delete both disposable companies and every account in them. Never
+change a real customer's role, PIN, policy value or credentials to run a proof.
+
 | H | Both queue ids must be real **24-hex ObjectIds** | A dashed uuid is dropped by the id check and **both** halves refuse, which reads as a working guard and proves nothing. Check the ids first |
 
 **CDR:** rows must be written for the calls in B and C alike — the refusal in C
 must not disturb the underlying call, and the two customers must hear nothing
 change. Confirm both calls are still up after C.
+
+### The transcript pairs — TWO disposable companies, two handsets
+
+**Control first, and run it BEFORE deploying steps 27-28 as well as after.**
+The whole point is that transcribing your own call must keep working.
+
+Set up two disposable companies, **A** and **B**, each with one agent handset.
+Delete both afterwards.
+
+| # | Who, on which handset | Do this | Expect BEFORE step 27-28 | Expect in REPORT (after 27-28) | Expect in ENFORCE (after 24) |
+|---|---|---|---|---|---|
+| T1 | **CONTROL** — agent in A, on their own live call | press Transcribe in the web phone | live text appears | live text appears, **no `transcript-tenant` line in the log** | live text appears |
+| T2 | **CONTROL** — the same agent | press Stop, then Resume | transcription stops and resumes | the same, no log line | the same |
+| T3 | agent in A, holding a `sipCallId` from a live call in **B** (read it out of B's own console; never guess) | emit `transcript` with that `sipCallId` | **B's call starts streaming** — this is the defect | it still starts, **and one `"decision":"would-refuse","reason":"tenant-mismatch"` line names A's requester and B's channel domain** | **nothing is issued. `"decision":"refused"`, and B's call audio never leaves the platform** |
+| T4 | the same, with `transcript-stop` and a `callerUniqueId` from B | emit it | **B's transcription stops** | it still stops, logged `would-refuse` | nothing is issued |
+| T5 | **CONTROL, THE ONE THAT PROVES A REFUSAL IS THE GUARD AND NOT AN OUTAGE** — agent in B, on their own call | press Transcribe, at the same moment as T3 | works | works | **works** |
+| T6 | supervisor in A whose contact centres include the agent's queue | transcribe that agent's live call | works | works | works |
+| T7 | supervisor in A whose contact centres do NOT include it | the same | works | works, logged `would-refuse` / `queue-not-in-reach` | refused once `MONITOR_QUEUE_ENFORCE` is on (step 26) |
+| T8 | admin in A | save a change to a contact centre in A | the queue reloads | the same, no line | the same |
+| T9 | admin in A, with a `domain` naming **B** on the wire | the same | **B's queue reloads** | logged `would-refuse` / `no-tenant-on-request` or `queue-other-tenant` | the command carries A's domain, never B's |
+
+**How to read T3 and T4 honestly.** "B's call audio never leaves the platform"
+means the audio stream is never started, not that some exfiltration was
+blocked: the stream target is a server-fixed `ws://localhost:5555` that no
+browser can move, and that was verified statically (§2.7.5). What enforce stops
+is one company recording, reading and stopping another company's conversation.
+
+### The internal-route pairs — steps 32-34
+
+These are HTTP, not handsets. Run them **from the box**, and do not try to reach
+port 3003 from anywhere else — whether the edge can route to it was never
+tested and must not be.
+
+| # | Request | Expect in REPORT | Expect with `INTERNAL_CALL_ENFORCE=enforce` |
+|---|---|---|---|
+| I1 | **CONTROL** — the AI receptionist's real warm transfer, through default-api | works | **works** (this is what step 30 exists for) |
+| I2 | from the box, `Host: localhost`, WITH the bearer | 200 | 200 |
+| I3 | from the box, WITHOUT the bearer | 200, one `"reason":"no-credential"` line | 403 |
+| I4 | from the box, a WRONG bearer | 200, `"reason":"credential"` | 403 |
+| I5 | **CONTROL** — confirm the log line carries `peer_ip` and `host_claim` together | both present | both present |
+
+**Before I3 and I4 mean anything, step 31's rotation must have happened.** While
+`PRIVATE_CALL_SECRET` is unset on socket-api the credential test fails open and
+logs `secret-not-configured`; while it is set to the value published in the
+bundle, anyone who can read that file can pass it.
 
 ### The hang-up pairs — TWO disposable companies, two handsets
 
@@ -260,6 +506,7 @@ company's own live-calls board.
 
 | # | Do this | Expect |
 |---|---|---|
+| A0 | **Prove the bytes are the ones you shipped.** `md5sum /opt/esl-manager/lib/index.js /var/www/prod/socket-api/dist/src/index.js` must equal the post-apply md5s the patchers printed; then `systemctl show -p ExecMainStartTimestamp esl-manager` against `stat -c %y` on the file — **the process must be newer than the file.** Timestamps, never pids | both match |
 | A1 | **CONTROL, FIRST, before anything is enforced.** As **G**, end your own call from the web phone's red button | The call ends. This is the control that matters most, and it must be run before and after every flip. It does not even use this path — it is a SIP BYE — so if it ever stops working, the cause is not this guard |
 | A2 | **CONTROL.** As **S**, end **G**'s SALES call from the live-calls board | The call ends, and `journalctl -u esl-manager \| grep hangup-tenant` writes **nothing**: S is in reach, so there is no line at all |
 | A3 | As **T** (an agent, reach `[]`), end **G**'s call from whatever board T can see | In report: it ends, and one `{"kind":"hangup-tenant","decision":"would-refuse","reason":"reach-empty"}`. After step 19: it does NOT end, `"decision":"refused"`, and G's customer hears nothing change |
@@ -267,6 +514,9 @@ company's own live-calls board.
 | A5 | **CONTROL** as **O** (reach `null`), end **T**'s SUPPORT call | It ends, in every mode. An owner who cannot end a call means the guard is refusing everybody |
 | B1 | **THE CROSS-COMPANY PAIR.** Signed in as **S** of company A, send `call-hangup` with **X**'s call uuid from company B | In report: one `{"decision":"would-refuse","reason":"tenant-mismatch","gate":"HANGUP_TENANT_ENFORCE"}` **and the call in B ends** — that is the defect, seen happening. After step 17: `"decision":"refused"`, **and X's call is still up and audible** |
 | B2 | **CONTROL, in the same minute as B1.** As **B**'s own supervisor, end **X**'s call | It ends. Without this the refusal in B1 proves only that something refused |
+| B3 | **AUDIT D-A1, the attack that bounced the first fix.** Same browser, same session as B1: `{uuid: <A's own live call>, b_leg_uuid: <B's live call>}` | **A's call ends and B's call SURVIVES**, in report and in enforce alike — this one is closed by derivation, not by a switch. The log carries one line for the refused leg. Repeat with `bLegUuid`. **Until this passes on the live system, no hang-up row may be marked CONFIRMED** |
+| B4 | **AUDIT D-A5.** Same browser: emit `remove-call-conf` with `{confId: <A's conference>, uniqueId: <B's live call>}` | In report: logged `tenant-mismatch` and B's call ends. After step 17: refused, **B's call survives**. **CONTROL:** removing a real member of A's own conference still works |
+| B5 | **AUDIT D-A4.** Roll back ONLY `apply-socket-hangup-identity.sh`, leave `HANGUP_TENANT_ENFORCE=enforce`, and repeat B1 with the browser setting `data.domain` to **B's** domain | **B's call survives**, refused as `no-tenant-on-request`. Then re-apply step 14 before going further |
 | C | **CDR.** Pull the call records for every call above | A row for each real call, with its true duration. The refusals in A3, A4 and B1 must leave the underlying call's CDR exactly as an ordinary hang-up would — a refused hang-up writes **no** CDR of its own, because no call ended |
 | D | Repeat A1 after every flip | Still ends. An agent who cannot end their own call is the outage this whole design is shaped around |
 
@@ -471,13 +721,15 @@ bash exercise/run-lifecycle.sh                                   -> 0   243 chec
 
   node exercise/module-load-and-symbols.cjs                      -> 0    48 checks
   node exercise/verify-patched-behaviour.cjs                     -> 0    69 checks
-  node exercise/verify-hangup-tenant.cjs                         -> 0   136 checks
+  node exercise/verify-hangup-tenant.cjs                         -> 0   172 checks
+      it asserts on the KILL LIST lifted from the real patched hangupUuid,
+      not on a verdict: five mutants, incl. the audit's own D-A1 defect
 
 bash exercise/run-after-d1.sh                                    -> 0    26 checks
       D-1's REAL script first, then both AuthController patches on top,
       reverse rollback, and an out-of-order rollback refused
 
-node tests/patch-marker-rollback-test.cjs                        -> 0   203 checks
+node tests/patch-marker-rollback-test.cjs                        -> 0   207 checks
       every apply-*.sh passes §2.a-2.g, and the four markers of the monitoring
       and hang-up chains are named outright rather than left to discovery
 
@@ -505,8 +757,8 @@ Every one ran. Nothing below is a claim about a phase that was skipped.
 | `apply-auth-monitor-claims.sh` | `52f2989a…008e` → `cea078b9…7740` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-auth-logout-self-only.sh` | `52f2989a…008e` → `84fe5a10…d89b` | 0 | 0 | 0 | 0 → `52f2989a…008e` | **3** |
 | `apply-socket-monitor-scope.sh` | `89a61bd6…5df0` → `847ff134…775f` | 0 | 0 | 0 | 0 → `89a61bd6…5df0` | **3** |
-| `apply-socket-hangup-identity.sh` | `0e459ea4…a865e` → `9dca56e7…0205` | 0 | 0 | 0 | 0 → `0e459ea4…a865e` | **3** |
-| `apply-esl-hangup-tenant.sh` | `0bb599e1…43e3` → `b49170bd…cfc6` | 0 | 0 | 0 | 0 → `0bb599e1…43e3` | **3** |
+| `apply-socket-hangup-identity.sh` (V2) | `0e459ea4…a865e` → `a73ad0aa…38d7` | 0 | 0 | 0 | 0 → `0e459ea4…a865e` | **3** |
+| `apply-esl-hangup-tenant.sh` (V2) | `0bb599e1…43e3` → `6e3aa236…8f3f` | 0 | 0 | 0 | 0 → `0bb599e1…43e3` | **3** |
 
 Exit **3** is the refusal. In every foreign-tree case the altered file's md5 did
 not move.

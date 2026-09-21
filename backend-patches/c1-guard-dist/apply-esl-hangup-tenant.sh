@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # esl-manager proves whose call it is before uuid_kill.
 #
+# V2. The independent security audit of 21 Sep bounced V1 as OPEN. This
+# revision decides EVERY uuid the handler can kill, not just the one the
+# request named; requires a server stamp before it trusts a tenant; takes
+# own-leg identity only from that stamp; and guards the second kill path,
+# `removeCallToConf`. `--rollback` still reverses a box carrying the previous
+# generation: the edit description lists it, and the manifest decides which
+# marker the file is checked for.
+#
 # Step 15 of the ORDER, and it goes LAST: minter -> socket-api -> esl-manager
 # reach -> this. It CHAINS ON the monitor-reach edit (step 11) and refuses any
 # other base: edits/e15_esl_hangup_tenant.py pins the md5 the target must be on
@@ -31,7 +39,7 @@ MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
 # Keep the package clean: no __pycache__ beside the edit descriptions.
 export PYTHONDONTWRITEBYTECODE=1
 
-MARKER="MCM_HANGUP_TENANT_ESL_V1"
+MARKER="MCM_HANGUP_TENANT_ESL_V2"
 EDITS="e15_esl_hangup_tenant.py"
 TARGET="index.js"
 DEFAULT_ROOT="/opt/esl-manager/lib"

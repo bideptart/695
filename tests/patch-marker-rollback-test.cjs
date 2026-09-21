@@ -291,12 +291,32 @@ ok('2.0  self-rollback patchers found (positive control)', selfRollback.length >
 const REGISTERED = [
   'MCM_C2_SOCKET_MONITOR_V1',
   'MCM_C2_ESL_MONITOR_REACH_V1',
-  'MCM_HANGUP_TENANT_V1',
-  'MCM_HANGUP_TENANT_ESL_V1',
+  'MCM_HANGUP_TENANT_V2',
+  'MCM_HANGUP_TENANT_ESL_V2',
+  'MCM_CALLCTL_IDENTITY_V1',
+  'MCM_CALLCTL_TENANT_ESL_V1',
+  'MCM_TRANSCRIPT_IDENTITY_V1',
+  'MCM_TRANSCRIPT_TENANT_ESL_V1',
+  'MCM_SOCKET_INTERNAL_SENDER_V1',
+  'MCM_INTERNAL_CALL_AUTH_V1',
 ];
 const walked = uniq(selfRollback.flatMap((p) => markersIn(read(p))));
 for (const m of REGISTERED) {
   ok(`2.r  ${m}: its patcher is one of the scripts audited above`, walked.includes(m), true);
+}
+/* A bumped marker must not strand a box carrying the older generation, so the
+   edit description has to list what its `--rollback` still reverses. The
+   script itself names one marker only (rule 2.a), so the pair is checked here. */
+const SUPERSEDED = {
+  MCM_HANGUP_TENANT_V2: 'backend-patches/c1-guard-dist/edits/e14_socket_hangup_identity.py',
+  MCM_HANGUP_TENANT_ESL_V2: 'backend-patches/c1-guard-dist/edits/e15_esl_hangup_tenant.py',
+};
+for (const [marker, edits] of Object.entries(SUPERSEDED)) {
+  const text = read(join(ROOT, '..', edits));
+  const older = stem(marker) + '_V' + (Number(marker.match(/_V(\d+)$/)[1]) - 1);
+  ok(`2.s  ${marker}: its edit description exists`, text.length > 0, true);
+  ok(`2.s  ${marker}: rollback_markers still names ${older}`,
+    /rollback_markers/.test(text) && text.includes(older), true);
 }
 ok('2.r  CONTROL: a marker no patcher writes is NOT reported as covered',
   walked.includes('MCM_ZZQQ_NOT_A_REAL_MARKER_V1'), false);
