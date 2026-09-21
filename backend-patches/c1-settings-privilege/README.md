@@ -199,6 +199,22 @@ never from a field beside a scope. The frontend should drop `is_admin` from the
 `PERSON_SCOPE_SET` payload in `src/services/api/routes.tsx`; the role is already
 changed through the role endpoints. **I did not edit their screens.**
 
+**An honesty label on "refusals are audited".** `SCOPE_RULES` and
+`MEMBERSHIP_RULES` both set `record_rejections`, and the contract test proves a
+refused request produces an audit row *in the handler*. But on **181 today**
+`company_audit_logs` has **13 columns and neither `outcome` nor `status_code`**
+(measured read-only, 21 Sep; positive control: `action` and `entity_type` are
+both present in the same query). The dist also has **no `helpers/auditOutcome.js`**
+and `services/AuditLogService.js` contains **0** occurrences of `outcome`
+(positive control: 8 occurrences of `company_audit_logs`/`CompanyAuditLog` in
+the same file).
+
+So until `build/audit-outcome-20260920` is deployed — its two columns **and** its
+dist patch — a refusal row has nowhere to record that it was a refusal. The code
+is right; the storage is not there yet. That is deploy **step 0** in
+`../c1-role-model/README.md`, and it is a precondition for this package's audit
+claims, not an optional extra.
+
 **How each capability is decided** — from something checkable on the running
 box, never a flag someone can set by hand:
 
