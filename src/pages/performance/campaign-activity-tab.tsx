@@ -208,7 +208,11 @@ const CampaignActivityTab = ({
               {health.label}
             </span>
             <span className="src num">
-              {Number(data.board?.calls?.linesInUse || 0)} up ·{' '}
+              {Number(data.board?.calls?.linesInUse || 0)} up
+              {Number(data.board?.calls?.maxLines || 0) > 0
+                ? ` of ${Number(data.board?.calls?.maxLines)} lines`
+                : ''}{' '}
+              ·{' '}
               {Number(data.board?.agents?.idle || 0)} idle of{' '}
               {Number(data.board?.agents?.total || 0)}
             </span>

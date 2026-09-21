@@ -35,6 +35,13 @@ SETTINGS_INSERT = '''        /* MCM_COMPANY_LINE_CEILING: the campaign's own cei
         if (companyCeiling > 0) {
             settings.maxLines = settings.maxLines > 0 ? Math.min(settings.maxLines, companyCeiling) : companyCeiling;
         }
+        /* The ceiling actually in force, for the board: "3 of 40 lines". */
+        state.effectiveMaxLines = settings.maxLines;
+'''
+SNAPSHOT_ANCHOR = '''                linesInUse: this.linesInUse(),
+'''
+SNAPSHOT_INSERT = '''                /* MCM_COMPANY_LINE_CEILING: 0 = no ceiling known yet. */
+                maxLines: Math.max(0, Math.floor(Number(this.effectiveMaxLines) || 0)),
 '''
 METHOD_ANCHOR = '''    static async runCampaign(state) {
 '''
@@ -84,13 +91,13 @@ def main(argv):
     s = io.open(path, encoding="utf-8").read()
     if MARK in s:
         print("already applied"); return 0
-    for name, a in (("settings", esc(SETTINGS_ANCHOR)), ("method", esc(METHOD_ANCHOR))):
+    for name, a in (("settings", esc(SETTINGS_ANCHOR)), ("method", esc(METHOD_ANCHOR)), ("snapshot", esc(SNAPSHOT_ANCHOR))):
         n = s.count(a)
         if n != 1:
             print(f"{name} anchor found {n} times, expected 1; not touching the file"); return 2
-    out = s.replace(esc(SETTINGS_ANCHOR), esc(SETTINGS_ANCHOR) + esc(SETTINGS_INSERT)).replace(esc(METHOD_ANCHOR), esc(METHOD_INSERT) + esc(METHOD_ANCHOR))
+    out = s.replace(esc(SETTINGS_ANCHOR), esc(SETTINGS_ANCHOR) + esc(SETTINGS_INSERT)).replace(esc(METHOD_ANCHOR), esc(METHOD_INSERT) + esc(METHOD_ANCHOR)).replace(esc(SNAPSHOT_ANCHOR), esc(SNAPSHOT_ANCHOR) + esc(SNAPSHOT_INSERT))
     if mode == "--check":
-        print("check ok: both anchors found once; nothing written"); return 0
+        print("check ok: all three anchors found once; nothing written"); return 0
     bak = f"{path}.bak-company-line-ceiling-{time.strftime('%Y%m%d-%H%M%S')}"
     io.open(bak, "w", encoding="utf-8").write(s)
     io.open(path, "w", encoding="utf-8").write(out)

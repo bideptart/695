@@ -817,7 +817,12 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             ) : null}
             <span className="src num">
               {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'}{' '}
-              up · {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
+              up
+              {/* Lines used against lines allowed. Shown only once the dialler
+                  reports a ceiling; an older engine sends none and the old
+                  wording stands rather than a made-up "of 0". */}
+              {num(board?.calls?.maxLines) > 0 ? ` of ${num(board?.calls?.maxLines)} lines` : ''} ·{' '}
+              {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
             </span>
           </div>
         );
