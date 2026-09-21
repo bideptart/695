@@ -111,6 +111,9 @@ try {
   /* PE-4-a. Every backend-patches/... path named in src/ must be a real
      directory. Four were not, and they sat on the honesty flags. */
   run(process.execPath, [join(root, 'tests/backend-patch-paths-test.cjs')]);
+  /* MA-3-a. The Video menu row and the Video route must answer the same
+     question. Run from the root because it drives the real adminSettingArr. */
+  run(process.execPath, [join(root, 'tests/feature-gate-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
