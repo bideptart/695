@@ -75,9 +75,17 @@ try {
   //   rehearsal  the greetings backfill, run as logic over the six real blobs
   //              from 181: it changes what it should, twice changes nothing,
   //              and the reverse gets the bytes back.
+  //   c5 parity   the browser resolver and the default-api one, compared over
+  //               the whole 288-case truth table. Two copies of the cascade
+  //               that decides call recording is two things to keep in step.
+  //   c5 refusal  the REAL CompanyPolicyLock bytes off 181, run through this
+  //               package's own patcher and driven as Express drives it, with
+  //               an allowed case beside every denied one.
   for (const script of [
     'backend-patches/default-api/person-office-transfer/tests/parity.test.cjs',
     'backend-patches/default-api/migrations/greetings-backfill-20260920/tests/rehearsal.test.cjs',
+    'backend-patches/default-api/c5-settings-resolver/tests/parity.test.cjs',
+    'backend-patches/default-api/c5-settings-resolver/tests/lock-refusal.test.cjs',
   ]) {
     run(process.execPath, [join(root, script)]);
   }
