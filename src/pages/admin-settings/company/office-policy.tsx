@@ -6,7 +6,7 @@
  * safely work on different rules at the same time.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -65,6 +65,15 @@ const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   ai_call_monitoring: 'ai_call_monitoring',
   display_number: 'display_number',
   operational_hours: 'business_hours',
+};
+
+const SECTION_NAME: Record<OfficePolicySection, string> = {
+  voicemail_pin: 'Voicemail to text',
+  recording: 'Call recording',
+  transcription: 'Call transcription',
+  ai_call_monitoring: 'AI call monitoring',
+  display_number: 'Displayed number',
+  operational_hours: 'Opening hours',
 };
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? {}));
@@ -192,12 +201,15 @@ const OfficePolicy = () => {
     enabled: Boolean(locationId),
   });
 
+  /* What the admin was shown when the screen loaded. Save compares against it
+     so it can tell an edit that is being withheld from one that was never made. */
+  const baseline = useRef<Record<string, any>>({});
+
   useEffect(() => {
     if (companyLoading || policiesLoading) return;
-    reset({
-      basic: { site: { value: locationId } },
-      settings: buildDraft(companyDefaults?.settings || {}, rows),
-    });
+    const draft = buildDraft(companyDefaults?.settings || {}, rows);
+    baseline.current = draft;
+    reset({ basic: { site: { value: locationId } }, settings: draft });
   }, [companyDefaults, companyLoading, locationId, policiesLoading, reset, rows]);
 
   const writeFlags = (section: OfficePolicySection, change: Partial<RuleFlags>) => {
@@ -215,6 +227,7 @@ const OfficePolicy = () => {
     mutationFn: async () => {
       let savedCount = 0;
       let skippedCount = 0;
+      const withheld: string[] = [];
 
       for (const section of OFFICE_POLICY_SECTIONS) {
         const field = SECTION_FIELD[section];
@@ -225,6 +238,14 @@ const OfficePolicy = () => {
         /* An untouched draft borrowed from the company is not an office rule.
            It becomes one only after an admin applies or locks it. */
         if (!current && !flags.apply && !flags.locked) {
+          /* But an admin who edited this section and pressed Save must be told
+             that nothing was sent, by name. Reporting "Nothing has changed" for
+             an edit the admin just made is how this screen managed six sections
+             and no saved row in the product's history. */
+          const shown = sectionValue(baseline.current, section);
+          if (canonicalOfficePolicyJson(shown) !== canonicalOfficePolicyJson(next)) {
+            withheld.push(SECTION_NAME[section]);
+          }
           skippedCount += 1;
           continue;
         }
@@ -250,10 +271,17 @@ const OfficePolicy = () => {
         }
       }
 
-      return { savedCount, skippedCount };
+      return { savedCount, skippedCount, withheld };
     },
-    onSuccess: async ({ savedCount }) => {
+    onSuccess: async ({ savedCount, withheld }) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
+      if (withheld.length) {
+        handleAlert({
+          text: `${withheld.join(' and ')} ${withheld.length === 1 ? 'was' : 'were'} NOT saved. An office rule only exists once it is applied or locked — turn on "Apply the office value" for ${withheld.length === 1 ? 'it' : 'them'} and save again.${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved.` : ''}`,
+          type: 'error',
+        });
+        return;
+      }
       handleAlert({
         text: savedCount
           ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`
