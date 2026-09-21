@@ -807,7 +807,9 @@
           <tr><td>Safe-harbour message on abandon</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-13</b> — exists, not mandatory where it must be</td></tr>
           <tr><td>Caller ID, and rotation across a pool</td><td><span class="pill p-fixed">Built today</span></td><td>Least-recently-used rotation shipped 21 Sep. Unverified</td></tr>
           <tr><td>Recording on a campaign call</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-14</b> — the rule exists and is logged; that it lands and plays is unproven</td></tr>
-          <tr><td>Are campaign calls billed at all?</td><td><span class="pill p-unchecked">Not checked</span></td><td><b>CM-16</b> — they take a different switch path. If they carry no billing headers, every campaign minute is a loss</td></tr>
+          <tr><td>Are campaign calls billed at all?</td><td><span class="pill p-works">Yes — refuted</span></td><td><b>336 of 336</b> answered engine legs reconciled to both the call history and the usage ledger; 358 CAMPAIGN ledger rows, 0 missing, 0 unrated. <b>CM-16</b> is now about bucketing, not loss</td></tr>
+          <tr><td>Campaign minutes land in the right rate bucket</td><td><span class="pill p-broken">Broken</span></td><td><b>CM-16</b> — 481 preview and predictive legs rated as ordinary domestic or international traffic, and the whole campaign bucket hangs on one repair line</td></tr>
+          <tr><td>A recording can be tied to its campaign</td><td><span class="pill p-partial">Partial</span></td><td><b>CM-16</b> — 168 campaign recordings exist, but no <code>campaign_uuid</code> column exists anywhere; attribution is only recoverable from the call detail XML, whose oldest file is 29 Aug</td></tr>
         </tbody>
       </table>
     </div>
@@ -877,52 +879,167 @@
     <p class="lede">Each one names the file and the line, what to change, and the control that proves the
       change landed. A zero proves nothing until the same search finds a control of the same shape.</p>
 
+    <div class="call warn">
+      <h4>Read this before any item below: five of them were independently retested, and three did not survive</h4>
+      <p>The first five defects in this document were found by reading source and reasoning about behaviour.
+        An independent auditor then retested them against the live system with controls. <strong>Only the one
+        that was built by counting live data survived intact.</strong></p>
+      <div class="tw tw--tight">
+        <table>
+          <thead><tr><th>Item</th><th>Verdict</th><th>What the live system said</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="id">CM-1</td>
+              <td><span class="pill p-partial">Partly confirmed</span></td>
+              <td>The mechanism is real, <b>the two-second figure was wrong, and the two-second harm has not
+                happened since 14 September.</b> 109 of 114 campaign queues carry a 120-second budget and 303
+                of 310 live dialplan builds honoured it. The live fault is the 35-second override, measured on
+                four real calls</td>
+            </tr>
+            <tr>
+              <td class="id">CM-2</td>
+              <td><span class="pill p-broken">Not confirmed</span></td>
+              <td><b>A busy-agent guard exists and demonstrably fires.</b> The picker asks the switch directly
+                and refused to ring anybody <b>1,022 times out of 6,791 lookups in seven days</b>, with zero
+                failures of the underlying query. Two of my four links were also misstated</td>
+            </tr>
+            <tr>
+              <td class="id">CM-3</td>
+              <td><span class="pill p-works">Confirmed</span></td>
+              <td><b>74 of 74.</b> The only one of the five built by counting rows rather than reading code,
+                and the only one that survived unchanged</td>
+            </tr>
+            <tr>
+              <td class="id">CM-4</td>
+              <td><span class="pill p-partial">Partly confirmed</span></td>
+              <td>Real, with a cause now identified — but <b>two log lines in 10.9 days, not "repeated"</b>.
+                The 265 restarts are not established as a defect, and a failed hold sweep <b>cannot</b> strand
+                an agent: holds self-expire, and there are 0 stranded</td>
+            </tr>
+            <tr>
+              <td class="id">CM-5</td>
+              <td><span class="pill p-partial">Partly confirmed</span></td>
+              <td>The substance holds and <b>every specific fact I gave was wrong</b>. There <em>is</em> a
+                checkout and there <em>is</em> committed source. The defensible finding is narrower and
+                sharper: <b>38 of the 124 live modules have no committed counterpart anywhere — including the
+                entire dialler</b></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>The lesson is worth more than the corrections.</strong> Four of the five were inferred from
+        source. In three, the live system disagreed. This project's rule says a zero needs a control — these
+        zeros <em>had</em> controls, and were still over-read. <strong>A control proves your search worked. It
+        does not prove your conclusion.</strong> Nothing in this document should reach a developer as work
+        until it has been retested the way these five were.</p>
+      <p>Two process notes from the auditor, both worth keeping. <strong>Their own first three searches returned
+        zero <em>and so did the controls</em></strong> — a wrong file glob, a wrong log filename, and a
+        repository the tool refused on ownership grounds. Each would have produced a confident wrong finding.
+        And <strong>the live switch's dialplan service was edited and restarted at 12:59 today, in the middle
+        of this audit.</strong> Every switch-side finding here holds only for the file as it stood then, and
+        somebody should say who is changing a live call path unannounced.</p>
+    </div>
+
     <!-- CM-1 -->
     <div class="defect">
       <header>
         <span class="cid">CM-1</span>
-        <span class="cti">The answered customer is cut off after two seconds</span>
+        <span class="cti">The customer's wait budget is silently overridden, and every campaign customer is cut off at 35 seconds</span>
         <span class="pill p-broken">P0 · blocks launch</span>
       </header>
       <div class="body">
-        <p class="k">The problem</p>
-        <p>A campaign the server dials has its ACD queue's give-up timer written from
-          <code>compliance_abandon_seconds</code>, which defaults to 2. That number is the FCC's threshold for
-          what <em>counts</em> as an abandoned call. It is being used as the time the customer is <em>allowed</em>
-          to wait. If no agent is free the instant the customer finishes their greeting, the campaign's welcome
-          media starts and the line is then dropped — which is the tester's "the system starts speaking and then
-          the call cuts automatically, and the logs show the call as abandoned".</p>
-        <p>Using it that way does not reduce abandoned calls. It <em>manufactures</em> them, and it breaks the
-          rule in section three that no limit is ever enforced by hanging up a connected call.</p>
-        <p class="k">Where it is</p>
-        <div class="ev">
-          <div><b>campaign-api</b> <code>CampaignRepository.js:3437</code> —
-            <code>abandonSeconds = clamp(dialerSetting.compliance_abandon_seconds || 2, 1, 60)</code></div>
-          <div><b>campaign-api</b> <code>:3447</code> — writes it onto the queue as
-            <code>no_agent_timeout</code>, for <code>PROGRESSIVE</code> and <code>PREDICTIVE</code> only</div>
-          <div><b>switch</b> <code>dialplan_service.py:6293–6295</code> — prefers
-            <code>customer_wait_seconds</code>, falls back to <code>no_agent_timeout</code>; its own comment calls
-            this "the accounting line being used as a behaviour, and it is the bug this setting exists to let the
-            owner out of"</div>
-          <div><b>website</b> <code>campaign-mappers.ts:200</code>, <code>schema.ts:66</code>,
-            <code>settings/index.tsx:534</code> — collects and clamps the field already</div>
-          <div><b>The missing wire:</b> <code>customer_wait_seconds</code> → <b>0</b> occurrences in the live
-            bundle. Controls: <code>no_agent_timeout</code> → 1, <code>compliance_abandon_seconds</code> → 5,
-            invented string → 0</div>
+        <div class="call warn">
+          <h4>This item was root-caused twice, and the first answer was wrong</h4>
+          <p>My first reading said campaign-api never carries
+            <code>settings.customer_wait_seconds</code> through to the queue, on the strength of a search that
+            returned zero with good controls. <strong>The zero was real and the conclusion was wrong.</strong>
+            campaign-api spreads the campaign's whole <code>settings</code> object onto the queue record
+            (<code>CampaignRepository.js:3444</code>), so the key travels without the source ever naming it.
+            A search for a key name cannot see a spread.</p>
+          <p>The auditor measured how far the spread actually gets: <strong>133 live queue records carry the
+            key, and 109 of 114 campaign queues carry a 120-second budget.</strong> Across 310 live dialplan
+            builds, <strong>303 used the campaign's own wait.</strong> The five that ran on two seconds all
+            happened on 13 September between 13:20 and 13:27, and <strong>nothing has run on a two-second wait
+            since 14 September 05:53.</strong> The fallback default is <strong>10</strong> seconds, not 2.</p>
+          <p><strong>So do not brief anybody on "two seconds".</strong> The real fault is one layer further
+            down, it was found by reading the switch instead of the API, and it is measured on four real calls
+            rather than inferred.</p>
         </div>
+        <p class="k">The problem</p>
+        <p>The switch works the wait budget out correctly and then throws it away. The dialplan reads the
+          campaign's own <code>customer_wait_seconds</code>, computes
+          <code>cc_no_agent_timeout=120</code> and <code>cc_queue_timeout=150</code>, and hands them to the
+          queue script — the code exists specifically to stop the accounting line being used as a behaviour.
+          The queue script then overwrites the total with the raw
+          <code>ring_strategy.max_wait_time.queue_timeout</code> that campaign-api also wrote, which is
+          <code>ring + abandon + 3</code> = <strong>35</strong>.</p>
+        <div class="ev">
+          <span class="lbl">callcenter-queue.lua:365–368 · 104.194.8.181</span>
+          <div>local told_timeout = tonumber(data.queue_timeout)</div>
+          <div>if told_timeout and told_timeout &gt; 0 then</div>
+          <div>&nbsp;&nbsp;queue_timeout = told_timeout&nbsp;&nbsp;<b>-- 150 silently replaced by 35</b></div>
+          <div>end</div>
+        </div>
+        <p class="k">Measured, not inferred</p>
+        <p>Every campaign call that abandoned in the four-day log window was cut at the same figure, each one
+          carrying <code>cc_queue_timeout=150</code> in its own dialplan:</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>Call uuid</th><th>Elapsed before cut</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">20f46768-…</td><td class="num">35.46 s</td></tr>
+              <tr><td class="mono">0de03132-…</td><td class="num">35.52 s</td></tr>
+              <tr><td class="mono">ec690904-…</td><td class="num">35.22 s</td></tr>
+              <tr><td class="mono">b717f374-…</td><td class="num">35.24 s</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>So the figure to quote is 35 seconds, not two.</strong> That is still a customer being hung
+          up on to satisfy a number nobody chose, and it still breaks the rule that no limit is enforced by
+          hanging up a connected call — but it is a different fix in a different file, and anyone told "two
+          seconds" would look in the wrong place.</p>
+        <p class="k">Three consequences that travel with it</p>
+        <ul>
+          <li><strong>The abandon may be filed under the wrong name — and the two readings disagree, so this
+            one needs settling on a real call.</strong> One reading of the queue script says the result comes
+            back as <code>QUEUE_TIMEOUT</code> rather than <code>NO_AGENT_TIMEOUT</code>, so
+            <code>abandon_campaign_caller()</code> never runs and <code>cc_cause</code> and
+            <code>cc_abandon_reason</code> are never set. The independent retest read the same script as
+            breaking with <code>NO_AGENT_TIMEOUT</code> and then playing the no-agent media before hanging up.
+            Both agree the customer is hung up on and not kept waiting. <strong>They disagree on which cause
+            fires, which decides whether the abandon reason is recorded at all.</strong> Settle it by looking at
+            one real call, not by reading the script a third time.</li>
+          <li><strong>The safe-harbour recording is missing from the box.</strong> A safe-harbour path exists
+            and four real calls reached it — but
+            <code>/etc/freeswitch/sounds/en/us/callie/vm-no_agents.wav</code> is not there, so the customer
+            hears a digit-by-digit "please return our call at" fallback instead of the campaign's own message.
+            That file has to be put on the switch; it is part of <strong>CM-13</strong>, and it means the
+            safe-harbour message is not merely optional today, it is <em>absent</em>.</li>
+          <li><strong>The two numbers must stop being one number.</strong>
+            <code>no_agent_timeout</code> is still derived from <code>compliance_abandon_seconds</code> in
+            campaign-api. Separate them and label them: <em>how long a customer may wait</em> and <em>the
+            point past which we report the call as abandoned</em> are different facts.</li>
+        </ul>
         <p class="k">Build</p>
         <ul>
-          <li>campaign-api copies <code>settings.customer_wait_seconds</code> verbatim onto the campaign's queue
-            record, on <strong>create and on update</strong>. The switch then needs no change at all — it is
-            already reading it.</li>
-          <li><code>no_agent_timeout</code> stops being derived from <code>compliance_abandon_seconds</code>.
-            They become two independent numbers with two independent labels: <em>how long a customer may
-            wait</em> and <em>the point past which we report the call as abandoned</em>.</li>
-          <li>When the wait budget runs out the customer hears the <strong>safe-harbour message</strong>, not a
-            dropped line. That joins this item to <strong>CM-13</strong>.</li>
-          <li>Every existing campaign has no <code>customer_wait_seconds</code>. Default the read to the value
-            the switch already defaults to (10 s), never to 2, and never to zero.</li>
+          <li><strong>The fix is at <code>callcenter-queue.lua:365–368</code></strong>: never lower a value the
+            dialplan set explicitly, or skip the override entirely for a campaign caller. One of those two, and
+            it is a small change on a live call path — so it gets a dated backup, a
+            <code>node --check</code>-equivalent syntax check, and a named rollback before it goes near a
+            restart.</li>
+          <li>Put <code>vm-no_agents.wav</code> on the switch under
+            <code>/etc/freeswitch/sounds/mcm/</code> and point the safe-harbour path at it.</li>
+          <li>Fix the <code>cc_cause</code> / <code>cc_abandon_reason</code> writes so an abandoned campaign
+            call says why.</li>
+          <li>Split <code>no_agent_timeout</code> from <code>compliance_abandon_seconds</code> in campaign-api.</li>
         </ul>
+        <div class="call">
+          <p><strong>And a general lesson for whoever works this module.</strong> campaign-api hands the
+            campaign's settings object to the queue wholesale. That means <em>any</em> key the website adds
+            reaches the switch without a line of API code, and equally that no API developer can tell from
+            reading their own service which keys the switch depends on. Both halves of that are dangerous.
+            Worth an explicit, named mapping — but not in Wave 1.</p>
+        </div>
       </div>
     </div>
 
@@ -930,45 +1047,104 @@
     <div class="defect">
       <header>
         <span class="cid">CM-2</span>
-        <span class="cti">A campaign call is answered by an agent who is already on a call, dropping the customer they were talking to</span>
-        <span class="pill p-broken">P0 · blocks launch</span>
+        <span class="cti">The wrong agent answers — the observed fault is not reproducible in today's code, and one real hazard remains</span>
+        <span class="pill p-partial">Retest first · do not brief this as a known bug</span>
       </header>
       <div class="body">
-        <p class="k">The problem</p>
-        <p>This is the tester's worst finding and it appears three times on their list. Three separate guards
-          are missing, and it takes all three to produce the fault — which is also why fixing only one will
-          look like it worked and then recur.</p>
-        <p class="k">The chain, in order</p>
-        <div class="ev">
-          <div><b>1 · The queue rings everybody.</b> <code>dialplan_service.py:2704</code>
-            <code>queue_member_ring_actions</code> builds the ring list from every member extension on the queue
-            and never asks the switch who is on a call. The <em>Groups</em> path in the same file, at
-            <code>:5711</code>, does exactly that with <code>on_call_extensions(members, domain)</code> — so the
-            helper exists and is proven in production. The queue path simply never calls it.</div>
-          <div><b>2 · The agent's leg is told to answer itself.</b> <code>campaign_connect.py</code>
-            <code>campaign_auto_answer_actions</code> sets <code>cc_auto_answer=true</code> on the agent leg
-            whenever the campaign asked for automatic answer. It is unconditional on the agent's state.</div>
-          <div><b>3 · The browser answers without looking.</b>
-            <code>src/components/dialpad/index.tsx:542</code> —
-            <code>if (!sessionId || !isAutoAnswerEnabled) return;</code> then answers. No check for an already
-            established session.</div>
-          <div><b>4 · And the live call is silently taken away.</b>
-            <code>src/context/dialpad-context.tsx:2849</code> — <code>answerCall</code> calls
-            <code>switchActiveSession</code>, which puts every other established session on hold without the
-            agent touching anything.</div>
+        <div class="call warn">
+          <h4>I had this wrong, and it matters because it was my headline</h4>
+          <p>I reported that nothing stops a campaign call being offered to an agent who is already talking.
+            <strong>A guard exists and it demonstrably fires.</strong> The picker asks the switch itself which
+            agents are on a live call, and in seven days it refused to ring anybody
+            <strong>1,022 times out of 6,791 lookups</strong>, logging "Nobody can take it right now — N on a
+            call". There were <strong>zero</strong> failures of the underlying query, so the fail-open path
+            never opened. A second guard sits behind it: the engine only ever reserves an agent whose duty
+            state is idle.</p>
+          <p>Two of my four links were also misstated. <code>queue_member_ring_actions</code> sets ring
+            <em>durations</em>, not the ring list. And <code>campaign_auto_answer_actions</code> is
+            <strong>conditional</strong> on the auto-answer header — it returns an empty list otherwise — not
+            unconditional as I wrote.</p>
         </div>
-        <p>The same chain explains the tester's "calls are assigned to only one or two agents even when all three
-          are available": with a ring-all strategy and automatic answer, whichever browser answers fastest takes
-          every single call.</p>
-        <p class="k">Build — all three guards, and they are independent</p>
+        <p class="k">So what did the tester see?</p>
+        <p>They saw it, repeatedly, on 16 September, and it is the worst thing on their list. Today's code does
+          not explain it. That leaves three possibilities and <strong>the first job is to find out which</strong>:</p>
+        <ol>
+          <li><strong>It was fixed between 16 and 21 September.</strong> Plausible — the bundle was patched on
+            the 19th, 20th and twice on the 21st. If so, the retest passes and the row closes.</li>
+          <li><strong>The guard has a gap.</strong> The most likely candidate is its <strong>two-second
+            cache</strong>: an agent who answered within the last two seconds still reads as free. A progressive
+            campaign placing a call per idle agent every two-second tick is exactly the shape that would slip
+            through a two-second cache.</li>
+          <li><strong>The path was not a queue call.</strong> The guard protects calls the picker routes. A
+            preview call the agent's own browser places is not one.</li>
+        </ol>
+        <p><strong>Retest before building anything.</strong> Two agents, one progressive campaign, agent A on a
+          call — and watch whether A's phone rings. That is the whole test, and it settles between the three
+          above.</p>
+        <p class="k">What is real regardless, and should be built anyway</p>
+        <p>The frontend hazard is genuine and independent of all of the above: <strong>the dialpad will
+          auto-answer over a live conversation if it is ever handed the chance.</strong> Today the picker keeps
+          it from getting that chance. That is one guard deep, in a different service, with a two-second cache
+          in front of it. <strong>Build the dialpad guard as defence in depth</strong> — it is small, it is
+          specified to the line below, and it removes a class of fault rather than an instance.</p>
+        <p>And one thing the switch audit found that stands on its own: <strong>every campaign queue is ring-all,
+          and every agent leg is ordered to answer itself.</strong> Among the agents who <em>are</em> free, the
+          fastest browser takes every call and an agent cannot decline. That fully explains the tester's "calls
+          are assigned to only one or two agents even though all three are available" — which is a real defect
+          with or without the busy question.</p>
+        <p class="k">The chain, in order</p>
+        <p><em>My first pass put the first link in the wrong file. The corrected chain, read off the switch and
+          the picker on 104.194.8.181:</em></p>
+        <div class="ev">
+          <div><b>1 &middot; Every campaign queue really is ring-all, and it is written deliberately.</b>
+            <b>151 of 157</b> campaign queues store <code>ring-all</code> &mdash; control: 48 of 48 inbound
+            queues spread across 7 different strategies, so the field is genuinely used.
+            <code>bridge_all_agents</code> (<code>:1596</code>) concatenates every agent's leg into one
+            comma-separated dialstring (<code>:1664</code>) and issues a <b>single bridge</b>
+            (<code>:1685</code>) &mdash; live, up to 6 legs at once.</div>
+          <div><b>2 &middot; Every one of those legs is ordered to answer itself.</b> <code>:651&ndash;658</code>
+            sets <code>sip_h_X-AutoAnswer=true</code>, <code>sip_h_X-AutoAnswerTimeout=2</code> <em>and</em>
+            <code>sip_auto_answer=true</code> on each leg. So the fastest browser takes every call, and
+            <b>an agent cannot decline</b>.</div>
+          <div><b>3 &middot; The switch layer itself has no such check &mdash; but it is not where the check
+            lives.</b> A search for <code>call_waiting|channel_count|max_calls|limit(</code> across both queue
+            Lua files returns <b>0</b>, against controls that find the same pattern five times elsewhere. I
+            read that as the check being absent. <b>It is not: it lives one service over, in the picker.</b>
+            This is the exact shape of over-reading a controlled zero.</div>
+          <div><b>4 &middot; The check that exists, and its one gap.</b>
+            <code>/opt/queue-agent-service/queue_agent_service.py</code> &mdash;
+            <code>is_ringable</code> &rarr; <code>duty_state</code> &rarr; <code>agent_on_live_call</code>,
+            which asks the switch directly for its channel list. <b>1,022 refusals in 6,791 lookups over seven
+            days, zero query failures.</b> It works. Its one weakness is a <b>2-second cache</b>, which is the
+            same order as the dialler's 2-second tick &mdash; so an agent who answered within the last two
+            seconds can still read as free. That is the gap to test, not a missing guard to build.</div>
+          <div><b>5 &middot; The browser answers without looking.</b>
+            <code>src/components/dialpad/index.tsx:542</code> &mdash; two guards only: is it enabled, and did we
+            already answer <em>this</em> session. No check for an established session.</div>
+          <div><b>6 &middot; And the live call is silently taken away.</b>
+            <code>src/context/dialpad-context.tsx:2850</code> &mdash; <code>answerCall</code> calls
+            <code>switchActiveSession</code>, which at <code>:1916&ndash;1931</code> holds every other
+            established session and reports failures only into <code>lastError</code>, which nothing
+            renders.</div>
+        </div>
+        <p>The same chain explains the tester's "calls are assigned to only one or two agents even though all
+          three are available". It is not a routing preference. It is a single bridge to as many as six phones,
+          every one of which is ordered to answer, and the quickest one wins every time.</p>
+        <p class="k">Build &mdash; after the retest, and in this order</p>
         <ul>
+          <li><strong>First, the retest above.</strong> Nothing else in this item starts until somebody has
+            watched whether a busy agent's phone rings on a real progressive campaign. If it does not, items
+            two and three below are still worth doing and item one becomes optional.</li>
           <li><strong>The reservation becomes authoritative for the ring.</strong> When the engine held an agent
-            for this call — which is the default for progressive — the queue rings <em>that agent only</em>.
-            campaign-api already writes the hold with the queue id on it; the ring list must be narrowed to it.
-            This is the real fix and it also removes the second search that CM-3 is about.</li>
-          <li><strong>The queue excludes members who are on a call.</strong> For predictive dial-ahead, where no
-            hold may exist, reuse <code>on_call_extensions</code> exactly as the Groups path does. Fail open: an
-            unanswered question rings everybody, which is today's behaviour and is safe.</li>
+            for this call &mdash; the default for progressive &mdash; bridge to <em>that agent only</em> instead
+            of building a ring-all dialstring to everybody. campaign-api already writes the hold with the queue
+            id on it. <strong>This is the fix for "only one or two agents get the calls"</strong>, it closes the
+            picker's two-second cache gap as a side effect, and it removes the second agent search that CM-3 is
+            about. It is the single highest-value change in the switch layer.</li>
+          <li><strong>Shorten or remove the picker's two-second cache</strong>, or key it so a state change
+            invalidates it. A cache the same length as the dialler's tick cannot protect against the dialler.
+            Keep it <strong>failing open</strong>: an unanswered question about who is busy must ring everybody,
+            which is today's behaviour and is safe.</li>
           <li><strong>The dialpad refuses to auto-answer while any session is established.</strong> It shows the
             call as an ordinary ringing offer instead, so the agent can take it deliberately after wrap-up. A
             softphone that answers over a live conversation is a defect regardless of what the switch sent.</li>
@@ -1021,6 +1197,13 @@
           two.</strong> So the flag is set on effectively every call.</p>
         <p>Two consequences, and the second is worse than the first. The compliance report is nonsense. And a
           genuine abandon problem would be completely invisible inside it.</p>
+        <div class="call warn">
+          <p><strong>And there is a third, found on retest: the flag is never written to the database at
+            all.</strong> It is counted in the engine's memory and in the log line, and it is not persisted. So
+            <em>no database-based compliance report can see it</em> — which means the figure is simultaneously
+            wrong and unreportable. Whatever else is done here, the flag has to be stored before any compliance
+            report built on it can be believed.</p>
+        </div>
         <p class="k">Where it is</p>
         <div class="ev">
           <div><code>CampaignLiveState.js:933</code> —
@@ -1035,10 +1218,14 @@
         <ul>
           <li><strong>Get the time down.</strong> Two of the six components were removed on 15 September (the
             1.20 s media priming and the 3.80 s browser fallback), which should put the median near 4.5 s.
-            <strong>Re-measure before building anything.</strong> The remaining 3.5 s is machine detection, and
-            the answer there is to bridge on the human verdict directly to the agent already held — which is
-            the same change as the first guard in CM-2. Detection and the hunt already overlap; the second
-            search is what costs the time.</li>
+            <strong>Re-measure before building anything.</strong> And note the twist: the 3.50 s attributed to
+            machine detection cannot be machine detection, because <strong>detection has never run on this box
+            at all</strong> — see <strong>CM-23</strong>. So either the 15 September breakdown mislabelled that
+            component, or 3.50 s is being spent somewhere nobody has looked. Find out which before designing a
+            fix; it is the largest single component and it is currently unexplained.</li>
+          <li><strong>Then bridge on the verdict, to the agent already held</strong>, rather than re-entering a
+            queue to search again. That is the same change as the first guard in CM-2, and it is where the
+            remaining time goes.</li>
           <li><strong>Measure honestly.</strong> Print the clock and the denominator beside every abandon figure
             on screen and in every export: what the percentage is of, over what window, and where the clock
             starts. A rate without its denominator cannot be defended to a regulator or a buyer. This is the
@@ -1053,40 +1240,101 @@
       </div>
     </div>
 
+    <!-- CM-23 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-23</span>
+        <span class="cti">Machine detection has never run once, so agents are being handed voicemail greetings</span>
+        <span class="pill p-broken">P0 · and it corrects two earlier documents</span>
+      </header>
+      <div class="body">
+        <div class="call warn">
+          <h4>Every document before this one, including my own first draft, says machine detection works</h4>
+          <p>The previous handover pack put it in bold: <em>"WORKS — on the switch. Nothing to do. Older notes
+            saying otherwise are wrong."</em> I repeated it. <strong>The switch code is there and it is
+            correct — and it has never been reached.</strong> The claim was made by reading the code rather
+            than by asking the log whether it ever ran.</p>
+        </div>
+        <p class="k">The evidence, with its controls</p>
+        <div class="ev">
+          <span class="lbl">104.194.8.181 · log window 17 Sep 08:31 → 21 Sep 13:33</span>
+          <div><code>[campaign-amd]</code> → <b>0</b> &nbsp;·&nbsp; <code>campaign-amd.lua</code> → <b>0</b>
+            &nbsp;·&nbsp; <code>mcm_amd_enabled</code> → <b>0</b></div>
+          <div>Controls on the same code path in the same log: <code>callcenter-queue.lua</code> → <b>631</b>,
+            <code>cc_auto_answer</code> → <b>136</b>. The searches work.</div>
+          <div>A real campaign call's dialplan goes straight from the billing header to
+            <code>cc_auto_answer</code> with no detection action in between.</div>
+        </div>
+        <p class="k">Why, and it is not the switch's fault</p>
+        <p>The gate is <code>dialplan_service.py:6102</code>, and esl-manager is wired correctly —
+          <code>mcm_amd_enabled=(e.amdEnabled?1:0)</code>. The fault is in the data model.
+          <code>dialerSetting.answering_detection_machine</code> is stored as
+          <code>{type, value, label}</code> with <strong>no <code>enable</code> boolean</strong> on
+          <strong>123 of 124 campaigns</strong> — while its sibling <code>auto_answering</code> has exactly that
+          boolean, and works, on 111 of 124. Two settings written by the same wizard in two different shapes;
+          the one with the boolean functions and the one without it is inert.</p>
+        <p class="k">What it means today</p>
+        <ul>
+          <li><strong>An agent can be connected to a voicemail greeting.</strong> That is the one thing the
+            previous pack said could not happen, and it is the most basic promise an outbound dialler makes.</li>
+          <li>Answering machines are being counted as live answers, which means <strong>the connect rate the
+            predictive engine paces on is wrong</strong> — inflated by every machine that picked up. The pacing
+            maths is correct and is being fed a bad number.</li>
+          <li>"Leave a message on a machine" cannot ever have worked, because nothing classifies a machine.</li>
+        </ul>
+        <p class="k">Build</p>
+        <ul>
+          <li>Fix the shape: give <code>answering_detection_machine</code> an <code>enable</code> boolean in the
+            campaign model, the wizard and the save path, and default every read of it — 123 existing campaigns
+            will not have one. Merge into <code>dialerSetting</code>; never read-modify-write it.</li>
+          <li>Then, and only then, prove detection on a real call. Until it has run once, nothing about it is
+            known: the switch code has never executed in production.</li>
+          <li><strong>Read <code>campaign-amd.lua</code> before trusting it.</strong> Neither mode detects fax:
+            basic mode is energy-only, improved mode listens on 1000 and 1400 Hz, and fax tones are 1100 Hz
+            (calling) and 2100 Hz (answering). A fax would be classified a machine by accident — which is
+            harmless until the campaign's action is "leave a message", at which point we play a recording to a
+            fax machine.</li>
+        </ul>
+      </div>
+    </div>
+
     <!-- CM-4 -->
     <div class="defect">
       <header>
         <span class="cid">CM-4</span>
-        <span class="cti">The engine loses its database mid-run, and campaigns point at queues that no longer exist</span>
-        <span class="pill p-broken">P0 · stability</span>
+        <span class="cti">The engine loses its database when a tenant connection expires under a running tick</span>
+        <span class="pill p-partial">P2 · real, rare, and the cause is known</span>
       </header>
       <div class="body">
-        <p class="k">The problem</p>
-        <p>Two distinct faults, both visible in the live log on 21 September, and both able to stop a running
-          campaign without anything on screen saying why.</p>
-        <div class="ev">
-          <span class="lbl">campaign-api, 104.194.8.181, 21 Sep</span>
-          <div><code>[dialer] member skills not loaded for 6aaba4fe…: Operation interrupted because client was closed</code></div>
-          <div><code>[dialer] campaign 6aaba4fe… hold sweep failed: Operation interrupted because client was closed</code></div>
-          <div><code>Queue Info Error: HttpException: Call Queue ID does not exist.</code> at
-            <code>QueueRepository.ts:908</code> — repeating</div>
-          <div><code>pm2 describe campaign-api</code> → <b>restarts 265</b>, uptime 2 h</div>
+        <div class="call warn">
+          <h4>I over-read this one badly, and the retest is worth reading as a method</h4>
+          <p>I called it "repeated" from a log tail. Over 10.9 days the message appears <strong>twice, adjacent,
+            one incident.</strong> The queue-not-found error I reported as repeating appears
+            <strong>zero</strong> times in any log — the 404s I saw are 15 separate incidents from an ordinary
+            API lookup for a queue id outside that company, not the engine. The <strong>265 restarts are not
+            established as a defect at all</strong>: exit code 0, zero unstable restarts, zero unhandled errors,
+            and only 23 startup banners in the measurable window, so the 265 has no known timeframe behind it.</p>
+          <p>And the part I said was serious is <strong>not possible</strong>. A failed hold sweep cannot strand
+            an agent, because holds expire on their own — the live reservation collection shows <strong>0
+            active and 0 stranded</strong>. That was the reason I made this P0. It is P2.</p>
         </div>
-        <p>A closed Mongo client under a running tick means the engine's skill lookup and its agent-hold sweep
-          both fail. The hold sweep failing is the serious one: it is what releases an agent whose call has
-          ended, so a failure there can strand a person as held and take them out of the campaign silently.</p>
+        <p class="k">What is real, and the cause</p>
+        <p>The retest found the mechanism, which I had only guessed at: the <strong>tenant connection cache has
+          a one-hour expiry, and disposing an entry closes the connection.</strong> There were
+          <strong>304 disposals, every one for reason <code>expire</code></strong>. If a dialler tick is holding
+          a reference when its tenant's hour is up, the client closes underneath it — which is exactly the two
+          log lines. The main database is exempt (no expiry, pinned), so the "main database missing" lines are
+          boot messages and not a fault.</p>
         <p class="k">Build</p>
         <ul>
-          <li>Find what closes the tenant connection under the engine. The tenant store and connection manager
-            are the place to look; a per-tenant client being closed on a cache eviction or an idle timeout while
-            a tick holds a reference is the shape to expect.</li>
-          <li>The hold sweep must not be able to fail silently. A sweep that throws gets a named health state on
-            the board — an agent stranded as held is a person who has stopped receiving calls and does not
-            know it.</li>
-          <li>A campaign whose queue id does not resolve gets a named health state and a plain-English reason on
-            the board, not a log line. Today it is silent from the supervisor's seat.</li>
-          <li>Report what the 265 restarts are. Restarts on a live dialler mean calls in flight losing their
-            board state, and the number is not normal.</li>
+          <li>Either pin a tenant's connection while a dialler tick holds it, or make the engine reacquire on
+            a closed client rather than failing the tick. The second is smaller and safer.</li>
+          <li>A sweep or a skill lookup that throws gets a named health state on the board rather than only a
+            log line. Even at twice in eleven days, a campaign going quiet with no reason on screen is the
+            failure mode this module must not have.</li>
+          <li><strong>Do not chase the 265 restarts</strong> until somebody establishes a window for them. On
+            the evidence available they may be entirely ordinary deploy restarts — this service was patched five
+            times in the last eight days.</li>
         </ul>
       </div>
     </div>
@@ -1099,21 +1347,38 @@
         <span class="pill p-broken">P0 · gates every other item</span>
       </header>
       <div class="body">
+        <div class="call warn">
+          <h4>The substance holds. Every fact I gave for it was wrong.</h4>
+          <p>I said there is no checkout and no committed source. <strong>There is a checkout</strong> —
+            <code>/var/www/prod</code> on the live box is one, 524 files. And <strong>there is committed
+            source</strong>: 139 campaign-api files are committed in the backend repository on this build
+            machine. Both of my headline claims were false, and a developer told "there is no source" would
+            have started from the wrong place.</p>
+          <p>The narrower finding is the one to work from, and it is sharper than what I wrote:
+            <strong>38 of the 124 live modules have no committed counterpart anywhere — and that 38 includes
+            the entire dialler.</strong> So everything CM-1 to CM-4 concern exists in production and in no
+            committed backend file. In the checkout, campaign-api has exactly <strong>one</strong> tracked
+            file — its package manifest — against controls of 318 for one sibling service and 96 for another.</p>
+        </div>
         <p class="k">The problem</p>
-        <p>The live campaign-api is a 1.77 MB bundle with no source directory, no repository and no source maps.
-          It is the service that owns the dialler, the leads, the dispositions and the campaign's ACD queue. A
-          developer given this document and no source cannot do any of the work in it.</p>
+        <p>The live campaign-api is a 1.77 MB bundle. The service owns the dialler, the leads, the dispositions
+          and the campaign's ACD queue — and the parts of it that this document asks anybody to change are
+          precisely the parts with no committed source.</p>
         <p class="k">Why it is recoverable today and may not be tomorrow</p>
         <p>The bundle was built with <code>NODE_ENV=development</code> and an eval-based devtool, so each of its
-          124 modules sits inside the bundle as ordinary readable JavaScript — original comments and all — each
-          ending in a comment naming the file it came from. This audit was done by extracting them. A production
+          124 modules sits inside it as ordinary readable JavaScript — original comments and all — each ending
+          in a comment naming the file it came from. This audit was done by extracting them. A production
           rebuild destroys that.</p>
         <div class="ev">
           <div><code>/var/www/prod/campaign-api/.env</code> → <code>NODE_ENV=development</code>,
             <code>DIALER_ENGINE_ENABLED=true</code>, <code>DIALER_DRY_RUN=false</code></div>
           <div><code>dist/src/index.js</code> — 1,767,794 bytes, 21 Sep 11:04, alongside 20-odd dated
-            <code>.bak-</code> copies, which are the only change history that exists</div>
+            <code>.bak-</code> copies, which are the only change history for the unbacked 38</div>
           <div>Extractor: <code>backend-patches/campaign-api/extract-modules.py</code> → 124 modules</div>
+          <div>The five features I said had no source anywhere <b>are</b> in committed source — but only in the
+            <b>website</b> repository, never in committed backend source, while all five run live in the bundle.
+            Control: of those six names, <code>max_attempts_per_day</code> is the one that <em>is</em> in
+            backend source, in 6 files; the invented string is 0 everywhere</div>
         </div>
         <p class="k">Build, strictly in this order</p>
         <ol>
@@ -1405,6 +1670,485 @@
       </div>
     </div>
 
+    <!-- CM-16 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-16</span>
+        <span class="cti">Campaign minutes are billed — but in the wrong bucket, on one fragile line, and the recordings cannot be tied to a campaign</span>
+        <span class="pill p-partial">P1 · the loss risk is refuted</span>
+      </header>
+      <div class="body">
+        <div class="call ok">
+          <h4>Good news first: the thing every previous document worried about is not true</h4>
+          <p><strong>Campaign calls are billed.</strong> <code>company_uuid</code> — the only field the
+            ingest routes on — is set on both the ordinary and the campaign path.
+            <strong>336 of 336</strong> answered engine legs reconciled to the call history <em>and</em> to the
+            usage ledger: <strong>358 CAMPAIGN ledger rows, 0 missing, 0 unrated.</strong> Nobody needs to
+            build anything to stop campaign minutes being lost. And
+            <code>X-Billing-Owner-UUID</code> turns out to be decoration — neither billing script reads it
+            (0 and 0, against a control of <code>company_uuid</code> at 4 and 6).</p>
+        </div>
+        <p class="k">Three real defects underneath that</p>
+        <ul>
+          <li><strong>Preview and predictive legs are rated as ordinary traffic.</strong> They go through the
+            handset dialplan builder, so they never receive the campaign forward type or the campaign
+            correlation header the ingest looks for. <strong>481 answered rows, 813.56 minutes, $9.60</strong>
+            are sitting in domestic, international and internal buckets instead of the campaign bucket. Nothing
+            is lost; it cannot be reported on as campaign spend.</li>
+          <li><strong>The whole campaign bucket hangs on a single repair line.</strong> All 336 engine legs
+            arrive with <code>destination_number="outbound"</code> and are corrected at one place in the
+            ingest. Remove or break that line and every campaign minute becomes internal at $0 —
+            <strong>with no unrated flag to notice it by.</strong> That line needs a test and a comment saying
+            what depends on it.</li>
+          <li><strong>A recording cannot be attributed to its campaign from the database.</strong>
+            <code>start_record.lua:3</code> writes <code>/opt/call-recordings/tmp/&lt;call_uuid&gt;.wav</code>
+            and nothing else; the recording-actions builder has no parameter that could carry a campaign, and
+            the campaign uuid is in scope one function away and not passed. <strong>No
+            <code>campaign_uuid</code> column exists anywhere in the database.</strong> Real counts:
+            <strong>168 campaign recordings</strong> between 13 and 21 September (control, same query shape,
+            non-campaign: 1,908 since 4 August). All 168 are recoverable — but only from the call detail XML,
+            whose oldest file is 29 August. Anything older than that is unattributable for good.</li>
+        </ul>
+        <p class="k">Build</p>
+        <ul>
+          <li>Give the recording path the campaign uuid, and add the column. This is the one that gets worse
+            with time.</li>
+          <li>Put the campaign forward type and correlation header on the preview and predictive paths so their
+            minutes bucket correctly, then decide whether to backfill the 481 rows.</li>
+          <li>Protect the repair line with a test, and make an unbucketed campaign leg raise an unrated flag
+            rather than quietly costing nothing.</li>
+        </ul>
+        <p class="k">Two questions for the owner, not the developer</p>
+        <p>Campaign minutes are currently charged at <strong>$0.0000</strong>. Nobody could tell me whether
+          that is intended commercial policy or an oversight. And there are <strong>no campaign recordings at
+          all for 19 or 20 September</strong>, which is either a quiet week or a gap worth explaining.</p>
+      </div>
+    </div>
+
+    <!-- CM-31 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-31</span>
+        <span class="cti">The same fault as CM-1, one field over, and this one is still live</span>
+        <span class="pill p-broken">P1 · small, certain, and nobody had found it</span>
+      </header>
+      <div class="body">
+        <p>The independent retest went looking for CM-1's shape elsewhere and found it immediately.
+          <code>auto_answer_seconds</code> — how long a campaign call may already have been ringing before the
+          agent's workspace stops answering for them — has exactly the same broken wire, and unlike CM-1's
+          two-second problem <strong>it has not been fixed by anything since</strong>.</p>
+        <div class="ev">
+          <div>The switch reads <code>settings.auto_answer_seconds</code> off the campaign's queue record and
+            clamps it between 2 and 30.</div>
+          <div>campaign-api never sends it. Its own source comment says so:
+            <em>"It does not do that yet, so today every campaign gets the default of 2."</em></div>
+          <div><b>So every campaign on the platform silently runs on a 2-second auto-answer window</b>, whatever
+            the wizard collected.</div>
+        </div>
+        <p class="k">Build</p>
+        <p>Copy <code>dialerSetting.auto_answering.timeout</code> onto the campaign's queue record as
+          <code>settings.auto_answer_seconds</code>, on create and on update. <strong>The switch needs no change
+          — it is already written to start honouring the number the day campaign-api sends it.</strong> Do it in
+          the same change as CM-1's queue-record work; it is the same file and the same two functions.</p>
+        <p class="k">And the general lesson, now proven twice</p>
+        <p>Two settings, collected by the website, read by the switch, and dropped in the middle. The first was
+          found by accident and the second by looking for the pattern. <strong>Somebody should walk the whole
+          queue-record contract once and list every key the switch reads against every key campaign-api
+          sends.</strong> That is a half-day read that would find the rest of this family in one pass, and it
+          belongs in Wave 2 — because the spread-operator handover means neither side's source tells you the
+          answer.</p>
+      </div>
+    </div>
+
+    <!-- CM-24 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-24</span>
+        <span class="cti">Consent looks implemented and is completely empty — and the record could not withstand being asked about</span>
+        <span class="pill p-broken">P0 · compliance</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>There is a consent field on the contact, a consent field on the campaign lead, a dialler gate that
+          refuses to dial without it, a company switch to turn the gate on, and an honest warning in the wizard.
+          Every part of it exists. <strong>And there is not one consent record on the platform.</strong></p>
+        <div class="ev">
+          <span class="lbl">104.194.8.181, read-only · 21 Sep</span>
+          <div>Contacts: <b>GIVEN 0</b> &nbsp;·&nbsp; <b>REFUSED 0</b> &nbsp;·&nbsp; UNKNOWN 163 &nbsp;·&nbsp;
+            no consent field at all 117 &nbsp;— of 280</div>
+          <div>Campaign leads with consent GIVEN: <b>0 of 581</b>
+            <span style="color:var(--ink-3)">(control: the same scan counted all 280 contacts and all 581
+            leads, so it reaches the data)</span></div>
+          <div>No screen writes consent: a search of the contact pages returns nothing, against a control of
+            <code>phone</code> in the same files at six lines</div>
+          <div>campaign-api's importer never writes it either: the row normaliser reads firstName, lastName,
+            email, phone and skill, and the validated-record object has no consent key. Control:
+            <code>skill</code> <em>is</em> read and resolved in the same function</div>
+        </div>
+        <p><strong>So turning on "only call leads with consent on file" today produces a campaign that dials
+          nobody</strong>, with every lead parked as <code>NO_CONSENT</code>. The gate works perfectly. There is
+          nothing for it to pass.</p>
+        <p class="k">And the record itself is not a compliance record</p>
+        <p>It stores three things: a status, a date, and a free-text source. It has <strong>no record of who
+          entered it</strong>, no timestamp distinct from the consent date, <strong>no history — a change
+          overwrites</strong> — no reference to any evidence, no revocation event and no expiry. Consent that
+          can be silently overwritten by anyone cannot be produced in answer to a complaint.</p>
+        <p>Two more faults worth naming. The campaign lead gets a <strong>snapshot</strong> of the contact's
+          consent when the lead is created and nothing ever re-syncs it — so revoking consent on a contact
+          leaves an existing campaign dialling them. And the field has <strong>three different vocabularies</strong>
+          and none of them is on screen: the sample CSV says <code>yes</code>/<code>no</code>, the table shows
+          <em>Given</em>/<em>Refused</em>/<em>Not recorded</em>, and the wizard's own help text says "set to
+          <em>given</em>".</p>
+        <p class="k">Build — in this order, and the order matters</p>
+        <ol>
+          <li><strong>Extend the record before building any screen on it:</strong> who recorded it, when they
+            recorded it, what evidence backs it, and append-only history. Doing the UI first means building a
+            screen that shows an indefensible record.</li>
+          <li>Settle one vocabulary and put it on screen.</li>
+          <li>Then a write path — the contact form, and an agent-side one in wrap-up, since a call recording is
+            the commonest source of consent.</li>
+          <li>Show it where the decision is made: the agent's preview card and the contact panel, with a
+            labelled source and a full timestamp, not an unlabelled date in the reader's own locale.</li>
+          <li>Stop snapshotting onto the lead, or re-sync it.</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- CM-25 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-25</span>
+        <span class="cti">Wrap-up time: one mechanism works and nobody knows, one is the inverse of its own name, and queue calls have none at all</span>
+        <span class="pill p-partial">P1 · and one line is a trap</span>
+      </header>
+      <div class="body">
+        <p class="k">My premise was wrong, and in a useful direction</p>
+        <p>I wrote that wrap-up ends when the disposition is saved, so the timing exists on every call. It does
+          not. There are <strong>three</strong> wrap-up mechanisms, and the one the database schema implies is
+          the one that has never carried a value.</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>Mechanism</th><th>State</th><th>The measurement</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><b>Start and end timestamps on the disposition</b></td>
+                <td><span class="pill p-broken">Declared, never sent</span></td>
+                <td>Declared in the model, accepted by the validator, written by the repository, read by the
+                  report — and <b>null on 318 of 318 rows</b>, because no client has ever sent them. Control:
+                  <code>createdAt</code> was read off all 318 in the same scan</td>
+              </tr>
+              <tr>
+                <td><b><code>wrap_time_sec</code></b></td>
+                <td><span class="pill p-broken">Inverted</span></td>
+                <td>It sends <b>seconds remaining</b>, not seconds elapsed. An agent who wraps instantly reports
+                  the whole allowance; one who runs the clock out reports 0. <b>0 of 41 live-call rows are
+                  non-zero</b>, so the average built on it is structurally always zero</td>
+              </tr>
+              <tr>
+                <td><b>Preview events with <code>wrapup_ended</code></b></td>
+                <td><span class="pill p-works">Real, and already reportable</span></td>
+                <td>A true elapsed duration. <b>659 rows, 16,113 seconds, mean 24.5 s, across 36 agents and
+                  110 campaigns.</b> Already read by the agent-day service and already surfaced by its
+                  endpoints</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="call warn">
+          <h4>The single most dangerous line in this whole audit</h4>
+          <p><code>wrap_time_sec</code> is <strong>the opposite of what its name says</strong>. Nothing reads it
+            today — which is exactly why the next person asked for "average wrap-up time" will use it, and ship
+            a report that ranks the fastest agents as the slowest. <strong>A rename defuses it and costs
+            nothing.</strong> Do it in Wave 1 whatever else happens.</p>
+        </div>
+        <p class="k">What is actually true, and what to tell the developer</p>
+        <p><strong>Wrap-up time per agent per campaign already works.</strong> The brief should say "add a
+          campaign axis and a date range to something that works", not "build a wrap-up report". But five limits
+          have to be stated with it:</p>
+        <ul>
+          <li><strong>Campaign only. A queue call produces no wrap-up timing anywhere on the platform.</strong>
+            That is precisely the hole the queue wrap-up report is honestly returning null for. And the
+            <strong>cheapest fix in this entire audit</strong> is here: the two timestamps are already declared,
+            validated, written and read — the browser simply does not send them. <em>No backend change at
+            all.</em></li>
+          <li><strong>It cannot be joined to a call, lead or disposition.</strong> <b>0 of 659</b> rows carry a
+            contact or lead id, because the event is emitted without the card. Control: <b>528 of 528</b>
+            dialled-preview rows <em>do</em> carry it. One argument, one line.</li>
+          <li><strong>It is browser-reported and expires after 90 days.</strong> Close the tab and the row is
+            never written — so a walked-away agent makes the day look like <em>less</em> wrap-up, not more, and
+            occupancy is understated with no marker anywhere.</li>
+          <li><strong>A wrap-up that never ended is not distinguishable.</strong> Either no row at all, or one
+            row with a huge number capped only at 24 hours. Live: one row between 10 and 60 minutes and one
+            above an hour (max 62 minutes) — about 6% of all wrap-up seconds in 0.3% of the rows, and nothing
+            separates them from genuine paperwork.</li>
+          <li><strong>The dial-to-wrap arithmetic does not balance</strong> — 528 dialled against 659 wrapped —
+            because the same component also wraps queue-originated sessions. So "dials without a wrap-up" is not
+            yet a usable detector.</li>
+        </ul>
+        <p class="k">Build</p>
+        <ol>
+          <li>Rename or fix <code>wrap_time_sec</code>. <strong>Wave 1.</strong></li>
+          <li>Send the two timestamps from the browser, and queue wrap-up starts working with no backend
+            change.</li>
+          <li>Pass the card on the wrap-up event so the timing can be joined to a lead.</li>
+          <li>A report grouping the events by agent, campaign and day over a date range. The arithmetic already
+            exists; the campaign axis and the multi-day range do not.</li>
+          <li>Have the picker or the idle sweeper close a wrap-up that outlives the campaign's configured
+            wrap-up time and mark it <code>timeout</code>, exactly as skipped previews already record a reason.
+            Then an abandoned wrap-up is shown separately instead of inflating the average.</li>
+          <li>Remove a hazard while in there: one line casts a date into a numeric field. Nobody sends it today,
+            so it has never fired — but if anyone ever does, the cast fails and <strong>the whole disposition
+            save returns an error</strong>. A loaded gun on the save path.</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- CM-26 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-26</span>
+        <span class="cti">There are two lead importers, the product uses the one nobody has audited, and the sample file we ship would be rejected</span>
+        <span class="pill p-broken">P0 · read this before promising anything about import</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>campaign-api has a lead importer with a strict contract. <strong>No screen in the product calls
+          it.</strong> The two upload dialogs post to a different service's endpoint entirely — one this audit
+          could not read, because it is not in campaign-api.</p>
+        <div class="ev">
+          <div>campaign-api's importer: <code>POST /api/v1/campaign/lead/upload</code>. Frontend callers:
+            <b>none</b>. Control: the endpoint the dialogs actually use was found by the same search style,
+            with its caller.</div>
+          <div>campaign-api's header rule permits <b>exactly five columns in a fixed order</b> —
+            <code>firstName, lastName, email, phone</code>, plus at most one extra that must literally be
+            <code>skill</code>.</div>
+          <div>The sample CSV the product hands the customer has <b>eight</b> columns. <b>It would be
+            rejected.</b> The contact-side sample has seven, and would also be rejected.</div>
+        </div>
+        <p class="k">Four things the product says that cannot all be true</p>
+        <ul>
+          <li>The upload dialog promises fuzzy header matching and optional columns — <em>"Any CSV or Excel file
+            with a phone column works… common headings such as 'Mobile' or 'Phone Number' are
+            understood"</em> — and then <strong>four lines later</strong> lists a fixed set of columns. Only one
+            of those can describe the endpoint it posts to, and the customer is told both.</li>
+          <li>The code contradicts itself too: a normaliser <em>does</em> keep up to 20 unrecognised columns as
+            custom fields and shows them to the agent under "From the list" — and the header check rejects any
+            file with extras before that code can run. Both are in the running bundle.</li>
+          <li>The queued-import path <strong>skips header validation entirely</strong>, so the same file behaves
+            differently depending on whether the background worker picks it up.</li>
+          <li><strong>The duplicate rule is stated nowhere a customer can see.</strong> Searches for any wording
+            about duplicates, extra columns or required columns return nothing in either dialog, against a
+            positive control that finds "phone column" in both files. The three mentions that do exist are code
+            comments.</li>
+        </ul>
+        <p class="k">And the duplicate rule has three consequences nobody would guess</p>
+        <ul>
+          <li><strong>"Duplicate" means duplicate inside <em>this list</em></strong>, not this company —
+            whenever a list id is supplied, which the campaign wizard always does. Import the same person into
+            two lists and you get two contact records. Upload from a different screen and the same file behaves
+            differently.</li>
+          <li><strong>It matches on the last ten digits, unanchored</strong> — so a US number and an Indian
+            number sharing their last ten digits are treated as the same person.</li>
+          <li><strong>A deleted contact is not a duplicate</strong>, so re-importing silently creates a second
+            record.</li>
+        </ul>
+        <p>And the customer only learns any of it over a live socket message: close the tab and the count of
+          refused duplicates is gone, which is the one place the rule is ever expressed.</p>
+        <p class="k">Build</p>
+        <ol>
+          <li><strong>Establish which service owns the endpoint the dialogs actually post to, and audit it.</strong>
+            Until that is done, <strong>every statement the product makes about importing is unverified</strong>.
+            This is the first task, and it is a read, not a build.</li>
+          <li>Make the shipped sample valid for the importer that receives it, or the importer accept the sample.</li>
+          <li>Put three sentences on the dialog: the required columns, what happens to extra ones, and the
+            duplicate rule in the customer's own words — including that it is per-list and matches on the last
+            ten digits.</li>
+          <li>Resolve the keep-extras / reject-extras contradiction, anchor the duplicate comparison, give the
+            queued path its own header validation, and persist the import summary so closing the tab does not
+            lose it.</li>
+        </ol>
+        <p>Only after all that is <strong>CM-17</strong> — proper field mapping — worth starting. Mapping onto a
+          contract nobody has read would be building on sand.</p>
+      </div>
+    </div>
+
+    <!-- CM-27 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-27</span>
+        <span class="cti">Twenty-seven callback reminders exist and not one callback the dialler will ever make</span>
+        <span class="pill p-broken">P0 · customers are already being emailed about it</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>I listed callbacks as working, on the strength of the code. The data says otherwise.</p>
+        <div class="ev">
+          <span class="lbl">104.194.8.181, read-only · 21 Sep</span>
+          <div>Leads marked for a scheduled callback: <b>0 of 581</b>
+            <span style="color:var(--ink-3)">(control: the disposition field matched 581 of 581, so the scan
+            reaches every lead)</span></div>
+          <div>Calendar tasks named "Call Back Schedule": <b>27</b> of 125</div>
+          <div>Queue callbacks: <b>0</b></div>
+        </div>
+        <p><strong>So twenty-seven customers have been promised a call back, with an email reminder attached,
+          and there is no row anywhere telling the dialler to place any of them.</strong> The reminder fires;
+          the call does not come. That is a worse failure than not offering callbacks at all, and it is
+          happening now.</p>
+        <p class="k">Then, on top of that, three different endings behave three different ways</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>How the campaign ends</th><th>What happens to a booked callback</th></tr></thead>
+            <tbody>
+              <tr><td><b>The system closes it</b> because nothing is left</td><td><span class="pill p-works">Survives</span> — a pending callback counts as open work and re-opens the campaign. Deliberate, and correct</td></tr>
+              <tr><td><b>A person closes it</b></td><td><span class="pill p-broken">Orphaned silently</span> — the campaign stays closed by design ("their word, not the system's"), nothing touches the lead, and <b>the email reminder still fires</b>. Live: 10 campaigns are closed this way</td></tr>
+              <tr><td><b>The end date passes</b></td><td><span class="pill p-broken">Dropped with no status change</span> — the campaign sits as running, offers nothing, and a supervisor sees a healthy campaign. Live: 0 campaigns are in this state today, so it has not bitten yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="k">Build</p>
+        <ol>
+          <li><strong>Find out why 27 reminders produced 0 marked leads.</strong> Nothing else here matters until
+            that is answered, because the feature is not working in <em>any</em> campaign state. Two candidates:
+            the lead-side save is not firing, or those leads were re-dispositioned later and lost the status —
+            the second is worth checking against the code written specifically to preserve a booked callback
+            through a later outcome.</li>
+          <li>On a person-initiated close: either refuse while callbacks are pending, with a plain reason
+            ("3 callbacks are booked — move or cancel them first"), or move them, or cancel the matching
+            reminders. <strong>Emailing a reminder for a call the platform cannot place is the worst of the
+            three options and is what happens today.</strong></li>
+          <li>Make a passed end date visible in the campaign's status.</li>
+          <li>Retire one of the two divergent callback code paths — the older screen sends no timezone, no owner
+            and no status, the dialpad sends all three.</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- CM-28 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-28</span>
+        <span class="cti">Two tenant-isolation gaps, one header away from being real</span>
+        <span class="pill p-broken">P0 · security</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>Two reads in the campaign module have no company filter, and one of them <em>cannot</em> have one
+          because the data it queries does not carry the field.</p>
+        <ul>
+          <li><strong>The compliance report</strong> matches on time and type only. <strong>0 of 1,978</strong>
+            campaign call-log rows carry a company id at all. Control that this is a gap and not a house style:
+            the same file's own helper sets a company filter elsewhere, and the disposition reads scope the same
+            kind of query.</li>
+          <li><strong>The notes list and its write</strong> match on a phone number, with no company anywhere.
+            The write upserts, so two companies in one tenant database sharing a phone number and no call id
+            would have one overwrite the other's notes.</li>
+        </ul>
+        <p class="k">Why it is not currently exploitable, and why that is not a control</p>
+        <p>Isolation rests entirely on a database-name header, trusted by the authentication middleware. The
+          measured mitigation is that <strong>no tenant database currently holds two companies</strong> — 0 of
+          62. That is an operational accident, not a security control. One shared tenant database, or one
+          forged header, and both become real.</p>
+        <p class="k">Build</p>
+        <ol>
+          <li>Add the company id at the three places that write campaign call logs — a comment in the repository
+            already names them — then backfill the 1,978 existing rows from their campaign, then filter on it.
+            In that order; filtering first would return nothing.</li>
+          <li>Scope the notes read and the notes upsert by company.</li>
+          <li>Stop isolation depending on a client-supplied header. That is bigger than this module and belongs
+            with the security work, but it should be written down here because this is where it was found.</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- CM-29 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-29</span>
+        <span class="cti">Three features are finished, correct, and disconnected by a single line each</span>
+        <span class="pill p-broken">P1 · highest value per hour in the document</span>
+      </header>
+      <div class="body">
+        <p class="k">The problem</p>
+        <p>Three things were built properly and then not plugged in. Each is one line. Together they are
+          probably the best hour of work available anywhere in this module.</p>
+        <div class="tw tw--tight">
+          <table>
+            <thead><tr><th>Feature</th><th>What is wrong</th><th>Why it matters</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><b>The agent's in-call script panel</b></td>
+                <td>It posts to a URL with the wrong service prefix <em>and</em> no leading slash, so the
+                  browser resolves it against whatever page the agent is on. campaign-api does serve the
+                  correct route</td>
+                <td><b>This outranks every report in this document.</b> It is the panel an agent reads from
+                  while talking to a customer, and it cannot load its script</td>
+              </tr>
+              <tr>
+                <td><b>The queue wrap-up report</b></td>
+                <td>Correct, live, company-scoped, and <b>nothing calls it</b>. Control: a sibling route was
+                  found by the same search <em>with</em> its caller. The screen that wants it is on the product,
+                  greyed out with an "unavailable" note</td>
+                <td>A finished report sitting behind a disabled button. Note it will still return empty until
+                  <b>CM-25</b> lands — the timestamps do not exist yet</td>
+              </tr>
+              <tr>
+                <td><b>The disposition summary screens</b></td>
+                <td>Both routes work and return real rows. <b>The sidebar link is commented out</b>, though the
+                  prefetcher still registers the page. And neither screen has an export, where its sibling
+                  compliance screen has three working ones</td>
+                <td>Two working reports the customer cannot navigate to</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="k">Two more in the same family, needing a decision rather than a line</p>
+        <ul>
+          <li><strong>The script answers report has never had one row</strong>, and not because it is broken —
+            it is correct and company-scoped. <strong>0 of 16 live call scripts contain a single question.</strong>
+            Every one is plain text. The question builder exists and works; nobody has used it. Control: the
+            same scan found a paragraph node in every script. So this needs one script with one question and one
+            call through it, not development.</li>
+          <li><strong>The per-agent call report has no date range at all</strong> — it reads a lifetime
+            cumulative counter, and its search box filters on a field that is not even in its output. It has 35
+            rows platform-wide and no frontend caller. <strong>Decide before coding:</strong> retire it, because
+            the agent-day summary already answers the same question with a real date range and six live
+            consumers — or give it a range. <em>Do not put a date picker over a lifetime counter.</em></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CM-30 -->
+    <div class="defect">
+      <header>
+        <span class="cid">CM-30</span>
+        <span class="cti">Smart lead groups are seeded, stored, and read by nothing</span>
+        <span class="pill p-missing">P2 · decide, do not leave it</span>
+      </header>
+      <div class="body">
+        <p>The previous audit said to read the list-filter field before assuming anything. Here is the answer.
+          The field is declared, and a seeder writes seven "smart" groups per company with real filter
+          criteria — and <strong>nothing on the platform ever reads it</strong>.</p>
+        <div class="ev">
+          <div>Occurrences in the running bundle: <b>8, every one inside the model file itself.</b> Control on
+            the same file: <code>require_consent</code> appears 15 times and demonstrably drives the dialler.</div>
+          <div>Frontend: <b>no occurrences at all</b> (control: a neighbouring field in the same component
+            appears at six lines).</div>
+          <div>Live: 629 contact groups, 464 with filter criteria, 522 marked smart — and <b>0 smart groups
+            created by a customer.</b> Every one is a seeded system group. Customer-created groups are
+            hard-coded static.</div>
+        </div>
+        <p><strong>So list filtering today is a static list of ids plus free-text search, and nothing else.</strong></p>
+        <p class="k">Build — pick one and write the choice down</p>
+        <ul>
+          <li><strong>Delete it</strong> — remove the field, stop seeding smart groups. Half a day, and the
+            product stops implying a feature it does not have.</li>
+          <li><strong>Or build the reader</strong> — a resolver that turns the criteria into a query, a refresh
+            point, and a screen to author them. That is a real feature and belongs in its own brief.</li>
+        </ul>
+        <p>What must not happen is a third audit finding the same field and asking the same question.</p>
+      </div>
+    </div>
+
     <!-- CM-9 .. -->
     <div class="defect">
       <header>
@@ -1506,11 +2250,34 @@
         <tbody>
           <tr><td class="id">CM-5</td><td>Recover the dialler source. There is nothing to change until this lands</td><td><b>Everything</b></td></tr>
           <tr><td class="id">CM-1</td><td>The customer is being hung up on to satisfy a reporting threshold. One write-through in campaign-api; the switch and the website are already waiting for it</td><td>CM-3, CM-13</td></tr>
-          <tr><td class="id">CM-2</td><td>A live customer is dropped when the wrong agent's browser answers. Three guards, all needed</td><td>CM-3, and half the test list</td></tr>
+          <tr><td class="id">CM-2</td><td><b>A retest, not a build.</b> A busy-agent guard exists and fires 1,022 times in 6,791 lookups, so today's code does not explain what the tester saw. Watch one real progressive campaign before anybody writes anything. The ring-all defect underneath it <em>is</em> real and is a build</td><td>CM-3, and half the test list</td></tr>
           <tr><td class="id">CM-4</td><td>The engine loses its database mid-run and can strand an agent as held. Any fix built on an unstable engine cannot be verified</td><td>The whole proving pass</td></tr>
-          <tr><td class="id">CM-21</td><td>Five agent controls have their working code commented out. Two lose data silently, one is invoked automatically, and one of them — Stop Dialer — is a second route into CM-2. It is one line</td><td>CM-2, CM-15, and the report verification</td></tr>
+          <tr><td class="id">CM-21</td><td>Five agent controls have their working code commented out. Two lose data silently, one is invoked automatically, and one of them — Stop Dialer — is a second route into CM-2. It is one line</td><td>CM-2, CM-25, and the report verification</td></tr>
+          <tr><td class="id">CM-23</td><td>Machine detection has never run, so an agent can be handed a voicemail greeting and the connect rate the predictive engine paces on is inflated by every machine that answered. The fix is a missing boolean in the data model, not switch work</td><td>CM-3, and the honesty of every pacing figure</td></tr>
+          <tr><td class="id">CM-27</td><td>27 customers have been emailed a callback reminder for a call no row tells the dialler to place. Find out why before anything else about callbacks is designed</td><td>Any callback work at all</td></tr>
+          <tr><td class="id">CM-28</td><td>Two reads with no tenant filter, one of which cannot have one until the data carries a company id. Not exploitable today only because no tenant database holds two companies</td><td>Nothing — but it should not wait</td></tr>
         </tbody>
       </table>
+    </div>
+    <div class="call">
+      <h4>Six things in Wave 1 are a line each. Do them on the first day.</h4>
+      <p>They are scattered across five items above, so they are easy to lose. Collected:</p>
+      <ul>
+        <li><strong>Stop Dialer</strong> — uncomment the call that releases the agent's queue slot (CM-21). It is
+          a second route into the wrong-agent defect.</li>
+        <li><strong>Rename <code>wrap_time_sec</code></strong> (CM-25). It means the opposite of its name, and
+          the next person to build a wrap-up report will ship it backwards.</li>
+        <li><strong>The in-call script panel's URL</strong> (CM-29). An agent cannot read their script during a
+          live call.</li>
+        <li><strong>The two rendering leaks</strong> that put literal source code on the agent's screen (CM-21).</li>
+        <li><strong>The <code>console.log</code></strong> printing a customer's name and number to the browser
+          console on every render (CM-21).</li>
+        <li><strong>Restore the disposition-reports sidebar link</strong> (CM-29). Two working reports nobody can
+          navigate to.</li>
+      </ul>
+      <p>None of them needs a decision, a design or a deploy window beyond the ordinary one. Between them they
+        fix a live data-loss path, a live privacy leak, two visibly broken screens and a defect waiting to be
+        built on.</p>
     </div>
     <p><strong>CM-1 and CM-2 may be built in parallel by two people</strong> — CM-1 is campaign-api and the queue
       record; CM-2 is the switch, the queue ring list and the dialpad. They meet only at the reservation, and
@@ -1531,6 +2298,10 @@
           <tr><td class="id">CM-12</td><td>Every rate carries its denominator and window; every timer says what it measures</td><td>Do it with CM-3</td></tr>
           <tr><td class="id">CM-13</td><td>Safe-harbour message mandatory where a campaign can abandon</td><td>CM-1</td></tr>
           <tr><td class="id">CM-22</td><td>The agent sees the lead's full row, imported fields included, <b>before</b> the bridge rather than a name and a number after it</td><td>CM-8's decision, and the auditor's answer on whether the backend projects the fields at all</td></tr>
+          <tr><td class="id">CM-31</td><td>The auto-answer window reaches the switch, so a campaign stops silently running on 2 seconds. Same file and same two functions as CM-1's queue-record work</td><td>Do it with CM-1</td></tr>
+          <tr><td class="id">CM-29</td><td>The three finished-but-disconnected features, and the two decisions beside them</td><td>The queue wrap-up one stays empty until CM-25</td></tr>
+          <tr><td class="id">CM-25</td><td>Wrap-up: rename the inverted field in Wave 1, then send the two timestamps the browser already holds, then add the campaign axis and a date range to the mechanism that already works</td><td>CM-21's call-id fix</td></tr>
+          <tr><td class="id">&mdash;</td><td><b>Walk the queue-record contract once</b> and list every key the switch reads against every key campaign-api sends. CM-1 and CM-31 are two members of a family nobody has enumerated, and the spread-operator handover means neither side's source tells you the answer</td><td>Nothing &mdash; but it will change what Wave 3 contains</td></tr>
         </tbody>
       </table>
     </div>
@@ -1545,9 +2316,12 @@
         <thead><tr><th>Item</th><th>Work</th></tr></thead>
         <tbody>
           <tr><td class="id">CM-14</td><td><b>The proving pass.</b> Six checks: does the ACD route by skill, rating, tier, escalation and priority; can a supervisor listen, whisper and join; do the agent's controls work on a campaign leg; does the recording land and play; does one agent get offered a campaign call and a queue call at once; and what the agent's screen actually shows</td></tr>
-          <tr><td class="id">CM-16</td><td><b>Are campaign calls billed at all?</b> They take a different switch path. If they carry no billing headers, every campaign minute is a loss until the carrier invoice arrives</td></tr>
+          <tr><td class="id">CM-16</td><td><b>Billing is proven working &mdash; this is now the bucketing, the fragile repair line, and the recording attribution.</b> The recording half gets worse with time: anything older than 29 August is already unattributable</td></tr>
+          <tr><td class="id">CM-26</td><td><b>Establish which service owns the upload the product actually calls, and audit it.</b> A read, not a build &mdash; and until it is done every statement the product makes about importing is unverified</td></tr>
+          <tr><td class="id">CM-24</td><td>Extend the consent record so it can withstand being asked about, <b>before</b> building any screen on it</td></tr>
+          <tr><td class="id">CM-30</td><td>Smart lead groups: delete them or build the reader. Either is fine; a third audit asking the same question is not</td></tr>
           <tr><td class="id">CM-9</td><td>A line ceiling that exists, at company level, clamped at read time</td></tr>
-          <tr><td class="id">CM-15</td><td>The wrap-up report. The timing is measured on every call and shown nowhere, and it is half of occupancy</td></tr>
+          <tr><td class="id">CM-15</td><td>Superseded by <b>CM-25</b>, which found three wrap-up mechanisms rather than one. Read that instead</td></tr>
           <tr><td class="id">CM-11</td><td>Add an existing lead to the do-not-call list without retyping it</td></tr>
           <tr><td class="id">CM-10</td><td>Put the concurrent-call allowance on a screen</td></tr>
         </tbody>
@@ -1567,8 +2341,8 @@
       <table>
         <thead><tr><th>Item</th><th>Work</th></tr></thead>
         <tbody>
-          <tr><td class="id">CM-17</td><td>Field mapping on import — the customer's column names, not ours — and a stated duplicate rule. Unmapped columns are kept as custom fields, not discarded</td></tr>
-          <tr><td class="id">CM-18</td><td>A consent record you can produce for one named person through the product, with its source and timestamp. Never overwritten; a change appends</td></tr>
+          <tr><td class="id">CM-17</td><td>Field mapping on import &mdash; the customer's column names, not ours. <b>Blocked on CM-26:</b> mapping onto a contract nobody has read would be building on sand</td></tr>
+          <tr><td class="id">CM-18</td><td>Superseded by <b>CM-24</b>, which measured the record as completely empty. Read that instead</td></tr>
           <tr><td class="id">CM-19</td><td>An outbound share of company capacity, enforced <b>in the dialler engine and never on the switch</b>, plus automatic give-way when inbound queues fill. It must never hang up a connected call</td></tr>
           <tr><td class="id">CM-20</td><td>Whatever the proving pass found and Wave 3 did not fix. This item has no content yet, and that is correct</td></tr>
         </tbody>
@@ -1773,6 +2547,9 @@
           <tr><td class="id">D18</td><td>Attempt counters are per campaign, so one person can be called twelve times — BROKEN</td><td><b>Built.</b> <code>crossCampaignCapBlocks</code> runs inside <code>claimLeads</code> beside the do-not-call and consent checks, marker <code>MCM_CROSS_CAMPAIGN_CAP</code>, backup <code>index.js.bak-cross-campaign-cap-20260921-110430</code>. Unverified</td></tr>
           <tr><td class="id">D14</td><td>Caller-ID rotation is random</td><td><b>Shipped today.</b> Backup <code>index.js.bak-callerid-lru-20260921-110430</code>. Unverified</td></tr>
           <tr><td class="id">D10</td><td><code>max_lines</code> defaults to 0 = unlimited</td><td><b>Still true.</b> Re-confirmed in the engine, the wizard and its validation. Carried forward as <b>CM-9</b></td></tr>
+          <tr><td class="id">—</td><td>"Machine detection WORKS on the switch. Nothing to do. Older notes saying otherwise are wrong"</td><td><b>Wrong, and stated most forcefully of all.</b> It has never run: <code>[campaign-amd]</code> 0, <code>mcm_amd_enabled</code> 0, against controls of 631 and 136 on the same code path in the same log. <b>CM-23</b></td></tr>
+          <tr><td class="id">D6</td><td>"Are campaign calls billed at all? If they carry no billing headers, every campaign minute is a loss"</td><td><b>Refuted.</b> 336 of 336 answered engine legs reconciled to the usage ledger; 358 campaign rows, 0 missing, 0 unrated. The real defect is bucketing and recording attribution — <b>CM-16</b></td></tr>
+          <tr><td class="id">D9 / D20</td><td>"Whether anything stops a campaign call and a queue call being offered at once is NOT CHECKED"</td><td><b>Something does.</b> The picker asks the switch who is on a live call and refused 1,022 times in 6,791 lookups over seven days. Its weakness is a 2-second cache, not an absence — <b>CM-2</b></td></tr>
           <tr><td class="id">—</td><td>"Preview · Progressive · Predictive — WORKS"</td><td><b>Overstated.</b> The pacing is right and the modes are real, but CM-1 and CM-2 break the connected call in all three. The register in section seven separates the engine from the call it places</td></tr>
         </tbody>
       </table>
@@ -1788,8 +2565,11 @@
         imaginary gap.</li>
       <li><strong>Do not rebuild the pacing engine.</strong> Pure, unit-tested, and it already excludes carrier
         refusals from the connect rate so a carrier fault cannot make it over-dial.</li>
-      <li><strong>Do not rebuild machine detection.</strong> It is enforced on the switch. Older notes in the
-        repository say otherwise and they are wrong.</li>
+      <li><strike>Do not rebuild machine detection.</strike> <strong>This one was wrong, and it was the most
+        confidently stated line in the previous pack.</strong> The switch code exists and is correct, and
+        <strong>it has never run</strong> — see <b>CM-23</b>. The claim was made by reading code rather than by
+        asking the log whether it had ever executed. Nothing needs rebuilding, but a boolean is missing from the
+        data model and an agent can be handed a voicemail greeting today.</li>
       <li><strong>Do not rebuild agent states, break reasons, duty or the dialler timers.</strong></li>
       <li><strong>Do not weaken the abandon clamp.</strong> Lower is allowed; higher is not.</li>
       <li><strong>Do not remove an honesty label</strong> before an auditor confirms the behaviour, and never in
@@ -1889,8 +2669,23 @@
       <strong>nothing in it has been proven with a real phone call</strong> — which is why Wave 3 is a proving
       pass. Where a state says <em>not checked</em>, it means nobody looked, <em>not</em> that the feature is
       absent. Those are different claims and only one of them is safe to repeat to a customer.</p>
-    <p><strong>Nothing here is CONFIRMED.</strong> That word belongs to an independent auditor and is earned by
-      retesting against the real thing, with a control.</p>
+    <p><strong>How it was checked.</strong> The first draft was written from the extracted source. Five
+      specialists then worked it in parallel — an independent retest of the five headline defects, a switch-side
+      audit, a reports-and-leads audit, an agent-screen audit, and a payload audit. <strong>Three of the five
+      headline defects did not survive the retest in the form I first wrote them</strong>, and the corrections
+      are kept on the page rather than tidied away, because the pattern — inferring behaviour from source, with
+      a control that proved only that the search worked — is the one this project keeps repeating.</p>
+    <p><strong>Two disclosures.</strong> One agent wrote five throwaway shell scripts to <code>/tmp</code> on
+      the live host and into the FreeSWITCH container to run multi-step searches, then removed all five and
+      verified their absence; no service, configuration, dialplan, database row or call was modified, and 21
+      pre-existing files of the same shape from 13 September were left untouched. Separately, <strong>the live
+      switch's dialplan service was edited and restarted at 12:59 on 21 September, during this audit</strong> —
+      so every switch-side finding holds only for the file as it stood then, and somebody should establish who
+      is changing a live call path unannounced.</p>
+    <p><strong>Nothing here is CONFIRMED except where this document says so.</strong> That word belongs to an
+      independent auditor and is earned by retesting against the real thing, with a control. Exactly one item
+      carries it: <b>CM-3</b>, at 74 of 74 — and it is the only one of the five that was built by counting live
+      rows rather than by reading code.</p>
   </footer>
 
 </div>
