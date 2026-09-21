@@ -17,7 +17,7 @@ directory is the first copy of them held under version control.
 `MANIFEST.md` lists every file with the md5, mtime and byte count it had on 181
 when it was taken, so any future copy can be checked against the real thing.
 
-## The two cases, and the second one is worse
+## Three cases, and each one is worse than the last
 
 **`default-api-dist/` — compiled JavaScript, no TypeScript source.**
 `policyRegistry.js`, `SitePolicyService.js`, `sitePolicyEvent.js`,
