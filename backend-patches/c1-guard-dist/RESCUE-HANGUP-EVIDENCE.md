@@ -1,4 +1,5 @@
-# Who may end whose call — the evidence, what was built, and what is left
+# Who may end, move, merge, park or transfer whose call — the evidence,
+# what was built, and what is left
 
 Everything below was read from the **live bytes on 104.194.8.181**
 (`ssh mcm-api-new`, `hostname` = `reliablesite`, `hostname -I` =
@@ -8,6 +9,37 @@ was touched, no channel was killed, nothing was written on that host.**
 
 Status: **TESTED**. Not deployed, not live-verified, and nobody here writes
 CONFIRMED.
+
+---
+
+## ⚠ FOR THE OWNER, FIRST — a button on the live product looks broken today
+
+This is **not** about anything this lane built, and this lane has **not** fixed
+it, because it is another session's patch and two people must never edit the
+same file.
+
+On 21 September at 14:03 UTC another session installed a conference-control
+patch on the live call manager. Reading the bytes that are running right now,
+that patch puts its helper (`__mcmConfCtl`) in one part of the program and then
+uses it from a **different** part that cannot see it. On that reading, two
+buttons stop working the moment anybody presses them:
+
+* **muting or holding one person in a conference**, and
+* **adding someone to a conference that already exists**.
+
+Both would fail silently, in the call manager, with a `ReferenceError`.
+
+How sure is this? It is a **reading of the code, not a pressed button**. The
+control that makes it more than a guess: the *same bundle* contains a helper
+that is done correctly (`__mcmMonitor`), exported once and imported once, and
+the conference one has **zero** exports against that one. The call manager's log
+since 14:03 shows **no** such error — but it also shows no conference-member
+event at all in that window, so that silence is consistent with "nobody has
+pressed the button yet", not with "it works".
+
+**What to do:** ask the session that installed the conference patch to check it,
+with a real two-person conference on real handsets. Nothing in this lane depends
+on that helper.
 
 ---
 
@@ -155,7 +187,7 @@ red button working. That is also the control the deploy procedure runs first.
 
 ---
 
-## 2.6 · THE SWEEP the first attempt owed — every path to a channel command
+## 2.6 · THE SWEEP, DONE AGAIN AND COMPLETELY (superseded by §2.7)
 
 The independent audit of 21 Sep confirmed the finding and bounced the first fix
 as OPEN, with a diagnosis I accept in full: **it was written against the bytes
@@ -200,6 +232,170 @@ conference-member event has arrived since that patch landed at 14:03", not with
 reported so the conference-control lane can settle it. It is also why the
 hang-up guard depends on `__mcmConfCtl` for nothing and carries its own copy of
 the three member tests.
+
+
+---
+
+## 2.7 · THE SWEEP, DONE AGAIN AND COMPLETELY — every browser input that reaches a channel
+
+Read on **104.194.8.181** (`mcm-api-new`, hostname `reliablesite`), read-only,
+21 September 2026, from `live-bytes/20260921-1403/` and from the live trees
+under `/var/www/prod` and `/opt`. **No socket event was emitted, no call was
+touched, nothing was written and nothing was left on that host.** The two
+bundles were re-hashed at the start and at the end of this work and had not
+moved: socket-api `93518945669af4363c6c261adae54400` (100,560 B, mtime
+14:03:35) and esl-manager `1d1c58dc0c1da978fae1f559970d5753` (217,738 B, mtime
+14:03:32). No new `live-bytes/` folder was needed.
+
+### 2.7.1 · What socket-api accepts from a browser at all
+
+`socket.on(...)` occurs 51 times in the bundle. Nine loops and forty-two named
+handlers. Grouped by whether the handler can reach a channel-affecting command:
+
+| socket loop / handler | reaches a channel? | evidence |
+|---|---|---|
+| the **nine-event loop** (`add-call-conf`, `remove-call-conf`, `conf-member-control`, `call-seperate`, `merge-call`, `presence`, `call-hangup`, `park-call`, `call-transfer`) | **YES, eight of the nine** | publishes NATS `callfsevents`; esl-manager's `NatsController` has a `case` for eight of them. `presence` has none |
+| `call-monitor` | YES | `callcenter.monitor` → `eavesdrop` / `intercept` **originate**. Guarded by e09 + e10 |
+| the **transcript loop** (`transcript`, `transcript-stop`, `transcript-restart`, `transcript-prerecorded`) | **YES** | `transcript.request` → `TranscriptController` → `uuid_audio_stream` ×2, `uuid_setvar` ×3. **OPEN — see 2.7.4** |
+| `park-lots`, `held-calls` | no — read-only queries | `callcenter.park.lots`, `callcenter.held.calls`; no ESL command |
+| the cache loop (`update-group`, `update-ivr`, `update-profile`, `update-number`, `update-queue`) | indirectly | `callcenter_config queue load/reload/unload <value>@<domain>` — a queue, not a channel. Named here, not closed here |
+| `on-call-user`, the chat loops (2 × 25 events), the meet loop, `change-language`/`change-password`/`logout`, and the 30 campaign / contact / notification handlers | no | none of them names an ESL command or a `callfsevents` subject |
+
+Controls for that zero: `callfsevents` finds **3** files on the box
+(socket-api, socket-presence-api, esl-manager); `callcenter.monitor` finds
+**2**; `zzqq_not_a_subject` finds **0**.
+
+**socket-presence-api publishes `callfsevents` but names none of the eight
+acting events**: `call-transfer` 0, `call-seperate` 0, `add-call-conf` 0,
+`merge-call` 0, `park-call` 0, `call-hangup` 0, `remove-call-conf` 0 — against
+its own `presence`, **10**, as the positive control, and `zzqqnotanevent`, 0,
+as the negative. There is still no second publisher of these events.
+
+### 2.7.2 · THE TABLE — event/endpoint → handler → command → every input → proven?
+
+`B` = supplied by the BROWSER. `T` = from the verified token, written by
+socket-api. `S` = server state (the tracked-call map, the `bridgeCalls` store,
+the `conferenceMembers` store, the live channel).
+
+| # | event / endpoint | handler | ESL command(s) | inputs, and where each comes from | tenant proved BEFORE this lane? | closed by |
+|---|---|---|---|---|---|---|
+| 1 | socket `call-hangup` | `hangupUuid` | `uuid_kill` ×3 | `uuid\|call_uuid\|callUuid\|uniqueId` **B**; `ye(t)` **S**; `b_leg_uuid\|bLegUuid` **B** else `ge(a,r)` **S** | **no** | e14 + e15 (each target independently) |
+| 2 | socket `remove-call-conf` | `removeCallToConf` | `uuid_kill` | `uniqueId` **B**; `confId` **B** | **no** | e14 + e15 (`decideConfRemoval`, off the member list) |
+| 3 | socket `call-transfer` | `transferUuid` | `uuid_setvar` ×7, `uuid_transfer` | `uuid\|call_uuid\|callUuid\|uniqueId` **B**; `value` **T** (socket-api forces the caller's own extension and refuses a blank one) but `forward_value\|forwardValue\|extension` **B**; `name\|forward_name\|forwardName` **B**, percent-decoded by `V()`; `transfer_type\|transferType\|target_type\|targetType\|forward_type\|forwardType` **B**, but closed to ten words by `N()`; context `A(type)`, eight fixed strings | **no** — and see the reading in 2.7.3 | **e16 + e17** |
+| 4 | socket `call-seperate` | `seperateCall` | `uuid_setvar`, `uuid_transfer` | `uniqueId` **B**; `confId` **B** (the variable VALUE); `newcall` **B** (the transfer DESTINATION); `fsServer` **B** | **no** — nothing stamped it at all | **e16 + e17** |
+| 5 | socket `add-call-conf`, `confId` present | `addCallToConf` → `S()` | `uuid_transfer` or `conference … dial` | `confId` **B**; `sipUser` **B**; `domain` **B**; `newcall` **B**; `childUniqueId`/`callerUniqueId` **B**; member count **S** | **no** | **e16 + e17** |
+| 6 | socket `add-call-conf`, no `confId` | `addCallToConf` → `I()` | `uuid_transfer` ×2 | `callerUniqueId`/`childUniqueId` **B**, else `y(sipCallId, owner)` **S**; `conferenceOwner` **B**; `confId` derived `${a}_${b}` **S** | **no** | **e16 + e17** |
+| 7 | socket `merge-call` | `mergeCall` | `uuid_transfer` ×2, `conference … dial` | legs **S** (`bridgeCalls`) but keyed on `sipCallId` **B**; `sipUser` **B** must equal the row's user; `newcall` **B** (the dial string); `domain` **S** (the row's) | partly — the row is server state, the key is not | **e16 + e17** |
+| 8 | socket `park-call` | `parkCall` | `valet_info`, `valet_park` | leg `y(sipCallId, owner)` **S**, keyed on `sipCallId` **B** and `conferenceOwner` **B**; lot `e.domain` **B** **wins over** the row's | partly — and the LOT was browser-named | **e16 + e17** |
+| 9 | socket `conf-member-control` | `confMemberControl` | `conference mute/deaf` | `confId` **B**, `uniqueId` **B**, `domain`/`requested_extension` **T** | yes — another lane's guard, **but see the WARNING at the top** | e16 stamps it; the decision is not this lane's |
+| 10 | socket `presence` | — | none | — | n/a | n/a |
+| 11 | socket `call-monitor` | `MonitorController.monitorCall` | `originate … &eavesdrop()/&intercept()` | `uuid` **B**; `domain`/`supervisor_extension` **T**; `endpoint_override` **B, deleted** | yes — e09 + e10 | already closed |
+| 12 | socket `transcript` / `-stop` / `-restart` | `TranscriptController` | `uuid_audio_stream` ×2, `uuid_setvar` ×3 | `sipCallId`/`callerUniqueId`/`calledUniqueId`/`confId` **B**, resolved against the platform-wide live-call store; `domain` **B** wins over the row's | **NO** | **OPEN — 2.7.4** |
+| 13 | HTTP `POST /api/v1/monitor-call` (socket-api) | relayed to `monitorCall` | as row 11 | body-built, no domain, no extension, no reach | no — behind `InternalServerCall`, whose rule is **UNREAD** | fail-closed under enforce; §6 |
+| 14 | HTTP `POST /api/v1/transfer-call` (socket-api) | relayed to `transferUuid` | as row 3 | **the whole body**, `type` forced to `call-transfer` and nothing else. `value` is **NOT** forced here | **NO — and this is the sharpest thing in the sweep. See 2.7.3** | fail-closed under enforce by e17, with a precondition |
+| 15 | HTTP `POST /api/v1/publish-event` (socket-api) | `user.publish.general.event` | none | body | n/a — no ESL command | n/a |
+| 16 | socket cache loop | `addQueue`/`updateQueue`/`removeQueue` | `callcenter_config queue load\|reload\|unload <value>@<domain>` | `value` **B**, `domain` **B** | **no** — but it acts on a QUEUE, not a channel or a registration | **OPEN — named, not closed** |
+| 17 | `sofia profile … flush_inbound_reg` | `__mcmPlanFlush` | `sofia` | profile/domain/users, all server-side; `i()` and `a()` validate | yes | already closed |
+| 18 | campaign `originate` | `CampaignController` | `originate` | the dial string is built from the campaign row and the carrier row, **S**; no browser field is interpolated | yes | already closed |
+| 19 | `originateCallInternal` | — | `originate` | `domain`, `extension`, `number`, `from` — all from the click-to-call route's own lookup, not from a socket | not re-verified here | **named, not re-measured** |
+
+### 2.7.3 · `POST /api/v1/transfer-call` — the sharpest row, and what it really is
+
+Rows 3 and 14 are the same handler reached two ways, and they are **not** the
+same risk.
+
+**Over the socket, it is denial of service, not redirection.** Verified, not
+assumed: socket-api's `call-transfer` branch executes
+`data.value = String(u.extension || "").trim();` and refuses when that or the
+domain is blank (`[take-call] refused: no extension/domain on the token`). So
+the destination is always the *caller's own extension in their own tenant*, and
+`transferUuid` reads `e.value` first. A signed-in person of company A who knows
+a uuid in company B can therefore **rip that call away from whoever is on it**
+— the call is transferred into company B's dialplan looking for an extension
+numbered the same as the attacker's, which either rings the wrong colleague or
+fails. It is not a redirection *to the attacker*. It is still somebody's
+customer call ending mid-sentence.
+
+**Over HTTP, it IS redirection.** `/api/v1/transfer-call` takes
+`req.body.data || req.body`, sets `type` and publishes. It forces **nothing**.
+A body of `{uuid: <a call in company B>, value: <any phone number>,
+transfer_type: "PHONE"}` becomes `uuid_transfer <victim uuid> <any number> XML
+number`. That is another company's live call sent to a number of the caller's
+choosing.
+
+**Who can reach it.** The same four barriers as `/api/v1/monitor-call` (§6) —
+bound to `127.0.0.1:3003`, dropped at the firewall for anything but the host
+and the docker ranges, not proxied by any enabled nginx site, and behind
+`InternalServerCall`. **The middleware's rule is still UNREAD** (only the `.d.ts`
+exists; §6). So this is recorded, exactly as §6 is, as *an accepted risk with a
+named gap*, not as "unreachable".
+
+**Who legitimately uses it — measured, with controls.** In the current
+socket-api pm2 log (`/root/.pm2/logs/socket-api-out-9.log`, 25,117,323 bytes,
+last written 21 Sep 18:56):
+
+| line | count | what it means |
+|---|---|---|
+| `[take-call]` | **18** | every transfer in this window came over the SOCKET, which stamps |
+| `transfer-call ~ req.body` | **0** | the HTTP route was **never hit** in this window |
+| `rescue-action` | 5 | CONTROL — matches the 5 `hangupUuid request` lines in the call manager |
+| `call-monitor` | 17 | CONTROL |
+| `zzqqnothing` | 0 | NEGATIVE CONTROL |
+
+The route has one caller on the box: `default-api`'s
+`AIController.aiTransferCall`, which forwards `req.body` verbatim through
+`SocketApiService.callSocketApi("transfer-call", "POST", requestData)` — the AI
+receptionist handing a call to a human. **It carries no stamp**, so under
+`HANGUP_TENANT_ENFORCE=enforce` e17 refuses it as `no-tenant-on-request`. That
+is fail-closed and correct, and it is a **behaviour change that must be agreed
+before the flip**, not discovered after it. It is step 24's hard precondition.
+It is measured at **zero uses** in this window, which is a reason to check
+again before flipping, not a reason to skip the check.
+
+Live traffic for the rest, `journalctl -u esl-manager`, seven days to 21 Sep:
+`transferUuid request` **18**, `Park:` **224**, `Creating conference from
+bridged calls` **55**, `hangupUuid request` **5**, `__addCallToConf request`
+**0**, against the control `CHANNEL_BRIDGE` **20,086**. Park and conference
+creation are the busy ones, and both are gated by e17, so both are named in the
+live pairs in `../README.md` §5. Two extra `uuid_getvar` calls per action cost
+nothing at these volumes.
+
+### 2.7.4 · The row this lane did NOT close, named with its evidence
+
+**Row 12 — the transcript loop — is OPEN.** `transcript`, `transcript-stop` and
+`transcript-restart` are accepted from any signed-in browser in a *different*
+loop of socket-api, published on a *different* NATS subject
+(`transcript.request`) and handled by a *different* module of esl-manager
+(`TranscriptController`, the module loaded as `u=t(926)`, not the call module).
+
+`startTrans` calls `_findCallByIdentifier(store, payload)` with the browser's
+`sipCallId`, `callerUniqueId`, `calledUniqueId` or `confId`, against a
+**platform-wide** live-call store, and then issues
+`uuid_audio_stream <uuid> start ws://localhost:5555 …` and
+`uuid_setvar <uuid> transcript <name>.json`. It also takes
+`v = String(e.domain || u.domain || "")` — the **browser's** domain wins — so a
+transcript can be filed under a tenant the caller chose. `stopTrans` issues
+`uuid_audio_stream <uuid> pause` on every id `_resolveTranscriptionTargets`
+returns.
+
+So a signed-in person of company A who knows an identifier from company B can,
+on this reading, **start recording and transcribing that call**, or **stop the
+transcription of it**. That is a confidentiality problem, not only an
+availability one, and it is arguably worse than the row this lane started from.
+
+**It is not closed here, and it must not be described as closed.** It needs the
+same treatment — a stamp in that loop and a per-target proof in that module —
+and it is a separate lane because it is a separate carrier, a separate subject
+and a separate module, and because one builder per feature is the rule.
+
+**Row 16 — the cache loop — is OPEN and smaller.** `callcenter_config queue
+load|reload|unload <value>@<domain>` takes a browser `value` and a browser
+`domain`. It reloads another tenant's queue configuration from the database; it
+does not read, move or end a call. Named so it is not lost.
+
+**Row 19 is named, not re-measured.** `originateCallInternal` builds its dial
+string from a click-to-call lookup rather than from a socket payload. This lane
+did not re-derive that route's own authorization.
 
 ---
 
@@ -310,6 +506,88 @@ before `HANGUP_TENANT_ENFORCE=enforce`, and this file must be updated to say so.
 
 ---
 
+### 3.4 socket-api — `MCM_CALLCTL_IDENTITY_V1`, chained after e14
+
+`apply-socket-callctl-identity.sh` / `edits/e16_socket_callctl_identity.py`.
+
+* e14's stamp block is **widened from two events to eight**. Everything inside
+  it is e14's and unchanged: `ensureVerifiedUser`, the overwrite of `domain`,
+  `requested_by`, `requested_extension`, `supervisor_extension` and `extension`
+  from the verified token, the minted reach, `tenant_proof`, and the
+  report-default refusal. `presence` is left alone — it reaches nothing.
+* `conf-member-control` and `call-transfer` keep their own later blocks
+  (`MCM_CONF_MEMBER_CTL`, `MCM_TAKE_CALL`), which re-stamp the same fields from
+  the same token and refuse a blank one. Running after this stamp is idempotent
+  and neither one's behaviour changes.
+* Five more browser-named aliases are deleted beside e14's two:
+  `forward_value`, `forwardValue`, `forward_name`, `forwardName` and `name`.
+  In `transferUuid` these feed the destination and the name that SEVEN
+  `uuid_setvar` calls write to the channel, one of them `sip_h_X-ForwardName`,
+  and `V()` percent-decodes the name first. Measured in this repository: no
+  emitter sends any of the five, with `call_uuid` (6 senders) and `confId` (4)
+  as the positive controls.
+* **The refusal contract is extended additively.** `call-hangup-refused` is
+  still emitted, unchanged, for `call-hangup` and `remove-call-conf`.
+  `call-control-refused` is emitted for all eight, with the same body. An ack,
+  when the client supplies one, still takes precedence over both. Documented in
+  `../README.md` §4.
+
+### 3.5 esl-manager — `MCM_CALLCTL_TENANT_ESL_V1`, chained after e15
+
+`apply-esl-callctl-tenant.sh` / `edits/e17_esl_callctl_tenant.py`.
+
+A `__mcmCallCtl` IIFE in the same module as `__mcmHangup`, and it **reuses
+`__mcmHangup.decideTargets` and `__mcmHangup.identity` rather than writing a
+second guard** — there is one tenant decision on the box and one place to audit
+it. Five handlers gain a gate, each before its first command:
+
+| handler | what is proved |
+|---|---|
+| `transferUuid` | the requested uuid and the tracked uuid it resolves to, independently; the destination, the name, the type and the context validated |
+| `seperateCall` | the target uuid; the conference; `confId` as a variable value and `newcall` as a destination validated |
+| `addCallToConf` | every uuid in the payload; the conference; `confId`, `newcall`, `sipUser` and `domain` validated |
+| `I()` (creating a conference from two bridged legs) | both RESOLVED legs, after the store lookup, so a browser `sipCallId` cannot stand in for a proof |
+| `mergeCall` | the bridged row's own domain against the stamped tenant, then both legs of it; `newcall` validated |
+| `parkCall` | the resolved leg, and **the lot is taken from the stamped tenant**, never from the payload's domain |
+
+Three rules this needed that the hang-up guard did not:
+
+1. **A conference is yours only by switch state.** `confOk` reads the live
+   member list and refuses if ANY member's domain is not the caller's stamped
+   tenant. **Are conference names guessable or shared?** No, and this was
+   measured: esl-manager names a conference it creates itself
+   `${callerUniqueId}_${childUniqueId}`, so a name is as unguessable as two
+   FreeSWITCH uuids and is never shared between tenants. That is a cost to an
+   attacker and it is **not** authorization — a name can be read off a CDR or a
+   recording exactly like a uuid. So when the member list is empty the name is
+   not trusted either: its uuid parts are extracted and proved as ordinary
+   targets against the live channel. A name with no members and no uuid in it is
+   `conference-unreadable` — report allows, enforce refuses.
+2. **`uuid_setvar` may only name a variable from a fixed allowlist of nine.**
+   No browser names a variable anywhere in this bundle today — every
+   `uuid_setvar` argument is a template with a literal name — and
+   `exercise/verify-callctl-tenant.cjs` asserts that statically, with a control.
+   The runtime allowlist makes it permanent.
+3. **No browser string reaches an ESL command line unvalidated.**
+   `ESLController.api` sends `[cmd, arg].join(" ")` and `.event` sends
+   `bgapi(command, arg)`; both are ONE LINE on the ESL wire, and the dial
+   strings are `{a=b,c=d}endpoint`. `SAFE_RE` admits letters, digits and
+   `. _ @ : + * # | / -` and nothing else — no space, no brace, no comma, no
+   equals sign, no newline. It admits every legitimate value measured: an
+   extension, an E.164 number, a `<uuid>_<uuid>` conference id, a
+   `<digits>.mycountrymobile.com` domain and the eight fixed transfer contexts.
+
+**An action is atomic.** A hang-up may kill a subset of its targets; a
+transfer, a merge, a separation, a park and a conference add may not. If any
+one target is refused, nothing is issued.
+
+**No hidden module dependency.** `__mcmCallCtl` reaches `o` (the ESL module)
+and `c` (the monitor module) only through lazy accessors evaluated at call time
+inside its own closure — never from a handler's scope, where `c`, `i` and `e`
+are each shadowed by a local in at least one of the five handlers — and wraps
+its one module-scope reference, `Le`, in try/catch. It names `__mcmConfCtl`
+**zero** times, against the control that the bundle does still contain it.
+
 ## 4 · What proves it
 
 `exercise/verify-hangup-tenant.cjs`, 172 checks, inside
@@ -335,6 +613,49 @@ removed, stamp requirement removed, own-leg removed, and **V1's exact defect** �
 treating `b_leg_uuid` as server-derived — which puts company B's call straight
 back in the kill list.
 
+### 4.1 The call-control harness
+
+`exercise/verify-callctl-tenant.cjs`, 135 checks, inside `run-lifecycle.sh`
+(286 checks), inside `npm run test:core`.
+
+**It asserts on the COMMANDS ACTUALLY ISSUED.** Each of the four runnable
+handlers is lifted whole out of the REAL patched bundle — bounded by the next
+handler, not by brace counting, and each boundary asserted unique — and run
+against a **recording** ESL stub. What is checked is the list of
+`{command, arg}` objects FreeSWITCH would really have been handed. Both guards
+and the monitor helpers are built in ONE sandbox holding the module's own `o`,
+`c` and `Le`, so a guard reaching for a name its module does not have would
+throw here — which is exactly the defect in the WARNING at the top of this file.
+
+Per row of the table, and per mode:
+
+* company A acting on company B — **no command issued** in enforce, a
+  `would-refuse` line in report, and the command DOES go out in report, which is
+  what proves enforce is the thing refusing;
+* the caller's own call — issued in every mode;
+* an in-reach supervisor — issued; an out-of-reach supervisor — refused;
+* every legitimate emitter — `dialpad-work-list.tsx:249`,
+  `stage-column.tsx:1145`, `dialpad-merge-list.tsx:158`,
+  `dialpad-add-user-list.tsx:225` and `socket-events-context.tsx:3830` — passes
+  in BOTH modes;
+* a **generative sweep**: a foreign uuid, a foreign conference name and a
+  foreign domain are fed into EVERY key of EVERY payload of all four events, one
+  at a time, and none may reach a command. The detector distinguishes a command
+  **acting on** a foreign id (the first token of its argument) from one merely
+  naming it as a destination, because calling those the same thing would make
+  the test lie in both directions. The unpoisoned control of each shape must
+  still issue, or the sweep would pass on a guard that refuses everything;
+* **either half alone**, tested with the VICTIM's domain AND uuid supplied —
+  the case the first hang-up fix forgot. Old socket-api + new esl-manager:
+  report allows everything and writes it down, enforce issues nothing and says
+  `no-tenant-on-request`, and a browser-invented `tenant_proof` is not the
+  stamp. New socket-api + old esl-manager: every field the new carrier adds is
+  one the old bundle never reads, and `call-hangup-refused` is still emitted;
+* **six mutants**, each a guard removed in turn — the target proof, the
+  argument allowlist, the conference tenant test, the park decision, the park
+  lot, the merge row's tenant test and the stamp requirement — every one of
+  which must let its attack through, so every green check above can go red.
+
 Not proved, and stated so: **nothing here is a live call.** No SIP trace, no
 `fs_cli` output, no CDR row. That is §5.
 
@@ -359,12 +680,25 @@ Not proved, and stated so: **nothing here is a live call.** No SIP trace, no
    for the conference path. Until they do,
    **`HANGUP_IDENTITY_ENFORCE=enforce` is BLOCKED.** It is a UI follow-up this
    lane did not do.
-3. **Three of the nine events are still unproven at the switch**:
-   `call-transfer`, `call-seperate` and `add-call-conf` (§2.6). `call-transfer`
-   is the sharpest of the three — socket-api already forces the destination to
-   the caller's own extension, so it is a denial-of-service on somebody else's
-   call rather than a redirection, but esl-manager still compares nothing. Each
-   needs the same treatment and none is in this lane.
+3. **The three events §2.6 named are now closed** — `call-transfer`,
+   `call-seperate` and `add-call-conf` — and so are `merge-call` and
+   `park-call`, which §2.6 had called "partly". Eight of the nine events in
+   that loop now pass every target identifier through the one decision. See
+   §2.7 for the table and §3.4/§3.5 for what was built.
+3a. **Row 12, the transcript loop, is OPEN and is not this lane's**
+   (§2.7.4). `transcript`, `transcript-stop` and `transcript-restart` reach
+   `uuid_audio_stream` and `uuid_setvar` on a call resolved from a
+   platform-wide store by a browser-supplied identifier, and the browser's
+   `domain` wins over the row's. On this reading a signed-in person of company
+   A can start or stop the recording and transcription of a call in company B.
+   Different carrier loop, different NATS subject, different esl module.
+3b. **Row 16, the queue cache loop, is OPEN and smaller**: `callcenter_config
+   queue load|reload|unload <value>@<domain>` takes a browser value and a
+   browser domain. It acts on a queue's configuration, not on a channel.
+3c. **`POST /api/v1/transfer-call` is fail-closed under enforce, and that
+   stops the AI receptionist's hand-off** (§2.7.3). Measured at **zero** uses
+   in the current socket-api log, with `[take-call]` 18 as the control. It is
+   step 24's hard precondition in `../README.md`, not a surprise for afterwards.
 4. **The conference-control lane's `__mcmConfCtl` scope bug** (§2.6 WARNING) is
    reported, not fixed.
 5. **Multi-FreeSWITCH.** `ESLController.api` resolves `""` for a call on a
@@ -380,16 +714,31 @@ Not proved, and stated so: **nothing here is a live call.** No SIP trace, no
 ### The question the auditor asked, answered plainly
 
 **After this change, does any path remain by which a browser-supplied
-identifier reaches a channel-affecting ESL command unproven?**
+identifier reaches a channel- or conference-affecting command unproven?**
 
-**Yes — three, and they are named above.** For the two kill paths this lane
-owns, `call-hangup` and `remove-call-conf`, the answer is no: every uuid that
-can reach `uuid_kill` is proved against the live channel or the live conference
-member list, per target, under enforce. For `call-transfer`, `call-seperate`
-and `add-call-conf` the answer is yes: a browser-supplied uuid still reaches
-`uuid_transfer`, `uuid_setvar` and `conference … dial` with nothing comparing
-it to the caller's tenant. They are out of this lane's scope and must not be
-described as closed.
+**Yes — one that matters, and two smaller ones, and all three are named.**
+
+For the **nine-event call-control loop**, the answer is **no**. Every
+identifier that can reach `uuid_kill`, `uuid_transfer`, `uuid_setvar`,
+`valet_park` or `conference … dial` from that loop is now decided per target
+against the live channel or the live conference member list under enforce; a
+conference is proved off switch state and never off its name; no browser string
+reaches an ESL command line outside a narrow allowlist; and no browser can name
+a channel variable. `call-monitor` was already closed by e09 + e10.
+
+**The one that matters: the transcript loop (row 12).** A signed-in person of
+company A who knows an identifier from company B can, on a static reading,
+start `uuid_audio_stream` on that call or stop it. This lane did not close it,
+and nobody should read this file as saying it is closed.
+
+**The two smaller ones:** the queue cache loop (row 16) reloads another
+tenant's queue configuration but touches no channel; and `originateCallInternal`
+(row 19) was named but its own authorization was not re-derived here.
+
+**And one thing that is closed by refusing, not by fixing:**
+`POST /api/v1/transfer-call` carries no stamp, so under enforce e17 refuses it.
+That closes the redirection hole and stops the AI receptionist's hand-off at
+the same time. It is a precondition, not a defect (§2.7.3).
 
 ---
 

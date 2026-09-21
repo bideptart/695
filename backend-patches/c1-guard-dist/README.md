@@ -146,6 +146,12 @@ Two rules decide this order.
 | **18** | Keep watching for a second working day, now for `gate":"MONITOR_QUEUE_ENFORCE` lines | 181 | The reach half is the one that can be wrong about somebody's real job. `not-a-queue-call` on a direct extension-to-extension call is expected and is why this step is separate |
 | **19** | `MONITOR_QUEUE_ENFORCE=enforce` (if step 13 has not already set it), `systemctl restart esl-manager` | 181 | The step that stops a supervisor ending a call in a contact centre that is not theirs. **Check first** that the agent's own web phone still ends its own call — it uses a SIP BYE and does not come through here at all, so it is the control that proves a refusal is the guard and not an outage |
 | **20** | `HANGUP_IDENTITY_ENFORCE=enforce` on socket-api | 181 | **BLOCKED — do not run this yet.** See the two hard preconditions below |
+| **21** | `apply-socket-callctl-identity.sh` | 181, **socket-api** | **The call-control pair, carrier first.** It CHAINS ON step 14 and refuses any other base by md5, exit 3. It widens step 14's own block from the two events that can kill a channel to the **eight** that can act on one — `call-transfer`, `call-seperate`, `merge-call`, `add-call-conf`, `park-call` and `conf-member-control` as well — and deletes `forward_value`, `forwardValue`, `forward_name`, `forwardName` and `name` beside the two uuid aliases step 14 already deleted. A refusal now also emits `call-control-refused`; `call-hangup-refused` is **still emitted unchanged** for the two hang-up events, so nothing that listens for it breaks. Additive fields only. Ships with `HANGUP_IDENTITY_ENFORCE` unset. Restart socket-api |
+| **22** | `apply-esl-callctl-tenant.sh` | 181, **esl-manager** | **The proving half, and it goes last of all.** It CHAINS ON step 15 and refuses any other base by md5, exit 3. Every identifier that can reach `uuid_transfer`, `uuid_setvar`, `valet_park` or `conference … dial` goes through the SAME per-target decision step 15 built — there is one tenant decision on the box, not two. A conference is proved off the live member list, never off the name a browser sent. No browser string reaches an ESL command line outside a narrow allowlist, and no browser can name a channel variable. Ships in **report**. SYSTEMD: `systemctl restart esl-manager` |
+| **23** | Watch `journalctl -u esl-manager \| grep -E 'call-control\|hangup-tenant'` for a full working day | 181 | **ZERO false positives before any flip.** The action's own line is `"kind":"call-control"`; the per-target line underneath it is `"kind":"hangup-tenant"`, and that is the one that carries the specific reason. Grep for BOTH. A `no-tenant-on-request` on a transfer means step 21 is not live — **or** that the transfer came in over `POST /api/v1/transfer-call`, which carries no stamp at all (§6.2). Measured traffic for these five events over the seven days to 21 Sep is in §6.2; if it is still zero, that is a reason to be careful about the flip, not a reason to be confident |
+| **24** | `HANGUP_TENANT_ENFORCE=enforce` (this is the same switch as step 17 — if step 17 has run, step 24 is already done) | 181 | **Check first** that `POST /api/v1/transfer-call` has either been given a stamp or been confirmed unused. Under enforce that route stops working, the same way `/api/v1/monitor-call` does (§6). That is fail-closed and correct, and it is a behaviour change somebody must be told about before it happens |
+| **25** | Keep watching for a second working day, now for `"gate":"MONITOR_QUEUE_ENFORCE"` on call-control lines | 181 | The reach half is the one that can be wrong about somebody's real job. A supervisor transferring a direct extension-to-extension call will read `not-a-queue-call`, which is expected |
+| **26** | `MONITOR_QUEUE_ENFORCE=enforce` (the same switch as step 19) | 181 | **Check first** that warm transfer and conference merge still work on two real handsets — §5. A guard that refuses everybody looks identical to one that works |
 
 ### Hard preconditions — two steps that must NOT be flipped yet
 
@@ -160,7 +166,21 @@ socket.on("call-hangup-refused", (r) => { /* r = { status, ok:false, event, erro
 
 `status` is 401 for an unverified socket; `error` is already plain English
 ("Sign in again to end a call."); `event` is `call-hangup` or
-`remove-call-conf`. **No emitter listens for it and none passes an ack**, so
+`remove-call-conf`.
+
+**After step 21 there are TWO event names, and the old one is unchanged.**
+`call-hangup-refused` is still emitted for `call-hangup` and
+`remove-call-conf`, exactly as documented above, so an emitter that listens for
+it keeps working. `call-control-refused` is emitted for **all eight** acting
+events, with the same `{status, ok:false, event, error, target_uuid}` body, so
+a UI lane can listen for one name and cover everything:
+
+```js
+socket.on("call-control-refused", (r) => { /* r.event is any of the eight */ });
+```
+
+When the client supplied an acknowledgement callback the answer goes through it
+and **no event is emitted at all** — that is unchanged too. **No emitter listens for it and none passes an ack**, so
 flipping the switch today means a button that does nothing and says nothing.
 The seven call sites a UI lane must change:
 
@@ -212,6 +232,9 @@ within the max age rather than at the end of the token's life.
 
 | Undo | How |
 |---|---|
+| 26 / 24 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
+| 22 | `apply-esl-callctl-tenant.sh --rollback`, `systemctl restart esl-manager` |
+| 21 | `apply-socket-callctl-identity.sh --rollback`, restart socket-api |
 | 20 | unset `HANGUP_IDENTITY_ENFORCE`, restart socket-api. **Touches no file** |
 | 19 / 17 | remove the `MONITOR_QUEUE_ENFORCE` / `HANGUP_TENANT_ENFORCE` drop-in, `systemctl restart esl-manager`. **Touches no application file** |
 | 15 | `apply-esl-hangup-tenant.sh --rollback`, `systemctl restart esl-manager` |
