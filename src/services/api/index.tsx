@@ -1784,10 +1784,15 @@ export const listDeletedMembers = () => {
   });
 };
 
-export const restoreMember = (id: string) => {
+/* `body` carries `{ use_next_free_extension: true }` when the administrator has
+   accepted the server's offer of a different extension; a plain restore sends
+   nothing, exactly as before, so an older server sees the same request it
+   always did. */
+export const restoreMember = (id: string, body?: Record<string, unknown>) => {
   return apiClient({
     method: routes.RESTORE_MEMBER.METHOD,
     url: `${routes.RESTORE_MEMBER.URL}/${id}`,
+    ...(body ? { data: body } : {}),
   });
 };
 

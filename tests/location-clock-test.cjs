@@ -146,6 +146,40 @@ ok(
   describePersonClock(nothing).indexOf('neither they nor their location has a timezone') !== -1,
 );
 
+/* ---- The same facts, said to the person they are about ------------------- */
+/* The Preferences page is the person's OWN screen and was reading "Their
+   working hours are judged on UTC, because neither they nor their location has
+   a timezone." about the reader. */
+is(
+  "first person: nothing anywhere",
+  describePersonClock(nothing, 'first'),
+  'Your working hours are judged on UTC, because neither you nor your location has a timezone.',
+);
+is(
+  'first person: a location clock that nothing reads',
+  describePersonClock(bare, 'first'),
+  "Your working hours are judged on UTC, not on your location's Asia/Kolkata, because no clock was saved on you.",
+);
+is(
+  'first person: the stale case',
+  describePersonClock(stale, 'first'),
+  'Your working hours are judged on Asia/Kolkata, but your location moved to America/Toronto. Your hours did not move with it.',
+);
+is('first person: the plain case', describePersonClock(aligned, 'first'), 'Your working hours are judged on Asia/Kolkata.');
+/* CONTROL: the default is still the admin's third person, so no screen that
+   never asked for the change gets it. */
+is(
+  'the default voice is unchanged',
+  describePersonClock(aligned),
+  'Their working hours are judged on Asia/Kolkata.',
+);
+ok(
+  'and no first-person sentence still says "their"',
+  !/\btheir\b/i.test(
+    [nothing, bare, stale, aligned].map((c) => describePersonClock(c, 'first')).join(' '),
+  ),
+);
+
 /* A person with no location at all. */
 const unassigned = personClock({ settings: hoursWith('Europe/Paris'), location: null });
 is('an unassigned person keeps their own clock', unassigned.zone, 'Europe/Paris');

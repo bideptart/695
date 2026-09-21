@@ -394,7 +394,22 @@ for edit in "${EDITS[@]}"; do
   esac
 
   have="$(md5_of_line "$target" "$where")"
-  [ "$have" = "$md5" ] || fail "$file line $where has md5 $have, this patcher is pinned to $md5 — that line has been changed since this patch was written. Nothing was written."
+  if [ "$have" != "$md5" ]; then
+    # PATCH-b. The commonest md5 mismatch is not drift at all: it is this
+    # patcher's OWN earlier --only run. Every step is pinned to the shared
+    # /update line as it was BEFORE any step touched it, so a second --only
+    # afterwards is refused with a message that reads like somebody else edited
+    # the box. Say which of our own steps is already there instead.
+    line_text="$(awk -v n="$where" 'NR == n { print }' "$target")"
+    already=""
+    for pair in "pending${US}PendingRoleGuard_1.PendingRoleGuard" "version${US}IfUpdatedAt_1.IfUpdatedAt"; do
+      step="${pair%%"$US"*}"; token="${pair#*"$US"}"
+      [ "$step" = "$ONLY" ] && continue
+      case "$line_text" in *"$token"*) already="${already:+$already and }$step" ;; esac
+    done
+    [ -n "$already" ] && fail "$file line $where already carries this patcher's own step $already. That is not drift: you applied $already on its own earlier, and every step is pinned to this line as it was BEFORE any of them ran. Either roll back first (--rollback) and then run the remaining steps together in ONE run, or leave it as it is. Nothing was written."
+    fail "$file line $where has md5 $have, this patcher is pinned to $md5 — that line has been changed since this patch was written. Nothing was written."
+  fi
 
   say "  WILL $kind $file:$where  ($marker, inside ${section:-the whole file})"
   PENDING_EDITS+=("$edit$US$where")
@@ -527,9 +542,32 @@ say ""
 say "Applied. Backup: $DEST"
 say "Roll back with: bash $(basename "${BASH_SOURCE[0]}") $API --rollback"
 say ""
+# PATCH-b. This used to say "there is no hand edit to make, all three route
+# lines are applied" after EVERY run, including `--only pending`, which applies
+# one of them. The epilogue now reports the run that actually happened.
+if [ -n "$ONLY" ]; then
+  REMAINING=""
+  for step in revoke pending version pronouns; do
+    [ "$step" = "$ONLY" ] && continue
+    REMAINING="${REMAINING:+$REMAINING, }$step"
+  done
+  say "Applied STEP \"$ONLY\" ONLY. NOT applied: $REMAINING."
+  say "There is no hand edit to make for the step that ran — everything it needs"
+  say "is above. But this is not the whole patch."
+  say ""
+  say "The remaining steps are not optional extras — they are the rest of this"
+  say "patch. Two of them (pending, version) share the /update route line and are"
+  say "each pinned to it as it was BEFORE any step ran, so running another one"
+  say "now will be REFUSED, and correctly. To get the rest: roll back with"
+  say "  bash $(basename "${BASH_SOURCE[0]}") $API --rollback"
+  say "and then run this patcher ONCE with no --only."
+else
+  say "All four steps applied: revoke, pending, version, pronouns. There is no"
+  say "hand edit to make — the joi key and all three route lines are above."
+fi
+say ""
 say "ONE THING LEFT, AND IT IS THE ONLY ONE:"
 say "  * pm2 restart default-api"
 say ""
-say "There is no hand edit to make. The joi key and all three route lines are"
-say "applied above. Until the restart, the patch is on disk and not in the"
-say "running process — compare the file mtime to the process start time."
+say "Until the restart, the patch is on disk and not in the running process —"
+say "compare the file mtime to the process start time."

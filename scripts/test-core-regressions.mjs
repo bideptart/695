@@ -317,6 +317,13 @@ try {
   /* PE-4-a. Every backend-patches/... path named in src/ must be a real
      directory. Four were not, and they sat on the honesty flags. */
   run(process.execPath, [join(root, 'tests/backend-patch-paths-test.cjs')]);
+  /* C1 was built, library-tested and unreachable. Reads the router the way the
+     browser does, then sweeps every page module for one nobody can open. */
+  run(process.execPath, [join(root, 'tests/page-reachability-test.cjs')]);
+  /* The one refused restore that has an answer, and the three that do not.
+     Run from the repo because it checks its own fixtures against the real
+     C12RestoreService.js beside it. */
+  run(process.execPath, [join(root, 'tests/restore-offer-test.cjs')]);
   /* MA-3-a. The Video menu row and the Video route must answer the same
      question. Run from the root because it drives the real adminSettingArr. */
   run(process.execPath, [join(root, 'tests/feature-gate-test.cjs')]);
@@ -326,6 +333,12 @@ try {
      unwrapping one level too few, which returned undefined for every field
      with no error anywhere. */
   run(process.execPath, [join(root, 'tests/c12-api-test.cjs')]);
+  /* D1 of the C12 audit: two packages shipped two DIFFERENT copies of
+     20260921100000-c12-extension-pool.js and the deploy order named the broken
+     one. This asserts exactly one package defines each C12 migration, and
+     rehearses the surviving index over 181's data shape with the old plain
+     index as the mutant. A model of MySQL, not MySQL, and it says so. */
+  run(process.execPath, [join(root, 'tests/c12-migration-index-test.cjs')]);
   /* The six C12 screens read as text: every control is behind the probe, every
      one that stays visible when the server has not got the routes still wears
      the honest label, and nobody writes a softer wording of a sentence that

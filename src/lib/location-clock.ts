@@ -167,23 +167,38 @@ export const personClock = ({
 /* ---- What to say about it ----------------------------------------------- */
 
 /**
- * One sentence for an admin looking at a person or a location row. Leads with
- * the consequence — which hours a caller actually meets — because that is the
- * question being asked, and an inventory of zone names is not an answer.
+ * Who the sentence is about. The same component renders the admin's view of
+ * somebody else and that person's own Preferences page, and "Their working
+ * hours" on your own settings screen reads as a bug, or worse, as a sentence
+ * about a colleague.
  */
-export const describePersonClock = (clock: PersonClock): string => {
+export type ClockVoice = 'third' | 'first';
+
+/**
+ * One sentence for an admin looking at a person or a location row, or for the
+ * person's own screen when `voice` is 'first'. Leads with the consequence —
+ * which hours a caller actually meets — because that is the question being
+ * asked, and an inventory of zone names is not an answer.
+ */
+export const describePersonClock = (clock: PersonClock, voice: ClockVoice = 'third'): string => {
+  const own = voice === 'first';
+  const hours = own ? 'Your working hours' : 'Their working hours';
+  const theirs = own ? 'your' : 'their';
+  const them = own ? 'you' : 'they';
+  const person = own ? 'you' : 'this person';
+
   if (clock.fallsBackToUtc) {
     if (clock.locationZone) {
-      return `Their working hours are judged on ${SWITCH_FALLBACK_ZONE}, not on their location's ${clock.locationZone}, because no clock was saved on this person.`;
+      return `${hours} are judged on ${SWITCH_FALLBACK_ZONE}, not on ${theirs} location's ${clock.locationZone}, because no clock was saved on ${person}.`;
     }
-    return `Their working hours are judged on ${SWITCH_FALLBACK_ZONE}, because neither they nor their location has a timezone.`;
+    return `${hours} are judged on ${SWITCH_FALLBACK_ZONE}, because neither ${them} nor ${theirs} location has a timezone.`;
   }
 
   if (clock.stale) {
-    return `Their working hours are judged on ${clock.personZone}, but their location moved to ${clock.locationZone}. Their hours did not move with it.`;
+    return `${hours} are judged on ${clock.personZone}, but ${theirs} location moved to ${clock.locationZone}. ${own ? 'Your' : 'Their'} hours did not move with it.`;
   }
 
-  return `Their working hours are judged on ${clock.zone}.`;
+  return `${hours} are judged on ${clock.zone}.`;
 };
 
 /* ---- Locations, in bulk ------------------------------------------------- */

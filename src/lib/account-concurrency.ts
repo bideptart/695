@@ -573,7 +573,20 @@ export const planColumnSave = ({
      additions survive this tab's reordering. */
   for (const key of edited) {
     for (const path of setPathsUnder(key)) {
-      setAt(value, path, mergeSet(at(loadedValue, path), at(freshValue, path), at(proposedValue, path)));
+      /* MA-5-d. A declared set path such as `international_calling.countries`
+         can find a BARE ARRAY where it expected the object that holds it — the
+         older payload shape, where the array IS the list. `setAt` replaces any
+         array on its way down with a fresh object, so the person's whole list
+         was silently rewritten as `{countries: []}`: not a merge failure, a
+         deletion. When the outgoing value holds an array there, the array is
+         the set, and it is merged in place. */
+      const parent = path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : '';
+      const target = parent && Array.isArray(at(value, parent)) ? parent : path;
+      setAt(
+        value,
+        target,
+        mergeSet(at(loadedValue, target), at(freshValue, target), at(proposedValue, target)),
+      );
     }
   }
 

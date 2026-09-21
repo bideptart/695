@@ -448,5 +448,79 @@ is('1.2 CONTROL the recorded sum of UserController.js is the one read from 181',
   rmSync(clean, { recursive: true, force: true });
 }
 
+/* ---- 13 · PATCH-b: the epilogue and the refusal tell the truth ---------- */
+{
+  /* The epilogue said "there is no hand edit to make, the joi key and all three
+     route lines are applied above" after EVERY run, including --only pending,
+     which applies one of them. Then --only version afterwards was refused with
+     a message about the line "having been changed since this patch was
+     written", which reads as somebody else's drift rather than as your own
+     previous step. */
+  const dir = freshSandbox();
+  const first = run(dir, ['--only', 'pending', '--apply']);
+
+  ok('13.1 the epilogue names the step that ran', first.includes('Applied STEP "pending" ONLY'));
+  ok('13.2 and names the three that did not', /NOT applied: revoke, version, pronouns/.test(first));
+  /* The lie was never "no hand edit" — that is true in every mode. It was
+     claiming all three route lines were applied when one step had run. */
+  ok('13.3 it no longer claims all three route lines are applied',
+    !/all three route lines/i.test(first));
+  ok('13.3b and it says outright that this is not the whole patch',
+    first.includes('this is not the whole patch'));
+  ok('13.4 and it says how to get the rest', first.includes('--rollback') && first.includes('with no --only'));
+
+  const userRoute = join(dir, 'dist', 'routers', 'userRoute.js');
+  const before = md5(userRoute);
+  let code = 0;
+  let out = '';
+  try {
+    out = execFileSync('bash', [join(PACKAGE, 'apply-dist.sh'), dir, '--only', 'version', '--apply'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    code = error.status;
+    out = String(error.stdout || '') + String(error.stderr || '');
+  }
+  is('13.5 the second --only run is still refused', code, 1);
+  is('13.6 and still writes nothing', md5(userRoute), before);
+  ok('13.7 the refusal names OUR step, not a stranger', out.includes("already carries this patcher's own step pending"));
+  ok('13.8 it says plainly that this is not drift', out.includes('That is not drift'));
+  ok('13.9 and it says what to do instead', out.includes('--rollback') && /run the remaining steps together/i.test(out));
+  ok('13.10 the drift wording is NOT used for our own step', !out.includes('has been changed since this patch was written'));
+
+  /* CONTROL 1: a line a STRANGER edited must still get the drift message, or
+     13.10 would pass on a patcher that had simply lost it. */
+  const stranger = freshSandbox();
+  const apath = join(stranger, 'dist', 'routers', 'authRoute.js');
+  writeFileSync(apath, readFileSync(apath, 'utf8').replace(
+    'authRoute.post("/update-user-setting", (0, validator_1.validate)',
+    'authRoute.post("/update-user-setting", SomebodyElse_1.Thing, (0, validator_1.validate)',
+  ));
+  let strangerOut = '';
+  try {
+    execFileSync('bash', [join(PACKAGE, 'apply-dist.sh'), stranger, '--only', 'version', '--apply'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    strangerOut = String(error.stdout || '') + String(error.stderr || '');
+  }
+  ok('13.11 CONTROL a stranger\'s edit still reads as drift',
+    strangerOut.includes('has been changed since this patch was written'));
+  ok('13.12 CONTROL and is not blamed on one of our steps',
+    !strangerOut.includes("this patcher's own step"));
+
+  /* CONTROL 2: a full run says all four, and says it only then. */
+  const full = freshSandbox();
+  const whole = run(full, ['--apply']);
+  ok('13.13 CONTROL a full run says all four steps applied',
+    whole.includes('All four steps applied: revoke, pending, version, pronouns'));
+  ok('13.14 CONTROL and only then are all three route lines claimed',
+    /all three route lines/i.test(whole));
+  ok('13.15 CONTROL a full run does not claim to be a single step',
+    !whole.includes('Applied STEP'));
+
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(stranger, { recursive: true, force: true });
+  rmSync(full, { recursive: true, force: true });
+}
+
 console.log(`account-people-truth patcher: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -192,7 +192,7 @@ if (!JSDOM) {
   ok('render: the note is announced as a note', note && note.getAttribute('role') === 'note');
   ok(
     'render: it names who locked it and when',
-    note && /Locked by your company — set by Priya Admin on 18 September 2026\./.test(note.textContent),
+    note && /Set by your company, so you cannot change it here\. Last changed by Priya Admin on 18 September 2026\./.test(note.textContent),
   );
   ok(
     'render: and says their own setting is what runs',

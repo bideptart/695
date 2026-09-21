@@ -6,16 +6,21 @@
     python3 install_c12.py --target /var/www/prod/default-api/dist --rollback
 
 WHAT IT DOES
-  1. Copies 18 NEW files into the tree. None of them exists there, and if one
+  1. Copies 20 NEW files into the tree. None of them exists there, and if one
      does with different bytes the install refuses rather than overwriting it.
-  2. Makes exactly THREE one-line edits to three existing files:
+  2. Makes exactly FIVE edits to five existing files:
        app.js                                    mounts /api/c12 and /api/user
        routers/callQueueRoute.js                 the licence gate on /save
        routers/TenantRouter/tenantDepartment.js  the room gate on /department/upsert
+       services/DeletedUserService.js            the 72-hour restore, guarded
+                                                 (two changes: decide at the
+                                                 top, write inside the
+                                                 transaction)
+       controllers/UserController.js             the restore route's opt-in
      Every other file the service has is left alone. There is nothing to do by
      hand afterwards except restart.
 
-WHY ONLY THREE
+WHY ONLY FIVE
   The gates used to be written inside two controllers. They are middleware now,
   so this package adds modules and inserts one term into one call. A package
   that rewrites somebody else's compiled controller is a package whose rollback
@@ -100,6 +105,74 @@ EDITS = [
             ", (0, responseHelper_1.catchErrors)(upsert));"
         ),
     },
+    # The 72-hour restore, once extensions are really unique. The soft-deleted
+    # row keeps its extension but the generated column is NULL while it is
+    # deleted, so the clash only surfaces at row.restore() - as a raw
+    # ER_DUP_ENTRY the service hands on as a 500. The guard runs first and
+    # refuses with a code and the holder's name. See C12RestoreService.
+    {
+        "path": "services/DeletedUserService.js",
+        "pre_md5": "5aa482d1d0080c5485ca901a376c6af1",
+        # TWO operations on this one file, and the split is the whole point.
+        # The first only DECIDES, at the top, where it cannot write anything.
+        # The second does the single UPDATE, inside the transaction that
+        # un-deletes the row, AFTER the 404, the 410 and the licence check have
+        # all had their chance to refuse. A refused restore changes nothing.
+        "ops": [
+            {
+                "block_from": "class DeletedUserService {",
+                "block_to": None,
+                "anchor": (
+                    "    static restore(company_uuid, uuid) {\n"
+                    "        return __awaiter(this, void 0, void 0, function* () {\n"
+                    "            var _a, _b;\n"
+                    "            yield this.purgeExpired(company_uuid);\n"
+                ),
+                "replace_with": (
+                    "    static restore(company_uuid, uuid, c12Options) {\n"
+                    "        return __awaiter(this, void 0, void 0, function* () {\n"
+                    "            var _a, _b;\n"
+                    "            yield this.purgeExpired(company_uuid);\n"
+                    "            " + MARKER + 'const c12Restore = yield require("./C12RestoreService")'
+                    ".planRestore(company_uuid, uuid, c12Options);\n"
+                    "            " + MARKER + "if (c12Restore.refusal) return c12Restore.refusal;\n"
+                ),
+            },
+            {
+                "block_from": "const transaction = yield database_1.sequelize.transaction();",
+                "block_to": None,
+                "anchor": "                yield row.restore({ transaction });\n",
+                "replace_with": (
+                    "                " + MARKER + "if (c12Restore.move) yield require(\"./C12RestoreService\")"
+                    ".applyMove(company_uuid, uuid, c12Restore.move, transaction);\n"
+                    "                yield row.restore({ transaction });\n"
+                ),
+            },
+        ],
+    },
+    # ... and the route that calls it, so the admin's "use the next free one"
+    # reaches the guard and the refusal's data reaches the screen. sendError's
+    # third argument is the body's `data`, which is where c12RefusalCode looks.
+    {
+        "path": "controllers/UserController.js",
+        "pre_md5": "b346ec0601c72e79bf94fdd17a98aa4d",
+        "block_from": "    restore(req, res) {",
+        "block_to": "    roles(req, res) {",
+        "anchor": (
+            "            const result = yield DeletedUserService_1.default.restore(company_uuid, uuid);\n"
+            "            if (!result.ok) {\n"
+            "                return _super.sendError.call(this, res, result.message, null, result.status);\n"
+            "            }\n"
+        ),
+        "replace_with": (
+            "            const result = yield DeletedUserService_1.default.restore(company_uuid, uuid, "
+            + MARKER + 'require("../services/C12RestoreService").restoreOptions(req));\n'
+            "            if (!result.ok) {\n"
+            "                return _super.sendError.call(this, res, result.message, "
+            + MARKER + "(result.data || null), result.status);\n"
+            "            }\n"
+        ),
+    },
 ]
 
 # A tree that has these is a default-api dist. A tree that has not is somebody
@@ -148,27 +221,39 @@ def strip_block_comments(text):
     return "".join(out)
 
 
-def block_of(text, edit):
+def ops_of(edit):
+    """The operations this edit makes to its file, in order.
+
+    Most edits are one anchored change and carry it inline. An edit that needs
+    TWO changes in the same file lists them under "ops", because one entry per
+    file is what lets `plan` read the file once and `apply` write it once - two
+    entries for one path would each patch the text the OTHER one started from,
+    and the second write would silently drop the first.
+    """
+    return edit.get("ops") or [edit]
+
+
+def block_of(text, op):
     """The region the anchor has to be in, as (start, end) offsets."""
     live = strip_block_comments(text)
-    start = live.find(edit["block_from"])
+    start = live.find(op["block_from"])
     if start < 0:
         return None
-    if edit["block_to"] is None:
+    if op["block_to"] is None:
         return (start, len(text))
-    end = live.find(edit["block_to"], start)
+    end = live.find(op["block_to"], start)
     if end < 0:
         return None
-    return (start, end + len(edit["block_to"]))
+    return (start, end + len(op["block_to"]))
 
 
-def anchor_count(text, edit):
+def anchor_count(text, op):
     """How many times the anchor appears inside the block, ignoring comments."""
-    span = block_of(text, edit)
+    span = block_of(text, op)
     if span is None:
         return None
     live = strip_block_comments(text)[span[0]:span[1]]
-    return live.count(edit["anchor"])
+    return live.count(op["anchor"])
 
 
 def load_manifest():
@@ -226,24 +311,38 @@ def plan(target, files):
         if actual != edit["pre_md5"]:
             edits.append((edit, "MD5 %s, expected %s" % (actual, edit["pre_md5"]), text))
             continue
-        count = anchor_count(text, edit)
-        if count is None:
-            edits.append((edit, "BLOCK NOT FOUND", text))
-        elif count != 1:
-            edits.append((edit, "ANCHOR APPEARS %d TIMES, expected 1" % count, text))
-        else:
-            edits.append((edit, "ready", text))
+        state = "ready"
+        for op in ops_of(edit):
+            count = anchor_count(text, op)
+            if count is None:
+                state = "BLOCK NOT FOUND"
+                break
+            if count != 1:
+                state = "ANCHOR APPEARS %d TIMES, expected 1" % count
+                break
+        edits.append((edit, state, text))
     return copies, edits
 
 
-def apply_edit(text, edit):
-    span = block_of(text, edit)
+def apply_op(text, op):
+    span = block_of(text, op)
     live = strip_block_comments(text)
-    at = live.find(edit["anchor"], span[0], span[1])
-    if "replace_with" in edit:
-        return text[:at] + edit["replace_with"] + text[at + len(edit["anchor"]):]
-    end = at + len(edit["anchor"])
-    return text[:end] + edit["insert_after"] + text[end:]
+    at = live.find(op["anchor"], span[0], span[1])
+    if "replace_with" in op:
+        return text[:at] + op["replace_with"] + text[at + len(op["anchor"]):]
+    end = at + len(op["anchor"])
+    return text[:end] + op["insert_after"] + text[end:]
+
+
+def apply_edit(text, edit):
+    """Every operation this edit makes, in order, to one running text.
+
+    Each op re-finds its own block in the text the previous op produced, so an
+    insertion above never shifts a later anchor out from under it.
+    """
+    for op in ops_of(edit):
+        text = apply_op(text, op)
+    return text
 
 
 def do_dry_run(target, files):

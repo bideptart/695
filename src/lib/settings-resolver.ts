@@ -55,6 +55,7 @@
 import { resolveEffectivePolicy, type EffectivePolicy } from '@/lib/effective-policy';
 import { featureFor, isLockable, type SettingLevel } from '@/lib/settings-features';
 import { readPath, ruleNodePath } from '@/lib/company-rule-flags';
+import { lockWordingFor } from '@/lib/settings-lock';
 import type { PolicyField } from '@/lib/company-policy-fields';
 
 /** Where the value in force came from. `default` means no level set one. */
@@ -324,8 +325,14 @@ const asDate = (when: string | null | undefined): string => {
 /**
  * What a locked control says. Never a bare "Locked".
  *
- * Every clause is dropped rather than faked when the store does not carry it:
- * `company_settings` records `updated_at` and no name, while
+ * It OPENS with the tier's own sentence from settings-lock.ts, and that is
+ * load-bearing rather than decorative. A greyed-out control that says "Locked
+ * by your company — set on 20 September 2026." names who and when and never
+ * says the person cannot change it here, which is the one thing they are
+ * looking at the control to find out. Journey 04 caught exactly that.
+ *
+ * Every clause after it is dropped rather than faked when the store does not
+ * carry it: `company_settings` records `updated_at` and no name, while
  * `site_policy_sections` records `updated_by_name` and `updated_at` both
  * (columns read on 181, 21 Sep 2026). Writing "set by an administrator" where
  * no name exists would be inventing a fact on a control that governs call
@@ -337,19 +344,13 @@ export const describeLock = (
 ): string => {
   if (!resolved.locked) return '';
 
-  const who =
-    resolved.lockedAt === 'company'
-      ? 'your company'
-      : String(officeName ?? '').trim() || 'your office';
-
   const name = String(resolved.lockedBy?.name ?? '').trim();
   const when = asDate(resolved.lockedBy?.when);
 
-  let sentence = `Locked by ${who}`;
-  if (name && when) sentence += ` — set by ${name} on ${when}`;
-  else if (name) sentence += ` — set by ${name}`;
-  else if (when) sentence += ` — set on ${when}`;
-  sentence += '.';
+  let sentence = lockWordingFor(resolved.lockedAt, officeName);
+  if (name && when) sentence += ` Last changed by ${name} on ${when}.`;
+  else if (name) sentence += ` Last changed by ${name}.`;
+  else if (when) sentence += ` Last changed on ${when}.`;
 
   /* The lock-with-no-value case, said plainly. Leaving it out is how somebody
      assumes the company replaced their choice when it did not. */

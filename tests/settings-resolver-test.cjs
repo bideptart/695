@@ -136,8 +136,12 @@ ok('2 · and the person cannot change it', t2.locked === true && t2.editable ===
 is('2 · the screen knows which level did it', t2.lockedAt, 'company');
 is('2 · and who', t2.lockedBy.name, 'Priya Nair');
 ok('2 · the sentence names them and the date',
-  describeLock(t2) === 'Locked by your company — set by Priya Nair on 18 September 2026.');
+  describeLock(t2) === 'Set by your company, so you cannot change it here. Last changed by Priya Nair on 18 September 2026.');
 ok('2 · it is NOT a bare "Locked"', describeLock(t2).length > 'Locked'.length + 20);
+/* Journey 04. The sentence said who locked it and when, and never said the
+   person cannot change it here - the one thing they opened the control to
+   find out. A locked control that does not say why is an honesty regression. */
+ok('2 · and it says WHY the control is greyed out', describeLock(t2).includes('you cannot change it here'));
 is('2 · this is not the freeze case: their value was replaced', t2.freezesOwnValue, false);
 
 /* An OFFICE lock with a value, same shape. FIXTURE-ONLY: no office on the
@@ -152,7 +156,11 @@ const t2Office = resolveSetting({
 is('2 · an office lock wins over the person too', recordingOn(t2Office), true);
 is('2 · and is attributed to the office, not the company', t2Office.lockedAt, 'office');
 ok('2 · named with the office, so they ask the right administrator',
-  describeLock(t2Office, 'Delhi') === 'Locked by Delhi — set by Sam Doyle on 19 September 2026.');
+  describeLock(t2Office, 'Delhi') === 'Set by Delhi, so you cannot change it here. Last changed by Sam Doyle on 19 September 2026.');
+/* CONTROL: with no office name we must not invent one, and the sentence must
+   still carry the reason. */
+ok('2 · an unnamed office still says who and why',
+  describeLock(t2Office) === 'Set by your office, so you cannot change it here. Last changed by Sam Doyle on 19 September 2026.');
 is('2 · the tag names the office', sourceTag(t2Office, 'Delhi'), 'From Delhi');
 
 /* A company lock outranks an office one — the deployed precedence, not a

@@ -19,7 +19,7 @@
     },
     {
       "path": "lib/c12/callerIdName.js",
-      "md5": "1efe9514240a2ab3bb133002ece71857"
+      "md5": "47066eb32266ba945080c21262ff9d33"
     },
     {
       "path": "lib/c12/contactCentreLicences.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "lib/c12/refusalStatus.js",
-      "md5": "386af632c37d80325a8dd2158249a83c"
+      "md5": "7caab5f08fd47be04ac9b9a3943ac68a"
     },
     {
       "path": "lib/c12/roomOperators.js",
@@ -76,6 +76,10 @@
     {
       "path": "services/C12MembershipService.js",
       "md5": "dd3da49aafd8f2be2cf36555de02e9ef"
+    },
+    {
+      "path": "services/C12RestoreService.js",
+      "md5": "02c8fbdb5c3c6880de78776964e7ef90"
     }
   ]
 }

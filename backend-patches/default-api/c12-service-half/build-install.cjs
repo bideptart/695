@@ -42,19 +42,17 @@ const HERE = __dirname;
 const REPO = path.resolve(HERE, "..", "..", "..");
 const OUT = path.join(HERE, "install");
 
-/* Where the C12 TypeScript lives. A default-api checkout carrying this lane's
-   commit; MCM_API_SRC overrides for anybody whose worktree is elsewhere. */
-const API_CANDIDATES = [
-    process.env.MCM_API_SRC,
-    "/tmp/claude-0/-home-ucaas-mycountrymobile-web/c51856cb-f6b6-4531-abb6-f0a66a42ff3e/scratchpad/c12dep/default-api",
-    "/home/ucaas/UCAAS/mcm-repos/default-api",
-].filter(Boolean);
-
-const API = API_CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "src", "lib", "c12", "mount.ts")));
-if (!API) {
-    console.error("REFUSED: no default-api checkout carrying src/lib/c12/mount.ts. Set MCM_API_SRC.");
+/* Where the C12 TypeScript lives. api-source.cjs extracts it from this
+   package's own patch, so no checkout of default-api is needed; MCM_API_SRC
+   overrides for anybody who wants a real worktree used instead. */
+const { resolveApiSource } = require("./api-source.cjs");
+const source = resolveApiSource();
+if (!source.ok) {
+    console.error(`REFUSED: no C12 TypeScript to build from - ${source.why}`);
     process.exit(2);
 }
+const API = source.dir;
+console.log(`building from ${API}  (${source.from})`);
 
 let esbuild;
 try {
@@ -87,6 +85,7 @@ const MODULES = [
     "services/C12ExtensionService",
     "services/C12ManagerService",
     "services/C12MembershipService",
+    "services/C12RestoreService",
 ];
 
 /** `@/models/User` seen from `services/X.js` becomes `../models/User`. */

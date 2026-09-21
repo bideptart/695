@@ -173,9 +173,12 @@ const AuthLayout = () => {
           empty column beside it. */}
       <div className={`h-full min-w-0 w-full p-0 ${hasRail ? 'md:pl-20' : ''}`}>
         <Header />
-        <div className="mcm-app-content flex h-full min-h-0 min-w-0 w-full">
+        {/* Every signed-in screen had a banner and a navigation and no <main>,
+            so "skip to the content" had nothing to skip to and a screen reader
+            had no way to jump past the rail and the header on every page. */}
+        <main id="mcm-main" className="mcm-app-content flex h-full min-h-0 min-w-0 w-full">
           <SuspenseOutlet />
-        </div>
+        </main>
       </div>
       {/* <Dialer {...{ isDialerDrawerOpen, setIsDialerDrawerOpen, isDialerOpen, setIsDialerOpen }} /> */}
       {hoursNotice ? (

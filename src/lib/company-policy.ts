@@ -31,7 +31,12 @@ import {
 import { readRuleFlags } from '@/lib/company-rule-flags';
 import { useUser } from '@/hooks/use-user';
 import { listOfficePolicies, type OfficePolicyRows } from '@/lib/site-policy-api';
-import { LOCK_WORDING, officeNodeFor, resolveFieldLock, type LockTier } from '@/lib/settings-lock';
+import {
+  LOCK_WORDING,
+  officeNodeFor,
+  resolveFieldLock,
+  type LockTier,
+} from '@/lib/settings-lock';
 import { describeFieldLock } from '@/lib/effective-policy';
 import { featureFor, type PersonColumn } from '@/lib/settings-features';
 import {
@@ -58,9 +63,8 @@ export const GREETING_SLOTS = [
 
 export type GreetingSlot = (typeof GREETING_SLOTS)[number];
 
-/* Said at a control the company rule has greyed out, so a disabled control is
-   not mistaken for a broken one. One sentence, used word for word. */
-export const COMPANY_LOCK_WORDING = 'Set by your company, so you cannot change it here.';
+/* Re-exported, not re-declared: the sentence lives in settings-lock.ts. */
+export { COMPANY_LOCK_WORDING } from '@/lib/settings-lock';
 
 export interface CompanyPolicy {
   /* True once a company record OR an office policy exists and its flags are
