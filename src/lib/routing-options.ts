@@ -32,10 +32,18 @@ export interface RoutingConfiguration {
 }
 
 export interface RoutingOptions {
-  open?: Partial<RoutingConfiguration> | null;
-  closed?: Partial<RoutingConfiguration> | null;
+  open?: RoutingConfiguration | null;
+  closed?: RoutingConfiguration | null;
   /* Holidays select the closed configuration. Kept explicit so an admin can see it. */
   holidays_follow?: RoutingState;
+}
+
+/* What readRoutingOptions returns: both halves present, each either a complete
+   configuration or an explicit null meaning "nothing is set for that state". */
+export interface ResolvedRoutingOptions {
+  open: RoutingConfiguration | null;
+  closed: RoutingConfiguration | null;
+  holidays_follow: RoutingState;
 }
 
 export interface HolidayHit {
@@ -57,7 +65,7 @@ export interface ResolveRoutingInput {
   hours?: any;
   /* Extra holidays from the company calendar, merged with hours.holidays. */
   extraHolidays?: any[];
-  routing?: RoutingOptions | null;
+  routing?: any;
   /* A manual "we are closed now" switch, when one is ever added. */
   override?: RoutingState | null;
 }
@@ -348,7 +356,7 @@ export const readConfiguration = (raw: any): RoutingConfiguration | null => {
   };
 };
 
-export const readRoutingOptions = (raw: any): RoutingOptions | null => {
+export const readRoutingOptions = (raw: any): ResolvedRoutingOptions | null => {
   if (!isObject(raw)) return null;
   const open = readConfiguration(raw.open);
   const closed = readConfiguration(raw.closed);
