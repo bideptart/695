@@ -16,6 +16,8 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import AddNewRole from '@/pages/admin-settings/roles/add-new-role';
 import AssignUsersModal from '@/pages/admin-settings/roles/assign-users-modal';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import CompanyRoleTreePanel from '@/pages/admin-settings/roles/company-role-tree-panel';
+import RoleDifferenceBadge from '@/pages/admin-settings/roles/role-difference-badge';
 import {
   OWNER_ROLE_KEY,
   isOwnerRole,
@@ -75,11 +77,16 @@ const Roles = () => {
   const { user } = useUser();
   const { pathname } = useLocation();
   const isAdmin = user?.user_info?.role === 'ADMIN';
+  const companyUuid = String(
+    (user as any)?.company_info?.uuid || (user as any)?.company_uuid || '',
+  ).trim();
   /* The same component serves /directory?view=roles. The access-control step
      strip belongs to the Admin area, where the other steps live. */
   const inAdminArea = pathname.startsWith('/admin-settings');
 
   const [search, setSearch] = useState('');
+  /* C1: the role whose per-company tree is open below the table, if any. */
+  const [tuningRole, setTuningRole] = useState('');
   const [editing, setEditing] = useState<Role | null>(null);
   const [creating, setCreating] = useState(false);
   const [assigning, setAssigning] = useState<Role | null>(null);
@@ -249,6 +256,8 @@ const Roles = () => {
                       <span className={system ? 'tag neu' : 'tag acc'}>
                         {owner ? 'Built in · owner' : role.predefined_key ? 'Predefined' : system ? 'Built in' : 'Custom'}
                       </span>
+                      {/* How far this company's copy has drifted from the standard one. */}
+                      <RoleDifferenceBadge roleName={String(role?.name || '')} companyUuid={companyUuid} />
                     </td>
                     <td className="num">
                       {owner && role?.user_count === undefined ? '—' : usersOn(role)}
@@ -352,6 +361,25 @@ const Roles = () => {
                             <Ic n="sliders" size={12} />
                           </button>
                         ) : null}
+                        {/* C1's per-company tree. The panel feature-detects the
+                            server half and stays read-only, saying so, until it
+                            is there — see company-role-tree-panel.tsx. */}
+                        {isAdmin && !owner ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`Tune ${roleDisplayName(role?.name)} for this company`}
+                            aria-label={`Tune ${roleDisplayName(role?.name)} for this company`}
+                            aria-expanded={tuningRole === String(role?.name || '')}
+                            onClick={() =>
+                              setTuningRole((open) =>
+                                open === String(role?.name || '') ? '' : String(role?.name || ''),
+                              )
+                            }
+                          >
+                            <Ic n="shield" size={12} />
+                          </button>
+                        ) : null}
                         {isAdmin && !system ? (
                           <button
                             type="button"
@@ -376,6 +404,10 @@ const Roles = () => {
             )}
           </tbody>
         </table>
+
+        {tuningRole ? (
+          <CompanyRoleTreePanel roleName={tuningRole} onClose={() => setTuningRole('')} />
+        ) : null}
       </DirectoryPage>
 
       {/* A popup, the same one Add people uses.
