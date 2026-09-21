@@ -37,7 +37,7 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import { requiredString } from '@/lib/schema';
 import { useGetIVR, useGetSite } from '@/hooks/common';
 import OpenClosedRouting from '@/components/custom/open-closed-routing';
-import { readRoutingOptions } from '@/lib/routing-options';
+import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options';
 import { dedupeMembers } from '@/lib/queue-members';
 
 const baseValueSchema = yup.object({
@@ -373,6 +373,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
           data={{ settings: forward_call_actions }}
           customClass="min-h-0"
           origin="department"
+          closedHoursOwnedElsewhere
         />
         {/* C13: the closed-hours behaviour as a thing to set, not an absence. */}
         <OpenClosedRouting
@@ -530,7 +531,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
           },
           personal: false,
         },
-        routing_options: readRoutingOptions(routing_options),
+        /* C13: the new field if this group has one, otherwise its existing
+           closed-hours destination read as a closed configuration. */
+        routing_options: initialRoutingOptions(routing_options, operational_hours),
         settings: {
           operational_hours: {
             ...operational_hours,
