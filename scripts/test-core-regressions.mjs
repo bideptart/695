@@ -271,6 +271,12 @@ try {
      unwrapping one level too few, which returned undefined for every field
      with no error anywhere. */
   run(process.execPath, [join(root, 'tests/c12-api-test.cjs')]);
+  /* D1 of the C12 audit: two packages shipped two DIFFERENT copies of
+     20260921100000-c12-extension-pool.js and the deploy order named the broken
+     one. This asserts exactly one package defines each C12 migration, and
+     rehearses the surviving index over 181's data shape with the old plain
+     index as the mutant. A model of MySQL, not MySQL, and it says so. */
+  run(process.execPath, [join(root, 'tests/c12-migration-index-test.cjs')]);
   /* The six C12 screens read as text: every control is behind the probe, every
      one that stays visible when the server has not got the routes still wears
      the honest label, and nobody writes a softer wording of a sentence that

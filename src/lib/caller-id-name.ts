@@ -172,6 +172,28 @@ export const callerIdNameOrigin = (resolution: CallerIdNameResolution): string =
 };
 
 /**
+ * WHICH SETTING WINS, said once, for every screen that can set a name.
+ *
+ * The spec has two answers in it. SPEC:191 calls the company caller-ID name
+ * Global and "always locked, nothing below may set it"; SPEC:946 and PACK:521
+ * require a number to override it, and the owner's own acceptance test for C12
+ * is the override working. The override is what is built, so this is the
+ * sentence that stops three screens each describing the order differently.
+ *
+ * The real order, top down, as the switch resolves it:
+ *   1. the OFFICE (location) caller-ID rule, when it is set to CUSTOM or to
+ *      withhold. C12 adds nothing when that rule has already decided
+ *      (c12_caller_id_name.py returns [] in both cases)
+ *   2. the NUMBER's own name
+ *   3. the COMPANY name
+ *   4. nothing - the call goes out exactly as it does today
+ */
+export const CALLER_ID_NAME_PRECEDENCE =
+  'If the office this call comes from has its own caller-ID rule, that rule wins '
+  + 'and nothing here changes the call. Otherwise the number\'s own name wins over '
+  + 'the company name, and the company name is used when the number has none.';
+
+/**
  * The sentence the screen must carry. Kept here so the office, company and
  * number screens cannot each write a softer version of it.
  */

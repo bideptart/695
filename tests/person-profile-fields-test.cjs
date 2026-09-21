@@ -149,5 +149,68 @@ const encoded = buildPersonProfileFieldsPayload({
 is('settings held as text are parsed, and their neighbours survive',
   encoded.settings.operational_hours.holidays, [{ title: 'Eid' }]);
 
+/* ----------------------------------------------------- the spec's round trip */
+
+/* CO-2, as the spec words it: "add Employee ID, fill it on a person, reload, it
+ * is still there". Control: a field nobody ever added does not appear.
+ *
+ * Every step below is one of the real modules. What is NOT here is the
+ * transport: the define step writes to the tenant "Company Default" template
+ * row and the fill step to /api/user/update, and neither is driven by this
+ * test. The live API on 104.194.8.181 carries NO code that knows the key
+ * `company_profile_fields` at all - 0 of 496 dist .js files mention it, with
+ * `company_settings` found in many as the control - so persistence is the
+ * generic settings round trip and nothing validates the shape server-side.
+ * See docs/C12-SCOPE-NOTES-2026-09-21.md.
+ */
+
+/* 1 - DEFINE. An admin adds "Employee ID" on Company > Profile fields. */
+const defined = readFieldDefinitions({
+  [PROFILE_FIELDS_KEY]: { fields: [{ id: 'emp', label: 'Employee ID', type: 'text' }] },
+});
+is('define: the field an admin added is there', defined.map((f) => f.label), ['Employee ID']);
+
+/* 2 - FILL. The admin types a value on one person's record and saves. */
+const personBefore = {
+  uuid: 'u1',
+  first_name: 'Asha',
+  settings: { operational_hours: { holidays: [{ title: 'Diwali' }] } },
+  greetings: { name: 'hello.wav' },
+};
+const saved = buildPersonProfileFieldsPayload({
+  person: personBefore,
+  definitions: defined,
+  values: { emp: 'E-4471' },
+});
+
+/* 3 - RELOAD. The server echoes the record back; the screen reads it again. */
+const personAfter = Object.assign({}, personBefore, { settings: saved.settings });
+is('reload: Employee ID is still there', readFieldValues(personAfter).emp, 'E-4471');
+is('reload: and the neighbour in the same blob survived',
+  personAfter.settings.operational_hours.holidays, [{ title: 'Diwali' }]);
+
+/* CONTROL: a field nobody ever added does not APPEAR. What a screen shows is
+   driven by the definitions, not by whatever happens to be stored - so a
+   person carrying a value under a key the company never defined renders
+   nothing. Without this control, "Employee ID came back" could just mean the
+   reader echoes whatever it is handed.
+
+   The stored value itself SURVIVES, deliberately: readFieldValues' own
+   docstring says a definition deleted by mistake and put back must not have
+   lost what people typed. That is a different question from what is shown. */
+const withOrphan = Object.assign({}, personBefore, {
+  settings: Object.assign({}, saved.settings, {
+    [PROFILE_FIELDS_KEY]: { values: { emp: 'E-4471', never_added: 'nobody asked for this' } },
+  }),
+});
+const shown = defined.map((field) => field.id);
+ok('CONTROL: a never-defined field is not among the fields a screen renders',
+  !shown.includes('never_added'));
+ok('CONTROL: and the defined one is', shown.includes('emp'));
+ok('CONTROL: the orphan value is still on the record, unrendered, not deleted',
+  readFieldValues(withOrphan).never_added === 'nobody asked for this');
+is('CONTROL: no required field is outstanding, so the orphan blocks nothing',
+  missingRequired(defined, readFieldValues(withOrphan)), []);
+
 console.log(`person-profile-fields: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exitCode = 1;

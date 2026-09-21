@@ -10,6 +10,7 @@ import { handleAlert } from '@/lib/utils';
 import { getSection, saveSection } from '@/lib/company-settings-api';
 import {
   CALLER_ID_DISPLAY_CAVEAT,
+  CALLER_ID_NAME_PRECEDENCE,
   CALLER_ID_NAME_MAX,
   CALLER_ID_NAME_SECTION,
   checkCallerIdName,
@@ -215,6 +216,7 @@ const CompanyCallerIdName = () => {
           className="mt-2 rounded-md border border-gray-200 bg-gray-50 p-2.5"
         >
           <p className="text-xs text-gray-700">{CALLER_ID_DISPLAY_CAVEAT}</p>
+          <p className="text-xs text-gray-700">{CALLER_ID_NAME_PRECEDENCE}</p>
         </div>
 
         <div className="mt-4 flex items-center gap-2">

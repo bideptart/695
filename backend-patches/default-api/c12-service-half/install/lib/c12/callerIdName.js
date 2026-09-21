@@ -19,6 +19,7 @@ var callerIdName_exports = {};
 __export(callerIdName_exports, {
   CALLER_ID_DISPLAY_CAVEAT: () => CALLER_ID_DISPLAY_CAVEAT,
   CALLER_ID_NAME_MAX: () => CALLER_ID_NAME_MAX,
+  CALLER_ID_NAME_PRECEDENCE: () => CALLER_ID_NAME_PRECEDENCE,
   CALLER_ID_NAME_SECTION: () => CALLER_ID_NAME_SECTION,
   callerIdNameOrigin: () => callerIdNameOrigin,
   checkCallerIdName: () => checkCallerIdName,
@@ -86,11 +87,13 @@ const callerIdNameOrigin = (resolution) => {
   if (resolution.source === "company") return "Using the company default.";
   return "No name is sent. Calls go out exactly as they do today.";
 };
+const CALLER_ID_NAME_PRECEDENCE = "If the office this call comes from has its own caller-ID rule, that rule wins and nothing here changes the call. Otherwise the number's own name wins over the company name, and the company name is used when the number has none.";
 const CALLER_ID_DISPLAY_CAVEAT = "This is the name we send with the call. Whether the person you are calling sees it is decided by their phone company, not by us. In the United States and Canada the name is not carried with the call at all: it is looked up in the carrier's own CNAM directory, and being listed there is a separate registration we do not do for you.";
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   CALLER_ID_DISPLAY_CAVEAT,
   CALLER_ID_NAME_MAX,
+  CALLER_ID_NAME_PRECEDENCE,
   CALLER_ID_NAME_SECTION,
   callerIdNameOrigin,
   checkCallerIdName,

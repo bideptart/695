@@ -72,21 +72,64 @@ It does **not** restart `fs-xml-api`. The service is a long-lived Python
 process and will not see the new module until somebody restarts it. That
 restart is a deploy and needs the owner's approval.
 
-### Rehearsal, 21 September 2026
+### Rehearsal, re-cut 21 September 2026 at 14:43 UTC
 
-Against a copy of the live file taken read-only from 181,
-md5 `390acb4386a1696ad8fb7ade24bd4449`:
+**The pins below moved once already today.** This package was first measured
+against `390acb4386a1696ad8fb7ade24bd4449`, the 20 September file. At **14:02
+UTC on 21 September** another session, not part of this programme, applied three
+unrelated patches (`xferloopback`, `dialledxfer`, `vmemail`) to
+`/opt/fs-xml-api-1.2.5/dialplan_service.py` on 181 and restarted `fs-xml-api`.
+Everything here is re-derived against what is there now, read read-only:
+
+| | |
+|---|---|
+| md5 | **`22be917025c0fb7b5d84f815a3f76630`** |
+| size | 310,231 bytes, 6,945 lines |
+| mtime | 2026-09-21 14:02:59 UTC (read at 14:18 UTC) |
+
+**The anchors were re-derived BY CONTENT, not by line number.** Each anchor
+string was counted in today's file and must occur exactly once:
+
+| Anchor | Occurrences today |
+|---|---|
+| `_site_caller_id_cache = {}` (the import anchor) | **1** |
+| the two-line `site_actions, caller_id = site_caller_id_actions(...)` call | **1** |
+| *CONTROL* `def c12_no_such_function(` | **0** |
+
+The control matters: a count of 1 proves nothing unless the same counter
+returns 0 for something that is genuinely absent.
+
+Full lifecycle against a local copy of today's bytes, on **215**:
 
 ```
---check          md5 unchanged
---apply          md5 -> d73e84e51569b28416e03abb4315d71e, py_compile passed
---apply again    "already patched ... nothing to do"
---rollback       md5 -> 390acb4386a1696ad8fb7ade24bd4449  (the original, exactly)
---rollback again REFUSED, rc 3
+start            md5 22be917025c0fb7b5d84f815a3f76630
+--check          exit 0, "Nothing was written", md5 unchanged
+--apply          md5 -> 588efc1776e44446f28479cfc9829bff, backup in the same step, py_compile passed
+  ../c12-room-operators --apply stacked on top
+                 md5 -> f3e2cf4be1306e5885cf859f61f957a8, py_compile passed
+  --apply again  "already patched ... nothing to do", byte-identical
+  rollback both, in reverse
+                 md5 -> 588efc1776e44446f28479cfc9829bff, then
+                 md5 -> 22be917025c0fb7b5d84f815a3f76630 (the original, exactly)
+--rollback again REFUSED, exit 3, "does not carry this patch"
 ```
 
-It was also proved to stack with `../c12-room-operators/`: both applied, both
-reversed, and the file came back to the same original md5.
+**These pins will move again, and re-cutting them is the release-engineering
+step on the day of deploy — not this package's claim.** The live file changed
+three times on 21 September alone. Before applying anything: re-read the file,
+re-run the chain, and compare. This patcher checks its anchors rather than a
+pinned md5 at `--apply`, so it survives a file that has moved as long as its two
+anchors still occur once; it is the **rollback** that verifies the md5 of what
+it wrote.
+
+The order this package sits in, when the other switch packages are also going
+on, is the chain table in
+`backend-patches/switch/c14-switch-policy-parity/README.md` §1.1, produced by
+that lane on 215 against the same bytes:
+`22be9170` -> C4 `871cb888` -> C13 `4fee6366` -> C14 `688521d7` -> **C12
+caller-id-name `d18eeec8`** -> **C12 room-operators `6b1ccf67`**. That lane also
+re-counted every switch package's anchors by content and records both C12
+packages as still fitting today's bytes.
 
 ## Before this can be deployed
 

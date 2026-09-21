@@ -28,10 +28,13 @@
  *     model declares one (src/models/User.ts:269) but the live table carries
  *     only PRIMARY, uuid and a non-unique company_uuid. So the database is not
  *     the backstop anybody assumed it was.
- *   - There are 0 duplicate (company_uuid, extension) pairs live today, so the
- *     index can be added without a repair first. The dry-run report in
- *     backend-patches/default-api/c12-extension-pool/ is what proves that again
- *     on the day of the migration.
+ *   - 0 duplicate (company_uuid, extension) pairs among LIVE people, and 1815
+ *     over ALL rows. A unique index has no WHERE, and soft-deleted people keep
+ *     the extensions live people now hold, so a plain index would have failed
+ *     with ER_DUP_ENTRY. It is over a generated column that is NULL for a
+ *     soft-deleted row and for a blank extension. The dry-run report in
+ *     backend-patches/default-api/c12-service-half/ reports both counts and is
+ *     what proves it again on the day of the migration.
  *
  * RESERVED CODES — where the list comes from, honestly
  *
