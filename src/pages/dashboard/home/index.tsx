@@ -178,7 +178,7 @@ const Home = () => {
       key: 'ai',
       label: 'Turn on AI receptionist',
       done: (aiReceptionists || []).some((row: any) => String(row?.status || '').toLowerCase() === 'active'),
-      to: '/admin-settings/knowledge/ai-receptionist',
+      to: '/admin-settings/captain/assistants',
     },
   ];
   /* Right column, from the same queue rows and roster the board uses. */

@@ -211,6 +211,51 @@ else
   rm -rf "$CSSTMP"
 fi
 
+say "4c. does this checkout contain what is live now?"
+# The failure this prevents, observed 19 Sep, twice in one afternoon. Step 4b
+# compares stylesheets, and it passed both times: the work that was lost was
+# mostly JavaScript and page-chunk CSS, which 4b never reads. At 14:19 a build
+# of bb1bc63 went out without the 48 UI commits that were live; at 14:47 a build
+# of feature/fax-line-on-person went out without those AND without bb1bc63.
+#
+# What actually distinguishes those builds is ancestry. Every deploy writes the
+# commit it shipped to the worklog. If that commit is not in the history of the
+# one about to ship, this build is missing something the site is serving now -
+# whatever it looks like on disk. Replayed against the log, this stops both of
+# those deploys and passes every legitimate one.
+DEPLOY_LOG=/var/log/mcm-web-deploys.log
+LIVE_COMMIT=$(grep 'result=ok' "$DEPLOY_LOG" 2>/dev/null | tail -1 | grep -oE 'commit=[0-9a-f]+' | cut -d= -f2)
+if [ -z "$LIVE_COMMIT" ]; then
+  echo "   (no record of what is live - skipping)"
+elif ! git -C "$HERE" cat-file -e "${LIVE_COMMIT}^{commit}" 2>/dev/null; then
+  echo "   live was deployed from $LIVE_COMMIT, which this checkout has never seen."
+  echo "   It came from another branch or another repository; this build cannot"
+  echo "   contain it."
+  if [ "${MCM_ALLOW_REVERT:-0}" != "1" ]; then
+    die "fetch and merge the branch that $LIVE_COMMIT came from, then build again.
+  If you really mean to replace what is live, re-run with MCM_ALLOW_REVERT=1."
+  fi
+  echo "   MCM_ALLOW_REVERT=1 - continuing anyway"
+elif ! git -C "$HERE" merge-base --is-ancestor "$LIVE_COMMIT" HEAD; then
+  MISSING_N=$(git -C "$HERE" rev-list --count "HEAD..$LIVE_COMMIT")
+  echo "   live is $LIVE_COMMIT, and this build is missing $MISSING_N of its commits:"
+  git -C "$HERE" log --oneline "HEAD..$LIVE_COMMIT" | head -10 | sed 's/^/     /'
+  [ "$MISSING_N" -gt 10 ] && echo "     ... and $((MISSING_N - 10)) more"
+  if [ "${MCM_ALLOW_REVERT:-0}" != "1" ]; then
+    die "this build would take those commits off the live site. Merge $LIVE_COMMIT
+  into this branch first. If removing them is the point, re-run with
+  MCM_ALLOW_REVERT=1."
+  fi
+  echo "   MCM_ALLOW_REVERT=1 - continuing anyway"
+else
+  echo "   yes - $LIVE_COMMIT is in this build's history"
+fi
+if [ -n "$(git -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  echo "   NOTE: this checkout has uncommitted changes. The worklog will record"
+  echo "   HEAD, which understates what ships - commit before deploying, or the"
+  echo "   next person's 4c check cannot see this change."
+fi
+
 if [ $APPLY = 0 ]; then
   echo
   echo "Nothing was changed. Re-run with --apply (as root) when you are ready."

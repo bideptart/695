@@ -33,6 +33,15 @@ export interface PendingPurchase {
   didNumber: string;
   startedAt: number;
   isFax?: boolean;
+  /* Who this line was bought FOR, when it was bought from their row rather
+     than from the numbers page.
+
+     A fax number cannot be assigned at purchase: the purchase only authorizes a
+     card, and the number does not exist until the webhook provisions it. So the
+     intention is written down here and acted on when the number turns up. Kept
+     on the pending record rather than in a variable so it survives the reload
+     that happens while somebody waits - which is most of them. */
+  assignTo?: { uuid: string; name: string } | null;
 }
 
 export interface PendingPurchaseView extends PendingPurchase {
@@ -62,10 +71,43 @@ const writeRaw = (rows: PendingPurchase[]): void => {
   }
 };
 
+/* MERGES, deliberately. An earlier version replaced, and that cost the whole
+   feature: the checkout writes a record for every fax purchase, and the dialog
+   that knows WHO the line is for writes its own a moment earlier. Replacing
+   meant the second write erased `assignTo` microseconds after the first set it,
+   so the number always arrived unassigned - the exact bug buying-from-a-person
+   exists to prevent.
+
+   Merging makes the outcome independent of which write lands last, which is the
+   property that was actually missing. A field the new record does not carry is
+   kept from the old one; the earliest `startedAt` wins, because it is the one
+   the customer has been waiting since. */
 export const rememberPendingPurchase = (purchase: PendingPurchase): void => {
   const wanted = digitsOf(purchase.didNumber);
   if (!wanted) return;
-  writeRaw([...readRaw().filter((p) => digitsOf(p.didNumber) !== wanted), purchase]);
+
+  const rows = readRaw();
+  const existing = rows.find((p) => digitsOf(p.didNumber) === wanted);
+  const merged: PendingPurchase = {
+    ...existing,
+    ...purchase,
+    startedAt: Math.min(
+      Number(existing?.startedAt) || purchase.startedAt,
+      purchase.startedAt,
+    ),
+    assignTo: purchase.assignTo ?? existing?.assignTo ?? null,
+    isFax: purchase.isFax ?? existing?.isFax,
+  };
+
+  writeRaw([...rows.filter((p) => digitsOf(p.didNumber) !== wanted), merged]);
+};
+
+/** The record for one number, so a caller can act on an intention it did not
+    itself write - the checkout needs the assignee the dialog recorded. */
+export const getPendingPurchase = (didNumber: string): PendingPurchase | null => {
+  const wanted = digitsOf(didNumber);
+  if (!wanted) return null;
+  return readRaw().find((p) => digitsOf(p.didNumber) === wanted) ?? null;
 };
 
 export const forgetPendingPurchase = (didNumber: string): void => {

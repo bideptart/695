@@ -21,6 +21,7 @@ var pending_number_purchases_exports = {};
 __export(pending_number_purchases_exports, {
   PROVISIONING_TIMEOUT_MS: () => PROVISIONING_TIMEOUT_MS,
   forgetPendingPurchase: () => forgetPendingPurchase,
+  getPendingPurchase: () => getPendingPurchase,
   reconcilePendingPurchases: () => reconcilePendingPurchases,
   rememberPendingPurchase: () => rememberPendingPurchase,
   viewPendingPurchases: () => viewPendingPurchases
@@ -46,7 +47,24 @@ var writeRaw = (rows) => {
 var rememberPendingPurchase = (purchase) => {
   const wanted = digitsOf(purchase.didNumber);
   if (!wanted) return;
-  writeRaw([...readRaw().filter((p) => digitsOf(p.didNumber) !== wanted), purchase]);
+  const rows = readRaw();
+  const existing = rows.find((p) => digitsOf(p.didNumber) === wanted);
+  const merged = {
+    ...existing,
+    ...purchase,
+    startedAt: Math.min(
+      Number(existing?.startedAt) || purchase.startedAt,
+      purchase.startedAt
+    ),
+    assignTo: purchase.assignTo ?? existing?.assignTo ?? null,
+    isFax: purchase.isFax ?? existing?.isFax
+  };
+  writeRaw([...rows.filter((p) => digitsOf(p.didNumber) !== wanted), merged]);
+};
+var getPendingPurchase = (didNumber) => {
+  const wanted = digitsOf(didNumber);
+  if (!wanted) return null;
+  return readRaw().find((p) => digitsOf(p.didNumber) === wanted) ?? null;
 };
 var forgetPendingPurchase = (didNumber) => {
   const wanted = digitsOf(didNumber);
@@ -77,6 +95,7 @@ var reconcilePendingPurchases = (liveNumbers) => {
 0 && (module.exports = {
   PROVISIONING_TIMEOUT_MS,
   forgetPendingPurchase,
+  getPendingPurchase,
   reconcilePendingPurchases,
   rememberPendingPurchase,
   viewPendingPurchases

@@ -344,21 +344,30 @@ var PRODUCTS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
 var PRODUCT_NAME = {
   BUSINESS: "Business phone",
+  CX: "Support",
   SUPPORT: "Contact centre",
   SELL: "Sales dialer",
   AI: "AI agent"
 };
 var PRODUCT_BLURB = {
   BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
+  CX: "A contact centre with real-time AI, for a team whose job is answering customers.",
   SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
   SELL: "Dial through a list, keep the talking time, log every outcome.",
-  AI: "An agent that answers chats and calls on its own, day and night."
+  /* Chat only, on purpose. The voice half of this product has not carried a
+     call since 26 August and the switch it needs has no credentials on the
+     host, so "answers calls" is a sentence we cannot stand behind today. The
+     moment the voice runtime is provably back, the missing clause goes back
+     in here and the `ai.VOICE` row in the comparison is flipped on in the
+     record - one word here, one flag there, no new mechanism. */
+  AI: "An agent that answers your web chat on its own, from your own documents, and hands over to a person when it should."
 };
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
   SELL: "sales-dialer",
   AI: "ai-agent"
@@ -370,6 +379,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";
@@ -397,9 +407,13 @@ var priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
-  const monthly = num(monthlyCost?.original_price);
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
   if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: "quote", reason: "discounted month above the list month" };
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
   const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
@@ -424,7 +438,15 @@ var priceView = (plan, cycle) => {
       savePct: savePct > 0 ? savePct : null
     };
   }
-  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  const monthSavePct = monthlyList !== null && monthlyList > 0 && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: "priced",
+    cycle: "MONTHLY",
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null
+  };
 };
 var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var tierLabel = (plan) => {
@@ -452,16 +474,39 @@ var countryList = (plan) => {
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.length} countries`;
 };
+var QUOTE_BULLETS = {
+  BUSINESS: [
+    "Everything in the plans beside it, without the seat ceiling",
+    "Volume pricing, invoicing and a signed agreement",
+    "A named contact for onboarding and support"
+  ],
+  /* The AI lines, and what each one is standing on:
+       documents/FAQs/website - src/pages/admin-settings/captain/documents.tsx
+         and faqs.tsx, both against the live captain-api, plus the site crawl
+         at /api/ai/chat-agent/site-crawl;
+       your own apps - the connector catalogue, answered live and unauthenticated
+         at /captain-api/api/captain/composio/categories, wired in actions.tsx,
+         tool-wizard.tsx and toolkit-detail.tsx. "each with your own account"
+         rather than "works with hundreds of apps", because every one of them
+         still needs its own connection before it does anything;
+       minutes and replies - ai_call_free_minutes / ai_call_rate and
+         ai_message_free_reply / ai_message_rate, which the server draws down
+         and then charges against the wallet, refusing with 402 when it cannot.
+     Deliberately absent: answering calls, Telegram, recording and transcripts,
+     and the word "credits". Each of those is either a runtime we cannot prove
+     is up or a meter we do not have. */
+  AI: [
+    "An agent set up on your own documents, FAQs and website",
+    "Connected to your own business apps, each with your own account",
+    "Included minutes and replies agreed up front, then metered at your contract rate",
+    "Volume pricing, invoicing and a named contact for setup"
+  ]
+};
 var bullets = (plan) => {
   const own = adminBullets(plan);
   if (own.length) return own;
   const model = billingModelOf(plan);
-  if (model === "QUOTE")
-    return [
-      "Everything in the plans beside it, without the seat ceiling",
-      "Volume pricing, invoicing and a signed agreement",
-      "A named contact for onboarding and support"
-    ];
+  if (model === "QUOTE") return QUOTE_BULLETS[productOf(plan)] || QUOTE_BULLETS.BUSINESS;
   const out = [];
   const view = priceView(plan, "MONTHLY");
   const pool = poolLine(plan);
@@ -547,6 +592,9 @@ var minimumSeatsOf = (plan) => {
 var flaggedPopular = (plan) => Number(plan.is_popular) === 1 || plan.is_popular === true;
 var EDITORIAL_FOR_LINE = {
   BUSINESS: "business-phone",
+  /* No editorial catalogue entry of its own yet: the Support ladder's prose
+     comes from the plan records, which is where its bullets are written. */
+  CX: "contact-centre",
   SUPPORT: "contact-centre",
   SELL: "dialer",
   AI: "ai-agent"
