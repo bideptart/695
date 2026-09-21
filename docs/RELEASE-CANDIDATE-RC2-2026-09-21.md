@@ -4,6 +4,10 @@
 `origin/release/customer-account-rc1-20260921` @ `69847be1`
 **Assembled** 21 September 2026 on host **215** (this build machine).
 **Status: TESTED.** Not CONFIRMED, not MERGED, not DEPLOYED.
+**Phase 3** (this revision): every deploy chain replayed and proved, forward and
+in reverse, by `scripts/prove-deploy-chains.sh`; ten packages brought to the
+standard; `security/governed-writers-final-20260921` merged. What phase 3 did
+NOT do is in §7 (bundles) and §8.
 
 ---
 
@@ -57,9 +61,23 @@ contain `build/governed-writers-20260921` and `build/switch-policy-parity-202609
 `integration/all-lanes-*`, `build/section-07-*`, and every `docs/*` and `audit/*`
 branch.
 
-**Still outstanding:** `security/governed-writers-final-20260921` (five more
-writers of locked settings, based on `57d364c0`). The coordinator has not
-declared it final. **RC2 does not include it.**
+### Merged in phase 3
+
+| # | Branch | Tip | Merge commit | Conflicts |
+|---|---|---|---|---|
+| 9 | `security/governed-writers-final-20260921` | `5c203a61` | `1e225dd4` | registry, `settings-features-test.cjs` — both resolved automatically, registry as the UNION |
+
+It is based on `57d364c0` (`build/c5-reaudit-fixes-20260921`), which was already
+an ancestor of RC2, and it ships a new package
+`backend-patches/default-api/c6b-governed-writers-final/`. The registry grew
+**221 → 231** registrations and no entry was lost.
+
+**Still outstanding, and NOT in RC2:**
+
+- `security/hangup-tenant-proof-20260921` — e14/e15 are being revised after the
+  final security audit bounced the hang-up fix as OPEN.
+- `security/unauth-write-routes-20260921` — the five unauthenticated write
+  routes below. Started, not final.
 
 ### The registry, and the three rulings
 
@@ -83,7 +101,8 @@ the checker carries a positive control (a planted absent registration is found).
 
 | Command | Exit | Note |
 |---|---|---|
-| `npm run test:core` | **0** | After every one of the eight merges, and after every change since |
+| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** 227 checks, 0 failures: every chain forward, 37 rollbacks in exact reverse, the replica byte-for-byte back |
+| `npm run test:core` | **0** | After every one of the nine merges, and after every change since. 231 registrations |
 | `npx tsc -b --force` | **0** | |
 | *planted type error control* | **1**, `TS2322` | The compiler is real, proved on the assembled tree **before** trusting any green |
 | `npx eslint .` | **0 errors** | 101 warnings |
@@ -92,6 +111,11 @@ the checker carries a positive control (a planted absent registration is found).
 | 82 python suites under `backend-patches/` | **27 × 0, 55 × non-zero** | All 55 are **environmental**: 46 import switch-host modules (`pymysql`, `queue_exit`, `ua`, `dialplan_service`) and 9 require a live-file path argument they were not given. **Every suite belonging to this programme passes** |
 | `bash scripts/scan-for-secrets.sh` | **0** | Its own planted private-key, bearer-token and cloud-key controls all fired. One pre-existing allowlisted item remains OPEN |
 | Conflict markers | **0** | With a control: the same sweep finds 3 markers in a planted file |
+
+All of these were re-run on the phase-3 tree, on host **215**, with the exit
+code taken from the command and read out of a redirected file, never through a
+pipe. The planted-error control was run as a **scratch file under `src/lib/`
+that was deleted immediately afterwards**; it is not in the repository.
 
 `node_modules`: a per-entry symlink farm into the donor tree, with a **real local
 `.tmp`**, so `tsc -b` wrote no build info into anyone else's worktree. Nothing
@@ -331,6 +355,41 @@ shared AGENT role tree grants `barge, hangup, listen, wishper` over `ALL_CALLS`
 
 ---
 
+## 3b. ROLLOUT PRECONDITIONS, from the final security audit
+
+Two facts from `docs/FINAL-AUDIT-SECURITY-2026-09-21.md`
+(`origin/audit/final-security-20260921`) that govern what may be switched on.
+Neither was measured by this assembler; both are recorded as the audit stated
+them, and an auditor should retest them before either is acted on.
+
+### e13 (`reports.action.call`) MUST STAY `report`
+
+`c1-guard-dist` step 13 puts `reports.action.call` on sixteen call-report
+routes. In **enforce** it would refuse most of **4,108 non-owner users**: nine
+of the seventeen `role_features` rows per role have **no `reports` node at
+all**, and an absent node reads as REFUSED. It can be flipped only after the
+role-tree migration adds the key — which is a **sandbox-only** migration in
+this release, and the owner's standing decision is that no role migration runs
+on 181.
+
+### FIVE unauthenticated, internet-reachable WRITE routes — OPEN
+
+Live on 181 today and **fixed by no package in this release**:
+
+| Route file | Lines |
+|---|---|
+| `routers/contactRoute.js` | 71, 75 |
+| `routers/videoRoute.js` | 18, 19 |
+| `routers/smsV1Route.js` | 71 |
+| `routers/smsV1Route.js` — the voicemail-to-email webhook | 41 |
+
+`ucaas-lb.conf:294` proxies **all** of `api2` to `127.0.0.1:3000` with no
+allowlist, which is what makes them reachable from the internet. A lane for
+them has started on `security/unauth-write-routes-20260921`. **Status: OPEN.**
+Nothing in RC2 closes this, and RC2 must not be read as if it did.
+
+---
+
 ## 4. ENFORCEMENT SWITCHES — every one ships `report`
 
 | Switch | Live on 181 | Flip order and watch period |
@@ -394,6 +453,42 @@ the target bytes · **RB** rollback exists · **2PH** two-phase md5-verified
 rollback · **FOR** a foreign file or tree is refused · **GUARD** carries its own
 byte-identical `patch-guard.sh`.
 
+### What phase 3 changed
+
+Nine packages were brought to the standard, and the changes are in
+`docs/DEPLOY-CHAINS-RC2-2026-09-21.md` with their md5s.
+
+| Package | Was failing | Now |
+|---|---|---|
+| `c1-settings-privilege` (D-1) | **2PH**, exit 1 not 3, no `--root` | two-phase md5-verified rollback, exit **3**, `--root <dist>`, pins as a SET with `--accept-md5`, and two refusals that read differently — an ORDERING mistake names the step to roll back and says *do NOT regenerate this patcher* |
+| `c1-guard-dist` socket-api (e09) and esl-manager (e10) | **MD5** — no pin against files another session rewrote today | both name **both** bases in `require_md5`; both driven through the whole lifecycle against today's bytes; a trailing comment that breaks no anchor is refused exit 3, with a control |
+| `c1-guard-dist` steps 6 and 7 | advisory where D-1 was hard | `require_md5` naming every AuthController position measured today, so the wrong order refuses symmetrically |
+| `c7-delete-keeps-routing` | **MD5** — whole-file mismatch was a NOTE | **REFUSAL, exit 3**, against a named set of chain positions, exercised with an acceptance beside it |
+| `c14-reserved-role-names` | **MD5** — same | **REFUSAL, exit 3**, same shape, same control |
+| `c12-service-half` | pins named only pristine bytes, so step 9 refused itself | `pre_md5` is a SET per file; the state file records the md5 that was **actually** there, so rollback verifies whichever position it ran at |
+| `c10-voicemail-levels` listen-grant | pin and anchor both pristine-only | two named route shapes (a genuine **anchor collision** with c2), pin as a SET, `--accept-md5` |
+| `c6-governed-writers` | queue-retention pinned C10's pre-audit-fix bytes | `_patchkit` takes one hex or a `{hex: why}` map; the last C6 rollback out now removes the shared `governedWriteGuard.js` |
+| `default-api/patch_tenant_client_auth_header.py` | no rollback at all, no `node --check` | every candidate parses before any is written; two-phase rollback |
+| `switch/c4-*`, `switch/c13-*` | `--accept-md5 <hex> <file>` made the hex the target | proper flag parsing, both orders tested against today's bytes, pre-fix parser fails the test |
+
+### STILL FAILING — listed, not fixed
+
+| Package | Fails | Why it was not done |
+|---|---|---|
+| `contact-center-authz` (four patchers) | **MD5**, **2PH** | Its three patchers still carry **no `EXPECTED_MD5` anywhere**, a missing target file is reported and skipped rather than refused, and `rollback-queue-scope-guard.sh` restores file by file rather than verifying all seven first. Its place in the chain **is** now proven (tenantRoute `37524bfa` → `2d69373d`, TenantController `11feac22` → `94401c96`) and its rollback runs in exact reverse in `scripts/prove-deploy-chains.sh`, but the package itself has not been rewritten |
+| `crm-integration-api` (both) | **MD5**, **2PH** | Order-independent, and both rollbacks now run and verify in the chain proof. The patchers still carry no pin |
+| `person-office-transfer` | **MD5**, **2PH**, **NH** | Stood down over `UserController.js` and hands its edit on by document. It is **not in any chain** and was not touched |
+| `c10-voicemail-access` | writes before it has checked every target | It refused on `tenantRoute.js` **after** it had already written `mediaRoute.js` and `SitePolicyController.js`. Its own message ("nothing was changed by the failing step") is true and misleading. Its `ACCEPTED` map is the best in the programme and the new positions are named, but the all-or-nothing rewrite was not attempted |
+| `c1-role-model` | **MD5** | **Confirmed: it ships no patchers at all.** `ls backend-patches/c1-role-model` is `default-api/ migrations/ sandbox/ tests/ README.md` — migrations, a sandbox harness and documents, and nothing to apply to a live tree. Its role migration is **sandbox only** and additionally requires the literal `--i-am-a-sandbox` token on argv. **Use `c1-guard-dist`'s step table as the operative order for that lane** |
+| `central-office-policy` | **MD5**, **2PH**, **RB** | **Not touched, on purpose.** It is already live on 181 (deployed 17 Sep) and is not this programme's. Recorded here only so it is not mistaken for done: it has **no automated rollback** — restore by hand from `.bak-central-office-policy-<stamp>` |
+| `fs-xml-api/c12-caller-id-name`, `c12-room-operators` | **MD5** at apply, **2PH** | Anchor-matched at apply; md5 verified only at rollback. Both are in the proven switch chain |
+
+### `default-api/c4-office-policy-save` is NOT a deployable
+
+It holds a proof harness, a `prove-the-controls-can-fail.sh` and a schema dump
+from 181. **There is nothing to apply.** It does not appear in any deploy order
+in this release and must never be added to one.
+
 ### FAIL rows first
 
 | Package | Fails | What exactly |
@@ -423,30 +518,77 @@ the shared one), `c10-voicemail-levels`, `c10-voicemail-access`,
 map names an md5 **per position in the chain**, with a sentence saying which
 predecessor produced it.
 
-### Bundles
+### Bundles — STILL OPEN, and NOT attempted in phase 3
 
 `git bundle verify` on all 16: **6 complete, 10 incremental** against a
-prerequisite commit (see §6.7). `tests/bundle-twin-drift-test.cjs`, new in this
-release and registered in the core gate, finds **eleven `.patch`/`src/` twin
-pairs that have parted company** across six packages — the two already known
-(`c14-reserved-role-names`, `audit-outcome/default-api-c9-followup`) and nine
-that were not. They are carried in a dated `KNOWN_DRIFT` list that **fails the
-moment a pair is fixed and its line is not deleted**, so the list cannot outlive
-the problem. **Re-exporting each bundle needs its owning lane and a backend
-worktree; this assembler did not do it.**
+prerequisite commit (see §6.7). `tests/bundle-twin-drift-test.cjs`, registered
+in the core gate, still finds **eleven `.patch`/`src/` twin pairs that have
+parted company** across six packages. They are carried in a dated `KNOWN_DRIFT`
+list that **fails the moment a pair is fixed and its line is not deleted**, so
+the list cannot outlive the problem.
+
+**Phase 3 did not re-export any of them, and did not make any bundle
+self-contained.** The work is understood and unstarted: for each pair, take a
+worktree of the relevant service in `/home/ucaas/UCAAS/mcm-repos` (never the
+shared checkout's working tree), rebuild the lane's source branch from its
+existing bundle, commit the twin's current content, re-export with the
+prerequisite range included so `git bundle verify` says *complete history from a
+fresh clone*, re-export the `.patch`, delete that pair's `KNOWN_DRIFT` line and
+re-run the drift test. Phase 3's whole budget went to the chains, the package
+standard and the two lanes the coordinator landed mid-task. **Eleven pairs and
+ten incremental bundles remain OPEN.**
+
+Until that is done, §6.7 stands: if 215 were lost, ten of the sixteen bundles
+could not be applied anywhere, because prerequisites `97553abac` (default-api)
+and `3e4def95` (tenant-api) exist **only** in `/home/ucaas/UCAAS/mcm-repos` on
+this machine.
 
 ---
 
 ## 8. WHAT THIS RELEASE CANDIDATE DOES NOT CLAIM
 
-- **Only the `dialplan_service.py` chain was replayed end to end.** The other six
-  multi-package chains are ordered from the packages' own pins, markers and
-  tests. `docs/DEPLOY-CHAINS-RC2-2026-09-21.md` marks each one.
-- **`security/governed-writers-final-20260921` is not in it.**
+- **`socket-api` and `esl-manager` are NOT proven end to end.** Their first hops
+  (e09, e10) are, on today's bytes, with pins and a refusal test. e14 and e15
+  are being revised on `security/hangup-tenant-proof-20260921` after the final
+  security audit bounced the hang-up fix as OPEN; pinning them today would pin
+  bytes that are about to move.
+- **The five unauthenticated write routes are OPEN.** Nothing here closes them.
+- **Eleven `.patch`/twin pairs are still drifted and ten bundles are still
+  incremental.** Not attempted in phase 3.
 - **Nothing is deployed.** Every md5 from 181 was read read-only, and three of
   the live files were written **today by a session that is not this one**. They
-  will move again before deploy day.
+  will move again before deploy day. Re-run
+  `bash scripts/prove-deploy-chains.sh` after re-reading them.
 - **`docs/PLATFORM-MAP.md`, not memory, is the authority on hosts.**
+
+## 8b. THE CHAINS ARE PROVEN — what that means and what it does not
+
+`bash scripts/prove-deploy-chains.sh` is new in phase 3 and is **the script the
+owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
+the pins. It exits non-zero on any mismatch.
+
+- **227 checks, 0 failures**, on host 215, against a dated read-only copy of
+  181 taken on 21 Sep at 18:06 and 18:30 UTC.
+- It replays the **whole consolidated deploy order** on ONE replica —
+  40-odd hops across `default-api`, `tenant-api` and `crm-integration-api` —
+  records the md5 before and after every hop, `node --check`s every patched
+  `.js`, and then runs **37 rollbacks in exact reverse**.
+- After the rollbacks the replica is **byte-for-byte** the copy it was built
+  from, with **no installed file left behind**.
+- Dry runs are checked with a **whole-tree fingerprint**, not just the file
+  they edit.
+- The module-load and symbol harness runs on the **FULLY patched tree**, not per
+  package, because `RequireWorkdayPermission` throws at **module load** on an
+  unknown key: a package that is fine alone can still stop the API from
+  starting once the routers are on too.
+- It re-runs the switch chain through `run-switch-chain.sh` and the C4/C13
+  argument-order test.
+
+**It does not prove anything about 181.** It proves that these patchers, in
+this order, against these bytes, produce these bytes and undo cleanly. The live
+files will move; the numbers are a photograph.
+
+---
 
 ## 9. What an auditor should check first
 
