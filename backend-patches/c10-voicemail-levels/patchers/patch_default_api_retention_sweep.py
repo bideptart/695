@@ -72,6 +72,10 @@ import shutil
 import subprocess
 import time
 
+# Nothing this script runs may leave a file under the target, so no
+# interpreter it starts writes bytecode either. --check promises no write.
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
 MARKER = "MCM_C10_RETENTION_PER_MAILBOX"
 
 DEFAULT_ROOT = "/var/www/prod/default-api"
@@ -293,12 +297,16 @@ def main():
         return 0
 
     if current_md5 != KNOWN_MD5:
-        raise SystemExit(
+        """Exit 3, not 1: "this is not the file I was written for" is a
+        different answer from "I broke", and a deploy script has to be able to
+        tell them apart without reading English."""
+        print(
             "REFUSING: this file's md5 is %s, not the %s this patcher was written\n"
             "for. Read the live bytes again and re-cut the anchors rather than\n"
             "forcing a patch onto a file nobody has looked at."
             % (current_md5, KNOWN_MD5)
         )
+        return 3
 
     if not os.path.isfile(RULES_SOURCE):
         raise SystemExit("REFUSING: %s is missing from this package." % RULES_SOURCE)
@@ -356,12 +364,16 @@ def rollback(service, rules):
     print("restoring %s" % newest)
     print("md5       %s" % md5_of(newest))
 
-    if md5_of(newest) != KNOWN_MD5:
-        raise SystemExit(
+    """PHASE ONE: the backup is the file this patcher replaced, or nothing is
+    restored. Checked before a single byte moves."""
+    backup_md5 = md5_of(newest)
+    if backup_md5 != KNOWN_MD5:
+        print(
             "REFUSING: that backup's md5 is not %s, so it is not the file this\n"
             "patcher replaced. Restoring it would install bytes nobody checked."
             % KNOWN_MD5
         )
+        return 3
 
     if MARKER not in read(service):
         print("note: the live file does not carry %s — it may already be rolled back." % MARKER)
@@ -371,8 +383,17 @@ def rollback(service, rules):
         os.remove(rules)
         print("removed   %s" % rules)
     print("restored  %s  (md5 %s)" % (service, md5_of(service)))
+    """PHASE TWO: what is on disk now is what the backup held, and the
+    marker this patch wrote is gone. A rollback that leaves the marker
+    behind makes the next --apply a silent no-op."""
+    restored_md5 = md5_of(service)
+    if restored_md5 != backup_md5:
+        print("REFUSING TO CLAIM SUCCESS: the restored file is %s, not the backup's %s."
+              % (restored_md5, backup_md5))
+        return 3
     if MARKER in read(service):
-        raise SystemExit("REFUSING TO CLAIM SUCCESS: %s is still in the file." % MARKER)
+        print("REFUSING TO CLAIM SUCCESS: %s is still in the file." % MARKER)
+        return 3
     print("\nNOT RELOADED. The process is still running the patched code until\n"
           "somebody restarts it.")
     return 0

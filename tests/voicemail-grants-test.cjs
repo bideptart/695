@@ -51,6 +51,12 @@ const {
   voicemailTreePath,
 } = require('./voicemail-grants.build.cjs');
 
+const {
+  authoritativeListenControlCount,
+  listenControls,
+  readListenCapability,
+} = require('./voicemail-listen-capability.build.cjs');
+
 /* The REAL server module, as it will be installed at dist/lib/voicemailGrants.js.
    It has no dependencies on purpose, so this is the file itself and not a twin
    of it.
@@ -261,6 +267,48 @@ is('6 · a request with no type at all is not', server.isVoicemailMedia({}), fal
 
 is('6 · the refusal names the key to ask for',
   server.listenRefusal().permission_key, 'voicemail.action.mailbox_listen');
+
+/* ============ 6b · EXACTLY ONE CONTROL DECIDES WHO MAY HEAR ============= */
+
+/* The same rule the C4/C13 lane settled for closed hours: a working control is
+   never replaced by an inert one, and exactly one is actionable at a time.
+   Without this there would be two people-pickers in one dialog and no way to
+   tell which of them does anything. */
+const off = listenControls(false);
+const on = listenControls(true);
+
+is('6b · with the server not reading it, the shared picker still decides',
+  off.sharedPickerAuthoritative, true);
+is('6b · and the new list is a read-only preview', off.listenerListReadOnly, true);
+is('6b · which nothing may save', off.writesListeners, false);
+
+is('6b · CONTROL: once the server reads it, the new list decides',
+  on.sharedPickerAuthoritative, false);
+is('6b · and becomes editable', on.listenerListReadOnly, false);
+is('6b · and is saved', on.writesListeners, true);
+
+/* The shared picker never disappears: telling people a message arrived is a
+   real job and stays its job. */
+is('6b · the shared picker is visible in both states',
+  [off.sharedPickerVisible, on.sharedPickerVisible], [true, true]);
+
+is('6b · exactly one control is authoritative, in both states',
+  [authoritativeListenControlCount(off), authoritativeListenControlCount(on)], [1, 1]);
+
+ok('6b · and the inert state says why in plain words',
+  off.note.includes('not switched on yet') && off.note.includes('Shared Voicemail'));
+
+/* Absent means false, in every shape a catalogue arrives in. */
+is('6b · a catalogue that has never heard of this reads as off',
+  [readListenCapability(undefined), readListenCapability([]), readListenCapability({})],
+  [false, false, false]);
+is('6b · CONTROL: a catalogue that names it reads as on',
+  [
+    readListenCapability(['voicemail_listen_grant']),
+    readListenCapability({ capabilities: ['voicemail_listen_grant'] }),
+    readListenCapability({ voicemail_listen_grant: true }),
+  ],
+  [true, true, true]);
 
 /* ======================== 7 · HONESTY ON THE SCREEN ==================== */
 

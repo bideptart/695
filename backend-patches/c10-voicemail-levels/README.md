@@ -22,6 +22,7 @@ and `src/components/mcm/`.
 | `patchers/patch_default_api_voicemail_pin_policy.py` | `dist/middlewares/VoicemailPinPolicy.js` | the office level, and rules beyond length |
 | `patchers/patch_default_api_voicemail_listen_grant.py` | `dist/routers/mediaRoute.js` | one more guard, for voicemail audio only |
 | `patchers/patch_default_api_retention_sweep.py` | `dist/services/RetentionSweepService.js` | the purge asks each message's own mailbox |
+| `bundles/default-api-c10.bundle` / `.patch` | — | the default-api SOURCE commits, from my own worktree at base `97553ab` |
 | `live/` | — | the exact bytes every patcher was written against, with their md5s |
 | `tests/group_mailbox_test.py` | — | C10 test 3 and its control, 29 assertions |
 | `tests/patcher_contract_test.py` | — | all four patchers, 80 assertions |
@@ -49,6 +50,27 @@ file whose md5 is not its own.
 against the bytes above and not against any source tree. If an md5 has moved,
 re-read the file and re-cut the anchors; do not force a patch onto a file
 nobody has looked at.
+
+## The source side, and where it is not
+
+**default-api has source, and it is in `bundles/`.** Two commits on
+`c10/voicemail-levels-20260921` over base `97553ab` in a worktree of
+`/home/ucaas/UCAAS/mcm-repos/default-api`: a BACKUP commit of three
+deployed-only files that had never been committed at all
+(`VoicemailPinPolicy.ts`, `RetentionSweepService.ts`, `companySection.ts`), and
+then the change. Exported as a bundle and a patch because these repositories
+cannot be pushed from 215.
+
+**Where the two disagree, the deployed bytes are what runs.** The source is
+visibly behind: the deployed `VoicemailPinPolicy.js` carries a `/^\d+$/` digits
+test, a `|| 4` fallback and different refusal wording that the TypeScript never
+had, and the deployed `mediaRoute.js` registers `/default/:type/:file_name`
+before the greedy pattern while the source does not.
+
+**The switch has no source at all.** `/opt/fs-xml-api-1.2.5` is Python;
+`mcm-repos/fs-xml-api` is a different, Go program. So `src/group_mailbox.py` in
+this package IS the source for the switch half — there is no twin to keep in
+step, and the dialplan edit is patch-only by necessity rather than by choice.
 
 ---
 
@@ -196,11 +218,27 @@ the switch and needs its own.
 will find a different md5 and will refuse, which is correct. Re-read the file,
 re-cut that patcher's anchors, and re-run its contract test before applying.
 
+## The patcher contract, in full
+
+Every one of the four holds all of this, and
+`tests/patcher_contract_test.py` asserts all of it — 100 assertions against
+local copies of the real live bytes.
+
+| | |
+|---|---|
+| `--check` is the default | it reads and reports; **no new file appears anywhere under the target root**, not only at the file it would patch. `PYTHONDONTWRITEBYTECODE` is set so a stray `__pycache__` beside a live service cannot happen, and `py_compile` writes its cfile into a temporary directory |
+| `--apply` | writes the backup **in the same operation, before** the change; `node --check` / `py_compile` the result before it replaces anything; restores the backup if the new file it installs does not parse |
+| a foreign file | **exit code 3**, not 1 — "this is not the file I was written for" is a different answer from "I broke", and a deploy script has to tell them apart without reading English |
+| idempotence | a second `--apply` finds the marker, changes nothing, writes no second backup |
+| `--rollback` | **two phases, both checked**: the BACKUP's own md5 before a byte moves (exit 3 if it is not the file this patcher replaced), and the RESTORED file's md5 against the backup's afterwards, plus the marker proven gone |
+| no hand steps | nothing in this package asks anybody to edit a file, copy a line or run a command that is not in a patcher |
+
 ## Rollback
 
 Each patcher takes `--rollback`. It restores the newest backup of its own
 prefix, **verifies that backup's md5 first**, removes the file it installed, and
-refuses to claim success if its marker is still in the file.
+refuses to claim success if its marker is still in the file or if the restored
+bytes are not the backup's.
 
 ```
 python3 patchers/patch_default_api_voicemail_pin_policy.py     --rollback
@@ -242,6 +280,21 @@ Each one names the host. Each has a control, and **the control is the test**.
 
 **A zero proves nothing without a control of the same shape.** Every pair above
 is two calls that differ in exactly one thing.
+
+## One thing that is in the browser and is NOT a server change
+
+**Which clock a retention date is shown in.** `retentionTimezone` in
+`src/lib/voicemail-retention.ts` follows C13's order — the object's own, then
+`sites.timezone` for its office, then the company's, then the server's — and it
+is used for the SENTENCE a person reads, never for the arithmetic.
+
+The arithmetic is deliberately timezone-free and stays that way. The running
+sweep compares `start_stamp` against `now - days * 86400 * 1000`
+(`RetentionSweepService.js:110`), and a day is 86,400,000 milliseconds in every
+timezone. Moving the browser to a local-midnight boundary would put it out of
+step with the job that actually deletes the file. Asserted in
+`tests/voicemail-retention-cascade-test.cjs` §6 so nobody "fixes" it later
+without reading why.
 
 ## What an auditor should NOT accept
 

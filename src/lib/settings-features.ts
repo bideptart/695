@@ -75,6 +75,24 @@ export interface SettingFeature {
   personPaths: { column: PersonColumn; path: string }[];
   /** Whether a parent value is inherited downwards at all. */
   inheritValue: boolean;
+  /**
+   * EVERY home this feature's value has, and every writer that can put one
+   * there. Optional, and added by C10 rather than backfilled, so nothing
+   * already in this table changes shape.
+   *
+   * WHY THIS FIELD EXISTS. "A governed value with a second home the table does
+   * not list" is a defect class this project has now hit twice: §10.4 was
+   * opening hours reaching a person through `settings` AND `call_forwarding`
+   * with only the first guarded, and the voicemail features below are worse —
+   * the PIN minimum lives under `company_policies` while the PIN itself lives
+   * under `voicemail_pin`, and to-email lives in a third place again. A lock
+   * or a cascade that knows one home and not the others is a lock with a hole
+   * in it, and nobody can see the hole from the code that reads one path.
+   *
+   * `path` is where the value really is; `writer` is what puts it there, named
+   * as the endpoint or the screen a person would go and look at.
+   */
+  homes?: { level: SettingLevel; store: string; path: string; writer: string }[];
 }
 
 /* `definition` mirrors the live registry's own helper so the two read alike. */
@@ -88,7 +106,13 @@ const definition = (
     lockable = true,
     inheritValue = true,
     personOwner = 'users.settings' as LevelOwner,
-  }: { lockable?: boolean; inheritValue?: boolean; personOwner?: LevelOwner } = {},
+    homes,
+  }: {
+    lockable?: boolean;
+    inheritValue?: boolean;
+    personOwner?: LevelOwner;
+    homes?: SettingFeature['homes'];
+  } = {},
 ): SettingFeature => ({
   key,
   noun,
@@ -102,6 +126,7 @@ const definition = (
   officeSection,
   personPaths,
   inheritValue,
+  ...(homes ? { homes } : {}),
 });
 
 /* The eight keys the deployed registry governs, plus `international_calling`.
@@ -198,6 +223,33 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     ['company', 'office'],
     'voicemail_pin',
     [],
+    {
+      /* TWO HOMES AT THE COMPANY, and the live one is not the obvious one. The
+         minimum that is actually enforced today sits under `company_policies`,
+         nowhere near the `voicemail_pin` node that holds everything else about
+         voicemail. Two readers on 181 go straight to it and neither consults a
+         cascade: VoicemailPinPolicy.js:57 and dialplan_service.py:1912. */
+      homes: [
+        {
+          level: 'company',
+          store: 'company_settings / user_template "Company Default"',
+          path: 'company_policies.voicemail.min_pin_length',
+          writer: 'Company › Policies › Voicemail policy (POST /api/tenant/user/company-settings/save)',
+        },
+        {
+          level: 'company',
+          store: 'company_settings / user_template "Company Default"',
+          path: 'voicemail_pin.pin_policy',
+          writer: 'Company › Ringing & voicemail (C10; not deployed)',
+        },
+        {
+          level: 'office',
+          store: 'site_policy_sections',
+          path: "section 'voicemail_pin' → pin_policy",
+          writer: 'Office policy (POST /api/site/policy/save; C10 fields not deployed)',
+        },
+      ],
+    },
   ),
   voicemail_to_email: definition(
     'voicemail_to_email',
@@ -205,6 +257,33 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     ['company', 'office', 'person'],
     'voicemail_pin',
     [{ column: 'settings', path: 'voicemail_notify' }],
+    {
+      /* `voicemail_notify` is a key of its own rather than a field inside
+         `voicemail_pin`, and deliberately so: that block is copied wholesale
+         onto a person when an admin sets them up, and forty people provisioned
+         from one record would all mail their voicemail to one inbox. The
+         comment in company-voicemail.tsx is where that decision is written. */
+      homes: [
+        {
+          level: 'company',
+          store: 'company_settings / user_template "Company Default"',
+          path: 'voicemail_notify',
+          writer: 'Company › Ringing & voicemail (POST /api/tenant/user/company-settings/save)',
+        },
+        {
+          level: 'office',
+          store: 'site_policy_sections',
+          path: "section 'voicemail_pin' → voicemail_notify",
+          writer: 'Office policy (POST /api/site/policy/save; C10 field not deployed)',
+        },
+        {
+          level: 'person',
+          store: 'users.settings',
+          path: 'voicemail_notify',
+          writer: 'POST /api/user/update/:uuid and POST /api/update-user-setting',
+        },
+      ],
+    },
   ),
   voicemail_to_text: definition(
     'voicemail_to_text',
@@ -212,6 +291,46 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     ['company', 'office', 'person'],
     'voicemail_pin',
     [{ column: 'settings', path: 'voicemail_pin.voicemail_to_text' }],
+    {
+      /* FOUR WRITERS, not three. Besides the two save endpoints and the office
+         policy, `newUserSeeds.js` writes this onto a NEW person from the
+         company block at creation time, and `voicemail_to_text_chosen` beside
+         it is what tells the sender a stored 'NO' was a choice rather than a
+         seed. A cascade that ignores the seeding writer reads every new
+         person as having opted out. */
+      homes: [
+        {
+          level: 'company',
+          store: 'user_template "Company Default"',
+          path: 'voicemail_pin.voicemail_to_text',
+          writer: 'Company › Ringing & voicemail (POST /api/tenant/user/company-settings/save)',
+        },
+        {
+          level: 'office',
+          store: 'site_policy_sections',
+          path: "section 'voicemail_pin' → voicemail_to_text",
+          writer: 'Office policy (POST /api/site/policy/save) — LIVE key, validated at policyRegistry.js:134',
+        },
+        {
+          level: 'person',
+          store: 'users.settings',
+          path: 'voicemail_pin.voicemail_to_text',
+          writer: 'the shared voicemail dialog, via POST /api/user/update/:uuid and POST /api/update-user-setting',
+        },
+        {
+          level: 'person',
+          store: 'users.settings',
+          path: 'voicemail_pin.voicemail_to_text_chosen',
+          writer: 'the same dialog — the flag that distinguishes a choice from a seed',
+        },
+        {
+          level: 'person',
+          store: 'users.settings',
+          path: 'voicemail_pin.voicemail_to_text',
+          writer: 'newUserSeeds.js, at person creation, from the company block',
+        },
+      ],
+    },
   ),
   /* Retention is the one with a fourth level — a department or contact centre
      sits between the office and the person. The deployed three-tier resolvers
@@ -223,6 +342,49 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
     ['company', 'office', 'person'],
     'voicemail_pin',
     [{ column: 'settings', path: 'voicemail_pin.retention' }],
+    {
+      /* THE LIVE HOME IS UNDER `company_policies`, and it is the only one
+         anything reads today: RetentionSweepService.js:90 and :116 on 181. The
+         four levels below it are C10's and none of them is deployed. The
+         GROUP level has no row in this table at all, because the table has
+         three levels and a department is a fourth — `voicemail-retention.ts`
+         interposes it and says so. Its home is listed here anyway, because the
+         point of this field is that no home goes unlisted. */
+      homes: [
+        {
+          level: 'company',
+          store: 'company_settings section company_policies',
+          path: 'company_policies.data_retention.voicemails',
+          writer: 'Company › Policies › Data retention (POST /api/tenant/user/company-settings/save) — the LIVE key the nightly sweep reads',
+        },
+        {
+          level: 'company',
+          store: 'company_settings / user_template "Company Default"',
+          path: 'voicemail_pin.retention',
+          writer: 'Company › Ringing & voicemail (C10; not deployed)',
+        },
+        {
+          level: 'office',
+          store: 'site_policy_sections',
+          path: "section 'voicemail_pin' → retention",
+          writer: 'Office policy (POST /api/site/policy/save; C10 field not deployed)',
+        },
+        {
+          level: 'person',
+          store: 'users.settings',
+          path: 'voicemail_pin.retention',
+          writer: 'POST /api/user/update/:uuid and POST /api/update-user-setting',
+        },
+        {
+          /* Not a level this table has. Recorded so it is not a home nobody
+             listed; `resolveVoicemailRetention` is what reads it. */
+          level: 'office',
+          store: 'ring_groups (tenant DB) — the DEPARTMENT level, between office and person',
+          path: 'settings.voicemail.retention',
+          writer: 'the department editor (POST /api/tenant/department/upsert/:uuid?)',
+        },
+      ],
+    },
   ),
 };
 

@@ -7,11 +7,18 @@ WHAT THIS PROVES, FOR EACH OF THE FOUR PATCHERS
   3. a second --apply is a byte-identical no-op
   4. --rollback restores the backup, verifies its md5 first, and the marker it
      removes is the marker the patch writes
-  5. a file with one extra byte is REFUSED
+  5. a file with one extra byte is REFUSED, **with exit code 3** — "this is not
+     the file I was written for" is a different answer from "I broke", and a
+     deploy script has to tell them apart without reading English
   6. the patched result parses (`node --check` for JavaScript, `py_compile` for
      Python)
   7. the change is really there — each patcher's own contract assertion, with a
      control that would have caught a patcher that changed nothing
+  8. `--check` leaves NO new file anywhere under the target root, not only the
+     file it would patch. A `__pycache__` beside a live service is a write, and
+     `--check` promises none.
+  9. rollback is TWO phases, both checked: the backup's own md5 before a byte
+     moves, and the restored file's md5 after
 
 NOTHING HERE TOUCHES 181. The inputs are copies staged from 181 read-only on
 21 September 2026, whose md5s are pinned in `live/MD5SUMS` and re-checked here.
@@ -119,11 +126,23 @@ for patcher, live_name, inside, marker, added, survives in CASES:
         shutil.copy2(source, target)
         original_md5 = md5_of(target)
 
-        # 1 · --check is the default and writes nothing
+        # 1 · --check is the default and writes nothing, ANYWHERE under the root
+        before = sorted(
+            os.path.join(dirpath, name)
+            for dirpath, _dirs, names in os.walk(scratch)
+            for name in names
+        )
         check = run(patcher, scratch)
         ok("%s · --check succeeds" % label, check.returncode == 0, check.stderr)
         ok("%s · --check writes nothing" % label, md5_of(target) == original_md5)
         ok("%s · --check says so" % label, "Nothing was written" in check.stdout)
+        after = sorted(
+            os.path.join(dirpath, name)
+            for dirpath, _dirs, names in os.walk(scratch)
+            for name in names
+        )
+        ok("%s · --check leaves no new file under the target root" % label,
+           before == after, "appeared: %s" % [p for p in after if p not in before])
 
         # 2 · --apply, with its backup
         applied = run(patcher, scratch, "--apply")
@@ -163,14 +182,32 @@ for patcher, live_name, inside, marker, added, survives in CASES:
         ok("%s · and writing no second backup" % label,
            len([n for n in os.listdir(os.path.dirname(target)) if ".bak-c10" in n]) == 1)
 
-        # 4 · --rollback
+        # 4 · --rollback, in two checked phases
         back = run(patcher, scratch, "--rollback")
         ok("%s · --rollback succeeds" % label, back.returncode == 0, back.stderr)
         ok("%s · the original bytes are back" % label, md5_of(target) == original_md5)
         ok("%s · and the marker it removed is the marker it wrote" % label,
            marker not in open(target, encoding="utf-8").read())
+        ok("%s · phase one checked the backup before restoring" % label,
+           "restoring" in back.stdout and "md5" in back.stdout, back.stdout)
 
-        # 5 · a foreign file is refused
+        # 4b · a backup that is NOT what this patcher replaced is refused, with
+        # exit 3. Without this the md5 check could be decorative.
+        # Planted under the patcher's OWN backup prefix and a later timestamp,
+        # so it is the one `--rollback` picks. Named from the real backup rather
+        # than guessed, because each patcher has a prefix of its own.
+        directory = os.path.dirname(target)
+        real_backup = [n for n in os.listdir(directory) if ".bak-c10" in n][0]
+        planted = os.path.join(directory, real_backup[: real_backup.rindex("-") + 1] + "99999999")
+        with open(planted, "w", encoding="utf-8") as handle:
+            handle.write("not the file this patcher replaced\n")
+        planted_refused = run(patcher, scratch, "--rollback")
+        ok("%s · a backup with the wrong md5 is refused" % label,
+           planted_refused.returncode == 3, "rc=%s" % planted_refused.returncode)
+        ok("%s · and nothing was restored from it" % label, md5_of(target) == original_md5)
+        os.remove(planted)
+
+        # 5 · a foreign file is refused, with exit 3
         foreign = tempfile.mkdtemp(prefix="c10-foreign-")
         try:
             other = os.path.join(foreign, inside)
@@ -179,9 +216,12 @@ for patcher, live_name, inside, marker, added, survives in CASES:
             with open(other, "a", encoding="utf-8") as handle:
                 handle.write("\n// a byte nobody asked for\n")
             refused = run(patcher, foreign, "--apply")
-            ok("%s · a file it was not written for is refused" % label, refused.returncode != 0)
+            ok("%s · a file it was not written for is refused with exit 3" % label,
+               refused.returncode == 3, "rc=%s" % refused.returncode)
             ok("%s · and the refusal names the md5 it wanted" % label,
                "REFUSING" in (refused.stdout + refused.stderr))
+            ok("%s · CONTROL: it was the md5 and not the path that refused it" % label,
+               os.path.isfile(other))
         finally:
             shutil.rmtree(foreign, ignore_errors=True)
     finally:

@@ -236,6 +236,46 @@ is('7 · and is reported as the office', textOffice.source, MUTANT ? 'company' :
 
 /* ============================================= 8 · THE TABLE AND WORDS == */
 
+/* EVERY HOME IS LISTED. "A governed value with a second home the table does
+   not list" is the defect class the C5 audit found, and voicemail is where it
+   bites hardest: the PIN minimum that is actually enforced lives under
+   `company_policies` and not under `voicemail_pin` at all. These assertions are
+   what stops a home being added in code and not in the table. */
+const HOMES = {
+  voicemail_pin_policy: ['company_policies.voicemail.min_pin_length', 'voicemail_pin.pin_policy'],
+  voicemail_to_email: ['voicemail_notify'],
+  voicemail_to_text: ['voicemail_pin.voicemail_to_text', 'voicemail_pin.voicemail_to_text_chosen'],
+  voicemail_retention: ['company_policies.data_retention.voicemails', 'voicemail_pin.retention'],
+};
+
+Object.keys(HOMES).forEach((key) => {
+  const listed = (featureFor(key).homes || []).map((home) => home.path);
+  HOMES[key].forEach((path) => {
+    ok(`8 · ${key} lists its home ${path}`, listed.includes(path));
+  });
+  ok(`8 · and every one of them names a writer`,
+    (featureFor(key).homes || []).every((home) => String(home.writer || '').length > 10));
+});
+
+/* The live PIN minimum is NOT under the voicemail_pin node. Stated as an
+   assertion because it is the fact that makes this whole field necessary. */
+ok('8 · the enforced PIN minimum lives outside the voicemail node',
+  (featureFor('voicemail_pin_policy').homes || []).some(
+    (home) => home.path === 'company_policies.voicemail.min_pin_length',
+  ));
+
+/* Two homes at the person for to-text, and the second is the one that tells a
+   stored "NO" from a seeded one. A cascade that ignores it reads every new
+   person as having opted out. */
+is('8 · to-text has three writers at the person level',
+  (featureFor('voicemail_to_text').homes || []).filter((home) => home.level === 'person').length, 3);
+
+/* CONTROL: the field is optional and append-only, so the nine features that
+   were here before C10 are unchanged and carry none. */
+is('8 · CONTROL: recording still has no homes list', featureFor('recording').homes, undefined);
+is('8 · CONTROL: nor does the voicemail rule row that was already here',
+  featureFor('voicemail').homes, undefined);
+
 is('8 · all four voicemail settings share one office section',
   ['voicemail_pin_policy', 'voicemail_to_email', 'voicemail_to_text', 'voicemail_retention']
     .map((key) => featureFor(key).officeSection),

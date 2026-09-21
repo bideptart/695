@@ -32,7 +32,8 @@
 import { type FC, useId } from 'react';
 import CustomSelect from '@/components/custom/custom-select';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
-import { LISTEN_GRANT_PENDING_NOTE, VOICEMAIL_SENTENCES, VOICEMAIL_LISTEN_KEY } from '@/lib/voicemail-grants';
+import { VOICEMAIL_SENTENCES, VOICEMAIL_LISTEN_KEY } from '@/lib/voicemail-grants';
+import { listenControls } from '@/lib/voicemail-listen-capability';
 
 export interface WhoMayListenProps {
   /** The people already named, as the select's own value shape. */
@@ -41,7 +42,7 @@ export interface WhoMayListenProps {
   onChange: (next: ISELECTVALUE[] | null) => void;
   /** What this mailbox belongs to, for the sentence. */
   ownerNoun?: string;
-  /** False until a deployment reports the capability. */
+  /** False until a deployment reports the `voicemail_listen_grant` capability. */
   enforced?: boolean;
   /** Nobody may edit the list without the configure grant. */
   disabled?: boolean;
@@ -60,6 +61,13 @@ export const WhoMayListen: FC<WhoMayListenProps> = ({
   const id = useId();
   const noteId = `${id}-note`;
   const named = Array.isArray(value) ? value.length : 0;
+
+  /* The rule that keeps exactly one control actionable. While the server does
+     not read `listeners`, the Shared Voicemail picker above is still the one
+     that decides who can hear this mailbox, so this list is a read-only
+     preview rather than a second editable box that does nothing. */
+  const controls = listenControls(enforced);
+  const readOnly = disabled || controls.listenerListReadOnly;
 
   return (
     <section className="flex flex-col gap-2" aria-labelledby={`${id}-heading`}>
@@ -80,7 +88,7 @@ export const WhoMayListen: FC<WhoMayListenProps> = ({
           }
           isMulti
           value={value}
-          isDisabled={disabled}
+          isDisabled={readOnly}
           inputClass="team_chat"
           FormatOptionLabel={FormatOptionLabel}
         />
@@ -88,7 +96,7 @@ export const WhoMayListen: FC<WhoMayListenProps> = ({
 
       {/* An empty list is a real state and a common one, so it is said rather
           than left as a blank box an admin reads as "everybody". */}
-      {named === 0 ? (
+      {named === 0 && !controls.listenerListReadOnly ? (
         <p role="alert" className="text-xs text-gray-700">
           Nobody may listen to this mailbox yet. Messages will still be left here.
         </p>
@@ -98,14 +106,16 @@ export const WhoMayListen: FC<WhoMayListenProps> = ({
         {VOICEMAIL_SENTENCES[VOICEMAIL_LISTEN_KEY]}
       </p>
 
-      {enforced ? null : (
-        <p
-          role="note"
-          className="rounded-md bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-900"
-        >
-          {LISTEN_GRANT_PENDING_NOTE}
-        </p>
-      )}
+      <p
+        role="note"
+        className={
+          controls.listenerListReadOnly
+            ? 'rounded-md bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-900'
+            : 'text-xs leading-relaxed text-gray-600'
+        }
+      >
+        {controls.note}
+      </p>
     </section>
   );
 };

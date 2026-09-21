@@ -37,6 +37,7 @@ const {
   readVoicemailRetention,
   resolveVoicemailRetention,
   retentionSourceTag,
+  retentionTimezone,
   voicemailDeletionDate,
   writeRetentionNode,
 } = require('./voicemail-retention.build.cjs');
@@ -295,6 +296,35 @@ is('5 · CONTROL: a company rule reads as the company default',
 const due = voicemailDeletionDate(personal.value, daysAgo(1).toISOString());
 ok('5 · a personal message is due 29 days from now',
   Math.round((due.getTime() - NOW.getTime()) / DAY) === 29);
+
+/* ================ 6 · WHICH CLOCK, AND WHERE IT MATTERS ================= */
+
+/* C13's order: the object's own, then its office's, then the company's, then
+   the server's. Used for the DATE a person reads, never for the arithmetic. */
+is('6 · the mailbox owner\'s own timezone wins',
+  retentionTimezone({ object: 'Asia/Kolkata', office: 'Europe/London', company: 'UTC' }),
+  { timezone: 'Asia/Kolkata', source: 'object' });
+is('6 · then the office\'s', retentionTimezone({ office: 'Europe/London', company: 'UTC' }),
+  { timezone: 'Europe/London', source: 'office' });
+is('6 · then the company\'s', retentionTimezone({ company: 'UTC' }),
+  { timezone: 'UTC', source: 'company' });
+is('6 · CONTROL: with none of them, the server\'s', retentionTimezone({}),
+  { timezone: '', source: 'server' });
+is('6 · and a blank string is not a timezone',
+  retentionTimezone({ object: '   ', office: 'Europe/London' }).source, 'office');
+
+/* THE ARITHMETIC IS DELIBERATELY TIMEZONE-FREE. The running sweep compares
+   start_stamp against now - days * 86400 * 1000, and a day is 86,400,000
+   milliseconds everywhere. Moving the browser to a local-midnight boundary
+   would put it out of step with the job that deletes the file. Asserted so
+   nobody "fixes" it later without reading why. */
+const acrossMidnight = new Date('2026-09-21T23:30:00Z');
+is('6 · the same message, the same answer, whatever clock is nearby',
+  [
+    wouldPurge(personal, daysAgo(31), acrossMidnight),
+    wouldPurge(personal, daysAgo(29), acrossMidnight),
+  ],
+  [true, false]);
 
 console.log(
   `voicemail-retention-cascade${MUTANT ? ' [MUTANT]' : ''}: ${passed} passed, ${failed} failed`,

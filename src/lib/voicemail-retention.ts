@@ -355,6 +355,42 @@ export const retentionSourceTag = (
   return 'Not set';
 };
 
+/* ---- Which clock, and where it does and does not matter ----------------- */
+
+/**
+ * The timezone a retention date is SHOWN in, in the order C13 settled on:
+ * the object's own, then its office's, then the company's, then the server's.
+ *
+ * WHAT THIS DOES NOT CHANGE, AND WHY. Retention is counted in elapsed time,
+ * not in calendar days: the running sweep compares `start_stamp` against
+ * `now - days * 86400 * 1000` (`RetentionSweepService.js:110` on 181), and so
+ * does `shouldPurge` in the C10 package. A day is 86,400,000 milliseconds in
+ * every timezone, so `resolveVoicemailRetention` and `pinHasExpired` are
+ * already timezone-independent and are deliberately left that way — moving
+ * either to a local-midnight boundary would put the browser out of step with
+ * the job that actually deletes the file.
+ *
+ * Where the clock DOES matter is the sentence a person reads. "Deletes
+ * 23 October" is a date, and a date is a fact about somebody's calendar; this
+ * is what `voicemailDeletionLabel`'s `timeZone` argument should be given.
+ */
+export const retentionTimezone = (input: {
+  /** The mailbox owner's own timezone, when it has one. */
+  object?: string | null;
+  /** `sites.timezone` for the office it belongs to. */
+  office?: string | null;
+  /** The company default. */
+  company?: string | null;
+}): { timezone: string; source: 'object' | 'office' | 'company' | 'server' } => {
+  const own = String(input.object ?? '').trim();
+  if (own) return { timezone: own, source: 'object' };
+  const office = String(input.office ?? '').trim();
+  if (office) return { timezone: office, source: 'office' };
+  const company = String(input.company ?? '').trim();
+  if (company) return { timezone: company, source: 'company' };
+  return { timezone: '', source: 'server' };
+};
+
 /** What the purge job prints when it skips a message, in plain words. */
 export const describeRetentionSkip = (resolved: ResolvedRetention): string => {
   if (resolved.heldBy) {
