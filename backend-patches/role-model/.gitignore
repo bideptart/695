@@ -1,0 +1,5 @@
+# Per-run backups written by --apply. They carry live permission trees and
+# are an operational artefact, not source. Keep the one your apply printed;
+# do not commit it.
+backup-role-model-*.sql
+role-model.build.cjs
