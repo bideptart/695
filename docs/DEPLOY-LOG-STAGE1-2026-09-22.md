@@ -2119,3 +2119,58 @@ the npm package: *"A bare specifier that does not resolve — `sequelize`,
 permissive stub … Everything INSIDE the service's own dist is loaded for real."*
 The first copy attempt pulled `node_modules` across and was abandoned for a
 `dist`-only one — the same replica, a fraction of the bytes.
+
+---
+
+## TENANT-API — DRIFT, found by re-reading before touching it
+
+`tenant-api` was restarted at **11:55:43 by another session**, not this one
+(pid 2152825 → **2136274**, restarts 19). So every md5 was re-read before its
+step, as instructed. One does not match.
+
+| file on 181 | md5 now | the release expects | |
+|---|---|---|---|
+| `middlewares/TenantAuthMiddleware.js` | `c163590ec9ebda5265fe1082d3ba325c` | `c163590e` — the prep doc §4a dry run | OK |
+| `routers/api.js` | `aeb73ddae0b79504cbbef0cb0e0af088` | `aeb73dda` — DEPLOY-CHAINS row 36 | OK |
+| `controllers/VoicemailController.js` | `47e337e9b256a24105a6a78e4f5a6f18` | not published | measured |
+| **`repositories/CallListRepository.js`** | **`c5ed107eacb8cbc37483487ca08c39cb`** | **`a9e890a5`** — DEPLOY-CHAINS row 37 | **DRIFT** |
+
+### It is not a stale document — somebody wrote that file today
+
+| | |
+|---|---|
+| `CallListRepository.js` mtime | **2026-09-22 11:55:26** — seventeen seconds before the 11:55:43 restart |
+| every other file above | 17, 19 and 10 September |
+| `tenant-api/dist` files changed **today** | **1** — that one |
+| *positive control*, same `find` over the last 30 days | **270** |
+
+The control is what makes the "1" evidence: the same search finds 270 files
+over a wider window, so it is not a query looking in the wrong place. **Exactly
+one tenant-api file moved today, it is the one this release's Step 8 tenant half
+patches, and another session moved it seventeen seconds before restarting the
+service.**
+
+### What this stops
+
+`c10-voicemail-access`'s tenant-api half is pinned `a9e890a5` → `cf00986c`
+(row 37). Its base is gone. **That step is not attempted**, and the pin is not
+forced: the last time a pin was widened to fit a position nobody had rehearsed,
+the result was a 70-second outage.
+
+`patch_tenant_internal_auth.py` (the internal-auth **requirer**) pins
+`TenantAuthMiddleware.js`, which is **unchanged at `c163590e`** and still
+matches. That half is not blocked by this — but it must not go on alone either:
+applying the requirer without the rest of the tenant-api step, while the other
+session is evidently still working in that tree, is how two sessions produce a
+state neither of them can describe.
+
+**So no tenant-api patcher was run, and `tenant-api` was not reloaded.** It is
+still on pid 2136274, exactly as the other session left it.
+
+### What is needed
+
+Whoever wrote `CallListRepository.js` at 11:55:26 should say what they changed
+and whether `c5ed107e` is a finished state. Then row 37's pin can be re-cut by
+name, the way C7's and cc-authz's were, and the tenant half can run. Until then
+this is two sessions in one tree, which is the condition the working agreement
+names first.
