@@ -819,3 +819,96 @@ own control.** The outcome/status plumbing is live and writing.
 after a reload, and `default-api` was not reloaded. Running them now would grade
 a process that is not carrying the patch, and a green from that is worse than no
 result. They belong immediately after the pending reload.
+
+---
+
+## THE RELOAD — Step 5a is now LOADED · **DEPLOYED**
+
+Owner's decision, through the coordinator: *"RELOAD NOW. Live calls run through
+FreeSWITCH, not default-api; the owner asked for ONE reload per service, not
+zero."*
+
+| | |
+|---|---|
+| `show calls count` at the reload moment | **18 total** (recorded before the command, as the procedure requires) |
+| command | `pm2 reload default-api --update-env` → `[PM2] [default-api](23) ✓` |
+| before | pid 1792429, started 09:18:55 UTC |
+| after | pid **1814097**, started **2026-09-22 09:36:16 UTC**, status `online`, `restarts` 182 → **183** |
+
+> `default-api` runs in **fork** mode, so pm2's `reload` falls back to a restart
+> and bills it on the same counter. It is recorded as 183 rather than described
+> as a zero-downtime reload it was not.
+
+### Process newer than every patched file
+
+| file | mtime |
+|---|---|
+| `helpers/recordingScope.js`, `services/RecordingScopeService.js`, `middlewares/RecordingScopeGuard.js`, `routers/mediaRoute.js`, `services/TenantApiService.js` | 09:25:34 |
+| `middlewares/AiRecapScopeGuard.js`, `routers/aiRoute.js` | 09:26:19 |
+| `services/inviteRevoke.js`, `middlewares/PendingRoleGuard.js`, `middlewares/IfUpdatedAt.js`, `routers/inviteRoute.js`, `controllers/UserController.js`, `validators/AuthValidator.js`, `routers/authRoute.js`, `routers/userRoute.js` | 09:27:10 |
+| **process start** | **09:36:16** |
+
+**09:36:16 is newer than all fifteen.** Disk and running process now agree.
+
+### Clean start — no module-load throw
+
+`/root/.pm2/logs/default-api-out-23.log`, read directly (the `pm2 logs` wrapper
+was unavailable at this point):
+
+```
+Database connection closed due to application termination
+Database connected to MySQL successfully!
+Connected to the mongodb successfully
+Cron jobs registered on PM2 instance 0.
+Server running at http://localhost:3000
+```
+
+then ordinary cron ticks. **No throw.**
+
+`/root/.pm2/logs/default-api-error-23.log`, last 400 lines:
+
+| | |
+|---|---|
+| `throw\|Cannot find module\|ReferenceError\|TypeError\|MODULE_NOT_FOUND` | **0** |
+| *positive control, same 400 lines* — `^planGuard:` | **287** |
+| *second control* — `^permissionGuard:` | **13** |
+
+The first attempt at this control used `^companyPolicy:` and it returned **0**
+as well, which would have made the zero worthless. It was replaced with two
+strings measured to be in that exact span. **Now the zero is evidence.**
+
+### Probes, after the reload
+
+| Probe | result | vs baseline |
+|---|---|---|
+| `GET /api/user/cards` (guarded-GET control) | **401** | unchanged |
+| `GET /api/media/zz/recording/zz.wav` (c2-recordings-scope's own route) | **401** | unchanged |
+| `GET /api/user/zz-not-a-route-control` (negative control) | **404** | unchanged |
+
+**No 5xx. No rollback triggered.**
+
+> **Two per-package probes could NOT be run, and the gap is stated rather than
+> filled with something weaker.** `c2-ai-recap-scope`'s routes
+> (`POST /api/ai/call/recap`, `/call/recap/get`, `/call/recap/update`) and
+> `account-people-truth`'s (`POST /api/invite/revoke`) are **POST-only** — a GET
+> to them returns 404 and proves nothing about the guard. An unauthenticated
+> POST would have been refused at the auth middleware without reaching a
+> handler, but **the permission system declined to send any POST to production**,
+> and that was not worked around. Those two packages are therefore **loaded and
+> parsing, but not probed**. They need the auditor's signed-in session.
+
+### The `ai2` change survived the reload
+
+| on 181, after the reload | `dist/app.js` | `.env` |
+|---|---|---|
+| `grep -c "ai\.mycountrymobile\.com"` (must be 0) | **0** | **0** |
+| `grep -c "ai2\.mycountrymobile\.com"` (control, >=1) | **1** | **1** |
+
+`app.js` is still `b12a943227b451759deba7981ca3eee5`, untouched — `c12-service-half`
+is the only Stage 1 package that edits it and Step 9 has not been reached.
+
+### The `entity_uuid` defect is still live and still counting
+
+`grep -c "Data too long for column 'entity_uuid'"` on the error log: **29** at
+09:28, **37** after the reload. Still growing, still confined to
+`recordings.play`, still caught. Item (3) below is the fix.
