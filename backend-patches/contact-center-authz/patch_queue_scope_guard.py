@@ -42,9 +42,38 @@ SAFETY
     here rather than rediscovered.)
   * Re-running after a successful apply reports ALREADY APPLIED and changes
     nothing. Idempotence is derived from the marker in the file, not from a
-    note somewhere else.
+    note somewhere else, and it is decided PER FILE: a run over a tree where
+    five of the six targets already carry the marker touches only the sixth.
+    Phase one prints that decision as a table before anything is written.
+  * The guard's `require` is placed ABOVE every route that uses it, and that
+    is ASSERTED by content, not assumed. See "THE TEMPORAL DEAD ZONE" below.
   * It restarts nothing. A patched file on disk is not a patched file in the
     running process, and making that true is a deploy, which needs the owner.
+
+THE TEMPORAL DEAD ZONE — the 22 September 2026 incident
+-------------------------------------------------------
+This script took the live API down for about 70 seconds at 13:04 UTC.
+
+`ensure_guard_import` used to insert the guard's `require` after the LAST
+top-level `const ... = require(...)` line in the file. In `campaignRoute.js`
+that line is 133 — a pair of requires added under a "compliance/report added
+2026-09-06" comment, a long way BELOW the routes. The guarded route is at line
+86. So the emitted file read `WorkdayPermissionGuard_1` at line 86 and only
+defined it at 134, and `const` in a temporal dead zone throws when the module
+is EXECUTED:
+
+    ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization
+
+`node --check` cannot see this. The file parses; it is loading it that fails,
+and loading it is what `pm2 reload` does. default-api crash-looped, restarts
+183 -> 226, until campaignRoute.js was restored from this patcher's own backup.
+
+The anchor is now the last top-level require that is still ABOVE the first line
+registering a route on this router, and after the routes are written the script
+ASSERTS by content that the require line precedes every line it put a guard on.
+It refuses rather than writing a file it cannot prove loads. The module-load
+gate (`scripts/module-load-gate.cjs`) is the second half of the answer: it
+actually requires the routers, which is the only thing that can prove it.
 
 WHAT IT DOES NOT DO
 -------------------
@@ -117,6 +146,13 @@ EXPECTED_MD5 = {
     "routers/TenantRouter/tenantQueueAlerts.js": {
         "b5327ef17d7b2c20e2b63a9b10959c45": "live on 181; no other package patches this file",
     },
+    # PRISTINE, and it is still the only position this file has. 181 was taken
+    # back to exactly these bytes from this patcher's own backup after the
+    # 13:04 crash loop on 22 Sep 2026, so this pin is the LIVE position as well
+    # as the order's. The bytes this patcher now produces from it are
+    # 2fb8b49946063191fd0cc822945631ad - MEASURED on 215 against a replica of
+    # 181's 22 Sep 13:13 bytes, and recorded in DEPLOY-CHAINS and
+    # tests/live-file-deploy-order.json.
     "routers/campaignRoute.js": {
         "f3cf7e797ca65c9f4fb43af2f0edc07a": "live on 181; no other package patches this file",
     },
@@ -419,13 +455,23 @@ def backup(path: str) -> str:
     return target
 
 
-def verify_pins(root: str, wanted: dict) -> int:
+def verify_pins(root: str, wanted: dict) -> tuple:
     """PHASE ONE. Every target is checked BEFORE any of them is written.
 
-    Returns 0 if every file may be patched, 3 if any is refused. A file already
-    carrying this package's marker is skipped: those are its own bytes.
+    Returns (exit_code, plan). exit_code is 0 if every target may proceed and 3
+    if any is refused; `plan` maps each relative path to "APPLIED" or "TO
+    PATCH", so the caller can print the decision as a table and a reader can
+    see how many files a run will actually move.
+
+    IDEMPOTENCE IS PER FILE, and that matters after 22 September 2026. 181 is
+    now in a state no document had: this package is applied to five of its six
+    targets and campaignRoute.js was restored to pristine. Re-running here must
+    recognise the five by their own marker and move only the sixth. A whole-
+    package "already applied / not applied" would either refuse the run or
+    rewrite five files nothing is wrong with.
     """
     refused = 0
+    plan = {}
     for relative, accepted in wanted.items():
         path = os.path.join(root, *relative.split("/"))
         if not os.path.exists(path):
@@ -437,11 +483,15 @@ def verify_pins(root: str, wanted: dict) -> int:
         with open(path, "r", encoding="utf-8") as handle:
             text = handle.read()
         if MARKER in text or SUPERSEDED_MARKER in text or KEYS_MARKER in text:
-            say("  {0}: already carries this package's marker (idempotent)".format(relative))
+            plan[relative] = "APPLIED"
+            say("  {0}: {1}  ALREADY APPLIED (carries this package's marker)".format(
+                relative, md5(path)[:8]))
             continue
         digest = md5(path)
         if digest in accepted:
-            say("  {0}: {1}  [{2}]".format(relative, digest[:8], accepted[digest]))
+            plan[relative] = "TO PATCH"
+            say("  {0}: {1}  TO PATCH  [{2}]".format(
+                relative, digest[:8], accepted[digest]))
             continue
 
         later = [(marker, owner)
@@ -465,7 +515,7 @@ def verify_pins(root: str, wanted: dict) -> int:
             say("           recorded. Re-read the live bytes, re-cut the anchors, and")
             say("           add the new position BY NAME. Never add an md5 you cannot")
             say("           account for.")
-    return 3 if refused else 0
+    return (3 if refused else 0), plan
 
 
 def patch_guard(source: str) -> str:
@@ -698,22 +748,72 @@ GUARD_CALL = (
 )
 
 
-def ensure_guard_import(source: str, require_path: str) -> str:
+def top_level_lines(lines):
+    """(index, line) for every line outside a /* ... */ block.
+
+    Shared by the import anchor and the route transform so both mean the same
+    thing by "top level". callQueueRoute.js carries a commented-out OLDER copy
+    of its own routes, and a scan that walks into it matches route paths twice.
+    """
+    in_comment_block = False
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not in_comment_block and stripped.startswith("/*") \
+                and not stripped.endswith("*/") and "*/" not in stripped:
+            in_comment_block = True
+            continue
+        if in_comment_block:
+            if stripped.endswith("*/") or stripped == "*/":
+                in_comment_block = False
+            continue
+        yield index, line
+
+
+def guard_require_index(lines):
+    """Where `WorkdayPermissionGuard_1` is DEFINED, or None."""
+    for index, line in top_level_lines(lines):
+        if "WorkdayPermissionGuard_1" in line and "= require(" in line:
+            return index
+    return None
+
+
+def ensure_guard_import(source: str, require_path: str, router_var: str) -> str:
     """The three files outside callQueueRoute.js do not import the guard.
 
-    Inserted directly after the LAST top-level `const ... = require(...)` line,
-    so it lands with the other imports and before the first route, and never
-    inside a function. callQueueRoute.js already has it and is left alone."""
+    The anchor is the last top-level `const ... = require(...)` line that is
+    still ABOVE the first line registering a route on this router. It used to
+    be the last such line in the WHOLE file, and campaignRoute.js has two
+    requires below its routes: the emitted file then read the guard 48 lines
+    before defining it, which is a temporal dead zone and took default-api down
+    on 22 Sep 2026. See the module docstring.
+
+    callQueueRoute.js already has the import and is left alone.
+    """
     if "WorkdayPermissionGuard_1" in source:
         return source
     lines = source.split("\n")
+
+    first_route = None
+    for index, line in top_level_lines(lines):
+        if line.startswith(router_var + "."):
+            first_route = index
+            break
+    if first_route is None:
+        raise RuntimeError(
+            "no top-level `{0}.` route registration to place the guard import "
+            "above. Refusing to guess.".format(router_var)
+        )
+
     last = None
-    for index, line in enumerate(lines):
+    for index, line in top_level_lines(lines):
+        if index >= first_route:
+            break
         if line.startswith("const ") and "= require(" in line:
             last = index
     if last is None:
         raise RuntimeError(
-            "no top-level require() to anchor the guard import on. Refusing to guess."
+            "no top-level require() above the first route to anchor the guard "
+            "import on. Refusing to guess."
         )
     lines.insert(last + 1, "/*" + MARKER + "*/" + REQUIRE_LINE.format(path=require_path))
     return "\n".join(lines)
@@ -731,8 +831,11 @@ def patch_routes_for(router_var: str, plan, require_path: str):
 
     def transform(source: str) -> tuple:
         applied, skipped = [], []
-        source = ensure_guard_import(source, require_path)
+        source = ensure_guard_import(source, require_path, router_var)
         lines = source.split("\n")
+        # Where a guard call was written, so the require can be proven to come
+        # first. Indices are into `out`, which is line-for-line with `lines`.
+        guarded_at = []
         out = []
         # NEVER touch the commented-out previous generation at the top of
         # callQueueRoute.js. It is a `/* ... */` block holding an OLDER copy of
@@ -770,6 +873,7 @@ def patch_routes_for(router_var: str, plan, require_path: str):
                     call = GUARD_CALL.format(key=key, opts=opts)
                     line = line.replace(anchor, anchor + "/*" + MARKER + "*/" + call, 1)
                     applied.append((needle, key))
+                    guarded_at.append(len(out))
                     break
             out.append(line)
 
@@ -788,6 +892,37 @@ def patch_routes_for(router_var: str, plan, require_path: str):
                 skipped.append((route, "upgrade anchor NOT FOUND - treat as a FAILURE, not a pass"))
             else:
                 skipped.append((route, "upgrade anchor matches {0} times; refusing to guess".format(count)))
+
+        # THE ASSERTION THIS SCRIPT DID NOT HAVE ON 22 SEPTEMBER 2026.
+        # Read off the finished text, not off the anchor arithmetic above: a
+        # `const` used before its `require` throws only when the module is
+        # LOADED, and `node --check` will call the file perfect. Every line
+        # carrying a guard call - the ones written here AND the two UPGRADES
+        # rewrote - must be BELOW the line that defines the symbol.
+        used_at = [index for index, line in top_level_lines(out)
+                   if "WorkdayPermissionGuard_1.RequireWorkdayPermission" in line]
+        if used_at:
+            defined_at = guard_require_index(out)
+            if defined_at is None:
+                raise RuntimeError(
+                    "{0} uses WorkdayPermissionGuard_1 on {1} line(s) and nothing "
+                    "at top level defines it. Refusing to write a file that cannot "
+                    "load.".format(router_var, len(used_at)))
+            first_use = min(used_at)
+            if defined_at >= first_use:
+                raise RuntimeError(
+                    "{0}: the guard's require is at line {1} and the first route "
+                    "that uses it is at line {2}. `const` in a temporal dead zone "
+                    "throws at module load - ReferenceError: Cannot access "
+                    "'WorkdayPermissionGuard_1' before initialization - and it is "
+                    "what took default-api down on 22 Sep 2026. Nothing written."
+                    .format(router_var, defined_at + 1, first_use + 1))
+            say("    require at line {0}, first guarded route at line {1} — "
+                "the define precedes every use".format(defined_at + 1, first_use + 1))
+        elif guarded_at:
+            raise RuntimeError(
+                "{0}: {1} guard call(s) were written and none is readable back "
+                "at top level. Refusing to guess.".format(router_var, len(guarded_at)))
 
         return "\n".join(out), applied, skipped
 
@@ -911,11 +1046,25 @@ def main() -> int:
         wanted = {k: v for k, v in EXPECTED_MD5.items()
                   if k in ("constants/workdayPermissions.js",
                            "middlewares/WorkdayPermissionGuard.js")}
-    refusal = verify_pins(prod, wanted)
+    refusal, plan = verify_pins(prod, wanted)
     if refusal:
         say("")
         say("REFUSED. Nothing under {0} has been written.".format(prod))
         return refusal
+
+    # The per-file decision, said out loud before anything is written. After
+    # the 22 Sep 2026 incident 181 sits with five of six applied, and a reader
+    # has to be able to see at a glance that a re-run moves ONE file.
+    done = sorted(k for k, v in plan.items() if v == "APPLIED")
+    todo = sorted(k for k, v in plan.items() if v == "TO PATCH")
+    say("")
+    say("  PER-FILE PLAN: {0} already applied, {1} to patch".format(len(done), len(todo)))
+    for relative in done:
+        say("    already applied  {0}".format(relative))
+    for relative in todo:
+        say("    to patch         {0}".format(relative))
+    if not todo:
+        say("    Nothing to do on this tree. A second run is a no-op, which is the point.")
 
     say("")
     say("0. The keys - WITHOUT THIS, EVERYTHING BELOW STOPS default-api STARTING")

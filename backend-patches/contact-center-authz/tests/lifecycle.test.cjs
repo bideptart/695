@@ -301,5 +301,118 @@ console.log('10. one destroyed backup refuses the WHOLE rollback');
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * 11. THE TEMPORAL DEAD ZONE — the 22 September 2026 incident.
+ *
+ * `ensure_guard_import` anchored the guard's `require` on the LAST top-level
+ * require in the whole file. campaignRoute.js has two of them BELOW its routes
+ * ("compliance/report added 2026-09-06"), so the emitted file read the guard at
+ * line 86 and defined it at 134. `node --check` passed — the file parses — and
+ * `pm2 reload` crash-looped default-api with
+ *   ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization
+ * for about 70 seconds of customer-facing downtime.
+ *
+ * The anchor is now the last top-level require ABOVE the first route, and the
+ * patcher asserts by content that the define precedes every use.
+ * ------------------------------------------------------------------------- */
+console.log('11. campaignRoute.js: the require lands ABOVE the route that uses it');
+{
+  const root = replica();
+  is('guard apply exit 0', py(GUARD_PATCHER, ['--root', root, '--apply']).status, 0);
+  const text = readFileSync(join(root, 'routers/campaignRoute.js'), 'utf8');
+  const lines = text.split('\n');
+  const defined = lines.findIndex((l) => l.includes('WorkdayPermissionGuard_1') && l.includes('= require('));
+  const used = lines.findIndex((l) => l.includes('WorkdayPermissionGuard_1.RequireWorkdayPermission'));
+  ok('the require is there', defined >= 0);
+  ok('a route uses it', used >= 0);
+  ok(`the define (line ${defined + 1}) precedes the use (line ${used + 1})`,
+     defined >= 0 && used >= 0 && defined < used);
+  is('and the patched file is the md5 DEPLOY-CHAINS publishes',
+     md5(join(root, 'routers/campaignRoute.js')), '2fb8b49946063191fd0cc822945631ad');
+
+  /* THE CONTROL, and it is the whole point of this section: the patcher must
+     REFUSE the shape that went to 181, not merely avoid producing it. A router
+     whose only guard require sits BELOW the route it guards is exactly that
+     shape, and `node --check` calls it perfect. */
+  const broken = join(TMP, 'tdz');
+  mkdirSync(join(broken, 'routers'), { recursive: true });
+  const planted = join(broken, 'routers/plantedRoute.js');
+  writeFileSync(planted, [
+    '"use strict";',
+    'const express_1 = require("express");',
+    'const AuthMiddleware_1 = require("../middlewares/AuthMiddleware");',
+    'const plantedRoute = express_1.Router();',
+    'plantedRoute.post("/queue/public-info", AuthMiddleware_1.default, handler);',
+    'const WorkdayPermissionGuard_1 = require("../middlewares/WorkdayPermissionGuard");',
+    '',
+  ].join('\n'));
+  is('the control parses, which is why node --check cannot catch this',
+     spawnSync('node', ['--check', planted], { encoding: 'utf8' }).status, 0);
+  const probe = spawnSync('python3', ['-c', [
+    'import sys',
+    `sys.path.insert(0, ${JSON.stringify(PACKAGE)})`,
+    'import patch_queue_scope_guard as p',
+    `src = open(${JSON.stringify(planted)}, encoding="utf-8").read()`,
+    't = p.patch_routes_for("plantedRoute", p.CAMPAIGN_PLAN, "../middlewares/WorkdayPermissionGuard")',
+    'try:',
+    '    t(src)',
+    '    print("NO REFUSAL")',
+    'except RuntimeError as error:',
+    '    print("REFUSED:", error)',
+  ].join('\n')], { encoding: 'utf8' });
+  ok('the control: the patcher REFUSES a require that follows its use',
+     /REFUSED:/.test(probe.stdout));
+  ok('  and it names the temporal dead zone rather than just failing',
+     /temporal dead zone/.test(probe.stdout));
+  ok('  and it does NOT quietly succeed', !/NO REFUSAL/.test(probe.stdout));
+}
+
+/* ---------------------------------------------------------------------------
+ * 12. PER-FILE IDEMPOTENCE, in the exact shape 181 is in.
+ *
+ * After the incident the deployer restored campaignRoute.js alone, so 181 has
+ * this package applied to FIVE of its six files. Re-running must recognise the
+ * five by their own marker and move only the sixth. A whole-package
+ * "applied / not applied" would either refuse the run or rewrite five files
+ * that nothing is wrong with.
+ * ------------------------------------------------------------------------- */
+console.log('12. five applied, one pristine: only the sixth moves');
+{
+  const root = replica();
+  is('first apply exit 0', py(GUARD_PATCHER, ['--root', root, '--apply']).status, 0);
+  /* Put campaignRoute.js back to pristine and clear its backup, so the tree is
+     what 181 is: five patched files and one untouched one. */
+  cpSync(join(SRC, 'routers/campaignRoute.js'), join(root, 'routers/campaignRoute.js'));
+  for (const name of readdirSync(join(root, 'routers'))) {
+    if (name.startsWith('campaignRoute.js.bak-queue')) unlinkSync(join(root, 'routers', name));
+  }
+  is('campaignRoute.js is pristine again', md5(join(root, 'routers/campaignRoute.js')),
+     'f3cf7e797ca65c9f4fb43af2f0edc07a');
+
+  const five = {};
+  for (const rel of TARGETS.filter((r) => r !== 'routers/campaignRoute.js'
+                                       && r !== 'controllers/Tenant/TenantController.js')) {
+    five[rel] = md5(join(root, rel));
+  }
+
+  const g = py(GUARD_PATCHER, ['--root', root, '--apply']);
+  is('the re-run exits 0', g.status, 0);
+  ok('it reports the per-file plan', /PER-FILE PLAN: 5 already applied, 1 to patch/.test(g.stdout));
+  ok('  and names campaignRoute.js as the one to patch',
+     /to patch\s+routers\/campaignRoute\.js/.test(g.stdout));
+  for (const [rel, want] of Object.entries(five)) {
+    is(`${rel} did not move`, md5(join(root, rel)), want);
+  }
+  is('campaignRoute.js moved to the published md5',
+     md5(join(root, 'routers/campaignRoute.js')), '2fb8b49946063191fd0cc822945631ad');
+
+  /* THE CONTROL: with nothing left to do, the next run moves no byte at all. */
+  const settled = jsprint(root);
+  const again = py(GUARD_PATCHER, ['--root', root, '--apply']);
+  is('a third run exits 0', again.status, 0);
+  ok('and says there is nothing to do', /PER-FILE PLAN: 6 already applied, 0 to patch/.test(again.stdout));
+  is('and moved no .js byte', jsprint(root), settled);
+}
+
 console.log(`\ncontact-center-authz lifecycle: ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
