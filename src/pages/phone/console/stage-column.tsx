@@ -497,6 +497,8 @@ const StageColumn = ({
   const { users } = useUsersDirectory();
   const { dial: dial2 } = useConsoleDialer();
   const { socketEventsManager } = useSocketEvents();
+  const socketEventsManagerRef = useRef(socketEventsManager);
+  socketEventsManagerRef.current = socketEventsManager;
   const { user } = useUser();
   const { callerName } = useCallerName();
 
@@ -550,7 +552,7 @@ const StageColumn = ({
   );
   const mergeCalls = () => {
     if (!canMerge || mergeBlocked || !session) return;
-    if (!socketEventsManager) {
+    if (!socketEventsManager?.connected) {
       toast.error('The call service is unavailable. Try again when it reconnects.');
       return;
     }
@@ -601,7 +603,13 @@ const StageColumn = ({
         toast.error(latest.error || 'These calls cannot be merged yet.');
         return;
       }
-      socketEventsManager.emit('add-call-conf', { data: latest.payload });
+      const currentSocket = socketEventsManagerRef.current;
+      if (!currentSocket?.connected) {
+        setMergePending(false);
+        toast.error('The call service disconnected before Merge started. Try again when it reconnects.');
+        return;
+      }
+      currentSocket.emit('add-call-conf', { data: latest.payload });
     }, 2000);
   };
   /* One definition for the whole control bar, so every control agrees about
