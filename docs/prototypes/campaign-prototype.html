@@ -359,6 +359,130 @@ table.g tr[data-go]{cursor:pointer}
 .stepper{flex-wrap:wrap}
 .stepper li{flex:0 1 auto}
 
+/* ================= UI pass: agent pages + admin polish ================= */
+:root{--gap:16px}
+.main{padding:22px 28px 36px;gap:18px}
+.main>*{width:100%;max-width:1380px;margin-inline:auto}
+.page{display:flex;flex-direction:column;gap:18px}
+.ph{padding-bottom:4px}
+.ph .eyebrow{color:var(--accent-2);letter-spacing:.12em}
+.ph h1{font-size:26px;letter-spacing:-.02em}
+.ph p{font-size:13.5px;line-height:1.55}
+.ph .acts{align-items:center;gap:10px}
+.btn{padding:8px 14px;border-radius:10px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.btn.primary{box-shadow:0 1px 2px rgba(37,99,235,.25)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--ink-2)}
+.btn.ghost:hover{background:var(--sunken);color:var(--ink)}
+.btn.danger:hover{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
+.dot.ok{color:var(--ok)} .dot.warn{color:var(--warn)}
+.dutychip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+.dutychip .dot{color:var(--ink-4)}
+.dutychip .dot.ok{color:var(--ok)} .dutychip .dot.warn{color:var(--warn)}
+
+/* hero: the campaign you are on */
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto;gap:22px;align-items:center;padding:20px 22px;border-radius:var(--r-lg);background:linear-gradient(135deg,var(--accent-bg),var(--surface) 70%);border:1px solid var(--accent-edge);box-shadow:var(--shadow)}
+.hero.empty-hero{grid-template-columns:1fr;background:var(--surface);border-color:var(--line)}
+.hero-main{display:flex;gap:14px;align-items:flex-start;min-width:0}
+.hero-main .mtile{width:48px;height:48px;border-radius:14px}
+.hero-main .mtile svg{width:22px;height:22px}
+.hero h2{margin:2px 0 4px;font-size:20px;font-weight:800;letter-spacing:-.01em}
+.hero p{margin:0;color:var(--ink-2);font-size:13px;max-width:60ch}
+.hero .eyebrow{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700}
+.hero-stats{display:flex;gap:22px}
+.hero-stats div{display:flex;flex-direction:column}
+.hero-stats b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+.hero-stats span{font-size:11.5px;color:var(--ink-3)}
+.hero-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:1200px){.hero{grid-template-columns:1fr}.hero-acts{justify-content:flex-start}}
+
+/* panels and list rows */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:6px;min-width:0}
+.panel-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.panel-h h3{margin:0;font-size:14.5px;font-weight:800}
+.panel-h .more{margin-left:auto;font-size:12.5px;font-weight:700;text-decoration:none;color:var(--accent-2)}
+.count{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:var(--sunken);color:var(--ink-2);font-size:11px;font-weight:800;font-family:var(--mono)}
+.count.bad{background:var(--bad-bg);color:var(--bad)}
+.lrow{display:flex;align-items:center;gap:12px;padding:10px 6px;border-top:1px solid var(--line-2);flex-wrap:wrap}
+.lrow:first-of-type{border-top:0}
+.panel-h+.lrow{border-top:0}
+.lrow .avatar{width:36px;height:36px;font-size:12px}
+.lmain{display:flex;flex-direction:column;min-width:170px;flex:0 1 220px}
+.lmain b{font-size:13.5px}
+.lmid{display:flex;flex-direction:column;flex:1 1 240px;min-width:0;font-size:13px}
+.lrow .sub,.lmain .sub,.lmid .sub{font-size:12px;color:var(--ink-3)}
+.lrow>.tag{font-size:11px;padding:3px 8px;border-radius:999px}
+.lrow .btn{padding:6px 11px}
+.lrow>.btn:first-of-type{margin-left:auto}
+.lrow>.tag+.btn{margin-left:0}
+.lrow>.tag{margin-left:auto}
+.segn{display:inline-grid;place-items:center;min-width:18px;height:17px;padding:0 5px;border-radius:999px;background:var(--sunken);font-size:10.5px;font-family:var(--mono)}
+.seg button[aria-pressed="true"] .segn{background:var(--accent-bg);color:var(--accent-2)}
+
+/* campaign cards */
+.cards{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.ccard{border-radius:var(--r-lg);padding:16px;gap:12px;box-shadow:none;background:var(--surface-2);transition:box-shadow .15s,transform .15s}
+.ccard:hover{box-shadow:var(--shadow);background:var(--surface)}
+.ccard.joined{background:var(--surface)}
+.ccard.off{opacity:.72}
+.ccard .acts{margin-top:auto;padding-top:4px}
+.minis span{display:flex;flex-direction:column;gap:0}
+.minis b{font-size:15px}
+
+/* KPI grids */
+.kpis{gap:10px}
+.kpis-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kpis-6{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1200px){.kpis-6{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:12px 14px;border-radius:var(--r)}
+.kpi b{font-size:10px;letter-spacing:.09em}
+.kpi .v{font-size:22px;margin-top:2px}
+
+/* my day: time bar and horizontal bars */
+.stack{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--sunken);margin:4px 0 10px}
+.stack i{display:block;height:100%}
+.s-call{background:var(--ok)} .s-wrap{background:var(--warn)} .s-prev{background:var(--accent)} .s-wait{background:var(--ink-4)} .s-brk{background:var(--hold)}
+.legendrow{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2)}
+.legendrow span{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.legendrow i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.hbar{display:grid;grid-template-columns:120px 1fr 80px;gap:12px;align-items:center;padding:6px 0;font-size:13px}
+.hbar div{height:8px;border-radius:999px;background:var(--sunken);overflow:hidden}
+.hbar i{display:block;height:100%;border-radius:999px;background:var(--ink-4)}
+.hbar i.ok{background:var(--ok)} .hbar i.bad{background:var(--bad)} .hbar i.warn{background:var(--warn)} .hbar i.acc{background:var(--accent)}
+.hbar b{text-align:right;font-weight:600}
+
+/* admin polish */
+.tbl{border-radius:var(--r-lg)}
+table.g th{padding:11px 14px;font-size:10.5px}
+table.g td{padding:12px 14px}
+table.g tbody tr{transition:background .12s}
+table.g tr.sel td{background:transparent}
+.toolbar{padding:2px 0}
+.tabs2{gap:4px}
+.tabs2 button{padding:10px 14px}
+.card{border-radius:var(--r-lg);padding:16px 18px}
+.card h4{font-size:10.5px;margin-bottom:12px}
+.kv{padding:8px 0}
+.subnav{padding:16px 12px}
+.subnav a{padding:9px 11px;border-radius:10px}
+.subnav a:hover{background:var(--surface-2)}
+.subnav a.on:hover{background:var(--accent-bg)}
+.rail a:hover{background:var(--surface-2);color:var(--ink-2)}
+.rail a.on:hover{background:var(--accent-bg);color:var(--accent-2)}
+.stage{border-radius:var(--r-lg)}
+.stage-h{padding:14px 18px}
+.stage-b{padding:18px}
+.dock{padding:12px 14px}
+@media (max-width:900px){.main{padding:16px}.kpis-6,.kpis-4{grid-template-columns:repeat(2,minmax(0,1fr))}.hbar{grid-template-columns:90px 1fr 64px}}
+table.g.clist{min-width:1080px}
+table.g .r{text-align:right}
+.cname{display:flex;gap:12px;align-items:center;min-width:280px}
+.cname .mtile{width:34px;height:34px}
+.cname .nm{font-size:14px;white-space:nowrap}
+.clist .sub.health{max-width:220px;margin-top:4px;line-height:1.35}
+.clist td:nth-child(3){min-width:150px}
+.m-agentless{background:var(--warn-bg);color:var(--warn)}
+.toolbar .seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+
 </style>
 </head>
 <body>
@@ -500,16 +624,18 @@ const seedLog=()=>{ const outs=[['Answered','ok'],['No answer',''],['Machine','b
 seedLog();
 const LEADS=POOL.slice(0,8).map((p,i)=>({name:p[0],ini:p[0].split(' ').map(x=>x[0]).join(''),num:p[1],co:p[2],plan:rnd(['Business · 12 seats','Pro · 5 seats','Business · 30 seats','Starter · 2 seats']),renew:(24+i)+' Sep 2026',att:(i%3+1)+' of 5',last:rnd(['No answer · 18 Sep 11:04','Busy · 19 Sep 15:20','New lead — never called','Callback asked · 20 Sep']),email:p[0].split(' ')[0].toLowerCase()+'@'+p[2].split(' ')[0].toLowerCase()+'.example'}));
 const CALLBACKS=[
- {due:'10:30',d:'due',lead:0,camp:'Q3 Renewals — West',why:'Callback — wants annual pricing',by:'You · 12 Sep',att:1,mine:true},
- {due:'11:15',d:'',lead:4,camp:'Webinar follow-up',why:'Callback — after her meeting',by:'Neel S. (off duty) · offered to team',att:2,mine:false},
- {due:'09:48',d:'',lead:null,num:'+1 786 705 6213',camp:'Support line',why:'Missed call to return',by:'—',att:0,mine:true},
- {due:'Tomorrow 10:30',d:'',lead:2,camp:'Q3 Renewals — West',why:'Callback scheduled on today’s call',by:'You',att:0,mine:true}
+ {due:'10:30',kind:'due',lead:0,camp:'Q3 Renewals — West',why:'Callback — wants annual pricing',by:'Promised by you · 12 Sep',att:1,mine:true},
+ {due:'09:48',kind:'due',lead:null,num:'+1 786 705 6213',camp:'Support line',why:'Missed call to return',by:'Rang the campaign number',att:0,mine:true},
+ {due:'15:30',kind:'today',lead:4,camp:'Webinar follow-up',why:'Callback — after her meeting',by:'Neel S. is off duty · offered to the team',att:2,mine:false},
+ {due:'Tomorrow 10:30',kind:'tomorrow',lead:2,camp:'Q3 Renewals — West',why:'Callback — send the comparison first',by:'Promised by you today',att:0,mine:true},
+ {due:'Fri 11:00',kind:'week',lead:6,camp:'Dormant accounts',why:'Follow-up — decision after budget review',by:'Promised by you · 19 Sep',att:1,mine:true}
 ];
+const DONE_CB=[];
 const ME={duty:'on',br:'',dutyT:7394,brT:0,joined:2,lead:0,previewT:30,waitT:0,talkT:0,wrapT:30,outcome:'',calls:31,con:17,talkS:6012,skips:2,muted:false,held:false};
 const MYCAMPS=[2,1,0,4];
 
 /* ---------- state ---------- */
-const S={role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false};
+const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false};
 const ROLES=[['admin','Admin'],['agent','Agent']];
 const SCENES={
  admin:[['list','Campaigns'],['wizard','New campaign'],['board','Live board'],['lists','Lists & DNC'],['rules','Rules & sequences'],['reports','Reports'],['settings','Company settings'],['perms','Who can do what'],['map','Feature map']],
@@ -569,9 +695,9 @@ function aList(){
  const segM=['all','Preview','Progressive','Predictive','Agentless','Inbound'];
  const body={
   campaigns:'<div class="toolbar"><div class="search">'+I('search')+'Search campaigns</div><div class="seg">'+segS.map(s=>'<button data-set="lstat='+s[0]+'" aria-pressed="'+(S.lstat===s[0])+'">'+(s[0]==='run'?'<span class="livedot"></span>':'')+s[1]+'</button>').join('')+'</div><div class="seg">'+segM.map(m=>'<button data-set="lmode='+m+'" aria-pressed="'+(S.lmode===m)+'">'+(m==='all'?'All modes':m)+'</button>').join('')+'</div>'+btn('Pause selected','bulkpause','','pause')+NEW+'</div>'+
-  '<div class="tbl"><table class="g"><thead><tr><th><input type="checkbox" aria-label="Select all"></th><th>Campaign</th><th>Mode</th><th>Queue / flow</th><th>List</th><th>Progress</th><th>Attempted</th><th>Connected</th><th>Priority · lines '+NEW+'</th><th>Status & health</th><th></th></tr></thead><tbody>'+
-  (rows.length?rows.map(([c,i])=>'<tr data-go="board|sel='+i+'"><td><input type="checkbox" aria-label="Select '+esc(c.n)+'"></td><td><div class="nm">'+c.n+(c.isNew?' '+NEW:'')+'</div><div class="sub">West site · 22 – 30 Sep · '+(c.team?c.team+' agents':'no agents')+'</div></td><td>'+c.mode+(c.mode==='Agentless'?' '+NEW:'')+'</td><td>'+c.q+'</td><td>'+c.list+(c.total?' <span class="sub">('+fmtN(c.total)+')</span>':'')+'</td><td><div class="bar"><i class="a" style="width:'+pct(c.con,c.total)+'%"></i><i class="b" style="width:'+pct(c.na,c.total)+'%"></i><i class="c" style="width:'+pct(c.mach+c.busy+c.dnc,c.total)+'%"></i></div><div class="sub mono">'+prog(c)+' % · '+fmtN(remaining(c))+' left</div></td><td class="mono">'+fmtN(c.att)+'</td><td class="mono">'+fmtN(c.con)+'</td><td class="mono">'+(c.prio||'—')+' · '+(c.lines||'—')+'</td><td>'+pill(stCls[c.st],stWord[c.st])+'<div class="sub">'+health(c)+'</div></td>'+
-  '<td><div class="rowacts">'+(c.mode==='Inbound'||c.st==='done'?'':'<button class="iconbtn" data-act="toggle-'+i+'" title="'+(c.st==='run'?'Pause':'Start (preflight)')+'">'+I(c.st==='run'?'pause':'play')+'</button>')+'<button class="iconbtn" data-go="board|sel='+i+'" title="Open live board">'+I('eye')+'</button><button class="iconbtn" data-act="edit-'+i+'" title="Edit (paused only)">'+I('edit')+'</button><button class="iconbtn" data-act="copy-'+i+'" title="Copy campaign">'+I('copy')+'</button><button class="iconbtn" data-act="recycle-'+i+'" title="Recycle — start again from the first contact">'+I('redial')+'</button><button class="iconbtn" data-act="del-'+i+'" title="Delete">'+I('trash')+'</button></div></td></tr>').join(''):'<tr><td colspan="11" class="note" style="text-align:center;padding:24px">No campaign matches these filters.</td></tr>')+
+  '<div class="tbl"><table class="g clist"><thead><tr><th><input type="checkbox" aria-label="Select all"></th><th>Campaign</th><th>Progress</th><th class="r">Attempted</th><th class="r">Connected</th><th class="r">Abandon</th><th>Priority · lines '+NEW+'</th><th>Status</th><th></th></tr></thead><tbody>'+
+  (rows.length?rows.map(([c,i])=>'<tr data-go="board|sel='+i+'"><td><input type="checkbox" aria-label="Select '+esc(c.n)+'"></td><td><div class="cname">'+(MODE_INFO[c.mode]?modeTile(c.mode):'<span class="mtile m-agentless">'+I('vm')+'</span>')+'<div><div class="nm">'+c.n+(c.isNew?' '+NEW:'')+'</div><div class="sub">'+c.mode+' · '+c.q+(c.total?' · '+c.list+' ('+fmtN(c.total)+')':'')+'</div></div></div></td><td>'+(c.total?'<div class="bar"><i class="a" style="width:'+pct(c.con,c.total)+'%"></i><i class="b" style="width:'+pct(c.na,c.total)+'%"></i><i class="c" style="width:'+pct(c.mach+c.busy+c.dnc,c.total)+'%"></i></div><div class="sub mono">'+prog(c)+' % · '+fmtN(remaining(c))+' left</div>':'<span class="sub">—</span>')+'</td><td class="mono r">'+fmtN(c.att)+'</td><td class="mono r">'+fmtN(c.con)+'</td><td class="mono r">'+(c.con?abr(c)+' %':'—')+'</td><td class="mono">'+(c.prio||'—')+' · '+(c.lines||'—')+'</td><td>'+pill(stCls[c.st],stWord[c.st])+'<div class="sub health">'+health(c)+'</div></td>'+
+  '<td><div class="rowacts">'+(c.mode==='Inbound'||c.st==='done'?'':'<button class="iconbtn" data-act="toggle-'+i+'" title="'+(c.st==='run'?'Pause':'Start (preflight)')+'">'+I(c.st==='run'?'pause':'play')+'</button>')+'<button class="iconbtn" data-go="board|sel='+i+'" title="Open live board">'+I('eye')+'</button><button class="iconbtn" data-act="edit-'+i+'" title="Edit (paused only)">'+I('edit')+'</button><button class="iconbtn" data-act="copy-'+i+'" title="Copy campaign">'+I('copy')+'</button><button class="iconbtn" data-act="recycle-'+i+'" title="Recycle — start again from the first contact">'+I('redial')+'</button><button class="iconbtn" data-act="del-'+i+'" title="Delete">'+I('trash')+'</button></div></td></tr>').join(''):'<tr><td colspan="9" class="note" style="text-align:center;padding:24px">No campaign matches these filters.</td></tr>')+
   '</tbody></table></div>'+
   '<div class="grid3">'+card('Row actions',kv('Start',TOD+' opens the Start preflight')+kv('Pause',TOD+' immediate; settings unlock')+kv('Edit / Delete',TOD+' blocked while running, with the reason')+kv('Copy campaign',NEW)+kv('Recycle',NEW+' start from the first contact')+kv('Force stop',NEW+' on the live board'))+card('Columns',kv('Health',IMP+' healthy / waiting for agents / at line limit / outside hours / invalid')+kv('Progress',IMP+' processed of total, outcome split')+kv('Priority · lines',NEW+' when campaigns share a queue'))+card('Live from the dialler',kv('Live stats',TOD+' idle agents, calls up, pace')+kv('Pause notice',TOD+' who paused and why')+kv('Health alerts',NEW+' see the Health alerts tab'))+'</div>',
   sequences:card('Sequences '+NEW,'<div class="tbl"><table class="g" style="min-width:0"><thead><tr><th>Sequence</th><th>Order</th><th>Repeat</th><th>Status</th></tr></thead><tbody><tr><td class="nm">Renewals season</td><td>1 Q3 Renewals — West → 2 Dormant accounts → 3 Lapsed trials Oct</td><td>No</td><td>'+pill('run','Running · step 1')+'</td></tr></tbody></table></div><div style="margin-top:10px">'+go('Open Rules & sequences','rules','primary','bolt')+'</div>'),
@@ -722,28 +848,12 @@ const MODE_INFO={
 };
 const modeTile=m=>{ const x=MODE_INFO[m]||MODE_INFO.Preview; return '<span class="mtile '+x.cls+'">'+I(x.icon)+'</span>'; };
 const sceneFor=c=>!c?'work':c.mode==='Preview'?'preview':c.mode==='Inbound'?'inbound':'wait';
-function gWork(){
- const cardFor=i=>{ const c=CAMPS[i], j=ME.joined===i, run=c.st==='run', x=MODE_INFO[c.mode];
-  const cta=j?btn('Open '+c.mode.toLowerCase()+' dialer','opendialer','primary',x.icon)+btn('Leave…','leave','danger'):run?(ME.joined>=0?btn('Switch to this campaign','switch-'+i,'','swap'):btn('Join','join-'+i,'primary','phone')):'<span class="note">Not running — you can join when it starts</span>';
-  const stat=c.mode==='Inbound'?'<div class="minis"><span><b>'+(2+ME.calls%3)+'</b> waiting in queue</span><span><b>0:42</b> longest wait</span><span><b>3</b> agents on</span></div>':
-   '<div class="bar"><i class="a" style="width:'+pct(c.con,c.total)+'%"></i><i class="b" style="width:'+pct(c.na,c.total)+'%"></i></div><div class="minis"><span><b>'+fmtN(c.att)+'</b> dialled</span><span><b>'+fmtN(c.con)+'</b> answered</span><span><b>'+fmtN(remaining(c))+'</b> left</span></div>';
-  return '<article class="ccard'+(j?' joined':'')+'"><div class="hd">'+modeTile(c.mode)+'<div class="ttl"><b>'+c.n+'</b><span class="sub">'+c.mode+' · '+c.q+'</span></div>'+(j?'<span class="tag acc">Joined</span>':pill(stCls[c.st],stWord[c.st]))+'</div><p class="how">'+x.how+'</p>'+stat+
-  (j?'<div class="tiles"><div class="tile"><b>My calls</b><div class="v">'+ME.calls+'</div></div><div class="tile"><b>Connects</b><div class="v">'+ME.con+'</div></div><div class="tile"><b>'+(c.mode==='Preview'?'Skipped':'Callbacks')+'</b><div class="v">'+(c.mode==='Preview'?PV.skipped:3)+'</div></div></div>':'')+
-  '<div class="acts">'+cta+'</div></article>'; };
- const due=CALLBACKS.filter(c=>c.mine&&c.due.length<=5);
- const listIdx=S.wsTab==='not'?MYCAMPS.filter(i=>CAMPS[i].st!=='run'):MYCAMPS.filter(i=>CAMPS[i].st==='run'||ME.joined===i);
- return '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Campaign Workspace</h1><p>Your four campaigns — one of each kind. You work one at a time; Switch moves you in one press. You are joined automatically while you are on duty.</p></div><div class="acts">'+btn(ME.duty==='on'?'Take a break…':'Back on duty',ME.duty==='on'?'break':'backon','',ME.duty==='on'?'pause':'play')+'</div></div>'+
- (due.length?'<div class="waiting"><div class="lbl2">Calls waiting for you</div>'+due.map(c=>'<div class="wrow"><span class="mono">'+c.due+'</span><b>'+c.why.split(' — ')[0]+'</b><span class="sub">'+(c.lead!==null?LEADS[c.lead].name:c.num)+' · '+c.camp+'</span>'+btn('Call now','cb-'+CALLBACKS.indexOf(c),'primary','phone')+'</div>').join('')+'</div>':'')+
- '<div class="tabs2">'+[['run','Running campaigns · '+MYCAMPS.filter(i=>CAMPS[i].st==='run').length],['not','Assigned, not running · '+MYCAMPS.filter(i=>CAMPS[i].st!=='run').length]].map(t=>'<button data-set="wsTab='+t[0]+'" aria-pressed="'+(S.wsTab===t[0])+'">'+t[1]+'</button>').join('')+'</div>'+
- '<div class="cards">'+(listIdx.length?listIdx.map(cardFor).join(''):'<div class="note">Nothing here.</div>')+'</div>';
-}
-
 /* ---------- PREVIEW campaign: the step-by-step flow ---------- */
 const PV={phase:'offer',t:30,skipped:2,previewed:14,called:11,connected:6,prevSecs:230,scenario:'answer',reassign:false,hours:false,outcome:'',noAns:'No answer',ringT:0,talkT:0,muted:false,held:false,recPaused:false};
 const PV_STEPS=[['fetch','Get the next lead'],['offer','Review the lead'],['decide','Call or skip'],['dial','Dialling & ringing'],['talk','On the call'],['wrap','Wrap-up'],['next','Ready for the next']];
 const pvStepOf=ph=>({fetch:0,offer:1,skip:2,validate:3,updated:2,dialing:3,ringing:3,talking:4,noanswer:5,wrap:5,next:6,paused:0})[ph]??1;
 function pvStepper(){ const cur=pvStepOf(PV.phase); return '<ol class="stepper">'+PV_STEPS.map((s,i)=>'<li class="'+(i<cur?'done':i===cur?'cur':'')+'"><span class="n">'+(i<cur?'✓':i+1)+'</span><span class="l">'+s[1]+'</span></li>').join('')+'</ol>'; }
-function pvGo(phase){ PV.phase=phase; const T={fetch:2,offer:30,validate:1,dialing:2,ringing:5,noanswer:10,wrap:30,next:5,updated:3};
+function pvGo(phase){ if(phase==='next') applyPendingBreak(); PV.phase=phase; const T={fetch:2,offer:30,validate:1,dialing:2,ringing:5,noanswer:10,wrap:30,next:5,updated:3};
  PV.t=T[phase]??0; if(phase==='offer'){ PV.previewed++; } if(phase==='talking'){ PV.talkT=0; PV.muted=false; PV.held=false; PV.recPaused=false; } if(phase==='ringing') PV.ringT=0; if(phase==='wrap'||phase==='noanswer') PV.outcome=PV.outcome||''; }
 function leadFacts(L){ return '<div class="facts"><span class="fact"><b>Company</b>'+L.co+'</span><span class="fact"><b>Plan</b>'+L.plan+'</span><span class="fact"><b>Renews</b>'+L.renew+'</span><span class="fact"><b>Attempts</b>'+L.att+'</span><span class="fact"><b>Last result</b>'+L.last+'</span><span class="fact"><b>Owner</b>You</span></div>'; }
 function leadHead(L,right){ return '<div class="leadhead"><span class="avatar big">'+L.ini+'</span><div class="who"><h3>'+L.name+'</h3><div class="note mono">'+L.num+' · cell · '+(PV.hours?'21:40':now().slice(0,5))+' their time (IST)</div></div>'+(right||'')+'</div>'; }
@@ -754,6 +864,7 @@ function gPreview(){
  const c=joinedCamp();
  if(!c||c.mode!=='Preview') return '<div class="ph"><div><div class="eyebrow">Campaign · Preview</div><h1>Preview campaign</h1><p>You are not on a preview campaign right now.</p></div></div>'+card('Join a preview campaign','<p class="note" style="font-size:13.5px">Webinar follow-up is a preview campaign: you see each lead before anything is dialled.</p>'+btn('Join Webinar follow-up','join-2','primary','eye'));
  const L=lead(), paused=ME.duty!=='on';
+ if(c.st!=='run') return '<div class="page"><div class="ph"><div><div class="eyebrow">Campaign · Preview</div><h1>'+c.n+'</h1></div></div><section class="panel"><div class="empty">'+I('pause')+'<h3>This campaign is not running</h3><p class="note">An admin or supervisor '+(c.st==='paused'?'paused':'stopped')+' it. Leads are offered again when it starts.</p>'+go('Back to the Workspace','work','primary','grid')+'</div></section></div>';
  const head='<div class="calls-strip"><span class="callchip">'+modeTile('Preview')+c.n+'</span><span class="callchip">'+fmtN(remaining(c))+' leads left · offered to you one at a time</span><span class="callchip">Caller ID +1 415 555 0142</span></div>'+pvStepper();
  let st;
  if(paused){ st=stage('<h2>Paused</h2>','<div class="empty">'+I('pause')+'<h3>No leads while you are '+(ME.duty==='break'?'on break ('+ME.br+')':'off duty')+'</h3><p class="note">'+(ME.duty==='break'?'Leads are offered again when you are back on duty.':'Start your shift (top right) to be offered leads.')+'</p>'+btn('Back on duty','backon','primary','play')+'</div>'); }
@@ -802,6 +913,7 @@ function gInbound(){
  return '<div class="calls-strip"><span class="callchip">'+modeTile('Inbound')+c.n+'</span><span class="callchip">'+(2+ME.calls%3)+' waiting · longest 0:42</span></div><div class="pvgrid"><div>'+stage('<h2>'+(IN.phase==='ringing'?'A caller is ringing you':'Inbound')+'</h2>',body,IN.phase==='ringing'?btn('Answer','inanswer','ok','phone')+btn('Decline — back to the queue','indecline','','x'):'<span class="grow"></span>'+btn('Take a break…','break','','pause'))+'</div><div class="dialpadcol">'+card('How inbound works here '+TOD,kv('Who rings','longest idle agent first')+kv('If you decline','the caller goes back to the queue')+kv('Outside hours','voicemail of the named member')+kv('Callbacks','returns to an outbound campaign reach this team'))+'</div></div>';
 }
 function gCall(){
+ if(!ME.inCall) return noCall('On a call','You are not on a call right now. Calls open here when the dialler connects you, when you answer an inbound call or when you call back a customer.');
  const L=lead();
  return '<div class="calls-strip"><span class="callchip live">'+I('phone')+L.name+' · '+mmss(ME.talkT)+'</span><span class="callchip">'+I('rec')+(ME.recPaused?'Recording paused':'Recording')+'</span></div>'+
  stage('<h2>'+L.name+'</h2><span class="note mono">'+L.num+' · '+L.co+' · connected '+mmss(ME.talkT)+(ME.held?' · ON HOLD':'')+(ME.muted?' · MUTED':'')+'</span>',
@@ -809,6 +921,7 @@ function gCall(){
  btn(ME.muted?'Unmute':'Mute','mute','','mic')+btn(ME.held?'Resume':'Hold','hold','',ME.held?'play':'pause')+btn('Keypad','keypad','','grid')+btn('Transfer','transfer','','transfer')+btn('Add','add','','useradd')+btn(ME.recPaused?'Resume recording':'Pause recording','recpause','','rec')+btn('DNC','dnc','','ban')+'<span class="grow"></span>'+btn('End call','end','danger','phone'));
 }
 function gWrap(){
+ if(!ME.inCall) return noCall('Wrap-up','Nothing to wrap up. Wrap-up opens here after a call ends.');
  const L=lead();
  return '<div class="calls-strip"><span class="callchip">Call ended · '+mmss(ME.talkT)+' · Normal</span></div>'+
  stage('<h2>Wrap-up</h2><span class="note">'+L.name+' · '+L.num+' · talked '+mmss(ME.talkT)+'</span>',
@@ -816,17 +929,62 @@ function gWrap(){
  btn('Schedule a callback','schedule','','cal2')+'<span class="grow"></span>'+btn('Save and go on break…','savebreak')+btn('Save and take the next call','savenext','primary','check'));
 }
 
+/* ---------- agent pages: Workspace, Callbacks, My day ---------- */
+function noCall(t,msg){ const c=joinedCamp(); return '<div class="page"><div class="ph"><div><div class="eyebrow">Campaign</div><h1>'+t+'</h1></div></div><section class="panel"><div class="empty">'+I('phone')+'<h3>No call right now</h3><p class="note">'+msg+'</p><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">'+(c?btn(c.mode==='Preview'?'Back to previewing':'Back to the dialler','opendialer','primary',MODE_INFO[c.mode].icon):go('Open Workspace','work','primary','grid'))+go('Callbacks','callbacks','','cal2')+'</div></div></section></div>'; }
+const inInteraction=()=>['call','wrap'].includes(S.scene)&&ME.inCall||(joinedCamp()&&joinedCamp().mode==='Preview'&&['validate','dialing','ringing','talking','noanswer','wrap'].includes(PV.phase));
+const dutyLine=()=>ME.duty==='on'?'<span class="dot ok"></span>On duty · '+hms(ME.dutyT)+(ME.pendingBr?' · next: '+ME.pendingBr:''):ME.duty==='break'?'<span class="dot warn"></span>On break · '+ME.br+' · '+mmss(ME.brT):'<span class="dot"></span>Off duty';
+const initials=n=>n.split(' ').map(x=>x[0]).join('').slice(0,2);
+const cbName=c=>c.lead!==null?LEADS[c.lead].name:c.num;
+const cbNum=c=>c.lead!==null?LEADS[c.lead].num:c.num;
+const cbTone={due:'bad',today:'warn',tomorrow:'',week:''};
+const cbWord={due:'Due now',today:'Later today',tomorrow:'Tomorrow',week:'This week'};
+function gWork(){
+ const c=joinedCamp(), due=CALLBACKS.filter(x=>x.mine&&x.kind==='due');
+ const hero=c?'<section class="hero"><div class="hero-main">'+modeTile(c.mode)+'<div><div class="eyebrow">You are working on</div><h2>'+c.n+'</h2><p>'+MODE_INFO[c.mode].how+'</p></div></div><div class="hero-stats"><div><b>'+ME.calls+'</b><span>my calls</span></div><div><b>'+ME.con+'</b><span>connects</span></div><div><b>'+(c.mode==='Preview'?PV.skipped:due.length)+'</b><span>'+(c.mode==='Preview'?'skipped':'callbacks due')+'</span></div></div><div class="hero-acts">'+btn(c.mode==='Preview'?'Continue previewing':c.mode==='Inbound'?'Take calls':'Open the dialler','opendialer','primary big',MODE_INFO[c.mode].icon)+btn('Leave…','leave','ghost')+'</div></section>':
+  '<section class="hero empty-hero"><div class="hero-main"><span class="mtile m-preview">'+I('grid')+'</span><div><div class="eyebrow">Not on a campaign</div><h2>Pick a campaign to start</h2><p>Join one of your campaigns below. You work one campaign at a time.</p></div></div></section>';
+ const cardFor=i=>{ const x=CAMPS[i], j=ME.joined===i, run=x.st==='run', m=MODE_INFO[x.mode];
+  const stats=x.mode==='Inbound'?'<div class="minis"><span><b>'+(2+ME.calls%3)+'</b>waiting</span><span><b>0:42</b>longest wait</span><span><b>3</b>agents on</span></div>':
+   '<div class="bar"><i class="a" style="width:'+pct(x.con,x.total)+'%"></i><i class="b" style="width:'+pct(x.na,x.total)+'%"></i></div><div class="minis"><span><b>'+fmtN(x.att)+'</b>dialled</span><span><b>'+fmtN(x.con)+'</b>answered</span><span><b>'+fmtN(remaining(x))+'</b>left</span></div>';
+  const cta=j?'<span class="tag acc">You are here</span>':!run?'<span class="note">Starts when an admin runs it</span>':ME.joined>=0?btn('Switch here','switch-'+i,'','swap'):btn('Join','join-'+i,'primary','phone');
+  return '<article class="ccard'+(j?' joined':'')+(!run?' off':'')+'"><div class="hd">'+modeTile(x.mode)+'<div class="ttl"><b>'+x.n+'</b><span class="sub">'+x.mode+' · '+x.q+'</span></div>'+pill(stCls[x.st],stWord[x.st])+'</div><p class="how">'+m.how+'</p>'+stats+'<div class="acts">'+cta+'</div></article>'; };
+ return '<div class="page">'+
+ '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Workspace</h1><p>Your campaigns and what to do next. You are joined automatically while you are on duty.</p></div><div class="acts"><span class="dutychip">'+dutyLine()+'</span>'+(ME.duty==='on'?btn('Take a break…','break','','pause'):btn('Back on duty','backon','primary','play'))+'</div></div>'+
+ hero+
+ (due.length?'<section class="panel"><div class="panel-h"><h3>Calls waiting for you</h3><span class="count bad">'+due.length+'</span><a href="#" data-go="callbacks" class="more">All callbacks →</a></div>'+due.map(x=>'<div class="lrow"><span class="avatar">'+initials(cbName(x))+'</span><div class="lmain"><b>'+cbName(x)+'</b><span class="sub">'+x.why+' · '+x.camp+'</span></div><span class="tag '+cbTone[x.kind]+'">'+x.due+'</span>'+btn('Call now','cb-'+CALLBACKS.indexOf(x),'primary','phone')+'</div>').join('')+'</section>':'')+
+ '<section class="panel"><div class="panel-h"><h3>My campaigns</h3><span class="count">'+MYCAMPS.length+'</span><span class="sub" style="margin-left:auto">One of each kind · you work one at a time</span></div><div class="cards">'+MYCAMPS.map(cardFor).join('')+'</div></section>'+
+ '</div>';
+}
 function gCallbacks(){
- return '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Callbacks & work list</h1><p>Promised callbacks, missed calls to return and follow-ups, due first. Calls go out with the campaign’s caller ID.</p></div><div class="acts"><div class="seg"><button aria-pressed="true">Due</button><button>Today</button><button>This week</button><button>Done</button></div></div></div>'+
- '<div class="tbl"><table class="g"><thead><tr><th>Due</th><th>Contact</th><th>Campaign</th><th>Why</th><th>Promised by</th><th>Attempts</th><th></th></tr></thead><tbody>'+CALLBACKS.map((c,i)=>'<tr><td class="mono">'+c.due+(c.d?' <span class="tag bad">due</span>':'')+'</td><td>'+(c.lead!==null?LEADS[c.lead].name+' · <span class="mono">'+LEADS[c.lead].num+'</span>':'<span class="mono">'+c.num+'</span>')+'</td><td>'+c.camp+'</td><td>'+c.why+'</td><td>'+c.by+'</td><td class="mono">'+c.att+'</td><td>'+(c.mine?btn(c.due.startsWith('Tom')?'Change':'Call now','cb-'+i,c.due.startsWith('Tom')?'':'primary'):btn('Take it','take-'+i))+'</td></tr>').join('')+'</tbody></table></div>'+
- '<div class="grid2">'+card('Today',kv('Calls waiting strip on the workspace',TOD)+kv('Schedule / change a callback in wrap-up',TOD))+card('Added',kv('One list with due, today, week, done',NEW)+kv('Reminder before a callback',NEW)+kv('Unattended callback offered to the team',NEW))+'</div>';
+ const f=S.cbf||'due';
+ const rows=f==='done'?DONE_CB:CALLBACKS.filter(c=>f==='due'?c.kind==='due':f==='today'?['due','today'].includes(c.kind):true);
+ const counts={due:CALLBACKS.filter(c=>c.kind==='due').length,today:CALLBACKS.filter(c=>['due','today'].includes(c.kind)).length,week:CALLBACKS.length,done:DONE_CB.length};
+ const seg=[['due','Due now'],['today','Today'],['week','This week'],['done','Done']];
+ return '<div class="page">'+
+ '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Callbacks & work list</h1><p>Promised callbacks, missed calls to return and follow-ups — most urgent first. Calls go out with the campaign’s number and count on the campaign.</p></div></div>'+
+ '<div class="kpis kpis-4">'+kpi('Due now',counts.due,'overdue or due this minute',counts.due?'bad':'ok')+kpi('Later today',CALLBACKS.filter(c=>c.kind==='today').length,'including team callbacks')+kpi('Scheduled ahead',CALLBACKS.filter(c=>['tomorrow','week'].includes(c.kind)).length,'tomorrow and later')+kpi('Kept today',DONE_CB.length+6+' of '+(DONE_CB.length+7),'callbacks made on time','ok')+'</div>'+
+ '<section class="panel"><div class="panel-h"><div class="seg">'+seg.map(s=>'<button data-set="cbf='+s[0]+'" aria-pressed="'+(f===s[0])+'">'+s[1]+' <span class="segn">'+counts[s[0]]+'</span></button>').join('')+'</div></div>'+
+ (rows.length?rows.map(c=>{ const i=CALLBACKS.indexOf(c);
+  return '<div class="lrow"><span class="avatar">'+initials(cbName(c))+'</span><div class="lmain"><b>'+cbName(c)+'</b><span class="sub mono">'+cbNum(c)+'</span></div><div class="lmid"><span>'+c.why+'</span><span class="sub">'+c.camp+' · '+c.by+'</span></div>'+(f==='done'?'<span class="tag ok">'+c.result+'</span>':'<span class="tag '+cbTone[c.kind]+'">'+(c.kind==='due'?'Due '+c.due:c.due)+'</span>'+(c.mine?(c.kind==='tomorrow'||c.kind==='week'?btn('Change','cbmove-'+i):btn('Call now','cb-'+i,'primary','phone')+btn('Move','cbmove-'+i)):btn('Take it','take-'+i,'primary')))+'</div>'; }).join(''):
+  '<div class="empty">'+I('check')+'<h3>'+(f==='done'?'Nothing done yet today':'You are all caught up')+'</h3><p class="note">'+(f==='done'?'Callbacks you make appear here with their result.':'No callbacks in this view.')+'</p></div>')+'</section>'+
+ '<div class="grid2">'+card('How callbacks work',kv('Who calls','the agent who promised it; if they are off duty, the team after 10 min '+NEW)+kv('Reminder','5 minutes before '+NEW)+kv('Calling hours','a callback ignores them — the customer chose the time '+NEW)+kv('Scheduling','from wrap-up or the preview card, in the contact’s time zone '+TOD))+card('Missed calls',kv('Return a missed call','appears here with the campaign number '+TOD)+kv('Callbacks to the campaign number','reach the campaign team '+TOD))+'</div>'+
+ '</div>';
 }
 function gDay(){
- const occ=Math.min(95,Math.round((ME.talkS)/(ME.dutyT)*100)+40);
- return '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>My day</h1><p>Your own numbers for today. They move as you take calls.</p></div><div class="acts">'+(ME.duty==='on'?btn('Take a break…','break','','pause'):btn('Back on duty','backon','primary','play'))+(ME.duty!=='off'?btn('End shift','endshift','danger'):'')+'</div></div>'+
- '<div class="kpis">'+kpi('On duty',hms(ME.dutyT),ME.duty==='on'?'on duty now':ME.duty==='break'?'on break · '+ME.br+' '+mmss(ME.brT):'off duty')+kpi('Calls',ME.calls,ME.con+' connects · '+pct(ME.con,ME.calls)+' %','ok')+kpi('Talk time',hms(ME.talkS),'avg '+mmss(Math.round(ME.talkS/Math.max(1,ME.con))))+kpi('Occupancy',occ+' %','(on call + wrap) ÷ on duty','ok')+kpi('Callbacks','6 of 7 kept')+kpi('Skips',ME.skips)+'</div>'+
- '<div class="grid2">'+card('Time in state',kv('On calls',hms(ME.talkS))+kv('Wrap-up','0:11:20')+kv('Waiting for calls','2:48:05')+kv('Breaks','0:40 · Lunch 28/30 · Break 12/15'))+card('Outcomes I coded',kv('Interested',Math.round(ME.con*0.45))+kv('Not interested',Math.round(ME.con*0.3))+kv('Callback',Math.round(ME.con*0.18))+kv('Wrong number',1)+kv('Unlabelled (timer ran out)',0))+'</div>';
+ const brSecs=2400+(ME.duty==='break'?ME.brT:0), wrapS=680, prevS=PV.prevSecs, waitS=Math.max(600,ME.dutyT-ME.talkS-wrapS-prevS);
+ const tot=ME.talkS+wrapS+prevS+waitS+brSecs, seg=(v,c,l)=>'<i class="'+c+'" style="width:'+(v/tot*100).toFixed(1)+'%" title="'+l+'"></i>';
+ const occ=Math.round((ME.talkS+wrapS)/Math.max(1,ME.talkS+wrapS+waitS)*100);
+ const outs=[['Interested',Math.round(ME.con*0.45),'ok'],['Not interested',Math.round(ME.con*0.3),'bad'],['Callback',Math.round(ME.con*0.18),'acc'],['Wrong number',1,'warn'],['Unlabelled',0,'']];
+ const mx=Math.max(...outs.map(o=>o[1]),1);
+ const allow=[['Lunch',28+(ME.duty==='break'&&ME.br==='Lunch'?Math.floor(ME.brT/60):0),30],['Break',12+(ME.duty==='break'&&ME.br==='Break'?Math.floor(ME.brT/60):0),15],['Training',0,60]];
+ return '<div class="page">'+
+ '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>My day</h1><p>Your own numbers for today. They move as you work. Supervisors see the team’s; admins see everyone’s.</p></div><div class="acts"><span class="dutychip">'+dutyLine()+'</span>'+(ME.duty==='on'?btn('Take a break…','break','','pause'):ME.duty==='break'?btn('Back on duty','backon','primary','play'):btn('Start shift','backon','primary','play'))+(ME.duty!=='off'?btn('End shift','endshift','danger','out'):'')+'</div></div>'+
+ '<div class="kpis kpis-6">'+kpi('On duty',hms(ME.dutyT),'since 09:00')+kpi('Calls',ME.calls,ME.con+' connected · '+pct(ME.con,ME.calls)+' %')+kpi('Talk time',hms(ME.talkS),'avg '+mmss(Math.round(ME.talkS/Math.max(1,ME.con)))+' per connect')+kpi('Occupancy',occ+' %','time on calls and wrap-up',occ>=70?'ok':'warn')+kpi('Callbacks kept',(DONE_CB.length+6)+' of '+(DONE_CB.length+7),'','ok')+kpi('Skips',ME.skips,'with a reason')+'</div>'+
+ '<section class="panel"><div class="panel-h"><h3>Where the time went</h3><span class="sub" style="margin-left:auto">'+hms(tot)+' signed in</span></div><div class="stack">'+seg(ME.talkS,'s-call','On calls')+seg(wrapS,'s-wrap','Wrap-up')+seg(prevS,'s-prev','Preview')+seg(waitS,'s-wait','Waiting')+seg(brSecs,'s-brk','Breaks')+'</div><div class="legendrow"><span><i class="s-call"></i>On calls '+hms(ME.talkS)+'</span><span><i class="s-wrap"></i>Wrap-up '+hms(wrapS)+'</span><span><i class="s-prev"></i>Preview '+hms(prevS)+'</span><span><i class="s-wait"></i>Waiting '+hms(waitS)+'</span><span><i class="s-brk"></i>Breaks '+hms(brSecs)+'</span></div></section>'+
+ '<div class="grid2"><section class="panel"><div class="panel-h"><h3>Outcomes I coded</h3></div>'+outs.map(o=>'<div class="hbar"><span>'+o[0]+'</span><div><i class="'+o[2]+'" style="width:'+(o[1]/mx*100)+'%"></i></div><b class="mono">'+o[1]+'</b></div>').join('')+'</section>'+
+ '<section class="panel"><div class="panel-h"><h3>Breaks and allowances</h3></div>'+allow.map(a=>'<div class="hbar"><span>'+a[0]+'</span><div><i class="'+(a[1]>a[2]?'bad':a[1]>=a[2]*0.8?'warn':'ok')+'" style="width:'+Math.min(100,a[1]/a[2]*100)+'%"></i></div><b class="mono">'+a[1]+'/'+a[2]+' min</b></div>').join('')+'<p class="note">Allowances are soft: the clock goes amber near the limit and the report shows “over by N”. Nothing forces you back. '+TOD+'</p></section></div>'+
+ '</div>';
 }
+
 function gLocked(){
  return '<div class="locked"><div class="big">'+I('shield')+'</div><h1 style="margin:0;font-size:22px">'+esc(S.locked)+' is not shown to agents</h1><p class="note" style="font-size:13.5px">Campaign definitions, settings, rules and company reports belong to admins and supervisors. The server refuses the request as well, so hiding the menu item is not the only guard. '+IMP+'</p><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">'+go('Back to my Workspace','work','primary','grid')+go('Open it as Admin',{'Campaign list':'list','Settings & rules':'settings','Company reports':'reports'}[S.locked]+'|role=admin','','shield')+'</div></div>';
 }
@@ -842,7 +1000,7 @@ function chrome(){
  $('rail').innerHTML=[['phone','Phone','interactions-prototype.html'],['chat','Chat'],['headset','Agent chat'],['video','Video'],['inbox','Inbox'],['grid','Campaign'],['tasks','Tasks'],['cal','Calendar']].map(r=>'<a href="'+(r[2]||'#')+'"'+(r[1]==='Campaign'?' class="on" data-go="'+(S.role==='admin'?'list':'work')+'"':r[2]?'':' data-nav="'+r[1]+'"')+'>'+(r[1]==='Inbox'?'<span class="badge" data-n="3">'+I(r[0])+'</span>':I(r[0]))+r[1]+'</a>').join('');
  const dp=$('dutypill');
  if(S.role==='admin'){ dp.className='pill duty'; dp.innerHTML='<span class="dot"></span>Admin'; }
- else { dp.className='pill duty'+(ME.duty==='break'?' brk':ME.duty==='off'?' off':''); dp.innerHTML='<span class="dot"></span>'+(ME.duty==='on'?'On duty · '+hms(ME.dutyT):ME.duty==='break'?'On break · '+ME.br+' '+mmss(ME.brT):'Off duty')+' ▾'; }
+ else { dp.className='pill duty'+(ME.duty==='break'?' brk':ME.duty==='off'?' off':''); dp.innerHTML='<span class="dot"></span>'+(ME.duty==='on'?'On duty · '+hms(ME.dutyT)+(ME.pendingBr?' · next: '+ME.pendingBr:''):ME.duty==='break'?'On break · '+ME.br+' '+mmss(ME.brT):'Off duty')+' ▾'; }
  $('av').textContent=S.role==='admin'?'AD':'SY';
  $('live').setAttribute('aria-pressed',S.live); $('live').textContent=S.live?'● Live demo: on':'○ Live demo: off';
 }
@@ -881,9 +1039,10 @@ let toastT;
 function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),2600); }
 
 /* ---------- agent helpers ---------- */
+function applyPendingBreak(){ if(ME.pendingBr){ ME.duty='break'; ME.br=ME.pendingBr; ME.pendingBr=''; ME.brT=0; toast('Your break starts now · '+ME.br+'.'); } }
 function nextLead(msg){ ME.lead=(ME.lead+1)%LEADS.length; ME.previewT=30; if(msg) toast(msg); }
-function afterWrap(){ ME.outcome=''; ME.wrapT=30; const c=joinedCamp(); S.scene=sceneFor(c); ME.waitT=0; if(c&&c.mode==='Preview') pvGo('next'); if(c&&c.mode==='Inbound'){ IN.phase='idle'; IN.t=0; } }
-function startCall(){ ME.talkT=0; ME.outcome=''; ME.muted=false; ME.held=false; ME.recPaused=false; S.scene='call'; S.ptab='script'; }
+function afterWrap(){ ME.inCall=false; ME.outcome=''; ME.wrapT=30; applyPendingBreak(); const c=joinedCamp(); S.scene=sceneFor(c); ME.waitT=0; if(c&&c.mode==='Preview') pvGo('next'); if(c&&c.mode==='Inbound'){ IN.phase='idle'; IN.t=0; } }
+function startCall(){ ME.inCall=true; ME.talkT=0; ME.outcome=''; ME.muted=false; ME.held=false; ME.recPaused=false; S.scene='call'; S.ptab='script'; }
 function addHist(camp,what,det){ HIST.unshift({camp:CAMPS[camp].id,t:now().slice(0,5)+' today',who:S.role==='admin'?'Admin (you)':'Sana Y.',what:what+' '+NEW,det}); }
 
 /* ---------- actions ---------- */
@@ -901,7 +1060,7 @@ function act(a){
   case 'reset': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign before resetting its results.'); else { Object.assign(c,{att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0}); toast('Results reset. Call logs and recordings are kept.'); } break; }
   case 'del': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign first, then delete it.'); else if(i<6) toast('Demo campaigns cannot be deleted — copy one and delete the copy.'); else { CAMPS.splice(i,1); toast('Deleted.'); } break; }
   case 'bulkpause': CAMPS.forEach(c=>{ if(c.st==='run'&&c.mode!=='Inbound') c.st='paused'; }); toast('Every running outbound campaign paused.'); break;
-  case 'create': { CAMPS.push({id:Date.now(),n:'Q4 Upsell — South',mode:S.wmode,q:'Sales South · 7303',list:'Renewals Sep',total:1850,att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0,skip:0,st:'new',prio:3,lines:20,cpa:1.4,cap:3,team:6}); S.scene='list'; S.lstat='all'; S.lmode='all'; S.ltabs='campaigns'; toast('Created “Q4 Upsell — South” ('+S.wmode+'). Press Start when you are ready.'); break; }
+  case 'create': { const nm='New '+S.wmode.toLowerCase()+' campaign '+(CAMPS.length-5); CAMPS.push({id:Date.now(),n:nm,mode:S.wmode,q:'Sales South · 7303',list:'Renewals Sep',total:1850,att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0,skip:0,st:'new',prio:3,lines:20,cpa:1.4,cap:3,team:6}); S.scene='list'; S.lstat='all'; S.lmode='all'; S.ltabs='campaigns'; toast('Created “'+nm+'”. Press Start when you are ready.'); break; }
   case 'pace': { const c=CAMPS[S.sel]; if(!c.cpa) { toast('Pace applies to progressive and predictive campaigns.'); break; } c.cpa=Math.round(Math.max(1,Math.min(3,c.cpa+(arg==='up'?0.2:-0.2)))*10)/10; FEED.unshift({camp:c.id,t:now().slice(0,5),txt:'Pace set to '+c.cpa+' calls per agent by Admin',tag:true}); toast('Calls per free agent: '+c.cpa+' — applied without pausing.'); break; }
   case 'listen': case 'whisper': case 'barge': { const g=AGENTS.find(x=>x.ext===arg); toast({listen:'Listening to ',whisper:'Whispering to ',barge:'Joined the call of '}[k]+g.n+' — '+(k==='whisper'?'only the agent hears you.':k==='barge'?'everyone hears you.':'nobody hears you.')); break; }
   case 'endcall': { const g=AGENTS.find(x=>x.ext===arg); g.st='wrap'; g.t=0; toast('Call ended for '+g.n+'.'); break; }
@@ -910,13 +1069,13 @@ function act(a){
   case 'msg': toast('Message sent to the agent.'); break;
   /* agent */
   case 'duty': if(S.role==='admin'){ toast('Admins are not on a campaign. Switch to Agent to try duty.'); } else S.modal=ME.duty==='on'?{k:'break'}:null, ME.duty!=='on'&&(ME.duty='on',ME.br='',toast('Back on duty. Calls are offered again.')); break;
-  case 'join': ME.joined=i; S.scene=sceneFor(CAMPS[i]); if(CAMPS[i].mode==='Preview') pvGo('fetch'); if(CAMPS[i].mode==='Inbound'){ IN.phase='idle'; IN.t=0; } ME.waitT=0; toast('Joined '+CAMPS[i].n+'.'); break;
-  case 'switch': { const from=joinedCamp(); ME.joined=i; S.scene=sceneFor(CAMPS[i]); if(CAMPS[i].mode==='Preview') pvGo('fetch'); if(CAMPS[i].mode==='Inbound'){ IN.phase='idle'; IN.t=0; } ME.waitT=0; toast('Left '+(from?from.n:'')+' and joined '+CAMPS[i].n+'.'); break; }
+  case 'join': if(inInteraction()){ toast('There is an active call going on. Finish and code the call first.'); break; } ME.joined=i; S.scene=sceneFor(CAMPS[i]); if(CAMPS[i].mode==='Preview') pvGo('fetch'); if(CAMPS[i].mode==='Inbound'){ IN.phase='idle'; IN.t=0; } ME.waitT=0; toast('Joined '+CAMPS[i].n+'.'); break;
+  case 'switch': { if(inInteraction()){ toast('There is an active call going on. Finish and code the call first.'); break; } const from=joinedCamp(); ME.joined=i; S.scene=sceneFor(CAMPS[i]); if(CAMPS[i].mode==='Preview') pvGo('fetch'); if(CAMPS[i].mode==='Inbound'){ IN.phase='idle'; IN.t=0; } ME.waitT=0; toast('Left '+(from?from.n:'')+' and joined '+CAMPS[i].n+'.'); break; }
   case 'opendialer': { const c=joinedCamp(); S.scene=sceneFor(c); ME.waitT=0; break; }
-  case 'leave': S.modal={k:'leave'}; break;
+  case 'leave': if(inInteraction()){ toast('There is an active call going on. Finish and code the call first.'); break; } S.modal={k:'leave'}; break;
   case 'doleave': { const c=joinedCamp(), sel=document.querySelector('[data-lv][aria-pressed="true"]'), r=sel?sel.dataset.lv:''; ME.joined=-1; S.modal=null; if(r==='On a break'){ME.duty='break';ME.br='Break';ME.brT=0;} if(r==='Ending my shift'){ME.duty='off';} S.scene='work'; toast('Left '+(c?c.n:'the campaign')+(r?' — '+r.toLowerCase():'')+'.'); break; }
   case 'break': S.modal={k:'break'}; break;
-  case 'dobreak': { const sel=document.querySelector('[data-br][aria-pressed="true"]'); ME.duty='break'; ME.br=sel?sel.dataset.br:'Break'; ME.brT=0; S.modal=null; toast('On break · '+ME.br+'. Calls stop being offered.'); if(S.scene==='wait'||S.scene==='preview') S.scene='wait'; break; }
+  case 'dobreak': { const sel=document.querySelector('[data-br][aria-pressed="true"]'); if(inInteraction()){ ME.pendingBr=sel?sel.dataset.br:'Break'; S.modal=null; toast('Your break starts after this call · next: '+ME.pendingBr+'.'); break; } ME.duty='break'; ME.br=sel?sel.dataset.br:'Break'; ME.brT=0; S.modal=null; toast('On break · '+ME.br+'. Calls stop being offered.'); if(S.scene==='wait'||S.scene==='preview') S.scene='wait'; break; }
   case 'backon': ME.duty='on'; ME.br=''; ME.waitT=0; if(S.scene==='preview') pvGo('fetch'); toast('Back on duty. Calls are offered again.'); break;
   case 'pvcall': if(PV.hours){ toast('Outside this contact’s calling hours — not dialled.'); break; } PV.outcome=''; pvGo('validate'); break;
   case 'pvskip': PV.phase='skip'; break;
@@ -938,15 +1097,15 @@ function act(a){
   case 'pvhours': PV.hours=!PV.hours; toast(PV.hours?'This lead is now outside its calling hours — Call is blocked.':'Back inside calling hours.'); break;
   case 'inanswer': { IN.phase='idle'; IN.t=0; ME.lead=IN.caller%LEADS.length; ME.calls++; ME.con++; startCall(); toast('Answered.'); break; }
   case 'indecline': IN.phase='idle'; IN.t=0; toast('Declined — the caller went back to the queue.'); break;
-  case 'endshift': S.modal={k:'endshift'}; break;
-  case 'doendshift': ME.duty='off'; ME.joined=-1; S.modal=null; CALLBACKS.forEach(c=>{ if(c.mine&&c.due.length<=5){ c.mine=false; c.by='You · handed to the team'; } }); toast('Shift ended. Your callbacks were handed to the team.'); break;
+  case 'endshift': if(inInteraction()){ toast('There is an active call going on. Finish and code the call first.'); break; } S.modal={k:'endshift'}; break;
+  case 'doendshift': ME.duty='off'; ME.joined=-1; S.modal=null; CALLBACKS.forEach(c=>{ if(c.mine&&['due','today'].includes(c.kind)){ c.mine=false; c.by='Handed to the team at end of shift'; } }); toast('Shift ended. Your callbacks were handed to the team.'); break;
   case 'call': startCall(); toast('Calling '+lead().name+'…'); break;
   case 'callagain': startCall(); toast('Calling '+lead().name+' again…'); break;
   case 'skip': S.scene='skip'; break;
   case 'cancelskip': S.scene='preview'; break;
   case 'doskip': ME.skips++; S.scene='preview'; nextLead('Skipped '+LEADS[(ME.lead+LEADS.length-1)%LEADS.length].name+' — reason recorded.'); break;
   case 'schedule': S.modal={k:'schedule'}; break;
-  case 'doschedule': { const n=lead().name; S.modal=null; if(S.scene==='preview'){ CALLBACKS.push({due:'Tomorrow 10:30',d:'',lead:ME.lead,camp:'Webinar follow-up',why:'Callback scheduled',by:'You',att:0,mine:true}); if(PV.phase==='offer'){ PV.skipped++; toast('Callback set for '+n+' tomorrow 10:30 — next lead.'); pvGo('fetch'); } else if(PV.phase==='noanswer'){ toast('Callback set for '+n+' tomorrow 10:30.'); pvGo('next'); } else { PV.outcome='Callback'; toast('Callback set for '+n+' tomorrow 10:30.'); } break; } CALLBACKS.push({due:'Tomorrow 10:30',d:'',lead:ME.lead,camp:joinedCamp()?joinedCamp().n:'—',why:'Callback scheduled',by:'You',att:0,mine:true}); if(S.scene==='preview') nextLead('Callback set for '+n+' tomorrow 10:30 — next lead.'); else { ME.outcome='Callback'; toast('Callback set for '+n+' tomorrow 10:30.'); } break; }
+  case 'doschedule': { const n=lead().name; S.modal=null; if(S.scene==='preview'){ CALLBACKS.push({due:'Tomorrow 10:30',kind:'tomorrow',lead:ME.lead,camp:'Webinar follow-up',why:'Callback scheduled',by:'You',att:0,mine:true}); if(PV.phase==='offer'){ PV.skipped++; toast('Callback set for '+n+' tomorrow 10:30 — next lead.'); pvGo('fetch'); } else if(PV.phase==='noanswer'){ toast('Callback set for '+n+' tomorrow 10:30.'); pvGo('next'); } else { PV.outcome='Callback'; toast('Callback set for '+n+' tomorrow 10:30.'); } break; } CALLBACKS.push({due:'Tomorrow 10:30',kind:'tomorrow',lead:ME.lead,camp:joinedCamp()?joinedCamp().n:'—',why:'Callback scheduled',by:'You',att:0,mine:true}); if(S.scene==='preview') nextLead('Callback set for '+n+' tomorrow 10:30 — next lead.'); else { ME.outcome='Callback'; toast('Callback set for '+n+' tomorrow 10:30.'); } break; }
   case 'dnc': { const n=lead().name; if(S.scene==='call'){ ME.outcome='Do not call'; toast(n+' will be added to the do-not-call list when you save.'); } else nextLead(n+' added to the do-not-call list — next lead.'); break; }
   case 'mute': ME.muted=!ME.muted; toast(ME.muted?'Muted — the customer cannot hear you.':'Unmuted.'); break;
   case 'hold': ME.held=!ME.held; toast(ME.held?'On hold — the customer hears music.':'Resumed.'); break;
@@ -954,12 +1113,13 @@ function act(a){
   case 'keypad': toast('Keypad opens — tones go to the customer.'); break;
   case 'transfer': toast('Transfer opens: people with their status, departments, queues, outside numbers — as in the Phone prototype.'); break;
   case 'add': toast('Add dials a colleague; press Merge when ready — as in the Phone prototype.'); break;
-  case 'end': ME.wrapT=30; ME.calls++; ME.con++; ME.talkS+=ME.talkT; S.scene='wrap'; S.ptab='info'; toast('Call ended — wrap-up has 30 s.'); break;
+  case 'end': ME.wrapT=30; ME.talkS+=ME.talkT; S.scene='wrap'; S.ptab='info'; toast('Call ended — wrap-up has 30 s.'); break;
   case 'savenext': if(!ME.outcome){ toast('Pick an outcome to finish — this campaign requires one.'); break; } toast('Saved “'+ME.outcome+'”. Next contact…'); afterWrap(); break;
   case 'savebreak': if(!(S.scene==='preview'?PV.outcome:ME.outcome)){ toast('Pick an outcome first.'); break; } S.modal={k:'savebreak'}; break;
   case 'dosavebreak': { const sel=document.querySelector('[data-br][aria-pressed="true"]'); const o=S.scene==='preview'?PV.outcome:ME.outcome; ME.duty='break'; ME.br=sel?sel.dataset.br:'Break'; ME.brT=0; S.modal=null; toast('Saved “'+o+'”. On break · '+ME.br+'.'); ME.outcome=''; PV.outcome=''; if(S.scene==='preview') pvGo('fetch'); else S.scene=sceneFor(joinedCamp()); break; }
-  case 'cb': { const c=CALLBACKS[i]; if(c.due.startsWith('Tom')){ S.modal={k:'schedule'}; break; } if(c.lead!==null) ME.lead=c.lead; startCall(); CALLBACKS.splice(i,1); toast('Calling back '+(c.lead!==null?LEADS[c.lead].name:c.num)+' with the campaign’s number.'); break; }
-  case 'take': { const c=CALLBACKS[i]; c.mine=true; c.by='You (taken from the team)'; toast('Callback is yours now.'); break; }
+  case 'cb': { if(inInteraction()){ toast('There is an active call going on. Finish and code the call first.'); break; } const c=CALLBACKS[i]; if(c.lead!==null) ME.lead=c.lead; ME.calls++; ME.con++; startCall(); CALLBACKS.splice(i,1); DONE_CB.unshift(Object.assign({},c,{due:now().slice(0,5),result:'Called '+now().slice(0,5)})); toast('Calling back '+cbName(c)+' with the campaign’s number.'); break; }
+  case 'cbmove': { const c=CALLBACKS[i]; c.kind='tomorrow'; c.due='Tomorrow 10:30'; toast('Moved '+cbName(c)+' to tomorrow 10:30.'); break; }
+  case 'take': { const c=CALLBACKS[i]; c.mine=true; c.by='Taken by you from the team'; toast('The callback to '+cbName(c)+' is yours now.'); break; }
   case 'save': toast('Saved. New campaigns start with these values.'); break;
   default: { const labels={export:'Downloads a CSV of this table.',append:'Choose a file; rows with a known customer_id update, new ones are added — the campaign keeps running.',upload:'Choose a CSV or Excel file, then map its columns.',newlist:'New list: type contacts in, upload a file or pick existing contacts.',editlist:'Opens the list with its columns and filters.',adddnc:'Add a number, with an optional expiry date.',deldnc:'Removed from the do-not-call list.',addzone:'Add a time zone with its own calling hours.',newscript:'New script: pages, choices, branching and placeholders.',answers:'The answers agents recorded against each script.',editscript:'Opens the script editor.',copyscript:'Copied as a draft.',newdisp:'New disposition: name, category and what it does to the contact.',newseq:'New sequence: pick two or more campaigns and drag them into order.',newrule:'The rule editor is on the right: condition, action, how often, which campaigns.',saverule:'Rule saved and switched on.',pauseseq:'Sequence paused after the current campaign.',addsched:'Pick a report, a time and who receives it.'}; toast(labels[k]||'This opens in the product.'); }
  }
