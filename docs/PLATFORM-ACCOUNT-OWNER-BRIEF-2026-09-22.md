@@ -1,0 +1,98 @@
+# Platform account — what was built, and what you decide now
+
+**22 September 2026.** Plain English. For the owner. Everything below is built
+and tested on server 215. **Nothing is deployed, and nothing has reached
+customers.** The independent audit is running; its result goes in
+`docs/PA-AUDIT-2026-09-22.md` and on the board.
+
+## What you asked for, and what exists now
+
+You gave me the platform-account pack and said: build all of it, audit it, then
+deploy only with your approval. Ten lanes were built, one builder each, each in
+its own repo or branch, and every one is backed up on GitHub
+(`build/platform-account-20260921`, folder `backend-patches/platform-account/`).
+
+| # | In plain words | Builder's status | Backed up |
+|---|---|---|---|
+| PA-1 | A new staff service: who works for us, what each may do, where, with a tamper-evident record of everything they did, second-approver rules and governed "log in as the customer" | TESTED, 204 tests | yes |
+| PA-2 | The gate in front of the existing admin API (127 routes) that asks the new staff service before every action; the open route closed; the double-charging refill fixed | TESTED, 75 tests | yes |
+| PA-3 | The phone switch refuses calls from suspended, restricted or empty-wallet companies, and treats emergency numbers first and never refuses them | TESTED, 151 tests | yes |
+| PA-4 | The two metering scripts that price every call are now in a real repository (first commit identical to the live files), and keep the carrier, meter inbound calls and messages, record cost, and can charge a wallet — all switched off | TESTED, 33 tests | yes |
+| PA-5 | The reconciliation table: 633 items of unfinished work, each marked live / not live / unknown | CLAIMED | yes |
+| PA-6 | Rate cards and plans with dated, unchangeable versions; bulk rate import with a dry-run; buy-side cards; the AI price book; margin that admits when it cannot be known | TESTED, 141 tests | yes |
+| PA-7 | Real invoices, a payment ladder for customers who do not pay, credits with approval, and revenue figures with the formulas written down | TESTED, 74 tests | yes |
+| PA-8 | Reports built from rolled-up facts (never a live sweep of 83 databases), a support console, toll-fraud alerts, compliance records, and a provisioning state machine | TESTED, 227 tests | yes |
+| PA-9 | 26 new console screens plus the three console defects fixed | TESTED, 531 checks, **not seen in a browser yet** | yes |
+| PA-10 | The security, load and stress harness, run on 215 | TESTED; findings below | yes |
+
+Together: 714 tests on the merged staff service, 9 proof scripts with controls
+all passing, plus 75 + 151 + 33 + 531 in the other repos.
+
+## Four things I found that you should know regardless of this build
+
+1. **This platform cannot route a real emergency call today.** Five separate
+   blockers; two are fixed in code, one needs a carrier contract and registered
+   addresses and cannot be fixed by software. Detail in
+   `backend-patches/platform-account/pa3-delivery/OUTSTANDING.md`.
+2. **The call router that actually runs is a Python script, not the Go service in
+   the repo.** It is now under version control (`dialplan-router`). Ordinary
+   handset calls never ask about plan, rate or balance today.
+3. **43 backup copies of `.env` files on 181 are readable by any user on that
+   machine**, including carrier-key backups. Contents were never opened.
+4. **A managed-database admin password is committed in the GitHub repos** on 563
+   branches. The repos are private. That database host no longer resolves, so
+   it was probably deleted; please confirm in your hosting console, and change
+   the password if the cluster still exists.
+
+## Decisions — please answer each with a yes, a no, or a value
+
+**A. On the live server (181). Nothing here has been done.**
+
+| # | What | Recommendation |
+|---|---|---|
+| A1 | Make the 43 `.env` backup files readable by root only. Permissions only. | **Yes, now.** |
+| A2 | Confirm the managed MongoDB cluster is deleted; if not, change its password. | Yes |
+| A3 | All other 181 changes (new database, new columns, new service, the gate, the router, the console) wait for the audit and come back to you one at a time. | Yes |
+
+**B. How the platform behaves**
+
+| # | Decision | Recommendation |
+|---|---|---|
+| B1 | A company's status is the most severe of the holds standing (dunning, fraud, human) so lifting one never lifts another | **Accept** |
+| B2 | Rounding: bill per whole minute, rounded up (a 62-second call = 2 minutes) | Accept as the default; printed on every invoice |
+| B3 | Is metered voice part of the revenue model? Seven weeks produced $27.16 | Decide after buy rates exist; nothing depends on it yet |
+| B4 | Who supplies the carrier buy rates, and when | You name the person; no margin exists until then |
+| B5 | Invoice numbers `INV-<org>-<year>-<counter>`, gapless, due 14 days after issue | Accept |
+| B6 | Dunning steps: remind +3 days, warn +7, restrict outbound +14, suspend +21; stays in watch-only mode | Accept the steps; keep watch-only until a month of watch logs is read |
+| B7 | A single approver may issue a credit up to $50; above that, two people | Accept |
+| B8 | Tax: invoices reuse the last recorded rate; with none, the invoice says "tax not configured" | Accept until a tax source is chosen |
+| B9 | Automatic restriction of a company on a toll-fraud burst — off everywhere | Keep off for one month of alerts, then switch on `burst_high_cost` only |
+| B10 | An internal call counts as one call, not two | Accept |
+| B11 | The "change plan" route in the old console now always needs a second approver, even for you, because it cannot tell if the price rises. The new console's migration tool does this properly | Accept; retire the old route when the new console is deployed |
+| B12 | The open route `get-meta-data` stays public (the customer app needs it before login) with two sensitive fields removed | Accept; this deviates from the pack's wording |
+
+**C. Data**
+
+| # | Decision | Recommendation |
+|---|---|---|
+| C1 | The 11 leftover databases from companies deleted on 8 September | List kept; drop only after a backup is taken and you say so |
+| C2 | One live customer's database (`mcm_1789647117826`, signed up 17 September) is missing two settings tables, because that migration exists on 215 and not on 181 | Apply the migration to that one database at deploy time, after backup |
+| C3 | The named disposable company for the real-call proof: "Unified Testing 345" (1 user, 0 numbers) | Confirm |
+| C4 | Break-glass holders: two named people, you alerted on every use | Name them |
+
+**D. Things that stay switched off until you say otherwise**
+
+Charging wallets · the dunning ladder acting · fraud auto-restrict · company
+purge and data erasure (dry-run only) · the provisioning executor · every new
+timer · any email or payment-provider call.
+
+## What happens next
+
+1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
+2. Anything sent back is fixed and re-audited.
+3. You answer the decisions above.
+4. Deployment, one approved step at a time, in the order already written in
+   `pa3-delivery/DEPLOY-ORDER.md` and `platform-api/HANDOVER.md`, by your
+   developer, with a rollback for each step.
+5. The real-call proof on the disposable company, and the console checked in a
+   real browser, before anything is called LIVE VERIFIED.
