@@ -92,7 +92,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .avatar{width:34px;height:34px;border-radius:50%;background:var(--accent-bg);color:var(--accent-2);display:grid;place-items:center;font-weight:800;font-size:12.5px;flex:none}
 .work{display:grid;min-height:0}
 .work.camp{grid-template-columns:76px 236px minmax(560px,1fr)}
-.work.camp.agent{grid-template-columns:76px 236px minmax(520px,1fr) 340px}
+.work.camp.withctx{grid-template-columns:76px 236px minmax(520px,1fr) 340px}
 .rail{background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}
 .rail a{display:flex;flex-direction:column;align-items:center;gap:4px;width:62px;padding:9px 0;border-radius:12px;color:var(--ink-3);text-decoration:none;font-size:10.5px;font-weight:600}
 .rail a.on{background:var(--accent-bg);color:var(--accent-2)}
@@ -104,7 +104,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .subnav a.on{background:var(--accent-bg);color:var(--accent-2)}
 .subnav a .tag{margin-left:auto}
 .subnav a.lock{color:var(--ink-4)}
-.main{padding:18px 20px 28px;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:14px}
+.main{padding:18px 22px 32px;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:14px}
+.main>.ph{padding-bottom:2px}
 .main>*{flex:none}
 .ctxp{background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .ctxp .ptabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -119,9 +120,10 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .ph p{margin:4px 0 0;color:var(--ink-3);font-size:13px;max-width:72ch}
 .ph .acts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
-.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;box-shadow:var(--shadow-sm)}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;box-shadow:var(--shadow-sm);min-width:0}
+.kpi .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kpi b{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
-.kpi .v{font-size:22px;font-weight:700;font-family:var(--mono);line-height:1.25;font-variant-numeric:tabular-nums}
+.kpi .v{font-size:21px;font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .kpi .s{font-size:11.5px;color:var(--ink-3)}
 .kpi.ok .v{color:var(--ok)} .kpi.bad .v{color:var(--bad)} .kpi.warn .v{color:var(--warn)}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -146,7 +148,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .iconbtn{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;color:var(--ink-2)}
 .iconbtn:hover{color:var(--accent-2);border-color:var(--accent)}
-.tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--sunken);color:var(--ink-2);vertical-align:middle}
+.tag{display:inline-block;font-size:10px;font-weight:700;border-radius:5px;padding:1px 5px;background:var(--sunken);color:var(--ink-2);vertical-align:middle;line-height:1.5}
 .tag.ok{background:var(--ok-bg);color:var(--ok)} .tag.bad{background:var(--bad-bg);color:var(--bad)} .tag.hold{background:var(--hold-bg);color:var(--hold)} .tag.warn{background:var(--warn-bg);color:var(--warn)} .tag.acc{background:var(--accent-bg);color:var(--accent-2)}
 .tag.new{background:var(--ai-bg);color:var(--ai-ink)} .tag.today{background:var(--sunken);color:var(--ink-3)} .tag.imp{background:var(--accent-bg);color:var(--accent-2)} .tag.gap{background:var(--warn-bg);color:var(--warn)}
 .lbl2{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin:0 0 4px}
@@ -161,7 +163,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .grid31{display:grid;grid-template-columns:2fr 1fr;gap:12px}
 @media (max-width:1180px){.grid3{grid-template-columns:1fr 1fr}}
 @media (max-width:980px){.grid2,.grid3,.grid31{grid-template-columns:1fr}}
-.card{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:14px 16px;box-shadow:var(--shadow-sm)}
+.card{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:14px 16px;box-shadow:var(--shadow-sm);min-width:0}
 .card h4{margin:0 0 10px;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .card h4 .tag{letter-spacing:0;text-transform:none}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:13px;border-bottom:1px solid var(--line-2)}
@@ -183,6 +185,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 table.g{width:100%;border-collapse:collapse;font-size:13px;min-width:720px}
 table.g th{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface-2);font-weight:700;white-space:nowrap;position:sticky;top:0}
 table.g td{padding:10px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+table.g tbody tr:hover td{background:var(--surface-2)}
 table.g tr:last-child td{border-bottom:0}
 table.g tr.sel td{background:var(--accent-bg)}
 table.g .nm{font-weight:700} table.g .sub{color:var(--ink-3);font-size:12px}
@@ -218,8 +221,9 @@ table.g td.mono,table.g .mono{font-variant-numeric:tabular-nums}
 .outcome[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-2)}
 
 /* ---------- agent stage ---------- */
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.ccard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.ccard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:10px}
+.ccard:hover{box-shadow:var(--shadow)}
 .ccard .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .ccard .hd b{font-size:15px}
 .ccard .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;align-items:center}
 .calls-strip{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -258,7 +262,7 @@ table.g td.mono,table.g .mono{font-variant-numeric:tabular-nums}
 .dialpadcol{display:flex;flex-direction:column;gap:12px}
 
 @media (max-width:900px){
-  .work.camp,.work.camp.agent{grid-template-columns:64px 1fr}
+  .work.camp,.work.camp.withctx{grid-template-columns:64px 1fr}
   .subnav,.ctxp{display:none}
   .tabsnav a span:not(.i){display:none}
   .search{display:none}
@@ -573,7 +577,7 @@ function subnavAgent(){
  return '<h3>Campaign</h3><a href="#"'+on('work')+'>'+I('grid')+'Workspace</a><a href="#"'+on('callbacks')+'>'+I('cal2')+'Callbacks & work list <span class="tag bad" style="margin-left:auto">3</span></a><a href="#"'+on('day')+'>'+I('clock')+'My day</a><h3>Not shown to agents</h3><a href="#" class="lock">'+I('list')+'Campaign list</a><a href="#" class="lock">'+I('gear')+'Settings & rules</a><a href="#" class="lock">'+I('chart')+'Company reports</a><div class="note" style="padding:6px 8px">An agent never sees campaign definitions. Everything about <i>how</i> a campaign dials is set by the admin; the agent sees only what to do next. '+IMP+'</div>';
 }
 function agentCtx(tabs,bodies){
- const el=document.getElementById('ctxp'); el.hidden=false;
+ const el=document.getElementById('ctxp'); el.hidden=false; document.getElementById('work').classList.add('withctx');
  el.innerHTML='<div class="ptabs">'+tabs.map(t=>'<button data-ptab="'+t[0]+'" aria-pressed="'+(ptab===t[0])+'">'+t[1]+'</button>').join('')+'</div><div class="pbody">'+(bodies[ptab]||bodies[tabs[0][0]])+'</div>';
 }
 const SCRIPT='<div class="script"><div class="pg">Page 1 of 3 · Opening</div>Hi <span class="var">Priya</span>, this is <span class="var">Sana</span> from Acme. Your <span class="var">Business · 12 seats</span> plan renews on <span class="var">30 Sep</span> — do you have two minutes to go over the options?<div class="outcomes" style="margin-top:10px"><span class="outcome">Yes, go on → page 2</span><span class="outcome">Call me back → callback</span><span class="outcome">Not interested → page 3</span></div></div><div class="note">Branching and placeholders come from the script the admin published. '+TOD+' Version 3 · agents cannot edit it.</div>';
@@ -583,7 +587,7 @@ function ctxTabs(){ agentCtx([['script','Script'],['info','Lead'],['hist','Histo
 
 function gWork(){
  document.getElementById('ctxp').hidden=true;
- return '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Campaign Workspace</h1><p>The campaigns you are assigned to, and your queues. You are joined to a running campaign automatically while you are on duty.</p></div><div class="acts"><span class="pill duty"><span class="dot"></span>On duty · 2:03:14 ▾</span></div></div>'+
+ return '<div class="ph"><div><div class="eyebrow">Campaign</div><h1>Campaign Workspace</h1><p>The campaigns you are assigned to, and your queues. You are joined to a running campaign automatically while you are on duty.</p></div><div class="acts"><span class="pill duty"><span class="dot"></span>On duty · 2:03:14 ▾</span><button class="btn">'+I('pause')+'Take a break…</button></div></div>'+
  card('Calls waiting for you','<div class="feed"><div><span class="t">now</span><b>Callback due</b> · Priya Sharma · promised 10:30 · Q3 Renewals <button class="btn primary" style="padding:3px 8px;margin-left:auto">Call now</button></div><div><span class="t">09:48</span>Missed call to return · +1 786 705 6213 · Support line <button class="btn" style="padding:3px 8px;margin-left:auto">Call back</button></div></div>')+
  '<div class="tabs2"><button aria-pressed="true">Running campaigns · 3</button><button>Assigned queues · 2</button><button>Assigned, not running · 2</button></div>'+
  '<div class="cards">'+
@@ -653,7 +657,7 @@ function render(){
  document.getElementById('role').innerHTML=ROLES.map(r=>'<button data-role="'+r[0]+'" aria-pressed="'+(role===r[0])+'">'+r[1]+'</button>').join('');
  document.getElementById('scenes').innerHTML=SCENES[role].map(s=>'<button data-scene="'+s[0]+'" aria-pressed="'+(scene===s[0])+'">'+s[1]+'</button>').join('');
  document.getElementById('why').innerHTML=WHY[role][scene]||'';
- const work=document.getElementById('work'); work.className='work camp'+(role==='agent'?' agent':'');
+ const work=document.getElementById('work'); work.className='work camp';
  document.getElementById('av').textContent=role==='admin'?'AD':'SY';
  document.getElementById('dutytxt').textContent=role==='admin'?'Admin':'On duty · 2:03:14';
  document.getElementById('navset').classList.toggle('on',role==='admin'&&['settings','perms'].includes(scene));
@@ -666,7 +670,7 @@ function render(){
 }
 document.addEventListener('click',e=>{
  const r=e.target.closest('[data-role]'); if(r){ role=r.dataset.role; scene=SCENES[role][0][0]; render(); return; }
- const s=e.target.closest('[data-scene]'); if(s){ scene=s.dataset.scene; render(); return; }
+ const s=e.target.closest('[data-scene]'); if(s){ scene=s.dataset.scene; ptab=(scene==='call'||scene==='wrap')?'info':'script'; render(); return; }
  const st=e.target.closest('[data-step]'); if(st){ step=+st.dataset.step; render(); return; }
  const tb=e.target.closest('[data-tab]'); if(tb){ tab=tb.dataset.tab; render(); return; }
  const lt=e.target.closest('[data-ltab]'); if(lt){ ltab=lt.dataset.ltab; render(); return; }
