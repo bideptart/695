@@ -82,6 +82,9 @@ def build_parser(doc):
     parser.add_argument("--root", default=DEFAULT_ROOT, help="default-api install root")
     parser.add_argument("--apply", action="store_true", help="write the change (default is --check)")
     parser.add_argument("--rollback", action="store_true", help="restore the newest backup")
+    # Declared so argparse does not reject the flag every refusal advertises.
+    parser.add_argument("--accept-md5", metavar="HEX", action="append", default=[],
+                        help="ADD one md5 to the accepted set for this run only")
     return parser
 
 

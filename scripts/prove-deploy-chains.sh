@@ -480,20 +480,49 @@ hop "account-people-truth" "default-api/dist/controllers/UserController.js" \
   "658852094e6598ad7a11d4bd7fc7d5d0" \
   bash "$BP/account-people-truth/apply-dist.sh" "$DA" --apply
 roll bash "$BP/account-people-truth/apply-dist.sh" "$DA" --rollback
-# The UserController.js order is FORCED, not chosen. c6b pins the WHOLE file
-# and refuses anything else; c7 now does too (RC2 phase 3). So c6b/user must go
-# on before c7, and c6b/person-delete-routing LAST of the three.
-hop "c6b user-controller" "default-api/dist/controllers/UserController.js" "-" \
+# --- UserController.js: C7 -> c6b/user -> c6b/routing ----------------------
+#
+# RE-CUT 22 September 2026, and this is the fix for the Stage 1 Step 5b stop.
+# This script used to run c6b/user BEFORE c7 and assert neither end of any of
+# the three hops ("-" for the before-md5, no after-md5 at all), so the two
+# packages' contradictory pin sets never showed up here: c7 accepted only bytes
+# that had c6b/user in front of them, c6b/user accepted only bytes that did not,
+# and RC2 section 3 puts c7 at Step 5b and both c6b rungs at Step 7. The deploy
+# hit that head on and stopped.
+#
+# The order below is RC2 section 3's, and every hop now asserts BOTH ends.
+# Swapping c7 and c6b/user re-cuts nothing: c7's anchor block (the delete block)
+# and c6b/user's five anchors (the require line, update-caller-id,
+# update-status and the two bulk-role sites) are disjoint regions, each still
+# matching exactly once either way round, and the two orders converge on the
+# same 1accce1e. c6b/routing is LAST of the three either way - its anchor is
+# c7's output and its require line is c6b/user's output, which its own two
+# refusals below prove by name.
+UC="default-api/dist/controllers/UserController.js"
+# THE CONTROL FOR THE ORDER, in place, on the bytes 181 is sitting on today:
+# c6b/user must refuse HERE, exit 3, and move nothing.
+refuse "c6b user-controller REFUSES before c7" "$UC" "3" \
   python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" \
     --root "$DA" --apply
-roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" --root "$DA" --rollback
-hop "c7-delete-keeps-routing" "default-api/dist/controllers/UserController.js" "-" \
+grep -q "ORDER: c7-delete-keeps-routing" "$LOGS/refuse_c6b_user-controller_REFUSES_before_c7.log"
+check "  and the refusal reads as ORDERING, naming c7" "0" "$?"
+hop "c7-delete-keeps-routing" "$UC" "fbf01b0c2eedcf0c9ad5831efec05d1d" \
   python3 "$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py" \
     --target "$D/controllers/UserController.js" --apply
+check "c7-delete-keeps-routing: lands on the ladder's bytes" \
+  "739699b954badc5439c945acb7652d86" "$(md5 "$R/$UC")"
 rollraw "python3 '$BP/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py' --target '$D/controllers/UserController.js' --rollback \"\$(ls -1t '$D'/controllers/UserController.js.bak-c7-delete-keeps-routing-* | head -1)\""
-hop "c6b person-delete-routing LAST" "default-api/dist/controllers/UserController.js" "-" \
+hop "c6b user-controller" "$UC" "739699b954badc5439c945acb7652d86" \
+  python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" \
+    --root "$DA" --apply
+check "c6b user-controller: lands on the ladder's bytes" \
+  "1accce1e0444a891679926de2ff83c90" "$(md5 "$R/$UC")"
+roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py" --root "$DA" --rollback
+hop "c6b person-delete-routing LAST" "$UC" "1accce1e0444a891679926de2ff83c90" \
   python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py" \
     --root "$DA" --apply
+check "c6b person-delete-routing: lands on the ladder's bytes" \
+  "4f182a38093ba70ef0397ad3d3c5a5d6" "$(md5 "$R/$UC")"
 roll python3 "$BP/default-api/c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py" --root "$DA" --rollback
 hop "c14-reserved-role-names" "default-api/dist/controllers/Roles/index.js" \
   "009cd40eb17f207677f07795d118f1d3" \
@@ -592,8 +621,11 @@ for f in app.js routers/callQueueRoute.js routers/TenantRouter/tenantDepartment.
          services/DeletedUserService.js controllers/UserController.js; do
   printf '    %-52s %s\n' "$f" "$(md5 "$D/$f")"
 done
-hop "c12 service half" "default-api/dist/controllers/UserController.js" "-" \
+hop "c12 service half" "default-api/dist/controllers/UserController.js" \
+  "4f182a38093ba70ef0397ad3d3c5a5d6" \
   python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --apply
+check "c12 service half: lands on the ladder's bytes" \
+  "b0cc3ed9f8463b54f221f4f95afb1354" "$(md5 "$R/default-api/dist/controllers/UserController.js")"
 roll python3 "$BP/default-api/c12-service-half/install_c12.py" --target "$D" --rollback
 
 # ---- step 9b: person-office-transfer, LAST on userRoute.js ------------------

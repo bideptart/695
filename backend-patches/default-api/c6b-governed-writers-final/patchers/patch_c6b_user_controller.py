@@ -11,11 +11,18 @@ EIGHT other packages in this repository name this file - account-people-truth,
 c1-guard-dist, c1-settings-privilege, central-identity, central-office-policy,
 c7-delete-keeps-routing, patch_info_via_email_tenant_scope, patch_people_stage1,
 patch_people_stage2_auth, patch_user_update_preserve_profile and
-person-office-transfer among them - and NOT ONE OF THEM PINS AN MD5, so none can
-refuse and none can be ordered against. This patcher pins the bytes that are on
-181 TODAY, which are already downstream of whichever of them has been applied.
-C6b is therefore LAST in the chain on this file, and anything applied after it
-must re-cut its own anchors. That is stated rather than worked around.
+person-office-transfer among them - and most of them PIN NO MD5, so they cannot
+refuse and cannot be ordered against.
+
+C7 IS THE EXCEPTION, AND IT GOES FIRST. RE-CUT 22 Sep 2026, deploy day. This
+patcher used to pin the bytes BEFORE C7 while C7 pinned the bytes AFTER this
+one, and no single ordering could satisfy both - which is what stopped Stage 1
+at Step 5b. The proven order is C7 -> c6b/user -> c6b/routing: RC2 section 3
+puts C7 at Step 5b and both c6b rungs at Step 7, and C7's anchor block and all
+five anchors below still match exactly once at those positions, so nothing was
+re-cut to make it fit. The two orders converge on the same bytes anyway - these
+edits and C7's are disjoint regions of the file - so this is the RC2 order, not
+a new one. c6b/routing stays LAST of the three; its anchor is C7's output.
 
 WHAT IT CHANGES
 
@@ -67,15 +74,27 @@ import _patchkit as kit  # noqa: E402
 
 MARKER = "MCM_C6B_GOVERNED_FIELD"
 REL = "dist/controllers/UserController.js"
-# One entry per POSITION IN THE CHAIN, re-cut in RC2 phase 3 by replaying the
-# whole consolidated deploy order on one replica of 181's 21 Sep bytes. The
-# lane measured this patcher on its own; the deploy order puts two packages on
-# UserController.js before it. Neither hash replaces the other.
+# One entry per POSITION IN THE CHAIN, re-cut on 22 Sep 2026 by replaying the
+# consolidated deploy order on one replica of 181's bytes. Both positions have
+# C7 in front of them, which is the correction: the old set named the bytes
+# before C7 and so contradicted C7's own set.
 KNOWN_MD5 = {
-    "b346ec0601c72e79bf94fdd17a98aa4d":
-        "181 on 21 Sep 2026, nothing else applied - what the lane measured",
-    "fbf01b0c2eedcf0c9ad5831efec05d1d":
-        "after D-1 settings-privilege and account-people-truth - the deploy order",
+    "d30bd3c62170185e8edf1d673e73007d":
+        "181's 21 Sep bytes plus c7-delete-keeps-routing alone"
+        " - the lane's own base, and what this package's contract test drives",
+    "739699b954badc5439c945acb7652d86":
+        "after D-1 settings-privilege, account-people-truth and C7"
+        " - RC2 section 3 Step 7, on top of Step 5b",
+}
+
+C7_MARKER = "MCM_C7_DELETE_KEEPS_ROUTING_V1"
+# The positions this patcher used to accept, and now refuses BY NAME. A deploy
+# script has to tell "you ran these in the wrong order" from "these are not my
+# bytes", and an md5 refusal alone reads as the second.
+PRE_C7_MD5S = {
+    "b346ec0601c72e79bf94fdd17a98aa4d": "181 on 21 Sep 2026, nothing applied",
+    "658852094e6598ad7a11d4bd7fc7d5d0": "after D-1 settings-privilege alone",
+    "fbf01b0c2eedcf0c9ad5831efec05d1d": "after D-1 and account-people-truth",
 }
 
 GUARD_SOURCE = os.path.join(HERE, "..", "src", "governedFieldGuard.js")
@@ -287,6 +306,22 @@ EDITS = [
 
 def main():
     args = kit.build_parser(__doc__).parse_args()
+    target = os.path.join(args.root, REL)
+    if os.path.isfile(target) and not args.rollback and MARKER not in kit.read(target):
+        text = kit.read(target)
+        current = kit.md5_of(target)
+        # ORDERING FIRST, md5 second.
+        if C7_MARKER not in text and current in PRE_C7_MD5S:
+            print("REFUSING: %s is not in this file, so c7-delete-keeps-routing\n"
+                  "has not been applied. These are the bytes %s.\n"
+                  "C7 is RC2 section 3 Step 5b and this patcher is Step 7, so C7 goes\n"
+                  "first. Its anchor block and this patcher's five anchors are disjoint\n"
+                  "regions, so neither order re-cuts the other - but only one of them is\n"
+                  "the order these pins were measured in.\n"
+                  "ORDER: c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py, then\n"
+                  "this one, then patch_c6b_person_delete_routing.py."
+                  % (C7_MARKER, PRE_C7_MD5S[current]))
+            return 3
     return kit.run(args, marker=MARKER, rel_path=REL, known_md5=KNOWN_MD5,
                    edits=EDITS, backup_tag="c6b-governed", needs_guard=False,
                    extra_files=((GUARD_SOURCE, GUARD_REL),))

@@ -107,9 +107,9 @@ for (const [name, copies] of byName) {
    entry is a decision somebody has to write down — which is the point. */
 const DECLARED = new Map([
   ['f0ab7a38c5f7c4330a054e0b45ddf961', 'the RESULT of applying C10’s retention patcher, produced by the test itself; no unpatched file in this tree carries it'],
-  ['21c49b549b22d642db3b8271cc277a3e', 'the post-C7 md5 a document quotes; the patched file is produced on the host, not stored here'],
+  ['21c49b549b22d642db3b8271cc277a3e', 'UserController.js after C7 then C6b/user, on 181’s 21 Sep bytes; the patched file is produced on the host, not stored here'],
   ['7039913a66eff03573243950c20b8c16', 'crm-integration-api as MEASURED on 181 before the patch; a live byte, not a tree file'],
-  ['0889f2dd6f2fcb2e30c5b884f1c64428', 'UserController.js after C6b/user and before C7 — a mid-chain result the test produces itself'],
+  ['d30bd3c62170185e8edf1d673e73007d', 'UserController.js after C7 and before C6b/user — a mid-chain result the test produces itself'],
 ]);
 
 const testFiles = [];

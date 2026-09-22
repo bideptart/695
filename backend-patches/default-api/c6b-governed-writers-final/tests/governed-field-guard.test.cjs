@@ -88,10 +88,15 @@ const patchedTree = () => {
   fs.mkdirSync(path.join(root, 'dist/services'), { recursive: true });
   fs.mkdirSync(path.join(root, 'dist/middlewares'), { recursive: true });
   fs.mkdirSync(path.join(root, 'dist/helpers'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'dist/models'), { recursive: true });
   fs.copyFileSync(path.join(LIVE, 'DidController.live.js'), path.join(root, 'dist/controllers/DID/DidController.js'));
   fs.copyFileSync(path.join(LIVE, 'UserController.live.js'), path.join(root, 'dist/controllers/UserController.js'));
   fs.copyFileSync(path.join(C5, 'live/CompanyPolicyLock.live.js'), path.join(root, 'dist/middlewares/CompanyPolicyLock.js'));
   fs.copyFileSync(path.join(C5, 'live/companyRuleFlags.live.js'), path.join(root, 'dist/helpers/companyRuleFlags.js'));
+  fs.copyFileSync(path.join(PKG, 'live/DIDNumber.live.js'), path.join(root, 'dist/models/DIDNumber.js'));
+  /* C7 goes on UserController.js first — RC2 section 3 Step 5b, then Step 7. */
+  execFileSync('python3', [path.join(PKG, '..', 'c7-delete-keeps-routing', 'patch_c7_delete_keeps_routing.py'),
+    '--target', path.join(root, 'dist/controllers/UserController.js'), '--apply'], { stdio: 'ignore' });
   for (const script of [
     path.join(C5, 'patch_c5_settings_resolver.py'),
     path.join(C5, 'patch_c5_did_caller_id.py'),

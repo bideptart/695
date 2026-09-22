@@ -81,9 +81,10 @@ const patchedUserController = () => {
   fs.copyFileSync(path.join(C5, 'live/CompanyPolicyLock.live.js'), path.join(root, 'dist/middlewares/CompanyPolicyLock.js'));
   fs.copyFileSync(path.join(C5, 'live/companyRuleFlags.live.js'), path.join(root, 'dist/helpers/companyRuleFlags.js'));
 
-  execFileSync('python3', [path.join(PKG, 'patchers/patch_c6b_user_controller.py'), '--root', root, '--apply'], { stdio: 'ignore' });
+  /* C7 first — RC2 section 3 Step 5b, then both C6b rungs at Step 7. */
   execFileSync('python3', [path.join(C7, 'patch_c7_delete_keeps_routing.py'),
     '--target', path.join(root, 'dist/controllers/UserController.js'), '--apply'], { stdio: 'ignore' });
+  execFileSync('python3', [path.join(PKG, 'patchers/patch_c6b_user_controller.py'), '--root', root, '--apply'], { stdio: 'ignore' });
   execFileSync('python3', [path.join(PKG, 'patchers/patch_c6b_person_delete_routing.py'), '--root', root, '--apply'], { stdio: 'ignore' });
 
   const text = fs.readFileSync(path.join(root, 'dist/controllers/UserController.js'), 'utf8');

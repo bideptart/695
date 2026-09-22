@@ -23,19 +23,25 @@ R-1 all missed it — see `live/user-record-writers-r2.json`.
 WHERE THIS SITS IN THE CHAIN — LAST, AND IT REFUSES ANYTHING ELSE
 
     live on 181      b346ec0601c72e79bf94fdd17a98aa4d
-    after C6b/user   0889f2dd6f2fcb2e30c5b884f1c64428   patch_c6b_user_controller.py
-    after C7         21c49b549b22d642db3b8271cc277a3e   c7-delete-keeps-routing   <- pinned here
-    after this       whatever this produces
+    after C7         d30bd3c62170185e8edf1d673e73007d   c7-delete-keeps-routing
+    after C6b/user   21c49b549b22d642db3b8271cc277a3e   patch_c6b_user_controller.py  <- pinned here
+    after this       616da3ecdf7aa43cbec9e2079bcef4b2
 
 None of those md5s was guessed. Each was produced on 215 by running the
 upstream patcher over a copy of the live bytes and reading the md5 off the
 result.
 
-WHY C6b/user COMES BEFORE C7, WHICH IS NOT OBVIOUS. `patch_c6b_user_controller
-.py` pins the WHOLE-FILE md5 and refuses anything else. C7 pins its own ANCHOR
-BLOCK's md5 and only prints a NOTE when the whole file has moved. So C7 can
-follow C6b/user but C6b/user cannot follow C7. The order above is the only one
-that works, and it is forced by the two patchers rather than chosen.
+C7 NOW COMES FIRST, AND THIS ROW ORDER CHANGED ON 22 Sep 2026. The lane
+measured C6b/user before C7 because C6b/user pinned the pre-C7 bytes, while C7
+pinned the post-C6b/user bytes - two pin sets no single ordering could satisfy,
+which stopped Stage 1 at Step 5b. RC2 section 3 puts C7 at Step 5b and both
+C6b rungs at Step 7, so C7 is first and both pin sets were re-cut to that.
+Nothing was re-cut to make it fit: C7's anchor block and C6b/user's five
+anchors are disjoint regions of the file, each still matching exactly once
+either way round, and the two orders converge on the SAME bytes
+(21c49b54 here, 1accce1e in the deploy ladder). THIS patcher is LAST of the
+three either way, because its anchor is C7's output and its require line is
+C6b/user's output.
 
 THE ANCHOR IS C7's OUTPUT, NOT THE LIVE BYTES. C7 re-orders this whole block:
 `removalRouting` runs FIRST, the person update becomes ownership-only, the
@@ -65,19 +71,23 @@ import _patchkit as kit  # noqa: E402
 
 MARKER = "MCM_C6B_ROUTING_AUDIT"
 REL = "dist/controllers/UserController.js"
-# One entry per POSITION IN THE CHAIN, re-cut in RC2 phase 3. The lane measured
-# this patcher with only c6b/user and C7 in front; the consolidated deploy order
-# puts D-1 and account-people-truth in front of those. The RELATIVE order is
-# forced and unchanged: c6b/user -> C7 -> this, LAST of the three.
+# One entry per POSITION IN THE CHAIN. Both values are unchanged by the 22 Sep
+# re-cut: C7 and c6b/user edit disjoint regions, so swapping their order moves
+# neither of these numbers. Only the reasons were rewritten, to name the order
+# that is actually deployed: C7 -> c6b/user -> this, LAST of the three.
 KNOWN_MD5 = {
     "21c49b549b22d642db3b8271cc277a3e":
-        "after c6b/user-controller then C7, measured by the lane on its own",
+        "after C7 then c6b/user-controller, measured by the lane on its own",
     "1accce1e0444a891679926de2ff83c90":
-        "after D-1, account-people-truth, c6b/user-controller and C7 - the deploy order",
+        "after D-1, account-people-truth, C7 and c6b/user-controller - the deploy order",
 }
 
 LIVE_MD5 = "b346ec0601c72e79bf94fdd17a98aa4d"
-POST_C6B_USER_MD5 = "0889f2dd6f2fcb2e30c5b884f1c64428"
+# After C7 and nothing else: the position one rung short of this one.
+POST_C7_ONLY_MD5 = {
+    "d30bd3c62170185e8edf1d673e73007d": "on 181's 21 Sep bytes",
+    "739699b954badc5439c945acb7652d86": "on the deploy order's Step 5b output",
+}
 
 C7_MARKER = "MCM_C7_DELETE_KEEPS_ROUTING_V1"
 C6B_FIELD_MARKER = "MCM_C6B_GOVERNED_FIELD"
@@ -207,28 +217,25 @@ def main():
         # ORDERING FIRST, md5 second: "you ran these in the wrong order" is a
         # different answer from "these are not my bytes", and a deploy script
         # must be able to tell them apart without reading English.
+        where = ""
+        if current == LIVE_MD5:
+            where = "\nThese are the ORIGINAL live bytes (%s)." % LIVE_MD5
+        elif current in POST_C7_ONLY_MD5:
+            where = "\nThese are the post-C7 bytes (%s, %s)." % (current, POST_C7_ONLY_MD5[current])
         if C7_MARKER not in text:
             print("REFUSING: %s is not in this file, so c7-delete-keeps-routing\n"
                   "has not been applied. This patcher's anchor is cut from C7's OUTPUT -\n"
                   "C7 re-orders the whole delete block - so there is nothing here for it\n"
-                  "to attach to yet.\n"
-                  "ORDER: patch_c6b_user_controller.py, then c7-delete-keeps-routing/\n"
-                  "patch_c7_delete_keeps_routing.py, then this one." % C7_MARKER)
+                  "to attach to yet.%s\n"
+                  "ORDER: c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py,\n"
+                  "then patch_c6b_user_controller.py, then this one." % (C7_MARKER, where))
             return 3
         if C6B_FIELD_MARKER not in text:
             print("REFUSING: %s is not in this file, so patch_c6b_user_controller.py\n"
                   "has not been applied. This patcher reuses the field guard's deps\n"
-                  "builder (c6bDeps) that it installs.\n"
-                  "ORDER: patch_c6b_user_controller.py FIRST - it pins the whole-file\n"
-                  "md5 and cannot follow C7 - then C7, then this one." % C6B_FIELD_MARKER)
-            return 3
-        if current == LIVE_MD5:
-            print("REFUSING: these are the ORIGINAL live bytes (%s)." % LIVE_MD5)
-            return 3
-        if current == POST_C6B_USER_MD5:
-            print("REFUSING: these are the post-C6b/user bytes (%s).\n"
-                  "Run c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py next."
-                  % POST_C6B_USER_MD5)
+                  "builder (c6bDeps) that it installs.%s\n"
+                  "ORDER: c7-delete-keeps-routing FIRST (RC2 section 3 Step 5b), then\n"
+                  "patch_c6b_user_controller.py, then this one." % (C6B_FIELD_MARKER, where))
             return 3
     return kit.run(args, marker=MARKER, rel_path=REL, known_md5=KNOWN_MD5,
                    edits=EDITS, backup_tag="c6b-routing", needs_guard=True,

@@ -39,14 +39,22 @@ EXPECTED_BLOCK_MD5 = "1e47c2ffbca2d5477babe632deb843d3"
 # checked. It is a REFUSAL now, exit 3, against a SET with one entry per
 # POSITION IN THE CHAIN. UserController.js is the busiest file in the
 # programme - six packages want it - so the set is how the order is recorded.
+#
+# RE-CUT 22 Sep 2026, deploy day. The two entries that named c6b/user-controller
+# as a PREDECESSOR are gone, and this is the whole fix for the Step 5b stop.
+# They said c6b/user runs before this patcher; c6b/user's own set said the
+# reverse, and no single ordering could satisfy both. The proven order is
+# C7 -> c6b/user -> c6b/routing (RC2 section 3: this at Step 5b, both c6b rungs
+# at Step 7), so this patcher's positions are the two BELOW C7 in that ladder.
+# Nothing was re-cut to make it fit: the anchor block is untouched and still
+# matches exactly once at both positions. See docs/DEPLOY-CHAINS-RC2-2026-09-21.md.
 ACCEPTED_PRE_MD5S = {
     "b346ec0601c72e79bf94fdd17a98aa4d":
-        "181 on 21 Sep 2026, nothing from this programme applied",
-    "0889f2dd6f2fcb2e30c5b884f1c64428":
-        "after c6b/user-controller alone - what c6b's own contract test drives",
-    "1e66fc73f24e9d5aa12a2d55a16b986d":
-        "after D-1 settings-privilege, account-people-truth and c6b/user-controller"
-        " - where the consolidated deploy order puts this step",
+        "181 on 21 Sep 2026, nothing from this programme applied"
+        " - the original live read, and what this package's own tests drive",
+    "fbf01b0c2eedcf0c9ad5831efec05d1d":
+        "after D-1 settings-privilege and account-people-truth"
+        " - RC2 section 3 Step 5b, and what is on 181 right now",
 }
 
 
@@ -146,6 +154,8 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--rollback", metavar="BACKUP")
     parser.add_argument("--check", action="store_true")
+    # Declared so argparse does not reject the flag the refusal below advertises.
+    parser.add_argument("--accept-md5", metavar="HEX", action="append", default=[])
     args = parser.parse_args()
 
     if args.rollback:
