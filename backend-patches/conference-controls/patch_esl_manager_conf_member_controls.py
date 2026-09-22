@@ -20,7 +20,7 @@ What it adds
 A. NATS dispatch: one new case, "conf-member-control", -> CallController.confMemberControl.
 
 B. CallController.confMemberControl(data)   data = {confId, uniqueId, action,
-   domain, requested_extension}; action is mute | unmute | hold | unhold.
+   domain, requested_extension}; action is mute | unmute | hold | unhold | drop.
 
    It REFUSES unless every one of these holds, and logs each refusal as one JSON
    line (kind "conf-member-control"):
@@ -34,10 +34,16 @@ B. CallController.confMemberControl(data)   data = {confId, uniqueId, action,
    patch they arrive empty and EVERYTHING is refused: fail closed, on purpose.
    The FreeSWITCH node is read from the member record, never from the request.
 
-   This is deliberately NOT how the existing removeCallToConf works. That one
-   runs uuid_kill on whatever uuid the browser sends, with no tenant or
-   membership check - a cross-tenant hole, reported separately on 21 Sep 2026.
-   Do not copy it.
+E. removeCallToConf ITSELF is now gated the same way. Reported 21 Sep 2026: it
+   ran uuid_kill on whatever uuid the browser sent, with no tenant or
+   membership check at all - any signed-in user who knew or guessed a
+   FreeSWITCH channel uuid could end any call on the platform, in any company.
+   It now calls __mcmConfCtl.decide(...) with action "drop" before doing
+   anything, and refuses exactly like a mute or a hold does. `drop` maps to
+   the sentinel command "KICK", which the handler recognises and turns into
+   the original uuid_kill - conference kick would only remove the LEG, not
+   tear the whole channel down, and the existing behaviour (a real hangup) is
+   kept on purpose, just gated now instead of ungated.
 
    mute   -> conference <id> mute <member>
    unmute -> conference <id> unmute <member>
@@ -82,7 +88,7 @@ DECIDE_SNIPPET = (
     '/*MCM_CONF_MEMBER_CTL_START*/'
     'const __mcmConfCtl={'
     'norm:v=>String(v==null?"":v).trim().replace(/_web$|_hw$|_p\\d+$/,""),'
-    'actions:{mute:["mute"],unmute:["unmute"],hold:["mute","deaf"],unhold:["unmute","undeaf"]},'
+    'actions:{mute:["mute"],unmute:["unmute"],hold:["mute","deaf"],unhold:["unmute","undeaf"],drop:["KICK"]},'
     'state:{mute:{isMuted:true},unmute:{isMuted:false},hold:{isMuted:true,isOnHold:true},unhold:{isMuted:false,isOnHold:false}},'
     'max:function(){const v=Number(process.env.MCM_MAX_CONFERENCE_MEMBERS);return isFinite(v)&&v>=2?Math.floor(v):5},'
     'decide:function(members,req){'
@@ -109,16 +115,28 @@ A_NEW = A_OLD + 'case"conf-member-control":i.CallController.confMemberControl(n)
 
 # ---- B. the handler, inserted before the existing remove handler -------------
 B_OLD = 'static async removeCallToConf(e){'
+# `action` on the incoming request decides what happens: mute/unmute/hold/
+# unhold reach confMemberControl unchanged; drop AND the original
+# remove-call-conf event (which never carried an `action` at all) both run
+# the SAME gate with action "drop" forced, so the ungated code path this
+# replaces cannot be reached by any route.
 B_NEW = (
     'static async confMemberControl(e){'
-    'const d=__mcmConfCtl.decide(Le(String((e&&e.confId)||"").trim()),e);'
+    'const req=Object.assign({},e,{action:String((e&&e.action)||"drop").trim()||"drop"});'
+    'const d=__mcmConfCtl.decide(Le(String((req&&req.confId)||"").trim()),req);'
     'const line=Object.assign({kind:"conf-member-control",at:(new Date).toISOString(),'
-    'domain:String((e&&e.domain)||""),requested_extension:String((e&&e.requested_extension)||"")},d);'
+    'domain:String((req&&req.domain)||""),requested_extension:String((req&&req.requested_extension)||"")},d);'
     'if(!d.ok){line.result="refused";console.warn(JSON.stringify(line));return}'
+    'if(d.action==="drop"){'
+    'o.ESLController.event({command:"uuid_kill",arg:d.uniqueId+" NORMAL_CLEARING ",fsServer:d.fsServer});'
+    'line.result="done";delete line.commands;console.log(JSON.stringify(line));return}'
     'd.commands.forEach(a=>o.ESLController.event({command:"conference",arg:a,fsServer:d.fsServer}));'
     'l.store.dispatch((0,l.updateConfMember)(Object.assign({uniqueId:d.uniqueId},d.state)));'
     'en(d.confId);line.result="done";delete line.commands;console.log(JSON.stringify(line))}'
-    + B_OLD
+    '/*MCM_REMOVE_GATED_START*/static async removeCallToConf(e){'
+    'return this.confMemberControl(Object.assign({},e,{action:"drop"}))}'
+    '/*MCM_REMOVE_GATED_END*/'
+    'static async __removeCallToConf_UNGATED_DO_NOT_CALL(e){'
 )
 
 # ---- C. the ceiling ----------------------------------------------------------

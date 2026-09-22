@@ -57,16 +57,56 @@ frontend deploy, and no moment where a button looks live and does nothing.
 - **The decision:** 20 node tests, 0 failed — including another tenant's member, a requester who is not
   on the call, a doctored member id, and the fail-closed case.
 
+## Update, 22 September — the cross-tenant hole is now closed by this same patch set
+
+The security shape above was always meant to replace `removeCallToConf`, which "reported separately on
+21 Sep" meant: found, flagged, and **left unpatched for a full day** while nobody picked up the task.
+It is fixed here now, in the same patch, using the same gate.
+
+**What changed.** `removeCallToConf` — called for the ordinary Drop button, unchanged event name
+`remove-call-conf` — now delegates to `confMemberControl` with `action` forced to `"drop"`. The original
+unguarded body (`uuid_kill` on whatever `uniqueId` the browser sent, no tenant or membership check at
+all) is renamed to `__removeCallToConf_UNGATED_DO_NOT_CALL` and kept dead in the file only so a diff
+shows exactly what changed. Nothing calls it.
+
+`drop` maps to the sentinel `"KICK"` in the decision layer (so it is refused by the same rules as mute
+and hold), and the **handler** — not the decision — special-cases `action === "drop"` to run the original
+`uuid_kill`, because dropping someone from a call is a real hangup, not a conference sub-command.
+
+**A gap caught before it shipped, not after.** The first draft gated `removeCallToConf` without checking
+whether `socket-api` would ever stamp tenant and requester onto a `remove-call-conf` event — it only
+stamped `conf-member-control`. Since the gate requires both and fails closed, that draft would have
+**broken every ordinary Drop** the moment it went live, while fixing the hole. `patch_socket_api_conf_member_controls.py`
+now stamps both event names identically.
+
+**Proven, on the true live bundles from 181 (22 Sep):**
+- **Control:** the live esl-manager snapshot still has the raw unguarded `removeCallToConf` body — the
+  hole was genuinely still there.
+- esl-manager: check OK, applies (+3,171 bytes), `node --check` passes, dispatch unchanged (same
+  `remove-call-conf` event name calls the same method name — nothing on the wire changes), the unguarded
+  body confirmed renamed and unreachable, re-run is a no-op.
+- socket-api: check OK, applies (+871 bytes), inner module compiles and carries the stamp for **both**
+  event names, re-run is a no-op. **Control:** the inner-syntax check (§ above) catches a deliberately
+  broken stamp that the outer `node --check` alone passes at exit 0.
+- **25 node tests, 0 failed** — 5 new, covering drop specifically: allowed within your own conference,
+  refused cross-conference, refused cross-tenant (**the actual hole**), refused when the requester
+  themselves is not on the call, and `"Drop"` (capital D) is not silently treated as a valid action.
+
 ## The proof still owed — a three-way call on 181, each with its control
 
 In a **disposable company named in advance**, with three extensions on one conference:
 
 1. A mutes B. **Pass:** C cannot hear B; every roster shows B muted. *Control: C can still hear A.*
 2. A holds B. **Pass:** B hears nothing and is not heard. A brings B back: both directions return.
-3. **The refusal, bypassing the browser:** from a *different* company's session, emit
+3. **The cross-tenant hangup itself — the hole this closes.** From a *different* company's session,
+   press Drop naming a call id from company A's conference (or emit `remove-call-conf` by hand with that
+   uuid). **Pass:** nothing happens to A's call; the esl-manager log shows
+   `"result":"refused","reason":"wrong-tenant"`. *Control: dropping a real member of your own company's
+   conference still works exactly as before.*
+4. **The refusal, bypassing the browser entirely:** from a *different* company's session, emit
    `conf-member-control` naming B's uuid by hand. **Pass:** nothing happens to B; the esl-manager log
    shows `"result":"refused","reason":"wrong-tenant"`. *If this only fails in the UI it is not done.*
-4. **The ceiling:** with five on the call, emit `add-call-conf` by hand for a sixth. **Pass:** refused,
+5. **The ceiling:** with five on the call, emit `add-call-conf` by hand for a sixth. **Pass:** refused,
    log shows `conf-add-refused`. *Control: with four on the call, the fifth joins.*
 
 Real calls cost real money: agree the test extensions and budget with the owner first.

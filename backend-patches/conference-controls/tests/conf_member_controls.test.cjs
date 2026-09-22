@@ -76,6 +76,34 @@ refused('a member id that is not a number cannot reach the command line', {}, 'n
 refused('no members at all', {}, 'not-a-member', []);
 refused('members is not even a list', {}, 'not-a-member', null);
 
+console.log('drop - the fix for the cross-tenant hangup hole');
+check('a member drops another member', () => {
+  const d = __mcmConfCtl.decide(members(), ask({ action: 'drop' }));
+  assert.equal(d.ok, true);
+  // `decide` builds a commands array for every valid action alike, including
+  // drop - it is the HANDLER (patch_esl_manager_conf_member_controls.py,
+  // section B) that special-cases action==="drop" BEFORE using d.commands and
+  // runs uuid_kill instead. "KICK" here is a sentinel the decision layer
+  // produces for uniformity; it is never sent to ESL as a real conference
+  // sub-command, and this test does not claim it is.
+  assert.deepEqual(d.commands, ['c1 KICK 2']);
+  assert.equal(d.action, 'drop');
+});
+refused('drop refuses a uuid from ANOTHER conference, cross-tenant, same as mute/hold', {
+  action: 'drop', uniqueId: 'u-someone-elses-call',
+}, 'not-a-member');
+refused('drop refuses across tenants - the actual hole this closes', {
+  action: 'drop', domain: 'rival.example',
+}, 'wrong-tenant');
+refused('drop refuses when the requester is not on the call either', {
+  action: 'drop', requested_extension: '4444',
+}, 'requester-not-in-conference');
+check('drop is matched case-sensitively as a real action, not a prototype trick', () => {
+  const d = __mcmConfCtl.decide(members(), ask({ action: 'Drop' }));
+  assert.equal(d.ok, false);
+  assert.equal(d.reason, 'bad-request');
+});
+
 console.log('the ceiling');
 check('defaults to 5, the number the browser already shows', () => {
   delete process.env.MCM_MAX_CONFERENCE_MEMBERS;

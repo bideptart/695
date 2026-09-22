@@ -61,9 +61,18 @@ with io.open(PATH, "w", encoding="utf-8") as handle:
 
 print("patched %s. Backup: %s" % (PATH, backup))
 print("Restarting fs-xml-api to load it, and the dialplan_service.py already on disk...")
+# flush BEFORE the subprocess calls below: over ssh, stdout is fully buffered
+# rather than line-buffered, but subprocess.run() writes to the inherited fd
+# directly - so without this, "active" from systemctl is-active can print
+# before this script's own "patched"/"Restarting" lines have left the buffer,
+# making a correct run look reordered. Confirmed 22 Sep 2026: the actual
+# install was fine, but the terminal transcript looked wrong.
+sys.stdout.flush()
 result = subprocess.run(["systemctl", "restart", "fs-xml-api"])
 if result.returncode != 0:
     raise SystemExit("ABORT: systemctl restart fs-xml-api failed (exit %d)" % result.returncode)
 time.sleep(3)
+sys.stdout.flush()
 subprocess.run(["systemctl", "is-active", "fs-xml-api"])
+sys.stdout.flush()
 print("Roll back: cp -p %s %s && systemctl restart fs-xml-api" % (backup, PATH))

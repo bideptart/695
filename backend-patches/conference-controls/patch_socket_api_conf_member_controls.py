@@ -50,13 +50,24 @@ LIST_NEW = LIST_OLD + '            \\"conf-member-control\\",\\n'
 PIN_TAIL = '                    /* MCM_TAKE_CALL:'
 PIN_OLD = 'data.type = event;\\n' + PIN_TAIL
 PIN_NEW = 'data.type = event;\\n' + (
-    '                    /* MCM_CONF_MEMBER_CTL: muting or holding ONE person on a conference. Tenant and requester come from the verified token, never from the browser; esl-manager refuses anything that arrives without them. */\\n'
-    '                    if (event === \\"conf-member-control\\") {\\n'
+    # MCM_CONF_MEMBER_CTL, extended 22 Sep 2026 to also cover "remove-call-conf".
+    # esl-manager's removeCallToConf now delegates to the same gate
+    # confMemberControl uses (closing the cross-tenant uuid_kill hole reported
+    # 21 Sep), which REQUIRES a stamped domain and requested_extension.
+    # remove-call-conf is the pre-existing Drop button's own event name, sent
+    # by the frontend since conferencing was built - stamping it only under
+    # "conf-member-control" would have left every ordinary Drop refused with
+    # "no-tenant-on-request" the moment the esl-manager half of this fix
+    # landed, breaking a feature that works today while fixing the hole. Both
+    # event names are stamped identically; the browser still never supplies
+    # tenant or requester for either.
+    '                    /* MCM_CONF_MEMBER_CTL: muting, holding or dropping ONE person on a conference. Tenant and requester come from the verified token, never from the browser; esl-manager refuses anything that arrives without them. */\\n'
+    '                    if (event === \\"conf-member-control\\" || event === \\"remove-call-conf\\") {\\n'
     '                        const u = (socket && socket.user) || {};\\n'
     '                        data.domain = String(u.domain || \\"\\").trim();\\n'
     '                        data.requested_extension = String(u.extension || \\"\\").trim();\\n'
     '                        data.requested_by = u.uuid || u.user_uuid || u.userUuid || \\"\\";\\n'
-    '                        if (!data.domain || !data.requested_extension) { console.warn(\\"[conf-member-control] refused: no extension/domain on the token\\"); return; }\\n'
+    '                        if (!data.domain || !data.requested_extension) { console.warn(\\"[\\" + event + \\"] refused: no extension/domain on the token\\"); return; }\\n'
     '                    }\\n'
 ) + PIN_TAIL
 
