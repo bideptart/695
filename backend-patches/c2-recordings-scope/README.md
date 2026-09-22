@@ -81,7 +81,29 @@ patch_tenant_api_recording_scope.py
 rollback-default-api-recording-scope.sh
 rollback-tenant-api-recording-scope.sh
 source/                            bundle + patch from my own backend worktrees
+tests/lifecycle.test.cjs           the tenant half, both bases, in the core gate
 ```
+
+### The tenant half has TWO accepted bases (22 September 2026)
+
+`CallListRepository.js:286` and `:655` are the SAME block twice. At 11:55:26 on
+22 September an office developer put a self-only clause in front of **one** of
+them and restarted tenant-api, so 181 left `018c9bfc` for `c5ed107e`. The
+patcher now matches the invariant **tail** inside an `if (` whose head is
+either empty or that clause, requires the total across both shapes to be
+exactly 2, and carries each occurrence's own head through **byte for byte**.
+Both bases are pinned; no hash was deleted. The measured ladder is in
+`docs/DEPLOY-CHAINS-RC2-2026-09-21.md` §2.2 and replayed by
+`scripts/prove-deploy-chains.sh` §2b.
+
+`patch_tenant_api_recording_scope.py` is **two-phase in both directions**.
+Phase one checks every pin and every anchor count on every target and every
+`utils/` destination and writes nothing anywhere under the root; phase two
+backs up and writes, all or nothing. It records
+`.mcm-recording-scope-manifest.json`, and `--rollback` restores only what that
+manifest says it installed, verifying every backup's md5 **before** restoring
+one. `--check` is the default and says so; `--package` names the directory
+holding `install/` when the patcher is fed over stdin.
 
 **The reach is resolved on the server, always.** default-api asks c1's
 `QueueDutyScopeService` which contact centres the caller belongs to and which
@@ -150,6 +172,12 @@ not yet carry `record_rejections`; extending it is C9's lane, not this one.
    the backup's md5 against the original before restoring, refuses a file that
    does not carry `MCM_RECORDING_SCOPE_V1`, and removes the modules it added.
    Proven to return every file byte-identical to the live original.
+   For the tenant half, **prefer the patcher's own
+   `python3 patch_tenant_api_recording_scope.py --rollback`**: it restores only
+   what `.mcm-recording-scope-manifest.json` records, and it refuses a file that
+   is no longer the one it installed — so it will not silently discard a LATER
+   package's edit, which the shell script would. Run it BEFORE the internal-auth
+   requirer's own undo, never after.
 3. Nothing here drops a column, deletes a row or rewrites history. There is no
    database restore to plan for.
 
