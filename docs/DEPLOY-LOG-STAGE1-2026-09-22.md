@@ -1854,3 +1854,191 @@ says how to run the reports — including that the runner applies *everything*
 pending, and that a deployer must therefore check the pending list first. §10.1
 exists because a `| tail -45` hid a failure this morning; this is the same class
 of gap one step further down the same list.
+
+---
+
+## STEP 9 MIGRATIONS · **DEPLOYED**
+
+Decision (a) taken: run the host's own mechanism and accept that it records the
+two identity-lane no-ops as it passes.
+
+### Before
+
+| table | DDL kept at `/root/mcm-deploy-stage1-20260922/ddl-before-c12/` | rows before | rows after |
+|---|---|---|---|
+| `companies` | 56 lines | 84 | **84** |
+| `sites` | 22 lines | 112 | **112** |
+| `users` | 49 lines | 4194 | **4194** |
+| `did_numbers` | 43 lines | 71 | **71** |
+
+`mysqldump` was refused, so `SHOW CREATE TABLE …\G` redirected per table was
+used instead, as instructed. `.ddl.AFTER.sql` copies sit beside them.
+`SequelizeMeta` before: **65**.
+
+The pending list was read **before** running, and it was exactly the five
+expected, in order:
+
+```
+20260917123000-create-pbx-identity-receipts.js
+20260917143000-create-billing-identity-receipts.js
+20260921100000-c12-extension-pool.js
+20260921100100-c12-manager-and-caller-id-name.js
+20260921100200-c12-default-office-guard.js
+```
+
+The three C12 files were copied into `/var/www/prod/default-api/migrations/` and
+md5-verified against the staged tree (`77ed2c95`, `a6623cb9`, `73c47fea`).
+
+### The run — `./node_modules/.bin/sequelize db:migrate`
+
+All five `migrated`, no error. The two foreign ones took **0.009s** and
+**0.005s** — the signature of their `if (tables.includes(…)) return;` guard
+firing, not of work being done.
+
+**The two identity-lane migrations changed nothing, and here is the evidence:**
+`pbx_identity_receipts` and `billing_identity_receipts` already existed on 181
+with **~147 rows each** before the run, and both files guard on
+`showAllTables()`. They were recorded in the ledger, not applied. `SequelizeMeta`
+**65 → 70**.
+
+### Verified afterwards, by reading the database
+
+| migration | proof |
+|---|---|
+| `c12-extension-pool` | `companies.extension_pool_start` / `_end` `varchar(6)`; `sites.extension_prefix` `varchar(4)`, `extension_range_start` / `_end` `varchar(6)`; `users.c12_extension_guard` `varchar(80) VIRTUAL GENERATED`, and index **`users_company_extension_unique`** on it with `Non_unique 0` |
+| `c12-manager-and-caller-id-name` | `users.manager_uuid` `varchar(36)`; `companies.caller_id_name` and `did_numbers.caller_id_name` `varchar(15)`; index `users_company_manager` on (`company_uuid`,`manager_uuid`), `Non_unique 1` |
+| `c12-default-office-guard` | `sites.c12_default_office_guard` `varchar(36) VIRTUAL GENERATED`, and index **`sites_default_office_unique`** on it with `Non_unique 0` |
+
+**Reverse:** `./node_modules/.bin/sequelize db:migrate:undo --name <file>`, newest
+first. **RC2's warning stands: never roll the C12 migration back once people
+have been given extensions through it — roll the service back and leave the
+columns.**
+
+### Step 9 installer and Step 9b · **applied**
+
+`install_c12.py --apply`: **20 new files**, and the five anchored edits all
+reporting `ok` at their positions beforehand.
+
+| file | before | after | expected | |
+|---|---|---|---|---|
+| `app.js` | `b12a9432` | **`6d2fd3718695b512240206961dc4a9f6`** | `6d2fd371` | OK |
+| `controllers/UserController.js` | `4f182a38` | `b0cc3ed9f8463b54f221f4f95afb1354` | `b0cc3ed9` | OK |
+| `routers/callQueueRoute.js` | `9e4e6dda` | `ed37c744997cb5be723a7e58beb763cf` | — | measured |
+| `routers/TenantRouter/tenantDepartment.js` | `81c9edd3` | `a12d8cd18322807d3a164b3ce68365bc` | — | measured |
+| `services/DeletedUserService.js` | `58f43077` | `d2d5c47e1f06bfc50f3ac9456a2d703d` | — | measured |
+
+**The `ai2` change survived the `app.js` edit** — the check the coordinator
+asked for specifically: old host `grep -c` **0** in both `dist/app.js` and
+`.env`; control, new host, **1** in each.
+
+**Step 9b `person-office-transfer`**, last on `userRoute.js` as the ORDER
+requires: `2d113c9e` → **`d381312328c2db4e245a1fa46a71fc89`** (expected
+`d3813123`), plus `helpers/personOfficeTransfer.js` (24,301 B) and
+`controllers/PersonOfficeTransferController.js` (17,712 B), 1,032 bytes
+inserted — every size exactly as the prep doc predicted. Its check named the
+position itself: *"after account-people-truth, the only other package in this
+release that writes this file."*
+
+`node --check` passed on all of it.
+
+---
+
+# INCIDENT — default-api CRASH-LOOPED ON THE RELOAD, 13:04–13:05 UTC
+
+**The API was down for roughly 70 seconds.** Recorded in full because it was
+customer-facing.
+
+### The reload, and what went wrong
+
+Pre-reload checks were correct: calls **22**, pid **1814097**, restarts **183** —
+nobody else had touched it. `pm2 reload default-api --update-env` at **13:04:42**
+produced pid 2236245 — newer than the newest patched file (13:04:20), so the
+mtime proof passed. **And the service then began crash-looping**: restarts
+183 → 189 → 196, pid moving, `uptime 0s`.
+
+### The cause, from the error log
+
+```
+ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization
+    at Object.<anonymous> (/var/www/prod/default-api/dist/routers/campaignRoute.js:86:119)
+    …
+    at Object.<anonymous> (/var/www/prod/default-api/dist/app.js:58:41)
+```
+
+Line 86 of `campaignRoute.js`, written by **hop 2,
+`patch_queue_scope_guard.py`**:
+
+```js
+campaignRoute.post("/queue/public-info", AuthMiddleware_1.default,
+  /*MCM_QUEUE_SCOPE_V2*/(0, WorkdayPermissionGuard_1.RequireWorkdayPermission)("queue.view", {
+```
+
+A **temporal dead zone**: the guard is used at module scope *above* the `const
+WorkdayPermissionGuard_1 = require(...)` that defines it. `node --check` cannot
+catch this — it parses, and the reference only fails when the module is
+executed. This is precisely the "module-load throw = API down" hazard the ORDER
+warns about, arriving from a package whose own dry run and `node --check` were
+both green.
+
+### What was done, and why that and not the package rollback
+
+`campaignRoute.js` is touched by **exactly one** package — hop 2's own check
+said *"live on 181; no other package patches this file"*. So the file was
+restored from that patcher's own backup:
+
+| | |
+|---|---|
+| backup | `campaignRoute.js.bak-queuescope-20260922-125458` |
+| its md5 | `f3cf7e797ca65c9f4fb43af2f0edc07a` — **the verified pre-hop-2 state** |
+| restored to | `f3cf7e79…`, `node --check` ok |
+
+`patch_queue_scope_guard.py --rollback` was **not** used, and deliberately: it
+would also try to take `routers/tenantRoute.js` back to `37524bfa`, and that
+file has since had e13 **and** `c10-voicemail-access` stacked on it
+(`2431c607` → `8abe4a6e`). Rolling the whole package back would have destroyed
+two later, correct hops to fix a fault in one file that nothing else touches.
+
+### Recovery
+
+Reload at **13:05:31** → pid **2238253**. Sampled twice: same pid, restarts
+frozen at **226**, uptime climbing 10s → 32s. **The loop is over.**
+
+Clean start: `Database connected to MySQL successfully!`, `Connected to the
+mongodb successfully`, `Cron jobs registered`, `Server running at
+http://localhost:3000`, then ordinary cron and report-mode traffic. The
+`ReferenceError` lines still in the log are the **tail of the loop**, not new —
+the log has since moved on to `permissionGuard`/`planGuard` report lines, which
+only a serving process writes.
+
+Probes at 13:06: **`401 · 401 · 404`** — the same as the 08:41 baseline.
+
+### The honest cost
+
+**restarts 183 → 226: forty-three restarts**, thirty-odd of them crash-loop
+iterations, and about **70 seconds** in which the API was not answering. Calls in
+progress on the switch were unaffected — FreeSWITCH does not route through
+default-api — but anything the browser or a webhook asked of the API in that
+window failed.
+
+### What this says about the gates
+
+**`node --check` is not enough, and this release leans on it everywhere.** It
+proves a file parses; it cannot prove a module *loads*. `c1-guard-dist` ships a
+module-load harness for exactly this reason and `DEPLOY-CHAINS` says it is run
+*"on the finished tree, never per package"* — but **that harness was never run
+against this tree**, because the chain proof builds its own replica and this
+combination of packages (cc-authz's `campaignRoute` edit on top of the c1-guard
+ladder) only ever existed on 181.
+
+**`patch_queue_scope_guard.py` has a real ordering bug**, not a pin problem: it
+inserts a guard reference above the require that defines it. A builder must fix
+the insertion point. The other five files it wrote are still in place and the
+service loads with them.
+
+### Current state after recovery
+
+`campaignRoute.js` is at `f3cf7e79` — **hop 2 is applied to five of its six
+files**, and that is a state no document describes. It is recorded here rather
+than smoothed over. The `/queue/public-info` route is therefore **unguarded**,
+exactly as it was this morning; nothing regressed relative to the start of the
+day, but hop 2 is incomplete and must not be called done.
