@@ -257,6 +257,17 @@ import. First load is 694,341 B gzipped, which is reasonable. This harness
 proposes 1,000,000 B gzipped first-load and vite's own 2,048,000 B per-chunk
 line, so the next run has something to fail against.
 
+**PA10-F14 — the L1 benchmark's own evidence names the wrong container.**
+`tests/integration/pa8-l1-load.test.ts` **appends** a block to
+`BENCHMARKS-PA8.md` on every run, and that block always says *"MySQL 8.0 in
+container **pa-test-int** on 127.0.0.1:**33620**"* — a hardcoded string. Eight
+blocks were appended during this lane's work, all of them measured against
+`pa-test-pa10-mysql` on `127.0.0.1:33621`. The pack's own rule is *"name the
+host every piece of evidence came from"*, and five tracker rows were once
+thrown away for naming the wrong machine. The file has been restored to its
+committed state; the label should read `PA_TEST_DB_PORT` and the real
+container name. It should probably also stop appending to a tracked file.
+
 ### INFORMATIONAL
 
 **PA10-F13 — `tenant-api` still listens on every interface; only the firewall
@@ -384,6 +395,21 @@ Branch `build/platform-account-20260921`, in the worktree
 | `34b6e3d3` | This report |
 | `a08517b1` | S5 scored against its own requirement, and the F4 correction |
 
-**No file in any lane repository was modified.** The only files written outside
-this worktree are `platform-api/tests/.mysql-password` (gitignored, mode 600,
-which the repo's own README instructs) and the throwaway container's data.
+**No lane repository's source was edited by hand.** Two side effects are worth
+stating rather than leaving for somebody to find:
+
+1. Running the repos' **own** L1 benchmark **appends** to the tracked file
+   `platform-api/BENCHMARKS-PA8.md` — eight blocks over this lane's work.
+   `git checkout -- BENCHMARKS-PA8.md` has restored it, and
+   `git status --porcelain` in that repo is now empty. See PA10-F14.
+2. `wt-default-api-admin-gate/delivery/platform-admin-gate/security-platform-admin-gate-20260921-full.bundle`
+   is modified in that worktree (4,355,071 → 6,569,825 bytes, mtime 12:11 on
+   22 Sep). **This lane cannot attribute that to anything it ran**, and
+   reverting it could destroy another lane's uncommitted work, so it has been
+   **left alone and reported instead**. Lane PA-2 should say whether it is
+   theirs.
+
+The only other files written outside this worktree are
+`platform-api/tests/.mysql-password` (gitignored, mode 600, exactly as that
+repo's README instructs; `run-all.sh` deletes it afterwards) and the throwaway
+containers' data. Both throwaway containers have been removed.
