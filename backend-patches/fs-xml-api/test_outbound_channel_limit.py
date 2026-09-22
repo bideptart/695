@@ -37,8 +37,21 @@ class Allowance(unittest.TestCase):
 class Dialplan(unittest.TestCase):
     def test_guard_is_in_the_outbound_builder_and_in_front_of_the_bridge(self):
         i = SRC.index("outbound_guard = outbound_limit_actions(")
-        self.assertLess(i, SRC.index("actions = fraud_guard + [", i))
-        self.assertIn("fraud_guard = outbound_guard + fraud_guard", SRC)
+        self.assertLess(i, SRC.index("actions = outbound_guard + fraud_guard + [", i))
+
+    def test_an_onnet_call_is_NOT_counted(self):
+        """It never reaches the carrier, and its loopback already costs the
+        destination company an inbound channel."""
+        block = SRC[SRC.index("onnet = onnet_leg("):SRC.index("actions = outbound_guard + fraud_guard + [")]
+        self.assertIn("if not onnet and not transfer:", block)
+        # the guard is computed AFTER onnet is known, or it could not test it
+        self.assertLess(SRC.index("onnet = onnet_leg("), SRC.index("outbound_guard = outbound_limit_actions("))
+
+    def test_a_transfer_is_NOT_counted_matching_the_inbound_sibling(self):
+        block = SRC[SRC.index("onnet = onnet_leg("):SRC.index("actions = outbound_guard + fraud_guard + [")]
+        self.assertIn("not transfer", block)
+        # the inbound limiter's own exemption, as the control that this matches it
+        self.assertIn("[] if transfer else limit_actions(", SRC)
 
     def test_exactly_one_call_site_and_the_campaign_builder_is_not_touched(self):
         self.assertEqual(len(re.findall(r"outbound_limit_actions\(company_uuid", SRC)), 1)
@@ -46,7 +59,7 @@ class Dialplan(unittest.TestCase):
         self.assertNotIn("outbound_limit_actions", SRC[s:e])
 
     def test_a_failure_inside_the_guard_cannot_stop_the_call(self):
-        block = SRC[SRC.index("outbound_guard = outbound_limit_actions(") - 40: SRC.index("fraud_guard = outbound_guard + fraud_guard")]
+        block = SRC[SRC.index("outbound_guard = outbound_limit_actions(") - 40: SRC.index("actions = outbound_guard + fraud_guard + [")]
         self.assertIn("except Exception", block)
         self.assertIn("outbound_guard = []", block)
 

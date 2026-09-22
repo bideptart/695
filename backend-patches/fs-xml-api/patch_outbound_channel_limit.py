@@ -6,10 +6,16 @@ counted only when the destination was international, against the toll-fraud
 ceiling - so one stolen SIP password could open as many domestic carrier legs as
 the machine would carry, for as long as nobody noticed.
 
-This counts every outbound call a handset places against its company, under a
-realm of its OWN (`company_outbound_channels`), so inbound and outbound never
-share a counter and a busy outbound day cannot make the company sound engaged
-to callers.
+This counts every outbound call a handset places TO THE CARRIER against its
+company, under a realm of its OWN (`company_outbound_channels`), so inbound and
+outbound never share a counter and a busy outbound day cannot make the company
+sound engaged to callers.
+
+Deliberately NOT counted (both found by the load review, 22 Sep): an ON-NET call,
+which never reaches the carrier and whose loopback leg already costs the
+destination company an inbound channel; and a TRANSFER, which is a call already
+up and already counted - the inbound limiter exempts transfers and this now
+matches it.
 
 The allowance is deliberately generous: TWO per licence, plus two. One person
 legitimately holds two outbound legs at once (a call on hold and a new one; an
@@ -76,25 +82,38 @@ def outbound_limit_actions(company_uuid, licence_count, busy="!USER_BUSY"):
 IMPORT_ANCHOR = "from channel_limit import limit_actions\n"
 IMPORT_REPLACEMENT = "from channel_limit import limit_actions, outbound_limit_actions\n"
 
-DIALPLAN_ANCHOR = '''    # A number hosted here is reached inside the switch; anything else, and any
-    # unexpected condition, goes to the carrier exactly as before.
-    onnet = onnet_leg(dest, caller_id, caller_name, params)
-'''
-DIALPLAN_INSERT = '''    # Every outbound call from a handset is counted against its company, under
-    # a realm of its own (channel_limit.OUTBOUND_REALM): two per licence plus
-    # two. Fail-open - an empty list whenever the allowance cannot be worked
-    # out. A transfer to an outside number is a new leg and IS counted; the
-    # allowance is sized for that (two legs per person) rather than exempting it.
-    try:
-        outbound_guard = outbound_limit_actions(company_uuid, company_licence_count(company_uuid))
-    except Exception as e:
-        log("error", "outbound channel limit not applied: %s" % e, src=caller_ext, company=company_uuid)
-        outbound_guard = []
-    if outbound_guard:
-        log("info", "outbound channel limit applied", src=caller_ext, company=company_uuid,
-            limit=outbound_guard[0]["data"].split()[3])
-    fraud_guard = outbound_guard + fraud_guard
+DIALPLAN_ANCHOR = '''    onnet = onnet_leg(dest, caller_id, caller_name, params)
 
+    actions = fraud_guard + [
+'''
+DIALPLAN_REPLACEMENT = '''    onnet = onnet_leg(dest, caller_id, caller_name, params)
+
+    # Only a leg that actually reaches the carrier is counted against the
+    # company, under a realm of its own (channel_limit.OUTBOUND_REALM): two per
+    # licence plus two.
+    #
+    # NOT counted, and each exclusion is deliberate:
+    #   * an on-net call - it never touches the carrier, and its loopback B-leg
+    #     already costs the DESTINATION company an inbound channel. Charging the
+    #     caller as well would spend two ceilings on a call that costs nothing.
+    #   * a transfer - the call is already up and already counted. The inbound
+    #     limiter exempts transfers for the same reason; this one now matches it
+    #     rather than being the odd one out.
+    #
+    # Fail-open at every step: an empty list whenever the allowance cannot be
+    # worked out, and a failure inside the guard can never stop the call.
+    outbound_guard = []
+    if not onnet and not transfer:
+        try:
+            outbound_guard = outbound_limit_actions(company_uuid, company_licence_count(company_uuid))
+        except Exception as e:
+            log("error", "outbound channel limit not applied: %s" % e, src=caller_ext, company=company_uuid)
+            outbound_guard = []
+        if outbound_guard:
+            log("info", "outbound channel limit applied", src=caller_ext, company=company_uuid,
+                limit=outbound_guard[0]["data"].split()[3])
+
+    actions = outbound_guard + fraud_guard + [
 '''
 
 
@@ -124,7 +143,7 @@ def main(d, apply=True):
     jobs = [
         (os.path.join(d, "channel_limit.py"), [(LIMIT_ANCHOR, LIMIT_INSERT + LIMIT_ANCHOR)], "OUTBOUND_REALM"),
         (os.path.join(d, "dialplan_service.py"),
-         [(IMPORT_ANCHOR, IMPORT_REPLACEMENT), (DIALPLAN_ANCHOR, DIALPLAN_INSERT + DIALPLAN_ANCHOR)],
+         [(IMPORT_ANCHOR, IMPORT_REPLACEMENT), (DIALPLAN_ANCHOR, DIALPLAN_REPLACEMENT)],
          "outbound_limit_actions"),
     ]
     planned = [(path, plan(path, pairs, mark)) for path, pairs, mark in jobs]
