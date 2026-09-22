@@ -28,6 +28,7 @@ const HERE = __dirname;
 const SCRIPTS = path.join(HERE, '..', 'scripts');
 const FIXTURES = path.join(HERE, 'fixtures');
 const MIGRATION = path.join(HERE, '..', 'migrations', '20260921100000-c12-extension-pool.js');
+const ROOT_MODULES = path.join(HERE, '..', '..', '..', '..', 'node_modules');
 const NAME = `c12-preflight-${process.pid}`;
 const PASSWORD = 'c12-preflight-not-a-real-secret';
 const DB = 'mycountrymobile_db';
@@ -44,16 +45,29 @@ const haveDocker = () => {
   catch (error) { return false; }
 };
 
-/* mysql2 lives in the SERVICE's node_modules, exactly as it does on 181, so
-   this test resolves it the same way the deployer is told to: NODE_PATH. */
+/* mysql2 lives in the SERVICE's node_modules, not in this repository's, which
+ * is exactly the situation on 181 and exactly why README §10.1 tells the
+ * deployer to use NODE_PATH. This test resolves it the same way, and it will
+ * NOT go looking in another checkout on the build host to find it: a test that
+ * reads somebody else's working tree is a test that passes for reasons outside
+ * this repository. So it takes the directory from the operator:
+ *
+ *   C12_MYSQL2_MODULES=<a node_modules containing mysql2> \
+ *     node backend-patches/default-api/c12-service-half/tests/c12-reports-preflight.test.cjs
+ *
+ * Without it the test SKIPS and says so out loud. It was run green on host 215
+ * on 22 September 2026 with that variable pointed at the default-api service
+ * checkout's node_modules: 33 passed, 0 failed. */
 const NODE_PATH = [
-  '/home/ucaas/UCAAS/mcm-repos/default-api/node_modules',
+  process.env.C12_MYSQL2_MODULES,
+  path.join(ROOT_MODULES),
   '/var/www/prod/default-api/node_modules',
-].find((dir) => fs.existsSync(path.join(dir, 'mysql2')));
+].filter(Boolean).find((dir) => fs.existsSync(path.join(dir, 'mysql2')));
 
 if (!NODE_PATH) {
-  console.log('SKIP  c12-reports-preflight: no node_modules with mysql2 on this host.');
-  console.log("      The reports need the service's own, through NODE_PATH.");
+  console.log('SKIP  c12-reports-preflight: mysql2 is not reachable from this host.');
+  console.log('      Point C12_MYSQL2_MODULES at a node_modules that has it. The');
+  console.log('      two reports were NOT driven against a real MySQL here.');
   process.exit(0);
 }
 

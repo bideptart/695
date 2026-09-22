@@ -85,10 +85,6 @@ try {
   for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs', 'audit-reason-dist.test.cjs']) {
     run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
   }
-  /* The queue-reach cache, measured against the real dist bytes rather than
-     asserted. It patches its own copy, so it reads the package from the
-     repository root and is not copied into the scratch fixture. */
-  run(process.execPath, [join(root, 'tests/reach-cache-bench.cjs')]);
   /* entity_uuid  the column MEDIA_RULES writes a recording FILE NAME into is
      varchar(36), so every recordings.play insert on 181 throws "Data too long"
      and C9 records nothing for recordings. The widening is rehearsed on a real

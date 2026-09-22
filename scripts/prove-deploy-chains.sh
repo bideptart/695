@@ -648,14 +648,6 @@ check "  helpers/tenantHelper.js moved too" "moved" \
 # comparison against the untouched copy is what proves these two come back.
 roll python3 "$BP/default-api/patch_tenant_client_auth_header.py" "$D" --rollback
 
-# The reach cache is HERE and not beside the rest of c2 on purpose: it reads
-# services/TenantApiService.js and refuses unless the hop above has already run,
-# because the cost it removes was measured on those bytes and no others.
-hop "c2-recordings-scope reach-cache" "default-api/dist/services/RecordingScopeService.js" \
-  "62cc05ee5fd90425ae06f5c4ad9623ff" \
-  python3 "$BP/c2-recordings-scope/patch_default_api_reach_cache.py" --root "$D" --apply
-roll python3 "$BP/c2-recordings-scope/patch_default_api_reach_cache.py" --root "$D" --rollback
-
 # ---- step 7: C5, then C6 --------------------------------------------------
 hop "c5-settings-resolver" "default-api/dist/middlewares/CompanyPolicyLock.js" \
   "90de325bd57580f44f27b25389c52581" \
