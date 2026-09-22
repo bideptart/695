@@ -650,6 +650,60 @@ Stated plainly so nobody reads a gap as a fix.
 
 ---
 
+## 6.0 · D-R3(d): EVERY HTTP route and NATS publisher swept for body pass-through
+
+The re-audit asked for the sweep, not the two routes it happened to name.
+Measured on the FULLY CHAINED patched bundle
+(`exercise/.work/apply-socket-transcribe-login-removed/chainpin-control/src/index.js`),
+22 Sep 2026, host 215. **21 `router.*` registrations, of which 14 publish to
+NATS.**
+
+**The question that decides severity is not "does it forward the body" but
+"does what it forwards reach esl-manager".** esl-manager subscribes to exactly
+eight subjects (`cacheevents`, `callcenter.held.calls`,
+`callcenter.live.snapshot`, `callcenter.monitor`, `callcenter.park.lots`,
+`callfsevents`, `campaign-system-events-response`, `transcript.request`).
+A payload on any other subject cannot move a call, whatever it carries.
+
+| route | subject | body forwarded? | reaches esl-manager? | closed by |
+|---|---|---|---|---|
+| `POST /api/v1/transfer-call` | `callfsevents` | **was: the WHOLE body** | **YES** | **e26** — allowlist, tenant set server-side |
+| `POST /api/v1/monitor-call` | `callcenter.monitor` | **was: the WHOLE body** | **YES** | **e26** — allowlist, tenant set server-side |
+| `POST /api/v1/publish-event` | `user.publish.general.event` | **yes, `req.body` whole** | no | **NOT CLOSED.** Cannot move a call. On the board |
+| `POST /api/v1/event-task/update` | `chat.task.update` | yes, `req.body.data` | no | **NOT CLOSED.** Cannot move a call. On the board |
+| `POST /api/v1/meeting/update` | `chat.event…` | yes, `req.body.data` | no | **NOT CLOSED.** Cannot move a call. On the board |
+| `POST /api/v1/push-inbound-sms` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/v1/notification-send` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/v1/change-video-status` | `user.change.video.status` | no — builds its own | no | nothing to close |
+| `POST /api/v1/video-recording-file` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/v1/notification-setting-update` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/v1/callcenter-update-webhook` | not an esl subject | no — builds its own | no | e21 gave it a gate; nothing to strip |
+| `POST /api/v1/notificationStatus` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/v1/user/role-update` | not an esl subject | no — builds its own | no | nothing to close |
+| `POST /api/update-asr` | `asr.update` | — | no | e21 gave it a gate |
+
+**Two false positives I found in my own first pass, named rather than dropped.**
+A first run of the sweep reported `/api/v1/role-changed` and a second
+`/api/v1/change-video-status` as having NO gate at all. Both are **commented
+out** — `// NatsController.publishEvent(...)` — and my route regex matched the
+commented registration. They are dead text, not routes. And `/api/v1/publish-event`
+was first reported as closed by e26: it is the route immediately BEFORE the
+one e26 edits, so the inserted helper slab fell inside its slice. It is NOT
+closed, and the row above says so.
+
+**The socket surface is swept separately and by a test, not by a table:**
+`tests/socket-stamp-strip-test.cjs` enumerates every `socket.on(` acceptance
+point in the patched bundle and asserts that each one whose payload reaches one
+of the eight subjects strips the stamp before publishing.
+
+**default-api `services/SocketApiService.js`** has no pass-through of its own to
+close: `callSocketApi(endpoint, method, data)` forwards whatever its CALLER
+hands it, and the caller that matters, `AIController.aiTransferCall`, forwards
+`req.body` whole from a `PrivateCallAuth` route whose Joi schema is
+`.unknown(true)`. So a holder of the internal credential could add
+`tenant_proof` there too — and after e26 socket-api drops it on the floor,
+which is why the fix is at the relay and not at the sender.
+
 ## 6.1 · The monitoring wire contract, written down once
 
 This is the only place it is defined. Every half is built against this table
