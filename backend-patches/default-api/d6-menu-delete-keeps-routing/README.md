@@ -231,8 +231,29 @@ fix *does to the data* changed.
 Written against and exercised ONLY on local byte-identical copies of the real
 bytes read from 104.194.8.181. Nothing was run on 181.
 
-    dist/controllers/Tenant/TenantController.js            11feac22cf68cb5936042a59c4bfab0f  (:1348-1364)
-    dist/controllers/Tenant/TenantDepartmentController.js  6e7c1a4bcca0d04609f722c5f2619c53  (:115-134)
+    dist/controllers/Tenant/TenantController.js            94401c96656ef50d715616d13465ed97 -> aec06e5478f28dacf8a93c0fbe3b7ca4  (:1348-1364)
+    dist/controllers/Tenant/TenantDepartmentController.js  6e7c1a4bcca0d04609f722c5f2619c53 -> d5ba3a0743a484b1ddde7e2b27717ebe  (:115-134)
+
+### THE ORDER, and why the menu pin is not the live md5
+
+RC2 §3 step 3 runs `contact-center-authz/patch_tenant_queue_series_scope.py` on
+`TenantController.js` — **this package's own file** — and this package is step
+5c. So the bytes handed to D6 are `94401c96`, not the pristine `11feac22` the
+file carries on 181 today. The pin is a SET of positions and names that one.
+Running D6 on the pristine bytes now exits **3** and prints which package to
+run first; it does **not** print "re-cut the pin", because the pin is right.
+
+Nothing was re-cut to make this fit. Queue-series edits `callQueueSeries`
+around line 606, D6 edits `ivrDelete` around line 1348, and the `ivrDelete`
+block still matches by content **exactly once** on `94401c96` — measured on
+215 against a replica of 181's bytes, not assumed.
+
+**`--rollback` accepts a wider set than `--apply`, deliberately.** D6 was
+applied on 181 at 10:49 on 22 September from the pristine bytes, before the
+order was corrected, so the backup there is on `11feac22` and the rollback has
+to verify it. A backup is evidence of where a file *was*, not of where the
+order says it should have been. `--apply` still refuses `11feac22`, so the
+mistake cannot be repeated.
 
 - `--check` is the DEFAULT and writes **nothing** under the target tree: no
   backup, no temp file, no `node --check` probe (that copy goes to a system
