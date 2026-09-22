@@ -103,10 +103,32 @@ const SHAPES = {
     routerDirs: [],
     entryIsTheModule: true,
   },
+  'socket-api': {
+    /* A webpack bundle built with the `eval` devtool: every module of the
+       service sits inside an eval() STRING. `node --check` parses the wrapper
+       and never looks inside, so for this service the module-load gate is not
+       a second opinion - it is the only one that can see the patched code. */
+    dist: path.join('dist', 'src'),
+    entries: ['index.js'],
+    routerDirs: [],
+    entryIsTheModule: true,
+  },
+  'esl-manager': {
+    /* Not pm2 and not a dist: a minified webpack bundle at /opt/esl-manager/
+       lib/index.js, started by systemd. The bundle IS the module to load, and
+       its ESL and NATS clients are bare specifiers, so the npm boundary stubs
+       them the same way it stubs sequelize for default-api. */
+    dist: 'lib',
+    orderDist: 'lib',
+    entries: ['index.js'],
+    routerDirs: [],
+    entryIsTheModule: true,
+  },
 };
-/* docs/deploy-order.json always states a live file relative to the service's
-   `dist`, whatever the module root underneath it is. */
-const ORDER_DIST = 'dist';
+/* docs/deploy-order.json states a live file relative to the service's `dist`,
+   whatever the module root underneath it is - except where the service has no
+   dist at all, and then the shape says what the paths are relative to. */
+const ORDER_DIST_DEFAULT = 'dist';
 
 /* --------------------------------------------------------------------------
  * Arguments
@@ -147,7 +169,7 @@ if (!DIST) {
 /* The package root is whatever holds the dist, because that is where the
    `"type": "commonjs"` marker has to sit. */
 const PKG_ROOT = DIST.endsWith(SHAPE.dist) ? DIST.slice(0, -SHAPE.dist.length - 1) : path.dirname(DIST);
-const ORDER_BASE = path.join(PKG_ROOT, ORDER_DIST);
+const ORDER_BASE = path.join(PKG_ROOT, SHAPE.orderDist || ORDER_DIST_DEFAULT);
 
 let pass = 0;
 let fail = 0;
@@ -203,10 +225,26 @@ if (CONTROL) {
   }
   const victim = candidates.find((f) => REQUIRE_LINE.test(
     fs.readFileSync(f, 'utf8').split('\n').find((l) => REQUIRE_LINE.test(l)) || ''));
-  if (!victim) {
+  if (!victim && !SHAPE.entryIsTheModule) {
     console.error('  REFUSED: no module in this replica to plant the control in.');
     process.exit(2);
   }
+  /* A webpack bundle has no such line to find: socket-api's modules are inside
+     `eval("…")` STRINGS and esl-manager's whole service is minified onto one
+     line, so both fall through the search above and the control exits 2 - a
+     gate that cannot say no. They get the SAME fault in the same shape, at the
+     top of the bundle: a binding read one line above its own declaration. */
+  if (!victim && SHAPE.entryIsTheModule) {
+    plantedFile = path.join(DIST, SHAPE.entries[0]);
+    const body = fs.readFileSync(plantedFile, 'utf8');
+    fs.writeFileSync(plantedFile,
+      '__mcm_control_dep; /* MCM control: a top-level use above its own const */\n'
+      + 'const __mcm_control_dep = require("path");\n' + body);
+    console.log(`  planted a temporal dead zone in ${path.relative(DIST, plantedFile)}: `
+      + '"__mcm_control_dep" is read one line above its own const');
+    const bcheck = require('child_process').spawnSync('node', ['--check', plantedFile], { encoding: 'utf8' });
+    console.log(`  node --check on the planted file: exit ${bcheck.status}  <- this is why node --check is not enough`);
+  } else {
   plantedFile = victim;
   /* THE PLANT. The original version MOVED the require below every use, which is
      exactly what happened to campaignRoute.js. It is not deterministic across
@@ -224,6 +262,7 @@ if (CONTROL) {
     + `"${name}" is read one line above its own require`);
   const check = require('child_process').spawnSync('node', ['--check', victim], { encoding: 'utf8' });
   console.log(`  node --check on the planted file: exit ${check.status}  <- this is why node --check is not enough`);
+  }
 }
 
 /* --------------------------------------------------------------------------
