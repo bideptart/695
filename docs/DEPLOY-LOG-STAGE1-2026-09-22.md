@@ -121,6 +121,16 @@ Baseline, 08:41 UTC, **before** the first restart: `401 · 401 · 404`.
 | 1 | `c1-guard-dist` e01 `workday-permission-keys` | **DEPLOYED** |
 | 2 | D-1 `c1-settings-privilege` + restart | **DEPLOYED** |
 | 3 | `c1-guard-dist` e02 → e05 → e03 → e04 → e07 → e08 → e11 → e12 → e13 | **DEPLOYED** |
+| 5a | `c2-recordings-scope`, `c2-ai-recap-scope`, `account-people-truth` | **ON DISK, NOT LOADED** — reload blocked by live calls |
+| 5b | `c7-delete-keeps-routing` | **REFUSED (exit 3), nothing written — STAGE STOPPED HERE** |
+| 5c | `c14`, `d6`, `d7`, internal-auth **sender** | **NOT ATTEMPTED** — after the stop |
+| 7 | C5 → C6 | **NOT ATTEMPTED** |
+| 8 | C10 + voicemail-holds migration | **NOT ATTEMPTED** |
+| 9 | C12 (reports, 3 migrations, install) | **NOT ATTEMPTED** |
+| 9b | `person-office-transfer` | **NOT ATTEMPTED** |
+| 10 | `crm-integration-api` (2 patchers) | **NOT ATTEMPTED** |
+| — | `tenant-api` (all halves, incl. internal-auth **requirer**) | **NOT ATTEMPTED** — untouched today |
+| — | `c5-apply-scope` `apply_scope_runs` migration | **SKIPPED** — the ORDER marks it SANDBOX ONLY |
 
 ---
 
@@ -589,3 +599,219 @@ are real and not a grep looking in the wrong file. **Nothing in this log writes
 to `.env`.** e13 is installed and inert, which is what RC2 §3b requires: flipping
 it would refuse most of the 4,108 non-owner users until a role-tree migration
 that is sandbox-only.
+
+---
+
+### Step 5 (part) — recordings, AI recap, people · **DEPLOYED TO DISK, NOT LOADED**
+
+Applied on **181** with **no reload**, under the new procedure. Pre-md5s were
+read for the whole remaining batch first and **every one matched its pin**:
+`mediaRoute.js` `460c4100`, `TenantApiService.js` `4e124915`,
+`aiRoute.js` `2b4e8378`, `Roles/index.js` `009cd40e`, `userRoute.js` `ac41dd7e`,
+`admin/TenantApiService.js` `c5177405`, `helpers/tenantHelper.js` `68ee8bf0`,
+`CompanyPolicyLock.js` `90de325b`, `DidController.js` `dc6853b4`,
+`companySelfRoute.js` `2a2fee1f`, `VoicemailPinPolicy.js` `770c8580`,
+`RetentionSweepService.js` `a5a6899d`. **No drift anywhere.**
+
+| Package | File | before | after | expected | |
+|---|---|---|---|---|---|
+| `c2-recordings-scope` | `routers/mediaRoute.js` | `460c4100ae346bbf650509a31f8d818e` | `b00e289384dc91dd1a5027e4e495b90c` | `b00e2893` | OK |
+| `c2-recordings-scope` | `services/TenantApiService.js` | `4e12491549d4f16622cdbd3f34e25424` | `ede89c45d7f839ba92f20abb68a54c11` | `ede89c45` (chains row 20 "after c2") | OK |
+| `c2-recordings-scope` | + `helpers/recordingScope.js`, `services/RecordingScopeService.js`, `middlewares/RecordingScopeGuard.js` | absent | installed | — | |
+| `c2-ai-recap-scope` | `routers/aiRoute.js` | `2b4e83785191f67eaf06fa801e739f50` | `4da28469d4c8b8642bc72e43f8f6c39f` | `4da28469` | OK |
+| `c2-ai-recap-scope` | + `middlewares/AiRecapScopeGuard.js` | absent | installed | — | |
+| `account-people-truth` | `controllers/UserController.js` | `658852094e6598ad7a11d4bd7fc7d5d0` | `fbf01b0c2eedcf0c9ad5831efec05d1d` | `fbf01b0c` | OK |
+| `account-people-truth` | `routers/userRoute.js` | `ac41dd7ede656e708d5925be91fea952` | `2d113c9eb4c6eaed102cc286d7324ef3` | `2d113c9e` (chains row 41 "after account-people-truth") | OK |
+| `account-people-truth` | `routers/authRoute.js` | `278d6d8db28d00a24fc0f35811fd40c8` | `a9dde44e67b0839792dbca7f31ed8441` | not published | measured |
+| `account-people-truth` | `routers/inviteRoute.js` | `02c5e801b8fa022f15674636cbc1189f` | `708addbd7ebdc9ce83636068764ccc06` | not published | measured |
+| `account-people-truth` | `validators/AuthValidator.js` | `555b3abb3df3dc581dc90872fe50a43c` | `99ba9f80fbde5342fa777e203bca84e6` | not published | measured |
+| `account-people-truth` | + `services/inviteRevoke.js`, `middlewares/PendingRoleGuard.js`, `middlewares/IfUpdatedAt.js` | absent | installed | — | |
+
+`node --check` passes on all of them (run by hand over the full list, plus each
+patcher's own check). Backups: `mediaRoute.js.bak-recscope-20260922-092534`,
+`TenantApiService.js.bak-recscope-20260922-092534`,
+`aiRoute.js.bak-airecap-20260922-092619`, and `account-people-truth`'s own
+directory backup `/var/www/prod/default-api/.account-people-truth-backup/20260922T092710Z`.
+
+**Reverse commands:**
+`python3 patch_default_api_recording_scope.py --rollback` (or
+`rollback-default-api-recording-scope.sh`) ·
+`python3 patch_default_api_ai_recap_scope.py --rollback` ·
+`bash apply-dist.sh /var/www/prod/default-api --rollback`
+
+> **One invocation error, caught, nothing written.** `apply-dist.sh --apply`
+> exited **1** with `REFUSED: no dist at --apply/dist`. `account-people-truth`
+> takes its root as a **positional** argument (`API="${1:-…}"`, line 61), which
+> `DEPLOY-CHAINS` §5 warns about: three `--root` shapes are in use and are not
+> interchangeable. Re-run correctly as
+> `bash apply-dist.sh /var/www/prod/default-api --apply` → exit 0.
+
+---
+
+## STOPPED — `c7-delete-keeps-routing` REFUSED, and the stage stopped there
+
+`python3 patch_c7_delete_keeps_routing.py` (check mode, the default) exited **3**
+and **wrote nothing**.
+
+```
+REFUSED: whole-file md5 is fbf01b0c2eedcf0c9ad5831efec05d1d. This patcher accepts:
+  b346ec06…  181 on 21 Sep 2026, nothing from this programme applied
+  0889f2dd…  after c6b/user-controller alone
+  1e66fc73…  after D-1, account-people-truth AND c6b/user-controller
+```
+
+Its own diagnostic block is worth keeping: the **anchor block matched at 1
+occurrence** (md5 `1e47c2ff…`), and the dependency
+`models/DIDNumber.js → exports.__mcmOwnerFromRouting` was found once against a
+working control (`exports.default = DIDNumber`, 1). So the region c7 owns is
+intact. What it refuses on is the **whole-file** md5.
+
+### Why this is a stop and not something to force
+
+The patcher offers `--accept-md5 <hex> for one run if the difference is
+understood`. **It was not used**, because three documents in this release
+disagree about what c7's position even is:
+
+| Source | c7's position |
+|---|---|
+| the package's own accepted set | `1e66fc73` = after D-1 + `account-people-truth` + **`c6b/user-controller`** |
+| `DEPLOY-CHAINS` ladder row 18 | `fbf01b0c` → `739699b9` — i.e. **without** c6b |
+| `DEPLOY-DAY-PREP` §4b | pristine `d30bd3c6`; "in the ladder" **`1accce1e`** |
+
+Three different answers for one hop. And `c6b/user-controller` is **not on 181**
+(`grep -c MCM_C6B controllers/UserController.js` → **0**), which is correct for
+the ORDER: RC2 §3 puts the C6 governed writers in **Step 7**, after Step 5.
+So the package's pin set assumes an order the ORDER does not use.
+
+Forcing `--accept-md5` would write a byte sequence that **no document in this
+release names and no test has ever produced**. The brief's rule is explicit:
+*any refusal → record and STOP the stage; do not improvise.* Stopped.
+
+### Nothing was written by the refusal — measured, with a control
+
+| | |
+|---|---|
+| `controllers/UserController.js` | still `fbf01b0c2eedcf0c9ad5831efec05d1d` |
+| any c7 backup beside it | **none** (the `.bak-*` files there are from other lanes, 3–11 Sep) |
+| `find /var/www/prod/default-api/dist -newermt '2026-09-22 09:27:30' -type f` | **0 files** |
+| *positive control* — the same `find` at **09:26:00** | **10 files**, exactly the `account-people-truth` and `c2-ai-recap` writes |
+
+The zero is a measurement, not a search looking in the wrong place.
+
+---
+
+## THE RELOAD DID NOT HAPPEN — the switch was busy
+
+Under the new procedure a reload needs a quiet switch. Polled on **181**,
+`docker exec mcm-freeswitch fs_cli -x "show calls count"`:
+
+| time UTC | calls |
+|---|---|
+| 09:25 | 18 |
+| 09:29:01 | 22 |
+| 09:29:23 | 20 |
+| 09:29:46 | 20 |
+| 09:30:08 | 18 |
+| 09:30:30 | 18 |
+| 09:30:52 | 22 |
+| 09:31 | 21 |
+
+Never below 18. The owner's rule is *"do not reload with more than a handful of
+calls up unless the owner says so."* **So default-api was not reloaded, and it
+is still running the process started at 09:18:55 (pid 1792429).**
+
+### This leaves 181 in a split state, and it must not be glossed over
+
+**`default-api`'s disk is AHEAD of its running process.** Steps 0 through 3 are
+loaded and running. The three Step 5 packages above are **on disk and not
+running**.
+
+That matters because **another session restarted `default-api` at 08:58 today
+without telling this one**. If that happens again, those three packages load
+without anybody verifying the start. They are all proven ladder hops in the
+approved release, and the two new guards default to **report** — checked, not
+assumed: `helpers/recordingScope.js:40-43`, `scopeMode()` returns `"enforce"`
+only when the environment value is exactly `enforce`, and
+`RECORDING_SCOPE_ENFORCE` is **absent** from `.env`, so both
+`RecordingScopeGuard` and `AiRecapScopeGuard` log *"would have refused"* and call
+`next()`. `PendingRoleGuard` and `IfUpdatedAt` have no switch, and their
+behaviour change (PE-4, MA-5) is the release's intended one.
+
+So an unplanned load would probably be harmless. **"Probably harmless" is not
+the same as verified**, and this log does not claim it.
+
+**The owner's decision is needed on one of two things:**
+1. a quiet window to run **one** `pm2 reload default-api`, after which the three
+   packages are verified the normal way; or
+2. roll the three back (`--rollback` on each, commands above) so disk and process
+   agree again.
+
+---
+
+## CLOSING READS — everything that could be checked without a reload
+
+### The `ai2` change survived, and the control works
+
+| on 181 | `dist/app.js` | `.env` |
+|---|---|---|
+| `grep -c "ai\.mycountrymobile\.com"` (must be 0) | **0** | **0** |
+| `grep -c "ai2\.mycountrymobile\.com"` (control, ≥1) | **1** | **1** |
+
+`app.js` is still `b12a943227b451759deba7981ca3eee5` — **untouched by this
+stage**, because `c12-service-half` is the only Stage 1 package that edits it and
+Step 9 was never reached. No rollback here restored `app.js` from any backup.
+
+### Enforcement switches — nothing flipped, nothing added
+
+Re-read at the close: `ADMIN_SCOPE_ENFORCE` = **`report`**,
+`RETENTION_SWEEP_MODE` = **`dry-run`**, and `OFFICE_POLICY_LOCK`,
+`MONITOR_SCOPE_ENFORCE`, `PUBLIC_WRITE_GUARD`, `C12_ENFORCE`,
+`VOICEMAIL_SCOPE_ENFORCE`, `RECORDING_SCOPE_ENFORCE`, `INTERNAL_CALL_ENFORCE`
+and `TRANSCRIBE_LOGIN_REMOVED` all **absent**. Controls: `APP_PORT` present,
+`MCM_ZZ_NOT_A_KEY` absent. **This stage never wrote to any `.env`.**
+
+### The C9 proof — what it does and does not show
+
+The brief asks for "a refused request now writes an audit row with
+`outcome='failure'`". **That proof cannot be run as written**, for two reasons
+measured rather than argued:
+
+1. **`failure` is not a value this code can produce.** The vocabulary is
+   `succeeded` (2xx/3xx), `denied` (401/403), `rejected` (other 4xx, only when
+   the rule opts in) and `failed` (5xx).
+2. **An unauthenticated request records nothing, deliberately.**
+   `company_audit_logs.company_uuid` is `NOT NULL` and an `AuthMiddleware`
+   rejection carries no authenticated company. The package README states this as
+   a designed limit — *"Taking the company from the URL would let anyone who
+   knows a company uuid write rows into that company's log"* — and a test pins
+   it. So the brief's suggested safe refusal is the one shape that provably
+   writes nothing.
+
+**What IS proven, with a clean control:**
+
+| | |
+|---|---|
+| rows now | **747** (was 737 at 08:36) |
+| rows created since the 08:44:10 restart | **10** |
+| …of those, carrying a `status_code` | **10** |
+| rows created **before** 08:44:10 carrying a `status_code` | **0** |
+
+The column existed from 08:38 (the migration) but nothing wrote it until the
+08:44 restart loaded the patched `AuditLogService.js`. **The before/after is its
+own control.** The outcome/status plumbing is live and writing.
+
+**What is NOT proven, and must not be claimed:**
+
+- **No refusal has been recorded.** All 747 rows read `succeeded`. Producing a
+  real `denied` or `rejected` row needs a signed-in non-administrator doing
+  something refused — a browser session, which is the auditor's to run.
+- **`recordings.play` is recorded ZERO times and is actively failing**, for the
+  `entity_uuid` reason in the defect section above. C9's headline claim is false
+  on 181 today.
+
+### Package `verify-*.sh` scripts
+
+**Not run.** Every one of them checks a service for behaviour that only appears
+after a reload, and `default-api` was not reloaded. Running them now would grade
+a process that is not carrying the patch, and a green from that is worse than no
+result. They belong immediately after the pending reload.
