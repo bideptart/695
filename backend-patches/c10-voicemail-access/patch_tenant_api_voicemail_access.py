@@ -64,8 +64,15 @@ INSTALL = {HELPER: "install/tenant-api/tenantVoicemailScope.js"}
 
 ACCEPTED = {
     REPO: {
-        "018c9bfc17970ce8bdbe86dd783aca03": "live on 181, no package applied",
-        "a9e890a5881c1315c8e3dd556f8ee7bb": "after c2-recordings-scope",
+        "018c9bfc17970ce8bdbe86dd783aca03": "live on 181 to 22 Sep 11:55, no package applied"
+                                            " - kept for the record; 181 is no longer on it",
+        "a9e890a5881c1315c8e3dd556f8ee7bb": "that same base after c2-recordings-scope"
+                                            " - kept for the record",
+        # Re-cut 22 Sep 2026. Another session added one line at 655, a self_only
+        # clause on the call-list filter, and restarted tenant-api. All three REPO
+        # anchors still match exactly once; only the whole-file md5 moved.
+        "c5ed107eacb8cbc37483487ca08c39cb": "live on 181 since 22 Sep 11:55:26"
+                                            " - the peer's self_only filter, no package applied",
     },
     VOICEMAIL: {
         "47e337e9b256a24105a6a78e4f5a6f18": "live on 181; no other package patches this file",

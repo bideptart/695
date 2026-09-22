@@ -1,0 +1,52 @@
+tenant-api Stage 1 live bytes, read from 104.194.8.181 ("reliablesite")
+at 14:29 UTC on 22 September 2026. READ-ONLY: md5sum, stat and one tar
+to a file, copied off as a single archive. Nothing was written on 181.
+
+WHY THIS READ EXISTS
+--------------------
+Another session rewrote repositories/CallListRepository.js at 11:55:26 on
+22 September and restarted tenant-api at 11:55:43. The release's pin for
+that file (a9e890a5, DEPLOY-CHAINS row 37) and the replica the c10 package
+ships (018c9bfc) are both now stale against the live bytes. The tenant-api
+half of Stage 1 was NOT attempted because of it. This read is the new
+pristine base the pins are re-cut on.
+
+THE DRIFT, MEASURED HERE
+------------------------
+diff c10-voicemail-access/live-bytes/tenant-api/repositories/CallListRepository.js
+     against the file below  ->  ONE changed line, 655, and nothing else:
+
+  -             if ((0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
+  +             if ((request && request.self_only === true) || (0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
+
+That is the peer's call-list self-only filter. It is kept byte for byte.
+
+All five c10 tenant-api anchors still match exactly once in these bytes,
+counted from the patcher's own constants rather than by eye:
+  REPO_A_ANCHOR 1   REPO_B_ANCHOR 1   REPO_C_ANCHOR 1
+  VOICEMAIL_GET_ANCHOR 1   VOICEMAIL_UPSERT_ANCHOR 1
+
+THE FILES, as read on 181 itself
+--------------------------------
+md5                               bytes    mtime (UTC)          path
+c163590ec9ebda5265fe1082d3ba325c    1155   2026-09-17 07:55:11  middlewares/TenantAuthMiddleware.js
+4b26650cd2f7881d9f2c07474bedf940     601   2026-09-17 07:55:11  middlewares/PrivateCallAuth.js
+aeb73ddae0b79504cbbef0cb0e0af088   21431   2026-09-19 14:57:49  routers/api.js
+c5ed107eacb8cbc37483487ca08c39cb  185904   2026-09-22 11:55:26  repositories/CallListRepository.js
+47e337e9b256a24105a6a78e4f5a6f18    5497   2026-09-10 17:25:18  controllers/VoicemailController.js
+
+The archive that carried them off 181 was md5 66db03d23deab06290ebbe74138098e8
+on BOTH hosts, and every file above was re-checked after extraction.
+
+THREE FILES THE ORDER NAMES ARE ABSENT, AND ARE MEANT TO BE
+-----------------------------------------------------------
+  utils/recordingScope.js
+  utils/tenantRecordingScope.js
+  utils/recordingRowHandler.js
+c2-recordings-scope's tenant half INSTALLS these. Absent is what this
+service looks like before that package has run, not a failed read.
+
+SCOPE NOTE
+----------
+middlewares/PrivateCallAuth.js is read here for completeness but belongs to
+c1-guard-dist e25, which is RC2 Step 4 - OUT of Stage 1 and not attempted.

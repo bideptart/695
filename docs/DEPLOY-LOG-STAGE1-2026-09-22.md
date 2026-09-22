@@ -2298,3 +2298,145 @@ in the five days before this deploy — is now being recorded.
 | `crm-integration-api/tests/verify-crm-owner-scope.sh` | **0** | both filters scoped (run at Step 10) |
 | `crm-integration-api/tests/verify-integration-health.sh` | **0** | `is_connected` identical before and after |
 | `c1-guard-dist/exercise/verify-patched-behaviour.cjs` | **not run** | `MODULE_NOT_FOUND` — it rebuilds its own replica from `live-bytes/`, which the partial stage excluded. A staging limit, not a deploy result, and not counted as a pass |
+
+---
+
+# TENANT-API PREP — the re-cut, and what the re-cut does NOT fix
+
+**Nothing was applied. `tenant-api` was not reloaded.** Prep only, on the
+coordinator's instruction, pending a go.
+
+## 1 · The dated read — `backend-patches/live-bytes-181/20260922T1429Z/tenant-api/`
+
+Five live files, read from **181** at **14:29 UTC**, carried off as one archive
+whose md5 was **identical on both hosts** (`66db03d23deab06290ebbe74138098e8`)
+and every file re-checked after extraction.
+
+| file | md5 | mtime |
+|---|---|---|
+| `middlewares/TenantAuthMiddleware.js` | `c163590e…` | 17 Sep 07:55 |
+| `middlewares/PrivateCallAuth.js` | `4b26650c…` | 17 Sep 07:55 |
+| `routers/api.js` | `aeb73dda…` | 19 Sep 14:57 |
+| **`repositories/CallListRepository.js`** | **`c5ed107e…`** | **22 Sep 11:55:26** |
+| `controllers/VoicemailController.js` | `47e337e9…` | 10 Sep 17:25 |
+
+Three files the ORDER names are **absent and meant to be** —
+`utils/recordingScope.js`, `utils/tenantRecordingScope.js`,
+`utils/recordingRowHandler.js` are what c2's tenant half **installs**.
+`PrivateCallAuth.js` is read for completeness but belongs to e25, **Step 4**,
+out of Stage 1.
+
+`bash scripts/scan-for-secrets.sh` → **exit 0**, all seven planted controls
+found, and **zero** hits anywhere in the new read.
+
+## 2 · The drift, re-derived here rather than taken on trust
+
+`diff` of the c10 package's own replica (`018c9bfc`) against the live file:
+**one changed line, 655, and nothing else.**
+
+```
+-   if ((0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
++   if ((request && request.self_only === true) || (0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
+```
+
+Kept byte for byte. All five **c10** anchors, counted from the patcher's own
+constants rather than by eye, still match **exactly once**: `REPO_A` 1,
+`REPO_B` 1, `REPO_C` 1, `VOICEMAIL_GET` 1, `VOICEMAIL_UPSERT` 1.
+
+## 3 · The pin sets, re-cut as documented sets
+
+Both patchers now name **both** bases; no hash was deleted.
+
+- `c10-voicemail-access/patch_tenant_api_voicemail_access.py` — `ACCEPTED[REPO]`
+  gains `c5ed107e…` *"live on 181 since 22 Sep 11:55:26 — the peer's self_only
+  filter"*; `018c9bfc` and `a9e890a5` kept and relabelled *"kept for the record;
+  181 is no longer on it"*.
+- `c2-recordings-scope/patch_tenant_api_recording_scope.py` — `EXPECTED` was a
+  **single md5 per file** and is now a `{md5: why}` set per file, with both use
+  sites (the apply check and the rollback check) changed from `!=` to
+  `not in` and made to print every known position on a refusal.
+
+Both compile (`py_compile`). The `__pycache__` that produced was removed.
+
+> **One thing I got wrong and corrected before it reached a commit.** The first
+> draft of the c10 set carried a second new hash, labelled *"that same base
+> after c2-recordings-scope"* — **a number I had invented, not measured.** It
+> was removed within the minute. The correct value cannot be computed at all
+> yet, for the reason in §4, and an invented hash in a pin set is precisely the
+> failure this whole day has been about.
+
+## 4 · THE RE-CUT IS NOT ENOUGH — c2's tenant half is broken by the peer's line
+
+Run against a replica of today's real bytes, and then **piped against 181's own
+files**, both give the same answer:
+
+```
+repositories/CallListRepository.js is at position: live on 181 since 22 Sep 11:55:26
+REFUSED repositories/CallListRepository.js: an anchor appears 1 times, wanted 2
+```
+
+The md5 gate now passes and the **anchor** gate fails. Measured:
+
+| | occurrences of c2's `LIST_ANCHOR` |
+|---|---|
+| `018c9bfc` — the base c2 was written for | **2** |
+| `c5ed107e` — live today | **1** |
+
+`LIST_ANCHOR` **is the line the peer edited.** It appeared twice; the peer
+changed **one** of the two, so c2 can no longer find the pair it rewrites.
+
+**This is not fixable by re-cutting an md5**, and it was not forced. c2's
+tenant half needs its anchor re-cut to match both shapes — which is a builder's
+change, with the lifecycle test extended — or the peer needs to say whether
+editing one of two identical blocks was intended.
+
+> **Worth the peer's attention in its own right:** there were **two** identical
+> `resolveCallLogScope … === "own"` blocks and the change went into one of them.
+> If those are two code paths meant to behave alike, they now diverge. That is
+> a question about their change, not about this release, and it is raised
+> rather than answered here.
+
+### What this means per package
+
+| package | on the new base |
+|---|---|
+| `c10-voicemail-access` tenant half | **READY.** Pin accepts `c5ed107e`; *"would patch CallListRepository.js: 3 edit block(s)"* and *"VoicemailController.js: 2 edit block(s)"*. All anchors resolve |
+| `c2-recordings-scope` tenant half | **BLOCKED** on `LIST_ANCHOR`. Its other two files are fine: `TenantAuthMiddleware.js` → `c705f617` (which is exactly the *before* DEPLOY-CHAINS row 38 names for the internal-auth requirer) and `routers/api.js` → `edba087d` (row 36) |
+| `tenant-api/internal-auth-requirer` | pin `c163590e` **unchanged and still matching**, but it sits **after** c2 in the ladder, so it cannot run until c2 can |
+
+### A second defect, found by the same run
+
+**`patch_tenant_api_recording_scope.py` is NOT two-phase.** On the replica it
+installed all three `utils/` files and rewrote `TenantAuthMiddleware.js` and
+`routers/api.js` **before** refusing on the third file — and then printed
+*"result: REFUSED - nothing was changed by the failing step"*. That sentence is
+true and dangerously narrow: nothing was changed by the failing step, while
+five other things were. Its sibling `patch_tenant_api_voicemail_access.py` does
+it properly — *"phase one failed, so NOTHING under … was changed."*
+
+Had this been run on 181 with `--apply`, it would have left tenant-api
+**partially patched with no marker on the file that refused.**
+
+## 5 · What could NOT be done, and why
+
+- **The tenant-api ladder does not prove end to end from `c5ed107e`.** It cannot:
+  the first rung (c2) refuses on the anchor. `scripts/prove-deploy-chains.sh`
+  was therefore **not** re-run for a new tenant ladder — there is no ladder to
+  prove until the anchor is fixed, and a green run that skipped the broken rung
+  would be worse than no run.
+- **No tenant-api shape was added to `module-load-gate.cjs`.** The gate's value
+  is that it loads the *patched* tree; with c2 blocked there is no patched
+  tenant-api tree to load. Adding a shape and running it against today's
+  unpatched dist would prove only that today's running service loads, which is
+  already evidenced by the fact that it is serving.
+
+## 6 · Write control — nothing was written to 181
+
+| | |
+|---|---|
+| `find /var/www/prod/tenant-api/dist -newermt '2026-09-22 12:00'` after both dry runs | **0** |
+| *positive control*, the same search at **11:55** | returns `repositories/CallListRepository.js` — the peer's file |
+| all four md5s after the dry runs | `c5ed107e`, `c163590e`, `aeb73dda`, `47e337e9` — unchanged |
+
+The zero is a measurement: the same search one window wider finds the one file
+that really did change today.

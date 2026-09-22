@@ -39,11 +39,23 @@ HELPER = "utils/recordingScope.js"
 TENANT_HELPER = "utils/tenantRecordingScope.js"
 ROW_HANDLER = "utils/recordingRowHandler.js"
 
-# md5 of the live bytes read from 104.194.8.181 on 21 Sep 2026.
+# One entry per POSITION IN THE CHAIN, not one hash per file. Re-cut 22 Sep
+# 2026: another session added a self_only clause at CallListRepository.js:655
+# and restarted tenant-api, so 181 left 018c9bfc. Both bases are named; no hash
+# is deleted, because a dated read is never rewritten to make a gate green.
 EXPECTED = {
-    AUTH: "c163590ec9ebda5265fe1082d3ba325c",
-    REPO: "018c9bfc17970ce8bdbe86dd783aca03",
-    ROUTES: "aeb73ddae0b79504cbbef0cb0e0af088",
+    AUTH: {
+        "c163590ec9ebda5265fe1082d3ba325c": "live on 181, unchanged since 17 Sep",
+    },
+    REPO: {
+        "018c9bfc17970ce8bdbe86dd783aca03": "live on 181 to 22 Sep 11:55"
+                                            " - kept for the record; 181 is no longer on it",
+        "c5ed107eacb8cbc37483487ca08c39cb": "live on 181 since 22 Sep 11:55:26"
+                                            " - the peer's self_only filter at line 655",
+    },
+    ROUTES: {
+        "aeb73ddae0b79504cbbef0cb0e0af088": "live on 181, unchanged since 19 Sep",
+    },
 }
 
 INSTALL = {
@@ -218,10 +230,12 @@ def patch_file(root, rel, stamp, apply_it, log):
         log("  already patched %s (idempotent, nothing to do)" % rel)
         return True
     digest = md5(path)
-    if digest != EXPECTED[rel]:
-        log("  REFUSED %s: md5 %s is not the file this patcher was written for (%s)"
-            % (rel, digest, EXPECTED[rel]))
+    if digest not in EXPECTED[rel]:
+        log("  REFUSED %s: md5 %s is in none of the positions this patcher knows:" % (rel, digest))
+        for known, why in EXPECTED[rel].items():
+            log("    %s  %s" % (known, why))
         return False
+    log("  %s is at position: %s" % (rel, EXPECTED[rel][digest]))
     for anchor, replacement, wanted in EDITS[rel]:
         found = text.count(anchor)
         if found != wanted:
@@ -274,9 +288,11 @@ def rollback(root, log):
             ok = False
             continue
         newest = os.path.join(folder, backups[-1])
-        if md5(newest) != EXPECTED[rel]:
-            log("  REFUSED %s: backup md5 %s is not the expected original %s"
-                % (rel, md5(newest), EXPECTED[rel]))
+        if md5(newest) not in EXPECTED[rel]:
+            log("  REFUSED %s: backup md5 %s is none of the originals this patcher knows:"
+                % (rel, md5(newest)))
+            for known, why in EXPECTED[rel].items():
+                log("    %s  %s" % (known, why))
             ok = False
             continue
         shutil.copy2(newest, path)
