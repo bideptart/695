@@ -1393,3 +1393,149 @@ start appearing with a `status_code`. The control is an action that was always
 recorded — e.g. `people.add`, **29** rows — which must keep returning rows either
 way. **That check is left for the auditor**, because it needs somebody to open a
 recording.
+
+---
+
+### Step 5b–8 — the default-api batch · **ON DISK, NOT LOADED**
+
+All from the staged `fa026bb7` tree. Every step: `--check` first (exit 0), then
+`--apply`, then the patcher's own `node --check`. **No reload** — the batch rule.
+
+| Step | Package | File | before | after | expected | |
+|---|---|---|---|---|---|---|
+| 5b | `c7-delete-keeps-routing` | `controllers/UserController.js` | `fbf01b0c` | `739699b954badc5439c945acb7652d86` | `739699b9` | OK |
+| 5c | `c14-reserved-role-names` | `controllers/Roles/index.js` | `009cd40e` | `522d413c475cb8b10ef60df38b3fef4d` | `522d413c` | OK |
+| 5c | " | + `lib/reservedRoleNames.js` | absent | `bf8bd5d0f5434fcfca5956f392b41eb9` | `bf8bd5d0` | OK |
+| 5c | `d6-menu-delete-keeps-routing` | `controllers/Tenant/TenantController.js` | `11feac22` | `ba9bf891c6846819b27ae68e819d95a5` | — | measured |
+| 5c | " | `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4b` | `d5ba3a0743a484b1ddde7e2b27717ebe` | — | measured |
+| 5c | `d7-queue-delete-cleanup` | `controllers/CallQueue/CallQueueControllerNew.js` | `b1670511` | `c84c54b7f7a7a9300f729de7af407faa` | — | measured |
+| 5c | " | + `helpers/routingSlots.js`, `helpers/queueRemoval.js`, `services/QueueReferenceCleanup.js` | absent | `90999306`, `f1bfd483`, `07bee401` | — | measured |
+| 5c | **internal-auth SENDER** | `services/TenantApiService.js` | `ede89c45` | `2d75e283ee9b70df839b0b2c48a0f8d9` | `2d75e283` | OK |
+| 5c | " (§4c file 2) | `services/admin/TenantApiService.js` | `c5177405` | `5aa36c23826fdfe91c3a23bc2c3f9911` | — | measured |
+| 5c | " (§4c file 3) | `helpers/tenantHelper.js` | `68ee8bf0` | `a0cb6aacf09928a729ee4e5a4df7ae73` | — | measured |
+| 7 | `c5-settings-resolver` | `middlewares/CompanyPolicyLock.js` | `90de325b` | `6a9e386496968f62350160f821b529da` | `6a9e3864` | OK |
+| 7 | " | + `services/settingsResolver.js` | **absent** | `ae4ada5ea8782f2efefa68b237213a06` | — | the existence chain is now satisfied |
+| 7 | `c5` did-caller-id | `controllers/DID/DidController.js` | `dc6853b4` | `2e43cf0e816b67ae72f5c1293641e845` | `2e43cf0e` | OK |
+| 7 | `c5-apply-scope` | `routers/companySelfRoute.js` | `2a2fee1f` | `28421080239abee3532185f223570ac8` | `28421080` | OK |
+| 7 | `c6` did-controller | `controllers/DID/DidController.js` | `2e43cf0e` | `0e895ba5c57236e7a3a20cb92ccedb1f` | `0e895ba5` | OK |
+| 7 | `c6` didww-own | `controllers/DID/DidwwControllerOwn.js` | `30cf31b3` | `fcfd19b80d0229a9fe4e3f08d40471c8` | `fcfd19b8` | OK |
+| 7 | `c6` didww-provider | `controllers/DID/DidwwController.js` | `506e597b` | `f3e6128ff24f2719ef902f99e0b08414` | `f3e6128f` | OK |
+| 7 | `c6` person-purge | `services/DeletedUserService.js` | `5aa482d1` | `58f430771df058430ae915498fe46605` | `58f43077` | OK |
+| 7 | **`c6b` user-controller** | `controllers/UserController.js` | `739699b9` | `1accce1e0444a891679926de2ff83c90` | **`1accce1e`** | OK |
+| 7 | **`c6b` person-delete-routing** | `controllers/UserController.js` | `1accce1e` | `4f182a38093ba70ef0397ad3d3c5a5d6` | **`4f182a38`** | OK |
+| 8 | `c10` pin-policy | `middlewares/VoicemailPinPolicy.js` | `770c8580` | `23e1970263728436d5386e535ec03d80` | `23e19702` | OK |
+| 8 | `c10` retention-sweep | `services/RetentionSweepService.js` | `a5a6899d` | `f0ab7a38c5f7c4330a054e0b45ddf961` | `f0ab7a38` | OK |
+| 8 | `c6` queue-retention (after C10) | `services/RetentionSweepService.js` | `f0ab7a38` | `7a7b65673501a1cbc4dddf8f5a76cf12` | `7a7b6567` | OK |
+
+**The re-cut pin chain worked exactly as designed**: C7 took `fbf01b0c` and
+produced `739699b9`; `c6b/user` accepted `739699b9` and produced `1accce1e`;
+`c6b/routing` took that and produced `4f182a38`. Every one of the fourteen
+published expectations matched. `node --check` passes on all twelve patched
+files plus every installed file.
+
+Every patcher wrote its own backup in the same run, each verified by the patcher
+against the pre-image md5. Stamps: `-c7-…-104847`, `-c14-…-104859`,
+`-d6-…-104915`, `-d7-…-104926`, `-tenantclientauth-…-104945`,
+`-c5-settings-resolver-…-105013`, `-c5-apply-scope-…-105036`,
+`-c6-governed-…-105059`, `-c6b-governed-…-105113`, `-c6b-routing-…-105126`,
+`-c10-pin-rules-…-105237`, `-c10-retention-…-105237`,
+`-c6-queue-retention-…-105253`.
+
+---
+
+## STOPPED AGAIN — two Step 8 items, and only one of them is a tool refusal
+
+### `c10` listen-grant — **SKIPPED**, and this one would have been an outage
+
+`patch_default_api_voicemail_listen_grant.py` was **not applied**. Not because
+anything refused — it would have applied cleanly — but because its stated
+precondition is false on 181, and the consequence is customer-facing.
+
+The patcher says it itself, in its own success message:
+
+> *"AND NOT YET GRANTED. Until the key exists in a role tree, this refuses every
+> voicemail playback. The role-tree half is the C1 package."*
+
+and the C10 README's order list, item 1:
+
+> *"`c1-role-model` mints `voicemail.action.mailbox_listen` in the role trees.
+> WITHOUT THIS, step 4 refuses every voicemail playback for everybody."*
+
+**Measured on 181, with a control that works:**
+
+| `mycountrymobile_db.role_features` (51 rows) | |
+|---|---|
+| `permission LIKE '%mailbox_listen%'` | **0** |
+| `permission LIKE '%voicemail%'` | **0** |
+| *positive control* `permission LIKE '%reports%'` | **24** |
+
+The key is minted nowhere. The control proves the query shape works, so the two
+zeros are real absences.
+
+**And there is no switch to soften it.** This guard is a `RequirePermission` on
+the route, not a report-mode guard — unlike `RecordingScopeGuard`, it has no
+`scopeMode()` and reads no `*_ENFORCE` variable. Applying it and reloading would
+refuse **every voicemail playback for every customer on the platform**.
+
+The only thing that would mint the key is `c1-role-model`'s role migration, and
+the owner's standing decision is that **no role migration runs on 181**. So this
+rung cannot be deployed today by design, not by accident. Skipped, and named.
+
+### `c10-voicemail-access` (default-api) — **REFUSED, nothing written**
+
+`python3 patch_default_api_voicemail_access.py --root /var/www/prod/default-api/dist`
+
+```
+routers/mediaRoute.js is at position: after c2-recordings-scope
+would patch routers/mediaRoute.js: 2 guard(s) wired in
+REFUSED routers/tenantRoute.js: md5 e1edd1756a337ddda26584b4972674b5 is in none
+        of the positions this patcher knows:
+          37524bfa…  live on 181, no package applied
+          2d69373d…  after contact-center-authz queue-scope guard
+          2431c607…  after contact-center-authz queue-scope guard AND c1-guard-dist step 13
+        Re-read the live bytes, re-cut the anchors, and add the new
+        position by NAME. Do not add an md5 you cannot account for.
+result: REFUSED - phase one failed, so NOTHING was changed.
+```
+
+**This is the same class of defect as the C7/c6b one, on a different file.** All
+three positions it knows assume `contact-center-authz`'s queue-scope guard ran
+first. That package is **not in any Stage 1 step** — RC2 §3 puts its socket half
+at Step 4, which is out of scope today — so `tenantRoute.js` is at `e1edd175`:
+**e13 applied to the pristine file, without cc-authz**. That position is real,
+it is the ORDER's, and the patcher has never been told about it.
+
+Its two-phase design held perfectly. **Nothing was written:** `mediaRoute.js`
+still `b00e2893`, `tenantRoute.js` still `e1edd175`,
+`SitePolicyController.js` still `e0623832`, and none of its three new files
+(`helpers/voicemailScope.js`, `services/VoicemailScopeService.js`,
+`middlewares/VoicemailScopeGuard.js`) exists.
+
+**Not forced.** The patcher's own instruction is *"Do not add an md5 you cannot
+account for"*, and the fix is the one the coordinator applied to C7: re-cut the
+set on the branch, by name, with the position written down — a builder's change
+with a test, not a deployer's `--accept-md5` on the day.
+
+### Not reached
+
+**Step 9 / 9b (C12 and `person-office-transfer`)** and **Step 10
+(`crm-integration-api`)** were not attempted, and neither was **tenant-api**.
+The C12 pre-flight reports were never run.
+
+### The reload was NOT done, and why that is a question rather than a decision
+
+The coordinator's procedure is *"NO reload until the whole batch is on disk;
+then ONE `pm2 reload default-api`"*. **The batch cannot complete**, so the
+precondition for that single reload is not met. Reloading now and again later
+for C12/9b would be two customer-visible restarts of a fork-mode service —
+exactly what the owner objected to at 09:42.
+
+So `default-api` is still pid **1814097** (09:36:16 UTC), and **its disk is
+again ahead of its process** — this time by twenty-two files. Every one of them
+is a proven hop at its documented position and `node --check`-clean, and none is
+a new unswitched refusal: the recording guards default to `report`, the
+retention sweep is `RETENTION_SWEEP_MODE=dry-run`, and the internal-auth
+**sender** is harmless while the tenant-api **requirer** is absent — which it is,
+tenant-api being untouched today.
+
+**That is not the same as verified**, and this log does not claim it.
