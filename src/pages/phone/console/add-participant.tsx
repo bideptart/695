@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -108,11 +108,21 @@ const AddParticipant = ({
   const { matches: contactHits } = useContactSuggestions(query);
   /* The person being brought in, while it is happening. Null means the screen
      is idle and showing the picker. */
-  const [pending, setPending] = useState<null | { target: string; name: string; phase: 'calling' | 'joining'; startedAt: number; joinedAt?: number }>(null);
+  const [pending, setPending] = useState<null | { target: string; name: string; originalId: string; phase: 'calling' | 'joining'; startedAt: number; joinedAt?: number }>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const triesRef = useRef(0);
   const seenTargetRef = useRef(false);
+  const dialpadRef = useRef(dialpad);
+  dialpadRef.current = dialpad;
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
+
+  const restoreOriginal = useCallback((id: string) => {
+    const currentDialpad = dialpadRef.current;
+    const original = currentDialpad.sessions?.[id];
+    if (original && !isTerminalSession(original)) {
+      currentDialpad.switchActiveSession(id);
+    }
+  }, []);
 
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const inConference = Boolean(conferenceId);
@@ -188,6 +198,7 @@ const AddParticipant = ({
     /* They rejected it, or it never connected. Say so and go back to the
        picker rather than leaving a progress line spinning. */
     if (!target && (seenTargetRef.current || Date.now() - pending.startedAt > 20000)) {
+      restoreOriginal(pending.originalId);
       setPending(null);
       onPendingChange?.(false);
       setFailed(`${pending.name} did not join. Nothing on your call changed.`);
@@ -242,6 +253,7 @@ const AddParticipant = ({
     conferenceOwner,
     session,
     onPendingChange,
+    restoreOriginal,
   ]);
 
   // Keep the manual Merge action hidden until the switch confirms the join.
@@ -271,12 +283,13 @@ const AddParticipant = ({
     const remaining = Math.max(0, 20000 - (Date.now() - pending.startedAt));
     const timeout = window.setTimeout(() => {
       if (seenTargetRef.current) return;
+      restoreOriginal(pending.originalId);
       setPending(null);
       onPendingChange?.(false);
       setFailed('The call did not connect. Your original call remains available.');
     }, remaining);
     return () => window.clearTimeout(timeout);
-  }, [pending, onPendingChange]);
+  }, [pending, onPendingChange, restoreOriginal]);
 
   const add = (target: string, name: string) => {
     const t = normalize(target);
@@ -306,12 +319,14 @@ const AddParticipant = ({
     }
     triesRef.current = 0;
     seenTargetRef.current = false;
+    const originalId = dialpad.activeSessionId || session?.id || '';
     if (!dialpad.makeCall(t)) {
+      restoreOriginal(originalId);
       setFailed(`Could not call ${name}. Your current call is still available.`);
       return;
     }
     onPendingChange?.(true);
-    setPending({ target: t, name, phase: 'calling', startedAt: Date.now() });
+    setPending({ target: t, name, originalId, phase: 'calling', startedAt: Date.now() });
   };
 
   const askFirst = (target: string, name: string) => {
@@ -320,7 +335,9 @@ const AddParticipant = ({
     setFailed(null);
     /* This is a second call to add, not an attended transfer. makeCall holds
        the first leg and the stage lets the agent switch, merge or hang up. */
+    const originalId = dialpad.activeSessionId || session?.id || '';
     if (!dialpad.makeCall(t)) {
+      restoreOriginal(originalId);
       setFailed(`Could not call ${name}. Your current call is still available.`);
       return;
     }
@@ -379,6 +396,7 @@ const AddParticipant = ({
             ) as DialpadSession[];
             const target = live.find((s) => matchesTarget(s, pending.target));
             if (target) dialpad.endCall(target.id);
+            restoreOriginal(pending.originalId);
             setPending(null);
             onPendingChange?.(false);
             triesRef.current = 0;
