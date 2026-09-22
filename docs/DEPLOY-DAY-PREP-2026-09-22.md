@@ -289,7 +289,9 @@ predecessor refuses. **That refusal is the order being enforced, not a defect.**
 | 5 | `c2-recordings-scope/patch_default_api_recording_scope.py` | 0 | nothing | installs 3 modules; patches `routers/mediaRoute.js` and `services/TenantApiService.js` | media → `b00e2893` |
 | 5 | `c2-ai-recap-scope/patch_default_api_ai_recap_scope.py` | **1** | nothing | **REFUSES**: reuses c2-recordings-scope's decision and lookup. Correct — the ORDER puts it straight after | `4da28469` |
 | 5 | `account-people-truth/apply-dist.sh` | 0 | nothing | `controllers/UserController.js` | `fbf01b0c` |
-| 5 | `c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py` | 0 | nothing | `controllers/UserController.js` `b346ec06`, anchor block 1× | on pristine: `d30bd3c6`; **in the ladder**: `1accce1e` |
+| 5b | `c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py` | 0 | nothing | `controllers/UserController.js` `b346ec06`, anchor block 1× | on pristine: `d30bd3c6`; **in the ladder**: `739699b9` |
+| 7 | `c6b-governed-writers-final/patchers/patch_c6b_user_controller.py` | 0 | nothing | `controllers/UserController.js` after C7; installs `services/governedFieldGuard.js` | on pristine+C7: `21c49b54`; **in the ladder**: `1accce1e` |
+| 7 | `c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py` | 0 | nothing | `controllers/UserController.js` after C7 and c6b/user; installs `services/governedWriteGuard.js` | on pristine+C7+c6b/user: `616da3ec`; **in the ladder**: `4f182a38` |
 | 5 | `c14-reserved-role-names/patch_c14_reserved_role_names.py` | 0 | nothing | `controllers/Roles/index.js` `009cd40e`; installs `lib/reservedRoleNames.js` (`bf8bd5d0`) | `522d413c` |
 | 5 | `default-api/patch_tenant_client_auth_header.py` | 0 | nothing | the same 3 files as 4a | `2d75e283` |
 | 7 | `c5-settings-resolver/patch_c5_settings_resolver.py` | 0 | nothing | `middlewares/CompanyPolicyLock.js` `90de325b` | `6a9e3864` |
@@ -309,11 +311,23 @@ predecessor refuses. **That refusal is the order being enforced, not a defect.**
 was taken before the first dry run and after the last:
 `23d0051d54b0c52f7591c8cf2d5ac169` both times. **Not one dry run wrote a byte.**
 
+> **CORRECTED 22 September 2026. `1accce1e` was never `c7`'s output.** This
+> row used to give c7's ladder post-md5 as `1accce1e`. That number is what the
+> file reads after c7 AND `patch_c6b_user_controller.py`. C7 alone, at its
+> Step 5b position, produces **`739699b9`** — which is what
+> `DEPLOY-CHAINS` row 18 has always said and what a rehearsal on the replica
+> measures. The mistake was invisible because the two c6b rungs were in no
+> published ladder and the proof script asserted neither end of any of the
+> three hops.
+>
 > `c7`'s post-md5 differs between a pristine run (`d30bd3c6`) and its ladder
-> position (`1accce1e`) because in the ORDER three packages have already moved
-> `UserController.js` before it. **Use the ladder number, not the pristine
-> one**, and re-cut c7's anchors after each predecessor, exactly as RC2 §3
-> Step 5 says.
+> position (`739699b9`) because in the ORDER two packages have already moved
+> `UserController.js` before it — D-1 at Step 2 and `account-people-truth` at
+> Step 5a. **Use the ladder number, not the pristine one.** No anchor needs
+> re-cutting for any of the three: they are disjoint regions and each matches
+> by content exactly once at every position in the ladder. The full ladder for
+> this one file is `fbf01b0c` → c7 `739699b9` → c6b/user `1accce1e` →
+> c6b/routing `4f182a38` → c12 `b0cc3ed9`.
 
 ### 4c · A finding, and it is not a small one
 

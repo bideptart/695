@@ -131,7 +131,9 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 15 | `c2-recordings-scope` | `routers/mediaRoute.js` | `460c4100` | `b00e2893` |
 | 16 | `c2-ai-recap-scope` | `routers/aiRoute.js` | `2b4e8378` | `4da28469` |
 | 17 | `account-people-truth` | `controllers/UserController.js` | `65885209` | `fbf01b0c` |
-| 18 | `c7-delete-keeps-routing` | `controllers/UserController.js` | `fbf01b0c` | `739699b9` |
+| 18 | `c7-delete-keeps-routing` — **Step 5b** | `controllers/UserController.js` | `fbf01b0c` | `739699b9` |
+| 18a | **`c6b/patch_c6b_user_controller.py`** — Step 7, new in phase 7 | `controllers/UserController.js` | `739699b9` | `1accce1e` |
+| 18b | **`c6b/patch_c6b_person_delete_routing.py`** — Step 7, LAST of the three | `controllers/UserController.js` | `1accce1e` | `4f182a38` |
 | 19 | `c14-reserved-role-names` | `controllers/Roles/index.js` | `009cd40e` | `522d413c` |
 | 20 | internal auth — **default-api SENDS** | `services/TenantApiService.js` | `ede89c45` (after c2) | `2d75e283` |
 | 21 | `c5-settings-resolver` | `middlewares/CompanyPolicyLock.js` | `90de325b` | `6a9e3864` |
@@ -148,7 +150,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 32 | `c10-voicemail-access` | `routers/mediaRoute.js` | `c6c9abae` | `731ffd59` |
 | 33 | `c6` CommonHelper release — **LAST** | `helpers/CommonHelper.js` | `5b4c2de0` | `4af116a3` |
 | 34 | `c6` CronController purge — **LAST** | `controllers/CronController.js` | `1b62a0ce` | `4482affe` |
-| 35 | `c12-service-half` | `controllers/UserController.js` | `739699b9` | `5458ccad` |
+| 35 | `c12-service-half` | `controllers/UserController.js` | `4f182a38` | `b0cc3ed9` |
 | 36 | `c2-recordings-scope` (tenant-api) | `tenant-api routers/api.js` | `aeb73dda` | `edba087d` |
 | 37 | `c10-voicemail-access` (tenant-api) | `tenant-api repositories/CallListRepository.js` | `a9e890a5` | `cf00986c` |
 | 38 | internal auth — **tenant-api REQUIRES** | `tenant-api middlewares/TenantAuthMiddleware.js` | `c705f617` | `95f00ee7` |
@@ -168,6 +170,35 @@ passes `c1-guard-dist`'s module-load and symbol harness (an unknown guard key
 throws at **module load**, so that check is run on the finished tree, never per
 package); and all rollbacks exit 0 in exact reverse. The current counts are in
 the RESULT block the script prints; this document quotes them in §0.
+
+### Rows 18, 18a and 18b — the collision that stopped Stage 1, and the fix
+
+**Added 22 September 2026, on deploy day.** Rows 18a and 18b are new. The two
+c6b rungs were in `scripts/prove-deploy-chains.sh` but in the OTHER order
+(c6b/user, then C7), with `-` for every expected md5 — so the script asserted
+neither end of any of the three hops and this table never carried them at all.
+That is why nobody could see that `c7-delete-keeps-routing` accepted only bytes
+with `patch_c6b_user_controller.py` already applied while
+`patch_c6b_user_controller.py` accepted only bytes without it. No single
+ordering satisfies both. Stage 1 stopped at Step 5b with C7 exiting 3.
+
+**The order is RC2 §3's: C7 at Step 5b, both c6b rungs at Step 7.** Both
+accepted sets were re-cut to it, and **no anchor was re-cut**: C7's anchor
+block (the delete block) and c6b/user's five anchors (the require line,
+`update-caller-id`, `update-status` and the two bulk-role sites) are disjoint
+regions of the file, each still matching by content exactly once either way
+round. The two orders converge on the same `1accce1e`, which is why
+`c6b/person-delete-routing`'s pins did not move at all —
+`docs/DEPLOY-DAY-PREP-2026-09-22.md` §4b's `1accce1e` was the post-**c6b/user**
+number, not C7's own output, and is corrected there.
+
+All three hops now assert **both** ends, and the run adds one in-place control:
+c6b/user is driven against the replica while it still holds `fbf01b0c` — the
+bytes 181 is on today — and must exit **3**, move no byte and name C7 in its
+refusal. `backend-patches/default-api/tests/pin-set-order-consistency.test.cjs`
+(in `npm run test:core`) derives the same check from the patchers' own pin sets
+plus the ORDER table, and keeps the pre-fix sets as the control that must still
+be reported as a contradiction.
 
 ### Two preconditions that govern steps in this table (AUDIT D-A11)
 
@@ -227,7 +258,7 @@ is duplicated. Its md5 pin is a set of the same two positions, with
 | `c10-voicemail-access` tenantRoute | 2 positions | **+ `2431c607`**, after cc-authz AND e13 |
 | `c12-service-half` callQueueRoute | `e409dee0` only | **+ `9e4e6dda`**, after e04 and cc-authz |
 | `c12-service-half` DeletedUserService | `5aa482d1` only | **+ `58f43077`**, after c6 person-purge |
-| `c12-service-half` UserController | `b346ec06` only | **+ `739699b9`**, after D-1, account-people-truth and c7 |
+| `c12-service-half` UserController | `b346ec06` only | **+ `739699b9`** and **+ `4f182a38`** — after D-1, account-people-truth and c7, and again after both c6b rungs |
 
 `c12-service-half` now also records in its state file the md5 that was
 **actually** there, not the pin, so a rollback verifies the backup whichever

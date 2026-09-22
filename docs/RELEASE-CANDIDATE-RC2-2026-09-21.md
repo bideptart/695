@@ -300,11 +300,35 @@ socket-api`. Then the esl-manager half, then `systemctl restart esl-manager`.
 > `tenant-api/patch_tenant_internal_auth.py`. In the wrong order every recording
 > and voicemail call across the two services 401s.
 
-> **`UserController.js` is an ordering trap.** Four packages want it —
-> `c1-settings-privilege` (step 2), `account-people-truth`,
-> `c7-delete-keeps-routing` and `c12-service-half`. Each pins a pre-md5, so the
-> second to apply WILL REFUSE, and that refusal is correct. Apply one, re-read
-> the file, re-cut the next patcher's anchors and pin, continue.
+> **`UserController.js` is an ordering trap, and it is the one that stopped
+> Stage 1.** SIX packages want it, in exactly this order, and the md5s below
+> were re-measured on 22 September and are proven hop by hop by
+> `scripts/prove-deploy-chains.sh`:
+>
+> | Step | Package | before | after |
+> |---|---|---|---|
+> | 2 | `c1-settings-privilege` (D-1) | `b346ec06` | `65885209` |
+> | 5a | `account-people-truth` | `65885209` | `fbf01b0c` |
+> | **5b** | **`c7-delete-keeps-routing`** | **`fbf01b0c`** | **`739699b9`** |
+> | **7** | **`c6b/patch_c6b_user_controller.py`** | **`739699b9`** | **`1accce1e`** |
+> | **7** | **`c6b/patch_c6b_person_delete_routing.py`** | **`1accce1e`** | **`4f182a38`** |
+> | 9 | `c12-service-half` | `4f182a38` | `b0cc3ed9` |
+>
+> **C7 goes BEFORE both c6b rungs.** Until 22 September C7's accepted set named
+> c6b/user as its predecessor while c6b/user's named the bytes before C7, so no
+> single ordering satisfied both and the deploy stopped at Step 5b with C7
+> refusing exit 3. Both sets are re-cut to the ladder above. Nothing was re-cut
+> to make it fit: C7's anchor block and c6b/user's five anchors are disjoint
+> regions of the file, each still matching exactly once either way round, and
+> the two orders converge on the same `1accce1e`. `c6b/person-delete-routing`
+> is LAST of the three either way — its anchor is C7's output and its require
+> line is c6b/user's output — and it refuses by name without either.
+>
+> Each package pins a pre-md5 as a SET, so applying them out of this order WILL
+> REFUSE, and that refusal is correct.
+> `backend-patches/default-api/tests/pin-set-order-consistency.test.cjs` is in
+> `npm run test:core` and fails if any two packages on one live file ever again
+> hold accepted sets no single ordering can satisfy.
 > `person-office-transfer` already stood down over this file and hands its edit
 > on by document.
 
@@ -344,7 +368,11 @@ reverse, against a replica of today's live bytes. The numbers are in
 ### Step 7 — C5, then C6
 
 `c5-settings-resolver` → `patch_c5_did_caller_id.py` → `c5-apply-scope`, then the
-C6 governed-writer patchers.
+C6 governed-writer patchers, then the two C6b rungs on `UserController.js`:
+`patch_c6b_user_controller.py` (`739699b9` → `1accce1e`) and then
+`patch_c6b_person_delete_routing.py` (`1accce1e` → `4f182a38`). Both need
+`c7-delete-keeps-routing` from Step 5b already on the file — see the
+`UserController.js` table under Step 5.
 
 The resolver goes first: both later steps **refuse** without
 `dist/services/settingsResolver.js`, which is **absent on 181 today**, and

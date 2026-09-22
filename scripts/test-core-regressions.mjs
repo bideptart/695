@@ -218,6 +218,14 @@ try {
                       self-checking; this is the check, with a planted name and
                       a known name as its two controls. */
     'tests/live-bytes-tracked-test.cjs',
+    /*  pin-set order  two packages that write the same live file must not pin
+                       each other as the predecessor. Derived from each
+                       patcher's own accepted set plus the ORDER table in
+                       backend-patches/default-api/tests/live-file-deploy-order.json.
+                       This is the check that was missing when Stage 1 stopped
+                       at Step 5b on 22 Sep; the pin sets that stopped it are
+                       kept in the file as the control and must still fail. */
+    'backend-patches/default-api/tests/pin-set-order-consistency.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',

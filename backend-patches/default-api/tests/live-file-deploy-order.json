@@ -1,0 +1,175 @@
+{
+  "_what": "THE ORDER TABLE, machine readable. One entry per live file that MORE THAN ONE pinning package writes. Read with pin-set-order-consistency.test.cjs.",
+  "_why": "Stage 1 stopped at Step 5b on 22 Sep 2026 because c7-delete-keeps-routing and patch_c6b_user_controller.py each pinned the other as its PREDECESSOR. Both packages passed every test they had; neither could see the other. The contradiction only exists between a package's accepted set and the ORDER, so it is only checkable here.",
+  "_rule": "Every md5 a package accepts stands for a POSITION, and a position is the set of packages already applied to that file. That set must be a subset of the packages the ORDER puts BEFORE this one. A package must also accept its own ORDER position. `after` lists the predecessors each accepted md5 stands for, by the `package` names below; [] means the untouched live file.",
+  "_source": "docs/RELEASE-CANDIDATE-RC2-2026-09-21.md section 3 for the steps, docs/DEPLOY-CHAINS-RC2-2026-09-21.md for the md5s, and each patcher's own accepted set for the pins. The pins are re-read from the patchers on every run, so this file cannot drift from them without failing.",
+  "files": [
+    {
+      "path": "dist/controllers/UserController.js",
+      "live_md5": "b346ec0601c72e79bf94fdd17a98aa4d",
+      "live_read": "181 on 21 September 2026",
+      "order": [
+        {
+          "package": "c1-settings-privilege",
+          "step": "2",
+          "pins_md5": false,
+          "note": "D-1. A shell apply script; it pins in its own file, not as a python dict, so this table records only its position."
+        },
+        {
+          "package": "account-people-truth",
+          "step": "5a",
+          "pins_md5": false,
+          "note": "Applied to 181 on 22 September. Leaves the file on fbf01b0c."
+        },
+        {
+          "package": "c7-delete-keeps-routing",
+          "step": "5b",
+          "patcher": "c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py",
+          "pin_symbol": "ACCEPTED_PRE_MD5S",
+          "position_md5": "fbf01b0c2eedcf0c9ad5831efec05d1d",
+          "produces_md5": "739699b954badc5439c945acb7652d86",
+          "accepts": {
+            "b346ec0601c72e79bf94fdd17a98aa4d": {
+              "after": []
+            },
+            "fbf01b0c2eedcf0c9ad5831efec05d1d": {
+              "after": [
+                "c1-settings-privilege",
+                "account-people-truth"
+              ]
+            }
+          }
+        },
+        {
+          "package": "c6b/user-controller",
+          "step": "7",
+          "patcher": "c6b-governed-writers-final/patchers/patch_c6b_user_controller.py",
+          "pin_symbol": "KNOWN_MD5",
+          "position_md5": "739699b954badc5439c945acb7652d86",
+          "produces_md5": "1accce1e0444a891679926de2ff83c90",
+          "accepts": {
+            "d30bd3c62170185e8edf1d673e73007d": {
+              "after": [
+                "c7-delete-keeps-routing"
+              ]
+            },
+            "739699b954badc5439c945acb7652d86": {
+              "after": [
+                "c1-settings-privilege",
+                "account-people-truth",
+                "c7-delete-keeps-routing"
+              ]
+            }
+          }
+        },
+        {
+          "package": "c6b/person-delete-routing",
+          "step": "7",
+          "patcher": "c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py",
+          "pin_symbol": "KNOWN_MD5",
+          "position_md5": "1accce1e0444a891679926de2ff83c90",
+          "produces_md5": "4f182a38093ba70ef0397ad3d3c5a5d6",
+          "accepts": {
+            "21c49b549b22d642db3b8271cc277a3e": {
+              "after": [
+                "c7-delete-keeps-routing",
+                "c6b/user-controller"
+              ]
+            },
+            "1accce1e0444a891679926de2ff83c90": {
+              "after": [
+                "c1-settings-privilege",
+                "account-people-truth",
+                "c7-delete-keeps-routing",
+                "c6b/user-controller"
+              ]
+            }
+          }
+        },
+        {
+          "package": "c12-service-half",
+          "step": "9",
+          "patcher": "c12-service-half/install_c12.py",
+          "pin_symbol": "\"path\": \"controllers/UserController.js\"",
+          "position_md5": "4f182a38093ba70ef0397ad3d3c5a5d6",
+          "produces_md5": "b0cc3ed9f8463b54f221f4f95afb1354",
+          "accepts": {
+            "b346ec0601c72e79bf94fdd17a98aa4d": {
+              "after": []
+            },
+            "739699b954badc5439c945acb7652d86": {
+              "after": [
+                "c1-settings-privilege",
+                "account-people-truth",
+                "c7-delete-keeps-routing"
+              ]
+            },
+            "4f182a38093ba70ef0397ad3d3c5a5d6": {
+              "after": [
+                "c1-settings-privilege",
+                "account-people-truth",
+                "c7-delete-keeps-routing",
+                "c6b/user-controller",
+                "c6b/person-delete-routing"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "_control": {
+    "_what": "The pin sets as they stood at branch tip 287a34db, the ones that stopped the deploy. The checker must report a contradiction on these. Without it a green run would only mean the checker never fails.",
+    "path": "dist/controllers/UserController.js",
+    "order": [
+      {
+        "package": "c1-settings-privilege",
+        "step": "2",
+        "pins_md5": false
+      },
+      {
+        "package": "account-people-truth",
+        "step": "5a",
+        "pins_md5": false
+      },
+      {
+        "package": "c7-delete-keeps-routing",
+        "step": "5b",
+        "position_md5": "fbf01b0c2eedcf0c9ad5831efec05d1d",
+        "accepts": {
+          "b346ec0601c72e79bf94fdd17a98aa4d": {
+            "after": []
+          },
+          "0889f2dd6f2fcb2e30c5b884f1c64428": {
+            "after": [
+              "c6b/user-controller"
+            ]
+          },
+          "1e66fc73f24e9d5aa12a2d55a16b986d": {
+            "after": [
+              "c1-settings-privilege",
+              "account-people-truth",
+              "c6b/user-controller"
+            ]
+          }
+        }
+      },
+      {
+        "package": "c6b/user-controller",
+        "step": "7",
+        "position_md5": "739699b954badc5439c945acb7652d86",
+        "accepts": {
+          "b346ec0601c72e79bf94fdd17a98aa4d": {
+            "after": []
+          },
+          "fbf01b0c2eedcf0c9ad5831efec05d1d": {
+            "after": [
+              "c1-settings-privilege",
+              "account-people-truth"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

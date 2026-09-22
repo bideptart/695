@@ -38,7 +38,7 @@ on 215.
 
 | File | Who patches it, in order | C6b's position | md5 C6b pins |
 |---|---|---|---|
-| `dist/controllers/UserController.js` | eleven unpinned packages → **C6b/user** → **C7** (`c7-delete-keeps-routing`) → **C6b/routing** | **two rungs: before C7 and last** | `b346ec0601c72e79bf94fdd17a98aa4d` (live) and `21c49b549b22d642db3b8271cc277a3e` (post-C7) |
+| `dist/controllers/UserController.js` | eleven unpinned packages → **C7** (`c7-delete-keeps-routing`, RC2 §3 Step 5b) → **C6b/user** → **C6b/routing** (both Step 7) | **two rungs: straight after C7, and last** | `d30bd3c62170185e8edf1d673e73007d` (post-C7) and `21c49b549b22d642db3b8271cc277a3e` (post-C6b/user) |
 | `dist/controllers/DID/DidController.js` | `c5-settings-resolver/patch_c5_did_caller_id.py` → `c6-governed-writers/patchers/patch_c6_did_controller.py` → **C6b/did** | **third** | `0e895ba5c57236e7a3a20cb92ccedb1f` (post-C6) |
 
 The md5 set for `UserController.js`, in order — **none of it guessed**, each one
@@ -46,17 +46,31 @@ read off the result of running the previous patcher over a copy on 215:
 
 ```
 b346ec0601c72e79bf94fdd17a98aa4d   live on 181 (mtime 2026-09-18 13:37:57Z)
-0889f2dd6f2fcb2e30c5b884f1c64428   after patch_c6b_user_controller.py
-21c49b549b22d642db3b8271cc277a3e   after c7-delete-keeps-routing          <- C6b/routing pins this
+d30bd3c62170185e8edf1d673e73007d   after c7-delete-keeps-routing          <- C6b/user pins this
+21c49b549b22d642db3b8271cc277a3e   after patch_c6b_user_controller.py     <- C6b/routing pins this
 616da3ecdf7aa43cbec9e2079bcef4b2   after patch_c6b_person_delete_routing.py
 ```
 
-**Why C6b/user must come BEFORE C7, which is not obvious.**
-`patch_c6b_user_controller.py` pins the WHOLE-FILE md5 and refuses anything
-else. C7 pins its own ANCHOR BLOCK's md5 and only prints a NOTE when the whole
-file has moved (`patch_c7_delete_keeps_routing.py:171-174`). So C7 can follow
-C6b/user, but C6b/user cannot follow C7. **The order is forced by the two
-patchers, not chosen by this package.**
+In the consolidated deploy order, with D-1 and `account-people-truth` in front,
+the same ladder reads `fbf01b0c` → C7 `739699b9` → C6b/user `1accce1e` →
+C6b/routing `4f182a38`. Both sets are in the patchers.
+
+**C7 COMES FIRST, AND THIS SECTION USED TO SAY THE OPPOSITE.** It said C6b/user
+had to precede C7 because C6b/user pinned the whole file while C7 only printed
+a NOTE on a whole-file mismatch. C7 stopped printing a NOTE in RC2 phase 3 and
+started REFUSING against a set of its own — a set that named C6b/user as its
+predecessor, while C6b/user's named the bytes before C7. No single ordering
+satisfied both, and **Stage 1 stopped at Step 5b on 22 September 2026** with C7
+exiting 3 against the live file.
+
+Both sets are re-cut to RC2 §3's order: C7 at Step 5b, both C6b rungs at Step 7.
+**No anchor was re-cut.** C7's anchor block (the delete block at :817-898) and
+C6b/user's five anchors (the require line, `update-caller-id`, `update-status`
+and the two bulk-role sites, all past :2300) are disjoint regions, each still
+matching by content exactly once either way round, and the two orders converge
+on the same bytes — which is why C6b/routing's pins did not move. C6b/routing
+is LAST of the three either way: its anchor is C7's output and its require line
+is C6b/user's output, and it refuses by name without either.
 
 The three patchers install two modules —
 `dist/services/governedFieldGuard.js` (the first two) and
@@ -65,10 +79,12 @@ there). Installing either twice is harmless: the bytes are the same, and a
 rollback of the patcher that installed it removes it.
 
 ```
-# 1. UserController.js — BEFORE C7, because it pins the whole-file md5
-python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api --apply
+# 1. C7's own patcher runs FIRST — RC2 section 3 Step 5b, see
+#    backend-patches/default-api/c7-delete-keeps-routing/
 
-# 2. C7's own patcher runs here — see backend-patches/default-api/c7-delete-keeps-routing/
+# 2. UserController.js — straight after C7. Refuses the three pre-C7 positions
+#    by name, so a wrong order reads as a wrong order.
+python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api --apply
 
 # 3. UserController.js again — LAST. Refuses a tree where C7 has not run and
 #    says so by name before it looks at any md5.
@@ -505,7 +521,7 @@ lane closed five of. So it stays open, named, with its evidence.
 | `live/DIDNumber.live.js` | the dependency C7 checks for, as it is on 181 |
 | `live/user-record-writers-r2.json` | the fourth sweep, with every step and every control |
 | `tests/governed-field-guard.test.cjs` | the five handlers lifted and executed, plus the mutant |
-| `tests/c6b-patcher-contract.test.cjs` | the patchers driven end to end, both chain orders proven |
+| `tests/c6b-patcher-contract.test.cjs` | the patchers driven end to end, every refusal in the chain proven with an acceptance beside it |
 | `tests/person-delete-routing.test.cjs` | the colleague loop lifted from the fully chained bytes and executed |
 
 The safety contract is **C6's `patchers/_patchkit.py`, imported rather than
