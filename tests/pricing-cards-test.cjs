@@ -106,5 +106,65 @@ t('a pool bullet is the company\'s, not per user', f.bullets(poolPlan)[0] === '1
 t('a quoted card stays quiet and promises no ticks', f.bullets(quotePlan).length === 3 && f.bullets(quotePlan).join(' ').includes('$') === false);
 t('a quoted plan is left out of the saving pill', f.maxSavingPct([quotePlan, seatPlan]) === 25 && f.maxSavingPct([quotePlan]) === 0);
 
+/* ---------------------------------------------------------------------------
+   The AI agent category, sold on a quote.
+
+   The reference product publishes no price and no tiers for its AI agent; ours
+   has two per-seat plans and a quoted one. These cases pin the shape the page
+   takes when the category becomes a single quoted card - which is a shape no
+   tab has ever had before, because every other ladder has something priced in
+   it - and they pin the words, because a quoted card's bullets are the only
+   lines on this page that are written rather than read off a record.
+   --------------------------------------------------------------------------- */
+console.log('  --- the AI agent category ---');
+const aiVoice = { uuid: 'aiv', plan_name: 'AI voice agent', product_line: 'AI', tier: 'AI voice agent', tier_rank: 1, billing_model: 'PER_SEAT', min_seats: 1, licenses: 500, ai_call_free_minutes: 100, cost: cost(45, 540, 459), call_countries: us };
+const aiChat = { uuid: 'aic', plan_name: 'AI chat agent', product_line: 'AI', tier: 'AI chat agent', tier_rank: 2, billing_model: 'PER_SEAT', min_seats: 1, licenses: 500, ai_message_free_reply: 1000, cost: cost(25, 300, 255), call_countries: us };
+const aiQuote = { uuid: 'ais', plan_name: 'AI agent', product_line: 'AI', tier: 'AI agent', tier_rank: 3, billing_model: 'QUOTE', min_seats: 1, cost: cost(0, 0), call_countries: us };
+
+t('a quoted AI plan prints no price on either cycle',
+  f.priceView(aiQuote, 'MONTHLY').kind === 'quote' && f.priceView(aiQuote, 'YEARLY').kind === 'quote');
+t('its only button is Talk to sales, and there is no trial beside it',
+  f.ctasFor(aiQuote, 'MONTHLY', '/get-started').primary.label === 'Talk to sales'
+  && f.ctasFor(aiQuote, 'MONTHLY', '/get-started').primary.href === f.TALK_TO_SALES_PATH
+  && f.ctasFor(aiQuote, 'MONTHLY', '/get-started').trial === null);
+t('it is sized rather than seat-capped', f.seatLine(aiQuote) === 'Sized with you' && f.priceCadence(aiQuote, f.priceView(aiQuote, 'MONTHLY')) === 'Priced for your team, on a quote');
+t('a lone quoted card gets no "Most popular" badge, because nothing is priced to compare it with',
+  f.popularUuid([aiQuote]) === null);
+t('the category still opens from its own slug and its own tab',
+  f.initialProduct('ai-agent', null, [pro, aiQuote]) === 'AI'
+  && f.plansForProduct([aiQuote, aiVoice, aiChat], 'AI').map((p) => p.uuid).join() === 'aiv,aic,ais');
+t('hiding the two priced AI plans leaves the quoted one as the whole category',
+  f.plansForProduct([{ ...aiVoice, show_on_pricing: 0 }, { ...aiChat, show_on_pricing: 0 }, aiQuote], 'AI').map((p) => p.uuid).join() === 'ais'
+  && f.visibleProducts([pro, { ...aiVoice, show_on_pricing: 0 }, { ...aiChat, show_on_pricing: 0 }, aiQuote]).join() === 'BUSINESS,AI');
+
+console.log('  --- the billing switch has to have something to switch ---');
+t('a tab with a priced plan keeps the switch', f.showsBillingSwitch([pro]) === true && f.showsBillingSwitch([aiVoice, aiChat, aiQuote]) === true);
+t('a tab of nothing but quoted cards does not draw one', f.showsBillingSwitch([aiQuote]) === false);
+t('nor does a tab of nothing at all, or one that is free either way', f.showsBillingSwitch([]) === false && f.showsBillingSwitch([basic]) === false);
+t('and the saving pill has nothing to be a saving on', f.maxSavingPct([aiQuote]) === 0);
+
+console.log('  --- what a quoted AI card says ---');
+const aiPoints = f.bullets(aiQuote);
+t('the AI category has lines of its own, not the enterprise ones', aiPoints.length === 4 && aiPoints !== f.bullets(quotePlan) && aiPoints[0].startsWith('An agent set up on your own documents'));
+t('a quoted plan in any other line keeps the three it had', f.bullets(quotePlan).length === 3 && f.bullets({ ...quotePlan, product_line: 'SELL' }).length === 3);
+const aiWords = aiPoints.join(' ').toLowerCase();
+t('no bullet promises a capability the runtime cannot honour today',
+  /call|voice|telegram|recording|transcript|credit/.test(aiWords) === false);
+t('no bullet prints a price, because the card has none', aiWords.includes('$') === false);
+t('the metering is the promise, and it is the one we can keep', aiWords.includes('metered at your contract rate'));
+t('the admin can still overrule every line from the record',
+  f.bullets({ ...aiQuote, pricing_bullets: ['Only this'] }).join('|') === 'Only this');
+
+console.log('  --- the copy under the tab strip ---');
+t('the AI blurb no longer says the agent answers calls',
+  /call/i.test(f.PRODUCT_BLURB.AI) === false && f.PRODUCT_BLURB.AI.includes('web chat'));
+t('the other three blurbs are untouched',
+  f.PRODUCT_BLURB.BUSINESS.startsWith('Calls, texts and meetings')
+  && f.PRODUCT_BLURB.SUPPORT.startsWith('Queues, routing')
+  && f.PRODUCT_BLURB.SELL.startsWith('Dial through a list'));
+t('only the quoted category explains what replaces a price',
+  typeof f.PRODUCT_NOTE.AI === 'string' && f.PRODUCT_NOTE.AI.includes('quote')
+  && f.PRODUCT_NOTE.BUSINESS === undefined && f.PRODUCT_NOTE.SUPPORT === undefined && f.PRODUCT_NOTE.SELL === undefined);
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

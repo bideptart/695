@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/queue-alerts.ts
 var queue_alerts_exports = {};
 __export(queue_alerts_exports, {
   QUEUE_ALERTS_SECTION: () => QUEUE_ALERTS_SECTION,
@@ -37,8 +39,8 @@ __export(queue_alerts_exports, {
   splitAddresses: () => splitAddresses
 });
 module.exports = __toCommonJS(queue_alerts_exports);
-const QUEUE_ALERTS_SECTION = "queue_alerts";
-const QUEUE_ALERT_METRICS = [
+var QUEUE_ALERTS_SECTION = "queue_alerts";
+var QUEUE_ALERT_METRICS = [
   {
     key: "service_level_percent",
     label: "Service level",
@@ -100,37 +102,37 @@ const QUEUE_ALERT_METRICS = [
     help: "Callers holding in these queues who have not yet reached a person, read off the phone switch at the moment of each check."
   }
 ];
-const isLiveQueueMetric = (metric) => metric === "waiting" || metric === "longest_wait_seconds";
-const QUEUE_ALERT_OPERATORS = [
+var isLiveQueueMetric = (metric) => metric === "waiting" || metric === "longest_wait_seconds";
+var QUEUE_ALERT_OPERATORS = [
   { value: "<", label: "drops below" },
   { value: "<=", label: "is at or below" },
   { value: ">", label: "goes above" },
   { value: ">=", label: "is at or above" }
 ];
-const QUEUE_ALERT_WINDOWS = [
+var QUEUE_ALERT_WINDOWS = [
   { value: 5, label: "last 5 minutes" },
   { value: 15, label: "last 15 minutes" },
   { value: 60, label: "last hour" }
 ];
-const QUEUE_ALERT_MAX_RULES = 50;
-const QUEUE_ALERT_MAX_RECIPIENTS = 25;
-const metricInfo = (key) => QUEUE_ALERT_METRICS.find((m) => m.key === key);
-const isMetric = (v) => typeof v === "string" && QUEUE_ALERT_METRICS.some((m) => m.key === v);
-const isOperator = (v) => typeof v === "string" && QUEUE_ALERT_OPERATORS.some((o) => o.value === v);
-const isWindow = (v) => typeof v === "number" && QUEUE_ALERT_WINDOWS.some((w) => w.value === v);
-const unitWord = (unit, value) => {
+var QUEUE_ALERT_MAX_RULES = 50;
+var QUEUE_ALERT_MAX_RECIPIENTS = 25;
+var metricInfo = (key) => QUEUE_ALERT_METRICS.find((m) => m.key === key);
+var isMetric = (v) => typeof v === "string" && QUEUE_ALERT_METRICS.some((m) => m.key === v);
+var isOperator = (v) => typeof v === "string" && QUEUE_ALERT_OPERATORS.some((o) => o.value === v);
+var isWindow = (v) => typeof v === "number" && QUEUE_ALERT_WINDOWS.some((w) => w.value === v);
+var unitWord = (unit, value) => {
   if (unit === "percent") return `${value}%`;
   if (unit === "seconds") return `${value} second${value === 1 ? "" : "s"}`;
   if (unit === "calls") return `${value} call${value === 1 ? "" : "s"}`;
   return `${value} agent${value === 1 ? "" : "s"}`;
 };
-const formatQueueAlertValue = (metric, value) => {
+var formatQueueAlertValue = (metric, value) => {
   if (value === null || value === void 0 || !Number.isFinite(value)) return "no data";
   const info = metricInfo(metric);
   const rounded = Math.round(value * 10) / 10;
   return unitWord(info?.unit || "calls", rounded);
 };
-const describeQueueAlertRule = (rule) => {
+var describeQueueAlertRule = (rule) => {
   const info = metricInfo(rule.metric);
   const label = info?.label || rule.metric;
   const words = QUEUE_ALERT_OPERATORS.find((o) => o.value === rule.operator)?.label || rule.operator;
@@ -138,24 +140,24 @@ const describeQueueAlertRule = (rule) => {
   if (info && !info.needs_calls) return `${label} ${words} ${value}`;
   return `${label} ${words} ${value} over the last ${rule.window_minutes} minutes`;
 };
-const describeQueueAlertScope = (rule, queueNames) => {
+var describeQueueAlertScope = (rule, queueNames) => {
   if (!rule.queue_uuids.length) return "All queues";
   const names = rule.queue_uuids.map((id) => queueNames[id] || "a removed queue");
   if (names.length <= 3) return names.join(", ");
   return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
 };
-const describeQueueAlertRecipients = (rule) => {
+var describeQueueAlertRecipients = (rule) => {
   const via = rule.channel.sms ? rule.channel.email ? "email and text" : "text" : "email";
   if (rule.recipients.mode === "admins") return `All admins and supervisors, by ${via}`;
   const count = rule.recipients.emails.length + (rule.channel.sms ? rule.recipients.phones.length : 0);
   return `${count} chosen ${count === 1 ? "person" : "people"}, by ${via}`;
 };
-let counter = 0;
-const newQueueAlertRuleId = () => {
+var counter = 0;
+var newQueueAlertRuleId = () => {
   counter += 1;
   return `qa_${Date.now().toString(36)}${counter.toString(36)}`;
 };
-const blankQueueAlertRule = (metric = "service_level_percent") => {
+var blankQueueAlertRule = (metric = "service_level_percent") => {
   const info = metricInfo(metric) || QUEUE_ALERT_METRICS[0];
   return {
     id: newQueueAlertRuleId(),
@@ -172,7 +174,7 @@ const blankQueueAlertRule = (metric = "service_level_percent") => {
     enabled: true
   };
 };
-const cleanList = (value, limit) => {
+var cleanList = (value, limit) => {
   if (!Array.isArray(value)) return [];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
@@ -185,7 +187,7 @@ const cleanList = (value, limit) => {
   }
   return out;
 };
-const normaliseQueueAlertRules = (raw) => {
+var normaliseQueueAlertRules = (raw) => {
   const list = Array.isArray(raw?.rules) ? raw.rules : Array.isArray(raw) ? raw : [];
   const out = [];
   const ids = /* @__PURE__ */ new Set();
@@ -228,7 +230,7 @@ const normaliseQueueAlertRules = (raw) => {
   }
   return out;
 };
-const queueAlertRuleProblem = (rule) => {
+var queueAlertRuleProblem = (rule) => {
   if (!isMetric(rule.metric)) return "Pick what to watch.";
   if (!Number.isFinite(rule.threshold) || rule.threshold < 0) return "The number must be zero or more.";
   const info = metricInfo(rule.metric);
@@ -247,8 +249,8 @@ const queueAlertRuleProblem = (rule) => {
   }
   return null;
 };
-const splitAddresses = (text, limit = QUEUE_ALERT_MAX_RECIPIENTS) => cleanList(String(text || "").split(/[\s,;]+/), limit);
-const describeWhen = (iso, now = /* @__PURE__ */ new Date()) => {
+var splitAddresses = (text, limit = QUEUE_ALERT_MAX_RECIPIENTS) => cleanList(String(text || "").split(/[\s,;]+/), limit);
+var describeWhen = (iso, now = /* @__PURE__ */ new Date()) => {
   if (!iso) return "";
   const t = new Date(iso);
   if (!Number.isFinite(t.getTime())) return "";
@@ -266,3 +268,24 @@ const describeWhen = (iso, now = /* @__PURE__ */ new Date()) => {
   if (t.toDateString() === yesterday.toDateString()) return `yesterday at ${hh}:${mm}`;
   return `${t.toLocaleDateString(void 0, { day: "numeric", month: "short" })} at ${hh}:${mm}`;
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  QUEUE_ALERTS_SECTION,
+  QUEUE_ALERT_MAX_RECIPIENTS,
+  QUEUE_ALERT_MAX_RULES,
+  QUEUE_ALERT_METRICS,
+  QUEUE_ALERT_OPERATORS,
+  QUEUE_ALERT_WINDOWS,
+  blankQueueAlertRule,
+  describeQueueAlertRecipients,
+  describeQueueAlertRule,
+  describeQueueAlertScope,
+  describeWhen,
+  formatQueueAlertValue,
+  isLiveQueueMetric,
+  metricInfo,
+  newQueueAlertRuleId,
+  normaliseQueueAlertRules,
+  queueAlertRuleProblem,
+  splitAddresses
+});
