@@ -144,6 +144,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 18b | **`c6b/patch_c6b_person_delete_routing.py`** — Step 7, LAST of the three | `controllers/UserController.js` | `1accce1e` | `4f182a38` |
 | 19 | `c14-reserved-role-names` | `controllers/Roles/index.js` | `009cd40e` | `522d413c` |
 | 20 | internal auth — **default-api SENDS** | `services/TenantApiService.js` | `ede89c45` (after c2) | `2d75e283` |
+| 20a | `c2-recordings-scope` reach cache — **22 Sep follow-up**, after row 20 | `services/RecordingScopeService.js` | `62cc05ee` (as c2 installs it) | `561dc40f` |
 | 21 | `c5-settings-resolver` | `middlewares/CompanyPolicyLock.js` | `90de325b` | `6a9e3864` |
 | 22 | `c5` did-caller-id | `controllers/DID/DidController.js` | `dc6853b4` | `2e43cf0e` |
 | 23 | `c5-apply-scope` | `routers/companySelfRoute.js` | `2a2fee1f` | `28421080` |
