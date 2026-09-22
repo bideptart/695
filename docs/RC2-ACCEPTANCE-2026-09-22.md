@@ -74,3 +74,22 @@ restored, so its zero means something.
 
 **Status is TESTED.** Not CONFIRMED — an independent auditor writes that word,
 not the person who made the change. Nothing has been applied to any host.
+
+---
+
+## Final run — tip `fd7e32dc`, fresh clone, 22 September 2026 (host 215)
+Everything below was measured, not expected. Same method as above: single-branch clone into a scratch directory outside every worktree, symlink-farm `node_modules`, planted `TS2322` in a scratch file first (`tsc -b --force` exit **1**, file deleted), every exit code read from a redirected log.
+
+| Gate | Exit | Result |
+|---|---|---|
+| `bash scripts/prove-deploy-chains.sh <dir outside the repo>` | **0** | **323 checks, 0 failed; 59 rollbacks** in exact reverse — now covering the socket-api ladder through e30 and the e28/e29 log-fix patchers, which the earlier 299-check run had never been asked about |
+| `node tests/bundle-twin-drift-test.cjs` | **0** | 0 drift; all bundles self-contained |
+| `bash backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` | **0** | 611 checks, 0 failed |
+| `bash scripts/scan-for-secrets.sh` | **0** | 0 found |
+| `npm run test:core` | **0** | passed; 2 declared GATE SKIPs, printed with reasons |
+| `tsc -b --force` | **0** | 0 lines |
+| `eslint .` | **0** | 0 errors, 101 warnings (pre-existing) |
+| `vite build --mode unified` | **0** | |
+| `playwright test --project=mocked` | **0** | 16 passed |
+
+Since the run above: the `.gitignore` now negates `dist` under every live-bytes folder (`tests/live-bytes-tracked-test.cjs` checks all 971 MD5SUMS entries name tracked files, and was driven to fail on the real historical entry before being trusted); the c1-guard-dist ORDER's three e26/e27/e30 rows are 37a–37c instead of reusing 39–41.
