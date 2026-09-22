@@ -93,7 +93,18 @@ MLWORK="$WORK/module-load"
 # Two dated reads are used, and they are not the same shape. The FILE read is
 # a loose tree laid out as 181's own absolute paths; the CLOSURE read is the
 # whole dist as one tarball. Each is the newest of its kind.
-LIVE="${MCM_LIVE:-$(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort | tail -1)}"
+# A dated read that covers only part of 181 carries a PARTIAL-READ file beside
+# it, and is never chosen as the BASE. Without this rule a two-file read of one
+# service sorts newest, wins the glob, and 59 files simply vanish from the
+# replica - which reads as 59 packages that "are not on this host".
+live_base() {
+  local d
+  for d in $(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort -r); do
+    [ -f "$(dirname "$d")/PARTIAL-READ" ] && continue
+    printf '%s\n' "$d"; return
+  done
+}
+LIVE="${MCM_LIVE:-$(live_base)}"
 # An empty glob used to make `dirname` yield "." and the run carried on against
 # the repository root, which is how 41 gitignored live files went unnoticed.
 if [ -z "$LIVE" ]; then
@@ -124,6 +135,16 @@ head2() { note ""; note "=======================================================
 check() { # check <what> <expected> <got>
   if [ "$2" = "$3" ]; then printf '    PASS  %-56s %s\n' "$1" "$3"; PASS=$((PASS + 1));
   else printf '    FAIL  %-56s expected %s, got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1)); fi
+}
+# The same discipline as require_md5: a base is named OUTRIGHT, never relaxed.
+# Several dated reads of one file can be in play at once, so a starting check
+# may name more than one - each of them an exact file somebody measured.
+check_any() { # check_any <what> "<md5> [<md5> ...]" <got>
+  local w
+  for w in $2; do
+    if [ "$w" = "$3" ]; then printf '    PASS  %-56s %s\n' "$1" "$3"; PASS=$((PASS + 1)); return; fi
+  done
+  printf '    FAIL  %-56s expected one of [%s], got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1))
 }
 md5() { if [ -f "$1" ]; then md5sum "$1" | cut -d' ' -f1; else echo absent; fi; }
 treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
@@ -196,8 +217,10 @@ check "the named move (app.js, the 22 Sep ai2 CORS edit) is present" "1" "$allow
 
 # Today's dated bytes go over the closure, and must agree where both have a file.
 disagree=0
+lay_over() { # lay_over <dated-read-dir> — the caller decides what a disagreement means
+LAID=0
 while IFS= read -r rel; do
-  src="$LIVE/$rel"
+  src="$1/$rel"
   case "$rel" in
     var/www/prod/default-api/dist/*)       dst="$R/default-api/dist/${rel#var/www/prod/default-api/dist/}" ;;
     var/www/prod/tenant-api/dist/*)        dst="$R/tenant-api/dist/${rel#var/www/prod/tenant-api/dist/}" ;;
@@ -214,10 +237,28 @@ while IFS= read -r rel; do
   fi
   mkdir -p "$(dirname "$dst")"
   cp -p "$src" "$dst"
-done < <(cd "$LIVE" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' -printf '%P\n')
+  LAID=$((LAID + 1))
+done < <(cd "$1" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' ! -name 'PARTIAL-READ' -printf '%P\n')
+}
+lay_over "$LIVE"
 # Named from the reads actually in use, not from the 21 Sep pair that was
 # hard-coded here: the label went on lying the moment a newer read landed.
 check "the $(basename "$LIVE") file read agrees with the $(basename "$(dirname "$CLOSURE")") dist closure" "0" "$disagree"
+
+# A PARTIAL read - one service photographed again after the base read - is laid
+# over the base ON REQUEST, never by default. A file it carries is NEWER than
+# the base's, so `disagree` is reset first: a disagreement here is the point,
+# not a fault. Point it at `<stamp>` (not `<stamp>/var`), the way a deploy-day
+# operator names a read.
+if [ -n "${MCM_LIVE_OVERLAY:-}" ]; then
+  if [ ! -d "$MCM_LIVE_OVERLAY" ]; then
+    note "  REFUSED: MCM_LIVE_OVERLAY=$MCM_LIVE_OVERLAY is not a directory"
+    exit 1
+  fi
+  disagree=0
+  lay_over "$MCM_LIVE_OVERLAY"
+  note "  overlay : $(basename "$MCM_LIVE_OVERLAY")  $LAID file(s) laid over the base, $disagree of them newer bytes"
+fi
 
 # tenant-api's other live files come from the two packages that rescued them.
 for pkg in c2-recordings-scope c10-voicemail-access; do
@@ -288,10 +329,19 @@ check "the replica carries exactly one placeholder" "1" \
   "$(grep -c "$PLACEHOLDER" "$SOCK_REPLICA" 2>/dev/null || echo 0)"
 check "it carries no compiled-in JWT any more" "0" \
   "$(grep -cE 'ey''J[A-Za-z0-9_-]{8,}\.ey''J[A-Za-z0-9_-]{8,}\.' "$SOCK_REPLICA" 2>/dev/null | head -1)"
-check "the byte count is the one recorded for the live file" "100560" \
+# Two dated reads, two byte counts, each recorded against the read it is. The
+# 21 Sep file is 100,560 bytes; the 22 Sep 11:40 rewrite is 100,600.
+check_any "the byte count is one recorded for a live read" "100560 100600" \
   "$(wc -c < "$SOCK_REPLICA" | tr -d ' ')"
-check "the two redacted copies of the same live file are byte-identical" "same" \
-  "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+# Only the SAME read can be byte-identical to the 14:03 copy. A newer read is
+# a different file, and saying so is the point of naming both generations.
+if [ "$(wc -c < "$SOCK_REPLICA" | tr -d ' ')" = "100560" ]; then
+  check "the two redacted copies of the same live file are byte-identical" "same" \
+    "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+else
+  check "a newer read of socket-api is NOT the 14:03 copy" "different" \
+    "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+fi
 check "the placeholder span is 259 bytes, so the length is unchanged" "259" \
   "$(python3 -c 'import sys
 d=open(sys.argv[1],"rb").read(); i=d.find(b"MCM_REDACTED_INTERNAL_SECRET")
@@ -341,7 +391,7 @@ hop() {
 $label"
   local file="$R/$rel"
   local before; before="$(md5 "$file")"
-  if [ "$want" != "-" ]; then check "$label: starts on the expected bytes" "$want" "$before"; fi
+  if [ "$want" != "-" ]; then check_any "$label: starts on the expected bytes" "$want" "$before"; fi
   local log="$LOGS/$(printf '%s' "$label" | tr ' /()' '____').log"
   "$@" > "$log" 2>&1
   local rc=$?
@@ -865,9 +915,12 @@ roll bash "$BPC1/apply-default-private-call-dual-secret.sh" --rollback --root "$
 head2 "1b. the socket-api ladder, on the dated live copy (redacted replica)"
 SAPI="$BPC1"
 SOCK="$R/socket-api/dist"
-check "the replica starts on the redacted 14:03 bytes" "22228aaa304a379d0c84e226ac0d05fa" \
+# Two dated reads of this file are in play: the 21 Sep 14:03 bytes and the
+# 22 Sep 11:40 bytes another session wrote. Both are named, redacted md5s.
+SOCK_BASES="22228aaa304a379d0c84e226ac0d05fa fc272eaf055d3ccf4a034d7050950585"
+check_any "the replica starts on a read of socket-api we measured" "$SOCK_BASES" \
   "$(md5 "$SOCK/src/index.js")"
-hop "e09 socket monitor scope" "socket-api/dist/src/index.js" "22228aaa304a379d0c84e226ac0d05fa" \
+hop "e09 socket monitor scope" "socket-api/dist/src/index.js" "$SOCK_BASES" \
   bash "$SAPI/apply-socket-monitor-scope.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-monitor-scope.sh" --rollback --root "$SOCK"
 hop "e14 socket hangup identity V2" "socket-api/dist/src/index.js" "-" \
@@ -907,7 +960,10 @@ note "  nothing. A ladder that applies in any order proves nothing about order."
 SOCKX="$WORK/socket-order-control"
 under_work "$SOCKX"
 mkdir -p "$SOCKX/src"
-cp -a "$LIVE/var/www/prod/socket-api/dist/." "$SOCKX/"
+# From the replica's OWN untouched original, not from $LIVE: with an overlay in
+# play $LIVE still holds the base read, and the control would then prove the
+# order against bytes this run never laddered.
+cp -a "$ORIG/socket-api/dist/." "$SOCKX/"
 sockx_before="$(md5 "$SOCKX/src/index.js")"
 bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCKX" > "$LOGS/socket-order-control.log" 2>&1
 check "e21 on an unpatched replica: exit 3" "3" "$?"
@@ -949,7 +1005,8 @@ fi
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
 note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
-hop "e10 esl monitor reach" "esl-manager/lib/index.js" "1d1c58dc0c1da978fae1f559970d5753" \
+hop "e10 esl monitor reach" "esl-manager/lib/index.js" \
+  "1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
 hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \

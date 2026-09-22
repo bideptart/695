@@ -25,6 +25,9 @@ REPLICAS = {
     # 14:03 one above, so the same placeholder and the same live md5.
     "../live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js":
         "93518945669af4363c6c261adae54400",
+    # The 22 Sep 11:40 rewrite. Same placeholder, a different live file.
+    "../live-bytes-181/20260922T1412Z/var/www/prod/socket-api/dist/src/index.js":
+        "f5d4d2f16ec7c518ad6079fb29da4174",
 }
 
 REMOTE = r"""sed -n 's/^PRIVATE_CALL_SECRET=//p' /var/www/prod/default-api/.env | head -1 | tr -d '\r\n'"""
