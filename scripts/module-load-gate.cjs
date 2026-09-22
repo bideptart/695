@@ -188,28 +188,40 @@ if (!fs.existsSync(marker)) {
  * ... = require(...)` moved BELOW the line that reads it. It parses; only
  * loading it throws.
  * ------------------------------------------------------------------------ */
+const REQUIRE_LINE = /^const ([A-Za-z0-9_$]+) = (?:__importDefault\()?require\(/;
 let plantedFile = null;
 if (CONTROL) {
   const candidates = SHAPE.routerDirs
     .map((d) => path.join(DIST, d))
     .filter((d) => fs.existsSync(d))
     .flatMap((d) => fs.readdirSync(d).filter((n) => n.endsWith('.js')).map((n) => path.join(d, n)));
-  const victim = candidates.find((f) => {
-    const lines = fs.readFileSync(f, 'utf8').split('\n');
-    const req = lines.findIndex((l) => /^const [A-Za-z0-9_$]+ = (__importDefault\()?require\(/.test(l));
-    return req >= 0 && lines.length > req + 2;
-  });
+  /* A shape with no router directory (crm-integration-api is one bundle) still
+     has an entry, and the entry is what gets loaded. */
+  for (const entry of SHAPE.entries) {
+    const f = path.join(DIST, entry);
+    if (fs.existsSync(f)) candidates.push(f);
+  }
+  const victim = candidates.find((f) => REQUIRE_LINE.test(
+    fs.readFileSync(f, 'utf8').split('\n').find((l) => REQUIRE_LINE.test(l)) || ''));
   if (!victim) {
-    console.error('  REFUSED: no router in this replica to plant the control in.');
+    console.error('  REFUSED: no module in this replica to plant the control in.');
     process.exit(2);
   }
   plantedFile = victim;
+  /* THE PLANT. The original version MOVED the require below every use, which is
+     exactly what happened to campaignRoute.js. It is not deterministic across
+     services: tenant-api's single router uses its requires only inside class
+     methods that nothing calls at load, so the moved line threw nothing and the
+     control passed a gate that had caught nothing. Reading the binding on the
+     line ABOVE its own `const` is the same fault — a use before the
+     initializer — and it throws in any module, in any service. */
   const lines = fs.readFileSync(victim, 'utf8').split('\n');
-  const at = lines.findIndex((l) => /^const [A-Za-z0-9_$]+ = (__importDefault\()?require\(/.test(l));
-  const [moved] = lines.splice(at, 1);
-  lines.push(moved);                       // the require now FOLLOWS every use
+  const at = lines.findIndex((l) => REQUIRE_LINE.test(l));
+  const name = lines[at].match(REQUIRE_LINE)[1];
+  lines.splice(at, 0, `${name}; /* MCM control: a top-level use above its own require */`);
   fs.writeFileSync(victim, lines.join('\n'));
-  console.log(`  planted a temporal dead zone in ${path.relative(DIST, victim)}`);
+  console.log(`  planted a temporal dead zone in ${path.relative(DIST, victim)}: `
+    + `"${name}" is read one line above its own require`);
   const check = require('child_process').spawnSync('node', ['--check', victim], { encoding: 'utf8' });
   console.log(`  node --check on the planted file: exit ${check.status}  <- this is why node --check is not enough`);
 }

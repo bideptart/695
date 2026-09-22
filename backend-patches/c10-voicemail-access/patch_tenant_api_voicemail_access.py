@@ -73,6 +73,11 @@ ACCEPTED = {
         # anchors still match exactly once; only the whole-file md5 moved.
         "c5ed107eacb8cbc37483487ca08c39cb": "live on 181 since 22 Sep 11:55:26"
                                             " - the peer's self_only filter, no package applied",
+        # MEASURED 22 Sep 2026 by running c2's fixed tenant half against a copy
+        # of the c5ed107e read. This is the position the deploy log said could
+        # not be computed yet, because c2 refused on that base; it can now.
+        "553a7345796bb2bb8bfd05d8f7615ee3": "that same c5ed107e base after"
+                                            " c2-recordings-scope - the ORDER position",
     },
     VOICEMAIL: {
         "47e337e9b256a24105a6a78e4f5a6f18": "live on 181; no other package patches this file",
