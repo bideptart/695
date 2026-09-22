@@ -1193,7 +1193,7 @@
         "utils/tenantRecordingScope.js": "installed by the same package, beside the one above.",
         "utils/recordingRowHandler.js": "installed by the same package, beside the two above.",
         "middlewares/TenantAuthMiddleware.js": "the same package teaches this middleware to read the queue reach headers. Its own ladder row belongs to the internal-auth requirer, which goes on the same file later.",
-        "repositories/CallListRepository.js": "the same package narrows the two call lists here. c10-voicemail-access's ladder row on this file starts from a9e890a5, which is the value c2 leaves."
+        "repositories/CallListRepository.js": "the same package narrows the two call lists here. TWO accepted bases, both proven in prove-deploy-chains.sh section 2b and documented in DEPLOY-CHAINS section 2.2: 018c9bfc -> a9e890a5 (the 07:58 read) and c5ed107e -> 553a7345 (the 14:29 read, where an office developer put a self_only clause on one of the file's two identical call-list blocks at 11:55:26 on 22 Sep). c10-voicemail-access's ladder row on this file starts from whichever value c2 leaves."
       }
     },
     {
@@ -1210,7 +1210,7 @@
         "repositories/CallListRepository.js"
       ],
       "also_written": {
-        "controllers/VoicemailController.js": "the same package also puts the scope check on the three voicemail workflow routes in this controller."
+        "controllers/VoicemailController.js": "the same package also puts the scope check on the three voicemail workflow routes in this controller. 47e337e9 -> 1c0e0a1e from either tenant base."
       }
     },
     {
