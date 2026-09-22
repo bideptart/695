@@ -277,15 +277,15 @@ authentication, and the rotation in step 31 is what closes it.**
 > field, `acting_for_domain`.
 
 ### 4.1 · The three steps this round adds to the ORDER, and the two log fixes
-
-Steps continue the numbering of the table above. Every one ships in report and
+These three sit BETWEEN step 37 and step 38 of the table above: they chain on step 37 and
+must be on the box before the step-38 watch day begins, so that day observes them too. They are numbered 37a–37c so the rotation steps 39–41 above keep their numbers. Every one ships in report and refuses nothing on the day it lands.
 refuses nothing on the day it lands.
 
 | step | do |
 |---|---|
-| 39 | `apply-socket-relay-field-allowlist.sh --apply`, restart socket-api. e26 — D-R3(a) and D-R4. Chains on step 37. Expect one `relay-tenant` / `no-acting-for-domain` line per internal relay call, and nothing refused while `INTERNAL_CALL_ENFORCE` is unset |
-| 40 | `apply-socket-internal-gate-fail-closed.sh --apply`, restart socket-api. e27 — D-R3(b). **Read the one `[MCM_INTERNAL_GATE]` start-up line before anything else.** If it appears, the process has no secret and the credential test now says no to everything — which refuses nothing until a switch is flipped, and must be fixed before one is |
-| 41 | `apply-socket-transcribe-login-removed.sh --apply`, restart socket-api. e30 — D-R5. Watch `socket-login-removed` for a full working day; it must stay 0, with `connectionRegister` as the control |
+| 37a | `apply-socket-relay-field-allowlist.sh --apply`, restart socket-api. e26 — D-R3(a) and D-R4. Chains on step 37. Expect one `relay-tenant` / `no-acting-for-domain` line per internal relay call, and nothing refused while `INTERNAL_CALL_ENFORCE` is unset |
+| 37b | `apply-socket-internal-gate-fail-closed.sh --apply`, restart socket-api. e27 — D-R3(b). **Read the one `[MCM_INTERNAL_GATE]` start-up line before anything else.** If it appears, the process has no secret and the credential test now says no to everything — which refuses nothing until a switch is flipped, and must be fixed before one is |
+| 37c | `apply-socket-transcribe-login-removed.sh --apply`, restart socket-api. e30 — D-R5. Watch `socket-login-removed` for a full working day; it must stay 0, with `connectionRegister` as the control |
 | L1 | `apply-chat-config-log-redaction.sh --apply`, restart chat-api. e28 — half of D-R2 |
 | L2 | `apply-default-alert-error-redaction.sh --apply`, restart default-api. e29 — the other half |
 
