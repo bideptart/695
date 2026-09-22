@@ -97,8 +97,13 @@ DIALPLAN_REPLACEMENT = '''    onnet = onnet_leg(dest, caller_id, caller_name, pa
     #     already costs the DESTINATION company an inbound channel. Charging the
     #     caller as well would spend two ceilings on a call that costs nothing.
     #   * a transfer - the call is already up and already counted. The inbound
-    #     limiter exempts transfers for the same reason; this one now matches it
-    #     rather than being the odd one out.
+    #     limiter in build_inbound_dialplan does the same (`[] if transfer else
+    #     limit_actions(...)`); this one now matches it rather than being the odd
+    #     one out. `transfer_dialled` needs no separate test: the only call site
+    #     that passes it also passes transfer=True, so it is already covered.
+    #
+    # The international limiter below still counts both, which is pre-existing
+    # and deliberate to leave alone here - three limiters, two transfer policies.
     #
     # Fail-open at every step: an empty list whenever the allowance cannot be
     # worked out, and a failure inside the guard can never stop the call.
