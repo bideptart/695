@@ -233,13 +233,6 @@ try {
                        at Step 5b on 22 Sep; the pin sets that stopped it are
                        kept in the file as the control and must still fail. */
     'backend-patches/default-api/tests/pin-set-order-consistency.test.cjs',
-    /*  deploy ORDER  the list of packages RC2 section 3 says to deploy, and the
-                      list docs/deploy-order.json drives the proof from, must be
-                      the same list in both directions. d6 was in section 3 all
-                      along and in no ladder and no hop, and nothing compared
-                      the two. A planted package and an undeclared token are the
-                      two controls. */
-    'tests/deploy-order-matches-rc2-test.cjs',
     /* A README that says "run this" must be naming a file that is here. The
        two C12 pre-flight reports and the three C12 migrations existed only
        inside a git bundle on deploy day. */

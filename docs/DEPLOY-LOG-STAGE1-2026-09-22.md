@@ -1618,3 +1618,237 @@ migrations belong in the package directory as files, or §10 must say they come
 out of the bundle and how. Neither was done here — a deployer rewriting a
 release package on the day is how a release stops being the thing that was
 tested.
+
+---
+
+## STOPPED at the reorder gate — `DEPLOY-CHAINS` does not name d6's hop
+
+The coordinator's gate for the REORDER remedy was: confirm `DEPLOY-CHAINS` names
+**both** hops on `controllers/Tenant/TenantController.js` — queue-series
+(`11feac22` → `94401c96`) **and then** d6 (`94401c96` → *value*). If d6's
+post-md5 at that position is not named, **stop**.
+
+**It is not named.** Searched four ways on the branch at `2554d1b0`:
+
+| search | result |
+|---|---|
+| `grep 'TenantController\.js'` in `DEPLOY-CHAINS` | **2 lines** — the inventory row at :67, and ladder row 14 `11feac22 → 94401c96`. No d6 row |
+| `grep 'TenantDepartmentController'` — d6's **second** file | **0 hits** in `DEPLOY-CHAINS` |
+| `grep 'ba9bf891\|d5ba3a07'` — d6's two measured outputs — across `docs/*.md` | found **only** in this deploy log, where they are marked *"measured"* precisely because no release document publishes them |
+| `grep '94401c96'` | ladder row 14 and RC2 §3:294 — in neither case is d6 named as following it |
+
+So **`d6-menu-delete-keeps-routing` is in the ORDER at Step 5c but neither of
+its two files appears in any ladder.** The chain proof reports 360/0 and is
+green *because it has no row to fail*: it has never visited either file.
+
+**This is the same structural defect as `c6b/user-controller` earlier today** —
+a package the ORDER names whose file movements the ladder does not model. Two
+different files, two different packages, one root cause. A green chain proof
+does not mean a hop is proven; it means the hops the ladder holds are proven.
+
+### Nothing was written, and the sequence was not started
+
+Step (4c) would have applied d6 onto `94401c96` — a base it has never been run
+against — and compared the result to a value that does not exist. By then steps
+(1)–(3) would already have rolled back e13, applied the queue-scope guard and
+re-applied e13, so a surprise at (4c) would have stranded the remedy half-done
+on a router file, on top of 22 unloaded patches.
+
+| file | md5, unchanged | |
+|---|---|---|
+| `routers/tenantRoute.js` | `e1edd175` | e13, as before |
+| `controllers/Tenant/TenantController.js` | `ba9bf891` | d6, as before |
+| `constants/workdayPermissions.js` | `67a1f95d` | e01 |
+| `middlewares/WorkdayPermissionGuard.js` | `a6153afc` | e03 |
+| `routers/callQueueRoute.js` | `178cbcf1` | e04 |
+
+`find /var/www/prod/default-api/dist -newermt '2026-09-22 10:53:00'` → **0**.
+*Positive control*, the same search at **10:52:00** → returns
+`RetentionSweepService.js` and `VoicemailPinPolicy.js`, the last writes of the
+batch. The zero is a measurement.
+
+### What the two cc-authz `--check` runs did establish
+
+Run before any rollback, exactly as instructed, and both wrote nothing:
+
+**`patch_queue_scope_guard.py`** accepts **four of its five** files at today's
+positions, naming each one:
+
+| file | md5 | the patcher's own label |
+|---|---|---|
+| `constants/workdayPermissions.js` | `67a1f95d` | *after c1-guard-dist e01* |
+| `middlewares/WorkdayPermissionGuard.js` | `a6153afc` | *after e03* |
+| `routers/callQueueRoute.js` | `178cbcf1` | *after e04* |
+| `TenantRouter/tenantQueueAlerts.js` | `b5327ef1` | *live; no other package* |
+| `routers/campaignRoute.js` | `f3cf7e79` | *live; no other package* |
+
+The fifth refuses with the right diagnosis: *"This is an ORDERING mistake, not a
+stale patcher. That package goes AFTER this one. Roll it back, run this, then
+run it again. Do NOT regenerate this patcher."*
+
+**`patch_tenant_queue_series_scope.py`** refuses `ba9bf891`, and its note —
+*"live on 181; nothing in the order patches this file before this hop"* — is
+falsified by d6, which patched that file at 10:49:15.
+
+> **For the builder handoff, not edited here:** the ORDER needs d6 (5c) listed
+> **after** cc-authz's default-api half. This log does not touch the release
+> document.
+
+---
+
+## C12's pre-flight reports — one clean, one that CANNOT RUN
+
+### `c12-default-office-report.js` — **CLEAN**, exit 0
+
+Run from the staged `2554d1b0` package on **181**:
+
+```
+72 companies examined.
+  exactly one default : 72
+  no default          : 0
+  more than one       : 0
+  no locations at all : 0
+
+Nothing was changed. This script has no write path.
+```
+
+### `c12-extension-collisions.js` — **CANNOT RUN**: it needs its own migration's columns
+
+```
+Unknown column 'extension_pool_start' in 'field list'
+```
+
+Its first query is
+`SELECT uuid, name, db_name, extension_pool_start, extension_pool_end FROM companies …`.
+
+**Measured on 181, with a control:**
+
+| | |
+|---|---|
+| `companies.extension_pool_start` + `extension_pool_end` in `information_schema.columns` | **0** |
+| *positive control* — `uuid`, `name`, `db_name`, the other columns the same query selects | **3** |
+| references to `extension_pool_start` in `migrations/20260921100000-c12-extension-pool.js` | **4** |
+
+So the zero is real, and **the columns are created by the very migration this
+report is supposed to gate.** README §10 step 1 says to run both reports and
+read them, and only then run the three migrations. **The collisions report
+cannot be run before the migration it guards.** That is circular, and it is a
+hard blocker for Step 9.
+
+### The 43-minute "slow report" was this failure wearing a disguise
+
+The first run appeared to hang: **43 minutes, 0.0% CPU**, process state `Sl`,
+and — the measurement that settled it — **no active query in
+`information_schema.processlist`** (only the daemon and my own SELECT). It had
+already failed on the first query within seconds and was sitting on a promise
+that never resolved; the `| tail -45` pipe meant the one error line never
+surfaced. It was killed. It is a **SELECT-only** script with no write path, so
+killing it mid-run was safe, and the write control above confirms it left
+nothing.
+
+> Two smaller things worth fixing with it: the script has **no connect/query
+> timeout**, so a failure presents as an indefinite hang rather than an error;
+> and README §10 gives no hint that these reports need
+> `NODE_PATH=/var/www/prod/default-api/node_modules` and the service's `.env`
+> in the environment. Neither credential was printed at any point.
+
+### Consequence for Step 9 / 9b
+
+**Step 9's migrations are NOT run, and Step 9/9b are NOT attempted.** The gate
+is *"both reports clean"*; one is clean and the other cannot execute. Running the
+extension-pool migration to make its own pre-flight report runnable would invert
+the safety order — the report exists to decide *"which of two people keeps
+extension 2001"*, and the README is explicit that this is the business's
+decision and must be read by a human **first**.
+
+---
+
+### Step 10 — `crm-integration-api` (S-2 cross-tenant CRM overwrite) · **DEPLOYED**
+
+Taken forward while both default-api blockers sit with a builder, because this
+is an independent service with its own reload. From the staged `2554d1b0` tree
+on **181**.
+
+`show calls count` at the reload moment: **20 total** — logged for the record
+though `crm-integration-api` is off the call path entirely (it listens on
+`*:3012` and no FreeSWITCH path reaches it).
+
+| Patcher | file | before | after | expected | |
+|---|---|---|---|---|---|
+| `patch_crm_owner_scope.py` | `dist/src/index.js` | `7039913a66eff03573243950c20b8c16` | `19220599d969393feb522ba5621e6c12` | `19220599` | OK |
+| `patch_integration_health.py` | same | `19220599d969393feb522ba5621e6c12` | `7100483292c41b67ca66a020a664300d` | `71004832` | OK |
+
+Each `--check` first (exit 0), then `--apply`. The first reported its control —
+*"1 occurrence(s) of the 404 message"* — and both anchors at exactly 1
+(`findOne`, `findOneAndUpdate`); the second reported `position: after
+patch_crm_owner_scope.py`, so the chain was read, not assumed.
+
+| | |
+|---|---|
+| `node --check` | passed, by each patcher and again by hand |
+| backups | `index.js.bak-crmownerscope-20260922-114700`, `index.js.bak-integration-health-20260922-114712` |
+| idempotence | both re-applied: `ALREADY APPLIED (marker MCM_CRM_OWNER_SCOPE_V1 present)` and `ALREADY APPLIED marker 'token_expired' present`, `md5 unchanged: 71004832…`, `unchanged True` |
+
+**Reverse:** `rollback-crm-owner-scope.sh`, `rollback-integration-health.sh`,
+in reverse order.
+
+#### The reload, and the proof
+
+`pm2 reload crm-integration-api --update-env` → `[PM2] [crm-integration-api](4) ✓`
+
+| | |
+|---|---|
+| before | pid 258894, started 2026-09-18 11:30:39 UTC |
+| after | pid **2119490**, started **2026-09-22 11:48:30 UTC**, `restarts` 2 → **3**, `unstable restarts` **0** |
+| patched file mtime | 2026-09-22 **11:47:00** |
+| process newer than the file? | **yes** — 11:48:30 > 11:47:00, and > the 11:47:12 apply stamp |
+
+> **A small honesty note on that mtime.** The second patcher's backup stamp is
+> `114712`, yet the file's mtime reads `11:47:00.528`. The patcher evidently
+> writes in a way that does not carry the second write's clock forward. It makes
+> no difference to the proof — the process start is later than **both** times —
+> but the mtime alone would have understated when the file last changed, and
+> that is worth knowing before anyone leans on it as the only evidence.
+
+Confirmed the listening socket belongs to the new process: `ss -ltnp` shows
+`*:3012` held by **pid 2119490**, the reloaded pid.
+
+#### Clean start, with a control
+
+`/root/.pm2/logs/crm-integration-api-out-4.log`:
+`Express is listening at http://localhost:3012` / `Connected to database`.
+
+| the 41-line error log | |
+|---|---|
+| `throw\|Cannot find module\|MODULE_NOT_FOUND` | **0** |
+| *positive control* — `^ZohoRepository` in the same file | **5** |
+| written to the error log since the reload (11:48:30) | **0 files** |
+
+The first control attempt here would have been the same mistake as earlier in
+this log — a zero over a span with nothing in it. `ZohoRepository` was picked
+**after** measuring what the file actually contains.
+
+#### Probes, all read-only
+
+| probe | result | meaning |
+|---|---|---|
+| `GET http://127.0.0.1:3012/` | **200** | the service answers |
+| `GET http://127.0.0.1:3012/zz-not-a-route-control` | **404** | the negative control — the 200 is a real route, not a catch-all |
+| `GET https://api2.mycountrymobile.com/api/user/cards` | **401** | the platform control, unchanged all day |
+
+> `crm-integration-api` is **not published through nginx** — `grep` for `3012`
+> across `/etc/nginx/` returns nothing, and three guessed paths
+> (`/crm/settings`, `/settings`, `/api/crm/settings`) all answer 404. It is
+> reached service-to-service, not from the internet, so there is no external
+> 401 to show for it and none is claimed.
+
+#### The package's own post-deploy checks — both exit 0
+
+| script | exit | what it proved |
+|---|---|---|
+| `tests/verify-crm-owner-scope.sh` | **0** | `marker MCM_CRM_OWNER_SCOPE_V1 in bundle: 2 (0 unpatched, 2 patched)` — **both** filters carry `companyId` and `createdById`. The script states why two matter: *"the findOne and the findOneAndUpdate run as separate queries with nothing between them, so a scope on one of them is not a scope."* Section 6 (who owns what) skipped itself — no readable mongo config — and said so rather than printing a false all-clear |
+| `tests/verify-integration-health.sh` | **0** | showed the before/after shape side by side; `is_connected: true` identical in both lists, with `expires_at`, `last_synced_at` and `token_expired` added. *"Nothing was written. Nothing was restarted. No provider was contacted."* |
+
+**Status: DEPLOYED.** Not LIVE VERIFIED — proving the cross-tenant overwrite is
+actually refused needs two real CRM tenants and a genuine write attempt, which
+is the auditor's, and no write was sent from here.

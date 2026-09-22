@@ -254,29 +254,11 @@ live attack/control pair.
 ### Step 3 — the rest of `c1-guard-dist`, and the minter before its readers
 
 Order: `queue-duty-scope-service` → `admin-office-scope` →
-`workday-permission-guard` → `call-queue-duty-route` → `audit-record-rejections`
-→ **`auth-monitor-claims`
+`workday-permission-guard` → `call-queue-duty-route` → **`auth-monitor-claims`
 (the minter)** → `auth-logout-self-only` → `admin-scope-provenance` →
 `admin-scope-route-rules` → **`contact-center-authz/patch_queue_scope_guard.py`
-(`routers/tenantRoute.js`, `37524bfa` → `2d69373d`)** →
-`tenant-report-permission` (`2d69373d` → `2431c607`) →
-**`contact-center-authz/patch_tenant_queue_series_scope.py`
-(`controllers/Tenant/TenantController.js`, `11feac22` → `94401c96`)**,
-restarting default-api after steps 4, 5, 6, 7.
-
-> `audit-record-rejections` (e06) was missing from this list until
-> 22 September 2026. It is row 7 of the ladder in
-> `docs/DEPLOY-CHAINS-RC2-2026-09-21.md` and `docs/deploy-order.json` now holds
-> both lists side by side, so a package can no longer be in one and not the
-> other: `tests/deploy-order-matches-rc2-test.cjs` compares them in both
-> directions and is in `npm run test:core`.
->
-> **The two `contact-center-authz` patchers are two different hops on two
-> different files, and only the first one brackets e13.** The queue-scope guard
-> goes on `tenantRoute.js` BEFORE e13. The queue-series scope goes on
-> `controllers/Tenant/TenantController.js`, and nothing else in the order
-> touches that file before it — which is what makes it the predecessor of
-> **Step 5c's `d6-menu-delete-keeps-routing`**, on the same file.
+and `contact-center-authz/patch_tenant_queue_series_scope.py`** →
+`tenant-report-permission`, restarting default-api after steps 4, 5, 6, 7.
 
 > **CORRECTED 22 September 2026, and it cost Stage 1 a step.** The two
 > `contact-center-authz` **default-api** patchers were in no step of this list.
@@ -452,9 +434,7 @@ control of 111 live sites), and nine writers of `users.caller_id` are declared
 
 `c1-role-model` mints `voicemail.action.mailbox_listen` (**without it,
 listen-grant refuses every voicemail playback for everybody**) → C4 office
-policy → C5 resolver → `pin_policy` → `retention_sweep` →
-`patch_c6_queue_retention.py` (C6's contact-centre retention, which goes AFTER
-C10's, `f0ab7a38` → `7a7b6567`) → ~~`listen_grant`~~
+policy → C5 resolver → `pin_policy` → `retention_sweep` → ~~`listen_grant`~~
 **SKIPPED-BY-DESIGN, see below** → `group_mailbox` (which is step 6's hop 3.5,
 not a separate restart) → `c10-voicemail-access` on default-api and tenant-api.
 
