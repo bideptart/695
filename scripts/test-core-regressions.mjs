@@ -85,6 +85,13 @@ try {
   for (const name of ['audit-outcome-dist.test.cjs', 'audit-trail-dist.test.cjs', 'audit-reason-dist.test.cjs']) {
     run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests', name)]);
   }
+  /* entity_uuid  the column MEDIA_RULES writes a recording FILE NAME into is
+     varchar(36), so every recordings.play insert on 181 throws "Data too long"
+     and C9 records nothing for recordings. The widening is rehearsed on a real
+     MySQL 8.4 server built from 181's own SHOW CREATE TABLE: the failure
+     reproduced, the fix proven, a second up a no-op, and down REFUSING while a
+     value would not fit. SKIPS where docker or the image is missing. */
+  run(process.execPath, [join(root, 'backend-patches/default-api/audit-outcome/tests/entity-uuid-width.test.cjs')]);
   /* C10's two Python suites. The switch half of voicemail is Python on the
      switch, and its patchers are Python too, so there is no honest way to make
      either of them a .cjs — and leaving them out of the gate would mean the

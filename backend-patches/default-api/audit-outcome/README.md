@@ -40,14 +40,20 @@ route only, it is **4 × 401**; the 10 is the wider `/api/media/` surface. The
 
 ```
 apply-audit-outcome-columns.sh   STEP 1. The two columns. --check by default.
+apply-entity-uuid-width.sh       STEP 1b. entity_uuid 36 -> 255. --check by
+                                 default, --reverse refuses a truncation.
 apply-audit-outcome.sh           STEP 2. The dist patch. --check by default.
 patch_audit_outcome.py           The file surgery step 2 drives. Idempotent.
 install/helpers/auditOutcome.js  NEW file the patch installs, as
                                  dist/helpers/auditOutcome.js on 181. Named
                                  install/ because the repo gitignores dist/.
 src/…                            The source twin, as written on 215.
-migrations/…                     The same two columns, as a repo migration.
-tests/…                          25 tests, in the frontend gate.
+migrations/…                     The same two columns, and the entity_uuid
+                                 widening, as repo migrations.
+live/…                           181's own SHOW CREATE TABLE, read read-only,
+                                 dated. The rehearsal's input.
+tests/…                          25 tests plus the entity_uuid rehearsal on a
+                                 real MySQL 8.4 server, in the frontend gate.
 expected/pre.md5                 The three md5s the patch is written against.
 ```
 
@@ -67,6 +73,11 @@ columns exist. The ordering is enforced by the script, not only by this file.
 bash apply-audit-outcome-columns.sh --check
 bash apply-audit-outcome-columns.sh --apply
 bash apply-audit-outcome-columns.sh --apply     # must print ALREADY APPLIED
+
+# STEP 1b - entity_uuid, 36 -> 255. See the section below for why.
+bash apply-entity-uuid-width.sh --check
+bash apply-entity-uuid-width.sh --apply
+bash apply-entity-uuid-width.sh --apply         # must print ALREADY APPLIED
 
 # STEP 2 - the files. Same shape.
 bash apply-audit-outcome.sh --check
@@ -100,6 +111,69 @@ tests this behaviour was agreed against:
 | other 4xx | only if the rule sets `record_rejections: true` | `rejected` |
 | 5xx | yes | `failed` |
 | 1xx, or no usable status | no | — |
+
+## STEP 1b - entity_uuid is too narrow for what this package writes into it
+
+**Found by deploying Step 0 on 22 September 2026, on 181.** This is the one
+action C9 exists for, and it was still recording nothing.
+
+```
+[AUDIT] failed to record recordings.play for company f0cf5eb8-...:
+        Data too long for column 'entity_uuid' at row 1
+```
+
+`company_audit_logs.entity_uuid` is `varchar(36)` - a uuid - but `MEDIA_RULES`
+puts a recording FILE NAME in it: `entity: (r) => r.params?.file_name`,
+`dist/middlewares/AuditTrail.js:260` on 181. The mismatch is **latent in the
+bytes that were already there**, not introduced by this release: the identical
+arrow function is in the pre-image, `AuditTrail.js.bak.20260922T084035Z:162`.
+Before Step 0 the listener returned early on a 302, so the insert was never
+attempted and nothing showed. Step 0 removed that early return, so the insert is
+attempted and throws every time.
+
+**Measured on 181, with a control.** 39 `[AUDIT] failed to record` lines in
+`/root/.pm2/logs/default-api-error-23.log`, every one of them `recordings.play`
+and no other action; `SELECT COUNT(*) WHERE action='recordings.play'` is 0. The
+zero is a real absence and not a search in the wrong place: the same file yields
+365,219 lines matching `companyPolicy:`.
+
+It is caught - `AuditLogService.js:127` wraps the insert in try/catch - so
+nothing 500s and the customer sees nothing. But **C9's headline outcome, "a
+refused or redirected recording open is now in the audit trail", is FALSE on
+181 for any file name longer than 36 characters, which is all of them.**
+
+**NOT clipped in `AuditLogService.js`.** Clipping `entity_uuid` the way
+`summary` is already clipped was the cheap fix and it is the wrong one:
+`entity_uuid` is what an auditor follows back to the thing that was touched, a
+clipped file name is a broken reference, and the column is part of
+`company_audit_logs_entity (company_uuid, entity_type, entity_uuid)`, so two
+different recordings would index as one.
+
+**What it costs, said rather than hidden.** utf8mb4 makes 36 characters 144
+bytes and 255 characters 1,020, which crosses the 256-byte boundary where a
+varchar needs a longer length prefix. MySQL therefore cannot do this INSTANT or
+INPLACE: it is **ALGORITHM=COPY, LOCK=SHARED**. On 181's 752 rows it is
+sub-second - 220 ms in the rehearsal - and writes to this one table wait for it
+while reads do not. The index survives: 144 + 160 + 1,020 bytes is about 1,327,
+well inside InnoDB's 3,072-byte DYNAMIC limit, and the rehearsal asserts the
+index still carries the column afterwards rather than assuming it.
+
+**The reverse refuses rather than truncating.** `--reverse` (and the
+migration's `down`) counts the rows that would not fit in 36 characters and
+stops if there are any, naming the count and the longest value. Restoring a
+dump taken before the widening is the reverse that loses no evidence, and the
+apply script takes one in the same command that alters the table.
+
+**Rehearsed, not asserted.** `tests/entity-uuid-width.test.cjs` starts a real
+MySQL 8.4 container, creates the table from
+`live/company_audit_logs.181.20260922.ddl.sql` - 181's own `SHOW CREATE TABLE`,
+read read-only - and then: reproduces the "Data too long" failure with a
+36-character insert beside it as the control, runs `up`, inserts the same
+95-character file name and reads back all 95 characters, runs `up` again and
+compares `SHOW CREATE TABLE` byte for byte, proves `down` refuses while the long
+row is there, and proves `down` returns the table to 181's shape once it is
+gone. 23 checks. It is in `npm run test:core` and skips with 77 where docker is
+not available.
 
 ## The limit, stated rather than hidden
 
