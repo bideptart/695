@@ -1017,3 +1017,179 @@ internal-auth **sender** was never applied to default-api, so the **requirer**
 on tenant-api must not be applied either — in that order the recording and
 voicemail calls between the two services would 401. Both halves are still
 absent, which is the safe pairing.
+
+---
+
+# RESOLVED ON 215 — 22 September 2026, by the builder. Status: TESTED.
+
+Written by a different session from the one that kept the log above. **Nothing
+in this section was applied to 181.** Every md5 below was produced on **215**,
+by the real patchers, against the committed replica of 181's bytes. The only
+thing read from **181** was `SHOW CREATE TABLE company_audit_logs`, the pm2
+error log and `dist/middlewares/AuditTrail.js` — all read-only, nothing
+written, nothing left behind.
+
+Branch `release/customer-account-rc2-20260921`, three commits on top of
+`287a34db`:
+
+| sha | what |
+|---|---|
+| `3fe1d7d0` | C7 before c6b: both pin sets re-cut to the one order RC2 §3 can run |
+| `84fb2b20` | the check that would have caught it, plus the four documents that disagreed |
+| `151f4b8e` | `entity_uuid` 36 → 255, with its rehearsal on a real MySQL 8.4 server |
+
+## ITEM (2) — the C7 / c6b conflict. The ORDER is C7 FIRST.
+
+The log above is right that both sets had to be re-cut in one change, with a
+proof that exercises `c6b/user-controller`. Both are done.
+
+**The two candidate orders were measured, and they CONVERGE.** C7's anchor
+block is the delete block at `:817-898`; c6b/user's five anchors are the
+require line and four sites past `:2300`. They are disjoint regions, so
+whichever runs first the file ends up on the same bytes, and **neither order
+re-cuts a single anchor** — each anchor still matches by content exactly once
+at every position. Measured on the replica:
+
+| order | ladder |
+|---|---|
+| **A (chosen)** C7 then c6b | `fbf01b0c` → C7 `739699b9` → c6b/user **`1accce1e`** → c6b/routing `4f182a38` |
+| B c6b then C7 | `fbf01b0c` → c6b/user `1e66fc73` → C7 **`1accce1e`** → c6b/routing `4f182a38` |
+
+**A is chosen** because it is RC2 §3 unchanged (C7 at Step 5b, the C6 writers
+at Step 7), because `DEPLOY-CHAINS` row 18 already said `fbf01b0c` → `739699b9`
+and that number is now reproduced, and because **181 is already sitting on
+C7's position**. Nothing has to be rolled back to start.
+
+Because the orders converge, `c6b/person-delete-routing`'s pins (`21c49b54`,
+`1accce1e`) did not move and `c12-service-half`'s `4f182a38` did not move.
+Only two sets changed:
+
+| package | accepted set now | what left it |
+|---|---|---|
+| `c7-delete-keeps-routing` | `b346ec06` (the original live read) · **`fbf01b0c`** (Step 5b) | `0889f2dd` and `1e66fc73` — both named c6b/user as a predecessor, which the ORDER puts after C7 |
+| `patch_c6b_user_controller.py` | `d30bd3c6` (live + C7, the lane's base) · **`739699b9`** (Step 7) | `b346ec06` and `fbf01b0c` — both are pre-C7, and both are now refused **by name**: `"ORDER: c7-delete-keeps-routing … then this one"`, not by md5 |
+
+`--accept-md5` is also declared in argparse now, in C7 and in `_patchkit`. Both
+refusals advertised a flag argparse rejected with exit 2.
+
+### The exact commands for Step 5b onward
+
+On **181**, from `/root/mcm-deploy-stage1-20260922/` after pulling
+`151f4b8e` into the staging copy. `UserController.js` must read
+`fbf01b0c2eedcf0c9ad5831efec05d1d` before the first line, and the log above
+confirms it does.
+
+```bash
+cd /root/mcm-deploy-stage1-20260922/default-api/c7-delete-keeps-routing
+md5sum /var/www/prod/default-api/dist/controllers/UserController.js   # fbf01b0c…
+python3 patch_c7_delete_keeps_routing.py            # check, writes nothing, exit 0
+python3 patch_c7_delete_keeps_routing.py --apply    # exit 0
+md5sum /var/www/prod/default-api/dist/controllers/UserController.js   # 739699b9…
+python3 patch_c7_delete_keeps_routing.py --apply    # ALREADY APPLIED, exit 0
+```
+
+Then Step 5c (`c14`, `d6`, `d7`, the internal-auth **sender**), Step 7's C5
+chain, and then the two c6b rungs — **in this order, both at Step 7**:
+
+```bash
+cd /root/mcm-deploy-stage1-20260922/default-api/c6b-governed-writers-final
+python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api
+python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api --apply
+md5sum /var/www/prod/default-api/dist/controllers/UserController.js   # 1accce1e…
+
+python3 patchers/patch_c6b_person_delete_routing.py --root /var/www/prod/default-api
+python3 patchers/patch_c6b_person_delete_routing.py --root /var/www/prod/default-api --apply
+md5sum /var/www/prod/default-api/dist/controllers/UserController.js   # 4f182a38…
+```
+
+Step 9's `c12-service-half` then lands on `4f182a38` and produces `b0cc3ed9`.
+Rollbacks, in exact reverse:
+
+```bash
+python3 patchers/patch_c6b_person_delete_routing.py --root /var/www/prod/default-api --rollback
+python3 patchers/patch_c6b_user_controller.py --root /var/www/prod/default-api --rollback
+python3 patch_c7_delete_keeps_routing.py --rollback \
+  "$(ls -1t /var/www/prod/default-api/dist/controllers/UserController.js.bak-c7-delete-keeps-routing-* | head -1)"
+```
+
+### What proves it, on 215
+
+- `bash scripts/prove-deploy-chains.sh <dir outside the repo>` — **exit 0, 337
+  checks, 0 failed, 59 rollbacks in exact reverse**, the replica byte-for-byte
+  back and nothing left behind. All three hops now assert **both** ends; before
+  this change the two c6b rows were in the other order with `-` for every
+  expected md5, which is why the collision was invisible.
+- The order control, in place, on the bytes 181 holds today: `c6b/user` driven
+  against the replica at `fbf01b0c` must exit **3**, move no byte and name C7.
+  It does.
+- `backend-patches/default-api/tests/pin-set-order-consistency.test.cjs`, in
+  `npm run test:core`: every accepted md5 stands for a POSITION, and that
+  position's predecessors must be a subset of what the ORDER puts before the
+  package. **Its control is the pre-fix pin sets**, kept in
+  `live-file-deploy-order.json`, which it must still report as a contradiction
+  — and does, naming both halves.
+
+### `DEPLOY-DAY-PREP` §4b's `1accce1e` — now corrected, and it was never C7's
+
+`1accce1e` is the file after C7 **and** `patch_c6b_user_controller.py`. C7
+alone, at Step 5b, produces `739699b9`. The prep document now says so, and
+`DEPLOY-CHAINS` row 35 — which still read `739699b9` → `5458ccad` — is
+corrected to `4f182a38` → `b0cc3ed9`, the numbers the proof script prints.
+
+## ITEM (3) — the `entity_uuid` migration is written, and rehearsed
+
+`backend-patches/default-api/audit-outcome/`:
+
+| file | what |
+|---|---|
+| `migrations/20260922093000-company-audit-logs-entity-uuid-width.js` | `up` reads the current width first and no-ops at ≥255. `down` counts the rows that would not fit in 36 and **throws**, naming the count and the longest |
+| `apply-entity-uuid-width.sh` | the same change in the shape 181 runs: `--check` by default, backup in the same command as `--apply`, `ALREADY APPLIED` on a second run, result read back from the database, `--reverse` refuses a truncation |
+| `live/company_audit_logs.181.20260922.ddl.sql` | 181's own `SHOW CREATE TABLE`, read read-only today |
+| `tests/entity-uuid-width.test.cjs` | the rehearsal, on a real **MySQL 8.4** container built from that DDL. 23 checks, exit 0 |
+
+**It is NOT clipped in `AuditLogService.js`.** `entity_uuid` is what an auditor
+follows back to the thing that was touched, and it is a KEY column in
+`company_audit_logs_entity`, so a clipped file name is both a broken reference
+and two recordings indexing as one.
+
+Forward and reverse, for the deployer:
+
+```bash
+bash apply-entity-uuid-width.sh --check     # reads, changes nothing
+bash apply-entity-uuid-width.sh --apply     # backs up, then ALTERs
+bash apply-entity-uuid-width.sh --apply     # must print ALREADY APPLIED
+bash apply-entity-uuid-width.sh --reverse   # refuses if any value would not fit
+```
+
+**Said rather than hidden:** utf8mb4 puts 255 characters past the 256-byte
+length-prefix boundary, so MySQL has no choice but **ALGORITHM=COPY,
+LOCK=SHARED**. 220 ms in the rehearsal; 181 has 752 rows. Writes to this one
+table wait for it, reads do not.
+
+**Re-read on 181 today, read-only:** `entity_uuid` is `varchar(36)`;
+`dist/middlewares/AuditTrail.js:260` carries `entity: (r) => r.params?.file_name`;
+the caught-failure count has reached **39**, all `recordings.play`, against a
+positive control of **365,219** `companyPolicy:` lines in the same log; and
+`SELECT COUNT(*), SUM(CHAR_LENGTH(entity_uuid)>36), MAX(CHAR_LENGTH(entity_uuid))`
+on the table gives `752, 0, 36` — no stored value is anywhere near the limit,
+because none of them ever got in.
+
+**The live test after it is applied, with its control:**
+
+```bash
+mysql -e "SELECT action, entity_uuid, CHAR_LENGTH(entity_uuid) FROM mycountrymobile_db.company_audit_logs
+          WHERE action='recordings.play' ORDER BY created_at DESC LIMIT 5"
+grep -c "failed to record recordings.play" /root/.pm2/logs/default-api-error-23.log
+```
+
+The count must stop rising and the SELECT must start returning rows with the
+whole file name. **The control** is the same SELECT on `action='people.add'`,
+which must keep returning rows either way — without it a zero would only mean
+the query was looking in the wrong place.
+
+## Status
+
+**TESTED, not CONFIRMED.** `npm run test:core` exit 0 (2 suites skipped, both
+pre-existing C12 skips), `npx tsc -b --force` exit 0,
+`bash scripts/prove-deploy-chains.sh` exit 0 with 337 checks and 0 failures.
+Nothing here is on 181. The auditor marks CONFIRMED, not the builder.
