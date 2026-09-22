@@ -11,9 +11,9 @@ patchers against a **local replica** of those bytes on 215.
 
 > **RC2 PHASE 3/4.** Every chain except the two named at the end is PROVEN, hop
 > by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`** —
-> **299 checks, 0 failures** as of phase 5 (227 in phase 3, 233 in phase 4 —
-> AUDIT D-A12: quote the number your own run prints, not a remembered one),
-> and the replica comes back
+> **323 checks, 0 failures** as of phase 6 (227 in phase 3, 233 in phase 4, 299
+> in phase 5 — AUDIT D-A12: quote the number your own run prints, not a
+> remembered one), and the replica comes back
 > byte-for-byte with nothing installed left behind. **That script is what the
 > owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 > the pins per `scripts/recut-pins-for-deploy-day.md`. It exits non-zero on any
@@ -155,6 +155,12 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 39 | `crm-integration-api` owner scope | `crm dist/src/index.js` | `7039913a` | `19220599` |
 | 40 | `crm-integration-api` integration health | `crm dist/src/index.js` | `19220599` | `71004832` |
 | 41 | **`person-office-transfer` — step 9b, new in phase 4** | `routers/userRoute.js` | `2d113c9e` (after `account-people-truth`) | `d3813123` |
+
+**Rows 42 onwards are the socket-api, esl-manager and log-fix ladders**, and
+they are in **§2.1** rather than in this table because they are a different
+service each and, for socket-api, a redacted replica whose md5s are not the live
+ones. The same run produces them: §1b `e09 → e30`, §1c `e10 → e19`, §1d `e28`
+and `e29`.
 
 Also proved in the same run: every dry run leaves the **whole-tree** fingerprint
 unchanged; `node --check` passes on every patched `.js`; the fully patched tree
@@ -339,7 +345,7 @@ hops 1–3.5 independently, and `scripts/prove-deploy-chains.sh` §5 runs it.
 
 ---
 
-## 2. `socket-api/dist/src/index.js` — first hop proven; e14/e15 V2 + call-control pending merge
+## 2. `socket-api/dist/src/index.js` — the WHOLE ladder is replayed, e09 → e30
 
 Live today `93518945…`, written at 14:03:35 by a session that is not this one,
 and **running** (pm2 started 0.27 s after the file).
@@ -372,25 +378,82 @@ The socket-api and esl-manager ladders are therefore:
 | Service | Ladder, in deploy order |
 |---|---|
 | default-api | **e20 socket internal sender FIRST** — it mints the identity the others read |
-| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → e21 → e22 → e23 |
+| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → e21 → e22 → e23 → e26 → e27 → e30 |
 | `esl-manager/lib/index.js` | e10 → e15 **V2** → e17 → e19 |
+| chat-api, default-api | e28, e29 — the two D-R2 log fixes, BEFORE the rotation |
 | default-api, tenant-api | e24, e25 — dual-secret `PrivateCallAuth`, BEFORE the rotation |
 
-**What is proven, and where, said exactly.**
-`backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` (in the core gate,
-489 checks) drives every rung through check, apply, re-apply, rollback, a
-foreign tree and its chain pin. `scripts/prove-deploy-chains.sh` replays the
-**esl-manager** ladder as a real byte ladder (§1c) and, for socket-api, proves
-the opposite (§1b): every rung REFUSES the committed replica with exit 3 and
-writes nothing. It cannot replay the socket ladder, and the reason is the
-incident, not an oversight — **every committed replica of socket-api's bundle
-is redacted** (the live internal secret was compiled into it), so its md5 is
-not the live md5 the edits pin, and replaying it would mean relaxing those
-pins. See `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`.
+### 2.1 · The ladders as bytes, exactly as today's run prints them
 
-> **`HANGUP_IDENTITY_ENFORCE` must not be flipped in this release**, whatever
-> this chain says about deploying it: socket-api emits `call-control-refused`
-> and the website handles that event nowhere. RC2 §4 lists the four call sites.
+`bash scripts/prove-deploy-chains.sh <work-dir>` — **323 checks, 0 failed, 59
+rollbacks in exact reverse.** These are the eight-character prefixes the run
+emits under `THE LADDER`.
+
+**socket-api — `src/index.js`. Every md5 here is a REDACTED md5** (see the note
+below); the ladder starts on `22228aaa`, not on the live `93518945`.
+
+| Rung | Patcher | Before | After |
+|---|---|---|---|
+| e09 | `apply-socket-monitor-scope.sh` | `22228aaa` | `e6dcc452` |
+| e14 V2 | `apply-socket-hangup-identity.sh` | `e6dcc452` | `bfaeb7a0` |
+| e16 | `apply-socket-callctl-identity.sh` | `bfaeb7a0` | `9355ece3` |
+| e18 | `apply-socket-transcript-identity.sh` | `9355ece3` | `e2df35f7` |
+| e21 | `apply-socket-internal-call-auth.sh` | `e2df35f7` | `9d2f6b7f` |
+| e22 | `apply-socket-internal-secret-source.sh` | `9d2f6b7f` | `496973a5` |
+| e23 | `apply-socket-transcribe-login.sh` | `496973a5` | `5523f251` |
+| **e26** | `apply-socket-relay-field-allowlist.sh` | `5523f251` | `4035c7bf` |
+| **e27** | `apply-socket-internal-gate-fail-closed.sh` | `4035c7bf` | `e9567674` |
+| **e30** | `apply-socket-transcribe-login-removed.sh` | `e9567674` | `c52078cf` |
+
+**esl-manager — `lib/index.js`.** This replica carries no secret and is not
+redacted, so these are the live md5s.
+
+| Rung | Patcher | Before | After |
+|---|---|---|---|
+| e10 | `apply-esl-monitor-reach.sh` | `1d1c58dc` | `0bb599e1` |
+| e15 V2 | `apply-esl-hangup-tenant.sh` | `0bb599e1` | `6e3aa236` |
+| e17 | `apply-esl-callctl-tenant.sh` | `6e3aa236` | `07109d3b` |
+| e19 | `apply-esl-transcript-tenant.sh` | `07109d3b` | `ae79d7df` |
+
+**The two D-R2 log fixes (§1d), on the 00:00 22 Sep read of 181.** Different
+services, different files, and neither chains on anything — but both must land
+**before** the rotation, or the new credential goes into the same two
+world-readable pm2 logs within hours.
+
+| Rung | Service · file | Before | After |
+|---|---|---|---|
+| **e28** | chat-api · `src/index.js` | `86e33cf1` | `ced118cd` |
+| **e29** | default-api · `services/SecurityAlertApiService.js` | `e3149d65` | `8e32e4b5` |
+
+**What is proven, and where, said exactly.**
+`backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` (in the core gate)
+drives every rung through check, apply, re-apply, rollback, a foreign tree and
+its chain pin. `scripts/prove-deploy-chains.sh` replays **both** ladders as real
+byte ladders — §1b socket-api, §1c esl-manager, §1d the two log fixes — and then
+rolls all 59 hops back in exact reverse, checking every original file is back
+byte for byte and that nothing is left behind.
+
+> **CORRECTED 22 Sep 2026.** A previous revision of this section said the script
+> "cannot replay the socket ladder" and proved "the opposite": that every rung
+> refuses the committed replica. That stopped being true when the replicas were
+> redacted with a **same-length** placeholder and each edit began naming **both**
+> generations in `require_md5` — the live bytes the patcher must accept on 181
+> and the redacted replica the harness patches. Nothing is relaxed by replaying
+> it. The ladder above is the redacted one; the live one differs only in the
+> starting bytes. See `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`.
+
+**The order refusal is the control for both ladders.** A ladder that applies in
+any order proves nothing about order, so §1b runs e21 **and** e30 against an
+unpatched replica: each must exit 3 and write not one byte. e30 is the rung with
+the most to chain on, which is why it is the second control.
+
+> **`HANGUP_IDENTITY_ENFORCE` is no longer blocked on the website — but the
+> website must be DEPLOYED FIRST.** `build/call-control-refused-ui-20260921` is
+> merged into this release: the website now listens for `call-control-refused`
+> and `call-hangup-refused` and rolls the optimistic UI back. That code is in
+> this RC and is **not on the live site**. Flipping the switch before this RC is
+> deployed still means a button that does nothing and says nothing. RC2 §4
+> carries the item-by-item honesty.
 
 `contact-center-authz/patch_socket_monitor_authz.py` (hop 3) is the one patcher
 in that package RC2 phase 4 left unpinned, for the same reason. Its two
@@ -403,7 +466,7 @@ and in `enforce` mode **it refuses every supervisor on the platform**.
 
 ---
 
-## 3. `/opt/esl-manager/lib/index.js` — first hop proven; e15 V2 + call-control pending merge
+## 3. `/opt/esl-manager/lib/index.js` — the whole ladder is replayed, e10 → e19
 
 Live today `1d1c58dc…`, changed at 14:03:32. Whether it is running **cannot be
 settled**: systemd's `ActiveEnterTimestamp` is 14:03:32 and it is reported only
