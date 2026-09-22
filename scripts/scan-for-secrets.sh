@@ -43,9 +43,42 @@ FALLBACK_PATTERN="(process\.env\.[A-Za-z_][A-Za-z0-9_]*|getenv\([\"'][A-Za-z_][A
 # exactly how the internal service secret sat in socket-api's bundle. This one
 # matches the token itself, wherever it is.
 JWT_PATTERN="ey""J[A-Za-z0-9_-]{8,}\.ey""J[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}"
+# Added 22 Sep 2026, re-audit D-R7 and D-R8.
+# HS256     the platform's internal service credential is an HS256 JWT. The
+#           generic JWT shape above already matches it, but it also matches an
+#           unsigned or RS256 token, so a scan cannot tell an operator WHICH
+#           kind it found. `ey""JhbGciOiJIUzI1NiI` is the base64 of
+#           {"alg":"HS256" and names the symmetric case outright. A symmetric
+#           token is the one nothing on this platform can revoke: see README
+#           section 8.4.
+# CLIENTSEC an OAuth client secret written as a literal. The re-audit found
+#           `client_secret:` in a tracked replica that the scan did not report.
+# PYPASS    `PASSWORD = "..."` in a python file, which is how the switch
+#           helpers carry the FreeSWITCH event-socket password.
+HS256_PATTERN="ey""JhbGciOiJIUzI1NiI[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}"
+CLIENTSEC_PATTERN="(client_secret|clientSecret|client-secret|CLIENT_SECRET)[\"']?[[:space:]]*[:=][[:space:]]*[\"'][A-Za-z0-9+/=_.~-]{16,}[\"']"
+PYPASS_PATTERN="^[[:space:]]*[A-Z_]*(PASSWORD|PASSWD|SECRET)[[:space:]]*=[[:space:]]*[\"'][^\"'[:space:]]{4,}[\"']"
 
-NAMES=('private key' 'bearer token' 'cloud key' 'basic auth token' 'connection string with a password' 'env fallback literal' 'compiled-in JWT')
-PATTERNS=("$KEY_PATTERN" "$BEARER_PATTERN" "$CLOUD_PATTERN" "$BASIC_PATTERN" "$CONN_PATTERN" "$FALLBACK_PATTERN" "$JWT_PATTERN")
+NAMES=('private key' 'bearer token' 'cloud key' 'basic auth token' 'connection string with a password' 'env fallback literal' 'compiled-in JWT' 'HS256 (symmetric) JWT' 'OAuth client secret literal' 'password literal in python')
+PATTERNS=("$KEY_PATTERN" "$BEARER_PATTERN" "$CLOUD_PATTERN" "$BASIC_PATTERN" "$CONN_PATTERN" "$FALLBACK_PATTERN" "$JWT_PATTERN" "$HS256_PATTERN" "$CLIENTSEC_PATTERN" "$PYPASS_PATTERN")
+
+# --------------------------------------------------------------------- D-R7
+# NEVER PRINT THE MATCH. The old finding lines printed the matched text, so
+# running this in CI, or pasting its output into a ticket, republished the
+# credential it exists to protect. A finding is now the path, the line number,
+# the shape that matched and the md5 of the matched LINE - enough to find it
+# and to tell two findings apart, and never the bytes themselves.
+finding() {  # finding <prefix> <shape-name> <grep -n line: path:lineno:text>
+    local prefix="$1" shape="$2" line="$3"
+    local path lineno text sum
+    path="${line%%:*}"; path="${path#./}"
+    local rest="${line#*:}"
+    lineno="${rest%%:*}"
+    text="${rest#*:}"
+    sum="$(printf '%s' "$text" | md5sum | cut -d' ' -f1)"
+    printf '   %s %s:%s  shape=[%s]  bytes=%s  md5=%s\n' \
+        "$prefix" "$path" "$lineno" "$shape" "${#text}" "$sum"
+}
 
 status=0
 
@@ -59,6 +92,9 @@ control="$(mktemp)"
   printf '#!trydef DBURL "mysql://someuser:somepassword@localhost/somedb"\n'
   printf 'const s = process.env.SOME_SECRET || "%s";\n' "0123456789abcdef0123456789abcdefAAAA"
   printf 'const t = "%s.%s.%s";\n' "ey""JhbGciOiJIUzI1NiJ9" "ey""JzdWIiOiJjb250cm9sIn0" "ZmFrZXNpZ25hdHVyZXZhbHVl"
+  printf 'const u = "%s.%s.%s";\n' "ey""JhbGciOiJIUzI1NiI6IiJ9" "ey""JzdWIiOiJoczI1NiJ9" "c2lnbmF0dXJldmFsdWVoZXJl"
+  printf 'const c = { client_secret: "%s" };\n' "abcdefghijklmnopqrstuvwxyz012345"
+  printf 'ESL_PASSWORD = "%s"\n' "planted"
 } > "$control"
 echo "== control =="
 for i in "${!PATTERNS[@]}"; do
@@ -88,7 +124,10 @@ if [ "${1:-}" = "--diff" ]; then
     hits="$(grep -nE "^\+.*${PATTERNS[$i]}" "$DIFF" || true)"
     if [ -n "$hits" ]; then
       echo "   this change adds a ${NAMES[$i]}:"
-      printf '%s\n' "$hits" | sed 's/^/     /'
+      while IFS= read -r h; do
+        [ -n "$h" ] || continue
+        finding "ADDS" "${NAMES[$i]}" "$DIFF:$h"
+      done <<< "$hits"
       status=1
     else
       echo "   none: ${NAMES[$i]}"
@@ -106,9 +145,9 @@ for i in "${!PATTERNS[@]}"; do
     [ -n "$line" ] || continue
     path="${line%%:*}"
     if allowed "$path"; then
-      echo "   ALLOWLISTED (still OPEN): $line"
+      finding "ALLOWLISTED (still OPEN)" "${NAMES[$i]}" "$line"
     else
-      echo "   ${NAMES[$i]}: $line"
+      finding "FOUND" "${NAMES[$i]}" "$line"
       found=1
     fi
   done < <(git grep -nE "${PATTERNS[$i]}" -- . ':(exclude)tests/fixtures' ':(exclude)scripts/scan-for-secrets.sh' ':(exclude).github/secret-scan-allowlist.txt' || true)
@@ -147,13 +186,16 @@ else
     printf 'DBURL "mongodb://someuser:somepassword@localhost/somedb"\n'
     printf 'const s = process.env.SOME_SECRET || "%s";\n' "0123456789abcdef0123456789abcdefAAAA"
     printf 'const t = "%s.%s.%s";\n' "ey""JhbGciOiJIUzI1NiJ9" "ey""JzdWIiOiJjb250cm9sIn0" "ZmFrZXNpZ25hdHVyZXZhbHVl"
+  printf 'const u = "%s.%s.%s";\n' "ey""JhbGciOiJIUzI1NiI6IiJ9" "ey""JzdWIiOiJoczI1NiJ9" "c2lnbmF0dXJldmFsdWVoZXJl"
+  printf 'const c = { client_secret: "%s" };\n' "abcdefghijklmnopqrstuvwxyz012345"
+  printf 'ESL_PASSWORD = "%s"\n' "planted"
   } > "$plantdir/planted-fixture.js"
   planted="$(grep -rIlEf "$patfile" "$plantdir" 2>/dev/null | wc -l)"
   if [ "$planted" -lt 1 ]; then
-    echo "   CONTROL FAILED: the pattern file finds nothing in a file that carries all seven shapes." >&2
+    echo "   CONTROL FAILED: the pattern file finds nothing in a file that carries all ten shapes." >&2
     status=1
   else
-    echo "   ok: the pattern file finds all seven shapes in a planted fixture"
+    echo "   ok: the pattern file finds all ten shapes in a planted fixture"
     echo "   directories swept: ${#REPLICA_DIRS[@]}"
     hits="$(grep -rInEf "$patfile" "${REPLICA_DIRS[@]}" 2>/dev/null || true)"
     found=0
@@ -161,9 +203,9 @@ else
       [ -n "$line" ] || continue
       path="${line%%:*}"; path="${path#./}"
       if allowed "$path"; then
-        echo "   ALLOWLISTED (still OPEN): ${line:0:160}"
+        finding "ALLOWLISTED (still OPEN)" "a replica shape" "$line"
       else
-        echo "   IN A REPLICA: ${line:0:160}"
+        finding "IN A REPLICA" "a replica shape" "$line"
         found=1
       fi
     done <<< "$hits"
