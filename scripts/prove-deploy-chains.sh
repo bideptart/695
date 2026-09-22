@@ -1041,6 +1041,50 @@ MRC=$?
 sed 's/^/  /' "$LOGS/module-load.log" | tail -30
 check "module-load and symbol checks on the fully patched tree" "0" "$MRC"
 
+# ---------------------------------------------------------------------------
+# 4b. THE MODULE-LOAD GATE, ON THE REPLICA THE LADDER ABOVE JUST BUILT.
+#
+# The harness in 4 builds its OWN seven-file mirror and applies only the
+# c1-guard-dist ladder, so the combination that took default-api down at 13:04
+# on 22 September 2026 — contact-center-authz's campaignRoute edit on top of
+# that ladder — was never loaded anywhere until pm2 loaded it in production.
+# This one runs against $R, the tree every hop in section 1 has been applied
+# to, and it REQUIRES every router the app mounts plus every file the ORDER
+# names. Any throw at load is a failure, because a throw at load is the API
+# not starting.
+#
+# It runs HERE, before the rollbacks in section 6, because after those every
+# file is back where it started and there is no patched tree left to load.
+head2 "4b. the module-load gate on the fully patched replica"
+node "$ROOT/scripts/module-load-gate.cjs" "$DA" --service default-api --fully-patched \
+  > "$LOGS/module-load-gate-default-api.log" 2>&1
+GRC=$?
+sed 's/^/  /' "$LOGS/module-load-gate-default-api.log" | tail -22
+check "default-api: every module loads on the fully patched replica" "0" "$GRC"
+
+node "$ROOT/scripts/module-load-gate.cjs" "$TA" --service tenant-api --fully-patched \
+  > "$LOGS/module-load-gate-tenant-api.log" 2>&1
+TRC=$?
+sed 's/^/  /' "$LOGS/module-load-gate-tenant-api.log" | tail -12
+check "tenant-api: every module loads on the fully patched replica" "0" "$TRC"
+
+# THE CONTROL. A gate that cannot fail says nothing, so the same gate is run
+# over a scratch COPY with a temporal dead zone planted in it, and that run has
+# to fail. The planted file still passes `node --check`, which is the whole
+# argument for this gate existing.
+GATECTRL="$WORK/module-load-control"
+under_work "$GATECTRL"
+rm -rf "$GATECTRL"; mkdir -p "$GATECTRL"
+cp -a "$DA/dist" "$GATECTRL/dist"
+printf '{ "type": "commonjs" }\n' > "$GATECTRL/package.json"
+node "$ROOT/scripts/module-load-gate.cjs" "$GATECTRL" --service default-api --control \
+  > "$LOGS/module-load-gate-control.log" 2>&1
+check "  CONTROL: a planted temporal dead zone FAILS the gate" "0" "$?"
+grep -q "node --check on the planted file: exit 0" "$LOGS/module-load-gate-control.log"
+check "  and node --check passed on that same planted file" "0" "$?"
+grep -q "before initialization" "$LOGS/module-load-gate-control.log"
+check "  and the gate names the error the API died of" "0" "$?"
+
 head2 "5. the switch chain, on its own replica"
 bash "$BP/c10-voicemail-levels/exercise/run-switch-chain.sh" > "$LOGS/switch-chain.log" 2>&1
 check "run-switch-chain.sh exit 0" "0" "$?"

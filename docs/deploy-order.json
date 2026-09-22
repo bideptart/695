@@ -847,7 +847,7 @@
         "controllers/DID/DidController.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard all seven C6 patchers install. The LAST one out removes it, once no MCM_C6_ marker is left on the tree."
+        "services/governedWriteGuard.js": "the shared guard all seven C6 patchers install. The LAST one out removes it, once no MCM_C6_ marker is left on the tree."
       }
     },
     {
@@ -864,7 +864,7 @@
         "controllers/DID/DidwwControllerOwn.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard, installed by whichever C6 patcher runs first."
+        "services/governedWriteGuard.js": "the shared guard, installed by whichever C6 patcher runs first."
       }
     },
     {
@@ -881,7 +881,7 @@
         "controllers/DID/DidwwController.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard."
+        "services/governedWriteGuard.js": "the shared guard."
       }
     },
     {
@@ -898,7 +898,7 @@
         "services/DeletedUserService.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard."
+        "services/governedWriteGuard.js": "the shared guard."
       }
     },
     {
@@ -967,7 +967,7 @@
         "helpers/CommonHelper.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard."
+        "services/governedWriteGuard.js": "the shared guard."
       }
     },
     {
@@ -984,7 +984,7 @@
         "controllers/CronController.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "the shared guard."
+        "services/governedWriteGuard.js": "the shared guard."
       }
     },
     {
@@ -1035,7 +1035,7 @@
         "services/RetentionSweepService.js"
       ],
       "also_written": {
-        "helpers/governedWriteGuard.js": "C6's shared guard, installed by whichever C6 patcher runs first and removed by the last one out.",
+        "services/governedWriteGuard.js": "C6's shared guard, installed by whichever C6 patcher runs first and removed by the last one out.",
         "services/queueMailboxRetention.js": "installed by this package: a contact centre's own voicemail retention, which C10's rules module is consulted by."
       },
       "reads_only": {
@@ -1189,7 +1189,9 @@
         "routers/api.js"
       ],
       "also_written": {
-        "middlewares/RecordingScopeGuard.js": "installed on tenant-api by the same package.",
+        "utils/recordingScope.js": "installed on tenant-api by the same package. It is utils/, not the middlewares/ path default-api uses: patch_tenant_api_recording_scope.py installs HELPER, TENANT_HELPER and ROW_HANDLER under utils/.",
+        "utils/tenantRecordingScope.js": "installed by the same package, beside the one above.",
+        "utils/recordingRowHandler.js": "installed by the same package, beside the two above.",
         "middlewares/TenantAuthMiddleware.js": "the same package teaches this middleware to read the queue reach headers. Its own ladder row belongs to the internal-auth requirer, which goes on the same file later.",
         "repositories/CallListRepository.js": "the same package narrows the two call lists here. c10-voicemail-access's ladder row on this file starts from a9e890a5, which is the value c2 leaves."
       }
