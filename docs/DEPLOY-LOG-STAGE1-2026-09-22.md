@@ -120,6 +120,7 @@ Baseline, 08:41 UTC, **before** the first restart: `401 · 401 · 404`.
 | — | `c1-guard-dist` e06 `audit-record-rejections` | **SKIPPED** — superseded by 0.2, see below |
 | 1 | `c1-guard-dist` e01 `workday-permission-keys` | **DEPLOYED** |
 | 2 | D-1 `c1-settings-privilege` + restart | **DEPLOYED** |
+| 3 | `c1-guard-dist` e02 → e05 → e03 → e04 → e07 → e08 → e11 → e12 → e13 | **DEPLOYED** |
 
 ---
 
@@ -406,3 +407,185 @@ No 5xx.
 The **D-1 live attack/control pair** that RC2 §3 Step 2 asks for needs two signed-in
 browser sessions and is **NOT RUN here** — it is the auditor's, and it is named in
 the closing section. `ADMIN_SCOPE_ENFORCE` stays at `report` until that pair is run.
+
+---
+
+## PROCEDURE CHANGED MID-STAGE — one reload per service from here on
+
+The owner, through another session, stopped the per-patch restarts. Each
+`pm2 restart default-api` took the whole API down for seconds while **17–18
+calls were live**, and the phone console showed *"The server is taking longer
+than usual to send your calls"*. From this point in the log:
+
+1. **No restart after each patch.** Every remaining Stage 1 `default-api` patch
+   is applied as one batch, then **one** reload. The ORDER's *constants before
+   routers* is satisfied by the **apply** order — one reload loads both.
+2. **`pm2 reload`, not `pm2 restart`** — graceful, zero-downtime where the app
+   supports it.
+3. **Before any reload**, `docker exec mcm-freeswitch fs_cli -x "show calls count"`
+   on 181, recorded here, and wait for a quiet moment.
+4. Everything else unchanged: md5 before and after, `node --check`, the
+   process-newer-than-file proof after the one reload, a clean log, probes with
+   controls, stop on any failure.
+
+### The restarts that happened BEFORE that message — acknowledged in full
+
+| pm2 `restarts` | time UTC | pid | whose | what it activated |
+|---|---|---|---|---|
+| 175 | 08:44:10 | 1744462 | **mine** (Step 0.3) | the four `audit-outcome` files; **and** the other session's `ai2` `app.js` CORS line and `default-api/.env`, which had been sitting unloaded since 07:25 |
+| **176** | **~08:58** | — | **NOT MINE** | the `ai2` session's own restart of `default-api` (see the correction below) |
+| 177 | 09:02:25 | 1771395 | **mine** (Step 2) | e01 `workdayPermissions.js`; D-1's `UserController.js`, `AuthController.js` and the new `settingsPrivilege.js` |
+| 178 | 09:12:18 | 1784102 | **mine** (ladder item 4) | e02 `QueueDutyScopeService.js` (new), e05 `adminScope.js`, e03 `WorkdayPermissionGuard.js`, e04 `callQueueRoute.js` |
+| 179 | 09:13:38 | 1785741 | **mine** (ladder item 5) | e07 `auth-monitor-claims` — the minter — on `AuthController.js` |
+| 180 | 09:15:43 | 1788433 | **mine** (ladder item 6) | e08 `auth-logout-self-only` on `AuthController.js` |
+| 181 | 09:17:04 | 1790016 | **mine** (ladder item 7) | e11 `admin-scope-provenance` on `adminScope.js` |
+| 182 | 09:18:55 | 1792429 | **mine** (ladder items 8–9) | e12 `AdminScopeService.js` and e13 `tenantRoute.js` |
+
+**The message named restarts up to 180. Two more (181 and 182) had already
+landed before it arrived**, at 09:17:04 and 09:18:55. They are listed above
+rather than left out, and they are the last restarts in this log.
+
+> **A correction to what this log said earlier.** Under Step 2 I wrote that the
+> counter moving 175 → 177 for one command was pm2 billing `--update-env` as
+> two. **That was wrong.** Restart **176** was the `ai2` session restarting
+> `default-api` at about 08:58, which I did not know about at the time.
+> Corroborated on **181**: `chat-api` pid 1764269 and `sms-api` pid 1764282 both
+> started **08:58:20 UTC**, and `campaign-api` pid 1764370 at **08:58:22 UTC** —
+> the same sweep. So **another session was writing to 181 inside this deploy
+> window**, and the "sole deployer" assumption this stage opened with did not
+> hold.
+
+### The `ai2` change must survive our patches — measured, with a control
+
+Our patchers edit anchored lines and never replace whole files, so this should
+hold by construction. Measured anyway, on **181**, before any `app.js` edit of
+ours (C12 in Step 9 is the only Stage 1 package that touches `app.js`):
+
+| | `dist/app.js` | `.env` |
+|---|---|---|
+| `grep -c "ai\.mycountrymobile\.com"` — must be **0** | **0** | **0** |
+| `grep -c "ai2\.mycountrymobile\.com"` — the control, must be >=1 | **1** | **1** |
+
+Their backups `dist/app.js.bak-ai2-20260922-072529` and
+`.env.bak-ai2-20260922-072529` are both present. **This pair is re-run after the
+C12 `app.js` edit and after the one reload**, and the result is recorded there.
+No rollback in this log has restored `app.js` from any backup.
+
+---
+
+### Step 3 — the rest of `c1-guard-dist` · **DEPLOYED**
+
+Applied in the ORDER's sequence, on **181**, `--root /var/www/prod/default-api/dist`.
+Every one: check first (exit 0), then `--apply` (exit 0), then the patcher's own
+`(parses)` — its `node --check`.
+
+| ladder | Step | File | before | after | prep / chains doc expects | |
+|---|---|---|---|---|---|---|
+| 1 | e02 `queue-duty-scope-service` | `services/QueueDutyScopeService.js` | **absent** | `6fbe39a304bc45d3155e40f4518efd5f` | `6fbe39a3` | OK |
+| 2 | e05 `admin-office-scope` | `helpers/adminScope.js` | `d2ca5a430ea8bf7c6a9c9c4ae4b20697` | `d666440a349ee5a3fa79a653163147d1` | `d666440a` | OK |
+| 3 | e03 `workday-permission-guard` | `middlewares/WorkdayPermissionGuard.js` | `0eb09c61fb9004fa7c607b3429a58760` | `a6153afc1e64590350c1655944015e96` | `a6153afc` | OK |
+| 4 | e04 `call-queue-duty-route` | `routers/callQueueRoute.js` | `e409dee03a3ed6bf5bbe3fd772c090f4` | `178cbcf11f3b91f28704e8ab7768d183` | `178cbcf1` | OK |
+| 5 | **e07 `auth-monitor-claims` — the minter** | `controllers/AuthController.js` | `c8c98ee647d9c22394b0b9d0eee95aac` | `2013a8214567fcfffae45783c0987fce` | `2013a821` | OK |
+| 6 | e08 `auth-logout-self-only` | `controllers/AuthController.js` | `2013a8214567fcfffae45783c0987fce` | `805fbfa5ab83b05a3f399f4210033467` | `805fbfa5` | OK |
+| 7 | e11 `admin-scope-provenance` | `helpers/adminScope.js` | `d666440a349ee5a3fa79a653163147d1` | `70007c1b281bab25c981a1db0e59866b` | `70007c1b` | OK |
+| 8 | e12 `admin-scope-route-rules` | `services/AdminScopeService.js` | `3cf64a4f187845b3426bc0b2a802c70d` | `1c3ffc7082af1dca2b4147d90e68181f` | `1c3ffc70` | OK |
+| 9 | e13 `tenant-report-permission` | `routers/tenantRoute.js` | `37524bfa48a28e9d5a3dd9634c81bb16` | **`e1edd1756a337ddda26584b4972674b5`** | ladder says `2431c607` | **see below** |
+
+**Backups**, all written by the patcher in the same run, each verified by the
+patcher to carry the pre-image md5:
+`adminScope.js.bak-MCM_C3_OFFICE_AXIS_V1-20260922-091135` ·
+`WorkdayPermissionGuard.js.bak-MCM_PE5_GUARD_V1-20260922-091137` ·
+`callQueueRoute.js.bak-MCM_PE5_ROUTE_V1-20260922-091139` ·
+`AuthController.js.bak-MCM_C2_MONITOR_CLAIMS_V1-20260922-091336` ·
+`AuthController.js.bak-MCM_MA4_LOGOUT_SELF_ONLY_V1-20260922-091541` ·
+`adminScope.js.bak-MCM_C1_SCOPE_PROVENANCE_V1-20260922-091702` ·
+`AdminScopeService.js.bak-MCM_C1_SCOPE_ROUTE_RULES_V1-20260922-091827` ·
+`tenantRoute.js.bak-MCM_REPORT_PERMISSION_V1-20260922-091829`.
+e02 installs a new file and so has none; its rollback deletes it.
+
+#### e13's post-md5 is not the ladder's, and that is the ladder's position, not drift
+
+`DEPLOY-CHAINS` row 13 says `2d69373d -> 2431c607`. That row sits **after** row 12,
+`contact-center-authz`'s queue-scope guard on the same file. **That package is in
+no Stage 1 step of the ORDER** — RC2 §3 names its socket half under Step 4, which
+is out of scope today — so `tenantRoute.js` was still pristine `37524bfa` when
+e13 ran, which is exactly what e13's own spec pins (`expected_md5 =
+37524bfa48a28e9d5a3dd9634c81bb16`, and the check printed **(MATCH)**).
+
+Rather than assert that, it was reproduced on **215**: the pristine
+`tenantRoute.js` from the committed 07:58 dated read (md5 `37524bfa…`, verified)
+run through the same `apply-tenant-report-permission.sh --apply` gives
+**`e1edd1756a337ddda26584b4972674b5`** — the same number now on 181. The patcher
+is deterministic and the file is where it should be for this position.
+
+#### `expected_md5` in `c1-guard-dist` is a label, not a gate
+
+Worth writing down for the auditor. `edits/mcmsplice.py:214-219` prints
+`expected_md5` as `(MATCH)` or `(differs - another patch is on top)` and **does
+not refuse either way**. The real gates are `anchors_ok` (every anchor at an
+exact count) and `chain_md5_ok` (`require_md5`, a documented **set**). e07 and
+e08 both printed *"differs"* against the pristine `52f2989a…` and both printed
+`[CHAIN] … is on <md5>, a base this edit was written for` — `c8c98ee6…` and
+`2013a821…`, each named in the package's own `require_md5_notes` as
+"the deploy order". So the ladder position was checked, just not by the line
+that says "pristine".
+
+#### The hand check the ORDER demands before e08
+
+*"Check by hand that no screen still posts somebody else's uuid to the logout
+route."* Done against this repository's `src/` on **215**. `/api/logout` has
+exactly **two** callers:
+
+| Screen | what it posts as `user_uuid` |
+|---|---|
+| `src/pages/settings/security/index.tsx:111-127` | `item?.user_uuid \|\| currentUserUuid`, where `item` comes from `ownDevices`, filtered at lines 92-96 to `item.user_uuid === currentUserUuid`. The two bulk buttons pass `currentUserUuid` outright |
+| `src/components/custom/header/AvatarContent/index.tsx:99-105` | `user?.uuid` — the signed-in user |
+
+**Neither can post another person's uuid.** *Control for that search:* the same
+greps find both call sites and the wrapper at `src/services/api/index.tsx:3067`,
+so the absence is a real absence and not a grep that matches nothing.
+
+> **Honest limit.** This checks the **unified frontend in this repository only**.
+> The admin portal is a separate codebase on 215/Bitbucket and was **not**
+> checked. If an admin screen there posts a target uuid, e08 will now refuse it.
+
+#### Idempotence — all ten re-run, all no-ops
+
+Every `c1-guard-dist` script applied today was re-run with `--apply`. All ten
+exit **0** and print `ALREADY APPLIED: … carries <its marker>` — proven by
+running them, not asserted: `MCM_PE5_WORKDAY_KEYS_V1`,
+`MCM_PE5_QUEUE_DUTY_SCOPE_V1`, `MCM_C3_OFFICE_AXIS_V1`, `MCM_PE5_GUARD_V1`,
+`MCM_PE5_ROUTE_V1`, `MCM_C2_MONITOR_CLAIMS_V1`, `MCM_MA4_LOGOUT_SELF_ONLY_V1`,
+`MCM_C1_SCOPE_PROVENANCE_V1`, `MCM_C1_SCOPE_ROUTE_RULES_V1`,
+`MCM_REPORT_PERMISSION_V1`.
+
+#### The module-load proof
+
+`RequireWorkdayPermission` **throws at module load on an unknown key**, and e13
+puts `reports.action.call` on sixteen routes. After the 09:18:55 load of e12 and
+e13, `pm2 logs default-api` shows the ordinary start sequence and **no throw, no
+`Cannot find module`, no `ReferenceError`, no `TypeError`**. The API answered
+probes straight after. That is the evidence that e01's constants cover every key
+the routers name — the check that the ORDER puts "constants before routers"
+there to protect.
+
+Probes after each of the four ladder restarts: **`401 · 401 · 404`**, unchanged
+from the 08:41 baseline every time. No 5xx at any point.
+
+#### e13 stays in `report`, and the switches were read to prove it
+
+Read from `default-api/.env` on **181** after the ladder:
+
+| Switch | value |
+|---|---|
+| `PERMISSION_ENFORCE` | `enforce` (pre-existing; C12 reads it) |
+| `ADMIN_SCOPE_ENFORCE` | **`report`** |
+| `RETENTION_SWEEP_MODE` | **`dry-run`** |
+| `COMPANY_POLICY_LOCK` | `enforce` (pre-existing) |
+| `OFFICE_POLICY_LOCK` · `MONITOR_SCOPE_ENFORCE` · `PUBLIC_WRITE_GUARD` · `C12_ENFORCE` · `VOICEMAIL_SCOPE_ENFORCE` · `RECORDING_SCOPE_ENFORCE` · `INTERNAL_CALL_ENFORCE` · `TRANSCRIBE_LOGIN_REMOVED` | **absent** |
+
+*Controls:* `APP_PORT` present, `MCM_ZZ_NOT_A_KEY` absent — so the eight absences
+are real and not a grep looking in the wrong file. **Nothing in this log writes
+to `.env`.** e13 is installed and inert, which is what RC2 §3b requires: flipping
+it would refuse most of the 4,108 non-owner users until a role-tree migration
+that is sandbox-only.
