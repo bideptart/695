@@ -118,6 +118,8 @@ Baseline, 08:41 UTC, **before** the first restart: `401 · 401 · 404`.
 | 0.2 | `audit-outcome` dist files | **DEPLOYED** |
 | 0.3 | `pm2 restart default-api` | **DEPLOYED** |
 | — | `c1-guard-dist` e06 `audit-record-rejections` | **SKIPPED** — superseded by 0.2, see below |
+| 1 | `c1-guard-dist` e01 `workday-permission-keys` | **DEPLOYED** |
+| 2 | D-1 `c1-settings-privilege` + restart | **DEPLOYED** |
 
 ---
 
@@ -238,3 +240,169 @@ Not run, for three measured reasons rather than a judgement call.
 
 Marker counts on 181 after Step 0.2: `MCM_AUDIT_REJECTIONS_V1` **1**,
 `MCM_C9_RECORD_REJECTIONS_V1` (e06's own marker) **0**.
+
+---
+
+## DEFECT FOUND BY DEPLOYING STEP 0 — `recordings.play` still records nothing
+
+**This is the one action C9 exists for, and it is still not being recorded.**
+Found in `pm2 logs default-api` after the Step 2 restart, on **181**:
+
+```
+[AUDIT] failed to record recordings.play for company f0cf5eb8-…:
+        Data too long for column 'entity_uuid' at row 1
+```
+
+### What is actually wrong
+
+| | |
+|---|---|
+| `company_audit_logs.entity_uuid` | `varchar(36)` |
+| what `MEDIA_RULES` puts in it | `entity: (r) => r.params?.file_name` — a **recording file name**, not a uuid |
+| where that rule comes from | the **pre-image**. `AuditTrail.js.bak.20260922T084035Z` line 162 carries the identical arrow function |
+| what `AuditLogService.js` clips | `summary` → 255 chars. **`entity_uuid` is not clipped at all** |
+
+So the mismatch is **latent in the bytes that were already on 181**, not
+introduced by this release. Before Step 0 the listener returned early on a 302,
+so the insert was never attempted and the mismatch never showed. Step 0 removed
+that early return, the insert is now attempted, and it throws every time.
+
+### Measured, with a control
+
+| | |
+|---|---|
+| `[AUDIT] failed to record …` lines in `/root/.pm2/logs/default-api-error-23.log` | **29**, every one of them `recordings.play` and no other action |
+| in the last 1,500 lines | **29** |
+| in the whole 415,518-line log **before** those 1,500 lines | **0** |
+| *positive control for that same search span* | `^companyPolicy:` → **365,219** |
+| `SELECT COUNT(*) … WHERE action='recordings.play'` | **0** |
+
+The zero over the old span is a real absence, not a search looking in the wrong
+place: the identical `head -n -1500 … | grep -c` finds 365,219 lines of
+something else. **All 29 failures were produced after the 08:44 restart.**
+
+### What it does and does not break
+
+- **It is caught.** `AuditLogService.js:127` wraps the insert in `try/catch` and
+  the comment says so — *"Loud, but not fatal to the caller."* The recording is
+  still handed over; the customer sees nothing.
+- **It is not a 5xx**, not a crash loop, and not drift against any pin, so it is
+  not one of this stage's stop conditions and the stage continued.
+- **But C9's headline outcome must not be claimed.** "A refused or redirected
+  recording open is now in the audit trail" is **false on 181 today** for any
+  file name longer than 36 characters, which is all of them.
+
+### The fix belongs to a builder, not to this deploy
+
+Either widen `entity_uuid`, or clip `entity_uuid` in `AuditLogService.js` the
+way `summary` is already clipped. **Neither is in this release and neither was
+done here** — a deployer inventing a schema change on the day is how a release
+stops being the thing that was tested.
+
+---
+
+## WHAT DOES PROVE STEP 0 IS LIVE — the `status_code` column, with a control
+
+Far better evidence than a probe, read from `mycountrymobile_db` on **181**:
+
+| `created_at` | `action` | `outcome` | `status_code` |
+|---|---|---|---|
+| 08:55:32 | `people.remove` | `succeeded` | **200** |
+| 08:50:22 | `numbers.forwarding` | `succeeded` | **200** |
+| 08:50:10 | `people.add` | `succeeded` | **200** |
+| 08:48:45 | `numbers.forwarding` | `succeeded` | **200** |
+| 08:46:32 | `numbers.assign` | `succeeded` | **200** |
+| 08:46:25 | `numbers.forwarding.remove` | `succeeded` | **200** |
+| **08:34:52** | `numbers.forwarding` | `succeeded` | **NULL** |
+| **08:34:09** | `numbers.forwarding` | `succeeded` | **NULL** |
+
+**The control is the last two rows.** They were written before the 08:44
+restart, by the old code, and their `status_code` is NULL. Every row written
+after it carries a real status code — a column that did not exist on this table
+half an hour earlier and that only the patched `AuditLogService.js` writes.
+Rows went 737 → **743**; 6 new rows, 5 of them carrying `status_code`.
+
+That is Step 0 running in the live process, proven by behaviour rather than by
+a file date.
+
+---
+
+### Step 1 — `c1-guard-dist` e01 `workday-permission-keys` · **DEPLOYED**
+
+Host **181**, `--root /var/www/prod/default-api/dist` (the script's default, and
+the `<dist>` root shape `DEPLOY-CHAINS` §5 requires for `c1-guard-dist`).
+
+| | |
+|---|---|
+| check run | `bash apply-workday-permission-keys.sh` → **exit 0**. `pristine live md5 20fd43c75401a8d029c4a5ac20489132 (MATCH)`, 6 edits each `at 1 site(s)`, `nothing written. md5 unchanged` |
+| apply run | `--apply` → **exit 0** |
+| pre-md5 | `20fd43c75401a8d029c4a5ac20489132` — the pin |
+| post-md5 | `67a1f95d834bd0007d4f8f8ce10bd53a` — **equals the prep doc's expected `67a1f95d`** |
+| `node --check` | ok (the patcher prints `(parses)`, and it was re-run by hand afterwards) |
+| backup | `constants/workdayPermissions.js.bak-MCM_PE5_WORKDAY_KEYS_V1-20260922-085904`, md5 `20fd43c7…` — the pre-image, verified |
+| manifest | `constants/workdayPermissions.js.MCM_PE5_WORKDAY_KEYS_V1.manifest.json` |
+| second apply | **exit 0**, `ALREADY APPLIED … Nothing written.`, `md5 unchanged: 67a1f95d…` |
+
+**Constants before routers**, as the ORDER requires: `RequireWorkdayPermission`
+throws at module load on an unknown key, so every key this release adds is on
+disk before any router that names it. No restart between Steps 1 and 2 — the
+ORDER puts the restart after Step 2, and until then neither file is loaded.
+
+**Reverse command:** `bash apply-workday-permission-keys.sh --rollback`
+
+### Step 2 — D-1 `c1-settings-privilege` · **DEPLOYED**
+
+| | |
+|---|---|
+| check run | `bash apply-settings-privilege.sh` → **exit 0**, `DRY RUN (default). Nothing written.` Both pins read back exactly |
+| apply run | `--apply` → **exit 0**, `APPLIED. marker=MCM_SETTINGS_PRIVILEGE_V1` |
+| second apply | **exit 0**, `ALREADY APPLIED … Nothing to do.` |
+
+| File | pre-md5 (the pin) | post-md5 | prep doc expects | `node --check` |
+|---|---|---|---|---|
+| `controllers/UserController.js` | `b346ec0601c72e79bf94fdd17a98aa4d` | `658852094e6598ad7a11d4bd7fc7d5d0` | `65885209` | ok |
+| `controllers/AuthController.js` | `52f2989ae5e68be2928e9f9cf4ca008e` | `c8c98ee647d9c22394b0b9d0eee95aac` | `c8c98ee6` | ok |
+| `helpers/settingsPrivilege.js` | **absent** (new) | `8ac25a2bd328d26375a69c4fae27267c` | see below | ok |
+
+**Backups:** `.bak-MCM_SETTINGS_PRIVILEGE_V1-20260922-090041` beside both
+controllers. The helper is new, so it has none; rollback deletes it.
+
+> **One number did not match at first sight, and it is not drift.** The prep doc
+> §4b says the helper installs as **`adb215c6`**; the live file is
+> **`8ac25a2b`**. `apply-settings-privilege.sh:194-195` appends
+> `\n/* MCM_SETTINGS_PRIVILEGE_V1 */\n` to the payload after copying it, "so
+> rollback can recognise its own file". 5,726 payload bytes + 33 = **5,759**,
+> which is exactly the size on 181. Reproduced on **215**: the repo payload with
+> that one line appended is md5 `8ac25a2bd328d26375a69c4fae27267c`, byte for
+> byte. `adb215c6` is the **payload's** md5, not the installed file's, and the
+> prep doc quotes it without saying which.
+
+**Reverse command:** `bash apply-settings-privilege.sh --rollback`
+
+### Step 2 restart · `pm2 restart default-api --update-env`
+
+| | |
+|---|---|
+| patched file mtimes | `workdayPermissions.js` 08:59:04 · both controllers and the helper 09:00:41 |
+| before | pid 1744462, started 08:44:10 UTC |
+| after | pid **1771395**, started **2026-09-22 09:02:25 UTC**, status `online` |
+| process newer than every patched file? | **yes** — 09:02:25 > 09:00:41 > 08:59:04 |
+
+`pm2 logs default-api --lines 80 --nostream`: a clean module load —
+`Database connected to MySQL successfully!`, `Connected to the mongodb successfully`,
+`Cron jobs registered on PM2 instance 0.`, `Server running at http://localhost:3000`.
+**No module-load throw**, which is what `RequireWorkdayPermission` would have
+produced on an unknown key, and it is the only place such a throw appears.
+
+> **The restart counter moved 175 → 177 for one restart command, and that is not
+> a crash loop.** Re-sampled several minutes later: same pid **1771395**, same
+> start time **09:02:25**, restarts still **177**, status `online`. A crash loop
+> moves the pid. `--update-env` makes pm2 stop and start, and it bills that as
+> two. The error log carries no throw and no `exited` line.
+
+Probes, 09:0x UTC: **`401 · 401 · 404`** — unchanged from the 08:41 baseline.
+No 5xx.
+
+The **D-1 live attack/control pair** that RC2 §3 Step 2 asks for needs two signed-in
+browser sessions and is **NOT RUN here** — it is the auditor's, and it is named in
+the closing section. `ADMIN_SCOPE_ENFORCE` stays at `report` until that pair is run.
