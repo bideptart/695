@@ -303,6 +303,12 @@ const REGISTERED = [
   'MCM_INTERNAL_SOCKET_LOGIN_V1',
   'MCM_PRIVATE_CALL_DUAL_SECRET_V1',
   'MCM_TENANT_PRIVATE_CALL_DUAL_V1',
+  /* the final re-audit round, 22 Sep 2026 */
+  'MCM_RELAY_FIELD_ALLOWLIST_V1',
+  'MCM_INTERNAL_GATE_FAIL_CLOSED_V1',
+  'MCM_TRANSCRIBE_LOGIN_REMOVED_V1',
+  'MCM_CHAT_CONFIG_LOG_REDACTION_V1',
+  'MCM_ALERT_ERROR_REDACTION_V1',
 ];
 const walked = uniq(selfRollback.flatMap((p) => markersIn(read(p))));
 for (const m of REGISTERED) {

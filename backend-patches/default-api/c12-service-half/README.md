@@ -529,3 +529,36 @@ beside every result.
     Check the three roles whose tree stores `account_setting` without the
     `access` wrapper — for them **no line will appear**, and that is the
     uncovered gap named in §5, not a pass.
+
+## Running `install-resolves` and `install-http` by hand (22 Sep 2026)
+
+Both suites DECLARE A SKIP inside `npm run test:core`, and a skip is not a pass.
+They load default-api's live dist closure, which needs `express`, `sequelize`
+and `mongoose`. None of the three is a dependency of this website; vendoring
+them would be a bigger lie than the skip; and the gate's own rule — *no test
+reads a checkout beside this repository at run time* — means the path cannot be
+hard-coded in the test, or even quoted in its skip message. That rule is worth
+more than turning one skip green, so the pointer lives here instead.
+
+On server **215**:
+
+```
+MCM_API_NODE_MODULES=/home/ucaas/UCAAS/mcm-repos/default-api/node_modules \
+  node backend-patches/default-api/c12-service-half/tests/install-resolves.test.cjs
+MCM_API_NODE_MODULES=/home/ucaas/UCAAS/mcm-repos/default-api/node_modules \
+  node backend-patches/default-api/c12-service-half/tests/install-http.test.cjs
+```
+
+Both directories are READ ONLY to these suites — each symlinks `node_modules`
+into a scratch replica and never writes to the checkout.
+
+Run on 215 on 22 September 2026, exit codes taken from the command and not
+through a pipe:
+
+| suite | exit | result |
+|---|---|---|
+| `install-resolves` | 0 | 54 passed, 0 failed — 20 install files, 72 require paths, 102 symbols, against 156 live files from 104.194.8.181 |
+| `install-http` | 0 | 14 passed, 0 failed — ten allowed/denied pairs plus the mutant that must let the refused roster through |
+
+That is a run, not a claim about the gate. **Inside `npm run test:core` these two
+still print `GATE SKIP` and are still NOT RUN.**

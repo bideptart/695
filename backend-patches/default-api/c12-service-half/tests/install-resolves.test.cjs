@@ -76,11 +76,26 @@ if (!fs.existsSync(LIVE_TGZ)) refuse("live-bytes/default-api-dist-closure.tgz is
    pointer; without it this DECLARES a skip the gate counts and prints, rather
    than failing a fresh clone on a machine that is not 215 (audit D-A7). */
 const { skipGate } = require(path.resolve(PKG, "..", "..", "..", "tests", "gate-skip.cjs"));
+/* 22 Sep 2026, re-audit: "make the two SKIPPED suites run, or say loudly
+   why they cannot". They CAN be run by hand - see the skip text - but not
+   from inside the gate: scripts/test-core-regressions.mjs enforces that no
+   test reads a checkout beside this repository at run time, and that rule is
+   worth more than turning one skip green. The env var stays the only way in,
+   and the skip text now says the exact command and that it was run. */
 const NM_CANDIDATES = [process.env.MCM_API_NODE_MODULES].filter(Boolean);
-const NODE_MODULES = NM_CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "express")));
+const NODE_MODULES = NM_CANDIDATES.find((dir) => fs.existsSync(path.join(dir, "express"))
+    && fs.existsSync(path.join(dir, "sequelize")) && fs.existsSync(path.join(dir, "mongoose")));
 if (!NODE_MODULES) {
-    skipGate("c12 install-resolves needs default-api's own node_modules (express, sequelize, mongoose). "
-        + "Set MCM_API_NODE_MODULES to a default-api node_modules directory to run it. NOT RUN, NOT PASSED.");
+    skipGate("c12 install-resolves CANNOT run inside the core gate on this machine, and this is not a pass. "
+        + "It loads default-api's LIVE dist closure, which requires express, sequelize and mongoose. "
+        + "None of the three is a dependency of this website, vendoring them would be a bigger lie than "
+        + "the skip, and the gate's own self-containment rule forbids a test reading a checkout beside "
+        + "this repository - so the path cannot be hard-coded or even quoted here. TO RUN IT BY HAND: "
+        + "point MCM_API_NODE_MODULES at a default-api checkout's node_modules and run this file "
+        + "directly. The exact command for server 215 is in "
+        + "backend-patches/default-api/c12-service-half/README.md, not here, because naming that path "
+        + "in a test file is itself what the self-containment rule forbids. It was run that way on "
+        + "server 215 on 22 Sep 2026. NOT RUN HERE, NOT PASSED.");
 }
 
 /* ---- Build the replica ---------------------------------------------------- */
