@@ -2042,3 +2042,80 @@ files**, and that is a state no document describes. It is recorded here rather
 than smoothed over. The `/queue/public-info` route is therefore **unguarded**,
 exactly as it was this morning; nothing regressed relative to the start of the
 day, but hop 2 is incomplete and must not be called done.
+
+---
+
+## AFTER THE INCIDENT — the fixed patcher, and a new standing rule
+
+**Standing rule from here: no reload without the module-load gate passing on a
+fresh copy of the live tree.** The 13:04 outage is what bought that rule.
+
+Tip `4c20a6d9`, staged on 181 at
+`/root/mcm-deploy-stage1-20260922/staged-4c20a6d9/backend-patches/`.
+
+**The patcher really did change** — that was checked rather than taken on trust:
+
+| | md5 |
+|---|---|
+| `patch_queue_scope_guard.py` that caused the outage | `bca67b56cf8ccf198a18dc8b989a66d1` |
+| the fixed one, **identical on 181 and 215** | `571eb0135d0624809b56b30d080c7dc3` |
+
+### Step 1 — `campaignRoute.js`, the sixth file · **applied**
+
+`--check` printed exactly what it was meant to, and the shape of that output is
+itself the proof the package now understands a half-applied state:
+
+```
+constants/workdayPermissions.js: d932c7c0  ALREADY APPLIED (carries this package's marker)
+middlewares/WorkdayPermissionGuard.js: f693df4e  ALREADY APPLIED
+routers/callQueueRoute.js: ed37c744  ALREADY APPLIED
+routers/tenantRoute.js: 8abe4a6e  ALREADY APPLIED
+routers/TenantRouter/tenantQueueAlerts.js: 20bc6035  ALREADY APPLIED
+routers/campaignRoute.js: f3cf7e79  TO PATCH  [live on 181; no other package patches this file]
+PER-FILE PLAN: 5 already applied, 1 to patch
+```
+
+It recognised the five files already carrying its marker at their **current**
+md5s — including `tenantRoute.js` at `8abe4a6e`, which is two later packages on
+top of its own edit — and asked to write only the one file the recovery had put
+back.
+
+| file | before | after | expected | |
+|---|---|---|---|---|
+| `routers/campaignRoute.js` | `f3cf7e79` | **`2fb8b49946063191fd0cc822945631ad`** | `2fb8b499` | OK |
+
+`node --check` ok. **And the fix is visible in the bytes**, which is the part
+that matters:
+
+```
+17: /*MCM_QUEUE_SCOPE_V2*/const WorkdayPermissionGuard_1 = require("../middlewares/WorkdayPermissionGuard");
+87: campaignRoute.post("/queue/public-info", AuthMiddleware_1.default, /*MCM_QUEUE_SCOPE_V2*/(0, WorkdayPermissionGuard_1.RequireWorkdayPermission)("queue.view", …
+```
+
+The `require` is now at line **17**, seventy lines **above** the use at 87. In
+the version that crash-looped, the same `require` sat below it. The temporal
+dead zone is gone structurally, not papered over.
+
+**Hop 2 is now complete on all six files**, which it was not when the incident
+record was written.
+
+### A correction to the instruction, worth recording
+
+The gate was described as
+`node scripts/module-load-gate.cjs --service default-api --tree <copy>`. The
+script's own usage is **positional**:
+
+```
+node scripts/module-load-gate.cjs <replica-root> [--service default-api]
+```
+
+and `<replica-root>` is *"the directory holding the service's `dist`, or the
+`dist`"* itself. Passing `--tree` would have been an unknown argument. Used in
+its documented form instead.
+
+**It also needs no `node_modules`.** The gate's own header sets the boundary at
+the npm package: *"A bare specifier that does not resolve — `sequelize`,
+`mongoose`, `nats`, `ioredis`, `express`, `stripe` — is answered with a
+permissive stub … Everything INSIDE the service's own dist is loaded for real."*
+The first copy attempt pulled `node_modules` across and was abandoned for a
+`dist`-only one — the same replica, a fraction of the bytes.
