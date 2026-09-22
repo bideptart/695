@@ -503,8 +503,20 @@ hop "c14-reserved-role-names" "default-api/dist/controllers/Roles/index.js" \
 rollraw "python3 '$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py' --target '$D/controllers/Roles/index.js' --rollback \"\$(ls -1t '$D'/controllers/Roles/index.js.bak-* | head -1)\""
 
 # default-api SENDS the internal-auth header before tenant-api REQUIRES it.
+# DEPLOY DAY, 22 Sep: a dry run of this patcher against 181's real tree printed
+# THREE files, not the one the chain document names. The other two were being
+# patched and rolled back here all along, silently, so a developer backing up
+# "the file this step touches" would have backed up a third of it. They are
+# measured by name now. The md5s are today's live bytes, read off 181.
 hop "internal auth default-api sends" "default-api/dist/services/TenantApiService.js" "-" \
   python3 "$BP/default-api/patch_tenant_client_auth_header.py" "$D" --apply
+note "  the OTHER two files this one step rewrites, named nowhere in the chain document:"
+check "  services/admin/TenantApiService.js moved too" "moved" \
+  "$([ "$(md5 "$D/services/admin/TenantApiService.js")" != "c5177405ef7b8baf9aaaa8847b5d29ea" ] && echo moved || echo unchanged)"
+check "  helpers/tenantHelper.js moved too" "moved" \
+  "$([ "$(md5 "$D/helpers/tenantHelper.js")" != "68ee8bf09a39b186656cb80d24899241" ] && echo moved || echo unchanged)"
+# `roll` only QUEUES the undo; section 6 runs it. That section's byte-for-byte
+# comparison against the untouched copy is what proves these two come back.
 roll python3 "$BP/default-api/patch_tenant_client_auth_header.py" "$D" --rollback
 
 # ---- step 7: C5, then C6 --------------------------------------------------
