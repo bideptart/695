@@ -2174,3 +2174,127 @@ and whether `c5ed107e` is a finished state. Then row 37's pin can be re-cut by
 name, the way C7's and cc-authz's were, and the tenant half can run. Until then
 this is two sessions in one tree, which is the condition the working agreement
 names first.
+
+---
+
+## THE MODULE-LOAD GATE — green, and proven able to fail
+
+The replica was taken as a **tarball made on 181 and copied as one file**, after
+a streaming `tar | tar` over ssh proved unusably slow (three files per twenty
+seconds). The tarball's md5 is **identical on both hosts**
+(`1e03ea6cbcfc3e9a2c11fbca5b6c2415`, 655 entries), and three files were
+re-checked after extraction against 181 — `campaignRoute.js` `2fb8b499`,
+`app.js` `6d2fd371`, `UserController.js` `b0cc3ed9`. **The replica is 181's
+bytes.**
+
+### The gate
+
+```
+node scripts/module-load-gate.cjs <replica> --service default-api
+```
+
+| | |
+|---|---|
+| exit | **0** |
+| modules loaded for real | **136 of 136**, none threw |
+| total checks | **138 passed, 0 failed** |
+| npm boundary | 31 packages stubbed (`express`, `sequelize`, `mongoose`, `ioredis`, …) |
+
+It also reported, rather than hid, that one file the ORDER names is absent —
+`lib/voicemailGrants.js`, which is exactly what a package that **installs** a
+file looks like before it has run. That is `c10` listen-grant, skipped by design.
+
+### The control — this is the part that matters
+
+A gate that only ever passes proves nothing. The script carries its own
+`--control`, which plants a temporal dead zone of **the same shape as the one
+that took the API down** into a scratch copy:
+
+```
+planted a temporal dead zone in routers/IdentityRoute.js
+node --check on the planted file: exit 0   <- this is why node --check is not enough
+…
+THROWS  routers/IdentityRoute.js   ReferenceError: Cannot access 'express_1' before initialization
+loaded without throwing: 135 of 136
+CONTROL PASSED: the planted dead zone in routers/IdentityRoute.js was caught.
+```
+
+> **A correction to the instruction, and it is the same shape as the
+> `outcome='failure'` one earlier today.** The control was expected to **exit
+> 1**. It exits **0** — because `--control` reports whether the *control
+> succeeded*, and the control succeeds when the planted fault **is** caught. A
+> run that scored the control by its exit code alone would have read this
+> correct result as a failed gate. The number that carries the meaning is
+> `135 of 136` and the `CONTROL PASSED` line, not the exit status.
+
+`node --check` on the planted file exits **0** while the gate exits non-green on
+it — the defect that cost 70 seconds of downtime, reproduced and caught.
+
+---
+
+### The reload · **DEPLOYED**
+
+| | |
+|---|---|
+| `show calls count` | **20 total** |
+| before | pid **2238253**, restarts **226** — unchanged, so nobody else had touched it |
+| command | `pm2 reload default-api --update-env` |
+| after | pid **2328589**, started **14:15:56 UTC**, restarts **227** |
+
+**Both proofs:**
+
+1. **Process newer than every patched file** — newest was `campaignRoute.js` at
+   14:03:25; the process started 14:15:56.
+2. **`ss -ltnp` shows `*:3000` held by pid 2328589** — the listening socket is
+   the new process, not merely a pid that moved.
+
+**Restarts +1, not +43.** Frozen across two samples 74 seconds apart
+(14:20:07 and 14:21:21): same pid, `restarts 227`, uptime 4m → 5m. **No crash
+loop.** Clean start: MySQL, mongo, cron, `Server running at
+http://localhost:3000`. Throws in the last 120 error-log lines: **0**, against a
+control of **120** non-empty lines in that same span.
+
+### Probes
+
+| probe | result | |
+|---|---|---|
+| `GET /api/user/cards` | **401** | the guarded-GET control, unchanged since 08:41 |
+| `GET /api/media/zz/recording/zz.wav` | **401** | c2 / c10's route |
+| `GET /api/user/zz-not-a-route-control` | **404** | negative control |
+| **`GET /api/c12/extension/pool`** | **401** | **a route that did not exist twenty minutes earlier** |
+| `GET /api/c12/structure` | **404** | its negative control — so the 401 above is a real route decision |
+
+The C12 mount is **not** a literal `c12Route` in `app.js`; it is
+`app.js:198 → require("./lib/c12/mount").mountC12(app)`, which mounts
+`/api/c12` and `/api/user`. A grep for the router filename returns 0 and would
+have been read as "not mounted". The 401 above is what settles it.
+
+`supports_if_updated_at` present in the running `UserController.js`: **1**.
+`ai2`: old host **0/0**, control new host **1/1** — survived the `app.js` edit
+and the reload.
+
+### C9 — the whole thing, finally proven end to end
+
+| | at the widening (10:45) | now |
+|---|---|---|
+| `recordings.play` rows | **0** | **11** |
+| caught `entity_uuid` overflow failures | **41** | **41 — frozen** |
+| `outcome` spread | 768 rows, all `succeeded` | **812 succeeded, 3 rejected** |
+
+**Both halves have their own control.** The failure count stopping dead at 41
+while the row count goes 0 → 11 is the widening working: the same inserts that
+were throwing now land. And 3 `rejected` rows against 812 `succeeded` is the
+trail discriminating, not a table that has started marking everything refused.
+`recordings.play` — the one action C9 was written for, recorded **zero** times
+in the five days before this deploy — is now being recorded.
+
+### Post-deploy checks
+
+| check | exit | |
+|---|---|---|
+| `contact-center-authz/tests/lifecycle.test.cjs` | **0** | **109 passed, 0 failed**, including *"campaignRoute.js: the require lands ABOVE the route that uses it"* and *"five applied, one pristine: only the sixth moves"* — the two cases written from today's incident |
+| `default-api/tests/pin-set-order-consistency.test.cjs` | **0** | **117 passed, 0 failed** |
+| `c7-delete-keeps-routing/verify-c7.sh` | **0** | `node --check pass`; it correctly refuses to claim more: *"PATCHED ON DISK. This does NOT mean the running process has it."* |
+| `crm-integration-api/tests/verify-crm-owner-scope.sh` | **0** | both filters scoped (run at Step 10) |
+| `crm-integration-api/tests/verify-integration-health.sh` | **0** | `is_connected` identical before and after |
+| `c1-guard-dist/exercise/verify-patched-behaviour.cjs` | **not run** | `MODULE_NOT_FOUND` — it rebuilds its own replica from `live-bytes/`, which the partial stage excluded. A staging limit, not a deploy result, and not counted as a pass |
