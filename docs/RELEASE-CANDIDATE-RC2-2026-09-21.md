@@ -348,9 +348,84 @@ socket-api`. Then the esl-manager half, then `systemctl restart esl-manager`.
 
 ### Step 5 — recordings, people, and the delete-integrity set
 
-`c2-recordings-scope` → `c2-ai-recap-scope` → `account-people-truth` →
-`c7-delete-keeps-routing` → `c14-reserved-role-names` →
-`d6-menu-delete-keeps-routing` → `d7-queue-delete-cleanup`.
+**5** `c2-recordings-scope` → `c2-ai-recap-scope` · **5a** `account-people-truth`
+· **5b** `c7-delete-keeps-routing` · **5c** `c14-reserved-role-names` →
+**`d6-menu-delete-keeps-routing`** → `d7-queue-delete-cleanup` →
+`patch_tenant_client_auth_header.py` → `patch_tenant_internal_auth.py`.
+
+> ### Step 5c — `d6-menu-delete-keeps-routing` goes AFTER cc-authz's queue-series scope
+>
+> **CORRECTED 22 September 2026, and it is the second package this release lost
+> track of.** D6 writes **two** live controllers —
+> `controllers/Tenant/TenantController.js` and
+> `controllers/Tenant/TenantDepartmentController.js` — and until today
+> `DEPLOY-CHAINS` had a row for **neither**, and
+> `scripts/prove-deploy-chains.sh` never ran it. The proof reported 360 checks
+> and 0 failures **because it had no row to fail**: it had never visited either
+> file.
+>
+> The menu file is the same file `contact-center-authz/patch_tenant_queue_series_scope.py`
+> writes at **Step 3**. So the ORDER hands D6 `94401c96`, not the pristine
+> `11feac22`, and D6's pin is re-cut to that one position. **Nothing else was
+> re-cut**: queue-series edits `callQueueSeries` around line 606, D6 edits
+> `ivrDelete` around line 1348, and the `ivrDelete` block still matches by
+> content **exactly once** on `94401c96` — measured on **215** against a replica
+> of 181's bytes.
+>
+> | hop | file | before | after |
+> |---|---|---|---|
+> | Step 3 cc-authz queue-series | `controllers/Tenant/TenantController.js` | `11feac22` | `94401c96` |
+> | **Step 5c D6** | `controllers/Tenant/TenantController.js` | **`94401c96`** | **`aec06e54`** |
+> | **Step 5c D6** | `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4b` | **`d5ba3a07`** |
+> | **Step 5c D7** | `controllers/CallQueue/CallQueueControllerNew.js` | `b1670511` | **`c84c54b7`** |
+>
+> **What the omission did.** On deploy day D6 went onto the pristine file at
+> 10:49 and `TenantController.js` on 181 is now **`ba9bf891`** — a position the
+> ORDER cannot produce. `ba9bf891` is accepted by **nothing** and must not be:
+> blessing it would leave queue-series permanently unable to go on.
+> D6's other file, `d5ba3a07`, and D7's `c84c54b7` are **on** the order —
+> nothing else in the release writes either file — so only the menu half needs
+> undoing.
+>
+> **THE REMEDY FOR 181's CURRENT STATE, and it is six commands in this order.**
+> Every md5 below was produced by running this exact sequence on **215**,
+> against a replica built from the 22 September read of 181, after reproducing
+> 181's current state on it first. Run from the package directories, with
+> `DIST=/var/www/prod/default-api/dist` and `ROOT=/var/www/prod/default-api`
+> — note D6 takes the **host root**, `/`, because its paths are absolute.
+>
+> | | command | file | expected before | expected after |
+> |---|---|---|---|---|
+> | 1 | `bash apply-tenant-report-permission.sh --rollback --root $DIST` | `routers/tenantRoute.js` | `e1edd175` | `37524bfa` |
+> | 2 | `python3 patch_queue_scope_guard.py --root $DIST --apply` | `routers/tenantRoute.js` | `37524bfa` | `2d69373d` |
+> | 3 | `bash apply-tenant-report-permission.sh --apply --root $DIST` | `routers/tenantRoute.js` | `2d69373d` | `2431c607` |
+> | 4 | `python3 patch_d6_delete_keeps_routing.py --root / --rollback` | `Tenant/TenantController.js` | `ba9bf891` | `11feac22` |
+> | 4 | (same command, second file) | `Tenant/TenantDepartmentController.js` | `d5ba3a07` | `6e7c1a4b` |
+> | 5 | `python3 patch_tenant_queue_series_scope.py --root $DIST --apply` | `Tenant/TenantController.js` | `11feac22` | `94401c96` |
+> | 6 | `python3 patch_d6_delete_keeps_routing.py --root / --apply` | `Tenant/TenantController.js` | `94401c96` | **`aec06e54`** |
+> | 6 | (same command, second file) | `Tenant/TenantDepartmentController.js` | `6e7c1a4b` | **`d5ba3a07`** |
+>
+> **Step 2 also moves five other files** — `constants/workdayPermissions.js`,
+> `middlewares/WorkdayPermissionGuard.js`, `routers/callQueueRoute.js`,
+> `routers/TenantRouter/tenantQueueAlerts.js`, `routers/campaignRoute.js` — each
+> pinned to the md5 set for its position, so it will refuse rather than guess.
+>
+> **Step 4 is the one that needs a word of warning.** D6's **rollback** set is
+> deliberately wider than its **apply** set: it still accepts the `11feac22`
+> backup 181 is holding, because a backup is evidence of where a file *was*,
+> not of where the order says it should have been. `--apply` refuses
+> `11feac22`, so the mistake cannot be repeated. If step 4 refuses, **stop** —
+> the backup is not the one this package wrote, and nothing after it is safe.
+>
+> **D7 needs no remedy.** Leave `c84c54b7` where it is.
+>
+> **How this is prevented rather than corrected.** `docs/deploy-order.json` is
+> this list as data, and the live files each package writes are **derived from
+> the patcher's own source**, not read off a document. §5c of
+> `scripts/prove-deploy-chains.sh` fails the run if a package in this order was
+> never driven or a file it writes has no ladder row of its own, with two
+> controls on the run's own evidence. `tests/deploy-order-matches-rc2-test.cjs`,
+> in `npm run test:core`, compares that file with this section both ways.
 
 > **`default-api` must send the internal-auth header BEFORE `tenant-api`
 > requires it.** `default-api/patch_tenant_client_auth_header.py` first, then

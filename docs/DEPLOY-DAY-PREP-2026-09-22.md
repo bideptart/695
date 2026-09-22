@@ -242,6 +242,19 @@ Step 11 (sandbox only, never 181). **Step 6 hop 6**
 `default-api` file but it belongs to **Stage 2**: it must go *after* the switch
 reads the key, or three honest read-only previews become three inert controls.
 
+> **CORRECTION, 22 September 2026 — Step 5c.** This section's dry runs cover
+> Step 5c but not the fact that **`d6-menu-delete-keeps-routing` goes AFTER
+> `contact-center-authz/patch_tenant_queue_series_scope.py`**, which is Step 3
+> and writes the same `controllers/Tenant/TenantController.js`. D6 was applied
+> here to the pristine file, so 181 is on `ba9bf891` — a position the ORDER
+> cannot produce. The corrected hop is `94401c96` → **`aec06e54`**, and the
+> six-command remedy for the host's current state is in
+> **RC2 §3 Step 5c**, every hop with its expected before and after md5,
+> verified on 215 by running that exact sequence against a replica.
+>
+> `d6`'s second file (`d5ba3a07`) and `d7`'s controller (`c84c54b7`) are **on**
+> the order and need no remedy.
+
 ### 4a · Dry-run IN PLACE on 181, against the real live tree
 
 Only patchers that need no sibling files on disk can be driven this way. They

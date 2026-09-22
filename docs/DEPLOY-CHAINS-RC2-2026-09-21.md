@@ -11,9 +11,9 @@ patchers against a **local replica** of those bytes on 215.
 
 > **RC2 PHASE 3/4.** Every chain except the two named at the end is PROVEN, hop
 > by hop, forward and in exact reverse, by **`scripts/prove-deploy-chains.sh`** —
-> **323 checks, 0 failures** as of phase 6 (227 in phase 3, 233 in phase 4, 299
-> in phase 5 — AUDIT D-A12: quote the number your own run prints, not a
-> remembered one), and the replica comes back
+> **669 checks, 0 failures** as of phase 8 (227 in phase 3, 233 in phase 4, 299
+> in phase 5, 323 in phase 6, 360 in phase 7 — AUDIT D-A12: quote the number
+> your own run prints, not a remembered one), and the replica comes back
 > byte-for-byte with nothing installed left behind. **That script is what the
 > owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 > the pins per `scripts/recut-pins-for-deploy-day.md`. It exits non-zero on any
@@ -64,7 +64,12 @@ to catch.
 | `.../default-api/dist/controllers/DID/DidController.js` | `dc6853b4626485df58c47b2fa57bf53f` | 15 Sep 11:01:11 | yes |
 | `.../default-api/dist/controllers/DID/DidwwControllerOwn.js` | `30cf31b36b60f7b6cc8db5d45154b6c6` | 15 Sep 11:01:11 | yes |
 | `.../default-api/dist/controllers/DID/DidwwController.js` | `506e597b5d089ebc1b642591aae657fa` | 3 Sep 11:51:25 | yes |
-| `.../default-api/dist/controllers/Tenant/TenantController.js` | `11feac22cf68cb5936042a59c4bfab0f` | 10 Sep 17:28:38 | yes |
+| `.../default-api/dist/controllers/Tenant/TenantController.js` | `11feac22cf68cb5936042a59c4bfab0f` | 10 Sep 17:28:38 | yes — **but 181 is on `ba9bf891` since 22 Sep 10:49, OFF the order.** See rows 14a–14c |
+| `.../default-api/dist/controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4bcca0d04609f722c5f2619c53` | — | yes — 181 is on `d5ba3a07` since 22 Sep 10:49, which is d6's own published output and ON the order |
+| `.../default-api/dist/controllers/CallQueue/CallQueueControllerNew.js` | `b167051111bf02d3da9a78328516b755` | — | yes — 181 is on `c84c54b7` since 22 Sep 10:49, which is d7's own published output and ON the order |
+| `.../default-api/dist/services/SocketApiService.js` | `c2123609b1569d7f2495a8aac9216717` | — | yes |
+| `.../default-api/dist/middlewares/PrivateCallAuth.js` | `6834e0a3b7495d91e29b233788714af8` | — | yes |
+| `.../tenant-api/dist/middlewares/PrivateCallAuth.js` | `4b26650cd2f7881d9f2c07474bedf940` | — | yes |
 | `.../default-api/dist/controllers/Roles/index.js` | `009cd40eb17f207677f07795d118f1d3` | 3 Sep 11:51:25 | yes |
 | `.../default-api/dist/controllers/SitePolicyController.js` | `e06238327f75d76063d294954c2acd57` | 18 Sep 13:27:35 | yes |
 | `.../default-api/dist/routers/mediaRoute.js` | `460c4100ae346bbf650509a31f8d818e` | 19 Sep 10:58:44 | yes |
@@ -128,6 +133,9 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 12 | `contact-center-authz` queue-scope guard | `routers/tenantRoute.js` | `37524bfa` | `2d69373d` |
 | 13 | e13 tenant-report-permission ⚠ see the note below the table | `routers/tenantRoute.js` | `2d69373d` | `2431c607` |
 | 14 | `contact-center-authz` queue-series scope | `controllers/Tenant/TenantController.js` | `11feac22` | `94401c96` |
+| 14a | **`d6-menu-delete-keeps-routing` — Step 5c, new in phase 8** | `controllers/Tenant/TenantController.js` | `94401c96` | **`aec06e54`** |
+| 14b | (same package, same run) | `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4b` | **`d5ba3a07`** |
+| 14c | **`d7-queue-delete-cleanup` — Step 5c, new in phase 8** | `controllers/CallQueue/CallQueueControllerNew.js` | `b1670511` | **`c84c54b7`** |
 | 15 | `c2-recordings-scope` | `routers/mediaRoute.js` | `460c4100` | `b00e2893` |
 | 16 | `c2-ai-recap-scope` | `routers/aiRoute.js` | `2b4e8378` | `4da28469` |
 | 17 | `account-people-truth` | `controllers/UserController.js` | `65885209` | `fbf01b0c` |
@@ -160,6 +168,9 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 39 | `crm-integration-api` owner scope | `crm dist/src/index.js` | `7039913a` | `19220599` |
 | 40 | `crm-integration-api` integration health | `crm dist/src/index.js` | `19220599` | `71004832` |
 | 41 | **`person-office-transfer` — step 9b, new in phase 4** | `routers/userRoute.js` | `2d113c9e` (after `account-people-truth`) | `d3813123` |
+| 42 | **e20 default socket internal sender — step 4, new in phase 8** | `services/SocketApiService.js` | `c2123609` | `ae6fa548` |
+| 43 | **e24 default private-call dual secret — step 4, new in phase 8** | `middlewares/PrivateCallAuth.js` | `6834e0a3` | `e98d438e` |
+| 44 | **e25 tenant private-call dual secret — step 4, new in phase 8** | `tenant-api middlewares/PrivateCallAuth.js` | `4b26650c` | `a143462d` |
 
 **Rows 42 onwards are the socket-api, esl-manager and log-fix ladders**, and
 they are in **§2.1** rather than in this table because they are a different
@@ -202,6 +213,41 @@ refusal. `backend-patches/default-api/tests/pin-set-order-consistency.test.cjs`
 (in `npm run test:core`) derives the same check from the patchers' own pin sets
 plus the ORDER table, and keeps the pre-fix sets as the control that must still
 be reported as a contradiction.
+
+### Rows 14a–14c and 42–44 — the packages this table did not know it was missing
+
+**Added 22 September 2026, phase 8, and this is the second structural defect of
+the day.** `d6-menu-delete-keeps-routing` is in RC2 §3 Step 5c. It writes
+**two** live controllers. Neither had a row here, `scripts/prove-deploy-chains.sh`
+never ran it, and the proof was green **because it had no row to fail** — it
+had never visited either file. On 181 the deployer applied d6 at Step 5c to the
+pristine `TenantController.js`, producing `ba9bf891`, a position the ORDER
+stopped producing the moment `contact-center-authz`'s default-api half was
+named at Step 3. `ba9bf891` is in **no** accepted set and must not be added to
+one; the remedy is in RC2 §3 Step 5c.
+
+The same check found four more: `d7-queue-delete-cleanup` (Step 5c, one
+controller and three installed files, no row for any), **e20** — the rung the
+whole socket chain depends on, because default-api mints the identity socket-api
+reads — and **e24/e25**, the two halves of the dual-secret `PrivateCallAuth`
+that must land before the rotation. All five are rows now.
+
+**How it is prevented rather than corrected.** `docs/deploy-order.json` is the
+ORDER as data, one entry per package, with the live files each one writes —
+and that file list is **derived from each patcher's own source** by
+`scripts/derive-patcher-targets.cjs`, never read off this document, because
+this document is the thing being checked. §5c of the proof script fails the run
+if a package in the ORDER was never driven, or if a live file a patcher writes
+has no ladder row of its own. A row belonging to **another** package no longer
+answers for a missing one: two packages write `TenantController.js`, and that
+is exactly how the gap hid. `tests/deploy-order-matches-rc2-test.cjs`, in the
+core gate, compares `deploy-order.json` with RC2 §3 in both directions.
+
+Nine packages in the ORDER **cannot** be replayed offline — three migrations,
+the two MySQL steps of `audit-outcome`, C12's migrations and reports, the two
+C12 switch hops and `contact-center-authz`'s socket half. Each one says why in
+writing, the count is asserted, and the run prints the list. That is a named
+and counted gap, not an invisible one.
 
 ### Rows 12, 13 and 31 — the two corrections made on deploy day
 
@@ -449,7 +495,7 @@ The socket-api and esl-manager ladders are therefore:
 
 ### 2.1 · The ladders as bytes, exactly as today's run prints them
 
-`bash scripts/prove-deploy-chains.sh <work-dir>` — **323 checks, 0 failed, 59
+`bash scripts/prove-deploy-chains.sh <work-dir>` — **669 checks, 0 failed, 64
 rollbacks in exact reverse.** These are the eight-character prefixes the run
 emits under `THE LADDER`.
 
