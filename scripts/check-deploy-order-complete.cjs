@@ -127,7 +127,10 @@ for (const pkg of ORDER.packages) {
     check(`${name}: its patcher is where the ORDER says`, 'true', 'false');
     continue;
   }
-  const derived = derive(source);
+  /* Only the three services whose dist really is dist/src/ may count a
+     `src/...` string as a live file; everywhere else it is the source twin. */
+  const allowSrc = ['socket-api', 'crm-integration-api', 'chat-api'].includes(pkg.service);
+  const derived = derive(source, { allowSrc });
   if (derived.length === 0) {
     /* A patcher that names no path takes its target as an argument. That is a
        weakness, not a pass, so it has to be declared in writing. */
@@ -140,11 +143,22 @@ for (const pkg of ORDER.packages) {
   const alsoWritten = pkg.also_written || {};
   const readsOnly = pkg.reads_only || {};
 
+  /* A row THIS package made. Matching on the file alone is not enough: two
+     packages write tenantRoute.js and controllers/Tenant/TenantController.js,
+     so somebody else's row would have answered for d6's missing one. A hop
+     that moves a second file records it as "<label> (<what>)". */
+  const ownRels = new Set(
+    ladder
+      .filter((row) => (pkg.exercised_as || []).some(
+        (label) => row.label === label || row.label.startsWith(`${label} (`)))
+      .map((row) => row.rel),
+  );
+
   for (const rel of derived) {
     const full = prefix ? `${prefix}/${rel}` : null;
     if (laddered.has(rel)) {
-      check(`${name}: ${rel} has a ladder row`, 'true',
-        String(full !== null && ladderRels.has(full)));
+      check(`${name}: ${rel} has a ladder row of its own`, 'true',
+        String(full !== null && ownRels.has(full)));
       continue;
     }
     if (rel in alsoWritten) {

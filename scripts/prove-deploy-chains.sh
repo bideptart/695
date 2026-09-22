@@ -330,9 +330,15 @@ check "the control: a symbol that IS in this file is found" "1" \
 #
 # `-` for <expected-before> means "do not assert, just record".
 LADDER=""
+LABELS=""
 ROLLBACK_PLAN=""
+# One row of the ladder, for a file a hop moved as well as the one it names.
+ladder_row() { LADDER="$LADDER
+$1|$2|$3|$4"; }
 hop() {
   local label="$1" rel="$2" want="$3"; shift 3
+  LABELS="$LABELS
+$label"
   local file="$R/$rel"
   local before; before="$(md5 "$file")"
   if [ "$want" != "-" ]; then check "$label: starts on the expected bytes" "$want" "$before"; fi
@@ -357,6 +363,8 @@ $label|$rel|$before|$after"
 # A hop that must NOT move the file: a refusal, with its exit code asserted.
 refuse() { # refuse <label> <file-under-replica> <expected-exit> <command...>
   local label="$1" rel="$2" want="$3"; shift 3
+  LABELS="$LABELS
+$label"
   local file="$R/$rel"
   local before; before="$(md5 "$file")"
   "$@" > "$LOGS/refuse_$(printf '%s' "$label" | tr ' /()' '____').log" 2>&1
@@ -530,6 +538,98 @@ hop "c14-reserved-role-names" "default-api/dist/controllers/Roles/index.js" \
     --target "$D/controllers/Roles/index.js" --apply
 # c14 takes the BACKUP as the argument to --rollback, not a flagless undo.
 rollraw "python3 '$BP/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py' --target '$D/controllers/Roles/index.js' --rollback \"\$(ls -1t '$D'/controllers/Roles/index.js.bak-* | head -1)\""
+
+# ---- step 5c: d6 and d7, the two packages the ORDER named and no ladder did -
+#
+# ADDED 22 September 2026, by the completeness check in section 5c below.
+# `d6-menu-delete-keeps-routing` writes TWO live controllers and had a row for
+# neither; `d7-queue-delete-cleanup` writes one and installs three, and had a
+# row for none. Both were in RC2 section 3 step 5c the whole time. The proof
+# was green because it had no row to fail: it had never visited either file.
+#
+# BOTH TAKE A FOURTH --root SHAPE: the HOST'S OWN ABSOLUTE PATHS, so the root
+# has to contain var/www/prod/default-api/dist. The replica is laid out as
+# <service>/dist, so a symlink farm points the host path at it rather than a
+# second copy of the tree - a copy would be a different set of bytes from the
+# one every other hop is patching, which is the whole point of one replica.
+HOSTROOT="$WORK/hostroot"
+under_work "$HOSTROOT"
+mkdir -p "$HOSTROOT/var/www/prod"
+ln -sfn "$R/default-api" "$HOSTROOT/var/www/prod/default-api"
+check "the host-path root reaches the same replica bytes" \
+  "$(md5 "$D/controllers/Tenant/TenantController.js")" \
+  "$(md5 "$HOSTROOT/var/www/prod/default-api/dist/controllers/Tenant/TenantController.js")"
+
+D6="$BP/default-api/d6-menu-delete-keeps-routing/patch_d6_delete_keeps_routing.py"
+D6MENU="default-api/dist/controllers/Tenant/TenantController.js"
+D6DEPT="default-api/dist/controllers/Tenant/TenantDepartmentController.js"
+dryrun_writes_nothing "d6 menu-delete-keeps-routing" \
+  python3 "$D6" --root "$HOSTROOT"
+d6_dept_before="$(md5 "$R/$D6DEPT")"
+hop "d6 menu-delete-keeps-routing" "$D6MENU" "94401c96656ef50d715616d13465ed97" \
+  python3 "$D6" --root "$HOSTROOT" --apply
+check "d6 menu: lands on the ladder's bytes" \
+  "aec06e5478f28dacf8a93c0fbe3b7ca4" "$(md5 "$R/$D6MENU")"
+# The SECOND file the same command writes. `hop` follows one file; this is the
+# other, recorded as its own ladder row so the completeness check can see it.
+check "d6 department: starts on the expected bytes" \
+  "6e7c1a4bcca0d04609f722c5f2619c53" "$d6_dept_before"
+check "d6 department: lands on the ladder's bytes" \
+  "d5ba3a0743a484b1ddde7e2b27717ebe" "$(md5 "$R/$D6DEPT")"
+node --check "$R/$D6DEPT" > "$LOGS/d6-dept-nodecheck.log" 2>&1
+check "d6 department: node --check" "0" "$?"
+ladder_row "d6 menu-delete-keeps-routing (dept)" "$D6DEPT" \
+  "$d6_dept_before" "$(md5 "$R/$D6DEPT")"
+roll python3 "$D6" --root "$HOSTROOT" --rollback
+
+D7="$BP/default-api/d7-queue-delete-cleanup/patch_d7_queue_delete_cleanup.py"
+dryrun_writes_nothing "d7 queue-delete-cleanup" \
+  python3 "$D7" --root "$HOSTROOT"
+hop "d7 queue-delete-cleanup" \
+  "default-api/dist/controllers/CallQueue/CallQueueControllerNew.js" \
+  "b167051111bf02d3da9a78328516b755" \
+  python3 "$D7" --root "$HOSTROOT" --apply
+check "d7: lands on the bytes 181 measured this morning" \
+  "c84c54b7f7a7a9300f729de7af407faa" \
+  "$(md5 "$R/default-api/dist/controllers/CallQueue/CallQueueControllerNew.js")"
+for f in helpers/routingSlots.js helpers/queueRemoval.js services/QueueReferenceCleanup.js; do
+  check "d7 installed $f" "present" "$([ -f "$D/$f" ] && echo present || echo absent)"
+done
+roll python3 "$D7" --root "$HOSTROOT" --rollback
+
+note ""
+note "  THE ORDER CONTROL for d6. Its own file is the one the ORDER moved under"
+note "  it: cc-authz's queue-series scope goes on TenantController.js at step 3"
+note "  and d6 at step 5c. Driven here against a copy still on the PRISTINE"
+note "  bytes, d6 must exit 3, write nothing, and say ORDERING rather than drift."
+D6ORDER="$WORK/d6-order-control"
+under_work "$D6ORDER"
+rm -rf "$D6ORDER"
+mkdir -p "$D6ORDER/var/www/prod"
+cp -a "$ORIG/default-api" "$D6ORDER/var/www/prod/default-api"
+d6o="$D6ORDER/var/www/prod/default-api/dist/controllers/Tenant/TenantController.js"
+check "d6 control: the copy starts on the pristine bytes" \
+  "11feac22cf68cb5936042a59c4bfab0f" "$(md5 "$d6o")"
+python3 "$D6" --root "$D6ORDER" --apply > "$LOGS/d6-order-control.log" 2>&1
+check "d6 control: exit 3 on the pristine bytes" "3" "$?"
+check "d6 control: wrote nothing" "11feac22cf68cb5936042a59c4bfab0f" "$(md5 "$d6o")"
+grep -q "ORDERING mistake" "$LOGS/d6-order-control.log"
+check "d6 control: and it says ORDERING, not drift" "0" "$?"
+grep -q "patch_tenant_queue_series_scope.py" "$LOGS/d6-order-control.log"
+check "d6 control: and it names the package to run first" "0" "$?"
+grep -q "Do NOT re-cut this pin" "$LOGS/d6-order-control.log"
+check "d6 control: and tells the deployer not to re-cut the pin" "0" "$?"
+# THE CONTROL FOR THE CONTROL: the same patcher on the same copy, with
+# queue-series run first, must be ACCEPTED. A refusal that refuses everything
+# proves nothing about order.
+python3 "$BP/contact-center-authz/patch_tenant_queue_series_scope.py" \
+  --root "$D6ORDER/var/www/prod/default-api/dist" --apply > "$LOGS/d6-order-control-qs.log" 2>&1
+check "d6 control: queue-series on the copy gives the ORDER position" \
+  "94401c96656ef50d715616d13465ed97" "$(md5 "$d6o")"
+python3 "$D6" --root "$D6ORDER" --apply > "$LOGS/d6-order-control-accept.log" 2>&1
+check "  CONTROL: d6 ACCEPTS the same copy once queue-series has run" "0" "$?"
+check "  and produces the published value" "aec06e5478f28dacf8a93c0fbe3b7ca4" "$(md5 "$d6o")"
+note ""
 
 # default-api SENDS the internal-auth header before tenant-api REQUIRES it.
 # DEPLOY DAY, 22 Sep: a dry run of this patcher against 181's real tree printed
@@ -717,6 +817,28 @@ hop "person-office-transfer" "default-api/dist/routers/userRoute.js" \
   python3 "$BP/default-api/person-office-transfer/patch_person_office_transfer.py" "$DA" --apply
 roll bash "$BP/default-api/person-office-transfer/rollback-person-office-transfer.sh" "$DA" --apply
 
+# ---- the three default-api and tenant-api rungs of the SECURITY lanes -------
+#
+# ADDED 22 September 2026, by the completeness check. All three are in RC2
+# step 4 and in DEPLOY-CHAINS section 2's ladder table, and none of them was in
+# any byte ladder: e20 is the rung the whole socket chain depends on - default-
+# api mints the identity socket-api reads - and e24/e25 are the dual-secret
+# halves that must land before the internal-secret rotation.
+head2 "1a. the default-api rungs the socket and rotation lanes depend on"
+note "  e20 goes FIRST of the socket work: without the sender, every scope on"
+note "  socket-api reads as nothing. e24 and e25 are the two halves of the"
+note "  dual-secret PrivateCallAuth and go BEFORE the rotation, not after."
+dryrun_writes_nothing "e20 default socket internal sender" \
+  bash "$BPC1/apply-default-socket-internal-sender.sh" --root "$D"
+hop "e20 default socket internal sender" "default-api/dist/services/SocketApiService.js" \
+  "c2123609b1569d7f2495a8aac9216717" \
+  bash "$BPC1/apply-default-socket-internal-sender.sh" --apply --root "$D"
+roll bash "$BPC1/apply-default-socket-internal-sender.sh" --rollback --root "$D"
+hop "e24 default private-call dual secret" "default-api/dist/middlewares/PrivateCallAuth.js" \
+  "6834e0a3b7495d91e29b233788714af8" \
+  bash "$BPC1/apply-default-private-call-dual-secret.sh" --apply --root "$D"
+roll bash "$BPC1/apply-default-private-call-dual-secret.sh" --rollback --root "$D"
+
 # ---------------------------------------------------------------------------
 # The socket-api and esl-manager ladders, replayed against the DATED live
 # copies. Until RC2 phase 5 this script left both out and its header said
@@ -844,6 +966,12 @@ roll python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --r
 hop "internal auth tenant-api requires" "tenant-api/dist/middlewares/TenantAuthMiddleware.js" "-" \
   python3 "$BP/tenant-api/patch_tenant_internal_auth.py" \
     "$T/middlewares/TenantAuthMiddleware.js" --apply
+# e25, tenant-api's half of the dual-secret PrivateCallAuth. In the ORDER at
+# step 4 and in no ladder until the completeness check asked for it.
+hop "e25 tenant private-call dual secret" "tenant-api/dist/middlewares/PrivateCallAuth.js" \
+  "4b26650cd2f7881d9f2c07474bedf940" \
+  bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --apply --root "$T"
+roll bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --rollback --root "$T"
 
 head2 "3. crm-integration-api, order independent"
 hop "crm owner scope" "crm-integration-api/dist/src/index.js" \
@@ -948,6 +1076,72 @@ refuse "c13 routing options: a foreign file" "default-api/dist/services/MediaApi
 
 head2 "THE LADDER"
 printf '%s\n' "$LADDER" | awk -F'|' 'NF==4 {printf "  %-40s %-54s %s -> %s\n", $1, $2, substr($3,1,8), substr($4,1,8)}'
+
+# ---------------------------------------------------------------------------
+# THE CHECK THAT ASKS WHETHER THE LADDER IS THE RIGHT LADDER. Everything above
+# asks whether each hop landed where this release says; this asks whether the
+# hops above are the hops the ORDER calls for. Twice on 22 September 2026 they
+# were not and the run was green anyway - c6b/user-controller, then d6, whose
+# two live controllers had a row between them of exactly none. It runs HERE,
+# before section 6, because it needs the fully patched tree: an "also written"
+# claim is verified by the file having moved and a "read only" claim by its
+# not having, and after the rollbacks every file is back where it started.
+head2 "5c. COMPLETENESS — is this ladder the ladder the ORDER asks for?"
+printf '%s\n' "$LADDER" | awk -F'|' 'NF==4 {printf "%s\t%s\t%s\t%s\n", $1, $2, $3, $4}' \
+  > "$WORK/ladder.tsv"
+printf '%s\n' "$LABELS" | sed '/^$/d' > "$WORK/labels.txt"
+node "$HERE/check-deploy-order-complete.cjs" \
+  "$ROOT/docs/deploy-order.json" "$WORK/ladder.tsv" "$WORK/labels.txt" \
+  "$R" "$ORIG" "$LOGS" > "$LOGS/completeness.log" 2>&1
+CRC=$?
+sed '/^RESULT /d' "$LOGS/completeness.log"
+cpass="$(sed -n 's/^RESULT pass=\([0-9]*\) .*/\1/p' "$LOGS/completeness.log")"
+cfail="$(sed -n 's/^RESULT .*fail=\([0-9]*\)$/\1/p' "$LOGS/completeness.log")"
+if [ -z "${cpass:-}" ]; then
+  note "    FAIL  the completeness check produced no RESULT line (exit $CRC)"
+  tail -20 "$LOGS/completeness.log" | sed 's/^/          /'
+  FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + cpass))
+  FAIL=$((FAIL + cfail))
+  note ""
+  note "  completeness: $cpass passed, $cfail failed"
+fi
+
+# THE CONTROL FOR THE CHECK ITSELF. A completeness check that passes whatever
+# it is given is the thing that was wrong before. So the same check is run
+# again over a ladder and a label list with d6's hop cut out of both - exactly
+# the state the branch was in this morning - and it must FAIL, and must name
+# d6 and both of d6's files.
+note ""
+note "  THE CONTROL: the same check, on this run's evidence with d6's hop"
+note "  removed from it. That is the state the branch was in at 884d6eb2."
+grep -v '^d6 menu-delete-keeps-routing' "$WORK/ladder.tsv" > "$WORK/ladder-no-d6.tsv"
+grep -v '^d6 menu-delete-keeps-routing' "$WORK/labels.txt" > "$WORK/labels-no-d6.txt"
+check "the control's ladder really is missing d6's two rows" "2" \
+  "$(( $(wc -l < "$WORK/ladder.tsv") - $(wc -l < "$WORK/ladder-no-d6.tsv") ))"
+node "$HERE/check-deploy-order-complete.cjs" \
+  "$ROOT/docs/deploy-order.json" "$WORK/ladder-no-d6.tsv" "$WORK/labels-no-d6.txt" \
+  "$R" "$ORIG" "$LOGS" > "$LOGS/completeness-control.log" 2>&1
+check "CONTROL: the completeness check FAILS without d6's hop" "1" "$?"
+grep -q "FAIL  d6-menu-delete-keeps-routing: exercised by this run" "$LOGS/completeness-control.log"
+check "  and it names d6 as the package that was never driven" "0" "$?"
+# THE SECOND CONTROL, for the FILE tier rather than the package tier. d6 stays
+# in the label list, so the package counts as driven, and only its ladder rows
+# are gone - which is the shape the defect actually had: the hop was written
+# down nowhere, but nobody was checking the files either.
+node "$HERE/check-deploy-order-complete.cjs" \
+  "$ROOT/docs/deploy-order.json" "$WORK/ladder-no-d6.tsv" "$WORK/labels.txt" \
+  "$R" "$ORIG" "$LOGS" > "$LOGS/completeness-control-files.log" 2>&1
+check "CONTROL: it FAILS on the two files even when d6 was driven" "1" "$?"
+grep -q "FAIL  d6-menu-delete-keeps-routing: controllers/Tenant/TenantController.js has a ladder row of its own" \
+  "$LOGS/completeness-control-files.log"
+check "  and it names TenantController.js as the file with no row" "0" "$?"
+grep -q "FAIL  d6-menu-delete-keeps-routing: controllers/Tenant/TenantDepartmentController.js has a ladder row of its own" \
+  "$LOGS/completeness-control-files.log"
+check "  and TenantDepartmentController.js, d6's second file, too" "0" "$?"
+# and the acceptance beside the refusal: the unaltered evidence passes.
+check "  CONTROL: the same check on the real ladder passes" "0" "$cfail"
 
 head2 "6. every rollback, in EXACT REVERSE"
 printf '%s\n' "$ROLLBACK_PLAN" > "$WORK/rollback-plan.sh"
