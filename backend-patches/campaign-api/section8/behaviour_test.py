@@ -111,7 +111,7 @@ const assert = require("assert");
   DialerEngine.companyCeilingCache.clear(); store.settings = {{ co: {{ campaign_max_lines: 1000 }} }};
   assert.strictEqual(await DialerEngine.companyLineCeiling({{ company_uuid: "co" }}), 500); ok("D10 capped at 500");
   DialerEngine.companyCeilingCache.clear(); store.settings = {{}};
-  assert.strictEqual(await DialerEngine.companyLineCeiling({{ company_uuid: "co" }}), 200); ok("D10 nothing set -> the platform default of 200, never unlimited");
+  assert.strictEqual(await DialerEngine.companyLineCeiling({{ company_uuid: "co" }}), 50); ok("D10 nothing set -> the platform default of 50, never unlimited");
   DialerEngine.companyCeilingCache.clear(); process.env.DIALER_DEFAULT_COMPANY_LINES = "12";
   assert.strictEqual(await DialerEngine.companyLineCeiling({{ company_uuid: "co" }}), 12); delete process.env.DIALER_DEFAULT_COMPANY_LINES; ok("D10 control: the default is an environment setting");
   console.log(n + " behaviour checks passed");

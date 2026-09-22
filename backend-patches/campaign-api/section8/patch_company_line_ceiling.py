@@ -6,14 +6,23 @@ unlimited, and every campaign was created with 0. This clamps the campaign's
 ceiling, at READ time on every tick, to the company's:
 
     ceiling = company_queue_settings.campaign_max_lines        if set and > 0
-            = DIALER_DEFAULT_COMPANY_LINES, else 200            otherwise
-              (200, not 50: the audit measured a tenant on 181 already at 48
-               concurrent campaign legs, two below a ceiling it never had)
-            = (no clamp)                                        only if the read itself throws
+            = DIALER_DEFAULT_COMPANY_LINES, else 50             otherwise
+              (50 = 10x the highest campaign concurrency ever recorded on this
+               platform, and about 2x its highest all-call concurrency)
 
 The first draft fell back to licences x 3. The audit showed that can never fire:
 the Company collection is empty in every Mongo database on 181 and campaign-api
 has no MySQL connection, so the licence count is not readable from the engine.
+
+The default then went 50 -> 200 on a review's claim that a tenant had reached 48
+concurrent campaign legs. A second review could not reproduce that under any
+method: sweeping ALL 2,024 campaign calls ever logged, across all 22 tenants
+that have ever run one, the highest concurrency the platform has EVER reached is
+5. The named tenant peaks at 5 campaign legs and 7 of any kind. 48 does not
+appear, so the argument that killed 50 was unsound and 50 is restored. At 200 a
+single campaign could approach the 219 of the one synthetic load test on record,
+against a file-descriptor soft limit of 1024 and a carrier ceiling nobody can
+read - that is an alibi, not a backstop.
 
 A campaign stored on 0 gets the company ceiling; one stored above it is cut to
 it; lowering the company figure reaches campaigns already running within a
@@ -67,7 +76,7 @@ METHOD_INSERT = '''    /* MCM_COMPANY_LINE_CEILING: company key -> { value, unti
                is empty in every Mongo database on 181 and this service has no
                MySQL connection (audit, 21 Sep). So: the company's own figure when
                one is set, otherwise the platform default. "Unlimited" is gone. */
-            const platformDefault = Math.max(1, Math.min(500, Math.floor(Number(process.env.DIALER_DEFAULT_COMPANY_LINES) || 200)));
+            const platformDefault = Math.max(1, Math.min(500, Math.floor(Number(process.env.DIALER_DEFAULT_COMPANY_LINES) || 50)));
             const value = override > 0 ? Math.min(500, override) : platformDefault;
             DialerEngine.companyCeilingCache.set(key, { value, until: Date.now() + 60000 });
             return value;
