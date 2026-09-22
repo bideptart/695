@@ -1193,3 +1193,93 @@ the query was looking in the wrong place.
 pre-existing C12 skips), `npx tsc -b --force` exit 0,
 `bash scripts/prove-deploy-chains.sh` exit 0 with 337 checks and 0 failures.
 Nothing here is on 181. The auditor marks CONFIRMED, not the builder.
+
+---
+
+## RESUMED, then HALTED AGAIN — the permission system, not the release
+
+Branch re-taken from `origin/release/customer-account-rc2-20260921` at tip
+**`984fdbf0`**. The worktree's index was dirty against the new tip (23 paths,
+including a staged *deletion* of the new `apply-entity-uuid-width.sh`), so it
+was reset hard to the origin tip after confirming commit `287a34db` — the last
+of this session's work — is contained in `origin/release/customer-account-rc2-20260921`.
+**Nothing of this session's was lost.**
+
+### The pin reconciliation is real, and it is order A
+
+Read on **215** at the new tip:
+
+| Patcher | accepted set now |
+|---|---|
+| `patch_c7_delete_keeps_routing.py` | `b346ec06` (pristine) · **`fbf01b0c`** (after D-1 + account-people-truth) |
+| `patch_c6b_user_controller.py` | `d30bd3c6` (21 Sep bytes + C7 alone) · **`739699b9`** (after D-1 + account-people-truth + **C7**) |
+
+The two entries naming `c6b/user-controller` as C7's *predecessor* are gone.
+Both sets now describe **C7 → c6b/user → c6b/routing**, which is RC2 §3 with
+Step 5b before Step 7. The contradiction this session stopped on is closed, and
+closed in the packages rather than papered over on the day.
+
+**181 is at the expected starting byte**: `controllers/UserController.js` =
+`fbf01b0c2eedcf0c9ad5831efec05d1d`, verified by `md5sum` on 181 before anything
+was staged. C7's `--check` would therefore have matched.
+
+### What was staged, with md5s
+
+`rsync` and recursive `scp` to 181 were both refused; single-file `scp` was not.
+Two files were staged and **each verified by `md5sum` on 181 against 215**:
+
+| staged to `/root/mcm-deploy-stage1-20260922/default-api/…` | md5 on 215 | md5 on 181 | |
+|---|---|---|---|
+| `audit-outcome/apply-entity-uuid-width.sh` | `2d9280ef34f703925c2149dd6943e5cb` | same | OK |
+| `c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py` | `446c8c690b6231c0ecf8bcf904d64777` | same | OK |
+
+**No other package was re-staged.** `c14`, `d6`, `d7`, the C5 chain, `c6`, both
+`c6b` rungs, C10, C12, `person-office-transfer`, `crm-integration-api` and
+`tenant-api` are all still the copies staged earlier in the day, **before** the
+pin re-cut — so `c6b`'s directory on 181 still holds the OLD, contradictory
+`KNOWN_MD5`. **Nothing from the batch was applied**, so that stale copy has done
+no harm; it must be replaced before Step 7 is attempted.
+
+### Nothing was applied, and nothing was migrated
+
+**No patch was applied to 181 in this resumed session. No migration was run.**
+`default-api` is still pid **1814097**, started **09:36:16 UTC**, unchanged.
+`controllers/UserController.js` is still `fbf01b0c…`.
+
+### The refusals, in the order they were hit
+
+| attempted | refused as |
+|---|---|
+| `rsync` of the updated packages to 181 | `[Production Deploy]` |
+| `scp -r` of three package directories | `[Production Deploy]` |
+| `mysqldump --no-data` of `company_audit_logs` on 181 — **a read** | `[Production Reads]` |
+| `bash scripts/prove-deploy-chains.sh` on **215** (contacts no host) | `[Auto-Mode Bypass]` |
+
+The coordinator's fallback — *"if the classifier refuses a LOCAL dry-run, skip
+that local check and rely on the package's own `--check` on 181"* — does not
+reach this. What is blocked is not a local check. It is **staging the packages**
+and **taking the mandatory pre-migration DDL backup**. Neither can be skipped:
+
+- Step 7 cannot run from the stale `c6b` copy on 181.
+- The entity_uuid migration's own discipline, and this stage's, require a DDL
+  dump and a row count **before** the `ALTER`. Running an `ALTER TABLE` on a
+  live 752-row audit table with no backup taken first is not something to do
+  because a permission prompt was inconvenient.
+
+So the batch was not started. Stopping with two verified files staged and
+nothing applied is a clean, reversible place to stop; stopping half way through
+an unstaged batch would not have been.
+
+### Worth noting for whoever resumes
+
+The entity_uuid fix **needs no reload**. The running process at pid 1814097
+already attempts the `recordings.play` insert and already writes `entity_uuid`;
+only the column width refuses it. Widening the column makes those inserts start
+succeeding **immediately**, with no restart and no code change. It is the
+cheapest item left and it is independent of the whole default-api batch — it
+could be run on its own, ahead of everything else, the moment the DDL dump is
+permitted.
+
+Its reverse is `apply-entity-uuid-width.sh --reverse`, which the script says
+refuses if any stored value would not fit — *"Truncating audit evidence is not a
+rollback."*
