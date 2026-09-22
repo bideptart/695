@@ -8,6 +8,24 @@ Status of everything in this file: **OPEN** until a lane row on
 `docs/PROGRAM-BOARD.md` says otherwise. Builders stop at CLAIMED or TESTED.
 Nothing here is deployed. **181 is read-only for every lane.**
 
+> **Corrected 22 September.** The build differs from this document in nine places;
+> the authoritative list, with reasons, is `platform-api/docs/CONTRACT-CORRECTIONS.md`
+> (copy under `backend-patches/platform-account/platform-api-docs/`). In short:
+> 3.5 — `service_status` is **derived** from `mcm_control.company_service_hold`
+> (one standing hold per source; the column is the most severe hold, or ACTIVE;
+> releasing a hold re-evaluates, never sets ACTIVE) — **needs the owner's yes**;
+> 3.3 — `plan.migrate` is conditional two-person, and `rollup.view`,
+> `rollup.run`, `notification.edit` plus PA-8's fraud/provisioning/retention/
+> legalhold/dsr/registry/support.trace keys exist; 3.7 — `usage_cost`,
+> `company_billing_mode`, `wallet_transaction` and every new platform table live
+> in `mcm_control`, not `mycountrymobile_db`, and `wallet_transaction` has no
+> `uuid`; 3.4 — real column names are `last_reauth_at`, `role_uuid`,
+> `scope_organisations`, `granted_at`, `requested_by`/`decided_by`,
+> `occurred_at`/`actor_uuid`; 3.8 — 202 pending, re-auth-required and
+> `available:false` response shapes are documented in `docs/openapi.yaml`;
+> section 4 — the `_placeholders` module no longer exists; section 5 — one shared
+> test container per run, not one per lane.
+
 ## 1. Owner decisions taken as given
 
 The owner said on 21 Sep: build all of it, audit, then deploy only on approval,
