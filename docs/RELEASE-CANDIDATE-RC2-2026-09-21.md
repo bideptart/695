@@ -130,7 +130,7 @@ the checker carries a positive control (a planted absent registration is found).
 
 | Command | Exit | Note |
 |---|---|---|
-| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **299 checks, 0 failures** as re-measured in phase 5: every chain forward, **54 rollbacks** in exact reverse, the replica byte-for-byte back. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
+| `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **323 checks, 0 failures** as re-measured in phase 6: every chain forward, **59 rollbacks** in exact reverse, the replica byte-for-byte back. Phase 6 added the socket-api rungs e26, e27 and e30 and the two log fixes e28/e29, which the ladder had not been replaying. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
 | `npm run test:core` | **0** | After every one of the nine merges, and after every change since. 231 registrations |
 | `npx tsc -b --force` | **0** | |
 | *planted type error control* | **1**, `TS2322` | The compiler is real, proved on the assembled tree **before** trusting any green |
@@ -497,13 +497,17 @@ written and is wrong now.
 
 | Switch | Live on 181 | Flip order and watch period |
 |---|---|---|
-| `HANGUP_TENANT_ENFORCE` | `report` | **FIRST among the call switches.** Flip only after the hangup-tenant proof has run against real traffic, and watch `would-refuse` for a full working day |
+| `HANGUP_TENANT_ENFORCE` | `report` | **FIRST among the call switches.** Flip only after the hangup-tenant proof has run against real traffic, and watch `would-refuse` for a full working day. **It refuses the AI receptionist's warm transfer TODAY — see 4.1 below. A sender change in another service is needed first** |
 | `HANGUP_IDENTITY_ENFORCE` | `report` | **Unblocked by the website change on branch `build/call-control-refused-ui-20260921` once that is deployed** — not before. See the note below the table |
 | `CALLCTL_TENANT_ENFORCE` | `report` | After HANGUP_TENANT, same watch period |
 | `TRANSCRIPT_TENANT_ENFORCE` | `report` | After CALLCTL_TENANT, same watch period |
 | `PUBLIC_WRITE_GUARD` | `report` | Report first, then enforce, then the nginx allowlist LAST. §3 has the order and the reason |
 | `MONITOR_SCOPE_ENFORCE` | `report` | Only after HANGUP_TENANT, and only once the socket-api → esl-manager chain is deployed **and pair-tested on one real monitor request**. `MONITOR_SCOPE_MAX_AGE_SECONDS` defaults to 30, floor 5 |
 | `ADMIN_SCOPE_ENFORCE` | `report` | **NEVER before D-1 (step 2) and N-1 (admin-scope provenance) are BOTH deployed and pair-tested.** Then only after watching `"reason":"scope"` under real traffic for a full working day |
+| `TRANSCRIBE_LOGIN_REMOVED` | unset → report | **New in phase 6 (e30).** The internal credential stops being a bare socket login. Ships unset. Watch `socket-login-removed` in socket-api's log for a **full working day**: it must stay **0**, with `connectionRegister` as the control. Measured on 104.194.8.181: `connectionTranscribe` **0** across every pm2 log, against **31,362** `connectionRegister`. A non-zero count names a consumer nobody has found and the flip must stop |
+| `INTERNAL_CALL_ENFORCE` | unset → report | Blocked until the internal secret is ROTATED on both services. Until then it buys the peer test and nothing else, and a peer address is a location, not a credential |
+| `INTERNAL_WEBHOOK_ENFORCE` | unset → report | **Leave unset.** `POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook` had no check at all and **who calls them is not established**. Neither handler logs, so the pm2 log cannot show it. Flip only once a report line names the caller |
+| `INTERNAL_SOCKET_ENFORCE` | unset → report | After e30's working day. Check first that `grep -rln 3003 /etc/nginx/sites-enabled/` still prints nothing — if anything proxies that port, every browser becomes a loopback peer and the peer test is worthless |
 | `PERMISSION_ENFORCE` | `report` | Leave. C12 reads it |
 | `RETENTION_SWEEP_MODE` | `dry-run` | Leave. Never run by hand |
 | `COMPANY_POLICY_LOCK` | `enforce` | Existing |
@@ -585,6 +589,61 @@ day, then `CALLCTL_TENANT`, watch, then `TRANSCRIPT_TENANT`, watch.
 > 5. After flipping, watch socket-api's log for `call-control-refused` for a full
 >    working day and report the count, the same watch period as every other
 >    switch here. A jump means somebody's real job is wider than their row says.
+
+### 4.1 · Three flip preconditions this document did not carry
+
+**1 · `HANGUP_TENANT_ENFORCE=enforce` refuses the AI receptionist's warm
+transfer TODAY, and no patch in this release changes that.**
+
+`POST /api/v1/transfer-call` has exactly one caller on the platform.
+`default-api dist/controllers/Ai/AIController.js` `aiTransferCall` (line 4269 of
+the 21 Sep 18:30 bytes) forwards `req.body` whole into
+`SocketApiService.callSocketApi("transfer-call", "POST", …)`, and the thing that
+calls **that** is the AI call agent,
+`/opt/mcm-livekit/services/call-agent/agent_runtime/db.py:337`, which sends
+
+```
+{"uuid": call_uuid, "type": transfer_type, "value": transfer_value}
+```
+
+and nothing else. **Evidence read read-only from 104.194.8.181.** Control for
+the search: the same grep for `transfer/call` across `/opt/mcm-livekit` returns
+that one file, and `monitor-call` across default-api's and tenant-api's whole
+dist returns **zero**, against the control `transfer-call`, which returns
+`AIController.js`.
+
+So the legitimate caller sends **no tenant at all**, and under enforce it is
+refused with `no-tenant-on-request`. e26 gives the caller a way to say which
+tenant it is acting for — a dedicated `acting_for_domain` field, never the
+request body — but **teaching the AI agent to set that field is a change in
+`/opt/mcm-livekit`, which is another service and another lane.** Until that
+sender change is made, an AI transfer stays unstamped and the flip breaks it.
+
+> **Precondition: the sender patch first, then the flip.** Not the reverse.
+> **OPEN** — it is not in this release candidate.
+
+**2 · `TRANSCRIBE_LOGIN_REMOVED` needs its own working day before anything else
+moves.** e30 removes a login, and the case for it is an absence: `connectionTranscribe`
+is **0** across every pm2 log on 104.194.8.181 against a control of **31,362**
+`connectionRegister`. An absence measured on one host for one period is not proof
+that nothing off-host uses it. Ship it unset, watch `socket-login-removed` for a
+full working day, and only then consider `INTERNAL_SOCKET_ENFORCE`.
+
+**3 · The two log fixes and the pm2 purge come BEFORE the rotation, not after.**
+
+e28 (chat-api) and e29 (default-api `SecurityAlertApiService.js`) stop two
+statements printing the platform's internal service credential into
+world-readable pm2 logs. The order is not a preference:
+
+| | Step | Why it sits here |
+|---|---|---|
+| 1 | **e28 + e29**, restart chat-api and default-api | While these print, anything else is temporary |
+| 2 | **Purge the existing pm2 logs** that already hold the old value | The old credential is in files on disk right now. Rotating does not remove it from them |
+| 3 | **Only then rotate** | Rotating first puts the NEW credential into the same two world-readable files **within hours**, and the whole exercise has to be repeated |
+
+`backend-patches/c1-guard-dist/README.md` §8.3.1 has the purge commands and
+`exercise/holder-census.py` enumerates every holder to move. Both ladders are
+replayed in `scripts/prove-deploy-chains.sh` §1d.
 
 ---
 
@@ -687,6 +746,33 @@ back to the person who made them.
    phase 4.** All sixteen now verify as a complete history from an empty
    repository; see §7. Nothing here depends on `97553abac` or `3e4def95` being
    reachable any more, and the core gate checks it with two controls.
+8. **Lock down who may publish to NATS.** Every guard in this release sits in
+   socket-api, on the path from an HTTP route or a socket event to a NATS
+   subject. **A container that publishes to NATS directly does not pass through
+   any of it** — it reaches esl-manager's subjects with a payload nobody
+   checked. The design answer is §8.6 of the design document, and it is
+   **NOT BUILT**. Six containers run on the docker bridge on 104.194.8.181 and
+   the internal gate's peer test accepts `172.17.*`, so this is not theoretical.
+   **OPEN.** It needs an owner decision about NATS authentication and publish
+   rights, not another patch in socket-api.
+9. **Three non-esl routes still pass a request body straight through.** e26
+   closed the two relay routes that reach an ESL command. These three do not
+   reach ESL, which is why they were not in scope, and they were **not** fixed:
+
+   | Route | Reaches |
+   |---|---|
+   | `publish-event` | NATS, no ESL command |
+   | `event-task/update` | NATS, no ESL command |
+   | `meeting/update` | NATS, no ESL command |
+
+   They are not a call-control risk on today's reading. They are still
+   pass-through, and whether that is acceptable is the owner's call. **OPEN.**
+10. **142.93.121.121 was not contacted by this programme, at all.** It is out of
+    scope by the standing rule, and no evidence in this release candidate comes
+    from it. If anything on that host is believed to be part of this platform,
+    that belief has not been tested here. Five earlier tracker rows were
+    evidenced against a retired machine and had to be thrown away, which is why
+    this is written down rather than assumed. **OPEN.**
 
 ---
 
@@ -898,12 +984,12 @@ the three security merges over it.
 owner's developer re-runs on deploy day**, after re-reading 181 and re-cutting
 the pins. It exits non-zero on any mismatch.
 
-- **299 checks, 0 failures** (phase 5; it was 227 in phase 3 and 233 in phase 4), on host 215, against a dated read-only copy of
+- **323 checks, 0 failures** (phase 6; 227 in phase 3, 233 in phase 4, 299 in phase 5), on host 215, against a dated read-only copy of
   181 taken on 21 Sep at 18:06 and 18:30 UTC.
 - It replays the **whole consolidated deploy order** on ONE replica —
   40-odd hops across `default-api`, `tenant-api` and `crm-integration-api` —
   records the md5 before and after every hop, `node --check`s every patched
-  `.js`, and then runs **54 rollbacks in exact reverse**.
+  `.js`, and then runs **59 rollbacks in exact reverse**.
 - After the rollbacks the replica is **byte-for-byte** the copy it was built
   from, with **no installed file left behind**.
 - Dry runs are checked with a **whole-tree fingerprint**, not just the file
