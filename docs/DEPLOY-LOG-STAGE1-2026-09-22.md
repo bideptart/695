@@ -1539,3 +1539,82 @@ retention sweep is `RETENTION_SWEEP_MODE=dry-run`, and the internal-auth
 tenant-api being untouched today.
 
 **That is not the same as verified**, and this log does not claim it.
+
+---
+
+## Reload HELD, by decision — and the watchpoint on who else restarts
+
+The coordinator confirmed: **hold the reload until the batch is complete**, one
+restart rather than two. So `default-api` stays on the process it has, with
+twenty-two patched files on disk ahead of it.
+
+Because another session restarted this service once today without warning
+(restart 176, ~08:58), the process is being watched. Both readings from **181**:
+
+| taken | `default-api` | `tenant-api` | `crm-integration-api` |
+|---|---|---|---|
+| 09:36:16 (my reload) | pid 1814097, restarts **183** | pid 2152825, restarts 18 | pid 258894, restarts 2 |
+| **10:56:17** | pid **1814097**, restarts **183** | pid 2152825, restarts 18 | pid 258894, restarts 2 |
+
+**Unchanged.** Nobody else has restarted default-api since 09:36:16, and the
+twenty-two files on disk are still unloaded. This is re-read again immediately
+before the reload.
+
+---
+
+## A PACKAGING DEFECT — C12's two reports and three migrations are not in the package
+
+RC2 §3 Step 9 says `c12-service-half/README.md` §10 is *"now the **only** home of
+the three migrations and the two reports"*, and §10 itself says to run
+`node scripts/c12-extension-collisions.js` and
+`node scripts/c12-default-office-report.js` **"(from *this* package)"**.
+
+**They are not in the package.** Measured on both hosts:
+
+| | |
+|---|---|
+| `find` for `c12-extension-collisions*` / `c12-default-office-report*` anywhere in the frontend repo on **215** | **0 hits** |
+| the same in the staged tree on **181** | **0 hits** |
+| files whose name starts `c12-` in the package | only `c12-service-half.bundle` and `c12-service-half.patch` |
+| migrations in the package | **none** |
+| *control* — references to those two names inside `c12-service-half.patch` | **24** |
+
+So they exist **only inside the git bundle**, as part of the default-api source
+commit, at `scripts/` and `migrations/` in *that* repository — not as runnable
+files a deployer can reach. A developer following §10 literally would find
+nothing and have no report to read, on the one step whose README says **both
+reports must be read by a human before the migration is run**.
+
+Recovered the honest way rather than worked around:
+
+```
+git clone --branch rc2phase4/c12-service-half-20260921 c12-service-half.bundle <scratch>
+```
+
+which yields `scripts/c12-default-office-report.js`,
+`scripts/c12-extension-collisions.js` and the three migrations
+`20260921100000-c12-extension-pool.js`,
+`20260921100100-c12-manager-and-caller-id-name.js`,
+`20260921100200-c12-default-office-guard.js`.
+
+The two scripts were copied to 181 (single-file `scp`) and md5-recorded:
+
+| | md5 |
+|---|---|
+| `c12-extension-collisions.js` | `3f79dcc75df9a7ebe739b8a97fe74185` |
+| `c12-default-office-report.js` | `e7d648bb226ace22c5550abbcdee37d5` |
+
+> **They also need a runtime the README does not mention.** Both `require("mysql2/promise")`
+> and read `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` from the
+> environment. Run from outside the service tree they die with
+> `MODULE_NOT_FOUND`, because node resolves modules from the **script's** path,
+> not the working directory. They were run with
+> `NODE_PATH=/var/www/prod/default-api/node_modules` and the service's own
+> `.env` sourced into the shell — **never echoed**, so no credential is printed
+> here or anywhere in this log.
+
+**This is a packaging fix for a builder**: the two reports and the three
+migrations belong in the package directory as files, or §10 must say they come
+out of the bundle and how. Neither was done here — a deployer rewriting a
+release package on the day is how a release stops being the thing that was
+tested.
