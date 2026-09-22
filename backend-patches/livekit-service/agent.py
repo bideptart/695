@@ -522,51 +522,11 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
     elif handoff_event.is_set():
         logger.info("Human handoff triggered: room=%s fs_uuid=%s transfer_to=%s",
                     ctx.room.name, freeswitch_uuid or "(unknown)", transfer_number or "(none)")
-        session.interrupt()
-
-        hold_handle = session.say(
-            "Your call is being connected, please hold.",
-            add_to_chat_ctx=False,
-            allow_interruptions=True,
+        await _hand_over(
+            session=session, captain=captain, room=ctx.room, sip_disconnected=sip_disconnected,
+            freeswitch_uuid=freeswitch_uuid, transfer_number=transfer_number,
+            conversation_id=conversation_id, company_uuid=company_uuid,
         )
-
-        # Instruct FreeSWITCH (via esl-manager) to bridge the call leg to the
-        # human transfer number. This triggers a uuid_transfer which causes
-        # FreeSWITCH to send a SIP BYE to the LiveKit trunk leg.
-        if not transfer_number:
-            logger.warning("No transfer_number configured for this voice channel — cannot transfer.")
-            await session.say(
-                "I'm sorry, I'm unable to transfer your call at this time. "
-                "Please call back and ask to speak with a team member.",
-                add_to_chat_ctx=False,
-            )
-        elif freeswitch_uuid:
-            try:
-                transferred = await captain.freeswitch_transfer(
-                    freeswitch_uuid=freeswitch_uuid,
-                    transfer_number=transfer_number,
-                    conversation_id=conversation_id,
-                    company_uuid=company_uuid,
-                )
-                if transferred:
-                    logger.info("FreeSWITCH transfer issued: uuid=%s → %s", freeswitch_uuid, transfer_number)
-                else:
-                    logger.warning("FreeSWITCH transfer call failed — caller may be dropped")
-            except Exception as exc:
-                logger.error("FreeSWITCH transfer exception: %s", exc)
-        else:
-            logger.warning("No FreeSWITCH UUID in SIP attrs — cannot transfer. "
-                           "Check that X-AiSessionId header reaches LiveKit.")
-
-        try:
-            # Wait for FreeSWITCH to send SIP BYE after the uuid_transfer.
-            # Arrives within ~2 s normally; 30 s is a safety net.
-            await asyncio.wait_for(sip_disconnected.wait(), timeout=30.0)
-        except asyncio.TimeoutError:
-            logger.warning("SIP participant still connected 30s after handoff, forcing disconnect: room=%s", ctx.room.name)
-        finally:
-            hold_handle.interrupt(force=True)
-        await ctx.room.disconnect()
 
     # Always save transcript + recording to Rails when conversation is known.
     if conversation_id:
@@ -583,6 +543,68 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
         )
 
     logger.info("Voice job ended: room=%s", ctx.room.name)
+
+
+SORRY_NO_TRANSFER = (
+    "I'm sorry, I'm unable to transfer your call at this time. "
+    "Please call back and ask to speak with a team member."
+)
+SIP_BYE_TIMEOUT = 30.0
+
+
+async def _hand_over(*, session, captain, room, sip_disconnected, freeswitch_uuid, transfer_number,
+                     conversation_id, company_uuid) -> None:
+    """Pass the caller to a human, or apologise and hang up when no transfer can happen."""
+    session.interrupt()
+
+    # Instruct FreeSWITCH (via esl-manager) to bridge the call leg to the
+    # human transfer number. This triggers a uuid_transfer which causes
+    # FreeSWITCH to send a SIP BYE to the LiveKit trunk leg.
+    transferred = False
+    if not transfer_number:
+        logger.warning("No transfer_number configured for this voice channel — cannot transfer.")
+    elif not freeswitch_uuid:
+        logger.warning("No FreeSWITCH UUID in SIP attrs — cannot transfer. "
+                       "Check that X-AiSessionId header reaches LiveKit.")
+    else:
+        hold_handle = session.say(
+            "Your call is being connected, please hold.",
+            add_to_chat_ctx=False,
+            allow_interruptions=True,
+        )
+        try:
+            transferred = await captain.freeswitch_transfer(
+                freeswitch_uuid=freeswitch_uuid,
+                transfer_number=transfer_number,
+                conversation_id=conversation_id,
+                company_uuid=company_uuid,
+            )
+            if transferred:
+                logger.info("FreeSWITCH transfer issued: uuid=%s → %s", freeswitch_uuid, transfer_number)
+            else:
+                logger.warning("FreeSWITCH transfer call failed: room=%s", room.name)
+        except Exception as exc:
+            logger.error("FreeSWITCH transfer exception: %s", exc)
+        if not transferred:
+            hold_handle.interrupt(force=True)
+
+    if transferred:
+        try:
+            # Wait for FreeSWITCH to send SIP BYE after the uuid_transfer.
+            # Arrives within ~2 s normally; 30 s is a safety net.
+            await asyncio.wait_for(sip_disconnected.wait(), timeout=SIP_BYE_TIMEOUT)
+        except asyncio.TimeoutError:
+            logger.warning("SIP participant still connected 30s after handoff, forcing disconnect: room=%s", room.name)
+        finally:
+            hold_handle.interrupt(force=True)
+    else:
+        # No transfer is coming, so apologise and hang up once it has been said.
+        await session.say(
+            SORRY_NO_TRANSFER,
+            add_to_chat_ctx=False,
+            allow_interruptions=False,
+        )
+    await room.disconnect()
 
 
 def prewarm(proc: JobProcess):
