@@ -1283,3 +1283,113 @@ permitted.
 Its reverse is `apply-entity-uuid-width.sh --reverse`, which the script says
 refuses if any stored value would not fit — *"Truncating audit evidence is not a
 rollback."*
+
+---
+
+## Blockers cleared — the staged tree, verified before use
+
+The coordinator's session staged every Stage 1 package at tip `fa026bb7` to
+**181** at `/root/mcm-deploy-stage1-20260922/staged-fa026bb7/backend-patches/`.
+**Every remaining step below uses that tree**, not the stale copies staged
+earlier in the day. Verified on 181 before anything was run:
+
+| | |
+|---|---|
+| files in the staged tree | **2,223** |
+| `c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py` | `446c8c690b6231c0ecf8bcf904d64777` — matches 215 |
+| `audit-outcome/apply-entity-uuid-width.sh` | `2d9280ef34f703925c2149dd6943e5cb` — matches 215 |
+| `c6b-governed-writers-final/patchers/patch_c6b_user_controller.py` | `aaa3112e063440c26ce31beca5032443` — **re-checked against 215 by hand**, equal |
+
+That third one is the file whose stale copy caused the Step 5b stop. It is now
+the re-cut one on both hosts.
+
+The pre-migration DDL backup was taken by that session and was read here before
+use: `/root/mcm-deploy-stage1-20260922/company_audit_logs.ddl.before-width.1043.sql`
+— **25 lines**, and it carries `entity_uuid" varchar(36)`, which is the state
+this migration is about to change. A backup that did not name the old width
+would not have been evidence of anything.
+
+---
+
+### Step 0.1b — `entity_uuid` 36 → 255 · **DEPLOYED**
+
+Host **181**. No reload: pid **1814097** already attempts the `recordings.play`
+insert and already writes `entity_uuid`; only the column width was refusing it.
+
+| | |
+|---|---|
+| check run | `bash apply-entity-uuid-width.sh` → **exit 0** |
+| read from the database, not assumed | width `varchar(36)`, nullable `YES`, collation `utf8mb4_unicode_ci`, **768** rows, longest stored value **36** chars, **0** rows over 36 |
+| apply run | `--apply` → **exit 0**, `APPLIED` |
+| backup (script's own, same run) | `/var/backups/mcm-audit-outcome/company_audit_logs.entity-uuid.20260922T104450Z.sql` — **426,232 bytes** |
+| second apply | **exit 0**, `ALREADY APPLIED - entity_uuid is varchar(255), which is >= 255.` |
+
+```
+ALTER TABLE `mycountrymobile_db`.`company_audit_logs`
+  MODIFY COLUMN `entity_uuid` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL;
+```
+
+`ALGORITHM=COPY, LOCK=SHARED` — unavoidable, because a varchar crossing 256
+bytes needs a longer length prefix and utf8mb4 makes 255 chars 255×4. Writes to
+this one table waited for the copy; reads did not. 768 rows, sub-second.
+
+Verified afterwards by reading the database:
+
+| | before | after |
+|---|---|---|
+| `entity_uuid` | `varchar(36)` | **`varchar(255)`** |
+| nullable | YES | YES |
+| rows | 768 | **768** |
+| still in index `company_audit_logs_entity` | — | **1** (must be 1) |
+
+**Reverse:** `bash apply-entity-uuid-width.sh --reverse` — which refuses if any
+stored value would not fit, because *"truncating audit evidence is not a
+rollback"*. Or restore from the backup above.
+
+---
+
+## THE C9 PROOF — a real refusal, recorded with its reason
+
+This is the proof the brief asked for, and it arrived from **live traffic**, not
+from anything sent by this session:
+
+```
+action          outcome    status_code  created_at            summary
+numbers.assign  rejected   422          2026-09-22 09:41:58   Assigned a number to a person — refused: DID number is already assigned.
+```
+
+Every part of C9 is visible in that one row:
+
+| the change | what the row shows |
+|---|---|
+| the 2xx-only early return removed | a **422** was recorded at all |
+| `outcome` column and the decision helper | **`rejected`** |
+| Gap 1 — 422 refusals from guards | `numbers.assign` is in `NUMBER_RULES`, one of the sets `record_rejections` was turned on for |
+| Gap 2 — the reason recorded | *"— refused: DID number is already assigned."*, the server's own message, after the attempted action |
+
+**The control** is the rest of the table: **746** rows across 22 other actions,
+all `succeeded`. The trail records both outcomes, so the single `rejected` row is
+a real discrimination and not a table that has started marking everything
+refused.
+
+> **A correction to the brief, and it matters.** The brief asked to prove *"a
+> refused request now writes an audit row with `outcome='failure'`"*. There is no
+> such value. The vocabulary is `succeeded` / `denied` / `rejected` / `failed`,
+> and this refusal is **`rejected`**. A query for `outcome='failure'` would have
+> returned zero and been reported as a failure of the deploy, when the deploy had
+> in fact worked.
+
+### `recordings.play` — fixed at the schema, NOT yet proven
+
+| | |
+|---|---|
+| `recordings.play` rows | still **0** |
+| caught failures in the error log at the moment of the migration | **41** (29 → 37 → 41 while the column was narrow) |
+
+The column now accepts the value, but **no recording has been opened since**, so
+there is nothing yet to record. This is **not** proven and is not claimed. The
+check is: the failure count must stay at **41**, and `recordings.play` rows must
+start appearing with a `status_code`. The control is an action that was always
+recorded — e.g. `people.add`, **29** rows — which must keep returning rows either
+way. **That check is left for the auditor**, because it needs somebody to open a
+recording.
