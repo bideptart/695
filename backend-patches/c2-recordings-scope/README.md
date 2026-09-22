@@ -352,10 +352,24 @@ left alone: one builder per file.
 Exit codes were redirected to a file and echoed, never read through a pipe.
 
 ```
-node tests/reach-cache-bench.cjs                     -> 0   25 checks, 0 failed
+node tests/reach-cache-bench.cjs                          -> 0   25 checks, 0 failed
 MCM_REACH_BENCH_MUTANT=1 node tests/reach-cache-bench.cjs -> 1   3 failed, as required
-node tests/patch-marker-rollback-test.cjs            -> 0   341 checks, 0 failed
+node tests/patch-marker-rollback-test.cjs                 -> 0   341 checks, 0 failed
+node tests/deploy-order-matches-rc2-test.cjs              -> 0   339 passed, 0 failed
+bash scripts/prove-deploy-chains.sh                       -> 0   677 checks, 0 failed
+npx tsc -b --force                                        -> 0
 ```
+
+`prove-deploy-chains.sh` is the one that matters for the ORDER. It drives this
+package at its real position on a replica of 181's bytes and prints
+
+```
+c2-recordings-scope reach-cache  services/RecordingScopeService.js  62cc05ee -> 561dc40f
+```
+
+with `node --check` on the result, the completeness check green at 259 passed /
+0 failed, and the replica byte-for-byte back after all 65 rollbacks run in
+exact reverse.
 
 The benchmark measures the real compiled module, not a model of it: it counts
 `queuesOf` / `watchableQueuesOf` / `Company.findOne` calls through a stub that
