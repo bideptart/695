@@ -67,14 +67,29 @@ ALLOW_TEXT = [
     b"a-customer-secret-that-is-long-enough", b"process.env", b"os.environ",
     b"${", b"AAAAAAAA", b"BBBBBBBB", b"cccccccc", b"a-long-bootstrap-password",
     b"the-very-same-secret-on-both-sides",
-    # Test fixtures, each read and judged one at a time rather than by pattern.
-    b"a-long-enough-password",   # platform-api tests/integration/identity.test.ts
-    b"pa4test",                  # metering's throwaway container password
-    b"pa2test",                  # the admin gate's throwaway container password
+    # Judged one at a time, by opening each one, not by pattern. Every entry
+    # here is a string somebody would have to read to clear, and the reason is
+    # written beside it so the next person can disagree.
+    b"a-long-enough-password",      # platform-api identity.test.ts, a test fixture
+    b"pa4test",                     # metering's throwaway container password
+    b"pa2test",                     # the admin gate's throwaway container password
+    b"never show either",           # audit-trail test: asserts a secret is NOT logged
+    b"__JIBRI",                     # jibri.conf.template placeholder, substituted at install
+    b"test-private-password",       # central-office-policy test fixture
+    b"CorrectHorse42x",             # get-started-flow test fixture
+    b"the Password",                # UI label in credentials-dialog.tsx
+    b"Choose a password.",          # UI validation message in get-started-flow.ts
+    b"mypassword1234",              # example inside the captured reference research corpus
+    b"e2e:e2epass",                 # campaign-api end-to-end fixture, local mongo
+    b'"$',                          # a shell variable reference, not a value
 ]
 ALLOW_PATH = [
     "package-lock.json", "node_modules/", "/dist/", ".min.js", ".map",
     "env.example", ".env.example",
+    # This file. It contains one fake secret of every shape it looks for, in
+    # the control block below, which is the whole reason the control works.
+    # Scanning itself would report seven findings that are seven controls.
+    "tests/platform/s6-secret-scan.py",
 ]
 
 
@@ -140,7 +155,12 @@ def scan_history(name, repo, branch):
                 if any(a in text for a in ALLOW_TEXT):
                     continue
                 line_no = data[:m.start()].count(b"\n") + 1
-                findings.append((rule, path, line_no, text[:60]))
+                # REDACTED ON PURPOSE. This output goes into a log, and a
+                # scanner that prints the secret it found has moved the secret
+                # rather than reported it. Enough to find it, not enough to use.
+                head = text[:14]
+                findings.append((rule, path, line_no,
+                                 head + b"..." + f"[{len(text)} chars]".encode()))
     proc.wait()
     return findings, f"{blobs_read} blobs over {rev}"
 
