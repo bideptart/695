@@ -13,6 +13,7 @@ import { getDialpadSessionDisplayInfo } from '../session-display';
 
 type DialpadMergeListProps = {
   onBack: () => void;
+  onMergeCanceled?: () => void;
   onMergeStart?: () => void;
   session: DialpadSession | null;
 };
@@ -35,8 +36,10 @@ const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | nul
   return conferenceMembers.filter((conferenceMember: any) => !conferenceMember?.left).length;
 };
 
-const DialpadMergeList = ({ onBack, onMergeStart, session }: DialpadMergeListProps) => {
+const DialpadMergeList = ({ onBack, onMergeCanceled, onMergeStart, session }: DialpadMergeListProps) => {
   const { sessions, activeSessionId } = useDialpad();
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const [isMerging, setIsMerging] = useState(false);
@@ -142,6 +145,19 @@ const DialpadMergeList = ({ onBack, onMergeStart, session }: DialpadMergeListPro
     }));
 
     mergeTimeoutRef.current = setTimeout(() => {
+      const latestCurrent = sessionsRef.current[currentSessionId || ''];
+      const latestTarget = sessionsRef.current[targetSession.id];
+      const ready = (leg?: DialpadSession) => Boolean(
+        leg && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
+      );
+      if (!ready(latestCurrent) || !ready(latestTarget)) {
+        setIsMerging(false);
+        setMergingSessionId(null);
+        onMergeCanceled?.();
+        onBack();
+        handleAlert({ text: 'A call changed before Merge started. The merge was canceled.', type: 'error' });
+        return;
+      }
       socketEventsManager.emit('add-call-conf', {
         data: payload,
       });

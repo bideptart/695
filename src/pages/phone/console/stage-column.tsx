@@ -518,15 +518,20 @@ const StageColumn = ({
     if (hasConference && consultOrigin === 'transfer') setConsultOrigin(null);
   }, [hasConference, consultOrigin]);
   useEffect(() => {
-    if (!mergePending) return;
     if (hasConference || liveSessions.length < 2) {
       setMergePending(false);
       setMergeUnconfirmed(false);
-      return;
     }
-    const timeout = window.setTimeout(() => setMergeUnconfirmed(true), 12000);
+  }, [hasConference, liveSessions.length]);
+  useEffect(() => {
+    if (!mergePending) return;
+    const timeout = window.setTimeout(() => {
+      setMergePending(false);
+      setMergeUnconfirmed(true);
+    }, 12000);
     return () => window.clearTimeout(timeout);
-  }, [mergePending, hasConference, liveSessions.length]);
+  }, [mergePending]);
+  const mergeBlocked = mergePending || mergeUnconfirmed;
   const canMerge = !hasConference && liveSessions.length === 2 && liveSessions.every((leg) =>
     leg.hasAnswered && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
   );
@@ -1069,16 +1074,16 @@ const StageColumn = ({
             </button>
             {liveSessions.length > 1 && !hasConference ? (
               <button type="button" className={panel === 'merge' ? '' : 'merge'}
-                disabled={mergePending || (panel !== 'merge' && !canMerge)}
-                title={mergePending ? 'Check the two call cards before taking another action' : panel === 'merge' ? 'Return to the call' : canMerge ? 'Join everyone in one call' : 'Available when the second call connects'}
+                disabled={mergeBlocked || (panel !== 'merge' && !canMerge)}
+                title={mergeBlocked ? 'Check the two call cards before taking another action' : panel === 'merge' ? 'Return to the call' : canMerge ? 'Join everyone in one call' : 'Available when the second call connects'}
                 onClick={() => { setDtmfOpen(false); setPanel(panel === 'merge' ? null : 'merge'); }}>
-                {mergePending ? mergeUnconfirmed ? 'Merge unconfirmed' : 'Joining calls…' : panel === 'merge' ? 'Back to calls' : 'Merge calls'}
+                {mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : panel === 'merge' ? 'Back to calls' : 'Merge calls'}
               </button>
             ) : (
               <button type="button" disabled={!isCallConnected || hasConference}
                 title="Transfer this call" onClick={() => setTransfer({ conference: false })}>Transfer</button>
             )}
-            {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergePending && panel !== 'merge' ? (
+            {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked && panel !== 'merge' ? (
               <button type="button" className="transfer-complete" disabled={!canMerge}
                 title={canMerge ? 'Send the original caller to this recipient' : 'Available when the recipient connects'}
                 onClick={() => dialpad.handleTransfer('transfer_now', dialpad.activeSpeakFirstTarget!)}>
@@ -1105,7 +1110,7 @@ const StageColumn = ({
         ) : (
           <CallerBlock session={session} state={state} secs={secs} />
         )}
-        {mergePending && mergeUnconfirmed ? (
+        {mergeUnconfirmed ? (
           <div className="card card-pad console-merge-unconfirmed" role="status">
             Conference confirmation has not arrived. Both calls remain visible. Use each call’s own controls to manage or end it.
           </div>
@@ -1149,7 +1154,12 @@ const StageColumn = ({
                 merge socket protocol and the call-script fetch */}
             {panel === 'merge' ? (
               <DialpadMergeList session={session} onBack={() => setPanel(null)}
-                onMergeStart={() => { setConsultOrigin(null); setMergeUnconfirmed(false); setMergePending(true); }} />
+                onMergeStart={() => { setConsultOrigin(null); setMergeUnconfirmed(false); setMergePending(true); }}
+                onMergeCanceled={() => {
+                  setMergePending(false);
+                  setMergeUnconfirmed(false);
+                  if (dialpad.activeSpeakFirstTarget) setConsultOrigin('transfer');
+                }} />
             ) : null}
             {panel === 'members' ? (
               <DialpadConferenceMembersList session={session} onBack={() => setPanel(null)} />
@@ -1260,7 +1270,7 @@ const StageColumn = ({
             </section>
           ) : null}
 
-          {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergePending && panel !== 'merge' ? (
+          {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked && panel !== 'merge' ? (
             /* "Ask first" in progress: the caller is on hold while this consult
                call runs. Until 5 Sep 2026 the only way to finish was to reopen
                Transfer, retype the target and press "Transfer now". */
