@@ -933,125 +933,270 @@ export const router = createBrowserRouter([
               { path: 'security', element: <Security /> },
             ],
           },
+          /* Captain is administrator-only: its screens edit, and captain-api does not check role. */
           {
             path: 'captain/playground',
             id: 'captain-playground',
-            element: <CaptainPlayground />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainPlayground />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/assistants',
             id: 'captain-assistants',
-            element: <CaptainAssistants />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainAssistants />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/documents',
             id: 'captain-documents',
-            element: <CaptainDocuments />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainDocuments />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/faqs',
             id: 'captain-faqs',
-            element: <CaptainFaqs />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainFaqs />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/scenarios',
             id: 'captain-scenarios',
-            element: <CaptainScenarios />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainScenarios />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions',
             id: 'captain-actions',
-            element: <CaptainActions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainActions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions/toolkit/:slug',
             id: 'captain-toolkit-detail',
-            element: <CaptainToolkitDetail />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolkitDetail />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/new',
             id: 'captain-tool-new',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/edit',
             id: 'captain-tool-edit',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets',
             id: 'captain-widgets',
-            element: <CaptainWidgets />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgets />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets/:widgetId',
             id: 'captain-widget-builder',
-            element: <CaptainWidgetBuilder />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgetBuilder />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/submissions',
             id: 'captain-submissions',
-            element: <CaptainSubmissions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSubmissions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes',
             id: 'captain-inboxes',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations',
             id: 'captain-inbox-conversations',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations/:conversationId',
             id: 'captain-inbox-conversation-detail',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId',
             id: 'captain-inbox-detail',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/:tab',
             id: 'captain-inbox-detail-tab',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations',
             id: 'captain-conversations',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations/:conversationId',
             id: 'captain-conversation-detail',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
           path: 'captain/settings',
             id: 'captain-settings',
-            element: <CaptainSettings />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSettings />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/guardrails',
             id: 'captain-guardrails',
-            element: <CaptainGuardrails />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainGuardrails />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/response-guidelines',
             id: 'captain-response-guidelines',
-            element: <CaptainResponseGuidelines />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainResponseGuidelines />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls',
             id: 'captain-voice-calls',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls/:inboxId',
             id: 'captain-voice-calls-detail',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             /* People, not "users/extension". An extension is a number a person
