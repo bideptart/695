@@ -155,6 +155,37 @@ behaviour. The UI Engineer removes the on-screen label in a *separate* change,
 
 ---
 
+## CUSTOMER-ACCOUNT PROGRAMME — the handover pack, built and audited (21–22 Sep 2026)
+
+One branch: `release/customer-account-rc2-20260921`. The plain-English cover is `docs/HANDOVER-CUSTOMER-ACCOUNT-2026-09-22.md`; the deploy order, switch flips, rollback and open owner decisions are `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md`; the seventeen independent audit reports are in `docs/audits/`; the fresh-clone gate record is `docs/RC2-ACCEPTANCE-2026-09-22.md`. Every row's evidence is on host 215 unless it says 181; nothing is DEPLOYED and nothing is LIVE VERIFIED. "CONFIRMED" is the auditor's word, from its report; "TESTED" means the builder's gates pass and the area was audited but not that exact final revision.
+
+| # | Item | State | Evidence |
+|---|---|---|---|
+| **CA-S1** | Company details returned by e-mail lookup with no sign-in | CONFIRMED in source; still open on live until deployed | `docs/audits/AUDIT-INTEGRATION-CANDIDATE-2026-09-21.md`; live probe still 422 not 401 (181) |
+| **CA-S2** | Cross-tenant CRM overwrite | CONFIRMED | same |
+| **CA-S3** | Call monitoring — and every other call control — with no tenant or role proof | CONFIRMED; first hang-up fix bounced and rebuilt against every id the browser can send | `docs/audits/{AUDIT-C1-C2-C3,REAUDIT-SECURITY,FINAL-AUDIT-SECURITY,FINAL-REAUDIT-SECURITY-RC2}-2026-09-21.md` |
+| **CA-C1** | Two-axis role model, per-company trees; migration proven on MySQL 8.4 sandbox only | CONFIRMED (migration CLAIMED for live data) | AUDIT-C1-C2-C3, REAUDIT-SECURITY |
+| **CA-C2** | Supervisor / contact-centre admin scoped to their queues incl. recordings and AI recaps | CONFIRMED | same |
+| **CA-C3** | Office scope enforced — code runs in report mode today; flip only after the settings-blob self-escalation fix deploys | CONFIRMED | same; `docs/ENV-SWITCHES-181-2026-09-21.md` |
+| **CA-C4** | Office policy save: the server always worked, the screen never sent it | CONFIRMED | AUDIT-C4-C13, REAUDIT-TELEPHONY |
+| **CA-C5** | Default / lock / required value per feature, source shown, the three-way apply chooser built | CONFIRMED (office tier assumed: 0 rows on 181) | AUDIT-C5, REAUDIT-C5 |
+| **CA-C6** | Departments vs contact centres in data and words | CONFIRMED | REAUDIT-ACCOUNT-AND-ROLE-SCREENS |
+| **CA-C7** | Removing a person, menu, department or queue no longer wipes a number's routing | CONFIRMED | AUDIT-C7-C9-C14, REAUDIT-TELEPHONY |
+| **CA-C8** | Main Line | DROPPED by owner; branches proven absent | AUDIT-INTEGRATION-CANDIDATE |
+| **CA-C9** | Audit log records refusals; deploys FIRST | CONFIRMED | AUDIT-C7-C9-C14 |
+| **CA-C10** | Voicemail at every level, retention with legal hold, department mailbox; four retention P0s fixed; live sweep is dry-run | TESTED after fixes | AUDIT-C10 |
+| **CA-C11** | Ringing & voicemail and Calling back in the company menu | CONFIRMED by parser + build; browser walk owed | AUDIT-C11-ROUTE-GUARDS |
+| **CA-C12** | Extension pool, manager, caller-ID name, default office, licence on join, rooms | TESTED after fixes | AUDIT-C12 |
+| **CA-C13** | Open and closed as two routing configurations; dual-write keeps the legacy field | CONFIRMED after fixes | AUDIT-C4-C13, REAUDIT-TELEPHONY |
+| **CA-C14** | "Super admin" reserved; 55 disguised spellings refused | CONFIRMED | REAUDIT-TELEPHONY |
+| **CA-PE/MA/CO** | PE-1..8, MA-1..6, CO-1..5 | CONFIRMED (PE-1/2/8 were already on main) | AUDIT-ACCOUNT-PEOPLE-TRUTH, REAUDIT-ACCOUNT-AND-ROLE-SCREENS, AUDIT-C1-C2-C3 |
+| **CA-RAILS** | CI on every PR, dry-run default on all patch scripts, deploy lock, 16 browser journeys, secrets scan over live-file copies | TESTED; re-checked in FINAL-AUDIT-RELEASE-RC2 | `docs/RC2-ACCEPTANCE-2026-09-22.md` |
+| **CA-Q1** | 🔴 Internal secret hard-coded in socket-api, usable as a login, now also in this repo's history (21 refs) | OPEN — owner must ROTATE; code half built (e22–e25) | Q-0 above; `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`; checklist `backend-patches/c1-guard-dist/README.md` §8 |
+| **CA-Q2** | Inbound-SMS webhook verifies nothing; forged STOP = a customer's opt-out | OPEN — needs the provider's signing secret | `docs/PROVIDER-WEBHOOK-VERIFICATION-181-2026-09-21.md` |
+| **CA-Q3** | Six internet-reachable unauthenticated write routes + tenant-api company-list oracle | fix TESTED, report-first behind `PUBLIC_WRITE_GUARD` | `docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md` |
+| **CA-Q4** | Another session's 21 Sep 14:03 `confctl` patch: static ReferenceError on conference member control / add; its 14:02:59 call-router edit is newer than the service start | OPEN — not this programme's; owner to relay | c1-guard-dist `RESCUE-HANGUP-EVIDENCE.md` §2.6 (181) |
+| **CA-Q5** | NATS publish rights: a container publishing directly bypasses socket-api | OPEN — design only (§8.6 NOT BUILT) | RELEASE-CANDIDATE-RC2 §6 |
+
 ## Freshness
 
 **Cutoff: 18 September 2026.** Nothing on this board has been retested by the
