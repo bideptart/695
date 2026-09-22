@@ -109,6 +109,28 @@ Three things the fix round established:
   watch-only: it logs what it would refuse and refuses nothing. Emergency
   handling is outside that switch and always on.
 
+## Re-audit result, 22 September evening
+
+**Eight of ten lanes are CONFIRMED on staging** (PA-1, PA-3, PA-5, PA-6, PA-7,
+PA-8, PA-9, PA-10). Two stay open — not because their fixes failed (the auditor
+reproduced every fix with a control) but because retesting found one new
+defect in each:
+
+- **PA-2 (admin gate):** the live admin API mounts the site routes twice, so the
+  gate refuses to start against the real router. Being fixed now.
+- **PA-4 (metering):** the meter skips companies that were deleted, so 35 real
+  calls from 4 companies deleted on 8 September were never priced. Being fixed
+  now: a deleted company's calls are metered like anyone else's.
+
+Two more secrets were found in this repository's own history (since 3 Sep):
+the Kamailio database password in `backend-patches/switch-live/etc/kamailio/kamailio.cfg`
+and the managed-MongoDB URL already listed under A2. **Add A4: change the
+Kamailio database password on 181** (it runs the public SIP edge). The five
+build repos are clean over their full history.
+
+Still true: emergency calling does not work on 181 today; nothing is deployed;
+the three new repositories exist only on 215 plus the bundles on GitHub.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
