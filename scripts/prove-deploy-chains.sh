@@ -25,7 +25,11 @@
 # esl-manager chains out, because e14/e15 were being revised. They are V2 now
 # and e16-e25 are merged, so both ladders are replayed here:
 #   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e21 -> e22 -> e23
+#                         -> e26 -> e27 -> e30
 #   §1c  esl-manager  e10 -> e15 V2 -> e17 -> e19
+#   §1d  the two D-R2 log fixes, e28 (chat-api) and e29 (default-api), on the
+#        00:00 22 Sep read. They chain on nothing and are a different service
+#        each, but they must land BEFORE the rotation - see the README §4.1.
 # both rolled back in exact reverse with the rest. §1b's md5s are REDACTED
 # md5s: the live internal service secret was compiled into socket-api's bundle,
 # so every committed replica carries a same-length placeholder instead (§0c).
@@ -197,6 +201,19 @@ for pkg in c2-recordings-scope c10-voicemail-access; do
     mkdir -p "$(dirname "$R/tenant-api/dist/$rel")"
     cp -p "$BP/$pkg/live-bytes/tenant-api/$rel" "$R/tenant-api/dist/$rel"
   done < <(cd "$BP/$pkg/live-bytes/tenant-api" && find . -type f -printf '%P\n')
+done
+
+# The two D-R2 logger targets, read off 181 at 00:00 on 22 Sep. They are a
+# DIFFERENT dated read from the 18:06/18:30 pair above and a different service,
+# so they get their own sub-tree rather than being mixed into the replica whose
+# provenance is stated at the top of this section.
+LOGFIX="$BP/c1-guard-dist/live-bytes/20260922-0000"
+for rel in chat-api/dist/src/index.js \
+           default-api/dist/services/SecurityAlertApiService.js; do
+  if [ -f "$LOGFIX/$rel" ]; then
+    mkdir -p "$(dirname "$R/log-fixes/$rel")"
+    cp -p "$LOGFIX/$rel" "$R/log-fixes/$rel"
+  fi
 done
 
 cp -a "$R/." "$ORIG/"
@@ -595,6 +612,18 @@ roll bash "$SAPI/apply-socket-internal-secret-source.sh" --rollback --root "$SOC
 hop "e23 socket transcribe login" "socket-api/dist/src/index.js" "-" \
   bash "$SAPI/apply-socket-transcribe-login.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-transcribe-login.sh" --rollback --root "$SOCK"
+# The final re-audit round of 22 Sep continues the SAME ladder: the README's
+# §4.1 puts the relay allowlist, the fail-closed gate and the removal of the
+# socket login on top of e23, in that order, and each chains on the one before.
+hop "e26 socket relay field allowlist" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-relay-field-allowlist.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-relay-field-allowlist.sh" --rollback --root "$SOCK"
+hop "e27 socket internal gate fail closed" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-internal-gate-fail-closed.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-internal-gate-fail-closed.sh" --rollback --root "$SOCK"
+hop "e30 socket transcribe login removed" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-transcribe-login-removed.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-transcribe-login-removed.sh" --rollback --root "$SOCK"
 note ""
 note "  ORDER REFUSAL, the control for the ladder above: run a later rung"
 note "  against the UNPATCHED replica and it must refuse, exit 3, writing"
@@ -607,6 +636,39 @@ sockx_before="$(md5 "$SOCKX/src/index.js")"
 bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCKX" > "$LOGS/socket-order-control.log" 2>&1
 check "e21 on an unpatched replica: exit 3" "3" "$?"
 check "e21 on an unpatched replica: wrote nothing" "$sockx_before" "$(md5 "$SOCKX/src/index.js")"
+# The same control for the TOP of the ladder. e30 is the last rung, so it has
+# the most to chain on and is the one most likely to be run out of order.
+sockx_before="$(md5 "$SOCKX/src/index.js")"
+bash "$SAPI/apply-socket-transcribe-login-removed.sh" --apply --root "$SOCKX" > "$LOGS/socket-order-control-e30.log" 2>&1
+check "e30 on an unpatched replica: exit 3" "3" "$?"
+check "e30 on an unpatched replica: wrote nothing" "$sockx_before" "$(md5 "$SOCKX/src/index.js")"
+
+head2 "1d. the two D-R2 log fixes, on the 00:00 22 Sep read of 181"
+note "  These are the ONLY hops in this script that touch chat-api, and the"
+note "  only ones on a 22 Sep read. Neither chains on anything - they are"
+note "  different services and different files from the ladder above - but the"
+note "  README is explicit that both must land BEFORE the rotation, or the new"
+note "  credential goes into the same two world-readable logs within hours."
+LOGFIXR="$R/log-fixes"
+if [ -f "$LOGFIXR/chat-api/dist/src/index.js" ]; then
+  hop "e28 chat-api config log redaction" "log-fixes/chat-api/dist/src/index.js" \
+    "86e33cf1465ccac044623be9379daeee" \
+    bash "$SAPI/apply-chat-config-log-redaction.sh" --apply --root "$LOGFIXR/chat-api/dist"
+  roll bash "$SAPI/apply-chat-config-log-redaction.sh" --rollback --root "$LOGFIXR/chat-api/dist"
+else
+  note "    FAIL  e28 has no replica to run against: $LOGFIXR/chat-api/dist"
+  FAIL=$((FAIL + 1))
+fi
+if [ -f "$LOGFIXR/default-api/dist/services/SecurityAlertApiService.js" ]; then
+  hop "e29 default-api alert error redaction" \
+    "log-fixes/default-api/dist/services/SecurityAlertApiService.js" \
+    "e3149d65cbd586a8b019cd8312e197f9" \
+    bash "$SAPI/apply-default-alert-error-redaction.sh" --apply --root "$LOGFIXR/default-api/dist"
+  roll bash "$SAPI/apply-default-alert-error-redaction.sh" --rollback --root "$LOGFIXR/default-api/dist"
+else
+  note "    FAIL  e29 has no replica to run against: $LOGFIXR/default-api/dist"
+  FAIL=$((FAIL + 1))
+fi
 
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
