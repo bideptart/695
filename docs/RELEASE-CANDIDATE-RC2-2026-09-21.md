@@ -128,6 +128,42 @@ the checker carries a positive control (a planted absent registration is found).
 
 ## 2. Exit codes — every gate, read directly, host 215
 
+### THE 22 SEPTEMBER OUTAGE, AND THE GATE THAT NOW EXISTS BECAUSE OF IT
+
+**Recorded here because it is the only entry in this section that a green gate
+did not prevent.**
+
+| | |
+|---|---|
+| When | **22 September 2026, 13:04:42 → 13:05:31 UTC**, on **181** (`104.194.8.181`, `reliablesite`) |
+| Cost | **About 70 seconds with the API not answering.** default-api restarts **183 → 226**, thirty-odd of them crash-loop iterations. Calls already up were unaffected — FreeSWITCH does not route through default-api — but every browser and webhook request in that window failed |
+| Cause | `backend-patches/contact-center-authz/patch_queue_scope_guard.py` anchored the guard's `require` on the LAST top-level `require` in the file. `routers/campaignRoute.js` has two of them BELOW its routes, so the emitted file read `WorkdayPermissionGuard_1` at line 86 and defined it at line 134 — a **temporal dead zone**. `ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization at dist/routers/campaignRoute.js:86:119` |
+| Why no gate caught it | **`node --check` proves a file parses, not that it loads.** The package's dry run, its `node --check` and the chain proof were all green. `c1-guard-dist/exercise/module-load-and-symbols.cjs` does load modules, but only the seven its own package touches, on its own mirror, with only the c1-guard ladder applied — the combination that broke existed nowhere but 181 |
+| Recovery | The deployer restored that one file from the patcher's own backup (`campaignRoute.js.bak-queuescope-20260922-125458`, md5 `f3cf7e79`) and reloaded at 13:05:31. pid **2238253**, restarts frozen at 226, probes back to the 08:41 baseline `401 · 401 · 404` |
+| State left behind | Hop 2 applied to **five of its six files**; `campaignRoute.js` pristine; `/queue/public-info` unguarded as it was that morning. A state no document described until now |
+| Fix, part 1 | The anchor is the last top-level `require` **above the first route**, and the patcher reads the finished text back and **refuses** unless the define precedes every use. Idempotence is decided and printed **per file**. `campaignRoute.js` **`f3cf7e79` → `2fb8b499`**, published in DEPLOY-CHAINS row 12a and `tests/live-file-deploy-order.json` |
+| Fix, part 2 | **`scripts/module-load-gate.cjs`** — requires every router the app mounts and every file the ORDER names, with the npm boundary stubbed, and fails on any throw at load. Wired into `prove-deploy-chains.sh` §4b on the fully patched replica, with a planted-dead-zone control that must fail |
+| Proof the gate works | The exact 13:04 bytes were rebuilt from the pre-fix patcher at branch tip `642f9fde` (md5 `7d6bd900`, require line 134, use line 86). `node --check` on them exits **0**; the gate exits **1** with the error from the crash log |
+| Standing rule | **No reload without the module-load gate on a copy of the live tree.** Section 3 Step 3 and `docs/DEPLOY-DAY-PREP-2026-09-22.md` carry the commands |
+
+```
+MEASURED AFTER THE FIX                            host 215, 22 Sep 2026
+bash scripts/prove-deploy-chains.sh   = 0   682 checks, 0 failures, 65 rollbacks
+  §4b module-load gate, default-api   = 0   137 modules loaded, 0 threw
+  §4b module-load gate, tenant-api    = 0   10 modules loaded, 0 threw
+  §4b CONTROL, planted dead zone      = the gate FAILS, and node --check on the
+                                        same planted file exits 0
+  the real 13:04 bytes (7d6bd900)     = the gate FAILS with
+                                        "Cannot access 'WorkdayPermissionGuard_1'
+                                         before initialization"
+node backend-patches/contact-center-authz/tests/lifecycle.test.cjs
+                                      = 0   109 passed, 0 failed
+node backend-patches/default-api/tests/pin-set-order-consistency.test.cjs
+                                      = 0   117 passed, 0 failed
+```
+
+
+
 | Command | Exit | Note |
 |---|---|---|
 | `bash scripts/prove-deploy-chains.sh` | **0** | **New in phase 3.** **323 checks, 0 failures** as re-measured in phase 6: every chain forward, **59 rollbacks** in exact reverse, the replica byte-for-byte back. Phase 6 added the socket-api rungs e26, e27 and e30 and the two log fixes e28/e29, which the ladder had not been replaying. AUDIT D-A12: this row used to say 227/37, which was the phase-3 figure left behind by two later phases |
@@ -315,6 +351,65 @@ restarting default-api after steps 4, 5, 6, 7.
 > `c10-voicemail-access`'s `OFF_ORDER` table, which refuses it and prints the
 > three commands above. Blessing the position would have left cc-authz
 > permanently unable to go on.
+
+> **STEP 3 IS NOT FINISHED ON 181 — added 22 September 2026, after the outage.**
+>
+> The remedy above was run and `tenantRoute.js` is on the order. But
+> `patch_queue_scope_guard.py` wrote `routers/campaignRoute.js` with the guard's
+> `require` BELOW the route that used it, `pm2 reload` at **13:04:42** loaded it,
+> and default-api crash-looped for about **70 seconds** (restarts 183 → 226). The
+> deployer restored that one file from the patcher's own backup and reloaded at
+> **13:05:31**; the service is stable on pid 2238253.
+>
+> **So 181 has hop 2 applied to FIVE of its six files, and `campaignRoute.js` is
+> pristine at `f3cf7e79`. `/queue/public-info` is unguarded, exactly as it was
+> before deploy day. Nothing regressed; Step 3 is incomplete and must not be
+> called done.**
+>
+> The patcher is fixed (the anchor is now the last top-level `require` above the
+> first route, and it refuses unless the define precedes every use) and its
+> idempotence is decided PER FILE, so re-running it on 181 moves the one file and
+> prints the other five as ALREADY APPLIED.
+>
+> **The three commands that finish Step 3, in this order, on 181:**
+>
+> 1. `python3 patch_queue_scope_guard.py --root /var/www/prod/default-api/dist`
+>    — the default is CHECK. It must print `PER-FILE PLAN: 5 already applied, 1
+>    to patch`, name `routers/campaignRoute.js` as the one, and say
+>    `require at line 17, first guarded route at line 87`. If it says anything
+>    else, STOP.
+> 2. `python3 patch_queue_scope_guard.py --root /var/www/prod/default-api/dist --apply`
+>    — `routers/campaignRoute.js` **`f3cf7e79` → `2fb8b499`**, with its backup
+>    written in the same step. The other five files must not move.
+> 3. **The module-load gate, on a fresh copy of the live tree, BEFORE the
+>    reload** — see the standing rule below. Only when it exits 0:
+>    `pm2 reload default-api --update-env`, then the usual proof that the new
+>    pid is newer than every file mtime AND that restarts have stopped moving.
+
+> ### NO RELOAD WITHOUT THE MODULE-LOAD GATE ON A COPY OF THE LIVE TREE
+>
+> **Standing rule, 22 September 2026.** `node --check` proves a file PARSES.
+> `pm2 reload` LOADS it, and a file that parses can still throw at load — a
+> temporal dead zone, a `require` that resolves to nothing, a missing export, or
+> `RequireWorkdayPermission` on a guard key that is not in
+> `constants/workdayPermissions.js`. Every one of those stops default-api from
+> starting, and the only evidence is in the process log while the API is down.
+>
+> Before **every** restart or reload of a patched service, on a COPY of the tree
+> as it stands on the host at that moment:
+>
+> ```bash
+> # on 215, reading 181 and writing nothing to it
+> ssh mcm-api-new 'cd /var/www/prod/default-api && tar -cz --exclude="*.bak-*" dist' \
+>   > /tmp/live-dist.tgz
+> mkdir -p /tmp/live-replica && tar -xzf /tmp/live-dist.tgz -C /tmp/live-replica
+> node scripts/module-load-gate.cjs /tmp/live-replica --service default-api
+> ```
+>
+> Exit 0, or there is no reload. A copy taken before the patch does not count:
+> the gate has to load the bytes the process is about to load. The gate contacts
+> no host, opens no database and listens on no port — the npm boundary is
+> stubbed, everything inside the service's own dist is loaded for real.
 
 **`minter → socket-api → esl-manager`.** The socket-api step must come after the
 default-api step that mints the claim. Without it every scope reads as nothing —

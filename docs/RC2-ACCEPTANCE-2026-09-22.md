@@ -93,3 +93,36 @@ Everything below was measured, not expected. Same method as above: single-branch
 | `playwright test --project=mocked` | **0** | 16 passed |
 
 Since the run above: the `.gitignore` now negates `dist` under every live-bytes folder (`tests/live-bytes-tracked-test.cjs` checks all 971 MD5SUMS entries name tracked files, and was driven to fail on the real historical entry before being trusted); the c1-guard-dist ORDER's three e26/e27/e30 rows are 37a–37c instead of reusing 39–41.
+
+---
+
+## The 22 September outage, and the gate this candidate did not have
+
+**This is the one thing in this document that every green gate above failed to
+prevent, so it is recorded before the gates are re-quoted.**
+
+| | |
+|---|---|
+| When | **13:04:42 → 13:05:31 UTC, 22 September 2026**, host **181** (`104.194.8.181`, `reliablesite`) |
+| What happened | The single `pm2 reload default-api` of Stage 1 crash-looped the service. Restarts **183 → 226** |
+| Cost | **About 70 seconds with the API not answering.** Calls already in progress were unaffected — FreeSWITCH does not route through default-api — but every browser and webhook request in that window failed |
+| Cause | `patch_queue_scope_guard.py` put the guard's `require` BELOW the route that used it in `routers/campaignRoute.js`: `ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization at dist/routers/campaignRoute.js:86:119`. A **temporal dead zone** |
+| Why nothing caught it | **`node --check` proves a file parses. It cannot prove a module loads,** and this release leaned on it everywhere. The package's dry run, its `node --check` and `prove-deploy-chains.sh` were all green on the bytes that took the API down |
+| Recovery | The deployer restored that one file from the patcher's own backup (md5 `f3cf7e79`) and reloaded at 13:05:31. pid **2238253**, restarts frozen at 226 |
+| State on 181 now | Hop 2 applied to **five of its six** files; `campaignRoute.js` pristine; `/queue/public-info` unguarded as it was that morning. **Step 3 is incomplete and is not to be called done** |
+| Fix | The anchor is the last top-level `require` **above the first route**, and the patcher now refuses unless the define precedes every use. Per-file idempotence, printed as a plan. `f3cf7e79` → **`2fb8b499`**, published in DEPLOY-CHAINS row 12a, `tests/live-file-deploy-order.json` and the pin-set test |
+| The new gate | **`scripts/module-load-gate.cjs`** requires every router the app mounts and every file the ORDER names, npm boundary stubbed, and fails on any throw at load. `prove-deploy-chains.sh` §4b runs it on the fully patched replica with a planted-dead-zone control that must fail |
+| Standing rule | **No reload without the module-load gate on a copy of the live tree.** RC2 §3 Step 3 and `docs/DEPLOY-DAY-PREP-2026-09-22.md` carry the commands |
+
+### The gates, re-measured on the fixed tree (host 215, 22 September 2026)
+
+| Gate | Exit | Result |
+|---|---|---|
+| `bash scripts/prove-deploy-chains.sh <dir outside the repo>` | **0** | **682 checks, 0 failed; 65 rollbacks** in exact reverse. New §4b: the module-load gate on the fully patched replica — default-api **137 modules loaded, none threw**, tenant-api **10 of 10** — plus the planted-dead-zone control, which fails the gate while `node --check` passes on the same file |
+| `node scripts/module-load-gate.cjs <replica of 181 at 13:13 UTC>` | **0** | **136 of 136 modules loaded.** This is the check that has to pass before any further reload, and it passed against the bytes 181 is actually running |
+| the same gate against the real 13:04 bytes (`7d6bd900`) | **1** | `ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization`. `node --check` on the same file exits **0** |
+| `node backend-patches/contact-center-authz/tests/lifecycle.test.cjs` | **0** | **109 passed, 0 failed.** Two new sections: the require lands above its use and the produced md5 is `2fb8b499`; and 181's five-of-six state re-runs to move one file and then no byte at all |
+| `node backend-patches/default-api/tests/pin-set-order-consistency.test.cjs` | **0** | **117 passed, 0 failed.** New rule 7: a rung that says what it produces must have that pair published in DEPLOY-CHAINS, which is what `campaignRoute.js` did not have |
+
+**Nothing in this section was applied to 181.** The fix is on the branch; the
+three commands that finish Step 3 are in RC2 §3 and have not been run.

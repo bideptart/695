@@ -369,6 +369,44 @@ Everything here is for the **owner's developer**, on **181**, **only with the
 owner's explicit approval**, and **never while another agent is deploying**.
 None of it has been done.
 
+### NO RELOAD WITHOUT THE MODULE-LOAD GATE ON A COPY OF THE LIVE TREE
+
+**Standing rule, added 22 September 2026, and it comes BEFORE the restart rule
+because the restart rule cannot help once the process is already crash-looping.**
+
+The restart rule below proves the process is newer than the file. It cannot
+prove the process is *alive*, and on 22 September it was not: `pm2 reload
+default-api` at 13:04:42 produced a pid newer than every patched file — the
+mtime proof passed — and then the service crash-looped for about 70 seconds
+because one patched module threw at load.
+
+**`node --check` proves a file PARSES. `pm2 reload` LOADS it.** A file that
+parses can still throw at load: a temporal dead zone, a `require` that resolves
+to nothing, a missing export, or `RequireWorkdayPermission` on a guard key that
+is not in `constants/workdayPermissions.js`. Every one of those stops the
+service, and the only evidence is in the process log while the API is down.
+
+So, before **every** restart or reload of a patched service, on a COPY of the
+tree **as it stands on the host at that moment** — after the patch, not before:
+
+```bash
+# on 215. Reads 181, writes nothing to it, leaves nothing behind.
+ssh mcm-api-new 'cd /var/www/prod/default-api && tar -cz --exclude="*.bak-*" dist' \
+  > /tmp/live-dist.tgz
+rm -rf /tmp/live-replica && mkdir -p /tmp/live-replica
+tar -xzf /tmp/live-dist.tgz -C /tmp/live-replica
+node scripts/module-load-gate.cjs /tmp/live-replica --service default-api \
+  > /tmp/gate.log 2>&1; echo $?
+```
+
+**Exit 0, or there is no reload.** The gate contacts no host, opens no database
+and listens on no port: the npm boundary is stubbed and everything inside the
+service's own dist is loaded for real. `--service tenant-api` and
+`--service crm-integration-api` cover the other two shapes.
+
+A copy taken *before* the patch does not count. The gate has to load the bytes
+the process is about to load.
+
 ### The restart rule, stated once
 
 After every restart, prove the process is newer than the file:
@@ -535,3 +573,130 @@ b12a943227b451759deba7981ca3eee5  default-api/dist/app.js
 ```
 
 Unchanged from the 07:58 read, `app.js` included.
+
+---
+
+## 9. THE DEPLOYER'S NEXT STEPS — finishing Step 3 after the outage
+
+**Added 22 September 2026, 13:13 UTC.** Written after a read of 181 at that
+minute; the read itself is
+`backend-patches/live-bytes-181-post-stage1/20260922T1313Z/`, which is kept OUT
+of `live-bytes-181/` on purpose so it cannot re-base the release's pins.
+
+### Where 181 actually is
+
+`default-api` pid **2238253**, restarts **226**, started **13:05:31 UTC** —
+the recovery reload. Node v22.23.2. The six files
+`contact-center-authz/queue-scope-guard` pins:
+
+| File | md5 | Marker |
+|---|---|---|
+| `constants/workdayPermissions.js` | `d932c7c0` | `MCM_QUEUE_KEYS_V1` — applied |
+| `middlewares/WorkdayPermissionGuard.js` | `f693df4e` | `MCM_QUEUE_SCOPE_V2` — applied |
+| `routers/callQueueRoute.js` | `ed37c744` | `MCM_QUEUE_SCOPE_V2` — applied |
+| `routers/tenantRoute.js` | `8abe4a6e` | `MCM_QUEUE_SCOPE_V2` — applied (+ e13, + c10) |
+| `routers/TenantRouter/tenantQueueAlerts.js` | `20bc6035` | `MCM_QUEUE_SCOPE_V2` — applied |
+| **`routers/campaignRoute.js`** | **`f3cf7e79`** | **no marker — NOT applied** |
+
+**Five of six.** `campaignRoute.js` is the file that crash-looped the service and
+was restored from the patcher's own backup. `/queue/public-info` is unguarded,
+exactly as it was before deploy day — nothing regressed, and Step 3 is not done.
+
+### The four steps, in order, and nothing between them
+
+**1 · CHECK. Nothing is written.**
+
+```bash
+# on 181
+python3 patch_queue_scope_guard.py --root /var/www/prod/default-api/dist
+```
+
+It must print, and if it prints anything else **STOP**:
+
+```
+routers/campaignRoute.js: f3cf7e79  TO PATCH  [live on 181; no other package patches this file]
+PER-FILE PLAN: 5 already applied, 1 to patch
+  to patch         routers/campaignRoute.js
+require at line 17, first guarded route at line 87 — the define precedes every use
+```
+
+The other five must each read `ALREADY APPLIED (carries this package's marker)`.
+Exit **0**.
+
+**2 · APPLY. One file moves.**
+
+```bash
+python3 patch_queue_scope_guard.py --root /var/www/prod/default-api/dist --apply
+```
+
+Expected: `routers/campaignRoute.js` **`f3cf7e79` → `2fb8b49946063191fd0cc822945631ad`**,
+with `campaignRoute.js.bak-queuescope-<stamp>` written in the same step. Confirm
+by hand, and confirm the other five did not move:
+
+```bash
+cd /var/www/prod/default-api/dist
+md5sum routers/campaignRoute.js constants/workdayPermissions.js \
+       middlewares/WorkdayPermissionGuard.js routers/callQueueRoute.js \
+       routers/tenantRoute.js routers/TenantRouter/tenantQueueAlerts.js
+node --check routers/campaignRoute.js
+```
+
+**3 · THE MODULE-LOAD GATE, on a fresh copy of the live tree. BEFORE the reload.**
+
+```bash
+# on 215
+ssh mcm-api-new 'cd /var/www/prod/default-api && tar -cz --exclude="*.bak-*" dist' \
+  > /tmp/live-dist.tgz
+rm -rf /tmp/live-replica && mkdir -p /tmp/live-replica
+tar -xzf /tmp/live-dist.tgz -C /tmp/live-replica
+node scripts/module-load-gate.cjs /tmp/live-replica --service default-api \
+  > /tmp/gate.log 2>&1; echo $?
+```
+
+**Exit 0, and the log must say `loaded without throwing: N of N`.** Anything
+else and there is no reload — the fault is on disk, not yet in the process, and
+the service is still serving. Roll `campaignRoute.js` back from the backup step
+2 wrote and stop.
+
+This is the step that did not exist on deploy day. Run against a replica of
+181's 13:13 bytes it currently reports **136 of 136 modules loaded, exit 0**;
+run against the bytes 181 was running at 13:04 it exits **1** with
+`ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization`,
+while `node --check` on that same file exits **0**.
+
+**4 · ONLY THEN the reload, with the owner's explicit approval.**
+
+```bash
+# on 181 — note the restarts count BEFORE
+pm2 jlist | grep -o '"name":"default-api".*"restart_time":[0-9]*'
+pm2 reload default-api --update-env
+```
+
+Then both proofs, not one:
+
+- **newer**: the new pid's start time is after the mtime of every file patched;
+- **alive**: sample `pm2 jlist` twice, 30 seconds apart. **Same pid, restarts
+  not moving, uptime climbing.** A crash loop looks exactly like a successful
+  reload if you only look once. On 22 September the mtime proof passed while the
+  service was looping.
+
+And watch `pm2 logs default-api` for 60 seconds: a module-load throw appears
+there and nowhere else.
+
+### Rollback for step 2, if the gate refuses
+
+```bash
+cd /var/www/prod/default-api/dist/routers
+cp -p campaignRoute.js.bak-queuescope-<stamp> campaignRoute.js
+md5sum campaignRoute.js     # must be f3cf7e797ca65c9f4fb43af2f0edc07a
+node --check campaignRoute.js
+```
+
+Do **not** use `patch_queue_scope_guard.py --rollback` or
+`rollback-queue-scope-guard.sh` for this. They take the whole package back, and
+`routers/tenantRoute.js` has had e13 and `c10-voicemail-access` stacked on it
+since — a package rollback would destroy two later, correct hops to fix one file
+that nothing else touches. This is the same reasoning the deployer used at
+13:05, and it was right.
+
+**None of the above has been run. Nothing was written to 181.**
