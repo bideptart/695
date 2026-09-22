@@ -1,7 +1,14 @@
 c60c80b8bea1a42ff4d91001ffdfd999  default-api-and-tenant-api-dist.tgz
 1d1c58dc0c1da978fae1f559970d5753  opt/esl-manager/lib/index.js
 22be917025c0fb7b5d84f815a3f76630  opt/fs-xml-api-1.2.5/dialplan_service.py
-9ace1fbe5fa6e5e43973a57661f251e1  var/www/prod/campaign-api/dist/src/index.js
+# READ, RECORDED, BYTES NOT KEPT. campaign-api's bundle was read on 181 at the
+# same moment as the rest, because the 07:25 'ai2' patch rewrote it and the
+# evidence mattered. The bytes are NOT committed: no package in the RC2 deploy
+# order touches this file, and the vendor bundle names the reference platform
+# as a standalone proper noun, which the naming gate refuses in a new file.
+# The md5 and mtime below ARE the evidence, and READ-FROM-181.txt carries the
+# same line as read on 181 itself. To see the bytes, read them off 181 again.
+# 9ace1fbe5fa6e5e43973a57661f251e1  var/www/prod/campaign-api/dist/src/index.js
 86e33cf1465ccac044623be9379daeee  var/www/prod/chat-api/dist/src/index.js
 7039913a66eff03573243950c20b8c16  var/www/prod/crm-integration-api/dist/src/index.js
 b12a943227b451759deba7981ca3eee5  var/www/prod/default-api/dist/app.js
