@@ -84,10 +84,30 @@ BIGGEST="$(sed -n 3p "${PA10_EVIDENCE}/l5-sizes.txt")"
 
 echo
 echo "--- The budget, and where it comes from ------------------------"
-echo "    Searched ${CONSOLE} for a stated budget: none exists. The control"
-echo "    for that zero is that the same search DOES find vite.config.ts's"
-echo "    chunkSizeWarningLimit, so the search works and the zero is real."
+echo "    A budget IS stated, and it is ignored. vite.config.ts sets a limit,"
+echo "    the build prints the warning, and nothing fails:"
 grep -rn "chunkSizeWarningLimit" "${CONSOLE}/vite.config.ts" 2>/dev/null | sed 's/^/      /'
+grep -c "larger than 2000 kB" "$LOG" >/dev/null 2>&1 \
+  && echo "      ...and this build emitted that warning. Nobody acted on it."
+echo
+echo "    What does NOT exist is an ENFORCED budget - a check that fails a"
+echo "    build. Searched for the four tools that do that:"
+for tool in bundlesize size-limit bundlewatch maxSize; do
+  n="$(grep -rl "$tool" "$CONSOLE" --exclude-dir=node_modules --exclude-dir=dist \
+        --exclude-dir=.git 2>/dev/null | wc -l)"
+  printf '      %-14s %s file(s)\n' "$tool" "$n"
+done
+echo "    CONTROL for those zeros, on the same tree with the same command:"
+for tool in vite eslint tsconfig; do
+  n="$(grep -rl "$tool" "$CONSOLE" --exclude-dir=node_modules --exclude-dir=dist \
+        --exclude-dir=.git 2>/dev/null | wc -l)"
+  printf '      %-14s %s file(s)\n' "$tool" "$n"
+done
+echo "    So the zeros are real: the search finds things that are there."
+echo "    An earlier draft of this section said 'no budget is stated"
+echo "    anywhere', which its own control refuted (D-PA10-3). The accurate"
+echo "    wording is: a warning threshold is stated and ignored, and nothing"
+echo "    enforces a size."
 echo
 echo "    This harness therefore proposes one, so the next run has something"
 echo "    to fail against. It is a starting point for the owner to move, not"

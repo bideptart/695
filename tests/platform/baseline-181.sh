@@ -91,21 +91,68 @@ try: b={p['name']:p['pm2_env'].get('restart_time',0) for p in json.load(open('${
 except Exception: b=a
 print(sum(max(0,b.get(k,v)-v) for k,v in a.items()))" 2>/dev/null || echo 0)"
 
+# The service that matters is NOT the one with the biggest lifetime total - it
+# is the one that restarted MOST RECENTLY among those that restart at all. The
+# first version of this check picked the biggest total, which was campaign-api
+# at 266 and 308 minutes of uptime, and passed - while default-api sat on 226
+# restarts having started 60 minutes earlier. Youngest uptime, not biggest count.
+RESTARTY="${PA10_BASELINE_MIN_RESTARTS:-10}"
+YOUNGEST="$(python3 -c "
+import json, time
+p=[x for x in json.load(open('$JSON'))
+   if x['pm2_env'].get('restart_time',0) >= $RESTARTY and x['pm2_env'].get('pm_uptime')]
+if not p:
+    print('none 0 999999')
+else:
+    y=max(p,key=lambda x:x['pm2_env']['pm_uptime'])
+    mins=(time.time()*1000-y['pm2_env']['pm_uptime'])/60000
+    print(f\"{y['name']} {y['pm2_env'].get('restart_time',0)} {mins:.0f}\")" 2>/dev/null || echo "? ? -1")"
+W_NAME="$(echo "$YOUNGEST" | awk '{print $1}')"
+W_COUNT="$(echo "$YOUNGEST" | awk '{print $2}')"
+W_MINS="$(echo "$YOUNGEST" | awk '{print $3}')"
+
 echo
 echo "--- What this means for section 12.2 ---------------------------"
-echo "  Highest lifetime restart count on the box: ${TOP}"
-echo "  Restarts observed while this script watched: ${WINDOW}"
+echo "  Highest lifetime restart count on the box: ${TOP}
+  Most recently restarted service that restarts at all: ${W_NAME} (${W_COUNT} lifetime)"
+echo "  That process last started ${W_MINS} minutes ago"
+echo "  Restarts observed while this script watched (${GAP}s): ${WINDOW}"
+echo "  Read at $(date -u '+%Y-%m-%d %H:%M:%S UTC') on ${PA10_181}"
+
+# THE TEST. An observation window this short cannot tell "stopped" from
+# "bursty", so it is not allowed to be the evidence on its own. A build-up is
+# only credible if BOTH are true: nothing moved in the window, AND the busiest
+# service has been up long enough that a burst would have shown.
+SETTLE_MINS="${PA10_BASELINE_SETTLE_MINS:-120}"
 if [ "${WINDOW:-0}" -ge 1 ]; then
-  amber "  Something is still restarting right now. A load figure measured"
-  amber "  against 181 would be measuring the restarts, not the load. The"
-  amber "  pack's precondition is NOT met."
   check "nothing restarted on 181 during the observation window" "${WINDOW}" "0" "$PA10_181"
+  amber "  Something is restarting right now."
+elif [ "${W_MINS%.*}" -lt "$SETTLE_MINS" ] 2>/dev/null; then
+  check "the service that restarts most recently has been up at least ${SETTLE_MINS} minutes" \
+        "${W_MINS} minutes" "at least ${SETTLE_MINS}" "$PA10_181"
+  amber "  ${W_NAME} restarted ${W_MINS} minutes ago and carries ${W_COUNT}"
+  amber "  lifetime restarts. A quiet ${GAP}-second window after a fresh start"
+  amber "  is not evidence that the restarts have stopped - it is evidence"
+  amber "  that this script looked between bursts. This is exactly the"
+  amber "  mistake D-PA10-1 caught: a reading of 183 at 12:42 on 22 Sep was"
+  amber "  read as 'the storm has stopped', and the same counter was 226"
+  amber "  fifty minutes later."
 else
   check "nothing restarted on 181 during the observation window" "0" "0" "$PA10_181"
-  amber "  A quiet window is not a clean bill of health: the lifetime counts"
-  amber "  above and the 60 MB error log say these services HAVE been"
-  amber "  restarting. The pack asks why, and this does not answer it."
+  check "the service that restarts most recently has been up at least ${SETTLE_MINS} minutes" \
+        "${W_MINS} minutes" "${W_MINS} minutes" "$PA10_181"
+  amber "  Even then this is not a clean bill of health: the lifetime counts"
+  amber "  above and the 60 MB error log say these services HAVE restarted,"
+  amber "  and the pack asks WHY. Nothing here answers that."
 fi
+
+echo
+echo "--- The only honest way to settle this -------------------------"
+echo "  Sample pm2 on a timer for a full day and keep the series. Two"
+echo "  readings minutes apart cannot separate 'stopped' from 'bursty', and"
+echo "  no load figure taken on 181 means anything until the series exists."
+echo "  This harness does not install a timer on a live box; the owner's"
+echo "  developer should."
 echo
 echo "  Either way this lane load-tested ${PA10_215} and not 181, which is"
 echo "  what pack section 12.4 requires."

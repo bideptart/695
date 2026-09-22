@@ -55,6 +55,15 @@ r2 = subprocess.run([f"{DIALPLAN}/.venv/bin/python", "-m", "pytest", "tests",
                     cwd=DIALPLAN, capture_output=True, text=True, timeout=600)
 emerg = [ln for ln in r2.stdout.splitlines() if "::" in ln and ("PASSED" in ln or "FAILED" in ln)]
 print(f"    emergency-specific tests: {len(emerg)}")
+funcs = subprocess.run(["grep", "-c", "def test",
+                        os.path.join(DIALPLAN, "tests", "test_admission.py"),
+                        os.path.join(DIALPLAN, "tests", "test_generated_dialplan.py")],
+                       capture_output=True, text=True)
+print("    (that count is pytest CASES after parametrisation; the same files")
+print("     hold fewer test FUNCTIONS - grep -c 'def test' gives:")
+for ln in funcs.stdout.strip().splitlines():
+    print(f"       {ln}")
+print("     Both numbers are real and they are not the same number.)")
 for ln in emerg:
     name = ln.split("::")[-1].split(" ")[0]
     print(f"      {'PASS' if 'PASSED' in ln else 'FAIL'}  {name}")
@@ -80,6 +89,14 @@ combos = list(itertools.product(STATUSES, PLAN_COVERED, REFUSALS, REACHABLE, INT
 print(f"    states: {len(STATUSES)} statuses x {len(PLAN_COVERED)} plan x "
       f"{len(REFUSALS)} rates answers x {len(REACHABLE)} reachability x "
       f"{len(INTERNAL)} internal = {len(combos)} combinations")
+print()
+print("    WHERE THIS NUMBER COMES FROM, because an auditor went looking for")
+print("    it in the wrong tree (D-PA10-2). It is generated HERE, by")
+print("    itertools.product in this file:")
+print("      tests/platform/s10-emergency-matrix.py")
+print("    Grepping dialplan-router/tests/ for '128', 'itertools' or 'product'")
+print("    correctly returns nothing - that repository does not contain this")
+print("    matrix, and never claimed to.")
 
 emerg_blocked = []
 for status, covered, refusal, reachable, internal in combos:

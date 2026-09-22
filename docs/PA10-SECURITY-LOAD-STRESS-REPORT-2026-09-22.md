@@ -54,11 +54,11 @@ substitute is stated and the gap is reported rather than papered over.
 | **S3** | Every admin route declares a permission key | `scripts/proof-undeclared-route.ts`; the gate's `bootCheck.test.ts` | **PASS.** The service refuses: *"GET /undeclared/thing … declares no permission key"*. Gate boot check **6/6** | The same service with its real module set boots and answers `/health` **200** | 215 |
 | **S4** | Token separation | Five token shapes against a live route; three boot attempts with bad secrets | **PASS, 8/8.** Customer-signed → `401 TOKEN_SIGNATURE_INVALID` (**the signature, not a lookup**). Expired → `401 TOKEN_EXPIRED`. Boot refuses when the two secrets are equal, when `ADMIN_JWT_SECRET` is 8 characters, and when it is unset | A genuine `ADMIN_JWT_SECRET` token gets **200** | 215 |
 | **S5** | No service answers without credentials | Connect scan of 181's public address from 215, then one unauthenticated request per open port | **FAIL — see F9, F10, F13.** An iptables chain `MCM-APP-PORTS` drops 3000–3022, 5555, 9004, 9006, 9012, 3306 and 27017 from everywhere except loopback, the host, 172.16/12 and a per-IP 3306 list. **Ten other externally-bound ports are not on that list**, and **three of them answer an unauthenticated HTTP request**: 6789, 7880, 45334. (80 and 443 also answer and are not scored — that is nginx doing its job) | **redis on 6389 answers `-NOAUTH Authentication required.`** — so the probe does detect a service that demands a credential. 3031–3035 refuse, so it tells open from closed | scanned **from** 215, **at** 181 |
-| **S6** | No secret in the repository or a `.bak` file | Regex scanner over **every blob in every commit** of six repositories; separate read-only inventory of `.env.bak*` on 181 | **FAIL — see F3 and F11.** **8,185 blobs read** (415 + 52 + 23 + 514 + 489 + 6,692). **Two live-shaped credentials are committed.** On 181, **43 of 73 `.env` backups are world-readable** | **All seven planted shapes were found**, in a scratch clone, **including after the file was deleted in a later commit**. Contents of `.env.bak` files were never opened, and matched text is truncated before printing | 215; inventory at 181 |
+| **S6** | No secret in the repository or a `.bak` file | Regex scanner over **every blob in every commit** of six repositories; separate read-only inventory of `.env.bak*` on 181 | **FAIL — see F3, F11, F4 and F15.** **8,185 blobs read** (415 + 52 + 23 + 514 + 489 + 6,692). **Two live-shaped credentials are committed.** On 181, **43 of 73 `.env` backups are world-readable**, and **121 of 1,013 files in `default-api`'s running build were hand-edited today** | **All seven planted shapes were found**, in a scratch clone, **including after the file was deleted in a later commit**. Contents of `.env.bak` files were never opened, and matched text is truncated before printing | 215; inventory at 181 |
 | **S7** | Recording access control and audit | The repo's compliance suite, plus an end-to-end HTTP attack and control | **PASS 9/9 on access control, one defect in the audit — see F1.** Cross-tenant → **403 + audit row**. Owner-mismatch → **403 `CROSS_TENANT`**. Own-tenant → **200 `ALLOWED_OWN_TENANT`**, recorded as a read. Hash chain intact | An all-scope caller reaching its own tenant is 200; `recording.export`, never called, has **zero** rows | 215 |
 | **S8** | Penetration test by someone who did not build it | — | **NOT DONE. Out of this lane by definition** | — | — |
 | **S9** | Dependency and container scan | `npm audit --json` on three trees | **PASS on npm: 0 critical, 0 high, 0 of anything, in all three** | A throwaway project pinned to `lodash@4.17.15` and `minimist@0.0.8` **reports 2** — so the scanner is not merely silent | 215 |
-| **S10** | Emergency calling is never blocked | dialplan-router's own suite, plus a generated state matrix | **PASS.** 95 tests, **45 emergency-specific**. The admission decision allows emergency in **all 128** combinations of status × plan × rates answer × reachability × internal, and in every `ADMISSION_MODE` | The same 128 combinations **without** the emergency flag refuse **74** — 48 suspended, 8 restricted, 18 wallet/cap/country | 215 |
+| **S10** | Emergency calling is never blocked | dialplan-router's own suite, plus a generated state matrix | **PASS.** The repo's suite: **100 pytest cases, 44 emergency-specific** (measured 14:13 UTC, 22 Sep — it was 95/45 at 12:30; another lane is editing that repo). Separately, **this lane's own generated matrix** in `tests/platform/s10-emergency-matrix.py` calls `decide()` over **128** combinations — 4 statuses × 2 plan × 4 rates answers × 2 reachability × 2 internal, built by `itertools.product` **in that file**, not in `dialplan-router/tests/` (D-PA10-2 looked there). Emergency is allowed in all 128, and in every `ADMISSION_MODE` | The same 128 **without** the emergency flag refuse **74** — 48 suspended, 8 restricted, 18 wallet/cap/country | 215 |
 
 ---
 
@@ -66,37 +66,61 @@ substitute is stated and the gap is reported rather than papered over.
 
 | # | Scenario | Method | Result | Its control | Host |
 |---|---|---|---|---|---|
-| **L1** | Reporting fan-out across 83 tenant databases | The repo's `pa8-l1-load.test.ts`, **plus an independent sampler reading `Threads_connected` on the server every 250 ms** | **PASS.** 3/3 assertions. **Peak 8 connections measured on the server**, idle baseline 4, ceiling 20. 8.4 s | The sampler saw the rise (4 → 8), so the peak is a measurement and not an empty query | 215 |
+| **L1** | Reporting fan-out across 83 tenant databases | The repo's `pa8-l1-load.test.ts`, **plus an independent sampler reading `Threads_connected` on the server every 250 ms** | **PASS, 5/5.** 3/3 of the benchmark's own assertions. **Peak 5 connections measured on the server**, idle baseline 1, ceiling 20, 7.9 s (14:12 UTC re-run; 8/4 in the 12:49 run). The benchmark's evidence label is corrected and the lane repo restored — see F14 | The sampler saw the rise (1 → 5), so the peak is a measurement and not an empty query | 215, `pa-test-pa10-mysql` on 127.0.0.1:33621 |
 | **L2** | CDR ingest at 10× | metering's `tools/benchmark.py ingest 1000` | **PASS.** 2,000 leg files in **27.39 s, 73.0 files/s**; 1,000 calls, 1,000 attributions, no doubles. ~0.5 % of each 10-second tick at 10× volume | Agrees with `BENCHMARKS.md` (26.08 s, 76.7/s) within 5 % | 215, `pa-test-pa10-metering` |
 | **L3** | Meter over a full month | `tools/benchmark.py meter 51000` | **PASS.** 51,000 calls, 26 batches, **78.1 s total, slowest batch 3.56 s** — 5.9 % of the 60-second window | Agrees with `BENCHMARKS.md` (75.3 s, 3.65 s). Watermark survival is proved by `test_the_watermark_resumes_rather_than_restarting`, which passed | 215 |
 | **L4** | Invoice run for all companies | 100 synthetic companies + 12,000 usage rows seeded, run timed, then run again | **PASS on timing and on repeat; one defect — see F2.** 102 companies, **101 built, 1 skipped, 0 failed, 0.76 s**. The repeat added nothing | Counted **before** the run: 2 → 103, so 101 were genuinely new. An earlier version counted only afterwards, found 2, and passed while the run had in fact failed 102 times out of 102 | 215 |
 | **L5** | Console under all 83 companies | `vite build --mode unified`, then measured | **Builds. First load 694,341 B gzipped** (entry JS 648,254 + CSS 46,087). One **8,716,486 B raw** chunk, reached by dynamic import. 11/11 console suites pass. **See F12** | The search for a stated budget returns nothing, and the same search **does** find `chunkSizeWarningLimit: 2000` — so the zero is real | 215 |
 | **L6** | Concurrent calls at the carrier cap | — | **NOT TESTABLE HERE.** Procedure written below | — | — |
 
-### The baseline the pack demands first
+### The baseline the pack demands first — **CORRECTED after audit D-PA10-1**
+
+**An earlier version of this report was wrong and the correction matters more
+than the original figure.** It read `default-api` at **183** lifetime restarts
+at **12:42 UTC on 22 September**, watched a **180-second** window in which
+nothing moved, and concluded *"the restart storm has stopped."* The auditor
+re-read the same counter at 13:31 and 13:44 and got **226**. Re-read again by
+this lane at **14:02:08 UTC on 22 September**, on **104.194.8.181**, by
+`pm2 jlist`, read-only:
+
+| Service | 12:42 (this lane, wrong conclusion) | 14:02 (re-read) | Last started |
+|---|---|---|---|
+| `campaign-api` | 266 | **266** | 08:58:22 UTC |
+| `default-api` | 183 | **226** | **13:05:32 UTC** |
+| `tenant-api` | 19 | **19** | 11:55:43 UTC |
+| all 30 services | 543 | **586** | — |
+
+**The control that makes the correction stick, and it is the auditor's.**
+`campaign-api` and `tenant-api` are **identical** across all readings, so the
+counter is not globally inflating — the movement is `default-api` alone. It
+restarted **43 times between 12:42 and 13:05**, then has stayed up.
+
+**What was actually wrong.** Not the reading — the reasoning. A 180-second
+window cannot tell *stopped* from *bursty*, and this lane looked between
+bursts. The harness now refuses to draw the conclusion at all unless the
+most recently restarting service has been up for at least
+`PA10_BASELINE_SETTLE_MINS` (default 120). On the 14:08 run it goes **red**:
+`default-api` had been up 63 minutes. **Pack 12.2's precondition is NOT met,
+and no load figure taken on 181 means anything until it is.**
+
+The only honest way to settle it is a pm2 sample on a timer for a full day,
+kept as a series. This harness does not install a timer on a live box; the
+owner's developer should.
 
 Pack 12.2: *"Establish why those restarts happen before load testing, or the
-results will not mean anything."* Read read-only from 181 on 22 September:
+results will not mean anything."* The table above is the corrected reading.
 
-| Service | pm2 lifetime restarts | On 21 Sep (pack) | In a 180-second observation window |
-|---|---|---|---|
-| `campaign-api` | **266** | 264 | 0 |
-| `default-api` | **183** | 173 | 0 |
-| `tenant-api` | 19 | — | 0 |
-| all 30 services | 543 | — | **0** |
+`default-api-error-23.log` was **60,385,396 bytes** at 12:42 and the auditor
+measured **60,549,965** at 13:44 — it is still growing, against the 58 MB the
+pack recorded on 21 September. Sizes only; no log content was read.
 
-`default-api-error-23.log` is **60,385,396 bytes**, up from the 58 MB the pack
-recorded. Sizes only; no log content was read.
+**Where the pack's own numbers fit.** The pack recorded 173 and 264 on
+21 September. Today's lifetime counts are 226 and 266. So `default-api` has
+restarted about **53 times in a day** and `campaign-api` about **2** — the two
+services behave completely differently, and only one of them is the problem.
+Nobody has yet explained either, which is what pack 12.2 actually asks for.
 
-**What this actually says, and it corrects a reading of the pack.** Two samples
-180 seconds apart is the only honest rate available from `pm2 jlist`:
-`restart_time` is a lifetime count and `pm_uptime` is the last restart, so
-dividing one by the other is arithmetic that looks like a rate and is not. On
-those numbers, **the restart storm has stopped** — `default-api` restarted
-about **10 times in 24 hours**, not 173, and `campaign-api` about **2**. The
-error log is still growing. The pack's precondition is **partly** met: the
-services are steady today, and nobody has yet explained the 543 restarts or the
-60 MB of errors. This lane load-tested 215 regardless, as 12.4 requires.
+This lane load-tested 215 regardless, as 12.4 requires.
 
 ---
 
@@ -178,6 +202,45 @@ secret, because a 0600 file still undoes a rotation if it holds the old key.
 Full inventory: run section `s6-181` and read `tests/platform/evidence/`.
 
 ### MEDIUM
+**PA10-F15 — `default-api`'s running build on 181 is being hand-edited today,
+and the newest edit is not the one running.** Read-only from 215 at
+**14:09 UTC on 22 September**, on **104.194.8.181**:
+
+- **121 of 1,013 files** under `/var/www/prod/default-api/dist` have an mtime
+  of 22 September.
+- The backup families those edits left, same day: **`.bak-c12` ×5,
+  `.bak-queuescope` ×3, `.bak-vmscope` ×2**, plus `c6-governed`,
+  `c6-queue-retention`, `c6b-governed`, `c6b-routing`, `c7-delete-keeps-routing`,
+  `d6-delete-keeps-routing`, `tenantclientauth`, `reachcache`,
+  `person-office-transfer`, and two named for markers
+  (`MCM_REPORT_PERMISSION_V1`, `MCM_MA4_LOGOUT_SELF_ONLY_V1`).
+- The pm2 process last started **13:05:32 UTC**; the newest `.js` in that tree
+  is **14:03**. **The build on disk is 57 minutes newer than the build in
+  memory.**
+
+**Two controls, because one would not be enough.**
+*Control A — does the filter tell services apart?* The same query on the same
+day: `chat-api` **0** of 91, `video-api` **0** of 41, `notification-api` **0**
+of 100, `security-api` **0** of 30, `tenant-api` 1 of 310, `campaign-api` 1 of
+271. *Control B — does it tell days apart?* The same query on the same tree:
+19 Sep **26**, 20 Sep **0**, 21 Sep **9**, 22 Sep **121**. So 121 is neither an
+artefact of the query nor an ordinary day.
+
+**Why this is an S6 finding and not a footnote.** Three things follow. First,
+**none of these 121 edits is in git**, so a clean rebuild reverts every one of
+them silently — the security fixes with the rest. This is the W1.2 population
+*growing while the programme meant to capture it is being built*. Second, each
+edit leaves another `.bak` beside a live service, which is the same population
+as PA10-F4 — 43 of which are already world-readable. Third, and worst for
+every other lane: **pack trap 2 is live right now.** Anything measured against
+`default-api` on 181 today is measured against a version that is neither the
+one on disk nor written down anywhere. It also plausibly explains
+`default-api`'s 43 restarts between 12:42 and 13:05 — a service being patched
+by hand is a service being restarted by hand — though this lane has not proved
+that link and should not claim it.
+
+Reproduce: `bash tests/platform/run-all.sh s6-181`.
+
 
 **PA10-F9 — livekit's metrics endpoint on 181 answers anyone.**
 `http://104.194.8.181:6789/` returns **HTTP 200 and ~100 KB** of Prometheus
@@ -249,24 +312,39 @@ enumerates the route table. The OpenAPI document publishes the same list, so
 this is informational today — and stops being informational the first time an
 undocumented route is added.
 
-**PA10-F12 — the console has no stated bundle budget, and one 8.7 MB chunk.**
-Nothing in `/home/ucaas/wt-admin-portal-platform` states a size budget; the only
-number is `vite.config.ts:18 chunkSizeWarningLimit: 2000`. The build emits an
+**PA10-F12 — the console's stated size limit is ignored, and nothing enforces
+one. CORRECTED after audit D-PA10-3.** An earlier version of this report said
+*"no bundle budget is stated anywhere"*, which its own control refuted in the
+same paragraph. The accurate wording: `vite.config.ts:18` **does** state
+`chunkSizeWarningLimit: 2000`, the build **does** emit the warning, and
+**nothing acts on it**. What does not exist is an *enforced* budget — a check
+that fails a build: `bundlesize`, `size-limit` and `bundlewatch` return **0**
+files each on that tree, against controls `vite` 25, `eslint` 7, `tsconfig` 6,
+so those zeros are real. The build emits an
 **8,716,486 byte raw** chunk (a country/state/city dataset) behind a dynamic
 import. First load is 694,341 B gzipped, which is reasonable. This harness
 proposes 1,000,000 B gzipped first-load and vite's own 2,048,000 B per-chunk
 line, so the next run has something to fail against.
 
 **PA10-F14 — the L1 benchmark's own evidence names the wrong container.**
-`tests/integration/pa8-l1-load.test.ts` **appends** a block to
-`BENCHMARKS-PA8.md` on every run, and that block always says *"MySQL 8.0 in
-container **pa-test-int** on 127.0.0.1:**33620**"* — a hardcoded string. Eight
-blocks were appended during this lane's work, all of them measured against
-`pa-test-pa10-mysql` on `127.0.0.1:33621`. The pack's own rule is *"name the
-host every piece of evidence came from"*, and five tracker rows were once
-thrown away for naming the wrong machine. The file has been restored to its
-committed state; the label should read `PA_TEST_DB_PORT` and the real
-container name. It should probably also stop appending to a tracked file.
+`tests/integration/pa8-l1-load.test.ts` **appends** a block to the tracked file
+`BENCHMARKS-PA8.md` on every run, and hardcodes *"MySQL 8.0 in container
+**pa-test-int** on 127.0.0.1:**33620**"* into every block, whatever container
+it actually ran against. The pack's own rule is *"name the host every piece of
+evidence came from"*, and five tracker rows were once thrown away for naming
+the wrong machine.
+
+**Fixed on this lane's side, not theirs.** `l1-l4-load.sh` now takes the block
+the benchmark just appended, rewrites the label to the container this run
+really used, keeps it as
+`tests/platform/evidence/l1-benchmark-correctly-labelled.md`, and runs
+`git checkout -- BENCHMARKS-PA8.md` so the lane repository is left untouched.
+Two checks assert both halves. The header now reads *"container
+**pa-test-pa10-mysql** on 127.0.0.1:**33621**"*, which is where it ran.
+
+**Still to fix in platform-api, and not by this lane:** the label should come
+from `PA_TEST_DB_PORT` and the container name, and a benchmark should not
+append to a tracked file at all.
 
 ### INFORMATIONAL
 
@@ -404,10 +482,16 @@ stating rather than leaving for somebody to find:
    `git status --porcelain` in that repo is now empty. See PA10-F14.
 2. `wt-default-api-admin-gate/delivery/platform-admin-gate/security-platform-admin-gate-20260921-full.bundle`
    is modified in that worktree (4,355,071 → 6,569,825 bytes, mtime 12:11 on
-   22 Sep). **This lane cannot attribute that to anything it ran**, and
-   reverting it could destroy another lane's uncommitted work, so it has been
-   **left alone and reported instead**. Lane PA-2 should say whether it is
-   theirs.
+   22 Sep). This lane could not attribute it and left it alone rather than
+   reverting somebody else's work. **The audit has since attributed it**
+   (D-PA2-7): it is PA-2's, regenerated at 12:11:01, and the delivery commits
+   git bundles of the repository that contains them, so each refresh embeds
+   the last and the size doubles. Not this lane's to fix, and correctly left
+   alone.
+3. `platform-api` shows `package.json`, `packages/authz/HASH` and
+   `packages/authz/hash.js` modified as this lane finished. **Not this lane** —
+   it touched only `BENCHMARKS-PA8.md`, which is restored. Another lane is
+   working in that repository now.
 
 The only other files written outside this worktree are
 `platform-api/tests/.mysql-password` (gitignored, mode 600, exactly as that

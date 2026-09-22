@@ -58,6 +58,33 @@ F="$(printf '%s' "$OUT" | awk '/^# fail /{print $3}' | tail -1)"
 PEAK="$(sort -n "$SAMPLES" | tail -1)"
 N="$(wc -l < "$SAMPLES")"
 
+# THE LABEL. pa8-l1-load.test.ts APPENDS its measurement to the tracked file
+# BENCHMARKS-PA8.md and hardcodes "container pa-test-int on 127.0.0.1:33620"
+# into every block, whatever container it actually ran against. The pack's own
+# rule is to name the host every piece of evidence came from, and five tracker
+# rows were once thrown away for naming the wrong machine. So: take the block
+# it just appended, correct the label to the container this run really used,
+# keep it as THIS lane's evidence, and put the lane repo's file back.
+BENCH="${PLATFORM_API}/BENCHMARKS-PA8.md"
+MINE="${PA10_EVIDENCE}/l1-benchmark-correctly-labelled.md"
+if ! git -C "$PLATFORM_API" diff --quiet -- BENCHMARKS-PA8.md 2>/dev/null; then
+  git -C "$PLATFORM_API" diff -- BENCHMARKS-PA8.md \
+    | sed -n 's/^+//p' | grep -v '^++' \
+    | sed "s#container pa-test-int on 127\.0\.0\.1:33620#container ${PA10_CONTAINER} on 127.0.0.1:${PA10_DB_PORT}#g" \
+    > "$MINE"
+  git -C "$PLATFORM_API" checkout -- BENCHMARKS-PA8.md
+  echo "    The benchmark's own evidence block said 'pa-test-int on 33620'."
+  echo "    It ran against ${PA10_CONTAINER} on 127.0.0.1:${PA10_DB_PORT}."
+  echo "    Corrected copy: ${MINE}"
+  echo "    ${PLATFORM_API}/BENCHMARKS-PA8.md restored - this lane edits no"
+  echo "    lane repository, and a benchmark should not append to a tracked file."
+  LABEL_OK="$(grep -c "${PA10_CONTAINER}" "$MINE" 2>/dev/null || echo 0)"
+  check "this lane's L1 evidence names the container it really ran against" \
+        "$([ "${LABEL_OK:-0}" -ge 1 ] && echo yes || echo no)" "yes"
+  check "the lane repository is left unmodified" \
+        "$(git -C "$PLATFORM_API" status --porcelain -- BENCHMARKS-PA8.md | wc -l)" "0"
+fi
+
 check "the L1 benchmark's own assertions pass (${P:-0} of them)" "${F:-1}" "0"
 [ "${F:-1}" != "0" ] && printf '%s\n' "$OUT" | grep -A10 '^ *not ok' | head -40
 printf '    elapsed: %.1f s\n' "$(echo "$END - $START" | bc)"
