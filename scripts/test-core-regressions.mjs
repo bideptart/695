@@ -233,6 +233,10 @@ try {
                        at Step 5b on 22 Sep; the pin sets that stopped it are
                        kept in the file as the control and must still fail. */
     'backend-patches/default-api/tests/pin-set-order-consistency.test.cjs',
+    /* A README that says "run this" must be naming a file that is here. The
+       two C12 pre-flight reports and the three C12 migrations existed only
+       inside a git bundle on deploy day. */
+    'backend-patches/default-api/tests/readme-runnables-exist.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',

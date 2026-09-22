@@ -115,12 +115,47 @@ for (const name of MIGRATIONS) {
     });
 }
 
-check("no loose copy of a C12 migration outside a patch", () => {
-    const loose = files.filter((f) => MIGRATIONS.includes(path.basename(f)));
-    assert.deepStrictEqual(
-        loose.map((f) => path.relative(ROOT, f)), [],
-        "a C12 migration is checked in as a file as well as inside a patch",
-    );
+/* CHANGED 22 September 2026. This used to refuse ANY checked-in copy, which is
+   why the three migrations and the two reports existed only inside the bundle
+   and the patch - and a deployer told to run them had nothing to run. The
+   defect was never "a file exists"; it was "two packages ship DIFFERENT bytes
+   for one migration". So: at most one package may carry a file copy, and its
+   bytes must be identical to the ones that package's own .patch defines. */
+check("at most one package carries a file copy of each C12 migration", () => {
+    for (const name of MIGRATIONS) {
+        const loose = files.filter((f) => path.basename(f) === name);
+        const dirs = [...new Set(loose.map((f) => path.relative(ROOT, path.dirname(f))))];
+        assert.ok(
+            dirs.length <= 1,
+            `${name} is checked in under ${dirs.length} directories: ${dirs.join(", ")}.\n`
+            + "    Two copies of one migration is how the deploy order came to name the broken one.",
+        );
+    }
+});
+
+check("a checked-in C12 migration is byte-identical to the patch that defines it", () => {
+    const scratch2 = fs.mkdtempSync(path.join(os.tmpdir(), "c12-loose-"));
+    try {
+        execFileSync("git", ["init", "-q"], { cwd: scratch2, stdio: "pipe" });
+        for (const name of MIGRATIONS) {
+            const loose = files.filter((f) => path.basename(f) === name);
+            if (!loose.length) continue;
+            const ownerDir = [...(definedBy.get(name) || [])][0];
+            assert.ok(ownerDir, `${name} is checked in but no .patch defines it`);
+            const patch = patchFiles.find((f) => path.relative(ROOT, path.dirname(f)) === ownerDir);
+            execFileSync("git", ["apply", "--include", `migrations/${name}`, patch],
+                { cwd: scratch2, stdio: "pipe" });
+            const fromPatch = fs.readFileSync(path.join(scratch2, "migrations", name));
+            const onDisk = fs.readFileSync(loose[0]);
+            assert.ok(
+                fromPatch.equals(onDisk),
+                `${name} on disk (${path.relative(ROOT, loose[0])}) is NOT the bytes `
+                + `${ownerDir}'s patch defines. One of them is the broken copy.`,
+            );
+        }
+    } finally {
+        fs.rmSync(scratch2, { recursive: true, force: true });
+    }
 });
 
 /* ---- 2 · Reconstruct the surviving migration ----------------------------- */

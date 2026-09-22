@@ -1,0 +1,27 @@
+# C12 runnables, extracted from this package's own git bundle on 22 September 2026.
+#
+# WHY THIS FILE EXISTS. README section 10 told the deployer to run
+# `node scripts/c12-extension-collisions.js` and the three migrations "from this
+# package", and neither existed as a tracked file anywhere in the tree - they
+# were only inside `c12-service-half.bundle` and `c12-service-half.patch`, which
+# is not something anybody can `node` on deploy day. A search for the script
+# names over the whole tree returned 0; the control, the same search inside
+# `c12-service-half.patch`, returned 24. So the zero was real.
+#
+# PROVENANCE. `git clone --branch rc2phase4/c12-service-half-20260921
+# c12-service-half.bundle`, at tip c6624ff. Every md5 below was then checked a
+# SECOND way: the same five files reconstructed with `git apply` from
+# `c12-service-half.patch` into an empty repository give the same five md5s, so
+# the bundle and the patch agree and this copy is neither.
+#
+# `tests/c12-runnables-exist.test.cjs` re-measures every line of this file and
+# re-checks it against the patch, and it is in `npm run test:core`.
+#
+# NOTHING HERE HAS BEEN RUN ON ANY HOST. The two reports read and print; they
+# take no --fix and write nothing. The migrations have not been run anywhere.
+
+e7d648bb226ace22c5550abbcdee37d5  scripts/c12-default-office-report.js
+3f79dcc75df9a7ebe739b8a97fe74185  scripts/c12-extension-collisions.js
+77ed2c959289db102b8d3b63b01777bd  migrations/20260921100000-c12-extension-pool.js
+a6623cb971322b088387aae7ffc9d057  migrations/20260921100100-c12-manager-and-caller-id-name.js
+73c47fead8240096a0b307fdd29e4ca5  migrations/20260921100200-c12-default-office-guard.js

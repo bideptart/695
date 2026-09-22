@@ -454,14 +454,60 @@ nobody to ring.
 
 | # | Step | Why here |
 |---|---|---|
-| 1 | **The two reports, and read them.** `node scripts/c12-extension-collisions.js` and `node scripts/c12-default-office-report.js` (from **this** package). `c12-extension-collisions.js` **exits 1** when the migration would fail, and prints three duplicate counts: live holders, the rows the index covers (must be 0), and all rows including soft-deleted (1815 on 181 — expected, and the reason the index is on a generated column). Neither writes; neither takes a `--fix`. | Both migrations add a unique index and **will fail** on data that already breaks the rule. Deciding which of two people keeps 2001 changes whose phone rings, and that is the business's decision, not a script's. `c12-extension-collisions.js` says in its own output that **contact-centre queues are not in the report** — they are in MongoDB. A zero from it is a zero for people, room phones and departments only. |
-| 2 | **The three migrations** (from **this** package — it is the only one that carries them). | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
+| 1 | **The two reports, and read them.** `node scripts/c12-extension-collisions.js` and `node scripts/c12-default-office-report.js` — they are checked in under `backend-patches/default-api/c12-service-half/scripts/`, with their md5s in `MANIFEST.md5`, and **§10.1 below says how to run them**. `c12-extension-collisions.js` **exits 1** when the migration would fail, and prints three duplicate counts: live holders, the rows the index covers (must be 0), and all rows including soft-deleted (1815 on 181 — expected, and the reason the index is on a generated column). Neither writes; neither takes a `--fix`. | Both migrations add a unique index and **will fail** on data that already breaks the rule. Deciding which of two people keeps 2001 changes whose phone rings, and that is the business's decision, not a script's. `c12-extension-collisions.js` says in its own output that **contact-centre queues are not in the report** — they are in MongoDB. A zero from it is a zero for people, room phones and departments only. |
+| 2 | **The three migrations**, checked in under `migrations/` in this package — it is the only one that carries them, and until 22 September it carried them only inside the bundle. | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
 | 3 | **`install_c12.py --target /var/www/prod/default-api/dist`** (dry run). Read it. Then `--apply`. | The columns must exist first: the service reads them. The dry run is not optional politeness — it is the step that tells you whether the live tree still matches the pinned md5s. |
 | 4 | **Restart default-api.** Then check the process start time is **newer** than the mtime of `dist/app.js`. | *A patch on disk is not a patch in the running process.* |
 | 5 | **Deploy this app's build** (the frontend). | Until then the screens keep their read-only labels, which is honest and harmless. |
 | 6 | **The two switch packages** — `backend-patches/fs-xml-api/c12-caller-id-name` and `c12-room-operators` — and an `fs-xml-api` restart. Separately, and only when somebody wants the name to reach a call. | The switch reads columns nothing writes until step 3. |
 
 Order 2 before 3, 3 before 6. Step 5 may happen any time after 3.
+
+### 10.1 · The runtime the two reports need, and the exact invocation
+
+Both reports are plain CommonJS and `require("mysql2/promise")`. They are **not
+self-contained**: they need that module and they need the database credentials
+in the environment. They read `DB_HOST` (default `127.0.0.1`), `DB_PORT`
+(default `3306`), `DB_USER`, `DB_PASSWORD` and `DB_NAME` (default
+`mycountrymobile_db`). Neither writes, neither takes a `--fix`.
+
+The simple way — **run them from the service tree**, where `mysql2` and the
+`.env` already are, on 181:
+
+```
+cd /var/www/prod/default-api
+cp <staged>/c12-extension-collisions.js <staged>/c12-default-office-report.js ./
+set -a; . ./.env; set +a          # never `echo` these, and never `cat` the file
+node ./c12-extension-collisions.js
+node ./c12-default-office-report.js
+rm -f ./c12-extension-collisions.js ./c12-default-office-report.js
+```
+
+Or, without copying anything into the service tree, point Node at the service's
+modules and run the file where it is staged:
+
+```
+cd /var/www/prod/default-api
+set -a; . ./.env; set +a
+NODE_PATH=/var/www/prod/default-api/node_modules \
+  node /root/mcm-patches/c12/scripts/c12-extension-collisions.js
+```
+
+`set -a; . ./.env; set +a` exports the file's variables into this shell only.
+Do not print them, do not pass a password on the command line (it lands in
+`ps` and in the shell history), and do not leave the copies behind — the two
+`rm -f` lines are part of the step, not tidying up afterwards.
+
+`c12-extension-collisions.js` **exits 1** when the index cannot be built over
+the live rows, and 0 when it can, so it can gate the migration step.
+`c12-default-office-report.js` exits 0 unless it threw — it is a report to
+read, not a gate. Both also exit 1 on a connection or query error, so a 1 from
+either means *stop and read the output*, never *proceed*.
+
+The md5 of each of the five runnables is in `MANIFEST.md5`, measured from this
+package's own git bundle and cross-checked against `c12-service-half.patch`.
+`backend-patches/default-api/tests/readme-runnables-exist.test.cjs`, in
+`npm run test:core`, re-measures them.
 
 ### Rollback, in reverse
 
