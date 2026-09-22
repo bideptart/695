@@ -35,12 +35,15 @@ export const useConsoleCall = () => {
   const dialpad = useDialpad();
   const { sessions, activeSessionId } = dialpad;
 
-  // The session the stage is bound to: the explicitly active one when it is
-  // still live, otherwise the first live session (an inbound call that arrived
-  // while the agent was on the dialer).
+  // Keep the connected caller visible while a second leg is still ringing.
+  // The dialpad marks the new outgoing leg active before it answers, but the
+  // agent still needs the live controls and both call cards during that time.
   const liveSession = useMemo(() => {
     const all = Object.values(sessions || {});
     const explicit = activeSessionId ? sessions?.[activeSessionId] : null;
+    if (explicit && isLive(explicit) && explicit.hasAnswered) return explicit;
+    const answered = all.find((s) => isLive(s) && s.hasAnswered);
+    if (answered) return answered;
     if (isLive(explicit)) return explicit as DialpadSession;
     return all.find(isLive) || null;
   }, [sessions, activeSessionId]);

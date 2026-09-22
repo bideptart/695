@@ -379,10 +379,10 @@
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--line-2);
+  border: 1px solid #263b62;
   border-radius: 15px;
-  background: #fff;
-  box-shadow: 0 6px 18px rgba(22, 59, 121, 0.08);
+  background: #172747;
+  box-shadow: 0 10px 28px rgba(22, 46, 92, 0.22);
 }
 .mcm-console .console-live-bar-label {
   display: flex;
@@ -390,13 +390,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  color: var(--ink);
+  color: #fff;
   font-size: 12px;
 }
 .mcm-console .console-live-bar-label small {
   width: 100%;
   overflow: hidden;
-  color: var(--ink-4);
+  color: #b8caed;
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -411,19 +411,32 @@
 .mcm-console .console-live-bar-actions button {
   min-height: 32px;
   padding: 6px 9px;
-  border: 1px solid #d9e4f5;
+  border: 1px solid #4e638a;
   border-radius: 8px;
-  background: #f7f9fe;
-  color: #345079;
+  background: #2b3e62;
+  color: #fff;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
 }
 .mcm-console .console-live-bar-actions button:hover:not(:disabled),
 .mcm-console .console-live-bar-actions button.on {
-  border-color: #9cbdff;
-  background: #e9f1ff;
-  color: #175cda;
+  border-color: #779ffb;
+  background: #375baf;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button.merge {
+  border-color: #34bd94;
+  background: #16886b;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button.merge:hover:not(:disabled) {
+  background: #10785e;
+}
+.mcm-console .console-live-bar-actions button.transfer-complete {
+  border-color: #8eaeff;
+  background: #315ed0;
+  color: #fff;
 }
 .mcm-console .console-live-bar-actions button.danger {
   border-color: #d9343f;
@@ -433,6 +446,13 @@
 .mcm-console .console-live-bar-actions button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.mcm-console .console-merge-unconfirmed {
+  border-color: #eec886;
+  background: #fff8eb;
+  color: #80521e;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .mcm-console .console-active-flow {
   display: flex;

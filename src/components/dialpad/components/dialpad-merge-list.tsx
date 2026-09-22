@@ -13,6 +13,7 @@ import { getDialpadSessionDisplayInfo } from '../session-display';
 
 type DialpadMergeListProps = {
   onBack: () => void;
+  onMergeStart?: () => void;
   session: DialpadSession | null;
 };
 
@@ -34,7 +35,7 @@ const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | nul
   return conferenceMembers.filter((conferenceMember: any) => !conferenceMember?.left).length;
 };
 
-const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
+const DialpadMergeList = ({ onBack, onMergeStart, session }: DialpadMergeListProps) => {
   const { sessions, activeSessionId } = useDialpad();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -126,6 +127,14 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
       });
       return;
     }
+    if (!socketEventsManager) {
+      setIsMerging(false);
+      setMergingSessionId(null);
+      handleAlert({ text: 'The call service is unavailable. Try again when it reconnects.', type: 'error' });
+      return;
+    }
+
+    onMergeStart?.();
 
     setAddedMergeTargets((previousState) => ({
       ...previousState,
@@ -133,7 +142,7 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     }));
 
     mergeTimeoutRef.current = setTimeout(() => {
-      socketEventsManager?.emit('add-call-conf', {
+      socketEventsManager.emit('add-call-conf', {
         data: payload,
       });
       setIsMerging(false);
