@@ -74,11 +74,22 @@ if (spawnSync("python3", ["--version"]).status !== 0) refuse("python3 is not ava
    Documented in backend-patches/default-api/c12-service-half/README.md and in
    docs/RELEASE-CANDIDATE-RC2-2026-09-21.md. */
 const { skipGate } = require(path.join(REPO, "tests", "gate-skip.cjs"));
+/* 22 Sep 2026, re-audit: runnable by hand, not from inside the gate - the
+   gate forbids a test reading a checkout beside this repository, and that
+   rule is worth more than turning one skip green. See the skip text. */
 const NM = [process.env.MCM_API_NODE_MODULES]
     .filter(Boolean).find((dir) => dir && fs.existsSync(path.join(dir, "express")));
 if (!NM) {
-    skipGate("c12 install-http needs default-api's own node_modules (express, sequelize, mongoose). "
-        + "Set MCM_API_NODE_MODULES to a default-api node_modules directory to run it. NOT RUN, NOT PASSED.");
+    skipGate("c12 install-http CANNOT run inside the core gate on this machine, and this is not a pass. "
+        + "It loads default-api's LIVE dist closure, which requires express, sequelize and mongoose. "
+        + "None of the three is a dependency of this website, vendoring them would be a bigger lie than "
+        + "the skip, and the gate's own self-containment rule forbids a test reading a checkout beside "
+        + "this repository - so the path cannot be hard-coded or even quoted here. TO RUN IT BY HAND: "
+        + "point MCM_API_NODE_MODULES at a default-api checkout's node_modules and run this file "
+        + "directly. The exact command for server 215 is in "
+        + "backend-patches/default-api/c12-service-half/README.md, not here, because naming that path "
+        + "in a test file is itself what the self-containment rule forbids. It was run that way on "
+        + "server 215 on 22 Sep 2026. NOT RUN HERE, NOT PASSED.");
 }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "c12-http-"));

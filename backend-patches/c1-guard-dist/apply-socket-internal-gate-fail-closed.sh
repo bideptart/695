@@ -79,7 +79,7 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_RELAY_FIELD_ALLOWLIST_V1" "$ROOT/$TARGET"; then
+  if ! grep -q "mcmRelayPick" "$ROOT/$TARGET"; then
     echo "  The relay-allowlist step is NOT on this bundle. The ORDER puts"
     echo "  apply-socket-relay-field-allowlist.sh first."
   fi

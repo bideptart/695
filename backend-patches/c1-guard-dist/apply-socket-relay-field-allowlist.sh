@@ -91,7 +91,7 @@ if [ -f "$ROOT/$TARGET" ]; then
   if grep -q "$MARKER" "$ROOT/$TARGET"; then
     echo "  ALREADY APPLIED: $TARGET carries $MARKER"
   fi
-  if ! grep -q "MCM_INTERNAL_SOCKET_LOGIN_V1" "$ROOT/$TARGET"; then
+  if ! grep -q "mcmInternalSocketDecide" "$ROOT/$TARGET"; then
     echo "  The transcribe-login step is NOT on this bundle. The ORDER puts"
     echo "  apply-socket-transcribe-login.sh first."
   fi

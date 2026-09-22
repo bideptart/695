@@ -201,6 +201,16 @@ try {
   //              allowed/denied pairs. A refusal must leave the write log empty
   //              and campaign-api uncalled; a mutant with the licence gate
   //              removed must let the refused roster through.
+    /*  22 Sep 2026, final re-audit round.
+        stamp strip   builds the WHOLE socket-api apply chain against the
+                      replica, then enumerates every socket.on( acceptance
+                      point in the patched bundle and asserts that every one
+                      whose payload reaches one of esl-manager's eight
+                      subjects removes the tenant stamp BEFORE it publishes -
+                      or never reads the request at all, which is stronger.
+                      It also drives the removal of the credential socket
+                      login, with report mode and a typo as controls. */
+    'tests/socket-stamp-strip-test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',

@@ -265,6 +265,36 @@ one "$PKG/apply-socket-transcribe-login.sh" "$L/socket-api/dist" "src/index.js" 
     'mcmSameInternalSecret: mcmSameInternalSecret,' 'mcmSameInternalSecretGone: mcmSameInternalSecret,' \
     "$SOCKET_CHAIN apply-socket-internal-secret-source.sh"
 
+# --------------------------------------------------------------------------
+# The final re-audit round, 22 Sep 2026. Three more links on the same chain -
+# the relay allowlist (D-R3a, D-R4), the fail-closed credential test (D-R3b)
+# and the removal of the socket login (D-R5) - and the two LOGGER patches,
+# which are different services and chain on nothing.
+SOCKET_CHAIN_23="$SOCKET_CHAIN apply-socket-internal-secret-source.sh apply-socket-transcribe-login.sh"
+
+one "$PKG/apply-socket-relay-field-allowlist.sh" "$L/socket-api/dist" "src/index.js" \
+    'delete data.endpoint_override;' 'delete data.endpoint_overrideRenamed;' \
+    "$SOCKET_CHAIN_23"
+
+one "$PKG/apply-socket-internal-gate-fail-closed.sh" "$L/socket-api/dist" "src/index.js" \
+    "const ok = peer.ok && cred.ok;" "const okRenamed = peer.ok && cred.ok;" \
+    "$SOCKET_CHAIN_23 apply-socket-relay-field-allowlist.sh"
+
+one "$PKG/apply-socket-transcribe-login-removed.sh" "$L/socket-api/dist" "src/index.js" \
+    'const t = mcmInternalTokenOk(token);' 'const t = mcmInternalTokenOkGone(token);' \
+    "$SOCKET_CHAIN_23 apply-socket-relay-field-allowlist.sh apply-socket-internal-gate-fail-closed.sh"
+
+# The two D-R2 logger patches. Read off 181 at 00:00 on 22 Sep, md5s matching
+# the live files exactly. Neither chains on anything.
+G="20260922-0000"
+
+one "$PKG/apply-chat-config-log-redaction.sh" "$G/chat-api/dist" "src/index.js" \
+    'MainApiService.callMainApi = async (endpoint, method' \
+    'MainApiService.callMainApiRenamed = async (endpoint, method' ''
+
+one "$PKG/apply-default-alert-error-redaction.sh" "$G/default-api/dist" "services/SecurityAlertApiService.js" \
+    'static extractResult(response) {' 'static extractResultRenamed(response) {' ''
+
 # The two ACCEPTERS of that same credential, read off 181 at 21:00 on 21 Sep.
 # Neither chains on anything: they are separate services and separate files.
 A="20260921-2100"
@@ -324,6 +354,14 @@ chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/ind
 # relaxation, not the pin.
 chainpin "$PKG/apply-socket-transcribe-login.sh" "$L/socket-api/dist" "src/index.js" \
     "$SOCKET_CHAIN apply-socket-internal-secret-source.sh"
+chainpin "$PKG/apply-socket-relay-field-allowlist.sh" "$L/socket-api/dist" "src/index.js" \
+    "$SOCKET_CHAIN_23"
+chainpin "$PKG/apply-socket-internal-gate-fail-closed.sh" "$L/socket-api/dist" "src/index.js" \
+    "$SOCKET_CHAIN_23 apply-socket-relay-field-allowlist.sh"
+chainpin "$PKG/apply-socket-transcribe-login-removed.sh" "$L/socket-api/dist" "src/index.js" \
+    "$SOCKET_CHAIN_23 apply-socket-relay-field-allowlist.sh apply-socket-internal-gate-fail-closed.sh"
+chainpin "$PKG/apply-chat-config-log-redaction.sh" "$G/chat-api/dist" "src/index.js" ""
+chainpin "$PKG/apply-default-alert-error-redaction.sh" "$G/default-api/dist" "services/SecurityAlertApiService.js" ""
 chainpin "$PKG/apply-default-private-call-dual-secret.sh" "$A/default-api/dist" "middlewares/PrivateCallAuth.js" ""
 chainpin "$PKG/apply-tenant-private-call-dual-secret.sh" "$A/tenant-api/dist" "middlewares/PrivateCallAuth.js" ""
 
@@ -449,6 +487,45 @@ node "$HERE/verify-internal-secret.cjs" "$WORK" > "$LOGS/internal-secret.log" 2>
 SRC=$?
 sed 's/^/  /' "$LOGS/internal-secret.log"
 check "internal-secret checks all passed" "0" "$SRC"
+
+note ""
+note "==========================================================================="
+note "  D-R3(a) and D-R4: the two internal relay routes build their NATS payload"
+note "  from an ALLOWLIST. A forged {tenant_proof, domain} reaches nothing, the"
+note "  one real caller's shape still works, and three mutants must be caught"
+note "==========================================================================="
+node "$HERE/verify-relay-allowlist.cjs" \
+    "$WORK/apply-socket-transcribe-login-removed/chainpin-control/src/index.js" > "$LOGS/relay-allowlist.log" 2>&1
+RLC=$?
+sed 's/^/  /' "$LOGS/relay-allowlist.log"
+check "relay allowlist checks all passed" "0" "$RLC"
+
+note ""
+note "==========================================================================="
+note "  D-R3(b): the internal HTTP gate fails CLOSED with no secret, the peer"
+note "  address alone never grants, the rotation's second value is accepted,"
+note "  and three mutants must be caught"
+note "==========================================================================="
+node "$HERE/verify-internal-gate-fail-closed.cjs" \
+    "$WORK/apply-socket-transcribe-login-removed/chainpin-control/src/index.js" > "$LOGS/gate-fail-closed.log" 2>&1
+GFC=$?
+sed 's/^/  /' "$LOGS/gate-fail-closed.log"
+check "fail-closed gate checks all passed" "0" "$GFC"
+
+note ""
+note "==========================================================================="
+note "  D-R2: the two statements that printed the internal credential into"
+note "  world-readable pm2 logs. A PLANTED test value, and the control is the"
+note "  same harness finding it in the UNPATCHED bytes"
+note "==========================================================================="
+node "$HERE/verify-credential-not-logged.cjs" \
+    "$WORK/apply-chat-config-log-redaction/chainpin-control/src/index.js" \
+    "$LIVE/$G/chat-api/dist/src/index.js" \
+    "$WORK/apply-default-alert-error-redaction/chainpin-control/services/SecurityAlertApiService.js" \
+    "$LIVE/$G/default-api/dist/services/SecurityAlertApiService.js" > "$LOGS/not-logged.log" 2>&1
+NLC=$?
+sed 's/^/  /' "$LOGS/not-logged.log"
+check "credential-not-logged checks all passed" "0" "$NLC"
 
 note ""
 note "==========================================================================="
