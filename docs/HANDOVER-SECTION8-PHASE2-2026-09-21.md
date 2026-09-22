@@ -138,3 +138,49 @@ target with someone else actively working on it; the human lock matters.**
   notifications are exempt from the opt-out list, and that an opt-out is per
   (our number, their number) pair.
 - **The auditor has not seen any of phase two**, nor the rebased website branch.
+
+---
+
+## Re-verified against a moving target — 22 September, 11:15 UTC
+
+**Both deploy targets changed after this pack was written and audited.** Nothing
+of ours leaked; everything has been re-proven against what is live now.
+
+| | Was | Is now | Who |
+|---|---|---|---|
+| campaign-api bundle | `27bb810a…` (20 Sep) → `f4b2d5e7…` (our deploy, 21 Sep) | **`9ace1fbe…`** | another agent, `ai2-20260922-072529` |
+| switch `dialplan_service.py` | `390acb43…` → `a1f0821d…` | **`22be9170…`** | others: `xferloopback` (21 Sep 12:59), `dialledxfer` (21 Sep 14:02), `vmemail` (22 Sep 10:55, fs-xml-api restarted) |
+
+**Re-proven against the current files, today:**
+
+- All six campaign-api patches apply in deploy order to `9ace1fbe…`: every anchor
+  once, idempotent, **124 modules re-parse, ALL OK**.
+- Behaviour tests against that bundle: **18 · 7 · 5 · 14 · 7 = 51 checks pass.**
+  (`behaviour_test_upload_aliases.py` needed a harness fix — the newer bundle
+  initialises a logger relative to `__dirname`; the test now gives it a writable
+  directory inside its own scratch. The patch was not touched.)
+- The switch patch `--check` passes against today's `22be9170…`; applied to a
+  copy, the file's own 13 checks and our 8 pass, **and the control still fails on
+  the unpatched copy**.
+- **Nothing of ours is on the switch:** `OUTBOUND_REALM` 0 in `channel_limit.py`,
+  `outbound_limit_actions` 0 in `dialplan_service.py`, against a control of
+  `company_licence_count` 2.
+- The three campaign-api marks deployed on 21 Sep are **still present** on the
+  newer bundle (2 / 2 / 3), and `MCM_COMPANY_LINE_CEILING` / `MCM_COMPANY_TOTAL_LINES`
+  are **0** — the correct control for "not deployed".
+
+### The standing hazard this exposes
+
+**Two deploy targets, several agents, no lock.** `docs/DEPLOYMENT-PROCEDURE.md`
+§4 says the lock is human until one is built. In the last twenty-four hours the
+dialler was patched twice and the switch three times by different hands. Two
+consequences to act on, not just note:
+
+1. **A patch verified yesterday is not verified today.** Re-run `--check` and the
+   behaviour tests against the file that is live at the moment of deploying, not
+   against a copy taken earlier. Every fingerprint in this pack is therefore
+   dated.
+2. **`fs-xml-api` serves the dialplan for every call on the platform.** Two
+   parties patching and restarting it on the same day is the single largest
+   avoidable risk in this programme. Nothing of ours goes near it until the
+   owner confirms nobody else is working there.

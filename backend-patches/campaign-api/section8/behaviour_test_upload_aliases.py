@@ -11,6 +11,11 @@ import json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 bundle, nm = sys.argv[1], sys.argv[2]
 work = tempfile.mkdtemp(); b = os.path.join(work, "i.js"); shutil.copy(bundle, b)
+# The bundle's modules create log/tmp folders relative to __dirname when they
+# load. Give them a deep fake one inside the scratch dir so nothing is written
+# outside it - a newer bundle added a logger that tried to mkdir /logs.
+fake_dirname = os.path.join(work, "app", "dist", "src")
+os.makedirs(fake_dirname, exist_ok=True)
 r = subprocess.run([sys.executable, os.path.join(HERE, "patch_upload_header_aliases.py"), "--apply", b], capture_output=True, text=True)
 assert "applied" in r.stdout, r.stdout
 text = open(b, encoding="utf-8").read(); i = 0; mods = {}
@@ -99,6 +104,6 @@ const upload = async (name, buffer) => { try { await LeadRepository.addLeadCsvXl
   for (const f of seen) { try { fs.unlinkSync(f); } catch (_) {} }
   console.log("14 behaviour checks passed (the patched upload function itself, real csv-parser and xlsx)");
 })().catch((e) => { console.error("FAILED:", e.message); process.exit(1); });
-""" % (json.dumps(nm), json.dumps(mods), json.dumps(work), json.dumps(key))
+""" % (json.dumps(nm), json.dumps(mods), json.dumps(fake_dirname), json.dumps(key))
 f = os.path.join(work, "t.js"); open(f, "w").write(js)
 r = subprocess.run(["node", f]); shutil.rmtree(work, ignore_errors=True); sys.exit(r.returncode)
