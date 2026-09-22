@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
-import DialpadMergeList from '@/components/dialpad/components/dialpad-merge-list';
 import DialpadConferenceMembersList from '@/components/dialpad/components/dialpad-conference-members-list';
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
@@ -14,6 +13,7 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { willThisCallRecord } from '@/lib/recording-policy';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { getDialpadSessionState } from '@/components/dialpad/session-status';
+import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
@@ -466,13 +466,14 @@ const StageColumn = ({
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
-    null | 'add-user' | 'merge' | 'members' | 'script' | 'more'
+    null | 'add-user' | 'members' | 'script' | 'more'
   >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
   const [consultOrigin, setConsultOrigin] = useState<null | 'transfer' | 'add'>(null);
   const [mergePending, setMergePending] = useState(false);
   const [mergeUnconfirmed, setMergeUnconfirmed] = useState(false);
+  const mergeSendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeAddPanel = useCallback(() => setPanel(null), []);
   const [showDone, setShowDone] = useState(false);
   const previousCallState = useRef(state);
@@ -513,16 +514,28 @@ const StageColumn = ({
     () => Object.values(dialpad.sessions || {}).filter((s) => !isTerminalSession(s)),
     [dialpad.sessions],
   );
+  const sessionsRef = useRef(dialpad.sessions);
+  sessionsRef.current = dialpad.sessions;
   const hasConference = liveSessions.some((leg) => Boolean(leg.conferenceData));
   useEffect(() => {
     if (hasConference && consultOrigin === 'transfer') setConsultOrigin(null);
   }, [hasConference, consultOrigin]);
   useEffect(() => {
+    if (liveSessions.length > 1 && !hasConference && panel === 'add-user') setPanel(null);
+  }, [hasConference, liveSessions.length, panel]);
+  useEffect(() => {
     if (hasConference || liveSessions.length < 2) {
+      if (mergeSendTimeoutRef.current) {
+        clearTimeout(mergeSendTimeoutRef.current);
+        mergeSendTimeoutRef.current = null;
+      }
       setMergePending(false);
       setMergeUnconfirmed(false);
     }
   }, [hasConference, liveSessions.length]);
+  useEffect(() => () => {
+    if (mergeSendTimeoutRef.current) clearTimeout(mergeSendTimeoutRef.current);
+  }, []);
   useEffect(() => {
     if (!mergePending) return;
     const timeout = window.setTimeout(() => {
@@ -535,6 +548,62 @@ const StageColumn = ({
   const canMerge = !hasConference && liveSessions.length === 2 && liveSessions.every((leg) =>
     leg.hasAnswered && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
   );
+  const mergeCalls = () => {
+    if (!canMerge || mergeBlocked || !session) return;
+    if (!socketEventsManager) {
+      toast.error('The call service is unavailable. Try again when it reconnects.');
+      return;
+    }
+    const current = liveSessions.find((leg) => leg.id === session.id);
+    const target = liveSessions.find((leg) => leg.id !== session.id);
+    if (!current || !target) return;
+    const conferenceOwner = String(
+      user?.user_info?.extension || (user as any)?.sip_credentials?.extension || (user as any)?.extension || '',
+    ).trim();
+    const buildPayload = (anchor: DialpadSession, other: DialpadSession) =>
+      buildConferenceMergePayload({
+        anchorSession: anchor,
+        currentSession: anchor,
+        targetSession: other,
+        conferenceId: '',
+        conferenceOwner,
+      });
+    const initial = buildPayload(current, target);
+    if (initial.error) {
+      toast.error(initial.error);
+      return;
+    }
+
+    setDtmfOpen(false);
+    setPanel(null);
+    setTransfer(null);
+    setConsultOrigin(null);
+    setMergeUnconfirmed(false);
+    setMergePending(true);
+    /* The switch expects both legs to settle before the conference request.
+       Recheck the live sessions and rebuild their IDs immediately before send:
+       either caller can hang up during this short wait. */
+    mergeSendTimeoutRef.current = setTimeout(() => {
+      mergeSendTimeoutRef.current = null;
+      const latestCurrent = sessionsRef.current[current.id];
+      const latestTarget = sessionsRef.current[target.id];
+      const ready = (leg?: DialpadSession) => Boolean(
+        leg?.hasAnswered && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
+      );
+      if (!ready(latestCurrent) || !ready(latestTarget) || latestCurrent?.conferenceData || latestTarget?.conferenceData) {
+        setMergePending(false);
+        toast.error('A call changed before Merge started. The merge was canceled.');
+        return;
+      }
+      const latest = buildPayload(latestCurrent!, latestTarget!);
+      if (latest.error || !latest.payload) {
+        setMergePending(false);
+        toast.error(latest.error || 'These calls cannot be merged yet.');
+        return;
+      }
+      socketEventsManager.emit('add-call-conf', { data: latest.payload });
+    }, 2000);
+  };
   /* One definition for the whole control bar, so every control agrees about
      what "connected" means. A control that is live on one button and dead on
      the next is how a bar stops being trustworthy. */
@@ -1073,17 +1142,17 @@ const StageColumn = ({
               {session?.isRecording ? 'Stop record' : 'Record'}
             </button>
             {liveSessions.length > 1 && !hasConference ? (
-              <button type="button" className={panel === 'merge' ? '' : 'merge'}
-                disabled={mergeBlocked || (panel !== 'merge' && !canMerge)}
-                title={mergeBlocked ? 'Check the two call cards before taking another action' : panel === 'merge' ? 'Return to the call' : canMerge ? 'Join everyone in one call' : 'Available when the second call connects'}
-                onClick={() => { setDtmfOpen(false); setPanel(panel === 'merge' ? null : 'merge'); }}>
-                {mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : panel === 'merge' ? 'Back to calls' : 'Merge calls'}
+              <button type="button" className="merge"
+                disabled={mergeBlocked || !canMerge}
+                title={mergeBlocked ? 'Check the two call cards before taking another action' : canMerge ? 'Join everyone in one call' : 'Available when the second call connects'}
+                onClick={mergeCalls}>
+                {mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : 'Merge calls'}
               </button>
             ) : (
               <button type="button" disabled={!isCallConnected || hasConference}
                 title="Transfer this call" onClick={() => setTransfer({ conference: false })}>Transfer</button>
             )}
-            {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked && panel !== 'merge' ? (
+            {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked ? (
               <button type="button" className="transfer-complete" disabled={!canMerge}
                 title={canMerge ? 'Send the original caller to this recipient' : 'Available when the recipient connects'}
                 onClick={() => dialpad.handleTransfer('transfer_now', dialpad.activeSpeakFirstTarget!)}>
@@ -1116,29 +1185,15 @@ const StageColumn = ({
           </div>
         ) : null}
 
-        {(panel === 'merge' || panel === 'members' || panel === 'script') ? (
+        {(panel === 'members' || panel === 'script') ? (
           <div className="card card-pad console-embed-panel">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <span className="sect-title">
                 <Ic
-                  n={
-                    panel === 'script'
-                      ? 'list'
-                      : panel === 'merge'
-                        ? 'merge'
-                        : panel === 'members'
-                          ? 'users'
-                          : 'plus'
-                  }
+                  n={panel === 'script' ? 'list' : 'users'}
                   size={13}
                 />
-                {panel === 'script'
-                  ? 'Call script'
-                  : panel === 'merge'
-                    ? 'Merge calls'
-                    : panel === 'members'
-                      ? 'Conference members'
-                      : 'Call'}
+                {panel === 'script' ? 'Call script' : 'Conference members'}
               </span>
               <button
                 type="button"
@@ -1150,17 +1205,7 @@ const StageColumn = ({
                 <Ic n="x" size={13} />
               </button>
             </div>
-            {/* the platform's own in-call panels: they carry the conference and
-                merge socket protocol and the call-script fetch */}
-            {panel === 'merge' ? (
-              <DialpadMergeList session={session} onBack={() => setPanel(null)}
-                onMergeStart={() => { setConsultOrigin(null); setMergeUnconfirmed(false); setMergePending(true); }}
-                onMergeCanceled={() => {
-                  setMergePending(false);
-                  setMergeUnconfirmed(false);
-                  if (dialpad.activeSpeakFirstTarget) setConsultOrigin('transfer');
-                }} />
-            ) : null}
+            {/* The platform's existing conference roster and call-script panels. */}
             {panel === 'members' ? (
               <DialpadConferenceMembersList session={session} onBack={() => setPanel(null)} />
             ) : null}
@@ -1270,7 +1315,7 @@ const StageColumn = ({
             </section>
           ) : null}
 
-          {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked && panel !== 'merge' ? (
+          {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked ? (
             /* "Ask first" in progress: the caller is on hold while this consult
                call runs. Until 5 Sep 2026 the only way to finish was to reopen
                Transfer, retype the target and press "Transfer now". */

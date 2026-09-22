@@ -42,10 +42,9 @@ const AddParticipant = ({
   const { users } = useUsersDirectory();
   const dialpad = useDialpad();
   const [query, setQuery] = useState('');
-  /* Open by default. The owner's report was that it was not obvious where to
-     type a number or how to place the call - a keypad you can see answers both
-     before anybody has to ask. It can be folded away for name searches. */
-  const [keypadOpen, setKeypadOpen] = useState(true);
+  /* Keep number entry beside the call, but do not cover the live call controls
+     with a full keypad. Agents can open it explicitly if they need the keys. */
+  const [keypadOpen, setKeypadOpen] = useState(false);
   /* The saved contact book, matched by name or by number - the same matcher
      the idle dialler uses, so a stored +919004583988 answers a typed
      90045 83988. That is how a typed number turns into a name on screen. */
