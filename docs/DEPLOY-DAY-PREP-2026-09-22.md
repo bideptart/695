@@ -209,6 +209,28 @@ actually in use.
 
 ---
 
+### The gates, read directly, host 215
+
+| Command | Exit |
+|---|---|
+| `bash scripts/scan-for-secrets.sh` | **0** |
+| `bash scripts/prove-deploy-chains.sh <work dir>` | **0** — 326 checks, 0 failed |
+| `npm run test:core` | **0** — 2 suites SKIPPED, both for the pre-existing documented reason (they need `express`, `sequelize` and `mongoose`, which this website does not depend on). **A skip is not a pass**, and the one c12 suite that exercises the re-cut `app.js` pin, `install-patcher.test.cjs`, **ran** and passed |
+| `npx tsc -b --force` | **0** — no TypeScript was touched; run as a sanity check |
+
+> `npm run build` was **not** run end to end. This change touches no `src/`
+> file — only `.py`, `.sh`, `.md` and the dated read — so `vite build` has
+> nothing of this work to compile. Say so rather than imply a full build.
+
+**The `campaign-api` bundle was read and then deliberately not committed.** The
+core gate's naming test refused it: the vendor bundle carries the reference
+platform's name as a standalone proper noun. No package in the deploy order
+touches that file; it was read only because `ai2` rewrote it. Its md5
+`9ace1fbe5fa6e5e43973a57661f251e1` and mtime are in `READ-FROM-181.txt` as read
+on 181 itself, and `MD5SUMS` says why the bytes are absent.
+
+---
+
 ## 4. Stage 1 dry runs
 
 **Stage 1, as this document draws the line:** RC2 §3 Step 0 (`audit-outcome`)
@@ -448,3 +470,41 @@ this release anchors on.
   `bash scripts/prove-deploy-chains.sh`.
 - **This is the builder's word.** Status **TESTED**. An auditor marks
   CONFIRMED, from the real files, the real commit and the real live result.
+
+---
+
+## 8. The closing read of 181 — nothing was written
+
+Taken after every dry run in this document, on **181**:
+
+```
+find /var/www/prod /opt/fs-xml-api-1.2.5 /opt/esl-manager \
+     -newermt '2026-09-22 07:58:00' -type f | grep -vE '/logs/|\.log$|/data/calls.json'
+```
+
+**Returns nothing.** The positive control — the same search with a **07:20**
+cutoff — returns the five files `ai2` wrote at 07:25:
+
+```
+/var/www/prod/chat-api/.env
+/var/www/prod/sms-api/.env
+/var/www/prod/campaign-api/dist/src/index.js
+/var/www/prod/default-api/dist/app.js
+/var/www/prod/default-api/.env
+```
+
+So the empty result above is a measurement, not a search that was looking in
+the wrong place.
+
+And the five ladder-start files, read one last time on 181:
+
+```
+93518945669af4363c6c261adae54400  socket-api/dist/src/index.js
+1d1c58dc0c1da978fae1f559970d5753  /opt/esl-manager/lib/index.js
+22be917025c0fb7b5d84f815a3f76630  /opt/fs-xml-api-1.2.5/dialplan_service.py
+b346ec0601c72e79bf94fdd17a98aa4d  default-api/dist/controllers/UserController.js
+52f2989ae5e68be2928e9f9cf4ca008e  default-api/dist/controllers/AuthController.js
+b12a943227b451759deba7981ca3eee5  default-api/dist/app.js
+```
+
+Unchanged from the 07:58 read, `app.js` included.
