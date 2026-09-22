@@ -3879,7 +3879,7 @@ export const ChatFooter = ({
                                 type="button"
                                 size={'sm'}
                                 className="rounded-md bg-ucass-active px-2.5 max-h- text-[11px] font-medium text-white hover:bg-ucass-active focus:bg-ucass-active active:bg-ucass-active"
-                                onClick={() => navigate('/admin-settings/knowledge/ai-settings')}
+                                onClick={() => navigate('/admin-settings/captain/settings')}
                               >
                                 Open AI Settings
                               </Button>

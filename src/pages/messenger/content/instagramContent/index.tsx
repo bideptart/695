@@ -496,7 +496,7 @@ const InstagramContent = ({
                               type="button"
                               size={'sm'}
                               className="rounded-md bg-[#0B69E3] px-2.5 max-h- text-[11px] font-medium text-white hover:bg-[#0B69E3] focus:bg-[#0B69E3] active:bg-[#0B69E3]"
-                              onClick={() => navigate('/admin-settings/knowledge/ai-settings')}
+                              onClick={() => navigate('/admin-settings/captain/settings')}
                             >
                               Open AI Settings
                             </Button>

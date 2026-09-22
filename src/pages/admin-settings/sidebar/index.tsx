@@ -31,8 +31,16 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       type: 'accordion',
       value: 'captain',
       icon: 'UserCircleIcon',
-      visible: true,
-      enabled: true,
+      /* Captain carries the entitlement the AI Tools section used to. It
+         replaced that section, and the plan module behind it is still
+         `knowledge_base`, which the billing screen bills as Captain. Left
+         ungated, every plan got the AI feature for free while still being
+         charged for it on paper. These are deliberately the same flags the
+         removed section used, so nobody who was entitled before loses it. */
+      visible:
+        Boolean(features?.plan_features?.ai?.action?.agent?.view) ||
+        Boolean(features?.plan_features?.ai?.action?.knowledge_base?.view),
+      enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
       children: [
         { title: 'Playground', icon: 'PlayCircle', path: '/admin-settings/captain/playground' },
         { title: 'Assistants', icon: 'AIChatIcon', path: '/admin-settings/captain/assistants' },
@@ -307,62 +315,6 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           path: '/admin-settings/phone/media',
           icon: 'MediaIcon',
           extraActiveTab: ['phone/media/'],
-        },
-      ].filter(Boolean),
-    },
-    {
-      title: 'AI Tools',
-      type: 'accordion',
-      value: 'knowledge',
-      icon: 'AIBrainIcon',
-      enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-      visible:
-        Boolean(features?.plan_features?.ai?.action?.agent?.view) ||
-        Boolean(features?.plan_features?.ai?.action?.knowledge_base?.view),
-      children: [
-        {
-          title: 'AI Receptionists',
-          path: '/admin-settings/knowledge/ai-receptionist',
-          icon: 'RiChatVoiceLine',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Chat Agents',
-          path: '/admin-settings/knowledge/ai-agent',
-          icon: 'UsersGroupLine',
-          extraActiveTab: ['create-agent', 'configure-ai-agent', 'browse-templates'],
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.action?.agent?.view),
-        },
-        {
-          title: 'Playground',
-          path: '/admin-settings/knowledge/playground',
-          icon: 'Play',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Domain',
-          path: '/admin-settings/knowledge/domain',
-          icon: 'GlobeIcon',
-          visible: false,
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Sessions',
-          path: '/admin-settings/knowledge/ai-bot-session',
-          icon: 'AIChatIcon',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-
-        {
-          title: 'Settings',
-          path: '/admin-settings/knowledge/ai-settings',
-          icon: 'SettingsIcon',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
         },
       ].filter(Boolean),
     },

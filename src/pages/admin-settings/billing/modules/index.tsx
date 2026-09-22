@@ -39,7 +39,10 @@ const KNOWN: Record<string, { label: string; where?: string }> = {
   monitoring_features: { label: 'Live monitoring', where: 'Performance' },
   meeting: { label: 'Meetings & video', where: 'Meetings' },
   integration: { label: 'Integrations', where: 'Admin ▸ Integration' },
-  knowledge_base: { label: 'AI tools', where: 'Admin ▸ Captain' },
+  /* The plan module key is still `knowledge_base` and billing still charges
+     under it, but the section it named is gone: Captain replaced AI Tools and
+     carries the same entitlement. Billing names what the customer can open. */
+  knowledge_base: { label: 'Captain', where: 'Admin ▸ Captain' },
   compliance: { label: 'Compliance', where: 'Admin ▸ Compliance' },
   billing: { label: 'Billing', where: 'Admin ▸ Billing' },
 };
