@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import DialpadMaxiTabDispositions from '@/components/dialpad/components/dialpad-maxi-tab-dispositions';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
-import DialpadAddUserList from '@/components/dialpad/components/dialpad-add-user-list';
 import DialpadMergeList from '@/components/dialpad/components/dialpad-merge-list';
 import DialpadConferenceMembersList from '@/components/dialpad/components/dialpad-conference-members-list';
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { useTransferPermissions } from '@/hooks/use-transfer-permissions';
-import { useGetDepartment, useGetIVR, useGetQueueList } from '@/hooks/common';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -22,10 +18,15 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
 import { Ic } from './icons';
+import { KEYPAD_KEYS } from './keypad-keys';
+import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
 import ParkedCallsStrip from './parked-calls-strip';
+import ConferenceParticipants from './conference-participants';
+import AddParticipant from './add-participant';
+import TransferPanel from './transfer-panel';
 import { isTerminalSession, mmss, type ConsoleCallState } from './use-console-call';
 import {
   buildEnrichment,
@@ -70,20 +71,7 @@ export const dialTargetIssue = (raw: unknown): string | null => {
   return null;
 };
 
-const KEYS: [string, string][] = [
-  ['1', ''],
-  ['2', 'ABC'],
-  ['3', 'DEF'],
-  ['4', 'GHI'],
-  ['5', 'JKL'],
-  ['6', 'MNO'],
-  ['7', 'PQRS'],
-  ['8', 'TUV'],
-  ['9', 'WXYZ'],
-  ['*', ''],
-  ['0', '+'],
-  ['#', ''],
-];
+const KEYS = KEYPAD_KEYS;
 
 type StageProps = {
   state: ConsoleCallState;
@@ -310,6 +298,67 @@ const SessionStrip = ({
   );
 };
 
+/** Each live leg stays visible while the agent consults or manages two calls. */
+const LiveCallCards = ({
+  sessions,
+  activeId,
+  dialpad,
+}: {
+  sessions: DialpadSession[];
+  activeId: string | null;
+  dialpad: StageProps['dialpad'];
+}) => {
+  const { callerName } = useCallerName();
+  if (sessions.length < 2) return null;
+  const ordered = [...sessions].sort((a, b) => a.startedAt - b.startedAt);
+  return (
+    <section className="card card-pad console-live-calls" aria-label="Manage both calls">
+      <div className="console-live-calls-head">
+        <strong>Both calls · manage separately</strong>
+        <span>{ordered.length} calls</span>
+      </div>
+      {ordered.map((leg, index) => {
+        const connected = Boolean(leg.hasAnswered);
+        const held = Boolean(leg.isOnHold);
+        const selected = leg.id === activeId;
+        const name = callerName(leg);
+        return (
+          <article className={`console-live-leg${selected ? ' selected' : ''}`} key={leg.id}>
+            <div className="console-live-leg-identity">
+              <span className="console-live-leg-avatar">{initialsOf(name)}</span>
+              <span className="console-live-leg-name">
+                <strong>{name}</strong>
+                <small>
+                  <NumberWithFlag number={leg.remoteNumber} /> · {index === 0 ? 'Original call' : 'Added call'}
+                </small>
+              </span>
+              <span className={`console-live-leg-status${held ? ' held' : ''}`}>
+                {!connected ? 'Calling' : held ? 'On hold' : selected ? 'You are speaking' : 'Connected'}
+              </span>
+            </div>
+            <div className="console-live-leg-actions">
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={() =>
+                  held || !selected
+                    ? dialpad.switchActiveSession(leg.id)
+                    : dialpad.holdCall(leg.id)
+                }
+              >
+                {held ? 'Resume this call' : selected ? 'Put on hold' : 'Switch to this call'}
+              </button>
+              <button type="button" className="danger" onClick={() => dialpad.endCall(leg.id)}>
+                {connected ? 'Hang up this call' : 'Cancel this call'}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+};
+
 /* ------------------------------------------------------------ enrichment ---- */
 
 const EnrichmentTicker = ({
@@ -355,299 +404,44 @@ const EnrichmentTicker = ({
 
 /* --------------------------------------------------------------- transfer ---- */
 
-/* ---------------------------------------------------------------- transfer ----
-   One picker over every place a live call can be sent.
-
-   Until 21 Sep 2026 this offered people with an extension (capped at six) and a
-   typed number, which meant the most ordinary transfer in any phone system -
-   "putting you through to sales" - could not be done at all. Departments, call
-   queues and menus each carry an `extension` of their own, so sending a call to
-   a team is the same REFER that already works for a person; only the picker was
-   missing.
-
-   Permissions: the overlay dialler has always checked the company's transfer
-   rules here and this screen never did, so the same agent was warned on one
-   screen and not on the other. It checks now. Read the header of
-   use-transfer-permissions.ts before trusting it for anything: it runs in the
-   browser, the REFER leaves over SIP whatever it decides, and the gate that
-   actually stops toll fraud has to live in the switch. This stops honest
-   mistakes and makes the admin's setting visible. It is not enforcement. */
-
-type TransferTargetKind = 'person' | 'department' | 'queue' | 'menu';
-
-const TRANSFER_KIND_LABEL: Record<TransferTargetKind, string> = {
-  person: 'Person',
-  department: 'Department',
-  queue: 'Contact centre',
-  menu: 'Menu',
-};
-
-/* People first, because they are the common case. Menus last: dropping a live
-   caller back into a recorded menu is rare and usually a mistake. */
-const TRANSFER_KIND_ORDER: TransferTargetKind[] = ['person', 'department', 'queue', 'menu'];
-
-type TransferTarget = {
-  kind: TransferTargetKind;
-  name: string;
-  extension: string;
-  meta: string;
-};
-
-/* A row is only a usable target if it has an extension to send the call to.
-   Rows without one are dropped rather than shown as something that cannot be
-   pressed - an offered destination that fails is worse than one that is absent. */
-const toTransferTargets = (
-  rows: any[],
-  kind: TransferTargetKind,
-  nameOf: (row: any) => string,
-  metaOf: (row: any) => string,
-): TransferTarget[] =>
-  (Array.isArray(rows) ? rows : [])
-    .map((row: any) => ({
-      kind,
-      name: (nameOf(row) || '').trim(),
-      extension: String(row?.extension ?? '').trim(),
-      meta: metaOf(row) || '',
-    }))
-    .filter((target) => target.extension && target.name);
-
-const TransferPanel = ({
-  conference,
-  direction,
-  onClose,
-  onTransfer,
+/* One row of the More sheet. A row, not a tile: these are the controls an agent
+   reaches for rarely, so each one gets a sentence saying what it does rather
+   than a two-word label they have to remember the meaning of. A row that does
+   not apply is shown disabled WITH ITS REASON, never removed - the bar and this
+   sheet must look the same on every call. */
+const MoreRow = ({
+  icon,
+  label,
+  hint,
+  active,
+  disabled,
+  disabledHint,
+  onClick,
 }: {
-  conference: boolean;
-  /* 'inbound' | 'outbound' - the company can permit transferring a call that
-     came in while refusing to hand on one we dialled out, so the check needs to
-     know which this is. */
-  direction?: string;
-  onClose: () => void;
-  onTransfer: (target: string, type: 'speak_first' | 'transfer_now') => void;
-}) => {
-  const { users } = useUsersDirectory();
-  const transferPermissions = useTransferPermissions();
-  const [query, setQuery] = useState('');
-
-  /* Only fetched while this panel is open, and served from the same react-query
-     keys the admin screens use, so an open panel costs no extra request when
-     those pages have already loaded. Teams are never offered in conference mode:
-     dialling a queue into a live conference rings a whole team into it. */
-  const teamsEnabled = !conference;
-  const { data: departments = [] } = useGetDepartment({
-    page: 1,
-    limit: 200,
-    filters: [],
-    search: '',
-    isEnabled: teamsEnabled,
-  });
-  const { data: queues = [] } = useGetQueueList({ filters: [], search: '' });
-  const { data: menus = [] } = useGetIVR();
-
-  const allTargets = useMemo<TransferTarget[]>(() => {
-    const people = toTransferTargets(
-      (users || []).map((u: any) => ({
-        ...u,
-        extension: u?.extension || u?.user_info?.extension,
-      })),
-      'person',
-      (u: any) => `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'User',
-      (u: any) => u?.role || u?.department_name || '',
-    );
-    if (!teamsEnabled) return people;
-    return [
-      ...people,
-      ...toTransferTargets(departments, 'department', (d: any) => d?.name, () => ''),
-      ...toTransferTargets(queues, 'queue', (q: any) => q?.name, () => ''),
-      ...toTransferTargets(menus, 'menu', (m: any) => m?.name, () => ''),
-    ];
-  }, [users, departments, queues, menus, teamsEnabled]);
-
-  const trimmedQuery = query.trim();
-
-  /* Grouped rather than one flat list, because "Sales" can be a person, a
-     department and a queue at once and the agent has to be able to tell which
-     one they are about to send a live caller to. */
-  const grouped = useMemo(() => {
-    const q = trimmedQuery.toLowerCase();
-    const matched = q
-      ? allTargets.filter((t) =>
-          `${t.name} ${t.extension} ${t.meta}`.toLowerCase().includes(q),
-        )
-      : allTargets;
-    return TRANSFER_KIND_ORDER.map((kind) => ({
-      kind,
-      /* Capped per group, not overall, so eight people can never push every
-         department off the end of the list. */
-      items: matched.filter((t) => t.kind === kind).slice(0, q ? 8 : 4),
-    })).filter((group) => group.items.length);
-  }, [allTargets, trimmedQuery]);
-
-  const target = trimmedQuery;
-  const isRawNumber = /^[+0-9*#]{2,}$/.test(target);
-  /* An extension is internal and never leaves the company, so the external
-     transfer rules do not apply to it. Anything longer is treated as external
-     and checked. */
-  const isInternalExtension = /^\d{3,6}$/.test(target);
-  const selectedTarget = useMemo(
-    () => allTargets.find((t) => t.extension === target) || null,
-    [allTargets, target],
-  );
-
-  /* Re-read on every render rather than cached in state: the answer depends on
-     the number currently typed, and a stale "allowed" is the dangerous one. */
-  const permissionCheck =
-    target && !isInternalExtension && isRawNumber
-      ? transferPermissions.canTransferTo(target, { direction })
-      : null;
-  const blockedReason = permissionCheck && !permissionCheck.allowed ? permissionCheck.reason : null;
-  const canSend = Boolean(target) && !blockedReason;
-
-  /* Offered when we know the destination is a person: a department, a queue or a
-     menu has no personal mailbox to leave the caller in - that is the team
-     mailbox this platform does not have yet, so it is not offered rather than
-     silently sending the caller somewhere else. */
-  const canSendToVoicemail =
-    !conference &&
-    Boolean(target) &&
-    isInternalExtension &&
-    (!selectedTarget || selectedTarget.kind === 'person');
-
-  const send = (type: 'speak_first' | 'transfer_now') => {
-    if (!target) return;
-    /* Checked again at the moment of the press, not only when the button
-       rendered - the typed number can change under a rendered button. */
-    if (!isInternalExtension && isRawNumber) {
-      const check = transferPermissions.canTransferTo(target, { direction });
-      if (!check.allowed) {
-        toast.error(check.reason || 'This transfer is not allowed.');
-        return;
-      }
-    }
-    onTransfer(target, type);
-  };
-
-  return (
-    <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span className="sect-title">
-          <Ic n={conference ? 'merge' : 'transfer'} size={13} />{' '}
-          {conference ? 'Add to call' : 'Transfer'}
-        </span>
-        <button type="button" className="thumb" style={{ marginLeft: 'auto' }} onClick={onClose}>
-          <Ic n="x" size={13} />
-        </button>
-      </div>
-      <div className="search-mini">
-        <Ic n="search" size={13} />
-        <input
-          placeholder={
-            conference
-              ? 'Search people, or type a number…'
-              : 'Search people, departments, contact centres, or type a number…'
-          }
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-      <div className="dres">
-        {grouped.map((group) => (
-          <div key={group.kind}>
-            <div
-              style={{
-                fontSize: 10,
-                textTransform: 'uppercase',
-                letterSpacing: '.06em',
-                color: 'var(--ink-4)',
-                padding: '6px 10px 2px',
-              }}
-            >
-              {TRANSFER_KIND_LABEL[group.kind]}
-            </div>
-            {group.items.map((item) => (
-              <button
-                type="button"
-                className="dres-row"
-                key={`${item.kind}-${item.extension}`}
-                onClick={() => setQuery(item.extension)}
-              >
-                <span className="dres-av">{initialsOf(item.name)}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="dres-n" style={{ display: 'block' }}>
-                    {item.name}
-                  </span>
-                  <span className="dres-m">
-                    {item.meta ? `${item.meta} · ` : ''}
-                    {TRANSFER_KIND_LABEL[item.kind]} ·{' '}
-                    <span className="num">ext {item.extension}</span>
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
-        {!grouped.length && !isRawNumber ? (
-          <div style={{ fontSize: 12, color: 'var(--ink-4)', padding: '6px 10px' }}>
-            Nothing matches. Type a full number to transfer outside the company.
-          </div>
-        ) : null}
-      </div>
-
-      {/* Under the buttons rather than only disabling them: an agent who is not
-          allowed to make this transfer needs to know why, mid-call, without
-          having to ask anyone. */}
-      {blockedReason ? (
-        <div
-          style={{
-            fontSize: 12,
-            color: 'var(--danger, #b42318)',
-            background: 'var(--danger-bg, #fef3f2)',
-            borderRadius: 8,
-            padding: '6px 10px',
-          }}
-        >
-          {blockedReason}
-        </div>
-      ) : null}
-
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button
-          type="button"
-          className="btn ghost"
-          style={{ flex: 1 }}
-          disabled={!canSend}
-          title={blockedReason || undefined}
-          onClick={() => send('transfer_now')}
-        >
-          <Ic n="transfer" />
-          {conference ? 'Add now' : 'Transfer now'}
-        </button>
-        <button
-          type="button"
-          className="btn primary"
-          style={{ flex: 1 }}
-          disabled={!canSend}
-          title={blockedReason || undefined}
-          onClick={() => send('speak_first')}
-        >
-          <Ic n="headset" />
-          Ask first
-        </button>
-      </div>
-      {canSendToVoicemail ? (
-        <button
-          type="button"
-          className="btn ghost"
-          style={{ width: '100%' }}
-          onClick={() => onTransfer('*99' + target, 'transfer_now')}
-        >
-          <Ic n="transfer" />
-          To voicemail
-        </button>
-      ) : null}
-    </div>
-  );
-};
+  icon: ConsoleIconName;
+  label: string;
+  hint: string;
+  active?: boolean;
+  disabled?: boolean;
+  disabledHint?: string;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    className={`more-row${active ? ' on' : ''}`}
+    disabled={disabled}
+    title={disabled ? disabledHint : hint}
+    onClick={onClick}
+  >
+    <span className="more-row-ic">
+      <Ic n={icon} size={15} />
+    </span>
+    <span className="more-row-text">
+      <span className="more-row-label">{label}</span>
+      <span className="more-row-hint">{disabled && disabledHint ? disabledHint : hint}</span>
+    </span>
+  </button>
+);
 
 /* ------------------------------------------------------------------ stage ---- */
 
@@ -667,13 +461,22 @@ const StageColumn = ({
   const [dial, setDial] = useState('');
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
-  const [panel, setPanel] = useState<null | 'add-user' | 'merge' | 'members' | 'script'>(null);
+  const [panel, setPanel] = useState<
+    null | 'add-user' | 'merge' | 'members' | 'script' | 'more'
+  >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
   const [consultOrigin, setConsultOrigin] = useState<null | 'transfer' | 'add'>(null);
+  const [showDone, setShowDone] = useState(false);
+  const previousCallState = useRef(state);
   useEffect(() => {
     if (!dialpad.activeSpeakFirstTarget) setConsultOrigin(null);
   }, [dialpad.activeSpeakFirstTarget]);
+  useEffect(() => {
+    if (previousCallState.current === 'wrapup' && state === 'idle') setShowDone(true);
+    if (state !== 'idle') setShowDone(false);
+    previousCallState.current = state;
+  }, [state]);
   const {
     callerIdOptions,
     defaultCallerIdOption,
@@ -687,6 +490,7 @@ const StageColumn = ({
   const { dial: dial2 } = useConsoleDialer();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
+  const { callerName } = useCallerName();
 
   // same resolution order the dialpad's maxi side panel uses
   const scriptId = String(
@@ -702,6 +506,10 @@ const StageColumn = ({
     () => Object.values(dialpad.sessions || {}).filter((s) => !isTerminalSession(s)),
     [dialpad.sessions],
   );
+  /* One definition for the whole control bar, so every control agrees about
+     what "connected" means. A control that is live on one button and dead on
+     the next is how a bar stops being trustworthy. */
+  const isCallConnected = Boolean(session) && state === 'active';
   const sessionStrip = (
     <SessionStrip
       sessions={liveSessions}
@@ -754,6 +562,35 @@ const StageColumn = ({
     }
     setDial((d) => d + key);
   };
+
+  const parkCall = () => {
+    if (!session || !socketEventsManager || liveSessions.length !== 1) return;
+    socketEventsManager.emit('park-call', {
+      data: {
+        type: 'park-call',
+        sipCallId: getSessionSipCallId(session),
+        conferenceOwner: String(user?.user_info?.extension || '').trim(),
+      },
+    });
+    toast.info('Parking. The slot will appear in Parked calls when the switch confirms it.');
+  };
+
+  if (state === 'idle' && showDone) {
+    return (
+      <div className="col stage">
+        <div className="stage-inner">
+          <section className="card card-pad console-call-done">
+            <span className="console-done-mark" aria-hidden="true">✓</span>
+            <h2>After call work complete</h2>
+            <p>Your call has moved through wrap-up.</p>
+            <button type="button" className="btn primary" onClick={() => setShowDone(false)}>
+              Start another call
+            </button>
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   /* --------------------------------------------------- idle · call record ---- */
   // A past call picked from the left column takes the stage while nothing is
@@ -1157,61 +994,25 @@ const StageColumn = ({
     return (
       <div className="col stage">
         <div className="stage-inner">
-          <CallerBlock session={session} state={state} secs={secs} />
-          <div
-            className="card card-pad"
-            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            <div className="sect-title">
-              <Ic n="check" size={13} /> Disposition &amp; wrap-up
+          <section className="card card-pad console-wrapup">
+            <div className="console-wrapup-heading">
+              <h2>Wrap-up</h2>
+              <p>Choose the outcome, add notes, then finish this call.</p>
             </div>
-            {/* The platform's own wrap-up panel: it owns the queue/campaign
-                disposition payloads, the wrap-up timer and going back to
-                Available. Reused rather than reimplemented so the console
-                writes exactly what the rest of the app writes. */}
-            <DialpadMaxiTabDispositions activeSession={session} />
-          </div>
-
-          <div className="card card-pad console-embed-panel">
-            <div className="sect-title" style={{ marginBottom: 8 }}>
-              <Ic n="cal" size={13} /> After the call
-            </div>
-            {/* schedule callback (createEventAndTask), session summary and call
-                again — the platform's own ended screen, payloads unchanged */}
+            {/* The existing ended screen saves notes, disposition, callback and
+                queue/campaign availability through the real platform APIs. */}
             <DialpadEndedScreen
               session={session}
-              onAddNotes={() => undefined}
+              onAddNotes={() =>
+                document.querySelector<HTMLTextAreaElement>('.console-wrapup textarea')?.focus()
+              }
               onCallAgain={() => session?.remoteNumber && placeCall(session.remoteNumber)}
-              onClose={onEndWrapup}
+              onClose={() => {
+                onEndWrapup();
+                setShowDone(true);
+              }}
             />
-          </div>
-          {/* CC-11, 19 Sep 2026. This closes the PANEL, nothing more:
-              `endWrapup` (use-console-call.ts) calls dialpad.clearSession and
-              tells nobody. The agent picker on the switch keeps the person in
-              wrap-up until the queue's timer runs out (or, on the Required
-              rule, until they actually label the call), so hiding this panel
-              does not put them back in the queue.
-
-              That is why the queue setting "Optional - the agent may skip it"
-              behaves as the plain timer: the skip control exists and is inert.
-              Making it real means calling the same pair the disposition save
-              already calls - makeCallQueueAvailable, and campaign-api's relay
-              of wrapup-end to the picker - and only when the queue's wrap-up
-              rule permits skipping. Sized in docs/BUILD-SWITCH-FIXES.md.
-              REMOVE the "you are still in wrap-up" line below when that lands. */}
-          <button
-            type="button"
-            className="btn ghost"
-            style={{ width: '100%' }}
-            onClick={onEndWrapup}
-          >
-            <Ic n="x" />
-            Close wrap-up
-          </button>
-          <p style={{ margin: '6px 2px 0', fontSize: 11, opacity: 0.7 }}>
-            Closing this panel hides it. You stay in wrap-up until the timer ends or you
-            save a disposition.
-          </p>
+          </section>
         </div>
       </div>
     );
@@ -1221,13 +1022,64 @@ const StageColumn = ({
   return (
     <div className="col stage">
       <div className="stage-inner">
-        {sessionStrip}
-        <CallerBlock session={session} state={state} secs={secs} />
+        <section className="console-live-bar" aria-label="Live call controls">
+          <div className="console-live-bar-label">
+            <span className="dot green" />
+            <strong>{session?.conferenceData ? 'Conference' : liveSessions.length > 1 ? 'Two calls' : 'Live call'}</strong>
+            <small>{callerName(session)} · {mmss(secs)}</small>
+          </div>
+          <div className="console-live-bar-actions">
+            <button type="button" disabled={!isCallConnected} className={session?.isMuted ? 'on' : ''}
+              onClick={() => session && (session.isMuted ? dialpad.unmuteCall(session.id) : dialpad.muteCall(session.id))}>
+              {session?.isMuted ? 'Unmute' : 'Mute'}
+            </button>
+            <button type="button" disabled={!isCallConnected} className={session?.isOnHold ? 'on' : ''}
+              onClick={() => session && (session.isOnHold ? dialpad.unholdCall(session.id) : dialpad.holdCall(session.id))}>
+              {session?.isOnHold ? 'Resume' : 'Hold'}
+            </button>
+            <button type="button" disabled={!isCallConnected} className={dtmfOpen ? 'on' : ''}
+              onClick={() => setDtmfOpen((open) => !open)}>Keypad</button>
+            <button type="button" disabled={!isCallConnected} className={session?.isRecording ? 'on' : ''}
+              onClick={() => session && dialpad.toggleRecordingCall(session.id)}>
+              {session?.isRecording ? 'Stop record' : 'Record'}
+            </button>
+            <button type="button" disabled={!isCallConnected || liveSessions.length > 1 || Boolean(session?.conferenceData)}
+              title={liveSessions.length > 1 ? 'Manage the two calls below' : 'Transfer this call'}
+              onClick={() => setTransfer({ conference: false })}>Transfer</button>
+            <button type="button" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData)}
+              title={liveSessions.length > 1 && !session?.conferenceData ? 'Manage the two calls below' : 'Add someone to this call'}
+              onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}>Add call</button>
+            <button type="button" disabled={!isCallConnected || !socketEventsManager || liveSessions.length !== 1 || Boolean(session?.conferenceData)}
+              title="Park this one call for a colleague to pick up" onClick={parkCall}>Park</button>
+            <button type="button" onClick={() => setPanel(panel === 'more' ? null : 'more')}
+              className={panel === 'more' ? 'on' : ''}>More</button>
+            <button type="button" className="danger" disabled={!session}
+              onClick={() => session && dialpad.endCall(session.id)}>
+              {liveSessions.length > 1 ? 'Hang up active call' : 'Hang up call'}
+            </button>
+          </div>
+        </section>
 
-        <div
-          className="card card-pad"
-          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-        >
+        {liveSessions.length > 1 && !session?.conferenceData ? (
+          <LiveCallCards sessions={liveSessions} activeId={dialpad.activeSessionId} dialpad={dialpad} />
+        ) : (
+          <CallerBlock session={session} state={state} secs={secs} />
+        )}
+
+        {transfer ? (
+          <TransferPanel
+            direction={(session as any)?.direction}
+            conference={transfer.conference}
+            onClose={() => setTransfer(null)}
+            onTransfer={(target, type) => {
+              if (type === 'speak_first') setConsultOrigin('transfer');
+              dialpad.handleTransfer(type, target);
+              setTransfer(null);
+            }}
+          />
+        ) : null}
+
+        <div className="console-active-flow">
           {/* Parked calls in the company lot, with a pick-up button, so nobody
               has to be told a slot number by voice (built 14 Sep 2026). */}
           <ParkedCallsStrip
@@ -1241,153 +1093,98 @@ const StageColumn = ({
               else toast.error(error || 'That call could not be taken.');
             }}
           />
-          <div className="controls">
-            <button
-              type="button"
-              className={`ctl ${session?.isMuted ? 'on danger' : ''}`}
-              onClick={() =>
-                session &&
-                (session.isMuted ? dialpad.unmuteCall(session.id) : dialpad.muteCall(session.id))
-              }
-            >
-              <Ic n={session?.isMuted ? 'micoff' : 'mic'} />
-              {session?.isMuted ? 'Unmute' : 'Mute'}
-            </button>
-            <button
-              type="button"
-              className={`ctl ${session?.isOnHold ? 'on hold' : ''}`}
-              onClick={() =>
-                session &&
-                (session.isOnHold ? dialpad.unholdCall(session.id) : dialpad.holdCall(session.id))
-              }
-            >
-              <Ic n={session?.isOnHold ? 'play' : 'pause'} />
-              {session?.isOnHold ? 'Resume' : 'Hold'}
-            </button>
-            <button
-              type="button"
-              className="ctl"
-              onClick={() => setTransfer({ conference: false })}
-            >
-              <Ic n="transfer" />
-              Transfer
-            </button>
-            <button
-              type="button"
-              className={`ctl ${panel === 'add-user' ? 'on' : ''}`}
-              onClick={() => {
-                if (panel !== 'add-user') setConsultOrigin('add');
-                setPanel(panel === 'add-user' ? null : 'add-user');
-              }}
-            >
-              <Ic n="plus" />
-              Add
-            </button>
-            <button
-              type="button"
-              className={`ctl ${panel === 'merge' ? 'on' : ''}`}
-              onClick={() => setPanel(panel === 'merge' ? null : 'merge')}
-              disabled={liveSessions.length < 2}
-              title={
-                liveSessions.length < 2
-                  ? 'Needs a second call to merge'
-                  : 'Merge two calls into a conference'
-              }
-            >
-              <Ic n="merge" />
-              Merge
-            </button>
-            <button
-              type="button"
-              className={`ctl ${dtmfOpen ? 'on' : ''}`}
-              onClick={() => setDtmfOpen((v) => !v)}
-            >
-              <Ic n="grid" />
-              Keypad
-            </button>
-            <button
-              type="button"
-              className={`ctl ${session?.isRecording ? 'on rec' : ''}`}
-              onClick={() => session && dialpad.toggleRecordingCall(session.id)}
-            >
-              <Ic n="rec" />
-              {session?.isRecording ? 'Recording' : 'Record'}
-            </button>
-            {/* Park: the switch puts the other party on hold in the company's
-                lot, reads the slot number to you (71-79) and releases your leg.
-                Anyone picks it up from the Parked calls bar or by dialling * and that number (*71). Built 5 Sep
-                2026 in place of the Transcribe control, which duplicated the Transcript tab on the right. */}
-            <button
-              type="button"
-              className="ctl"
-              disabled={!session || state !== 'active' || !socketEventsManager}
-              title="Put the other party in a parking slot for a colleague to pick up"
-              onClick={() => {
-                if (!session || !socketEventsManager) return;
-                socketEventsManager.emit('park-call', {
-                  data: {
-                    type: 'park-call',
-                    sipCallId: getSessionSipCallId(session),
-                    conferenceOwner: String(user?.user_info?.extension || '').trim(),
-                  },
-                });
-                toast.info(
-                  'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
-                );
-              }}
-            >
-              <Ic n="pause" />
-              Park
-            </button>
-            {/* a computer is always "on speaker": lit means the other side can
-                be heard, which is the normal state; pressing it silences them */}
-            <button
-              type="button"
-              className={`ctl ${session?.isSpeakerOn !== false ? 'on' : ''}`}
-              onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
-              title={
-                session?.isSpeakerOn !== false
-                  ? 'Speaker on. Press to silence the other side.'
-                  : 'Speaker off. Press to hear the other side again.'
-              }
-            >
-              <Ic n="mega" />
-              {session?.isSpeakerOn !== false ? 'Speaker' : 'Speaker off'}
-            </button>
-            {scriptId ? (
-              <button
-                type="button"
-                className={`ctl ${panel === 'script' ? 'on' : ''}`}
-                onClick={() => setPanel(panel === 'script' ? null : 'script')}
-              >
-                <Ic n="list" />
-                Script
+          {/* Who is on this call. Only appears for a conference, and it sits
+              ABOVE the controls rather than behind More > Members, because
+              during a merged call "who is on this" is the main question. */}
+          <ConferenceParticipants session={session} />
+
+          {/* Adding somebody. Rendered on the stage, not inside the titled
+              sub-panel below: adding a person to a live call is a primary act
+              and it needs to sit beside the call it is changing. */}
+          {panel === 'add-user' ? (
+            <AddParticipant session={session} onClose={() => setPanel(null)} />
+          ) : null}
+
+          {/* Two separate calls and no conference yet. The agent has to merge
+              them and nothing on screen said so, which is most of why "add
+              another call" felt broken. Announced here until V14 makes Add
+              dial straight into the live call. */}
+          {liveSessions.length >= 2 && !session?.conferenceData &&
+            !(dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer') ? (
+            <div className="card card-pad console-two-call-prompt">
+              <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
+                You have <b>{liveSessions.length} separate calls</b>. They cannot hear each other
+                yet.
+              </span>
+              <button type="button" className="btn primary" disabled={!liveSessions.every((leg) => leg.hasAnswered)}
+                title={liveSessions.every((leg) => leg.hasAnswered) ? 'Join everyone in one call' : 'Available when the second call answers'}
+                onClick={() => setPanel('merge')}>
+                <Ic n="merge" />
+                Merge calls
               </button>
-            ) : null}
-            {session?.conferenceData ? (
-              <button
-                type="button"
-                className={`ctl ${panel === 'members' ? 'on' : ''}`}
-                onClick={() => setPanel(panel === 'members' ? null : 'members')}
-              >
-                <Ic n="users" />
-                Members
-              </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
+
+          {/* The overflow sheet. Rows rather than tiles, because each of these
+              needs a sentence saying what it does - they are the controls an
+              agent uses rarely and therefore does not remember. */}
+          {panel === 'more' ? (
+            <div className="card card-pad console-more-sheet">
+              <MoreRow
+                icon="mega"
+                label={session?.isSpeakerOn !== false ? 'Silence the other side' : 'Hear the other side'}
+                hint={
+                  session?.isSpeakerOn !== false
+                    ? 'You can hear them now. This stops their audio reaching you.'
+                    : 'Their audio is silenced. Press to hear them again.'
+                }
+                active={session?.isSpeakerOn === false}
+                disabled={!session}
+                disabledHint="Available on a connected call"
+                onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              />
+              <MoreRow
+                icon="users"
+                label="Who is on this call"
+                hint="Everyone connected, and who has left"
+                disabled={!session?.conferenceData}
+                disabledHint="Only a conference has more than two people on it"
+                onClick={() => setPanel('members')}
+              />
+              {scriptId ? (
+                <MoreRow
+                  icon="list"
+                  label="Call script"
+                  hint="The script for this campaign"
+                  onClick={() => setPanel('script')}
+                />
+              ) : null}
+            </div>
+          ) : null}
 
           {dtmfOpen ? (
-            <div className="keypad">
+            <section className="card card-pad console-call-keypad">
+              <div className="console-call-keypad-head">
+                <strong>Keypad</strong>
+                <span>Send tones to this call’s phone menu</span>
+              </div>
+              <div className="console-call-keypad-actions">
+                <button type="button" onClick={() => { setDtmfOpen(false); setPanel('add-user'); }}>Add a call</button>
+                <button type="button" disabled={liveSessions.length > 1}
+                  onClick={() => { setDtmfOpen(false); setTransfer({ conference: false }); }}>Transfer to a number</button>
+              </div>
+              <div className="keypad">
               {KEYS.map(([d, l]) => (
                 <button type="button" className="key" key={d} onClick={() => pressKey(d)}>
                   <b>{d}</b>
                   <i>{l}</i>
                 </button>
               ))}
-            </div>
+              </div>
+            </section>
           ) : null}
 
-          {dialpad.activeSpeakFirstTarget && consultOrigin !== 'add' ? (
+          {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' ? (
             /* "Ask first" in progress: the caller is on hold while this consult
                call runs. Until 5 Sep 2026 the only way to finish was to reopen
                Transfer, retype the target and press "Transfer now". */
@@ -1402,6 +1199,7 @@ const StageColumn = ({
               <button
                 type="button"
                 className="btn primary"
+                disabled={liveSessions.length < 2 || !liveSessions.every((leg) => leg.hasAnswered)}
                 onClick={() =>
                   dialpad.activeSpeakFirstTarget &&
                   dialpad.handleTransfer('transfer_now', dialpad.activeSpeakFirstTarget)
@@ -1410,50 +1208,9 @@ const StageColumn = ({
                 <Ic n="transfer" />
                 Complete transfer
               </button>
-              {/* The third way out of a consult. The reference platforms all
-                  offer exactly three - complete it, put the caller in the
-                  recipient's voicemail, or drop back to the caller - and this
-                  screen offered only the first and the last until 21 Sep 2026.
-
-                  Order matters and is the whole difficulty. handleTransfer acts
-                  on whichever session is ACTIVE, and during a consult that is
-                  the colleague's leg, not the caller's. So the consult is ended
-                  and the caller taken off hold first, and only then is the
-                  caller sent to the mailbox. The wait is for the session states
-                  to settle between those two steps.
-
-                  UNVERIFIED on a real call at the time of writing. It must be
-                  proven on 181 before anyone relies on it: the failure mode of
-                  getting this wrong is a dropped caller, not an error message. */}
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={!/^\d{3,6}$/.test(dialpad.activeSpeakFirstTarget || '')}
-                title={
-                  /^\d{3,6}$/.test(dialpad.activeSpeakFirstTarget || '')
-                    ? "Put the caller into this person's voicemail"
-                    : 'Only an internal extension has a mailbox to leave the caller in'
-                }
-                onClick={() => {
-                  const target = dialpad.activeSpeakFirstTarget || '';
-                  if (!/^\d{3,6}$/.test(target)) return;
-                  const live = Object.values(dialpad.sessions || {}).filter(
-                    (s) => !isTerminalSession(s),
-                  );
-                  const consult = live.find(
-                    (s) => s.remoteNumber === target || (s.extension || '') === target,
-                  );
-                  const held = live.find((s) => s !== consult && s.isOnHold);
-                  if (consult) dialpad.endCall(consult.id);
-                  if (held) dialpad.unholdCall(held.id);
-                  window.setTimeout(() => {
-                    dialpad.handleTransfer('transfer_now', '*99' + target);
-                  }, 600);
-                  toast.info('Sending the caller to voicemail.');
-                }}
-              >
-                <Ic n="transfer" />
-                Caller to voicemail
+              <button type="button" className="btn" disabled={liveSessions.length < 2 || !liveSessions.every((leg) => leg.hasAnswered)}
+                onClick={() => setPanel('merge')}>
+                <Ic n="merge" /> Merge calls
               </button>
               <button
                 type="button"
@@ -1477,18 +1234,9 @@ const StageColumn = ({
             </div>
           ) : null}
 
-          <button
-            type="button"
-            className="btn danger"
-            style={{ width: '100%', height: 46 }}
-            onClick={() => session && dialpad.endCall(session.id)}
-          >
-            <Ic n="hangup" size={18} fill />
-            End call
-          </button>
         </div>
 
-        {panel ? (
+        {(panel === 'merge' || panel === 'members' || panel === 'script') ? (
           <div className="card card-pad console-embed-panel">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <span className="sect-title">
@@ -1510,7 +1258,7 @@ const StageColumn = ({
                     ? 'Merge calls'
                     : panel === 'members'
                       ? 'Conference members'
-                      : 'Add to call'}
+                      : 'Call'}
               </span>
               <button
                 type="button"
@@ -1523,13 +1271,6 @@ const StageColumn = ({
             </div>
             {/* the platform's own in-call panels: they carry the conference and
                 merge socket protocol and the call-script fetch */}
-            {panel === 'add-user' ? (
-              <DialpadAddUserList
-                session={session}
-                mode={session?.conferenceData ? 'conference' : 'pre-conference'}
-                onBack={() => setPanel(null)}
-              />
-            ) : null}
             {panel === 'merge' ? (
               <DialpadMergeList session={session} onBack={() => setPanel(null)} />
             ) : null}
@@ -1542,18 +1283,6 @@ const StageColumn = ({
           </div>
         ) : null}
 
-        {transfer ? (
-          <TransferPanel
-            direction={(session as any)?.direction}
-            conference={transfer.conference}
-            onClose={() => setTransfer(null)}
-            onTransfer={(target, type) => {
-              if (type === 'speak_first') setConsultOrigin('transfer');
-              dialpad.handleTransfer(type, target);
-              setTransfer(null);
-            }}
-          />
-        ) : null}
 
         <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div className="sect-title">

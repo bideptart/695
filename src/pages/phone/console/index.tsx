@@ -11,6 +11,7 @@ import { useCallerName } from './use-caller-name';
 import { checklistState, scoreSentiment, talkRatio, toConsoleTurns } from './copilot-adapter';
 import './console.css';
 import './console-polish.css';
+import './console-incall.css';
 
 /**
  * MCM Unified Console — phone console.
