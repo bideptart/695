@@ -160,15 +160,39 @@ note "  closure : $(basename "$(dirname "$CLOSURE")")  $(find "$R" -type f | wc 
 OLDC="$WORK/c12-closure"
 mkdir -p "$OLDC"
 tar -xzf "$BP/default-api/c12-service-half/live-bytes/default-api-dist-closure.tgz" -C "$OLDC" 2>/dev/null
+# A file MAY disagree, but only one this document names, and only between the
+# two hashes it names. A dated read is never rewritten to make a gate green, so
+# when the live bytes move the movement is recorded HERE, as a from->to pair.
+# Anything else - another path, or these two on a third hash - still fails.
+moved_ok() { # moved_ok <rel> <old-md5> <new-md5>
+  case "$1:$2:$3" in
+    # 22 Sep 2026 07:25 UTC, host 181. The patch named `ai2`, applied by a
+    # session that is not this one, changed ONE CORS origin near line 87 of
+    # app.js. All three anchors c12 matches on still occur exactly once, so
+    # this is a re-cut pin and not a rewritten package. See
+    # docs/DEPLOY-DAY-PREP-2026-09-22.md.
+    "app.js:7d4da60a1866599cf12648bddf215aa6:b12a943227b451759deba7981ca3eee5") return 0 ;;
+  esac
+  return 1
+}
 older=0
+allowed_moves=0
 while IFS= read -r rel; do
   [ -f "$R/default-api/dist/$rel" ] || continue
-  if [ "$(md5 "$OLDC/$rel")" != "$(md5 "$R/default-api/dist/$rel")" ]; then
-    note "    DISAGREES with the c12 closure: $rel"
+  a="$(md5 "$OLDC/$rel")"; b="$(md5 "$R/default-api/dist/$rel")"
+  [ "$a" = "$b" ] && continue
+  if moved_ok "$rel" "$a" "$b"; then
+    note "    MOVED SINCE, and named in this script: $rel  $a -> $b"
+    allowed_moves=$((allowed_moves + 1))
+  else
+    note "    DISAGREES with the c12 closure: $rel  $a -> $b"
     older=$((older + 1))
   fi
 done < <(cd "$OLDC" && find . -type f -printf '%P\n')
-check "c12's own 156-file closure agrees with today's read" "0" "$older"
+check "c12's own 156-file closure agrees with today's read, bar the named moves" "0" "$older"
+# THE CONTROL. An allowance that never fires is an allowance nobody can tell
+# from a dead branch, so the count it fired is asserted too.
+check "the named move (app.js, the 22 Sep ai2 CORS edit) is present" "1" "$allowed_moves"
 
 # Today's dated bytes go over the closure, and must agree where both have a file.
 disagree=0
@@ -191,7 +215,9 @@ while IFS= read -r rel; do
   mkdir -p "$(dirname "$dst")"
   cp -p "$src" "$dst"
 done < <(cd "$LIVE" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' -printf '%P\n')
-check "the 18:06 file read agrees with the 18:30 dist closure" "0" "$disagree"
+# Named from the reads actually in use, not from the 21 Sep pair that was
+# hard-coded here: the label went on lying the moment a newer read landed.
+check "the $(basename "$LIVE") file read agrees with the $(basename "$(dirname "$CLOSURE")") dist closure" "0" "$disagree"
 
 # tenant-api's other live files come from the two packages that rescued them.
 for pkg in c2-recordings-scope c10-voicemail-access; do
