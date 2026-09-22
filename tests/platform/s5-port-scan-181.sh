@@ -81,6 +81,7 @@ echo "--- One unauthenticated request per open HTTP port -------------"
 echo "  A 200 with a body, and no credential presented, is a finding."
 echo "  A 401 or 403 is the service behaving."
 NOAUTH_FINDINGS=""
+PUBLIC_BY_DESIGN=""
 for p in $OPEN; do
   case "$p" in
     22|5060|5061|3306|27017|3478|5349|6389|4369)
@@ -94,9 +95,24 @@ for p in $OPEN; do
   echo "  ${TARGET}:${p}  http=${HC}  body=${SZ} bytes  first60=[${FIRST}]   [host: ${PA10_181}]"
   case "$HC" in
     401|403|000) : ;;
-    *) NOAUTH_FINDINGS="$NOAUTH_FINDINGS ${p}:${HC}:${SZ}" ;;
+    *)
+      # 80 and 443 are nginx, the public web front door. A 404 from / there is
+      # the design, not a finding, so they are listed but not scored. Every
+      # other port that answers is an internal service talking to a stranger.
+      case "$p" in
+        80|443) PUBLIC_BY_DESIGN="$PUBLIC_BY_DESIGN ${p}:${HC}" ;;
+        *)      NOAUTH_FINDINGS="$NOAUTH_FINDINGS ${p}:${HC}:${SZ}" ;;
+      esac ;;
   esac
 done
+
+echo
+echo "--- The requirement itself, scored -----------------------------"
+N_NOAUTH="$(printf '%s\n' $NOAUTH_FINDINGS | grep -c . || true)"
+check "S5: no open HTTP port on 181 answered without a credential" "${N_NOAUTH:-0}" "0" "$PA10_181"
+echo "  An earlier version of this script printed the list below and scored"
+echo "  only its two controls, so the section passed while naming services"
+echo "  that answer strangers. The requirement is the thing being tested."
 
 echo
 echo "--- The finding list for the owner -----------------------------"
@@ -106,6 +122,9 @@ if [ -n "$NOAUTH_FINDINGS" ]; then
     amber "    ${TARGET}:${e%%:*}  ->  http ${e#*:}"
   done
   amber "  Recorded, not exploited. Severities are in the PA-10 report."
+  echo
+  echo "  Listed but NOT scored, because answering is their job:"
+  for e in $PUBLIC_BY_DESIGN; do echo "    ${TARGET}:${e%%:*}  ->  http ${e#*:}  (nginx, the public web front door)"; done
 else
   echo "  No open HTTP port answered without a credential."
 fi

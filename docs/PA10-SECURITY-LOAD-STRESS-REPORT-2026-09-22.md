@@ -53,8 +53,8 @@ substitute is stated and the gap is reported rather than papered over.
 | **S2 (gate)** | The default-api admin gate's own suite | `tests/platformGate/gate.test.ts`, run unmodified | **PASS, 17/17** | The suite carries its own. **It proves nothing about the default-api running on 181, which has never had this patch** | 215 |
 | **S3** | Every admin route declares a permission key | `scripts/proof-undeclared-route.ts`; the gate's `bootCheck.test.ts` | **PASS.** The service refuses: *"GET /undeclared/thing … declares no permission key"*. Gate boot check **6/6** | The same service with its real module set boots and answers `/health` **200** | 215 |
 | **S4** | Token separation | Five token shapes against a live route; three boot attempts with bad secrets | **PASS, 8/8.** Customer-signed → `401 TOKEN_SIGNATURE_INVALID` (**the signature, not a lookup**). Expired → `401 TOKEN_EXPIRED`. Boot refuses when the two secrets are equal, when `ADMIN_JWT_SECRET` is 8 characters, and when it is unset | A genuine `ADMIN_JWT_SECRET` token gets **200** | 215 |
-| **S5** | No service answers without credentials | Connect scan of 181's public address from 215, then one unauthenticated request per open port | **FINDINGS — see F9, F10, F13.** An iptables chain `MCM-APP-PORTS` drops 3000–3022, 5555, 9004, 9006, 9012, 3306 and 27017 from everywhere except loopback, the host, 172.16/12 and a per-IP 3306 list. **Ten other externally-bound ports are not on that list and answer from 215** | **redis on 6389 answers `-NOAUTH Authentication required.`** — so the probe does detect a service that demands a credential. 3031–3035 refuse, so it tells open from closed | scanned **from** 215, **at** 181 |
-| **S6** | No secret in the repository or a `.bak` file | Regex scanner over **every blob in every commit** of six repositories; separate read-only inventory of `.env.bak*` on 181 | **FAIL — see F3 and F11.** 7,977 blobs read. **Two live-shaped credentials are committed.** On 181, **43 of 73 `.env` backups are world-readable** | **All seven planted shapes were found**, in a scratch clone, **including after the file was deleted in a later commit**. Contents of `.env.bak` files were never opened, and matched text is truncated before printing | 215; inventory at 181 |
+| **S5** | No service answers without credentials | Connect scan of 181's public address from 215, then one unauthenticated request per open port | **FAIL — see F9, F10, F13.** An iptables chain `MCM-APP-PORTS` drops 3000–3022, 5555, 9004, 9006, 9012, 3306 and 27017 from everywhere except loopback, the host, 172.16/12 and a per-IP 3306 list. **Ten other externally-bound ports are not on that list**, and **three of them answer an unauthenticated HTTP request**: 6789, 7880, 45334. (80 and 443 also answer and are not scored — that is nginx doing its job) | **redis on 6389 answers `-NOAUTH Authentication required.`** — so the probe does detect a service that demands a credential. 3031–3035 refuse, so it tells open from closed | scanned **from** 215, **at** 181 |
+| **S6** | No secret in the repository or a `.bak` file | Regex scanner over **every blob in every commit** of six repositories; separate read-only inventory of `.env.bak*` on 181 | **FAIL — see F3 and F11.** **8,185 blobs read** (415 + 52 + 23 + 514 + 489 + 6,692). **Two live-shaped credentials are committed.** On 181, **43 of 73 `.env` backups are world-readable** | **All seven planted shapes were found**, in a scratch clone, **including after the file was deleted in a later commit**. Contents of `.env.bak` files were never opened, and matched text is truncated before printing | 215; inventory at 181 |
 | **S7** | Recording access control and audit | The repo's compliance suite, plus an end-to-end HTTP attack and control | **PASS 9/9 on access control, one defect in the audit — see F1.** Cross-tenant → **403 + audit row**. Owner-mismatch → **403 `CROSS_TENANT`**. Own-tenant → **200 `ALLOWED_OWN_TENANT`**, recorded as a read. Hash chain intact | An all-scope caller reaching its own tenant is 200; `recording.export`, never called, has **zero** rows | 215 |
 | **S8** | Penetration test by someone who did not build it | — | **NOT DONE. Out of this lane by definition** | — | — |
 | **S9** | Dependency and container scan | `npm audit --json` on three trees | **PASS on npm: 0 critical, 0 high, 0 of anything, in all three** | A throwaway project pinned to `lodash@4.17.15` and `minimist@0.0.8` **reports 2** — so the scanner is not merely silent | 215 |
@@ -153,15 +153,29 @@ is wrong or this config is stale — and if it is stale, the credential still
 needs rotating.
 
 **PA10-F4 — 43 of 73 `.env` backups on 181 are readable by every user on the
-box.** Mode `-rw-r--r--`, under `/var/www/prod` and `/opt`. They include
-`/var/www/prod/default-api/.env.bak-jwt-20260920-074557`, written the day
-`JWT_SECRET` was rotated after the vps-manager incident, and the SendGrid and
-DIDWW families. If that JWT backup holds the pre-rotation secret, **the
-rotation is undone by a file anybody on the box can read.** This lane did not
-open any of them — names and permission bits only, on purpose. Fix: `chmod 600`
-the lot, then have a named person compare a hash (never the value) of the JWT
-backup against the current secret. Full inventory:
-`tests/platform/evidence/` after running section `s6-181`.
+box.** Mode `-rw-r--r--`, under `/var/www/prod` and `/opt`, spread over
+fifteen services: 16 under `default-api`, 6 under `fs-xml-api-1.2.5`, 4 under
+`fs-configuration-manager`, and the rest across `call-manager-api`,
+`esl-manager`, `fs-directory-manager`, `tenant-api`, `chat-api`, `video-api`,
+`socket-api`, `socket-presence-api`, `contact-api`, `campaign-api`,
+`odoo-connector` and `composio-connector`. Among them are `default-api`'s
+DIDWW carrier-key backups (`.env.bak.didww-20260829-*`, `.env.bak.didkey-*`),
+its master-OTP, IP-allowlist and captcha backups, and the LiveKit and SIP
+families under `/opt/fs-xml-api-1.2.5`. **Any account on that box can read
+them.**
+
+**Two files are NOT in that group, and the report says so rather than leaving
+a stronger claim standing.** `/var/www/prod/default-api/.env.bak-jwt-20260920-074557`
+— the one written the day `JWT_SECRET` was rotated — and
+`/var/www/prod/notification-api/.env.bak-sendgrid-20260918132021` are both
+`-rw-------`. An earlier draft of this report listed both as world-readable;
+they are not, and `stat` on 181 is the evidence.
+
+This lane did not open any of the 73 — names and permission bits only, on
+purpose. Fix: `chmod 600` the 43, then, separately, have a named person
+compare a **hash, never the value**, of the JWT backup against the current
+secret, because a 0600 file still undoes a rotation if it holds the old key.
+Full inventory: run section `s6-181` and read `tests/platform/evidence/`.
 
 ### MEDIUM
 
@@ -321,6 +335,24 @@ tests/platform/
   evidence/                     every log this produces (gitignored)
 ```
 
+### What a clean run says today
+
+One `bash tests/platform/run-all.sh`, 22 September, on 215:
+
+```
+  PASS  s1     PASS  s2     PASS  s3s4   FAIL  s5
+  FAIL  s6     FAIL  s6-181 FAIL  s7     PASS  s9
+  PASS  s10    FAIL  l1l4   FAIL  l5     PASS  f
+  PASS  baseline
+```
+
+**Every one of those six failures is a finding below, not a broken script.**
+The harness is built so a requirement that is not met makes its section red;
+a section that prints a problem and still says PASS is worse than no section
+at all. S5 did exactly that in its first version — it scored only its two
+controls while listing three services that answer strangers — and it is scored
+properly now.
+
 **Four faults the controls caught before they became false results**, written
 into the scripts so the next person does not repeat them:
 
@@ -349,6 +381,8 @@ Branch `build/platform-account-20260921`, in the worktree
 | `8f9fb384` | S2, S3, S4 |
 | `4aa82bfe` | S6, S7, S9, S10, the 181 baseline |
 | `28c48482` | L1, L4, L5, the stress drills, the runner |
+| `34b6e3d3` | This report |
+| *(final)* | S5 scored against its own requirement; the F4 correction below |
 
 **No file in any lane repository was modified.** The only files written outside
 this worktree are `platform-api/tests/.mysql-password` (gitignored, mode 600,
