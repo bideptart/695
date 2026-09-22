@@ -2,11 +2,11 @@
 Captain Voice Agent — LiveKit worker.
 
 Pipeline per call:
-  Twilio SIP participant → Silero VAD → LiveKit Inference STT → LiveKit Inference LLM → LiveKit Inference TTS
+  FreeSWITCH SIP → LiveKit Cloud SIP trunk → Silero VAD → Deepgram STT → OpenAI LLM → Cartesia TTS
                                                                           ↓
-                                                          Captain KB (faq_lookup via Rails)
+                                                          Captain KB (faq_lookup via captain-api)
                                                           Composio tools (via Composio sidecar)
-                                                          Human handoff (via Rails + Twilio redirect)
+                                                          Human handoff (via FreeSWITCH ESL uuid_transfer)
 
 Run in dev:    python agent.py dev
 Run in prod:   python agent.py start
@@ -83,6 +83,7 @@ class CaptainVoiceAgent(Agent):
             query=query,
             assistant_id=self._assistant_id,
             company_uuid=self._company_uuid,
+            conversation_id=self._conversation_id,
         )
 
     # ------------------------------------------------------------------
@@ -484,6 +485,7 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
             logger.warning("Transcript capture error: %s", exc)
 
     await session.start(agent, room=ctx.room)
+    call_started = time.monotonic()
 
     # Recording disabled for now
     egress_id = None
@@ -509,6 +511,9 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
     for task in pending:
         task.cancel()
 
+    # The AI's part of the call ends here; the hold message, transfer and wait for the SIP BYE are not AI talk time.
+    ai_ended = time.monotonic()
+
     if end_call_event.is_set():
         logger.info("End call requested, disconnecting: room=%s", ctx.room.name)
         await asyncio.sleep(1.5)  # Let the goodbye TTS finish
@@ -528,7 +533,14 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
         # Instruct FreeSWITCH (via esl-manager) to bridge the call leg to the
         # human transfer number. This triggers a uuid_transfer which causes
         # FreeSWITCH to send a SIP BYE to the LiveKit trunk leg.
-        if freeswitch_uuid and transfer_number:
+        if not transfer_number:
+            logger.warning("No transfer_number configured for this voice channel — cannot transfer.")
+            await session.say(
+                "I'm sorry, I'm unable to transfer your call at this time. "
+                "Please call back and ask to speak with a team member.",
+                add_to_chat_ctx=False,
+            )
+        elif freeswitch_uuid:
             try:
                 transferred = await captain.freeswitch_transfer(
                     freeswitch_uuid=freeswitch_uuid,
@@ -543,11 +555,8 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
             except Exception as exc:
                 logger.error("FreeSWITCH transfer exception: %s", exc)
         else:
-            if not freeswitch_uuid:
-                logger.warning("No FreeSWITCH UUID in SIP attrs — cannot transfer. "
-                               "Check that X-AiSessionId header reaches LiveKit.")
-            if not transfer_number:
-                logger.warning("No transfer_number configured for this inbox — caller will be dropped.")
+            logger.warning("No FreeSWITCH UUID in SIP attrs — cannot transfer. "
+                           "Check that X-AiSessionId header reaches LiveKit.")
 
         try:
             # Wait for FreeSWITCH to send SIP BYE after the uuid_transfer.
@@ -568,7 +577,8 @@ async def _run_call(ctx: JobContext, captain: CaptainClient):
             conversation_id=conversation_id,
             company_uuid=company_uuid,
             recording_url=recording_url or '',
-            duration=duration or 0,
+            # Recording is off, so the AI session clock is the only duration there is.
+            duration=duration or max(1, int(ai_ended - call_started)),
             transcript=transcript,
         )
 

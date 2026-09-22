@@ -40,10 +40,15 @@ class CaptainClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def faq_search(self, *, query: str, assistant_id: int, company_uuid: str) -> str:
+    async def faq_search(self, *, query: str, assistant_id: int, company_uuid: str, conversation_id: int = 0) -> str:
         resp = await self._client.get(
             f"{self._base_url}/internal/captain/voice/faq_search",
-            params={"query": query, "assistant_id": assistant_id, "company_uuid": company_uuid},
+            params={
+                "query": query,
+                "assistant_id": assistant_id,
+                "company_uuid": company_uuid,
+                "conversation_id": conversation_id,
+            },
         )
         if not resp.is_success:
             logger.warning("FAQ search failed: %s %s", resp.status_code, resp.text)
