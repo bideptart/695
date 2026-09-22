@@ -236,6 +236,29 @@
       ]
     },
     {
+      "path": "dist/routers/campaignRoute.js",
+      "live_md5": "f3cf7e797ca65c9f4fb43af2f0edc07a",
+      "live_read": "181 on 21 September 2026, re-read on 22 September at 07:58 and again at 13:13 UTC: unchanged at all three",
+      "_why_here": "It has ONE package on it, so it was never a candidate for the two-packages-pin-each-other check this table exists for. It is here because the 22 September outage came out of a file whose produced bytes nobody had measured: campaignRoute.js was declared also_written in docs/deploy-order.json, had no ladder row, and the patcher wrote it with the guard's require BELOW the route that used it. A single-package file still has a position and a produced md5, and both are now checkable. See DEPLOY-CHAINS row 12a.",
+      "_live_today": "181 carries f3cf7e79 at 13:13 UTC on 22 September. The deployer restored it from campaignRoute.js.bak-queuescope-20260922-125458 after the crash loop, so the LIVE position and the ORDER's position are the same bytes. Hop 2 is applied to the other five of its six files; re-running the patcher there moves this file and nothing else.",
+      "order": [
+        {
+          "package": "contact-center-authz/queue-scope-guard",
+          "step": "3",
+          "patcher": "../contact-center-authz/patch_queue_scope_guard.py",
+          "pin_symbol": "\"routers/campaignRoute.js\": {",
+          "position_md5": "f3cf7e797ca65c9f4fb43af2f0edc07a",
+          "produces_md5": "2fb8b49946063191fd0cc822945631ad",
+          "note": "2fb8b499 is the FIXED patcher's output: the guard's require lands after campaignController_1 on line 17, above the guarded route on line 87. The pre-fix patcher produced 7d6bd900, which put the require on line 134 and the use on line 86 - a temporal dead zone that passes node --check and crash-loops the API at module load. 7d6bd900 is in no accepted set and never will be; scripts/module-load-gate.cjs is what catches its shape.",
+          "accepts": {
+            "f3cf7e797ca65c9f4fb43af2f0edc07a": {
+              "after": []
+            }
+          }
+        }
+      ]
+    },
+    {
       "path": "dist/controllers/Tenant/TenantController.js",
       "live_md5": "11feac22cf68cb5936042a59c4bfab0f",
       "live_read": "181 on 21 September 2026, re-read on 22 September at 07:58 UTC: unchanged",

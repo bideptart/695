@@ -131,6 +131,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 10 | e11 admin-scope-provenance | `helpers/adminScope.js` | `d666440a` | `70007c1b` |
 | 11 | e12 admin-scope-route-rules | `services/AdminScopeService.js` | `3cf64a4f` | `1c3ffc70` |
 | 12 | `contact-center-authz` queue-scope guard | `routers/tenantRoute.js` | `37524bfa` | `2d69373d` |
+| 12a | **(same package, same run) — new row, 22 Sep, see the incident note** | `routers/campaignRoute.js` | `f3cf7e79` | **`2fb8b499`** |
 | 13 | e13 tenant-report-permission ⚠ see the note below the table | `routers/tenantRoute.js` | `2d69373d` | `2431c607` |
 | 14 | `contact-center-authz` queue-series scope | `controllers/Tenant/TenantController.js` | `11feac22` | `94401c96` |
 | 14a | **`d6-menu-delete-keeps-routing` — Step 5c, new in phase 8** | `controllers/Tenant/TenantController.js` | `94401c96` | **`aec06e54`** |
@@ -249,6 +250,57 @@ the two MySQL steps of `audit-outcome`, C12's migrations and reports, the two
 C12 switch hops and `contact-center-authz`'s socket half. Each one says why in
 writing, the count is asserted, and the run prints the list. That is a named
 and counted gap, not an invisible one.
+
+### Row 12a — the row that was not here, and the outage that came of it
+
+**Added 22 September 2026, after the incident.**
+
+`routers/campaignRoute.js` is the sixth of the six files `contact-center-authz`
+writes, and until now it had no row of its own — it was declared `also_written`
+in `docs/deploy-order.json` and its produced bytes were never measured or
+published anywhere. It now has one, because a file whose output nobody has
+measured is a file nobody can check.
+
+**What went wrong.** `patch_queue_scope_guard.py` inserted the guard's `require`
+after the LAST top-level `require` in the file. `campaignRoute.js` has two of
+them *below* its routes, under a "compliance/report added 2026-09-06" comment.
+The emitted file therefore read `WorkdayPermissionGuard_1` at line 86 and only
+defined it at line 134 — a temporal dead zone. The file parses, so `node
+--check` passed and the package's dry run passed. `pm2 reload default-api` at
+**13:04:42** loaded it:
+
+```
+ReferenceError: Cannot access 'WorkdayPermissionGuard_1' before initialization
+    at Object.<anonymous> (dist/routers/campaignRoute.js:86:119)
+```
+
+default-api crash-looped, restarts **183 → 226**, and the API did not answer for
+about **70 seconds**. The deployer restored the file from this patcher's own
+backup (`campaignRoute.js.bak-queuescope-20260922-125458`, md5 `f3cf7e79`) and
+reloaded at **13:05:31**, pid 2238253, stable.
+
+**What is fixed.** The anchor is now the last top-level `require` *above the
+first route*, and the patcher reads the finished text back and refuses unless
+the define precedes every use. The other three router files are unaffected —
+their last require was already above their first route, so their published md5s
+are unchanged. The produced bytes were measured twice and agree: once from the
+07:58 pre-deploy closure this ladder is pinned against, once from a replica of
+181's 13:13 bytes. **`f3cf7e79` → `2fb8b499`.**
+
+**And a gate, because a pin would not have caught this.** `node --check` cannot
+see a temporal dead zone; only loading the module can.
+`scripts/module-load-gate.cjs` requires every router the app mounts and every
+file the ORDER names, with the npm boundary stubbed, and fails on any throw.
+`prove-deploy-chains.sh` §4b runs it on the fully patched replica, with a
+planted-dead-zone control that must fail. Run against the exact 13:04 bytes
+(rebuilt from the pre-fix patcher at branch tip `642f9fde`, md5 `7d6bd900`), it
+exits 1 with the error above; `node --check` on the same file exits 0.
+
+**Where 181 is, as of 13:13 UTC on 22 September.** Hop 2 is applied to **five**
+of its six files and `campaignRoute.js` is pristine at `f3cf7e79`. Re-running
+the patcher there is a no-op on the five and writes only the sixth: its
+idempotence is decided per file and printed as a plan before anything is
+written.
 
 ### Rows 12, 13 and 31 — the two corrections made on deploy day
 

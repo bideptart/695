@@ -33,6 +33,15 @@
  *   6. A `skipped` rung must stay RE-INSERTABLE: it still takes its
  *      predecessor's output, and its own output is still in its successor's
  *      accepted set. Skipping a step must not need a re-cut to undo.
+ *   7. Added 22 September 2026, after the outage. A rung that says what bytes
+ *      it PRODUCES must have that pair published in
+ *      docs/DEPLOY-CHAINS-RC2-2026-09-21.md, which is the document a developer
+ *      opens on deploy day. `routers/campaignRoute.js` had no row there and no
+ *      produced md5 anywhere, because it was `also_written` by a package whose
+ *      ladder row is on a different file — so the bytes the patcher made for
+ *      it were never measured by anybody, and the ones it did make crash-looped
+ *      default-api. Rules 1-6 are all about files two packages share; this one
+ *      is about a file only ONE package writes, which is the gap that bit.
  *
  * THE CONTROLS, and they are the point of the file. The same checker is run
  * over `_control` - the two pin sets as they stood at branch tip 287a34db -
@@ -47,7 +56,15 @@ const path = require('path');
 const assert = require('assert');
 
 const PKGS = path.join(__dirname, '..');
+const REPO = path.resolve(PKGS, '..', '..');
 const ORDER = JSON.parse(fs.readFileSync(path.join(__dirname, 'live-file-deploy-order.json'), 'utf8'));
+const CHAINS_PATH = path.join(REPO, 'docs', 'DEPLOY-CHAINS-RC2-2026-09-21.md');
+const CHAINS = fs.existsSync(CHAINS_PATH) ? fs.readFileSync(CHAINS_PATH, 'utf8').split('\n') : null;
+
+/** A before -> after pair is PUBLISHED if one line of the ladder document
+ *  carries both, which is what a table row is. */
+const publishedPair = (from, to) =>
+  CHAINS !== null && CHAINS.some((line) => line.includes(from.slice(0, 8)) && line.includes(to.slice(0, 8)));
 
 let passed = 0;
 let failed = 0;
@@ -232,6 +249,34 @@ for (const file of ORDER.files) {
     ok(`${rung.package}: and this table names no pin the patcher does not carry`,
       extra.length === 0, extra.join(', '));
   }
+}
+
+/* ---- 7. the bytes a rung produces have to be PUBLISHED ------------------ */
+
+ok('docs/DEPLOY-CHAINS-RC2-2026-09-21.md is readable', CHAINS !== null,
+  `${CHAINS_PATH} is not on this disk, so this rule's zero would mean nothing`);
+
+if (CHAINS !== null) {
+  for (const file of ORDER.files) {
+    for (const rung of file.order) {
+      if (!rung.position_md5 || !rung.produces_md5) continue;
+      ok(`${file.path}: ${rung.package}'s ${rung.position_md5.slice(0, 8)} -> `
+        + `${rung.produces_md5.slice(0, 8)} has a row in DEPLOY-CHAINS`,
+        publishedPair(rung.position_md5, rung.produces_md5),
+        'the deploy-day document does not carry this hop, so nobody re-running it '
+        + 'would know what bytes to expect');
+      ok(`${file.path}: ${rung.package} does not claim to produce what it consumes`,
+        rung.position_md5 !== rung.produces_md5);
+    }
+  }
+  /* THE CONTROL. A pair nobody published must be reported as unpublished, or a
+     green from the rule above would only mean "the search matches anything". */
+  ok('CONTROL: a pair that is in no row reads as unpublished',
+    !publishedPair('ffffffffffffffffffffffffffffffff', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'));
+  /* And the same search FINDS one that is there - row 12a, the row this rule
+     was written for. */
+  ok('CONTROL: the same search finds row 12a, which is there',
+    publishedPair('f3cf7e797ca65c9f4fb43af2f0edc07a', '2fb8b49946063191fd0cc822945631ad'));
 }
 
 /* ---- THE CONTROL: the pin sets that stopped the deploy ----------------- */

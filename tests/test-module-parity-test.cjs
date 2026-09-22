@@ -110,6 +110,7 @@ const DECLARED = new Map([
   ['21c49b549b22d642db3b8271cc277a3e', 'UserController.js after C7 then C6b/user, on 181’s 21 Sep bytes; the patched file is produced on the host, not stored here'],
   ['7039913a66eff03573243950c20b8c16', 'crm-integration-api as MEASURED on 181 before the patch; a live byte, not a tree file'],
   ['d30bd3c62170185e8edf1d673e73007d', 'UserController.js after C7 and before C6b/user — a mid-chain result the test produces itself'],
+  ['2fb8b49946063191fd0cc822945631ad', 'campaignRoute.js after contact-center-authz’s queue-scope guard — the RESULT the test produces from 181’s f3cf7e79, and the pin that did not exist on 22 Sep when the pre-fix bytes crash-looped default-api. DEPLOY-CHAINS row 12a'],
 ]);
 
 const testFiles = [];
