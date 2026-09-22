@@ -4,7 +4,21 @@
 deployed.** For the owner's developer to run **after the owner has approved**,
 with the auditor watching. The builder runs none of it.
 
-Everything was built and tested on **215** (`134.119.214.215`). The target is
+Everything was built and tested on **215** (`134.119.214.215`).
+
+**The Go toolchain on 215 is not on `PATH`.** The 22 September audit could not
+compile or run either Go bundle for that reason. It is at
+`/usr/local/go/bin/go` (go1.23.12):
+
+```
+export PATH=/usr/local/go/bin:$PATH
+cd <worktree> && go build ./... && go vet ./... && go test -race ./...
+```
+
+For `fs-xml-api` use `./internal/...`: `main.go` imports the private
+`bitbucket.org/capanicus/monorepo`, which cannot be fetched from 215.
+For the Python suite: `cd /home/ucaas/UCAAS/mcm-repos/dialplan-router &&
+.venv/bin/python -m pytest tests -q`. The target is
 **181** (`104.194.8.181`, hostname `reliablesite`, ssh alias `mcm-api-new`),
 which was read-only for the whole of this work.
 
@@ -34,12 +48,24 @@ Each step is reversible on its own. The order is not optional.
 
 | # | Step | Where it lives | Reversal |
 |---|---|---|---|
+| 0 | **Set `ADMISSION_MODE=shadow`** in `/opt/call-manager-api/.env` **before** step 3 | one line in a `.env` | remove the line — but then step 3 defaults to shadow anyway |
 | 1 | `companies.service_status` column | `call-manager-api/migrations/20260921_02_*.up.sql` | its `.down.sql` |
 | 2 | `emergency_numbers` table and seed | `call-manager-api/migrations/20260921_01_*.up.sql` | its `.down.sql` |
-| 3 | **call-manager-api** binary | build on 215, back up, copy, `systemctl restart call-manager-api` | restore the backup |
+| 3 | **call-manager-api** binary, in SHADOW mode | build on 215, back up, copy, `systemctl restart call-manager-api` | `ADMISSION_MODE=off` and restart, then restore the backup |
 | 4 | **dialplan-router** patch, in SHADOW mode | `dialplan-router/apply-admission.sh mcm-api-new` | `ADMISSION_MODE=off`, then the `.bak-admission-*` file |
 | 5 | Lua prompt map | `fs-xml-api/delivery/lua/` | restore the `.bak-pa3-*` file |
 | 6 | fs-xml-api (Go) | **only if somebody has decided it replaces the Python router** | restore the backup |
+
+**The 22 September audit was right about step 3 and it has been fixed.** As
+written the first time, step 3 installed a binary that refused unconditionally,
+in front of every consumer of `/v1/rates` at once — including `esl-manager`,
+the busiest consumer and the only outbound path the agent dialler uses — with
+"restore the old binary" as the only reversal. `ACCOUNT_SUSPENDED`,
+`ACCOUNT_RESTRICTED` and `INSUFFICIENT_BALANCE` did not exist on this platform
+before this work, so that was three brand-new refusals turned on for everybody
+in one binary swap. `call-manager-api` now has the same `ADMISSION_MODE` flag
+the router has, and defaults to `shadow` when the variable is unset, so a
+forgotten `.env` line is safe rather than dangerous.
 
 Why this order:
 
@@ -83,13 +109,30 @@ asks. `esl-manager` still makes its own — see `OUTSTANDING.md` §1.
 
 ## Shadow, then enforce
 
-`ADMISSION_MODE` in `/opt/fs-xml-api-1.2.5/.env`. Default **shadow**.
+`ADMISSION_MODE` lives in **three** places and all three default to **shadow**
+when unset:
+
+| Service | File | What the flag governs |
+|---|---|---|
+| `call-manager-api` | `/opt/call-manager-api/.env` | whether `/v1/rates` returns a refusal or an allow carrying `would_refuse` |
+| `dialplan-router` | `/opt/fs-xml-api-1.2.5/.env` | whether the Python router refuses an ordinary outbound call |
+| `fs-xml-api` (Go, not installed) | its own `.env` | whether it acts on the three service-state refusals |
+
+Set them together. `call-manager-api` in `enforce` with the router in `shadow`
+still refuses, because the refusal is decided upstream — the router only sees
+an allow or a refusal, and in shadow it lets the refusal through as an allow
+and logs it. The safe combination while reading logs is **all three in
+shadow**.
 
 | Mode | What it does |
 |---|---|
-| `off` | Byte-identical to the unpatched router for every non-emergency call. A golden test proves it over a fixture set of 17 requests |
-| `shadow` | Logs `admission.would_refuse` with the company, reason and destination class. **Refuses nothing.** Also byte-identical |
+| `off` | Decides nothing and logs nothing. Byte-identical to the unpatched router for every non-emergency call; a golden test proves it over a fixture set of 17 requests |
+| `shadow` | Decides, logs `admission.would_refuse` with the company, reason and destination class, and **allows the call**. Also byte-identical output |
 | `enforce` | Refuses |
+
+Anything unrecognised — an empty value, a typo like `enfroce`, `true`, `1` —
+reads as **shadow** in all three services, never as enforce. A mistake in a
+`.env` file must not start refusing calls. There is a test for that in each.
 
 The emergency branch is **not** behind the flag, in any mode. Emergency-first is
 a correctness fix, not a policy to trial.
@@ -100,9 +143,9 @@ a correctness fix, not a policy to trial.
 2. **Make the control call first**: an ordinary outside number from a handset.
    It must connect via `sofia/external-carrier` exactly as before. If ordinary
    calling breaks, roll back immediately and stop.
-3. Leave it for a week. Then read what it would have done:
+3. Leave it for a week. Then read what BOTH services would have done:
    ```
-   journalctl -u fs-xml-api --since '7 days ago' --no-pager \
+   journalctl -u call-manager-api -u fs-xml-api --since '7 days ago' --no-pager \
      | grep admission.would_refuse \
      | python3 -c "import sys,json,collections;
    c=collections.Counter();
