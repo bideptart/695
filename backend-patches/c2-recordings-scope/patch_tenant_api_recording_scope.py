@@ -549,9 +549,13 @@ def main():
                         help="the default: decide everything, write nothing")
     parser.add_argument("--apply", action="store_true", help="write (default is a dry run)")
     parser.add_argument("--rollback", action="store_true", help="undo a previous --apply")
+    # Needed when the patcher is fed over stdin, where __file__ is /dev/stdin and
+    # install/ cannot be found beside it.
+    parser.add_argument("--package", default=None,
+                        help="the directory holding install/ (default: beside this script)")
     args = parser.parse_args()
 
-    package = os.path.dirname(os.path.abspath(__file__))
+    package = args.package or os.path.dirname(os.path.abspath(__file__))
 
     def log(message):
         print(message)
