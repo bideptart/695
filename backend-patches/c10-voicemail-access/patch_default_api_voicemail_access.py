@@ -85,25 +85,64 @@ INSTALL = {
 
 # Every md5 below was MEASURED, by running the named package against a local
 # copy of the real live bytes read from 104.194.8.181 on 21 September 2026.
+#
+# RE-CUT 22 September 2026, deploy day. An accepted md5 stands for a POSITION,
+# and a position is the set of packages the ORDER has already put on this file
+# when this patcher's turn comes. Two entries here stood for no position the
+# ORDER can produce - they were photographs of trees somebody had built by hand
+# - and both are removed, by name and with the reason:
+#
+#   mediaRoute.js  85e0829f  "after c10-voicemail-levels listen-grant" ALONE.
+#     c2-recordings-scope is hop 1 on this file and listen-grant is hop 2, so
+#     listen-grant-without-c2 cannot happen. DEPLOY-CHAINS-RC2 section "2. Pins
+#     that were photographs" added c6c9abae and left this one behind.
+#   tenantRoute.js 2d69373d  "after contact-center-authz queue-scope guard"
+#     ALONE. cc-authz is hop 1 and c1-guard-dist e13 is hop 2, both at Step 3;
+#     this patcher runs at Step 8, by which time e13 has always run.
+#
+# `backend-patches/default-api/tests/live-file-deploy-order.json` now carries
+# both of these files and `pin-set-order-consistency.test.cjs` keeps the pre-fix
+# sets as the control it must still report.
 ACCEPTED = {
     ROUTER: {
         "460c4100ae346bbf650509a31f8d818e": "live on 181, no package applied",
+        # THE STAGE 1 POSITION, and the bytes 181 is on today: c10-voicemail-
+        # levels' listen-grant is SKIPPED-BY-DESIGN until the role-tree
+        # migration mints voicemail.action.mailbox_listen (RC2 section 3 step 8).
         "b00e289384dc91dd1a5027e4e495b90c": "after c2-recordings-scope",
-        "85e0829f42d82e4cc883dd1b69b4cd83": "after c10-voicemail-levels listen-grant",
         # Measured in RC2 phase 3 by replaying the whole consolidated order on
         # one replica of 181's 21 Sep bytes. This is where the deploy order
-        # actually puts this file: BOTH predecessors, not one of them.
+        # puts this file once listen-grant is un-skipped: BOTH predecessors.
         "c6c9abae9ffea5d0fb2be0cb89cb4240":
             "after c2-recordings-scope AND c10-voicemail-levels listen-grant",
     },
     TENANT_ROUTER: {
         "37524bfa48a28e9d5a3dd9634c81bb16": "live on 181, no package applied",
-        "2d69373d699ab361d8b8488e4eabc4c8": "after contact-center-authz queue-scope guard",
         "2431c607fe3bce442e7f74ed44b1a235":
             "after contact-center-authz queue-scope guard AND c1-guard-dist step 13",
     },
     POLICY: {
         "e06238327f75d76063d294954c2acd57": "live on 181; no other package patches this file",
+    },
+}
+
+# Positions that are REAL - somebody measured them on a real host - but that the
+# ORDER cannot produce. They are refused like any other foreign md5; the only
+# difference is that the refusal says which step was skipped and how to get back
+# on the order, instead of inviting a re-cut that would bless the mistake.
+OFF_ORDER = {
+    TENANT_ROUTER: {
+        "e1edd1756a337ddda26584b4972674b5": (
+            "c1-guard-dist e13 tenant-report-permission applied to the PRISTINE file, "
+            "without contact-center-authz's queue-scope guard. Measured on 181 on "
+            "22 September 2026. The ORDER puts cc-authz FIRST on this file "
+            "(DEPLOY-CHAINS-RC2 rows 12 and 13, and cc-authz's own "
+            "SUCCESSOR_MARKERS_READ_ONLY names e13 as its successor), so cc-authz "
+            "can no longer be applied over these bytes at all. Get back on the "
+            "order: apply-tenant-report-permission.sh --rollback (back to "
+            "37524bfa), patch_queue_scope_guard.py --apply (to 2d69373d), "
+            "apply-tenant-report-permission.sh --apply (to 2431c607)."
+        ),
     },
 }
 
@@ -287,6 +326,14 @@ def plan_file(root, rel, log, previous):
 
     digest = md5(path)
     if digest not in ACCEPTED[rel]:
+        off = OFF_ORDER.get(rel, {}).get(digest)
+        if off:
+            log("  REFUSED %s: md5 %s is a KNOWN OFF-ORDER position." % (rel, digest))
+            for line in off.split(". "):
+                log("          %s" % line.strip().rstrip(".") + ".")
+            log("          This is an ORDERING mistake, not a stale patcher.")
+            log("          Do NOT re-cut this pin.")
+            return "foreign"
         log("  REFUSED %s: md5 %s is in none of the positions this patcher knows:" % (rel, digest))
         for known, why in ACCEPTED[rel].items():
             log("          %s  %s" % (known, why))

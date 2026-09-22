@@ -596,6 +596,82 @@ roll python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_retention_swee
 hop "c6 queue retention after C10" "default-api/dist/services/RetentionSweepService.js" "-" \
   python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_queue_retention.py" --root "$DA" --apply
 roll python3 "$BP/default-api/c6-governed-writers/patchers/patch_c6_queue_retention.py" --root "$DA" --rollback
+note ""
+note "  THE STAGE 1 POSITION, with c10's listen-grant SKIPPED-BY-DESIGN."
+note "  listen-grant is a bare RequirePermission('voicemail.action.mailbox_listen')"
+note "  with no scope switch, and that key is in 0 role trees on 181 (control:"
+note "  permission LIKE '%reports%' = 24 rows), so applying it refuses every"
+note "  voicemail playback for every customer. Only the role-tree migration mints"
+note "  it, and that is sandbox-only. So the rung is skipped and the ORDER hands"
+note "  c10-voicemail-access b00e2893 instead of c6c9abae. This control proves"
+note "  the hop AT THAT POSITION, on a copy, before the main ladder goes on to"
+note "  prove the un-skipped one. RC2 section 3 step 8."
+STAGE1="$WORK/stage1-listen-grant-skipped"
+under_work "$STAGE1"
+rm -rf "$STAGE1"
+mkdir -p "$STAGE1"
+cp -a "$R/default-api" "$STAGE1/"
+S1D="$STAGE1/default-api/dist"
+check "stage1: mediaRoute.js is on the Stage 1 bytes" \
+  "b00e289384dc91dd1a5027e4e495b90c" "$(md5 "$S1D/routers/mediaRoute.js")"
+check "stage1: tenantRoute.js is on its ORDER position" \
+  "2431c607fe3bce442e7f74ed44b1a235" "$(md5 "$S1D/routers/tenantRoute.js")"
+check "stage1: SitePolicyController.js is untouched" \
+  "e06238327f75d76063d294954c2acd57" "$(md5 "$S1D/controllers/SitePolicyController.js")"
+python3 "$BP/c10-voicemail-access/patch_default_api_voicemail_access.py" --root "$S1D" --apply \
+  > "$LOGS/stage1-voicemail-access.log" 2>&1
+check "stage1: c10-voicemail-access exit 0" "0" "$?"
+check "stage1: mediaRoute.js post-md5" \
+  "f1f503c22e42e9fa6b0357945116c196" "$(md5 "$S1D/routers/mediaRoute.js")"
+check "stage1: tenantRoute.js post-md5" \
+  "8abe4a6e551d970204c2693bca6a91eb" "$(md5 "$S1D/routers/tenantRoute.js")"
+check "stage1: SitePolicyController.js post-md5" \
+  "8af1e00e11742f7d14463c5adb6ee47e" "$(md5 "$S1D/controllers/SitePolicyController.js")"
+for f in routers/mediaRoute.js routers/tenantRoute.js controllers/SitePolicyController.js \
+         helpers/voicemailScope.js services/VoicemailScopeService.js \
+         middlewares/VoicemailScopeGuard.js; do
+  node --check "$S1D/$f" > "$LOGS/stage1-nodecheck.log" 2>&1
+  check "stage1: node --check $f" "0" "$?"
+done
+python3 "$BP/c10-voicemail-access/patch_default_api_voicemail_access.py" --root "$S1D" --rollback \
+  > "$LOGS/stage1-voicemail-access-rollback.log" 2>&1
+check "stage1: rollback exit 0" "0" "$?"
+check "stage1: rollback puts mediaRoute.js back" \
+  "b00e289384dc91dd1a5027e4e495b90c" "$(md5 "$S1D/routers/mediaRoute.js")"
+note ""
+note "  THE OFF-ORDER CONTROL. 181 carries e1edd175 on tenantRoute.js: e13"
+note "  applied to the PRISTINE file, without contact-center-authz. Reproduced"
+note "  here from the committed pristine bytes, and then BOTH packages must"
+note "  refuse it - cc-authz because e13 is its successor, c10-voicemail-access"
+note "  because the position is not one the order produces."
+OFFORDER="$WORK/off-order-control"
+under_work "$OFFORDER"
+rm -rf "$OFFORDER"
+mkdir -p "$OFFORDER"
+cp -a "$ORIG/default-api" "$OFFORDER/"
+OOD="$OFFORDER/default-api/dist"
+check "off-order: starts from the pristine tenantRoute.js" \
+  "37524bfa48a28e9d5a3dd9634c81bb16" "$(md5 "$OOD/routers/tenantRoute.js")"
+bash "$BPC1/apply-tenant-report-permission.sh" --apply --root "$OOD" \
+  > "$LOGS/off-order-e13.log" 2>&1
+check "off-order: e13 alone reproduces the bytes 181 is on" \
+  "e1edd1756a337ddda26584b4972674b5" "$(md5 "$OOD/routers/tenantRoute.js")"
+ood_before="$(md5 "$OOD/routers/tenantRoute.js")"
+python3 "$BP/contact-center-authz/patch_queue_scope_guard.py" --root "$OOD" --apply \
+  > "$LOGS/off-order-ccauthz.log" 2>&1
+check "off-order: cc-authz refuses, exit 3" "3" "$?"
+check "off-order: cc-authz moved no bytes" "$ood_before" "$(md5 "$OOD/routers/tenantRoute.js")"
+grep -q "ORDERING mistake" "$LOGS/off-order-ccauthz.log"
+check "off-order: and it says ORDERING, not drift" "0" "$?"
+python3 "$BP/c10-voicemail-access/patch_default_api_voicemail_access.py" --root "$OOD" \
+  > "$LOGS/off-order-voicemail-access.log" 2>&1
+grep -q "KNOWN OFF-ORDER position" "$LOGS/off-order-voicemail-access.log"
+check "off-order: c10-voicemail-access names it off-order" "0" "$?"
+grep -q "Do NOT re-cut this pin" "$LOGS/off-order-voicemail-access.log"
+check "off-order: and tells the deployer not to re-cut the pin" "0" "$?"
+check "off-order: c10-voicemail-access moved no bytes" "$ood_before" "$(md5 "$OOD/routers/tenantRoute.js")"
+note ""
+
 hop "c10 listen grant" "default-api/dist/routers/mediaRoute.js" \
   "b00e289384dc91dd1a5027e4e495b90c" \
   python3 "$BP/c10-voicemail-levels/patchers/patch_default_api_voicemail_listen_grant.py" --root "$DA" --apply

@@ -2,6 +2,8 @@
   "_what": "THE ORDER TABLE, machine readable. One entry per live file that MORE THAN ONE pinning package writes. Read with pin-set-order-consistency.test.cjs.",
   "_why": "Stage 1 stopped at Step 5b on 22 Sep 2026 because c7-delete-keeps-routing and patch_c6b_user_controller.py each pinned the other as its PREDECESSOR. Both packages passed every test they had; neither could see the other. The contradiction only exists between a package's accepted set and the ORDER, so it is only checkable here.",
   "_rule": "Every md5 a package accepts stands for a POSITION, and a position is the set of packages already applied to that file. That set must be a subset of the packages the ORDER puts BEFORE this one. A package must also accept its own ORDER position. `after` lists the predecessors each accepted md5 stands for, by the `package` names below; [] means the untouched live file.",
+  "_rule_reachable": "Added 22 Sep 2026. A position must also be one the ORDER can actually LEAVE THE FILE IN: the set of packages applied when the deploy is partway down this file's ladder, which is a PREFIX of the rung list, with any rung marked `skipped` optionally absent. A position that names a later package while omitting an earlier one is a photograph of a tree somebody built by hand, not a position, and it lets a package proceed at a moment the order never reaches. Where such a pin is knowingly kept, the entry carries `order_reachable: false` and a `why` sentence; an undeclared one FAILS.",
+  "_rule_skipped": "A rung marked `skipped` is bypassed for chain continuity - its predecessor hands the bytes straight to its successor - but it must stay RE-INSERTABLE: its own `position_md5` is still its predecessor's `produces_md5`, and its `produces_md5` must still be in its successor's accepted set, so un-skipping it later needs no re-cut.",
   "_source": "docs/RELEASE-CANDIDATE-RC2-2026-09-21.md section 3 for the steps, docs/DEPLOY-CHAINS-RC2-2026-09-21.md for the md5s, and each patcher's own accepted set for the pins. The pins are re-read from the patchers on every run, so this file cannot drift from them without failing.",
   "files": [
     {
@@ -51,7 +53,9 @@
             "d30bd3c62170185e8edf1d673e73007d": {
               "after": [
                 "c7-delete-keeps-routing"
-              ]
+              ],
+              "order_reachable": false,
+              "why": "c7 applied to a BARE UserController.js, with neither c1-settings-privilege nor account-people-truth on it. Measured, but the ORDER puts both of those first, so Stage 1 never leaves the file here. Kept because the patcher still carries it and it was run against 181 this morning; pruning it is a separate change, not a deploy-day one."
             },
             "739699b954badc5439c945acb7652d86": {
               "after": [
@@ -74,7 +78,9 @@
               "after": [
                 "c7-delete-keeps-routing",
                 "c6b/user-controller"
-              ]
+              ],
+              "order_reachable": false,
+              "why": "The same bare-file lineage as d30bd3c6: c7 then c6b/user with neither c1-settings-privilege nor account-people-truth applied. Declared for the same reason and with the same follow-up."
             },
             "1accce1e0444a891679926de2ff83c90": {
               "after": [
@@ -111,6 +117,118 @@
                 "c7-delete-keeps-routing",
                 "c6b/user-controller",
                 "c6b/person-delete-routing"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "dist/routers/mediaRoute.js",
+      "live_md5": "460c4100ae346bbf650509a31f8d818e",
+      "live_read": "181 on 21 September 2026",
+      "live_md5_today": "b00e289384dc91dd1a5027e4e495b90c",
+      "live_today_note": "181 on 22 September 2026 after Step 5's c2-recordings-scope. This is ALSO c10-voicemail-access's Stage 1 position, because the rung between them is skipped.",
+      "order": [
+        {
+          "package": "c2-recordings-scope",
+          "step": "5",
+          "pins_md5": false,
+          "position_md5": "460c4100ae346bbf650509a31f8d818e",
+          "produces_md5": "b00e289384dc91dd1a5027e4e495b90c",
+          "note": "Anchor-matched; it carries no md5 dict this table can read back, so only its position is recorded. Applied to 181 on 22 September."
+        },
+        {
+          "package": "c10-voicemail-levels/listen-grant",
+          "step": "8",
+          "patcher": "../c10-voicemail-levels/patchers/patch_default_api_voicemail_listen_grant.py",
+          "pin_symbol": "KNOWN_MD5S",
+          "position_md5": "b00e289384dc91dd1a5027e4e495b90c",
+          "produces_md5": "c6c9abae9ffea5d0fb2be0cb89cb4240",
+          "skipped": "SKIPPED-BY-DESIGN in Stage 1. It is a bare RequirePermission('voicemail.action.mailbox_listen') with no scope switch, and that key exists in 0 role trees on 181 (positive control on the same query: permission LIKE '%reports%' = 24 rows in mycountrymobile_db.role_features). Only c1-role-model's role-tree migration mints it, and the owner has ruled that migration sandbox-only. Applying it would refuse every voicemail playback for every customer. c10-voicemail-access's VoicemailScopeGuard('listen','file') guards the same one route report-first, so nothing is left unguarded by skipping it. Precondition to un-skip: the role-tree migration has minted the key somewhere it is allowed to land.",
+          "accepts": {
+            "460c4100ae346bbf650509a31f8d818e": {
+              "after": []
+            },
+            "b00e289384dc91dd1a5027e4e495b90c": {
+              "after": [
+                "c2-recordings-scope"
+              ]
+            }
+          }
+        },
+        {
+          "package": "c10-voicemail-access",
+          "step": "8",
+          "patcher": "../c10-voicemail-access/patch_default_api_voicemail_access.py",
+          "pin_symbol": "\n    ROUTER: {",
+          "position_md5": "b00e289384dc91dd1a5027e4e495b90c",
+          "produces_md5": "f1f503c22e42e9fa6b0357945116c196",
+          "produces_md5_if_predecessor_applied": "731ffd59e90a92e44b5b74aeab288671",
+          "note": "Two post-md5s because the rung before it is skipped: f1f503c2 from the Stage 1 position b00e2893, 731ffd59 from c6c9abae once listen-grant is un-skipped. Both measured on 215 against a replica of 181's bytes; scripts/prove-deploy-chains.sh asserts both.",
+          "accepts": {
+            "460c4100ae346bbf650509a31f8d818e": {
+              "after": []
+            },
+            "b00e289384dc91dd1a5027e4e495b90c": {
+              "after": [
+                "c2-recordings-scope"
+              ]
+            },
+            "c6c9abae9ffea5d0fb2be0cb89cb4240": {
+              "after": [
+                "c2-recordings-scope",
+                "c10-voicemail-levels/listen-grant"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "dist/routers/tenantRoute.js",
+      "live_md5": "37524bfa48a28e9d5a3dd9634c81bb16",
+      "live_read": "181 on 21 September 2026",
+      "live_md5_today": "e1edd1756a337ddda26584b4972674b5",
+      "live_today_off_order": true,
+      "live_today_note": "181 on 22 September 2026, and it is OFF the order: c1-guard-dist e13 was applied to the PRISTINE file because RC2 section 3 step 3 never named contact-center-authz's default-api half, although DEPLOY-CHAINS rows 12-13 and the cc-authz patcher's own SUCCESSOR_MARKERS_READ_ONLY both put cc-authz first on this file. Reproduced on 215 from the committed pristine bytes: apply-tenant-report-permission.sh --apply gives exactly e1edd175. cc-authz now exits 3 over these bytes and names e13 as the package to roll back. NO package may accept this md5; get back on the order instead (RC2 section 3 step 3).",
+      "order": [
+        {
+          "package": "contact-center-authz/queue-scope-guard",
+          "step": "3",
+          "patcher": "../contact-center-authz/patch_queue_scope_guard.py",
+          "pin_symbol": "\"routers/tenantRoute.js\": {",
+          "position_md5": "37524bfa48a28e9d5a3dd9634c81bb16",
+          "produces_md5": "2d69373d699ab361d8b8488e4eabc4c8",
+          "accepts": {
+            "37524bfa48a28e9d5a3dd9634c81bb16": {
+              "after": []
+            }
+          }
+        },
+        {
+          "package": "c1-guard-dist/e13-tenant-report-permission",
+          "step": "3",
+          "pins_md5": false,
+          "position_md5": "2d69373d699ab361d8b8488e4eabc4c8",
+          "produces_md5": "2431c607fe3bce442e7f74ed44b1a235",
+          "note": "A shell script over mcmsplice. Its `expected_md5` is PRINTED, not enforced (edits/mcmsplice.py:214-219), which is why it applied happily to the pristine file this morning and left 181 off the order. Only its position is recorded here."
+        },
+        {
+          "package": "c10-voicemail-access",
+          "step": "8",
+          "patcher": "../c10-voicemail-access/patch_default_api_voicemail_access.py",
+          "pin_symbol": "\n    TENANT_ROUTER: {",
+          "position_md5": "2431c607fe3bce442e7f74ed44b1a235",
+          "produces_md5": "8abe4a6e551d970204c2693bca6a91eb",
+          "accepts": {
+            "37524bfa48a28e9d5a3dd9634c81bb16": {
+              "after": []
+            },
+            "2431c607fe3bce442e7f74ed44b1a235": {
+              "after": [
+                "contact-center-authz/queue-scope-guard",
+                "c1-guard-dist/e13-tenant-report-permission"
               ]
             }
           }
@@ -166,6 +284,62 @@
             "after": [
               "c1-settings-privilege",
               "account-people-truth"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "_control_c10_voicemail_access": {
+    "_what": "c10-voicemail-access's accepted sets as the package carried them at branch tip 793261c7, the morning Step 8 refused. The checker must report at least one unreachable position on these. They are NOT a contradiction of the kind _control above holds - nothing here pins its own successor - which is exactly why the first checker would have passed them: this is the SECOND species of bad pin, a position the order never leaves the file in.",
+    "_which_one": "mediaRoute.js 85e0829f, 'after c10-voicemail-levels listen-grant' with c2-recordings-scope absent. c2 is hop 1 on this file and listen-grant is hop 2, so listen-grant-without-c2 is not something the order can produce. Accepting it lets Step 8 proceed at a moment Step 5 has not happened, and c2 would then have to anchor on a line that already carries two later guards.",
+    "path": "dist/routers/mediaRoute.js",
+    "order": [
+      {
+        "package": "c2-recordings-scope",
+        "step": "5",
+        "pins_md5": false,
+        "position_md5": "460c4100ae346bbf650509a31f8d818e",
+        "produces_md5": "b00e289384dc91dd1a5027e4e495b90c"
+      },
+      {
+        "package": "c10-voicemail-levels/listen-grant",
+        "step": "8",
+        "position_md5": "b00e289384dc91dd1a5027e4e495b90c",
+        "produces_md5": "c6c9abae9ffea5d0fb2be0cb89cb4240",
+        "accepts": {
+          "460c4100ae346bbf650509a31f8d818e": {
+            "after": []
+          },
+          "b00e289384dc91dd1a5027e4e495b90c": {
+            "after": [
+              "c2-recordings-scope"
+            ]
+          }
+        }
+      },
+      {
+        "package": "c10-voicemail-access",
+        "step": "8",
+        "position_md5": "c6c9abae9ffea5d0fb2be0cb89cb4240",
+        "accepts": {
+          "460c4100ae346bbf650509a31f8d818e": {
+            "after": []
+          },
+          "b00e289384dc91dd1a5027e4e495b90c": {
+            "after": [
+              "c2-recordings-scope"
+            ]
+          },
+          "85e0829f42d82e4cc883dd1b69b4cd83": {
+            "after": [
+              "c10-voicemail-levels/listen-grant"
+            ]
+          },
+          "c6c9abae9ffea5d0fb2be0cb89cb4240": {
+            "after": [
+              "c2-recordings-scope",
+              "c10-voicemail-levels/listen-grant"
             ]
           }
         }

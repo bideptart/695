@@ -22,11 +22,24 @@
  *      is one chain and not three unrelated hops.
  *   4. The md5 set in the JSON is EXACTLY the set in the patcher's own source.
  *      A pin added to a patcher without a declared position fails here.
+ *   5. Added 22 September 2026, for the SECOND species of bad pin, found when
+ *      Step 8's c10-voicemail-access refused. A position must be one the ORDER
+ *      can actually leave the file in: a PREFIX of the rung list, with any
+ *      `skipped` rung optionally absent. `after: [listen-grant]` on a file
+ *      whose first rung is c2-recordings-scope is a photograph of a tree
+ *      somebody built by hand. Rule 1 cannot see it - listen-grant IS earlier -
+ *      so it needs its own rule. A pin knowingly kept carries
+ *      `order_reachable: false` and a `why`; an undeclared one fails.
+ *   6. A `skipped` rung must stay RE-INSERTABLE: it still takes its
+ *      predecessor's output, and its own output is still in its successor's
+ *      accepted set. Skipping a step must not need a re-cut to undo.
  *
- * THE CONTROL, and it is the point of the file. The same checker is run over
- * `_control`, the two pin sets as they stood at branch tip 287a34db, and it
- * MUST report the contradiction. A checker that passes everything proves
- * nothing.
+ * THE CONTROLS, and they are the point of the file. The same checker is run
+ * over `_control` - the two pin sets as they stood at branch tip 287a34db -
+ * and over `_control_c10_voicemail_access` - c10-voicemail-access's sets as it
+ * carried them at 793261c7. It MUST report both. A checker that passes
+ * everything proves nothing, and the two controls are different species, so
+ * one of them passing is not evidence for the other.
  */
 
 const fs = require('fs');
@@ -73,17 +86,41 @@ const pinsInSource = (file, symbol) => {
  * The whole check, over one file's ORDER. Returns the list of complaints, so
  * the control below can assert there ARE some.
  */
+/** Every package-set the ORDER can leave this file in, as a list of Sets: the
+ *  prefixes of the rung list, and the same prefixes with any `skipped` rung
+ *  left out. `[]` (nothing applied) is the first of them. */
+const reachablePositions = (rungs) => {
+  let sets = [new Set()];
+  const all = [new Set()];
+  for (const rung of rungs) {
+    const next = [];
+    for (const set of sets) {
+      const withIt = new Set(set);
+      withIt.add(rung.package);
+      next.push(withIt);
+      /* a skipped rung may also simply not be there */
+      if (rung.skipped) next.push(new Set(set));
+    }
+    sets = next;
+    for (const set of sets) all.push(set);
+  }
+  return all;
+};
+
+const sameSet = (a, b) => a.size === b.size && [...a].every((v) => b.has(v));
+
 const complaints = (file) => {
   const out = [];
   const rungs = file.order;
+  const reachable = reachablePositions(rungs);
   const seen = [];
   for (const rung of rungs) {
     const before = new Set(seen);
     seen.push(rung.package);
     if (rung.pins_md5 === false) continue;
 
-    /* 1. no accepted position may name a package the ORDER puts LATER. */
     for (const [hash, meta] of Object.entries(rung.accepts || {})) {
+      /* 1. no accepted position may name a package the ORDER puts LATER. */
       for (const predecessor of meta.after) {
         if (!before.has(predecessor)) {
           out.push(
@@ -91,7 +128,27 @@ const complaints = (file) => {
             + `${predecessor} already applied — but the ORDER puts ${predecessor} `
             + `${seen.includes(predecessor) ? 'AFTER' : 'nowhere on'} this file's `
             + `${rung.package}. No single ordering satisfies both.`);
+          continue;
         }
+      }
+
+      /* 5. and it must be a position the ORDER can LEAVE THE FILE IN. */
+      const named = new Set(meta.after);
+      if (meta.order_reachable === false) {
+        if (!String(meta.why || '').trim()) {
+          out.push(
+            `${rung.package} declares ${hash.slice(0, 8)} order_reachable:false `
+            + `with no \`why\`. An unreachable pin that is kept has to say why in writing.`);
+        }
+      } else if (!reachable.some((set) => sameSet(set, named))) {
+        out.push(
+          `${rung.package} accepts ${hash.slice(0, 8)} as a position with `
+          + `[${[...named].join(', ') || 'nothing'}] applied, which is not a position `
+          + `this file's ORDER can be left in — the order is `
+          + `[${rungs.map((r) => r.package + (r.skipped ? ' (skipped)' : '')).join(' -> ')}]. `
+          + `It names a later package while omitting an earlier one, so it is a `
+          + `photograph of a tree built by hand, not a position. Prune it, or declare `
+          + `order_reachable:false with a \`why\`.`);
       }
     }
 
@@ -113,16 +170,54 @@ for (const file of ORDER.files) {
   ok(`${file.path}: no two packages pin each other as predecessor`,
     found.length === 0, found.join('\n        '));
 
-  /* 3. one chain, not three unrelated hops. */
-  const pinning = file.order.filter((r) => r.pins_md5 !== false);
-  for (let i = 1; i < pinning.length; i += 1) {
-    ok(`${file.path}: ${pinning[i - 1].package} hands ${pinning[i].package} the bytes it expects`,
-      pinning[i - 1].produces_md5 === pinning[i].position_md5,
-      `${pinning[i - 1].produces_md5} vs ${pinning[i].position_md5}`);
+  /* 3. one chain, not unrelated hops. A rung that only records its position -
+   *    a shell script with no readable md5 dict - still sits in the ladder, so
+   *    the walk is over EVERY rung, comparing whichever ends are recorded. A
+   *    SKIPPED rung is stepped over: its predecessor hands its successor. */
+  const live = file.order.filter((r) => !r.skipped);
+  for (let i = 1; i < live.length; i += 1) {
+    const prev = live[i - 1];
+    const next = live[i];
+    if (!prev.produces_md5 || !next.position_md5) continue;
+    ok(`${file.path}: ${prev.package} hands ${next.package} the bytes it expects`,
+      prev.produces_md5 === next.position_md5,
+      `${prev.produces_md5} vs ${next.position_md5}`);
+  }
+
+  /* 6. a skipped rung must stay re-insertable. */
+  for (let i = 0; i < file.order.length; i += 1) {
+    const rung = file.order[i];
+    if (!rung.skipped) continue;
+    ok(`${file.path}: ${rung.package} is skipped, and says why in the table`,
+      String(rung.skipped).trim().length > 40, 'a skip needs its reason written down');
+    const prev = file.order[i - 1];
+    const next = file.order[i + 1];
+    if (prev && prev.produces_md5 && rung.position_md5) {
+      ok(`${file.path}: skipped ${rung.package} still takes ${prev.package}'s output`,
+        prev.produces_md5 === rung.position_md5,
+        `${prev.produces_md5} vs ${rung.position_md5}`);
+    }
+    if (next && rung.produces_md5) {
+      ok(`${file.path}: skipped ${rung.package} can be put back without a re-cut — `
+        + `${next.package} still accepts ${rung.produces_md5.slice(0, 8)}`,
+        rung.produces_md5 in (next.accepts || {}));
+    }
+  }
+
+  /* The off-order bytes a live host is sitting on are recorded here so that no
+   * package can quietly grow a pin for them. Getting back on the order is the
+   * fix; blessing the position is not. */
+  if (file.live_today_off_order) {
+    for (const rung of file.order) {
+      ok(`${file.path}: ${rung.package} does not accept the off-order `
+        + `${String(file.live_md5_today).slice(0, 8)} the host is on`,
+        !(file.live_md5_today in (rung.accepts || {})),
+        file.live_today_note);
+    }
   }
 
   /* 4. the JSON cannot drift from the patchers it describes. */
-  for (const rung of pinning) {
+  for (const rung of file.order.filter((r) => r.patcher)) {
     const source = path.join(PKGS, rung.patcher);
     ok(`${rung.package}: its patcher is where the ORDER says`, fs.existsSync(source));
     if (!fs.existsSync(source)) continue;
@@ -152,6 +247,27 @@ for (const file of ORDER.files) {
   ok('  and it catches the other half too: c6b/user refusing its own position',
     found.some((line) => /^c6b\/user-controller does not accept 739699b9/.test(line)));
   if (found.length) console.log(`  the control's complaints:\n    ${found.join('\n    ')}`);
+}
+
+/* ---- THE SECOND CONTROL: the pin set that stopped Step 8 --------------- */
+
+{
+  const control = ORDER._control_c10_voicemail_access;
+  const found = complaints(control);
+  ok('THE SECOND CONTROL: the 793261c7 c10-voicemail-access sets are reported',
+    found.length > 0);
+  ok('  and the report names c10-voicemail-access',
+    found.some((line) => line.startsWith('c10-voicemail-access')));
+  ok('  and it names 85e0829f, the position the order cannot leave the file in',
+    found.some((line) => line.includes('85e0829f')));
+  ok('  and it says what is wrong with it, not just that something is',
+    found.some((line) => /85e0829f.*photograph of a tree built by hand/s.test(line)));
+  /* The other three pins in the same control are reachable, so a checker that
+     simply rejected everything would be caught here. */
+  ok('  and it does NOT report the three positions the order does produce',
+    !found.some((line) => /(460c4100|b00e2893|c6c9abae)/.test(line)),
+    found.join('\n        '));
+  if (found.length) console.log(`  the second control's complaints:\n    ${found.join('\n    ')}`);
 }
 
 console.log(`pin-set order consistency: ${passed} passed, ${failed} failed`);
