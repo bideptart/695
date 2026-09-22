@@ -207,7 +207,37 @@ a console can say *why* a second administrator is being asked for.
 
 ---
 
-## 9. Naming the contract got right, recorded so nobody re-checks
+## 9. Contract 3.4 — `outcome` follows the response, and the audit table needs one invoice rule
+
+**What the contract says.** Section 3.4 lists `admin_action_audit`'s columns
+including `outcome (allowed|refused|pending|error)`, without saying what decides
+it.
+
+**What was built, after audit defect D-PA8-1.** The **final response status**
+decides it: 2xx allowed, 202 pending, 4xx refused, 5xx error, anything else
+fails closed. It used to be the gate's decision, so a request the gate allowed
+and the handler refused was recorded `allowed` with `status_code=403`.
+
+**Correction:** add to 3.4 — *"`outcome` is derived from the response status and
+is written after the response is finalised. `allowed` means, and only means,
+that the request did what it asked. Where the gate allowed a request and the
+handler refused it, `grant_uuid` is set and `outcome` is `refused`."*
+
+## 10. Contract 3.7 — one invoice per customer per period
+
+**What the contract says.** Section 3.7 describes invoices and the ledger but
+sets no uniqueness rule on the invoice itself.
+
+**What was built, after audit defect D-PA7-1.** A UNIQUE on (`company_uuid`,
+`period_start`, `period_end`) for **non-void** invoices, carried by a generated
+column so a voided invoice frees the period. Without it the month-end run billed
+a customer twice for one month and reported `complete`.
+
+**Correction:** add to 3.7 — *"A customer has at most one non-void invoice for
+any one period. Voiding an invoice frees that period to be billed again; it is
+the only way to."*
+
+## 11. Naming the contract got right, recorded so nobody re-checks
 
 These were verified against the real tables and need **no** correction:
 `companies.service_status`, `companies.plan_uuid`, `plans.cost` as a JSON term

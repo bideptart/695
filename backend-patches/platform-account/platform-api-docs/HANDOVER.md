@@ -1,7 +1,8 @@
 # platform-api — handover
 
-**22 September 2026.** Lanes PA-1, PA-6, PA-7 and PA-8, merged into one branch.
-Status: **TESTED**.
+**22 September 2026.** Lanes PA-1, PA-6, PA-7 and PA-8, merged into one branch,
+plus the fixes for every defect the independent audit of the same day raised
+against this service (section 3.5). Status: **TESTED**.
 
 Not CONFIRMED — that word belongs to an auditor, not a builder. Not MERGED into
 anything beyond this repository's `main`. **Not deployed.** Host
@@ -92,7 +93,31 @@ still standing, or `ACTIVE` when there are none. Releasing a hold re-evaluates;
 it never sets `ACTIVE`. The column's shape is untouched, so the switch reads
 exactly what contract 3.5 says it reads, and its reason now names the source.
 
-### 3.4 One container, one port
+### 3.4 The audit's defects, fixed
+
+The independent audit of 22 September named six defects in platform-api. All
+six are fixed, each with a regression test that reproduces the auditor's own
+reproduction and carries the auditor's own control. `npm run proof:audit`.
+
+| Defect | What was wrong | What was done |
+|---|---|---|
+| **D-PA7-1** MEDIUM | A company already holding an **issued** invoice for 2026-08 was given a second, **draft** one by the same month's run, and the run called itself `complete`. The idempotency anchor was the RUN row, so a run was idempotent with itself and with nothing else | Migration 402 adds a generated `billable` column and a UNIQUE on (`company_uuid`, `period_start`, `period_end`, `billable`), so at most one **non-void** invoice per customer per period exists at the database. Voiding one frees the period, which is the correction path an issued invoice has. The run checks for any non-void invoice covering the period, whoever raised it, and reports the customer as `already_invoiced` — a state of its own, naming which invoice, because "already billed" and "nothing billable" are different facts. A lost race on the UNIQUE is recorded the same way, not as a failure |
+| **D-PA8-1** MEDIUM | `admin_action_audit` recorded `outcome='allowed'`, `reason='ALLOWED'`, `status_code=403` for a cross-tenant recording read. An investigator's `WHERE outcome='refused' AND permission_key='recording.play'` returned nothing | The outcome follows the **final response status**: 2xx allowed, 202 pending, 4xx refused, 5xx error, and anything else fails closed. The gate's stale `ALLOWED` no longer survives a handler that refused; `recordRefusal()` and the error handler put the handler's own code in `reason`. **Nothing is lost**: `grant_uuid` is set only when the gate allowed, so `outcome='refused' AND grant_uuid IS NOT NULL` is exactly "the gate let them through and the handler said no" |
+| **D-PA1-1** MEDIUM | `scripts/mysql-audit-grants.sql` named 13 tables. After the merge there are 74, and 61 had no grant line. A DBA following the deploy order would have made a user that could not read or write most of this service | The file is **generated** from the migration set (`npm run grants`) and covers all 74. `admin_action_audit`, `recording_access_log` and `ledger_entry` get SELECT and INSERT only, with UPDATE and DELETE revoked. A test fails when a migration adds a table the file does not name, when the file names one that does not exist, and when the checked-in file is not what the generator produces |
+| **D-PA6-1** LOW | `/margin/summary` answered `available: false` beside a `totals` block of zeros. A console rendering `totals` without checking the flag would print $0.00 profit | `totals` is **null** when there is nothing to work a margin out from. Where revenue IS known but no call has a cost row, revenue is reported and `cost` and `margin` are **null, never zero** |
+| **D-PA2-4** LOW | The authz hash covered four of the six files in `packages/authz/src`; `index.ts` and `hash-manifest.ts` were covered by nothing | `hash.js` reads the **directory**. The manifest records which files that is and a test asserts the two agree, plus a test that an edit to either of the two formerly uncovered files moves the hash |
+| **D-PA9-2** MEDIUM | The re-auth replay is dead code | **Not in this service.** `src/services/session/apiFailure.ts` is the admin-portal (lane PA-9); platform-api has no replay code to wire or remove. Its side of re-auth is correct: the gate answers 403 `REAUTH_REQUIRED` and `POST /auth/reauth` refreshes the session's `last_reauth_at`. Reported rather than pretended |
+
+Two things were found while fixing them, and are fixed too:
+
+- **Migration 402 was written with a semicolon inside a `COMMENT` string**, which
+  the statement splitter cut in half. PA-6's guard against exactly this existed
+  and was scoped to migrations 100–199, so it could not see it. It now checks
+  **every** migration, and carries a control proving the checker can find one.
+- **Every audited request with no declared reason read `HTTP_200`**, and briefly
+  `REFUSED_BY_HANDLER_200`. That wording is now only used for a 4xx.
+
+### 3.5 One container, one port
 
 Each lane defaulted to its own throwaway container and port. Everything now
 defaults to `pa-test-int` on `127.0.0.1:33620`, and every override still works.
@@ -116,10 +141,13 @@ defaults to `pa-test-int` on `127.0.0.1:33620`, and every override still works.
 Three keys added, one changed. **Final authz HASH:**
 
 ```
-4c922d688b7695d757f33a30fbe2e74579d35bc596a6551aec31778603eca9a4
+9c976750f610a983295ee5f5a4c74715ae369e28a34c234535b5a9fb3641e679
 ```
 
-It was `71b6492302976551ffce66440bb23d6d84316ceba7b6f4b555b96479f4038d74`.
+It was `4c922d688b7695d757f33a30fbe2e74579d35bc596a6551aec31778603eca9a4`
+before the audit fixes, and `71b64923…` before the catalogue round. The last
+move is D-PA2-4: the hash now covers all six files in `packages/authz/src`, not
+four, so the number changes even though no decision changed.
 **Lane PA-2 must re-vendor `packages/authz/src` into default-api and copy this
 HASH across, or both drift tests go red.**
 
@@ -212,16 +240,16 @@ Measured on **134.119.214.215 ("215")**, container `pa-test-int` on
 
 | Kind | Tests | Passed | Failed |
 |---|---|---|---|
-| Unit | 326 | 326 | 0 |
-| Integration | 388 | 388 | 0 |
-| **Total** | **714** | **714** | **0** |
+| Unit | 334 | 334 | 0 |
+| Integration | 401 | 401 | 0 |
+| **Total** | **735** | **735** | **0** |
 
 `eslint .` clean. `tsc --strict --noEmit` clean. **No `@ts-nocheck`, no
 `@ts-ignore`, no `@ts-expect-error` anywhere.**
 
 ### The proofs
 
-`npm run proof:all` — **all nine passed, each with its control.**
+`npm run proof:all` — **all ten passed, each with its control.**
 
 | Proof | What it proves |
 |---|---|
@@ -233,11 +261,12 @@ Measured on **134.119.214.215 ("215")**, container `pa-test-int` on
 | `proof:w4.4` | Support and fraud. Three scripted scenarios resolved. Control: the same support person cannot reach a rate card |
 | `proof:int.1` | The cross-lane seams, each proved both ways round |
 | `proof:int.2` | Service-state holds and single-instance safety |
+| `proof:audit` | The six defects the 22 September audit raised, each reproduced then fixed, 25 assertions |
 | `proof:security` | The security pass and the OpenAPI drift test |
 
 ### Migrations
 
-Up from an empty schema applies all 27 and leaves 74 tables. `down --steps 27`
+Up from an empty schema applies all 28 and leaves 74 tables. `down --steps 28`
 leaves exactly `schema_migrations` and **zero triggers**. Up again gives the same
 74, and a second up says "nothing to apply". The main-database set reverses too.
 
@@ -282,8 +311,12 @@ deploying.
 2. **Back up the database.** Migrations 205, 206 and 400 hold financial records,
    their guards, and the reason a customer is cut off.
 3. `npm run migrate -- status` on the target. Confirm nothing is applied yet.
-4. `npm run migrate -- up` applies all 27 to `mcm_control`. Additive; no
+4. `npm run migrate -- up` applies all 28 to `mcm_control`. Additive; no
    existing table is altered.
+   **Migration 402 adds a UNIQUE on (company, period) for non-void invoices.**
+   If the target already holds two non-void invoices for one customer and one
+   period, this migration will refuse until somebody voids one. That is the
+   point of it, and finding out at migration time is the cheap way to find out.
 5. `npm run migrate -- up --set main` adds `companies.service_status` and its
    two companions. Contract 3.5: **this column first, then the Go service that
    reads it**, which tolerates its absence by treating it as ACTIVE.
@@ -305,7 +338,7 @@ deploying.
 
 ### Rollback
 
-`npm run migrate -- down --steps 27` reverses everything in `mcm_control`, and
+`npm run migrate -- down --steps 28` reverses everything in `mcm_control`, and
 `down --set main --steps 1` removes the column. Both have been run up, down and
 up again on the throwaway container **and nowhere else**. Read the header of
 migration 205 first: it drops financial records.
@@ -374,6 +407,12 @@ An honest list of where this is weakest.
    migration and it will call an unhealthy database healthy.
 6. **Rate limits are per process.** Two instances double every limit.
 7. **The call trace has only ever seen synthetic calls.**
+8. **`scripts/proof-setup.ts` and `tests/integration/pa7-support.ts` are two
+   fixtures of the same tables and they disagree** (audit D-PA7-2). The proof
+   fixture is enough for the W2.1 proof, which is what it is for, and is NOT
+   enough to run the invoice job — `npm run tick -- invoice-run` against it
+   fails on `c.licenses`. Not fixed here: merging them is a change to the
+   fixture every proof depends on, and it deserves its own pass.
 8. **Nothing has been pushed anywhere.** Under the working agreement backup comes
    before testing, and this exists on one disk. Somebody with credentials needs
    to add a remote and push `main`.
