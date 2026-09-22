@@ -17,10 +17,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EDITED=("$ROOT/middlewares/TenantAuthMiddleware.js" "$ROOT/repositories/CallListRepository.js" "$ROOT/routers/api.js")
 ADDED=("$ROOT/utils/recordingScope.js" "$ROOT/utils/tenantRecordingScope.js" "$ROOT/utils/recordingRowHandler.js")
 
-# md5 of the live originals read from 104.194.8.181 on 21 Sep 2026.
+# md5 of the live originals read from 104.194.8.181. One SET per file, because
+# CallListRepository.js has two accepted bases: the 21 Sep read and the 22 Sep
+# 11:55:26 read that carries the peer's self_only clause. No hash is deleted.
 declare -A ORIGINAL
 ORIGINAL["TenantAuthMiddleware.js"]="c163590ec9ebda5265fe1082d3ba325c"
-ORIGINAL["CallListRepository.js"]="018c9bfc17970ce8bdbe86dd783aca03"
+ORIGINAL["CallListRepository.js"]="018c9bfc17970ce8bdbe86dd783aca03 c5ed107eacb8cbc37483487ca08c39cb"
 ORIGINAL["api.js"]="aeb73ddae0b79504cbbef0cb0e0af088"
 
 if [ ! -d "$ROOT" ]; then
@@ -47,8 +49,10 @@ for f in "${EDITED[@]}"; do
   fi
   have="$(md5sum "$newest" | cut -d' ' -f1)"
   want="${ORIGINAL[$base]}"
-  if [ "$have" != "$want" ]; then
-    echo "REFUSED $base: backup md5 $have is not the expected original $want"
+  matched=0
+  for one in $want; do [ "$have" = "$one" ] && matched=1; done
+  if [ "$matched" -ne 1 ]; then
+    echo "REFUSED $base: backup md5 $have is none of the accepted originals: $want"
     status=1
     continue
   fi
