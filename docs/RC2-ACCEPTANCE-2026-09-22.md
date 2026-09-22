@@ -27,3 +27,50 @@ The first run (tip `2e78f6ad`) failed three gates. None was a product defect, al
 - `HANGUP_IDENTITY_ENFORCE` is unblocked only once this build's website is deployed FIRST.
 - The two c12 install tests run only on 215; 527 multi-line comment blocks; the 375 px render test needs a jsdom dependency decision; the department member table is proven by rendering tests, not photographed.
 - Nothing is LIVE VERIFIED: no real call, no deploy.
+
+---
+
+## ADDENDUM — phase 6 changed four of the numbers above, after this document was written
+
+Everything above was measured at tip `016993ce`. Four commits landed after it and
+**two of the rows above are now superseded**. They are corrected here rather than
+edited in place, so the record of what was run at `016993ce` stays intact.
+
+| Commit | What it changed |
+|---|---|
+| `636da3fe` | `prove-deploy-chains.sh`: the socket-api ladder ran only to e23. e26, e27 and e30 were merged but never replayed, and the two log-fix patchers e28/e29 were not in the script at all. All five are now hops with rollbacks in reverse |
+| `5725e990` | `DEPLOY-CHAINS-RC2`: §2.1 carries all three ladders as bytes; three stale claims corrected |
+| `60d8060b` | `RELEASE-CANDIDATE-RC2`: §4.1 flip preconditions, four switch rows, three open owner decisions |
+| `b59397bf` | `.gitignore` general negation for live-bytes, plus `tests/live-bytes-tracked-test.cjs` in the core gate |
+
+**Superseded rows:**
+
+| Gate | Was | Now | Exit |
+|---|---|---|---|
+| `bash scripts/prove-deploy-chains.sh <dir outside the repo>` | 299 checks, 54 rollbacks | **323 checks, 0 failed; 59 rollbacks** in exact reverse, replica byte-for-byte back | **0** |
+| `npm run test:core` | passed, 2 declared skips | passed, **2 declared skips** (unchanged), now including `tests/live-bytes-tracked-test.cjs` — 971 MD5SUMS entries across 7 manifests, 0 untracked | **0** |
+
+**Where these two were re-run, stated plainly.** Host 215, in the worktree
+`/home/ucaas/mycountrymobile-web/.claude/worktrees/agent-a91592a9719ca3925`,
+**not** in a fresh clone. Exit codes read from redirected files.
+
+**The other seven gates were NOT re-run after `016993ce`.** Of the four commits,
+three touch only Markdown; `b59397bf` adds one `.cjs` test and `.gitignore`
+lines, and `636da3fe` touches only `scripts/prove-deploy-chains.sh`. None of
+them touches `src/`, so `tsc -b`, `eslint`, `vite build` and `playwright` have
+the same inputs as at `016993ce`. That is a reasoned expectation, **not a
+measurement** — an auditor re-cutting this from a fresh clone should expect the
+two corrected numbers above and should re-run the rest rather than take this
+paragraph for them.
+
+**The `.gitignore` finding in item 2 above is now closed against recurrence.**
+The four negations each named one service, which is why the rule hid the bytes
+three times. One general negation replaces them, proven with a control (a
+planted file under a new live-bytes service is visible to git; an ordinary
+`src/dist` file is still ignored), and `tests/live-bytes-tracked-test.cjs` fails
+the core gate if any MD5SUMS entry under those folders names an untracked file.
+That test was driven to FAIL by planting the real historical entry before being
+restored, so its zero means something.
+
+**Status is TESTED.** Not CONFIRMED — an independent auditor writes that word,
+not the person who made the change. Nothing has been applied to any host.
