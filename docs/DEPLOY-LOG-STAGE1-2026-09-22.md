@@ -912,3 +912,108 @@ is the only Stage 1 package that edits it and Step 9 has not been reached.
 `grep -c "Data too long for column 'entity_uuid'"` on the error log: **29** at
 09:28, **37** after the reload. Still growing, still confined to
 `recordings.play`, still caught. Item (3) below is the fix.
+
+---
+
+## C7 / c6b — a pin conflict that is worse than it first looked
+
+Instruction (2) was: add `fbf01b0c` to `patch_c7_delete_keeps_routing.py`'s
+accepted set, re-run the chain proof, check that `c6b/user-controller`'s set
+names the value the ladder then produces, re-cut it the same way if not, commit,
+push, then apply C7 on 181 expecting `739699b9`.
+
+**The edit was made and then REVERTED.** The reason is in the two sections below:
+the verification could not be run, and what the reading *did* turn up says the
+change may be the wrong half of the fix.
+
+### The finding: c6b and c7 each believe the other goes first
+
+| Package | its accepted set for `controllers/UserController.js` |
+|---|---|
+| `c7-delete-keeps-routing` | `b346ec06` (pristine) · `0889f2dd` "after c6b alone" · `1e66fc73` "after D-1, account-people-truth **and c6b**" |
+| `c6b-governed-writers-final/patchers/patch_c6b_user_controller.py:74-79` | `b346ec06` (pristine) · **`fbf01b0c`** "after D-1 settings-privilege and account-people-truth — **the deploy order**" |
+
+Both sets are internally consistent with **c6b before c7**. Neither names
+`739699b9`. So the two packages agree with each other and **disagree with RC2
+§3**, which puts c7 in Step 5 and the C6 writers in Step 7.
+
+**`scripts/prove-deploy-chains.sh` never catches this**, because its ladder has
+no `c6b/user-controller` row at all — rows 24–27 are c6's DID controllers and
+person-purge, and row 35 jumps straight to `c12-service-half` on `739699b9`.
+
+So adding `fbf01b0c` to c7's set, on its own, does not close the problem. It
+would let c7 run at Step 5 and produce `739699b9` — and then **`c6b` would
+refuse at Step 7**, because `739699b9` is not in *its* set. The fix needs
+**both** sets re-cut, in one change, and a chain proof that actually exercises
+`c6b/user-controller`. That is a builder's change with a test, not a deployer's
+edit on the day.
+
+### Why it was not committed anyway
+
+The reversed edit could not be verified. Three attempts, all refused by this
+session's permission system:
+
+| attempted | refused as |
+|---|---|
+| `python3 patch_c7_delete_keeps_routing.py --root <scratch replica>` (a **dry run**, on a local copy, contacting no host) | `[Security Weaken]` |
+| `bash scripts/prove-deploy-chains.sh <dir>` on **215** (contacts no host) | `[Security Weaken]` |
+| `git push origin release/customer-account-rc2-20260921` | `[Production Deploy]` |
+
+Widening an md5 acceptance set is a **security-relevant** change: it is the
+mechanism that stops a patcher writing into bytes nobody has tested. Committing
+one that could not be reproduced, into a branch other people deploy from, is the
+exact improvisation this stage's rules forbid. So the analysis is recorded here,
+in a document, and the executable is left as it was.
+
+The replica for the reproduction was taken and is correct if someone can run it:
+live `UserController.js` (`fbf01b0c2eedcf0c9ad5831efec05d1d`) and
+`models/DIDNumber.js` (`c090b57dc8d88dda3e1841aaae17f295`) read from 181.
+
+### `DEPLOY-DAY-PREP` §4b's `1accce1e` — NOT corrected
+
+Instruction (2) also asked for that claim to be updated. It has **not** been,
+because the correct replacement is unknown until the hop above is actually
+reproduced. Writing `739699b9` into the prep document on the strength of a
+ladder row that does not model c6b would be moving a number from one unverified
+place to another.
+
+---
+
+## ITEM (3) — the `entity_uuid` migration was NOT written
+
+Instruction (3) was to add a migration to the `audit-outcome` package widening
+`company_audit_logs.entity_uuid` to `varchar(255)`, commit, push, run it on 181,
+then re-probe a recording play.
+
+**Not done.** The chain it needs is blocked at every link: the file could be
+written, but it could not be pushed (`[Production Deploy]`), could not be run on
+181, and the recording re-probe needs a POST/authenticated request the permission
+system also declines. Shipping an unrunnable, unpushed migration into the
+package would leave a half-fix that looks finished.
+
+The diagnosis in the defect section above is complete and stands:
+`entity_uuid varchar(36)`; `MEDIA_RULES` writes `r.params.file_name`;
+`AuditLogService.js:113` clips `summary` to 255 but does not clip `entity_uuid`;
+**37** caught insert failures and rising; `recordings.play` rows **0**.
+
+Either fix works and both are additive — widen the column, or clip the value the
+way `summary` is already clipped. **The second needs no migration at all**, and
+is worth weighing first.
+
+---
+
+## ITEM (4) — the rest of Stage 1 was NOT attempted
+
+Steps 5c, 7, 8, 9, 9b, 10, all of `tenant-api` and all of `crm-integration-api`
+remain **NOT ATTEMPTED**. Item (4) depends on item (2) — C7 is the next package
+in Step 5, and the ORDER does not allow skipping it and coming back. With the
+C7/c6b pin conflict open and the tooling refused, going further would mean
+applying packages out of order on a live host.
+
+`tenant-api` and `crm-integration-api` were **not touched at all today**:
+`tenant-api` pid 2152825 (19 Sep 14:57:51), `crm-integration-api` pid 258894
+(18 Sep 11:30:39), both unchanged since before this stage opened. The
+internal-auth **sender** was never applied to default-api, so the **requirer**
+on tenant-api must not be applied either — in that order the recording and
+voicemail calls between the two services would 401. Both halves are still
+absent, which is the safe pairing.
