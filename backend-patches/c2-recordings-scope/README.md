@@ -255,3 +255,135 @@ tsc --noEmit (tenant-api, with this change)              -> 2    the SAME 4, dif
 The mutant run is the one that matters: with the guard taken out of the chain,
 **every ATTACK assertion fails and no CONTROL does**. A suite that cannot tell
 the difference proves nothing.
+
+---
+
+## 8 · Follow-up, 22 September 2026 — the reach lookup is no longer per request
+
+**NOT DEPLOYED. NOT MERGED. NOT APPLIED ANYWHERE.** 104.194.8.181 was read-only
+throughout: files, logs, `ss`, `pm2 describe` and `SELECT` only. Status:
+**TESTED**. Nobody here writes CONFIRMED.
+
+### What was wrong
+
+`services/TenantApiService.js` carries the recording-scope splice this package
+wrote, and that splice awaits `RecordingScopeService.listenReachOf(user)` before
+**every** proxied call to `report/call-list`, `report/phone-call-list`,
+`report/local-call-list`, `report/call-history`, `report/history` and
+`report/recording-row`. `listenReachOf` is `queuesOf` + `watchableQueuesOf` —
+**two MongoDB round trips per request**.
+
+`report/phone-call-list` alone was **20,581 requests on 181 on 21 Sep 2026** and
+10,880 by noon on 22 Sep (`/var/log/nginx/api_access.log`, read on 181).
+
+Both caches in `RecordingScopeService.js` stored the resolved **value**, so a
+cold key stampeded: 23 requests arriving together each issued their own query.
+§10 of `docs/INCIDENT-API-SLOWDOWN-2026-09-22.md` named that shape and did not
+fix it. This is the fix.
+
+### What changed
+
+`patch_default_api_reach_cache.py` — dry run by default — makes four anchored
+edits to `services/RecordingScopeService.js` and **writes nothing else**:
+
+| | |
+|---|---|
+| `DB_NAME_INFLIGHT` | the `Company.findOne` in flight for a company, so N concurrent misses cost one query. Cleared the moment it settles, so a transient error is never pinned |
+| `REACH_CACHE` | keyed by company **and** person, holding the **in-flight promise**, not the answer |
+| `MCM_REACH_CACHE_MS` | the TTL in milliseconds. Unset or unreadable → **45000**. Capped at 300000. **`0` turns the cache off**, which is phase 1 of the rollback and touches no file |
+| `resolveReachOf` | the old uncached body, kept whole, so `MCM_REACH_CACHE_MS=0` runs exactly today's code |
+| `invalidateReach` / `invalidateCompanyReach` | the cheap hooks for a membership change. **Nothing on 181 calls them yet** — the membership writes live in another lane's files and one builder owns a file. The TTL is what bounds staleness today |
+
+**A failure is never cached.** An `unresolved` reach drops its own entry as soon
+as it resolves, so the next request asks again. That is exactly today's
+behaviour on a lookup error, which in report mode is a log line and nothing else.
+
+**The staleness this buys, stated plainly.** For up to 45 seconds a person
+removed from a contact centre keeps the reach they had. In **report mode**, which
+is where this guard is today, that changes nothing at all — the header is
+recorded, not enforced. Before `RECORDING_SCOPE_ENFORCE=enforce`, decide whether
+45 seconds is acceptable, or set `MCM_REACH_CACHE_MS` lower, or wire
+`invalidateReach` into the membership write.
+
+### The position it is pinned to — 181, read-only, 22 Sep 2026 12:0x UTC
+
+| File | md5 | mtime | This patcher |
+|---|---|---|---|
+| `services/RecordingScopeService.js` | `62cc05ee5fd90425ae06f5c4ad9623ff` | 09:25:34 | **rewrites** it → `561dc40fe2b6397f5ad6f7d98c28249b` |
+| `services/TenantApiService.js` | `2d75e283ee9b70df839b0b2c48a0f8d9` | 10:49:45 | **reads only**, and REFUSES if it has moved |
+
+Those bytes are pinned in `live-bytes-20260922/` with their own `MD5SUMS`.
+
+**The caller is checked because its position is unusual.** `TenantApiService.js`
+was written at **10:49:45** and pm2 reports default-api `created at
+2026-09-22T09:36:16`. The file is newer than the process, so **the internal-auth
+edit at 10:49 is on disk and is NOT in the running process**. A patcher that
+measured a cost against bytes nobody is running would be measuring nothing, so
+the md5 and both markers are verified before anything is written, and a mismatch
+refuses **without touching the file** — proven by a rig test, because the first
+draft of this patcher reported the refusal and patched anyway.
+
+### Rollback, two phases
+
+1. `MCM_REACH_CACHE_MS=0`, restart. **Touches no file.** Every request pays for
+   its own lookup again, which is the behaviour before this change.
+2. `bash rollback-default-api-reach-cache.sh` (or `--rollback` on the patcher).
+   Verifies the backup's md5 against `62cc05ee…`, refuses a file without the
+   marker, and refuses a backup it does not recognise.
+
+### `QueueDutyScopeService` — checked, and deliberately not edited
+
+Its own callers were traced in the live dist on 181:
+
+* `middlewares/WorkdayPermissionGuard.js:122` calls `reachFor` **only when the
+  route passes a queue id**. `callQueueRoute.js:40` mounts
+  `/agent/duty/list` as `RequireWorkdayPermission("reports.agents.view")` with
+  no `queue` option, so **`/agent/duty/list` never reaches Mongo through this
+  service** — despite being third in the slow-request ranking.
+* `controllers/AuthController.js:86` (`monitorScopeForSocket`) calls `queuesOf`
+  + `watchableQueuesOf` once per socket scope mint, not per API request.
+
+So the only per-request caller is `listenReachOf`, and a cache placed there
+covers it. `QueueDutyScopeService.js` belongs to the `c1-guard-dist` lane and is
+left alone: one builder per file.
+
+### Tests, with their real exit codes
+
+Exit codes were redirected to a file and echoed, never read through a pipe.
+
+```
+node tests/reach-cache-bench.cjs                     -> 0   25 checks, 0 failed
+MCM_REACH_BENCH_MUTANT=1 node tests/reach-cache-bench.cjs -> 1   3 failed, as required
+node tests/patch-marker-rollback-test.cjs            -> 0   341 checks, 0 failed
+```
+
+The benchmark measures the real compiled module, not a model of it: it counts
+`queuesOf` / `watchableQueuesOf` / `Company.findOne` calls through a stub that
+increments a counter, against the **unpatched** live bytes and the **patched**
+ones side by side.
+
+```
+BEFORE  23 simultaneous requests -> 23 queuesOf + 23 watchableQueuesOf
+        a second burst a moment later -> 23 more
+AFTER   23 simultaneous requests -> 1 + 1
+        200 more inside the TTL window -> 0
+BEFORE  10 simultaneous cold db-name lookups -> 10 Company.findOne
+AFTER   the same 10 -> 1
+```
+
+The mutant is the defect itself: cache the **value** instead of the in-flight
+promise. With it in place the concurrency measurements fail and the run exits 1.
+A harness that cannot tell those two apart proves nothing.
+
+### Patcher exercise, run on a local replica of 181's bytes on 215
+
+```
+dry run                       -> ok, file md5 unchanged (62cc05ee…)
+--apply                       -> ok, produced 561dc40f…
+node --check on the result    -> 0
+--apply again                 -> "already patched (idempotent)", same md5, one backup
+--rollback                    -> restored to 62cc05ee…, byte-identical
+rollback script, second run   -> "nothing to do", exit 0
+foreign RecordingScopeService -> REFUSED, nothing written
+moved TenantApiService        -> REFUSED, nothing written
+```

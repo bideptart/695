@@ -542,6 +542,23 @@
     },
     {
       "step": "5",
+      "package": "c2-recordings-scope/reach-cache",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c2-recordings-scope",
+      "patcher": "backend-patches/c2-recordings-scope/patch_default_api_reach_cache.py",
+      "exercised_as": [
+        "c2-recordings-scope reach-cache"
+      ],
+      "ladder": [
+        "services/RecordingScopeService.js"
+      ],
+      "reads_only": {
+        "services/TenantApiService.js": "read for its md5 and its two markers, to prove the hot path whose cost was measured is the one on the box. Never written by this patcher; DEPLOY-CHAINS row 20 owns it, and this patcher refuses unless that row has already run (2d75e283)."
+      }
+    },
+    {
+      "step": "5",
       "package": "c2-ai-recap-scope",
       "service": "default-api",
       "rc2_step": "Step 5",
