@@ -59,8 +59,16 @@ const toPixelNumber = (value?: string) => {
 };
 
 const DialpadGlobalOverlay = () => {
-  const { isDialpadOpen, modalSize, activeCampaign, joinedCampaignId, campaignContactCards } =
-    useDialpad();
+  const {
+    isDialpadOpen,
+    setIsDialpadOpen,
+    modalSize,
+    setModalSize,
+    sessions,
+    activeCampaign,
+    joinedCampaignId,
+    campaignContactCards,
+  } = useDialpad();
   const location = useLocation();
   const isDialpadRoute = location.pathname.startsWith('/phone');
   const isMaxiMode = modalSize === 'maxi';
@@ -90,6 +98,41 @@ const DialpadGlobalOverlay = () => {
       campaignContactCards !== null,
   );
   const isFullPage = isMaxiMode && isCampaignDialer;
+
+  // A call is live once it is dialling out or has been answered; ringing-in is the incoming alert's job.
+  const hasLiveCall = useMemo(
+    () =>
+      Object.values(sessions || {}).some((session) => {
+        const status = String(session?.status || '').toLowerCase();
+        if (['ended', 'failed', 'missed', 'reject', 'rejected', 'terminated'].includes(status)) {
+          return false;
+        }
+        return session?.direction === 'outgoing' || Boolean(session?.hasAnswered);
+      }),
+    [sessions],
+  );
+
+  // Leaving /phone: shrink a live call to the micro bar, and show nothing when there is no call.
+  const wasDialpadRouteRef = useRef(isDialpadRoute);
+  useEffect(() => {
+    const leftPhone = wasDialpadRouteRef.current && !isDialpadRoute;
+    wasDialpadRouteRef.current = isDialpadRoute;
+    if (!leftPhone || isCampaignDialer) return;
+    if (hasLiveCall) {
+      setModalSize('micro');
+      setIsDialpadOpen(true);
+    } else {
+      setIsDialpadOpen(false);
+    }
+  }, [isDialpadRoute, hasLiveCall, isCampaignDialer, setIsDialpadOpen, setModalSize]);
+
+  // A call ending away from /phone takes its micro bar with it.
+  const hadLiveCallRef = useRef(hasLiveCall);
+  useEffect(() => {
+    const callJustEnded = hadLiveCallRef.current && !hasLiveCall;
+    hadLiveCallRef.current = hasLiveCall;
+    if (callJustEnded && !isDialpadRoute && !isCampaignDialer) setIsDialpadOpen(false);
+  }, [hasLiveCall, isDialpadRoute, isCampaignDialer, setIsDialpadOpen]);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const draggableNodeRef = useRef<HTMLDivElement | null>(null);
   const hasPositionedOnOpenRef = useRef(false);
