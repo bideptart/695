@@ -1764,3 +1764,93 @@ Two honesty lines in its own output, both kept rather than smoothed over:
 **Both reports are clean, so Step 9's gate is met.** Neither script has a write
 path and neither takes a `--fix`: which of two people keeps extension 2001 is
 the business's decision.
+
+---
+
+## STEP 9 — PAUSED before the migrations, on a scope question
+
+Both pre-flight reports are clean, so the gate is met. The three migrations were
+**not** run, because getting them onto 181 through the established mechanism
+would also touch another lane's bookkeeping.
+
+### The mechanism 181 actually uses
+
+README §10 step 2 says only *"the three migrations, checked in under
+`migrations/`"*. **It gives no invocation** — unlike §10.1, which is precise for
+the reports. So the mechanism was read off the host rather than assumed:
+
+| on 181 | |
+|---|---|
+| `mycountrymobile_db.SequelizeMeta` | exists, **65** migrations recorded |
+| `/var/www/prod/default-api/migrations/` | **67** `.js` files |
+| `node_modules/.bin/` | `sequelize`, `sequelize-cli` |
+| `config/config.js` | present |
+
+So the convention is: put the file in `migrations/` and let `sequelize-cli`
+apply what is pending.
+
+### 67 files, 65 recorded — and the two extra are not mine
+
+```
+PENDING (on disk, not recorded in SequelizeMeta):
+  20260917123000-create-pbx-identity-receipts.js
+  20260917143000-create-billing-identity-receipts.js
+```
+
+Both dated **17 September**, both from the identity lane, neither in Stage 1.
+They sort **before** the C12 migrations (`202609171…` < `202609211…`), so
+`db:migrate` would attempt them **first**.
+
+### What running them would actually do — measured, not guessed
+
+| | |
+|---|---|
+| `pbx_identity_receipts` on 181 | **exists**, ~147 rows |
+| `billing_identity_receipts` on 181 | **exists**, ~147 rows |
+| *control* — the same query for a table known to exist (`company_audit_logs`) | returns it, so the query shape works |
+| guard in each migration | `const tables = (await queryInterface.showAllTables())…; if (tables.includes("…")) return;` — confirmed in **both** files |
+
+So both are **self-guarding no-ops**: the tables were created some other way and
+never recorded. Running them would change **no schema at all** — it would only
+write two rows into `SequelizeMeta`, bringing the bookkeeping in line with what
+is already true.
+
+### Why that is still a stop rather than a shrug
+
+It is harmless and it is **not mine**. Stage 1 is a named list and these two
+migrations are not on it. Writing another lane's rows into the migration ledger
+— even correct ones — is a change nobody has approved, and "it was only
+bookkeeping" is the kind of sentence that gets written after something is
+harder to unpick than expected.
+
+The alternatives are worse:
+
+- `db:migrate --to <name>` still runs everything that sorts earlier, so it does
+  not exclude them.
+- Running the three `up()` functions by hand through a home-made
+  `queryInterface` script, and inserting the `SequelizeMeta` rows myself, means
+  improvising a migration runner against a live database. That is exactly the
+  improvisation this stage forbids.
+
+**So Step 9's migrations, `install_c12.py`, and Step 9b (`person-office-transfer`)
+are NOT done.** Nothing was written: no file was copied into
+`/var/www/prod/default-api/migrations/`, and `SequelizeMeta` still holds **65**
+rows.
+
+### The decision needed, in one line
+
+Either **(a)** it is fine for `db:migrate` to record those two no-op migrations
+as it passes — in which case I run it and report all five — or **(b)** somebody
+records those two deliberately first, as their own lane's step, and I then run
+the C12 three on a clean pending list.
+
+I would take (a): the schema effect is provably nil and the ledger ends up more
+honest than it is now. But it is a scope call, not a deployer's call.
+
+### Also worth carrying to the builder
+
+**README §10 step 2 should say how to run the migrations**, the way §10.1 now
+says how to run the reports — including that the runner applies *everything*
+pending, and that a deployer must therefore check the pending list first. §10.1
+exists because a `| tail -45` hid a failure this morning; this is the same class
+of gap one step further down the same list.
