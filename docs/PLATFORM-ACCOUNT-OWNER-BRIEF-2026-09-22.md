@@ -86,6 +86,29 @@ Charging wallets · the dunning ladder acting · fraud auto-restrict · company
 purge and data erasure (dry-run only) · the provisioning executor · every new
 timer · any email or payment-provider call.
 
+## Update, 22 September afternoon — the audit and the fix round
+
+The independent audit confirmed four lanes on staging (PA-1, PA-5, PA-6, PA-8)
+and sent six back with reproduced defects. Every defect was fixed by the lane
+that owned the file, with a regression test each, and a re-audit is running.
+Three things the fix round established:
+
+- **The metering leak is smaller than it first looked.** The live meter on 181
+  has **0 unmetered billable calls** since 3 August (control: 6,107 correctly
+  metered). The mirror problem is real but harmless to money: **113 ledger rows
+  across 11 companies** price calls that were later hidden as child legs or
+  voicemail; their total is **$0.00** and none was ever charged. They inflated
+  call counts and consumed allowance. The meter now voids such rows, never
+  deletes them, and restores them if the call becomes billable again.
+- **Your developer deployed the customer-account release to 181 today** (default-api
+  reloaded 14:15:56). The three files our admin gate anchors on are unchanged
+  after it, re-measured. Our patcher refuses to run on an unexpected file, so a
+  later change cannot be overwritten silently. We stay off 181 until you say go.
+- **The switch enforcement now really has a watch-only mode in all three
+  components** (the first version only had it in the router). Default is
+  watch-only: it logs what it would refuse and refuses nothing. Emergency
+  handling is outside that switch and always on.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
