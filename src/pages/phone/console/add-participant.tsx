@@ -11,6 +11,7 @@ import { KEYPAD_KEYS } from './keypad-keys';
 import { isTerminalSession } from './use-console-call';
 import { initialsOf } from './copilot-adapter';
 import { Ic } from './icons';
+import { useRecentCallNumbers } from './recent-call-numbers';
 
 /**
  * Add a number to the current call. A second leg stays separate until the
@@ -110,6 +111,9 @@ const AddParticipant = ({
       )
       .slice(0, q ? 8 : 5);
   }, [users, query, alreadyOn]);
+
+  const { numbers: recentNumbers, isPending: recentPending, isError: recentError, refetch: retryRecents } =
+    useRecentCallNumbers(query, Array.from(alreadyOn));
 
   const typed = sanitizeNumber(query.trim());
   const typedIsNumber = /^[+0-9*#]{3,}$/.test(typed);
@@ -292,10 +296,33 @@ const AddParticipant = ({
         </button>
       </div>
 
-      {/* Suggestions, grouped and named: saved contacts first, because a name
-          the company chose to save outranks a directory entry, then people. */}
-      {contactRows.length || candidates.length ? (
+      {/* Recent numbers above saved contacts and extensions, so agents can
+          quickly redial a recent person without searching the directory. */}
+      {recentNumbers.length || contactRows.length || candidates.length || !query.trim() ? (
         <div className="dres console-add-results">
+          {recentNumbers.length || !query.trim() ? (
+            <>
+              <div className="console-add-group">Recent numbers</div>
+              {recentNumbers.map((recent) => (
+                <div className="console-add-row" key={`recent-${recent.number}`}>
+                  <span className="dres-av">{initialsOf(recent.name)}</span>
+                  <span className="console-add-id">
+                    <span className="dres-n">{recent.name}</span>
+                    <span className="dres-m"><span className="num">{recent.number}</span> · {recent.time}</span>
+                  </span>
+                  <span className="console-add-actions">
+                    <button type="button" className="btn ghost console-add-btn" disabled={isFull}
+                      onClick={() => setQuery(recent.number)} title={`Select ${recent.number} to add to this call`}>
+                      Use number
+                    </button>
+                  </span>
+                </div>
+              ))}
+              {recentPending && !recentNumbers.length ? <p className="console-add-note">Loading recent numbers…</p> : null}
+              {!recentPending && !recentError && !recentNumbers.length && !query.trim() ? <p className="console-add-note">No recent numbers yet.</p> : null}
+              {recentError ? <button type="button" className="btn ghost console-add-btn" onClick={() => void retryRecents()}>Recent numbers unavailable · Retry</button> : null}
+            </>
+          ) : null}
           {contactRows.length ? (
             <>
               <div className="console-add-group">Contacts</div>

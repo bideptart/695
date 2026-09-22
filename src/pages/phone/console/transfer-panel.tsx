@@ -8,13 +8,14 @@ import NumberWithFlag from '@/components/custom/number-with-flag';
 import { initialsOf } from './copilot-adapter';
 import { Ic } from './icons';
 import { KEYPAD_KEYS } from './keypad-keys';
+import { useRecentCallNumbers } from './recent-call-numbers';
 
 /**
  * Hand this call to somebody else.
  *
  * Rebuilt 21 September 2026 in the same shape as the add-a-person screen, so
  * the two things an agent does most during a call look and work the same:
- * a keypad you can see, one field for a name or a number, the country flag, a
+ * a keypad available on demand, one field for a name or a number, the country flag, a
  * matched contact's name under the digits, and one green button.
  *
  * The reference platform's transfer window, from its own help centre: "begin
@@ -88,18 +89,20 @@ export type TransferPanelProps = {
   /* 'inbound' | 'outbound' - the company can permit handing on a call that
      came in while refusing to hand on one we dialled out. */
   direction?: string;
+  currentNumber?: string;
   onClose: () => void;
   onTransfer: (target: string, type: 'speak_first' | 'transfer_now') => void;
 };
 
-const TransferPanel = ({ conference = false, direction, onClose, onTransfer }: TransferPanelProps) => {
+const TransferPanel = ({ conference = false, direction, currentNumber, onClose, onTransfer }: TransferPanelProps) => {
   const { users } = useUsersDirectory();
   const permissions = useTransferPermissions();
   const [query, setQuery] = useState('');
-  /* Open by default, for the same reason as on the add screen: where to type a
-     number and how to send the call must be visible before anyone has to ask. */
-  const [keypadOpen, setKeypadOpen] = useState(true);
+  /* Keep recent destinations and the live call in view. The full keypad is optional. */
+  const [keypadOpen, setKeypadOpen] = useState(false);
   const { matches: contactHits } = useContactSuggestions(query);
+  const { numbers: recentNumbers, isPending: recentPending, isError: recentError, refetch: retryRecents } =
+    useRecentCallNumbers(query, [currentNumber || '']);
 
   const teamsEnabled = !conference;
   const { data: departments = [] } = useGetDepartment({
@@ -343,8 +346,31 @@ const TransferPanel = ({ conference = false, direction, onClose, onTransfer }: T
         </button>
       </div>
 
-      {grouped.length ? (
+      {recentNumbers.length || grouped.length || !query.trim() ? (
         <div className="dres console-add-results">
+          {recentNumbers.length || !query.trim() ? (
+            <div>
+              <div className="console-add-group">Recent numbers</div>
+              {recentNumbers.map((recent) => (
+                <div className="console-add-row" key={`recent-${recent.number}`}>
+                  <span className="dres-av">{initialsOf(recent.name)}</span>
+                  <span className="console-add-id">
+                    <span className="dres-n">{recent.name}</span>
+                    <span className="dres-m"><span className="num">{recent.number}</span> · {recent.time}</span>
+                  </span>
+                  <span className="console-add-actions">
+                    <button type="button" className="btn ghost console-add-btn"
+                      onClick={() => setQuery(recent.number)} title={`Select ${recent.number} as transfer destination`}>
+                      Use number
+                    </button>
+                  </span>
+                </div>
+              ))}
+              {recentPending && !recentNumbers.length ? <p className="console-add-note">Loading recent numbers…</p> : null}
+              {!recentPending && !recentError && !recentNumbers.length && !query.trim() ? <p className="console-add-note">No recent numbers yet.</p> : null}
+              {recentError ? <button type="button" className="btn ghost console-add-btn" onClick={() => void retryRecents()}>Recent numbers unavailable · Retry</button> : null}
+            </div>
+          ) : null}
           {grouped.map((g) => (
             <div key={g.kind}>
               <div className="console-add-group">{KIND_LABEL[g.kind]}s</div>

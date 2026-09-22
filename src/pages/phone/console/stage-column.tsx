@@ -1227,6 +1227,7 @@ const StageColumn = ({
         {transfer ? (
           <TransferPanel
             direction={(session as any)?.direction}
+            currentNumber={session?.remoteNumber}
             conference={transfer.conference}
             onClose={() => setTransfer(null)}
             onTransfer={(target, type) => {
