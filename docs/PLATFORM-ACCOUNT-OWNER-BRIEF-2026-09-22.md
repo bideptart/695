@@ -131,6 +131,20 @@ build repos are clean over their full history.
 Still true: emergency calling does not work on 181 today; nothing is deployed;
 the three new repositories exist only on 215 plus the bundles on GitHub.
 
+## Final audit result, 22 September night
+
+**All ten lanes are CONFIRMED on staging (server 215).** PA-2 and PA-4 cleared
+their re-audits with the auditor's own fixtures and controls. Full evidence:
+`docs/PA-AUDIT-2026-09-22.md`; states and evidence on `docs/PROGRAM-BOARD.md`.
+
+"Confirmed on staging" means: an independent auditor reproduced every proof,
+with its control, from the real files at the real commit, on throwaway
+databases on 215. It does **not** mean deployed, and it does not mean proven on
+the live system. That comes only after your approvals, one step at a time.
+
+What is ready for you now: **A1** — the script is written, its check has run on
+181 (43 files found, control passed, nothing changed). Say yes and I run it.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
