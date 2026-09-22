@@ -455,7 +455,7 @@ nobody to ring.
 | # | Step | Why here |
 |---|---|---|
 | 1 | **The two reports, and read them.** `node scripts/c12-extension-collisions.js` and `node scripts/c12-default-office-report.js` — they are checked in under `backend-patches/default-api/c12-service-half/scripts/` (**copy all four files in that directory**), with their md5s in `MANIFEST.md5`, and **§10.1 below says how to run them**. Both answer in **seconds**; neither can hang. `c12-extension-collisions.js` **exits 1** when the migration would fail, and prints three duplicate counts: live holders, the rows the index covers (must be 0), and all rows including soft-deleted (1815 on 181 — expected, and the reason the index is on a generated column). Neither writes; neither takes a `--fix`. | Both migrations add a unique index and **will fail** on data that already breaks the rule. Deciding which of two people keeps 2001 changes whose phone rings, and that is the business's decision, not a script's. `c12-extension-collisions.js` says in its own output that **contact-centre queues are not in the report** — they are in MongoDB. A zero from it is a zero for people, room phones and departments only. |
-| 2 | **The three migrations**, checked in under `migrations/` in this package — it is the only one that carries them, and until 22 September it carried them only inside the bundle. | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
+| 2 | **The three migrations**, checked in under `migrations/` in this package — it is the only one that carries them, and until 22 September it carried them only inside the bundle. **§10.2 below gives the exact invocation, and the pending-list check that has to come first.** | Without them every column here is missing and every read returns nothing — which is safe and completely inert. |
 | 3 | **`install_c12.py --target /var/www/prod/default-api/dist`** (dry run). Read it. Then `--apply`. | The columns must exist first: the service reads them. The dry run is not optional politeness — it is the step that tells you whether the live tree still matches the pinned md5s. |
 | 4 | **Restart default-api.** Then check the process start time is **newer** than the mtime of `dist/app.js`. | *A patch on disk is not a patch in the running process.* |
 | 5 | **Deploy this app's build** (the frontend). | Until then the screens keep their read-only labels, which is honest and harmless. |
@@ -506,6 +506,83 @@ slow query and was a dead process holding a socket.
 Do not print them, do not pass a password on the command line (it lands in
 `ps` and in the shell history), and do not leave the copies behind — the two
 `rm -f` lines are part of the step, not tidying up afterwards.
+
+### 10.2 · Step 2, the exact invocation — and the runner applies EVERYTHING pending
+
+**Added 22 September 2026, and it is the same class of gap as §10.1.** Step 2
+used to say only *"the three migrations, checked in under `migrations/`"*. It
+gave no command, so on deploy day the mechanism had to be read off the host
+instead of followed, and the step stopped for half an hour on a question the
+document should have answered.
+
+**181 uses `sequelize-cli`, and the convention is the directory.** Put the file
+in `/var/www/prod/default-api/migrations/` and let the runner apply what is
+pending. `mycountrymobile_db.SequelizeMeta` is the ledger.
+
+```
+cd /var/www/prod/default-api
+
+# 1 · WHAT IS PENDING, BEFORE YOU RUN ANYTHING. Read this list.
+./node_modules/.bin/sequelize db:migrate:status
+
+# 2 · copy the three files in and verify them against the staged tree
+#     77ed2c95  20260921100000-c12-extension-pool.js
+#     a6623cb9  20260921100100-c12-manager-and-caller-id-name.js
+#     73c47fea  20260921100200-c12-default-office-guard.js
+md5sum migrations/20260921100*.js
+
+# 3 · run
+./node_modules/.bin/sequelize db:migrate
+```
+
+Reverse, newest first, one at a time:
+`./node_modules/.bin/sequelize db:migrate:undo --name <file>`.
+
+> **RC2's warning stands: never roll the C12 migration back once people have
+> been given extensions through it. Roll the service back and leave the
+> columns.**
+
+#### THE RUNNER APPLIES EVERYTHING PENDING, NOT JUST YOURS
+
+This is the part that stopped Stage 1, and it is why step 1 above is a step and
+not a suggestion. `db:migrate` runs **every** pending migration in filename
+order. `db:migrate --to <name>` does **not** narrow it — it still runs
+everything that sorts earlier. There is no supported way to apply only your
+three.
+
+On 22 September 2026 the pending list on 181 was **five**, not three:
+
+```
+20260917123000-create-pbx-identity-receipts.js     <- the identity lane's, not C12's
+20260917143000-create-billing-identity-receipts.js <- the identity lane's, not C12's
+20260921100000-c12-extension-pool.js
+20260921100100-c12-manager-and-caller-id-name.js
+20260921100200-c12-default-office-guard.js
+```
+
+Both foreign ones sort **before** the C12 three, so they went first. They were
+**self-guarding no-ops** — `pbx_identity_receipts` and
+`billing_identity_receipts` already existed on 181 with about 147 rows each, and
+both files open with
+`const tables = await queryInterface.showAllTables(); if (tables.includes("…")) return;`.
+They took **0.009s** and **0.005s**, which is the guard firing rather than work
+being done. They changed no schema. What they DID change is the ledger:
+**`SequelizeMeta` 65 → 70**, two of those five rows belonging to another lane.
+
+So, before running step 3:
+
+- **Read the pending list and account for every entry.** If anything on it is
+  not one of your three, you are about to record — and possibly apply —
+  somebody else's migration.
+- **If a foreign migration is not a no-op, STOP** and let its own lane run it.
+  Check by reading the file: a guard is `showAllTables()` plus an early
+  `return`; anything that creates, alters or backfills is real work.
+- **If it is a no-op, say so in the deploy log with the evidence** — that the
+  table already exists, its row count, the guard quoted, and the sub-10ms run
+  time — and record that the ledger moved by more rows than you own.
+
+Neither of those is a deployer's call to make silently. It is a scope decision,
+and it belongs in writing before the command is typed.
 
 ### The collisions report runs BEFORE its own migration, and that is now true
 
