@@ -249,6 +249,53 @@ guards degrade correctly against that user — it has no `domain` and no
 this chain stands on. **OPEN. It belongs to whoever owns socket-api's
 authentication, and the rotation in step 31 is what closes it.**
 
+> **CORRECTED 22 Sep 2026, and this is the paragraph that must not be read as
+> it was written.** Three things above are now wrong or incomplete.
+>
+> 1. **"fails OPEN while the variable is unset" is a hole, not a safeguard,
+>    once e22 has run.** e22 deletes the literal the process is RUNNING on, so
+>    after it the variable is unset unless an operator set it first, and
+>    fail-open leaves only the peer test — which accepts `172.17.*`, the docker
+>    bridge, with six containers on this box. **e27 makes it fail CLOSED.** That
+>    breaks nothing today: `INTERNAL_CALL_ENFORCE` and
+>    `INTERNAL_WEBHOOK_ENFORCE` both ship unset, which is report mode, so the
+>    gate writes one `would-refuse` line and still calls `next()`.
+> 2. **"the peer-address test is the half that is worth something" overstates
+>    it.** A peer address is a LOCATION, not a credential, and the docker
+>    bridge is an internal location. e27 says so in the code, beside the line.
+> 3. **The socket login is no longer guarded — it is REMOVED.** e30. Nobody has
+>    ever used it: `connectionTranscribe` 0 across every pm2 log on 181 against
+>    a control of 31,362 `connectionRegister`. Report-first under
+>    `TRANSCRIBE_LOGIN_REMOVED`, which ships unset.
+>
+> **And the sharpest one, which this section did not have at all:** both
+> internal relay routes, `POST /api/v1/transfer-call` and
+> `POST /api/v1/monitor-call`, passed the WHOLE request body to the call
+> manager — including `tenant_proof`, the one word the whole guard trusts. That
+> is re-audit **D-R3** and **e26** closes it: both routes now copy an allowlist
+> of operational fields and set the tenant themselves, from one dedicated
+> field, `acting_for_domain`.
+
+### 4.1 · The three steps this round adds to the ORDER, and the two log fixes
+
+Steps continue the numbering of the table above. Every one ships in report and
+refuses nothing on the day it lands.
+
+| step | do |
+|---|---|
+| 39 | `apply-socket-relay-field-allowlist.sh --apply`, restart socket-api. e26 — D-R3(a) and D-R4. Chains on step 37. Expect one `relay-tenant` / `no-acting-for-domain` line per internal relay call, and nothing refused while `INTERNAL_CALL_ENFORCE` is unset |
+| 40 | `apply-socket-internal-gate-fail-closed.sh --apply`, restart socket-api. e27 — D-R3(b). **Read the one `[MCM_INTERNAL_GATE]` start-up line before anything else.** If it appears, the process has no secret and the credential test now says no to everything — which refuses nothing until a switch is flipped, and must be fixed before one is |
+| 41 | `apply-socket-transcribe-login-removed.sh --apply`, restart socket-api. e30 — D-R5. Watch `socket-login-removed` for a full working day; it must stay 0, with `connectionRegister` as the control |
+| L1 | `apply-chat-config-log-redaction.sh --apply`, restart chat-api. e28 — half of D-R2 |
+| L2 | `apply-default-alert-error-redaction.sh --apply`, restart default-api. e29 — the other half |
+
+**L1 and L2 come BEFORE the rotation, not after it.** Rotating while the
+loggers still print puts the NEW credential into the same two world-readable
+files within hours. The purge steps are section 8.3.1.
+
+**Rollback** is the same three scripts with `--rollback`, in reverse order —
+41, 40, 39 — each verifying its backup's md5 before it touches anything.
+
 **4 · The two bare routes must not be enforced until their caller is known.**
 `POST /api/update-asr` and `POST /api/v1/callcenter-update-webhook` had no
 check at all. Their NATS subjects reach socket-api and socket-presence-api only
@@ -351,7 +398,27 @@ rewrites history; there is no database restore to plan for.
 
 ## 5 · The live pairs an auditor should run after deploy — NOT run here
 
-No live pair was fired. Nothing in this package claims a live result. Use
+No live pair was fired. Nothing in this package claims a live result.
+
+### 5.0 · The pairs this round adds — the relay forgery first
+
+**The one that matters most.** Two disposable companies, ALPHA and BETA, a
+handset in each, a live call in each. Run every CONTROL before its attack, so a
+refusal that is really an outage is visible.
+
+| # | do | expect |
+|---|---|---|
+| R1 | **CONTROL, first.** From ALPHA's browser, hang up ALPHA's own call | it ends. If not, stop — the guard is refusing legitimate work |
+| R2 | On 181, loopback, **with no Authorization header at all**: `curl -X POST http://127.0.0.1:<socket-api port>/api/v1/transfer-call -H 'Content-Type: application/json' -d '{"data":{"tenant_proof":"socket-api","domain":"<BETA domain>","requested_extension":"<BETA ext>","allowed_queue_uuids":null,"uuid":"<BETA live call>","value":"<ALPHA ext>"}}'` | **BETA's call must NOT move.** The socket-api log must show one `relay-tenant` line with `no-acting-for-domain` |
+| R3 | the same, from a container on the docker bridge | same answer. A peer address is not a credential |
+| R4 | the same at `/api/v1/monitor-call` with `{"data":{"tenant_proof":"socket-api","domain":"<BETA domain>","uuid":"<BETA live call>","code":"eavesdrop"}}` | nothing is heard |
+| R5 | **CONTROL.** The AI receptionist warm-transfers a real ALPHA call (the one live caller of this route) | it still transfers. If it does not, e26 broke the only caller there is |
+| R6 | **CONTROL.** The same POST with `acting_for_domain` set to ALPHA's domain and ALPHA's own call uuid, with the credential | it transfers, and the log line says `stamped` |
+| R7 | Run R2 **twice**: once with `PRIVATE_CALL_SECRET` set in socket-api's environment and once without | both must refuse. Without e27 the second answer was different |
+| R8 | Open a socket to socket-api presenting the internal credential, from loopback, with `TRANSCRIBE_LOGIN_REMOVED=enforce` | refused. **CONTROL:** an ordinary user token from the same address connects |
+| R9 | `grep -c` the credential in the two pm2 log files after L1, L2 and a rotation | 0 for the NEW value. **CONTROL:** `exercise/holder-census.py` must still find the canonical `.env`, or the zero means nothing |
+
+None of R1–R9 has been run. **They need a deploy, and deploy is not approved.** Use
 **disposable test accounts in a disposable company** and delete them
 afterwards. Never change a real customer's role, PIN or credentials to run a
 proof.
@@ -832,6 +899,38 @@ by hash. Its current md5 is `4ba642f1fd8a9066e8650db4b23436e9`, 259 bytes.
 
 ### 8.1 · The checklist — every holder measured on 181, 21 Sep 2026
 
+> **CORRECTED 22 Sep 2026 (re-audit D-R1). The list below accounts for 53 files.
+> There are 72.** The earlier scan used a TOKEN REGEX; a raw SUBSTRING scan
+> finds more, because a regex cannot see the value inside a compiled bundle,
+> inside a `.bak` copy of one, or inside a log line a service printed.
+>
+> Re-measured with `exercise/holder-census.py`, read-only on 181, 22 Sep 2026:
+> **80,916 files scanned, 67 oversized skipped, 0 unreadable, 72 holders.**
+> Positive control: the canonical `/var/www/prod/default-api/.env` IS in the
+> result. Negative control: a same-length string that is not the value is in
+> **0** of them.
+>
+> | class | count | in the checklist below? |
+> |---|---|---|
+> | env files and env backups | 55 | the checklist says 38 backups |
+> | backup copies of patched files | 13 | 4 `config.lua` yes; **9 `socket-api/dist/src/index.js.bak-*` NO** |
+> | the live socket-api bundle | 1 | yes |
+> | `/etc/freeswitch/scripts/config.lua` | 1 | yes |
+> | **pm2 logs** | **2** | **NO — see 8.3** |
+>
+> Two holders the checklist does not name at all: **captain-api**
+> (`/root/captain-api-py/.env`) and **jibri** (`/etc/jitsi/jibri/upload.env`).
+> Phase 4 as written would therefore leave the old credential readable in at
+> least 13 places after the rotation had been declared finished.
+>
+> **`142.93.121.121` — NOT CONTACTED. The owner must check it.** The project's
+> notes say it shares APIs with 181. Nobody has run the census there and its
+> holders are UNKNOWN. That is not "clean"; it is "unmeasured".
+>
+> Re-run after phase 3 with the NEW value. The 72 must fall to the live holders
+> only.
+
+
 Read by a script over ssh that held the secret in memory and printed only paths
 and counts. 10,985 files searched; control needle `JWT_SECRET`, 66 files.
 Host for every row: 104.194.8.181 (`mcm-api-new`).
@@ -886,6 +985,72 @@ Measured on 181, counts only, never printing the matching line:
 Neither accepter logs anything at all, and nothing e21, e22, e23, e24 or e25
 adds writes a token or a header value to a log.
 
+> **THE SENTENCE ABOVE IS TRUE OF THE ACCEPTERS AND WAS READ AS A CLEAN BILL OF
+> HEALTH FOR THE PLATFORM. IT IS NOT ONE. The re-audit (D-R2) found the live
+> credential in two pm2 log files, and this lane then found what writes it.**
+
+| file | occurrences | mode | what writes it |
+|---|---|---|---|
+| `/root/.pm2/logs/chat-api-out-2.log` | **247** | `644` | `console.log("MainApiService ~ config:", config)` in chat-api's `MainApiService.callMainApi`. node's inspector walks `config.headers` and prints `Authorization: 'Bearer Bearer <value>'` in full. **e28 fixes it.** |
+| `/root/.pm2/logs/default-api-error-23.log` | **2** | `644` | an AxiosError escaping `SecurityAlertApiService.request`, carrying `config.headers['x-secure-code']`. That header is set in exactly ONE file in default-api's whole dist, `services/SecurityAlertApiService.js:24`. **e29 fixes it.** |
+
+`/root` is mode `0755` and `/root/.pm2/logs` is `0755`, so **any local account
+on 181 can read the internal service credential today.**
+
+How it was found, without printing a byte: a script on 181 loaded the value from
+`/var/www/prod/default-api/.env` into memory, found every line containing it,
+and printed only the part of the line BEFORE the value started. 247 of 247
+lines had ONE distinct prefix. The script is the same shape as
+`exercise/holder-census.py`.
+
+#### 8.3.1 · THE LOG PURGE — operator steps, after rotation and not before
+
+**Order matters. Purging before the loggers are fixed buys hours.**
+
+1. **Fix the loggers first.** `apply-chat-config-log-redaction.sh --apply` and
+   `apply-default-alert-error-redaction.sh --apply`, then restart each service.
+   A patched file on disk is not a patched process.
+2. **Rotate**, phases 1 to 3 of section 8.4.
+3. **Then purge.** `pm2 flush` empties every pm2 log, or truncate only the two
+   named files, which keeps everything else:
+
+   ```
+   : > /root/.pm2/logs/chat-api-out-2.log
+   : > /root/.pm2/logs/default-api-error-23.log
+   ```
+
+   Truncate with `: >`, never `rm` — pm2 holds the file open and deleting it
+   leaves the service writing to an unlinked inode nobody can read or rotate.
+4. **Tighten the permissions**, so the next accident is not world-readable:
+
+   ```
+   chmod 600 /root/.pm2/logs/*.log
+   chmod 700 /root/.pm2/logs
+   ```
+
+   `chmod 700 /root` is the owner's call: it is correct and it changes how other
+   things on the box behave, so it is not done as a side effect of this.
+5. **Check rotation is actually on**, or the purge is undone by growth:
+
+   ```
+   pm2 describe pm2-logrotate | head -20
+   ls -l /etc/logrotate.d/ | grep -i pm2
+   ```
+
+   `default-api-error-23.log` is **59,417,286 bytes**. A file that size is a
+   file nothing has rotated.
+6. **Verify, printing only counts.** Re-run the census with the NEW value:
+
+   ```
+   ssh mcm-api-new 'python3 -' < exercise/holder-census.py
+   ```
+
+   Expect the two pm2 log files to be **absent from the holder list**. If they
+   are there, the logger fix is not in the running process and the rotation has
+   already leaked. The script's own positive control -- the canonical `.env`
+   must be in the list -- makes that zero mean something.
+
+
 **The FreeSWITCH log finding from the earlier audit is NOT resolved here, and
 must not be reported as if it were.** A bearer token written thousands of times
 into a FreeSWITCH log was found by another lane. This lane did not read that
@@ -939,6 +1104,76 @@ variable is not set.
 - **The call-agent's last fallback is the string `dev-only-change-this-secret`.**
   If every one of its four variables is unset it authenticates with that.
   Not touched here. **OPEN.**
-- **Who legitimately opens a `transcribe` socket is not established.** See ORDER
-  step 38. **OPEN, and it is why step 37 ships in report mode.**
+- ~~**Who legitimately opens a `transcribe` socket is not established.**~~
+  **ANSWERED, 22 Sep 2026: nobody ever has.** `connectionTranscribe` is 0 across
+  every pm2 log on 181, against controls of 31,362 `connectionRegister` and
+  31,368 `userType` lines. e30 therefore REMOVES the credential socket login
+  rather than guarding it, report-first under `TRANSCRIBE_LOGIN_REMOVED`. The
+  `transcribe` code BRANCH is still on the file and is now unreachable;
+  deleting it is a source change in socket-api's TypeScript and belongs with
+  the owner's developer. **The removal is CLAIMED and TESTED, not CONFIRMED.**
+- **An AI warm transfer is UNSTAMPED, and `HANGUP_TENANT_ENFORCE=enforce`
+  refuses it — today, before any edit in this round.** The one real caller of
+  `/api/v1/transfer-call` is default-api's `aiTransferCall`, behind it the AI
+  call agent at `/opt/mcm-livekit/services/call-agent/agent_runtime/db.py:337`,
+  which sends `{uuid, type, value}` and nothing else. e26 gives that caller a
+  way to state its tenant (`acting_for_domain`); teaching the agent to SET it
+  is a change in another service and another lane. **OPEN, and it is a flip
+  precondition for `HANGUP_TENANT_ENFORCE` that the RC2 document does not
+  carry.**
+- **`tenant_proof` is still a bare string, and e26 only closes the two routes
+  that forwarded it.** Anything that can publish directly to NATS can still
+  stamp a payload. The design for closing that — a per-process value minted at
+  socket-api start-up and announced to esl-manager, replacing the literal — is
+  written up in 8.6 and is **NOT BUILT. OPEN.**
+- **The switch's event socket still runs on the FreeSWITCH default password.**
+  `ESL_PASSWORD = "ClueCon"` in four tracked helper copies, and `ClueCon` is
+  what every FreeSWITCH installation ships. Redacting the repository copies
+  would hide nothing; changing it on the switch is the item. **OPEN.**
 - **The FreeSWITCH log question in 8.3. OPEN.**
+
+### 8.6 · What `tenant_proof` still is, and the smaller design that would close it — NOT BUILT
+
+`__mcmHangup.identity` decides "is this a server-stamped request" with
+
+```js
+const stamped = String((data && data.tenant_proof) || "") === "socket-api";
+```
+
+No signature, no nonce, no channel binding. **e26 closes the two doors that let
+a request body carry that word in: both HTTP relay routes now build their NATS
+payload from an allowlist and set the stamp themselves.** e14, e18 and e26
+between them mean no browser and no HTTP caller can supply it, and
+`tests/socket-stamp-strip-test.cjs` enumerates every acceptance point and
+proves it rather than asserting it.
+
+What is still open is depth: **anything that can publish to NATS directly can
+still put the word on a payload.** That is a different reach from the one the
+re-audit chained (a mode-644 log to an HTTP route), and it is not closed here.
+
+The smaller of the two designs, written down so the next round does not have to
+re-derive it:
+
+1. socket-api mints ONE value at start-up and keeps it on `globalThis`, never in
+   an environment variable — `/proc/<pid>/environ` is one config-dump away from
+   being the next 8.3, and a config dump is exactly how this credential leaked.
+   The bundle has no `crypto` (measured: `crypto` 0, `createHash` 0), so the
+   value is `Date.now()`, `process.hrtime.bigint()`, the pid and several
+   `Math.random()` draws, mixed. **That is not cryptographic randomness and the
+   comment must say so** — it is a per-process value never sent to any client.
+2. socket-api announces it on a dedicated NATS subject at start-up and on a
+   repeat, and every stamp site uses `mcmTenantStamp()`, which e26 already
+   introduced as a function precisely so one body has to change.
+3. esl-manager keeps a small BOUNDED SET of announced values and accepts a
+   stamp that is in it. A bounded set, not a single slot, so an announcement
+   from somewhere else can only ADD a value, never evict the real one.
+4. The literal `socket-api` stays accepted while `TENANT_PROOF_ENFORCE` is not
+   `enforce`, so the order is: esl-manager WIDENS first, socket-api switches
+   second, the switch is flipped third. Requirer before sender, because here it
+   is the requirer that is being loosened.
+
+**Its honest limit, stated before anyone builds it:** an attacker who can
+publish to NATS can publish an announcement too, and can already publish call
+events directly. This design raises the bar from "know one English word" to
+"reach NATS", and it does not make NATS-reachability safe. Locking down who may
+publish to these subjects is the real answer and is a different piece of work.

@@ -68,6 +68,61 @@ All of the following are **pushed to GitHub** (they are `origin/*` refs):
 
 The release candidate `customer-account-rc2-20260921` carries **both** blobs.
 
+### THE EXACT REF LIST FOR THE OWNER'S HISTORY DECISION (re-audit D-R6)
+
+The independent re-audit re-measured this on 21 Sep 2026 and the answer is
+**two blobs, reachable from twenty-one refs on `origin`**. The tip of RC2 is
+CLEAN — **0 of 4,384 tracked blobs** at `0f53e725` carry the live value, with
+the control that **8 blobs carry the redaction placeholder**, so the reader
+works. It is only the HISTORY.
+
+The two blobs:
+
+- `backend-patches/c1-guard-dist/live-bytes/socket-api/dist/src/index.js`
+- `backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js`
+
+The twenty-one refs, in full, so the decision can be made from a list and not
+from a search:
+
+```
+audit/final-reaudit-security-rc2-20260921
+audit/final-release-rc2-20260921
+audit/final-security-20260921
+audit/reaudit-security-20260921
+build/c10-audit-fixes-20260921
+build/c12-audit-fixes-20260921
+build/c5-reaudit-fixes-20260921
+build/call-control-refused-ui-20260921
+build/rc-ui-fixes-20260921
+build/telephony-reaudit-fixes-20260921
+release/customer-account-rc1-20260921
+release/customer-account-rc2-20260921
+security/c1-c2-c3-audit-fixes-20260921
+security/call-control-tenant-proof-20260921
+security/esl-monitor-reconcile-20260921
+security/governed-writers-final-20260921
+security/hangup-tenant-proof-20260921
+security/internal-secret-rotation-ready-20260921
+security/reaudit-fixes-20260921
+security/transcript-loop-tenant-proof-20260921
+security/unauth-write-routes-20260921
+```
+
+`security/final-reaudit-fixes-20260921` — this round's branch — is cut from
+RC2 and inherits that history too, like every other branch on the list.
+
+**NOTHING HAS BEEN REWRITTEN, and nothing should be until the credential is
+rotated.** Rotation makes these blobs worthless; rewriting twenty-one pushed
+refs while other sessions are working on them is how a repository loses work.
+The order is: **rotate, then decide about history, calmly.** This list exists
+so that decision is the owner's and is made from facts.
+
+**AND IT IS ALREADY LEAKED BY A SHORTER PATH.** The same credential is in
+`/root/.pm2/logs/chat-api-out-2.log` **247 times**, mode 644, under a `/root`
+that is mode 0755, readable by any local account on 181 — see
+`backend-patches/c1-guard-dist/README.md` section 8.3. Treat the value as
+public. The published history is the tidier problem, not the urgent one.
+
 ---
 
 ## Why this matters more than a leaked password usually does
@@ -130,10 +185,15 @@ the patch package still lines up:
 The placeholder is the token `MCM_REDACTED_INTERNAL_SECRET` followed by a
 pointer to this document, padded to 259 characters.
 
-`backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js`
-is **not present on this branch** and was therefore not redacted here. It holds
-the same blob and must be redacted by whoever owns
-`origin/security/unauth-write-routes-20260921`.
+~~`backend-patches/live-bytes-181/20260921T1806Z/var/www/prod/socket-api/dist/src/index.js`
+is **not present on this branch** and was therefore not redacted here.~~
+
+**STALE, corrected 22 Sep 2026 (re-audit I2).** That path IS present at the RC2
+tip and IS redacted: the placeholder is in **all three** replica paths, and
+`exercise/verify-redaction.sh` verifies all three against the live md5s. The
+paragraph above described the position on one earlier branch and was never
+updated. It is struck through rather than deleted, because a reader who acted
+on it needs to see that it changed.
 
 **The md5 pins were NOT changed.** They still name the real live bytes, because
 that is what the patchers run against on 181. `edits/mcmsplice.py` now
@@ -159,4 +219,6 @@ It prints hashes and a yes/no. It never prints the value.
 | The repository is private | **CONFIRMED** (404 unauthenticated, control 200) |
 | No NEW commit on this branch carries it | **CLAIMED** — redacted, see the table above |
 | The secret has been rotated | **OPEN. Not started. Nothing on any host was changed.** |
+| It is also in two pm2 logs, readable by any local account on 181 | **CONFIRMED by the re-audit (D-R2), 247 + 2 occurrences, mode 644.** What writes it is now NAMED and patched — e28, e29 — **CLAIMED and TESTED, not deployed** |
+| The 21 origin refs are listed in full for the owner | **DONE, 22 Sep 2026.** No ref was rewritten and none should be before rotation |
 | History rewritten | **OPEN, and deliberately not attempted** |
