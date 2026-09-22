@@ -207,8 +207,11 @@ SPEC = {
     # literal is gone from both - so this one md5 is correct for either tree.
     "require_md5": [
         "496973a51ab1a7519a0ff9a743822eef",
+        "6af0f66936c0e2de4dc81c46cf081617",
     ],
     "require_md5_notes": {
+        "6af0f66936c0e2de4dc81c46cf081617":
+            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21 and e22 applied. The live tree and the redacted replica share this md5 - e22 takes the secret literal out of one and the placeholder out of the other",
         "496973a51ab1a7519a0ff9a743822eef":
             "the 21 Sep 14:03 live bytes with e09, e14, e16, e18, e21 and e22 applied",
     },

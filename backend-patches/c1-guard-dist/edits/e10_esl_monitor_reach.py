@@ -149,8 +149,11 @@ SPEC = {
     "require_md5": [
         "b32471afe45c1d8a20d3d6c269627cc8",
         "1d1c58dc0c1da978fae1f559970d5753",
+        "5e8f15b4636cbdf7844d165092731187",
     ],
     "require_md5_notes": {
+        "5e8f15b4636cbdf7844d165092731187":
+            "181 on 22 Sep 11:40:52, 218,225 bytes, read read-only",
         "b32471afe45c1d8a20d3d6c269627cc8": "the 15 Sep pinned replica this edit was written against",
         "1d1c58dc0c1da978fae1f559970d5753": "181 on 21 Sep 14:03:32, 217,738 bytes, read read-only",
     },
