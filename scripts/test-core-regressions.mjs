@@ -211,6 +211,13 @@ try {
                       It also drives the removal of the credential socket
                       login, with report mode and a typo as controls. */
     'tests/socket-stamp-strip-test.cjs',
+    /*  live-bytes    every file an MD5SUMS names under a live-bytes folder must
+                      be TRACKED. The bare `dist` rule in .gitignore hid the
+                      dated reads of 181 three times, each time leaving the
+                      bytes on one agent's disk only. A negation is not
+                      self-checking; this is the check, with a planted name and
+                      a known name as its two controls. */
+    'tests/live-bytes-tracked-test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',

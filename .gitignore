@@ -84,3 +84,15 @@ backend-patches/c1-guard-dist/exercise/.work-d1/
 # on the one disk that still carried them untracked.
 !backend-patches/live-bytes-181/**/dist/
 !backend-patches/live-bytes-181/**/dist/**
+
+# THE GENERAL RULE, and the reason it is general. The four negations above name
+# ONE service each, so the bare `dist` rule hid the bytes again the moment a new
+# service or a new dated read appeared - three times now, most recently
+# live-bytes/20260922-0000/chat-api/dist, which run-lifecycle.sh needed and which
+# only existed on the disk of the agent that wrote it. Anything under a
+# live-bytes folder anywhere in backend-patches is a read of a live host and is
+# tracked on purpose.
+!backend-patches/**/live-bytes*/**/dist/
+!backend-patches/**/live-bytes*/**/dist/**
+# tests/live-bytes-tracked-test.cjs fails if any MD5SUMS entry under one of these
+# folders names a file git is not tracking.
