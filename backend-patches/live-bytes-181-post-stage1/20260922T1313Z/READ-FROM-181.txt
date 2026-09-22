@@ -1,0 +1,605 @@
+READ FROM 104.194.8.181 (`ssh mcm-api-new`, hostname `reliablesite`)
+22 September 2026, 13:13-13:14 UTC — AFTER the Stage 1 deploy and AFTER the
+13:04-13:05 crash-loop and its recovery.
+
+WHY THIS READ EXISTS, AND WHY IT IS NOT IN live-bytes-181/.
+The reads under `backend-patches/live-bytes-181/` are the PRE-DEPLOY bytes the
+whole RC2 ladder is pinned against; `scripts/prove-deploy-chains.sh` takes the
+newest of them as the base of its replica. Dropping a post-deploy read in there
+would silently re-base every pin in the release against a half-applied host.
+So this read lives in its own directory, is never picked up by that script's
+globs, and exists for one purpose: `scripts/module-load-gate.cjs` must be run
+against the bytes 181 is ACTUALLY on before anything reloads default-api again.
+
+WHAT 181 WAS WHEN THIS WAS TAKEN
+  default-api  pid 2238253, restarts 226, started Tue 22 Sep 2026 13:05:31 UTC
+  node         v22.23.2
+  probe        the recovery reload of 13:05:31; uptime 518s at the time of read
+
+THE SIX FILES contact-center-authz/queue-scope-guard PINS, as 181 has them.
+Hop 2 is applied to FIVE of its six files. campaignRoute.js was restored from
+that patcher's own backup after the crash loop and is PRISTINE.
+
+  constants/workdayPermissions.js             d932c7c0…  MCM_QUEUE_KEYS_V1  APPLIED
+  middlewares/WorkdayPermissionGuard.js       f693df4e…  MCM_QUEUE_SCOPE_V2 APPLIED
+  routers/callQueueRoute.js                   ed37c744…  MCM_QUEUE_SCOPE_V2 APPLIED
+  routers/tenantRoute.js                      8abe4a6e…  MCM_QUEUE_SCOPE_V2 APPLIED (+e13, +c10)
+  routers/TenantRouter/tenantQueueAlerts.js   20bc6035…  MCM_QUEUE_SCOPE_V2 APPLIED
+  routers/campaignRoute.js                    f3cf7e79…  no marker          NOT APPLIED
+
+  mtimes on 181, and the process is newer than all of them:
+    app.js                                    2026-09-22 13:03:43  18557 B
+    constants/workdayPermissions.js           2026-09-22 12:54:58  10539 B
+    middlewares/WorkdayPermissionGuard.js     2026-09-22 12:54:58  24051 B
+    routers/callQueueRoute.js                 2026-09-22 13:03:43  11393 B
+    routers/tenantRoute.js                    2026-09-22 12:56:02  12030 B
+    routers/TenantRouter/tenantQueueAlerts.js 2026-09-22 12:54:58   2000 B
+    routers/campaignRoute.js                  2026-09-21 11:16:54  18002 B  (restored from
+        campaignRoute.js.bak-queuescope-20260922-125458, same size, same md5)
+
+HOW IT WAS TAKEN. One `ssh` that streams `tar -cz` to stdout on 215 and one
+`ssh` that runs `md5sum`. Nothing was written to 181, nothing was restarted,
+nothing was left behind. Backups (`*.bak-*`) and source maps are excluded.
+
+THE COPY IS THE FILE. 543 `.js` files. The md5 list below was read ON 181; the
+same list computed on 215 from the unpacked tarball is identical, compared with
+`LC_ALL=C sort` on both sides (the two hosts collate differently, which is a
+sort-order difference and not a byte difference).
+
+SECRET SCAN BEFORE COMMIT. The ten shapes in `scripts/scan-for-secrets.sh` were
+run over the UNPACKED tree with a planted fixture first, and all ten found their
+own plant. Four lines matched, and all four are already on
+`.github/secret-scan-allowlist.txt` as NOT credentials, measured per line rather
+than assumed:
+  controllers/AuthController.js:124  8708a09f190098d519bd79acaca62bee
+  controllers/AuthController.js:142  ca3f64f491a1bb3cf4f12b507ea990da
+  controllers/AuthController.js:143  907af5acaa4841a4d1a90acb0e7ddb4c
+  controllers/CRMController.js:59    d8fc2617ae8b02eda2c8aefc8ab1d6c8
+Those four line md5s are byte-identical to the ones the allowlist records for
+the 22 Sep 07:58 read. The lines MOVED (Stage 1's AuthController edits added
+lines above them); they did not change. No new finding.
+
+---- md5 of every dist/**.js, read on 181 itself ----
+005bd02cf8adfc2cb938ad6e751dd584  dist/helpers/SmsAllowanceHelper.js
+007005ebce76c3fc537668cb5836e648  dist/models/WebhookModel.js
+0073d539fe31102089b46b25c1c6f555  dist/config/wwConfig.js
+012f859e328fcf2fd7a754401435b65f  dist/lib/c12/auditRules.js
+01af40e1b406e726e29d7e98e12e68d5  dist/lib/blockedNumbers.js
+01af9f4e1d15e697698e967ae940bdb9  dist/models/Identity/IdentityAddressModel.js
+0230286950fcc95c340628ef7b82aedd  dist/utils/request.js
+02c8fbdb5c3c6880de78776964e7ef90  dist/services/C12RestoreService.js
+033c307d38d38a0b745eab4a2e71515f  dist/models/AiAgentType.js
+05aaa8024a23d4e02866eb0c1c820494  dist/middlewares/SecurityAlertBarrier.js
+05bc07d3ea01e1909f1f7032d00bdc60  dist/controllers/Admin/AlertController.js
+05f197aaaf1f9fb40a768538c342a5de  dist/interfaces/IUser.js
+064a78ae8438c0642693e34e2da5b12d  dist/services/C12ExtensionService.js
+07169956c281bf703de7da2ad9db778d  dist/models/Admin/Admin.js
+073e172641743ef3010e1dac41f6407f  dist/routers/Admin/aiRoute.js
+07bee401ca246427a59324f14b53be67  dist/services/QueueReferenceCleanup.js
+07ca078deaa8a427f1c7f1315c70bb4b  dist/routers/v1RouteOld.js
+07e9dacbe944b9fbe8399cf68f510489  dist/controllers/Ai/AiV2Controller.js
+08370d26be46b67ac923cf09a3b6252c  dist/routers/Admin/campaignRoute.js
+088400fe10cc95a9e46155b9280cc2d3  dist/models/AISettingsModel.js
+090fc25c5b8c5e246035519829a97c33  dist/validators/CardValidator.js
+0959ecc0e961c2e59799cfd3dc3d5517  dist/controllers/Tenant/TenantCoachingController.js
+09b7ff3d587a6e12a239113a429557d8  dist/validators/AlertValidator.js
+09f6962713f92d843aba6f6b96a32060  dist/models/Card.js
+0b06deb8601f295d42074ee0f40ae63a  dist/helpers/notificationSettings.js
+0b9733773a55f17aec1c443fac37c0bb  dist/services/alerts/QueueAlertEvaluator.js
+0bfad7c9686cd81e7a065fa3f744793e  dist/services/SipDeviceService.js
+0d7331a9496f213a35f4a81e06b0eaa7  dist/models/PaymentDispute.js
+0e34a0505076e83d65d41f3b32518742  dist/lib/voicemailPinRules.js
+0e6767830a79b4ff1f46cf78573eb031  dist/controllers/Stripe/PaymentController.js
+0e895ba5c57236e7a3a20cb92ccedb1f  dist/controllers/DID/DidController.js
+0e91ca17048684fd53aaccea1db084c1  dist/services/scheduledReportCore.js
+0edd368975b7754259f27331acefa37d  dist/models/DeviceSecurityModel.js
+0f142b353bd817299472aa0447c947b8  dist/responses/userResponse.js
+0fc56a705bcc21e57d8708b471de1621  dist/models/CompanyLicense.js
+1027dcb567b4555281dc1ccbc7f02bf2  dist/routers/smsV1Route.js
+10a15ef59eecd105dd1e5c1d87254eff  dist/routers/internalRoute.js
+10e8d7eb5ccab2302d892b602bbb1073  dist/models/RequestPlan.js
+1273049db94858f51248d6c5f8fd66fa  dist/validators/UserValidator.js
+129dc6476111f20dfb90fcf566e7ae63  dist/services/identityOutboxLogic.js
+156f95ecd17863da8acbc6192934e7ba  dist/routers/personStateRoute.js
+157870871e90944ec17bc644f90b15b9  dist/routers/rolesRoute.js
+1676fd4229a761cb773e0fbf208af77e  dist/services/C12CompanyService.js
+16b8ba4c00e835128d889893b6902041  dist/services/TrustedDeviceService.js
+17e285196f525c4bcd35142276bdbeda  dist/controllers/Admin/CarrierController.js
+188774c1e70969e0722d4c5c242606d8  dist/controllers/CompanyLicenseController.js
+18c22f75cd1d4a7c934ab9645d79d9fa  dist/controllers/Admin/MeetingController.js
+18cc9954d3420caa549a137d42161946  dist/helpers/voicemailScope.js
+19114ba7f8ee035372ab69c400ff3c0f  dist/services/VideoApiService.js
+1afe9ba22281d4d9dbfceeb1f7cfb8d3  dist/routers/Admin/plansRoute.js
+1b1c10f4694e5b248347f006a7995b94  dist/models/Admin/DidCountryModel.js
+1b606ea5b8b74eb17af45bc033dcedb8  dist/services/AdminPortalAccessService.js
+1b62a0ce82c0f72fe50ab5a6b1a9e497  dist/controllers/CronController.js
+1bd705b4328946b02c12858a0fd42431  dist/services/MetaOnboardingService.js
+1c3ffc7082af1dca2b4147d90e68181f  dist/services/AdminScopeService.js
+1c729354448d0ca2924ff5b5881a681a  dist/middlewares/SignupCaptchaGuard.js
+1ed45e287f8b19326e14178380725db3  dist/validators/AddonValidator.js
+1ef6100e0ca40c2422be4eb5c5146cbd  dist/controllers/NatsController.js
+1f77f4ad0970be0c067fea7fc247df30  dist/controllers/Admin/DashboardController.js
+2006dd9a365ddba58d5f3cfd52c4f532  dist/controllers/Tenant/TenantQueueAlertController.js
+20bc6035806fd0a54e69ed3a309fba9a  dist/routers/TenantRouter/tenantQueueAlerts.js
+226cba6096a9ffde210706ae8a940180  dist/controllers/Tenant/TenantCallHandlingController.js
+230b0179264be2b0426c615d4e7d1949  dist/middlewares/RoleGuard.js
+232c19e67e2d4d99aa3d65710c0dcc92  dist/services/admin/VideoApiService.js
+23e1970263728436d5386e535ec03d80  dist/middlewares/VoicemailPinPolicy.js
+2440d72d8beb6340ee0aad711eae2c8c  dist/validators/Media.js
+24c4d4359a27c5d2886c0db1e81b52a1  dist/controllers/Admin/AdminNotificationController.js
+250181313be9180f0d94c048ccd99511  dist/lib/checkSync.js
+2523424e502c3d01b28d73bbcad6dd65  dist/models/AiKnowledgeChunk.js
+259df665d8989d1d458f9e20b45353d4  dist/services/companyProfileEvent.js
+268a6192b0ce24ea54a02a90a560550c  dist/services/CalendarApiService.js
+2714eed36be2daeed2f0a2c31c071280  dist/validators/IdentityValidator.js
+2726c8feea50afaf63d649891947c156  dist/models/OmniChannelSetting.js
+2752829e2d3a71305f9c237ae05a4a80  dist/helpers/reportSchedule.js
+275d1e911d97a9d776eb15e2a1dc3b53  dist/models/Company.js
+2784f52fb03490480cf121871d214339  dist/controllers/Tenant/TenantForwardingActionController.js
+27855bc905c8d5fb202fb68154afce5d  dist/helpers/AddonCatalogue.js
+28381aff70a8450090cad7b79177bd4b  dist/helpers/mediaHelper.js
+28421080239abee3532185f223570ac8  dist/routers/companySelfRoute.js
+288954baadd2fc4eaa0fe78194b6b6cb  dist/controllers/Admin/SiteController.js
+28c674e4c2f979f1986382226b72ba35  dist/controllers/BillingController.js
+2ab784d371b08505628f7def869d141d  dist/models/QueueTierModel.js
+2b436e9b92ab9596268d9459f852c380  dist/controllers/CompanySelfController.js
+2b92a1debb7ee3badf38160c7320e509  dist/models/Country.js
+2c839eda1191ad61189add4ca25eaee5  dist/middlewares/ipAllowlistFeatureFlag.js
+2cee927f4b3d4ed01b2d0108af9206d4  dist/helpers/outsideNumberRows.js
+2d67711f932dd56d000651cc3ac4fa75  dist/helpers/azureTtsHelper.js
+2d75e283ee9b70df839b0b2c48a0f8d9  dist/services/TenantApiService.js
+2d8d3bed3839821b2855f1ae0e2ea7e9  dist/validators/FaxValidator.js
+2e017f013b293dc1c1be5f2bdc4b57fc  dist/middlewares/CompanySettingsSectionGuard.js
+2e34ac5676312b96eb3f0e4015bf9865  dist/controllers/PersonStateController.js
+30347f19643d258aef2cf5496a7d291c  dist/controllers/Recording/index.js
+30f969b4b256a047fcff3c5c1ed539ae  dist/services/AiReplySuggestionsService.js
+315af325315f69d31e1c37e603dd6a51  dist/routers/Admin/index.js
+315d0e1ac9d93c86a04a7afe504d2c13  dist/services/AiMongoService.js
+3171d15bc081897708d2327b1d525b24  dist/routers/billingRoute.js
+322605911d1440eb4e47a102a28d0929  dist/responses/globalResponse.js
+3287e22c0ec016dd39d28eda7487de30  dist/controllers/Admin/BillingsController.js
+347e5397e1d1c976e2af768debfe7c1a  dist/routers/Admin/siteRoute.js
+34ca2d911969301eeacb4e3857e4031d  dist/helpers/auditOutcome.js
+34d7a5cd9495fede233c1caab3595bde  dist/lib/smsMessagingRules.js
+34ee8ddf404747ae55adba7d6775e361  dist/controllers/ProvisioningController.js
+3552632f8373fb88a45837c942282c32  dist/middlewares/upload.js
+35cd17eae8aec59d5b4676b0fbee60f9  dist/services/MediaApiService.js
+360af3efa638e816da1d7da5618f1477  dist/controllers/FaxController.js
+37b2285bea6697f103447c76320bf37a  dist/services/PropagationAuditService.candidate.js
+382797fe4f873ec88e20b9fa9d7e8c6c  dist/models/Admin/Organisation.js
+385bf64c7ad0b2d89ed029c3f42f0471  dist/models/Otp.js
+38a47f09f9dc462baae23ef5a0339343  dist/models/VerificationToken.js
+38bfd383690708c886a5554944f56a1a  dist/controllers/Admin/CompanyController.js
+39479df0e118c692f03faea3dc5bdaa5  dist/utils/paginate.js
+395bba6866380418f61354459c01c013  dist/models/Site.js
+3979910fed0b6526f0da62f34d51877b  dist/helpers/auditDiff.js
+397d20ac812858236e144b35b9142476  dist/validators/DIDValidator.js
+39aa4d174b61c4096f521db96c2267ed  dist/controllers/Admin/AdminAddonController.js
+3a66bfd833ced6213b3472977c33c000  dist/models/SipDevice.js
+3c16eb15c0ca009d7bf79c063d449ebb  dist/routers/Admin/organisationRoute.js
+3ec0a5652b2c692e523f5a3bc29f7ef3  dist/lib/c12/defaultOffice.js
+3f997206543deee49ade090f0b25cf9c  dist/lib/c12/managerLine.js
+402573cf0a3577c895d7e3fde3366013  dist/services/VoicemailPinRolloutService.candidate.js
+402573cf0a3577c895d7e3fde3366013  dist/services/VoicemailPinRolloutService.js
+40955525082613063e311416184a563b  dist/responses/stripeResponse.js
+40b83fef6627e360aaf21d304eef2f65  dist/helpers/personNotify.js
+41ad3a9bda6385e319102e2108a34df9  dist/controllers/CalendarController.js
+4260a5d34ac7d8197b7427188016078c  dist/routers/siteRoute.candidate.js
+42ef4fe7e1b4b5101ea820404862026c  dist/routers/crmRoute.js
+445306ccecccc6be245947a8131dfda4  dist/validators/QueueAlertValidator.js
+44f3d203ec0009d7f7a92736edf6dea5  dist/helpers/AddonRenewal.js
+46061ef3d88474aa09b6b7a6705b983a  dist/routers/Admin/billingsRoute.js
+4697159133fc45285b0ce12f007f3e28  dist/routers/c12Route.js
+47066eb32266ba945080c21262ff9d33  dist/lib/c12/callerIdName.js
+480269694106106d4579a1a39218d149  dist/models/WholesaleApiLog.js
+48036886988cbaf5e59496f6dba5cbd3  dist/routers/Admin/ratesRoute.js
+488da7a33d81ed844c091c4865125e27  dist/routers/sipDeviceRoute.js
+489ae519119a16ec3947b4fb0b93e3d1  dist/services/SettingsHierarchyService.js
+4a703ab95933434cf297e52da9f57e1a  dist/services/CompanySelfService.js
+4a8eeaebf93e29745f15da7abe5ec4d6  dist/lib/sipDeviceLogic.js
+4ab7e19c8afb3fa5599c07db58a52809  dist/models/AddonPlanOverride.js
+4bf63e3897ae73fd75b44f7eba5b7c30  dist/helpers/inviteEmail.js
+4c2d917063043529d296fcd44b5ffe1b  dist/controllers/Zapier/ZapierController.js
+4c6df4f363fb5e15a3b1a4ba9269a194  dist/routers/paymentRoute.js
+4da28469d4c8b8642bc72e43f8f6c39f  dist/routers/aiRoute.js
+4dfa6e258d9399afeb6450b41b20d9cf  dist/controllers/Admin/TenantController.js
+4e756354ce3133ff4813d5c88ed9358c  dist/models/LiveKitAgentSession.js
+4e8e2579fa18703ce078a47dd7fd633a  dist/services/MetaService.js
+4ed92a839ce57cc73e94f65373537be6  dist/routers/c12UserRoute.js
+4edd7c264dd86654584e2147c79e5fd6  dist/routers/Admin/otpRoute.js
+4eed0ff24f47fe0258fdfe54342c0fc3  dist/controllers/CRM/CRMController.js
+4efb022c905cc0bd58fccfe80c35a814  dist/middlewares/PaymentAmountAlertGuard.js
+4f5ae8098c30b1fab88ccd2a33474ba7  dist/routers/TenantRouter/tenantReportSchedules.js
+4f950c44d62baa992010d366bb3e3e7c  dist/interfaces/ISite.js
+5009f45620e60fd787624987063974af  dist/services/profileSelfLogic.js
+50eb2484951ddd409b6a81cbcc5f73bd  dist/validators/MeetingValidator.js
+522d413c475cb8b10ef60df38b3fef4d  dist/controllers/Roles/index.js
+5245af9fcc20d7711619c0f15f4becab  dist/validators/CRMValidator.js
+53501bc05452aa424bfe41029a73f73e  dist/routers/validatorRoute.js
+53904ee9d817d35fb6dcf1103adb4baa  dist/models/Timezone.js
+54e79e730f78cd3d0692e31506477855  dist/utils/searchFiltersGlobal.js
+5596ef437bc7d8646745eeda34654a79  dist/utils/index.js
+561dc40fe2b6397f5ad6f7d98c28249b  dist/services/RecordingScopeService.js
+56565ba384d8f46f4313e5e9bef5e7c2  dist/services/SmsApiService.js
+573563e0523239b43c5312c6a5422e56  dist/controllers/TextToSpeech/TestToSpeechController.js
+57b7e7d4cab9ac6821ff894ebf6fde8c  dist/controllers/Ai/AISettingController.js
+5855f68c4ac7f201897303de1125161d  dist/utils/inputSecurity.js
+586bbf8758c2250b0eadc7a0e0a35bc9  dist/lib/companySection.js
+5894ead0012a11706ee8e9c8a6117a52  dist/services/AiConversationService.js
+58ebaa6adc758c2d4961b58f23ac09ef  dist/controllers/Admin/Admin.js
+58ffc7c95e8f3e2951043565ec2ac7a5  dist/services/policyRegistry.js
+5933d636bba9d117fa30c072b73e6d5e  dist/workers/CompanyProfileOutboxDispatcher.js
+5953dd18f3023db1a45af36d6afa0c37  dist/routers/numberRoute.js
+5aa36c23826fdfe91c3a23bc2c3f9911  dist/services/admin/TenantApiService.js
+5ace2c6aa02c7b83f18a74aeffac175d  dist/lib/c12/roomOperators.js
+5b4c2de0688aa3fe9ae815ab63a67000  dist/helpers/CommonHelper.js
+5bfbb453bce0116bb3975279065c90b2  dist/routers/Admin/alertRoute.js
+5d84bd305e7b77d1646f06c48e242030  dist/models/CompanyAuditLog.js
+5dec17bf252edbaff906218aa953f970  dist/services/PersonStateService.js
+5e60d2e13017ae982538f352d04a961c  dist/models/Dependencies/index.js
+5f3fcdd60a834d121dd9b9f4b052bab2  dist/services/ContactApiService.js
+5f62219d5e56b004e7e3c668318d633d  dist/helpers/recordingScope.js
+5f7c90840131d2c2fe689ada194299c0  dist/routers/planRoute.js
+609bfa69becf4a0c8066ae610de04ef5  dist/routers/Admin/addonRoute.js
+60a62ab6088901272b8f32cd0b8703c0  dist/helpers/queueTargets.js
+6170aaba51e8ffcb7691bb6db37939c7  dist/validators/CompanyValidator.js
+619767eb1df2a1d3e9f312b351f70e28  dist/middlewares/AuthMiddleware.js
+624680b80d5d3362c2c68cec51784061  dist/routers/faxRoute.js
+628695f002cbc64388e27a6b0134f9f0  dist/routers/siteRoute.js
+62d48a3dcde9d874cd1e38dfefd4c73a  dist/services/identityProfileEvent.js
+6306b3df8c5d7536a98f5a19754d1a33  dist/routers/ZapierRoute.js
+632a68be31a13c6cd24c62925e502868  dist/services/TenantDatabaseService.js
+63f9359690c3db2db32ce58562887b68  dist/constants/didPackage.js
+643ebba9a841f9524341a113b350b454  dist/routers/companyLicenseRoute.js
+64414b387a1f9a2d025b553bb4a05b99  dist/validators/RateValidator.js
+6598facbdc27d072ec2784dbddb56124  dist/helpers/mediaOwnership.js
+66ac4d4f0a8da26904b7a95b5c9f8c08  dist/validators/SmsValidator.js
+679cc81984fd27cc484af37f63c7122c  dist/lib/c12/contactCentreLicences.js
+67a7681d2956df635364cd8df2403233  dist/workers/OfficePolicyOutboxDispatcher.js
+67d57b56168d616cb6b89f2e5b7f0a8b  dist/services/UserInviteService.js
+6834e0a3b7495d91e29b233788714af8  dist/middlewares/PrivateCallAuth.js
+69c00c812094d1fb6f3a7122317ab531  dist/routers/Admin/customersRoute.js
+6a5ecd9560b6899ae59933a0059f5a36  dist/controllers/Card/CardController.js
+6a9e386496968f62350160f821b529da  dist/middlewares/CompanyPolicyLock.js
+6af13cea0057c74a69d59ab273751d44  dist/validators/OtpValidator.js
+6b20c9666a178a4b00654e25fc5b0a6e  dist/routers/TenantRouter/tenantForwardingAction.js
+6be2dfc1733934044135d81dfada5caf  dist/base/BaseController.js
+6bedea4400718314ab613085a48dfea9  dist/routers/trustedDeviceRoute.js
+6c70bd64b799724efd75e8a220afb05b  dist/routers/Admin/meetRoute.js
+6cabfe163ba8b94f416da6c24ccdb4f8  dist/models/Admin/Provider.js
+6d2fd3718695b512240206961dc4a9f6  dist/app.js
+6d8ddd3629f15a44974b57c9eb7846b0  dist/helpers/liveKitSentimentHelper.js
+6dbf4ed3e459b114e70761be4b06580d  dist/controllers/MetaController.js
+6ec2044b404f49dd35b36577b3d15a9e  dist/services/alerts/queueAlertRules.js
+6fbe39a304bc45d3155e40f4518efd5f  dist/services/QueueDutyScopeService.js
+6ffa7f303329da27bb1e6b9c07f7b485  dist/routers/omniRoute.js
+70007c1b281bab25c981a1db0e59866b  dist/helpers/adminScope.js
+708addbd7ebdc9ce83636068764ccc06  dist/routers/inviteRoute.js
+70a32d5088d3221a17934346474f27c4  dist/validators/GlobalValidator.js
+70cae8999cecac0fed3a2202648a7851  dist/middlewares/Logger.js
+70f63fd4ee5edb9e9ede2745be954ed3  dist/services/PropagationAuditService.js
+7105ea7c6d1b9f6c772750db35e7d8f1  dist/utils/commonUtils.js
+72457f38a2b4ec622db3ee80ca8929fb  dist/services/ContactApiServiceOld.js
+72f71874583a507895dfc4af6dd318c1  dist/middlewares/validator.js
+737ef39e750869a5b10ceb4885f47eaa  dist/controllers/Identity/IdentityController.js
+7409c8f456df80d7fdff54b29d2b3aa9  dist/services/ScheduledReportService.js
+741deac907aad9564e1fc49ed1926406  dist/routers/TenantRouter/tenantCoaching.js
+746ac0b4f377265bf1971801f0a412e3  dist/controllers/CentralAuditHistoryController.js
+75625c09aa82425e635ea78811bebd53  dist/middlewares/SecurityActionGuard.js
+7572e41723cf3e20966e52e664db4442  dist/services/AuditLogService.js
+7597860bd411525e14141588b7500035  dist/models/User.js
+75cef7efc51e5f76d7240fef7595c6b1  dist/validators/ContactValidator.js
+75dfb7e14b74855849902fa2700a2827  dist/controllers/PlanController.js
+75f702701558f5383826b88fc6ac7d86  dist/routers/aiV2Route.js
+7665c88a0defc02571e8b151533b559a  dist/helpers/trustedDeviceToken.js
+78ce051442d9e42aa9458264e356d3b8  dist/routers/calendarRoute.js
+79818c1204414561f0f24ea9a529a189  dist/routers/Admin/carrierRoute.js
+7987759224da77813ec04901128988f5  dist/services/voicemailRetentionRules.js
+7a5cf84eadfa33ff6d10820f88ee205e  dist/services/propagationHealth.js
+7a6bb1aa718f779f38f2b115215a4d09  dist/config/captchaConfig.js
+7a7b65673501a1cbc4dddf8f5a76cf12  dist/services/RetentionSweepService.js
+7acee95229250a0a3ea533afa9ded937  dist/repositories/QueueAlertEventRepository.js
+7ad4e3d2feb60d2cdae506fdeddcdb49  dist/controllers/Campaign/campaignController.js
+7c0f7fbe8356455d52ffab124f524ded  dist/services/ai/AiProvider.js
+7c730a910b4ae68e2ed99891528cd5c7  dist/models/PasswordResetRequestLog.js
+7caab5f08fd47be04ac9b9a3943ac68a  dist/lib/c12/refusalStatus.js
+7e322090e76e94e8ea1a1a73af0477dd  dist/services/C12ManagerService.js
+7ea8245806897f0a0285a7f52f7c8b40  dist/middlewares/DetectRequestSource.js
+7fc8cd9e6f9c41a7744ccc94720dea14  dist/controllers/MissedCallProcess/index.js
+8031cfaf78e3c86770ed36fb19e85ca3  dist/lib/numberRelease.js
+805fbfa5ab83b05a3f399f4210033467  dist/controllers/AuthController.js
+8109cb980d79fbf9a18caec1119a6282  dist/models/DIDPackageCost.js
+81872b6fdc8808aeda1a125e6eb9e9b2  dist/controllers/Media/MediaControllerOld.js
+81a0a0ab0188f3605bb3d606e36633b1  dist/controllers/CompanyApplyScopeController.js
+8234eb856e79ca2417eb0c2ad893831e  dist/interfaces/IPlan.js
+8263a3e619861e70d1dd0f9aead6592a  dist/middlewares/C12MembershipGuards.js
+82ea283ae3fc401c5dc44120ea48c3d5  dist/services/TelnyxService.js
+8351a2f53850fc6e3751b8d7ddd238a2  dist/helpers/stunHelper.js
+8360bc764f24aa167ce7f20ba8c7a79e  dist/middlewares/AiRecapScopeGuard.js
+843c08ba8e5d14f2e72b096c793dd09f  dist/config/database.js
+84816e6bc0beab1acdc3961495e91ec9  dist/models/Identity/IdentityProofModel.js
+84d918bd5c08a3f0c715dddc1fada908  dist/lib/numberOwner.js
+8527713365a5ce9f57f31f1a74024009  dist/controllers/Admin/AiController.js
+853667f6f253458ea5a912abc2c7e9f9  dist/validators/AdminNotificationValidator.js
+85ccad3e607c10fd2e33446e60bc27f0  dist/controllers/Contact/ContactController.js
+8861f33c6cac3d8fe3ea5f8b6954cd4f  dist/models/QueueMemberModel.js
+8963201168a2449f79025884824955f2  dist/interfaces/Admin/IAdminNotification.js
+8963201168a2449f79025884824955f2  dist/interfaces/Admin/IRequestBody.js
+8963201168a2449f79025884824955f2  dist/interfaces/CallListRequest.js
+8963201168a2449f79025884824955f2  dist/interfaces/Common.js
+8963201168a2449f79025884824955f2  dist/interfaces/IAgentType.js
+8963201168a2449f79025884824955f2  dist/interfaces/IAiAgent.js
+8963201168a2449f79025884824955f2  dist/interfaces/IBilling.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICallQueue.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICard.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICompany.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICompanyLicense.js
+8963201168a2449f79025884824955f2  dist/interfaces/IContact.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICountry.js
+8963201168a2449f79025884824955f2  dist/interfaces/ICustomRole.js
+8963201168a2449f79025884824955f2  dist/interfaces/IDID.js
+8963201168a2449f79025884824955f2  dist/interfaces/IDIDCost.js
+8963201168a2449f79025884824955f2  dist/interfaces/IDIDWW.js
+8963201168a2449f79025884824955f2  dist/interfaces/IDidProvider.js
+8963201168a2449f79025884824955f2  dist/interfaces/IGlobal.js
+8963201168a2449f79025884824955f2  dist/interfaces/IIdentity.js
+8963201168a2449f79025884824955f2  dist/interfaces/IOmniChannel.js
+8963201168a2449f79025884824955f2  dist/interfaces/IOtp.js
+8963201168a2449f79025884824955f2  dist/interfaces/IPaymentMethod.js
+8963201168a2449f79025884824955f2  dist/interfaces/IQuery.js
+8963201168a2449f79025884824955f2  dist/interfaces/IQueue.js
+8963201168a2449f79025884824955f2  dist/interfaces/IRequest.js
+8963201168a2449f79025884824955f2  dist/interfaces/IRequestBody.js
+8963201168a2449f79025884824955f2  dist/interfaces/IRole.js
+8963201168a2449f79025884824955f2  dist/interfaces/IRoleFeature.js
+8963201168a2449f79025884824955f2  dist/interfaces/ISmsRequest.js
+8963201168a2449f79025884824955f2  dist/interfaces/ITier.js
+8963201168a2449f79025884824955f2  dist/interfaces/IVideoRequest.js
+8963201168a2449f79025884824955f2  dist/interfaces/IvrFilesRequest.js
+8963201168a2449f79025884824955f2  dist/interfaces/IvrRequest.js
+8963201168a2449f79025884824955f2  dist/models/request/IAISettingsAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/ICompanySecurityAuditLogAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IDeviceSecurityAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IOmniChannelSettingAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IPasswordResetRequestLogAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IPaymentDisputeAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IPaymentWebhookAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IQueue.js
+8963201168a2449f79025884824955f2  dist/models/request/IQueueAgent.js
+8963201168a2449f79025884824955f2  dist/models/request/IQueueMember.js
+8963201168a2449f79025884824955f2  dist/models/request/IQueueTier.js
+8963201168a2449f79025884824955f2  dist/models/request/IVerificationTokenAttributes.js
+8963201168a2449f79025884824955f2  dist/models/request/IWebhookInterface.js
+8990b4f1f9a50d99558f418ea4751b06  dist/models/Tier.js
+89a79d4bedaeba810f7c3e4c77c11dc7  dist/controllers/CaptainInternal/index.js
+8abe4a6e551d970204c2693bca6a91eb  dist/routers/tenantRoute.js
+8ac25a2bd328d26375a69c4fae27267c  dist/helpers/settingsPrivilege.js
+8af1e00e11742f7d14463c5adb6ee47e  dist/controllers/SitePolicyController.js
+8b5a104c61a904ac8c4375ad77c503ee  dist/models/AzureTtsVoice.js
+8b981763137acc2371906002e46289cd  dist/services/ScimService.js
+8c312df5200beaa36da15b1553898746  dist/models/Billing.js
+8cb9768767e92020f6e18a276e8d2362  dist/controllers/SiteController.js
+8d449b5eb79068566494d6f2191637a4  dist/services/ai/AiCallRecapService.js
+8decce9835a2196d81dc320828b7248c  dist/middlewares/AuditTrail.js
+8e0bf043a27a6ead551158d9f215da1d  dist/middlewares/SignupIdentityValidationGuard.js
+8fbe12b96fd5bd7ae640f77ff0ced88f  dist/lib/c12/mount.js
+8feb634016383419aa57ca78cef1922f  dist/lib/c12/auditSeam.js
+909993067458a612d3e91bc8e6718aaa  dist/helpers/routingSlots.js
+90ac6cb8c4050423e58382e7323ae7fe  dist/services/VoicemailScopeService.js
+91cf2d32893a053278b8738d6318174b  dist/services/trustedDeviceLogic.js
+920b8c5597739ecae0f554e21181d71a  dist/models/QueueAlertEventModel.js
+92f0ab257994190ab743c7ebe077c95a  dist/services/PermissionTreeService.js
+93a97941cb3dd48ecf031d510c5a3495  dist/controllers/CallTranscribe/index.js
+94f2f190b13ec5088906334b76af7a6d  dist/helpers/responseHelper.js
+9506b271bc6d1b1275a50728afdc7cfb  dist/routers/logRoute.js
+9527d9405fb39fc7bd24bb877ef3cfaf  dist/controllers/ProfileSelfController.js
+959d9c0a7627ef6608e49e9c4461a118  dist/services/RegistrationKickService.js
+95d5c6b1e4f6147aaf5317a385452097  dist/controllers/Admin/OrganisationController.js
+95efd4f296b29a5858c11acb1e337e27  dist/controllers/Admin/CustomersController.js
+9623d18eb42b0b252b12139b81583e4d  dist/controllers/DNC/DncController.js
+96705daee652839e3db963fc4455468e  dist/validators/OrganisationValidator.js
+973db9ee7d033ab8e47edd444cd5e165  dist/lib/ip-allowlist.js
+97cdcda6e228925bef97993d6c741f07  dist/services/SignupIdentityValidationService.js
+9845da795508831b59afb1ce0c8bdc65  dist/helpers/filterHelper.js
+984955d20c295b6afb968cd6f2b4c4e3  dist/controllers/Tenant/TenantReportScheduleController.js
+98c9275e22a65bc2219037f492336b63  dist/services/alerts/liveQueueState.js
+99a7ed422596aafc322ed0ecc00be726  dist/models/CompanySecurityAuditLog.js
+99ba9f80fbde5342fa777e203bca84e6  dist/validators/AuthValidator.js
+9a372efef4f7d867e10bb6308db439b4  dist/models/Admin/CallRate.js
+9b0e98ab6276572eb8deafbd695a49f6  dist/helpers/removalRouting.js
+9b9040bee907ab7e8885388f11d52b65  dist/models/OmniChannel.js
+9b90a1eeb1074144e8c64cb4cefc5798  dist/helpers/inviteToken.js
+9c2b6264492adeef211b34afa0623f45  dist/services/PersonRemovalHooks.js
+9c2fd0d71169aa1864dfd286cb77e299  dist/validators/AdminAiValidator.js
+9c987f26d213c9373b9ad8a760352ddd  dist/helpers/auditRedaction.js
+9cff92a3f0c55a2517bbef353258c6d5  dist/utils/logger.js
+9d4919c83e58930638ec2adbb2392325  dist/middlewares/AdminMiddleware.js
+9e2940b6e066b69c92f6b7209132cb64  dist/models/PlanRequest.js
+9e8ad5208bc04f83c9825ac0b0a1eb89  dist/base/ResponseModel.js
+9ead62812249d68d9471cbdb690ce863  dist/services/NotificationApiService.js
+9f8fe245c85a8134a9bf719747868bd3  dist/models/AiKnowledgeReviewSource.js
+9fe6f8cfcb0e117943384956ff5f358d  dist/controllers/GlobalController.js
+a0cb6aacf09928a729ee4e5a4df7ae73  dist/helpers/tenantHelper.js
+a0d77490a335be60110976d63482e229  dist/models/Plan.js
+a0da268b55075944c5b134a7b1d4bd13  dist/helpers/permissionTree.js
+a0e8811929a2a65da743f5a3f27f8291  dist/config/metaConfig.js
+a12d8cd18322807d3a164b3ce68365bc  dist/routers/TenantRouter/tenantDepartment.js
+a144779a1dfb8651693061cf7febbd79  dist/lib/c12/extensionPool.js
+a1bda408049dd2feb3c75cf90b4b8550  dist/validators/PlanValidator.js
+a222fa4c39765f97629449468286bfb9  dist/routers/adminScopeRoute.js
+a2892d93522183b6a88cd97555a1c2f6  dist/services/queueMailboxRetention.js
+a374ad4737c142aebea7d302f56c2544  dist/middlewares/IfUpdatedAt.js
+a388b585b961033441f0abad76d133c4  dist/controllers/CompanyAddonController.js
+a42acdd78de2299b10d621a8adc4229f  dist/responses/authResponse.js
+a520d444dd817520ef291b670b86cef0  dist/routers/provisioningRoute.js
+a58e6e07ac48bb6885da80b7b0f92b0d  dist/controllers/Ai/AIController.js
+a66fcfd0782ef119a11439ce18f6650d  dist/models/request/ICompanyAuditLogAttributes.js
+a6abd6de3db828d4736b3e1c794bb8f7  dist/routers/didWRoute.js
+a783e1b6ca5d36b3751444a843b32216  dist/helpers/aiKnowledgeVectorHelper.js
+a856cf74244209b3bcccf98855f8424d  dist/validators/TenantValidator.js
+a9dde44e67b0839792dbca7f31ed8441  dist/routers/authRoute.js
+aa4a9c8bb3221f1d473e05d806b9c3a1  dist/services/ProfileSelfService.js
+aab1da90318a78e0cc5cc051f6464228  dist/middlewares/IpAllowlistApiGuard.js
+aafa3aaef259c0a1df0b4bb2888062ba  dist/routers/auditRoute.js
+abdb60d77543b1cb9ffcba35e5cdfe1b  dist/routers/globalRoute.js
+ac6523402ccfeabbd74c77d1b1e6a0ab  dist/routers/dncRoute.js
+ad064d0d30fc261c1a05d2fbcb69bd1a  dist/controllers/Tenant/TenantUserTemplateController.js
+ad7734faa4d653f00c0c49e30d3b0f13  dist/middlewares/PermissionGuard.js
+ae4ada5ea8782f2efefa68b237213a06  dist/services/settingsResolver.js
+aec06e5478f28dacf8a93c0fbe3b7ca4  dist/controllers/Tenant/TenantController.js
+aef0a3570bec8857d6d68732dd5efed9  dist/services/CRMApiService.js
+af02a6e499e0a8471c0202aa7ff1aa02  dist/controllers/AuditLogController.js
+af2507c92549681ac7e4dc73adc6f386  dist/services/QueueMembershipService.js
+af4cf1ea3ac73d9d2aeef31f98d703aa  dist/models/AiAgentIntegration.js
+aff1a51a2a4d338e74011861e9d2382a  dist/helpers/authHelper.js
+b05d5c8dfc43e350d3fe14103f09822e  dist/models/LiveKitAgentDailyAnalytics.js
+b0cc3ed9f8463b54f221f4f95afb1354  dist/controllers/UserController.js
+b101333083a56babfb48a393be74c5c9  dist/workers/IdentityOutboxDispatcher.js
+b15cf02c063c0e5a1f81dfc632c72722  dist/routers/livekitRoute.js
+b1a6408e7bd4ef299f5f9f28f65a9e3e  dist/services/companySelfLogic.js
+b2587e61fed1d7f2168b4d3b64d28768  dist/services/AIApiService.js
+b3308bf0f1b72186500bb2ba338682b3  dist/routers/TenantRouter/tenantCallHandling.js
+b421b22883d8639e230c57a2cafe3125  dist/controllers/SipDeviceController.js
+b626caa27e9fc431dc25065643737a11  dist/models/Identity/didAdressVerificationModel.js
+b6b83e4f4108494da6b4df4078a590dd  dist/controllers/TrustedDeviceController.js
+b6e56b547b736310cc0a9a8dc78c53cf  dist/routers/didRoute.js
+b6fdad42e811c42878d922e0f966967a  dist/models/AiKnowledgeReviewJob.js
+b894b1caa85e4138aa3c1617bb20d81b  dist/helpers/logHelper.js
+b941c667192132ebedeadc3ebdedd8e6  dist/models/Package.js
+b9bb3e0940934430e2a5fa623768ee83  dist/routers/Admin/notificationsRoute.js
+ba3cd063855c22fce04cfe8ed96e2ac1  dist/validators/MetaValidator.js
+bae057a5cff4503bc0757560894ca6d0  dist/services/governedFieldGuard.js
+bbaebd72713b58b7061eb5376a558dca  dist/validators/VideoValidator.js
+bc172ac4c6875c48eb2f65a184ccdb98  dist/helpers/didInventory.js
+bc7d21958809ba387dea201f1d780632  dist/lib/provisioningTemplates.js
+be1ca75495ae69f8907cb06fb54f3288  dist/services/settingsHierarchy.js
+bf25434354c3ff0e8dde0a84e3efb812  dist/helpers/CompanyUsageBillingHelper.js
+bf61a0582febfbbb3a69a48441158967  dist/services/ai/AiReplySuggestionsService.js
+bf8bd5d0f5434fcfca5956f392b41eb9  dist/lib/reservedRoleNames.js
+bf98f4e76de3582a50278e72254dd6b6  dist/controllers/AdminScopeController.js
+c07f873b7b09df9fd349407a7cbf67b8  dist/controllers/CRMController.js
+c090b57dc8d88dda3e1841aaae17f295  dist/models/DIDNumber.js
+c1121eccb12024df1c4430cdb7d7bfea  dist/helpers/fileParser.js
+c14679d5cf6ec34d3b8c6bf5e32fce60  dist/services/AiV2ApiService.js
+c1b80508df8a0bc57d8ea0a89a3d6bd3  dist/controllers/MetaWebhook.js
+c1eada5b8662c5eef776ce0d7a5e9786  dist/controllers/log/LogController.js
+c211a7dea4d83293462df8de3888e7d8  dist/lib/blockReach.js
+c2123609b1569d7f2495a8aac9216717  dist/services/SocketApiService.js
+c2123d366ef842f7dc8004d254d2441c  dist/models/ApplyScopeRun.js
+c21e931ce375938b414acfc5b1595699  dist/helpers/DidwwHelper.js
+c3bacc329a7cf292d8c925a6dcc23fcb  dist/controllers/SmsController.js
+c48a5f7f1438d4fe1100d6f9854d250d  dist/helpers/roleGuard.js
+c490e1ea42c8f2a5e898194114507a1a  dist/services/OtpCountryService.js
+c4e1c09f5ddf7ae4d6123c390cefbc34  dist/config/databaseMongodb.js
+c6d07104566b0188fa398cade9e2b630  dist/controllers/Admin/DidController.js
+c701b2870c6f07adcff8b277d4d803b7  dist/routers/cardRoute.js
+c73cc7773c9ca460ba84bef3115b5c63  dist/routers/IdentityRoute.js
+c7b7cb49c9901a8268daeaccc74956d4  dist/controllers/InviteController.js
+c80e701d7ebc11c970ba2aee8ad0882d  dist/models/UserInvite.js
+c84c54b7f7a7a9300f729de7af407faa  dist/controllers/CallQueue/CallQueueControllerNew.js
+c932a563c24873ea3664737e3f14f7b7  dist/routers/companyAddonRoute.js
+c93eaa48bd3d6c3bc64ada63a5c67d63  dist/helpers/websiteHelper.js
+c946fe3670a2119395701c0d84eeb398  dist/services/alerts/AlertService.js
+caa4032793d815947d2d8277045f038e  dist/validators/RoleValidation.js
+cacda0dcf3f1de0ccbf35eca38d45e66  dist/routers/Admin/dashboardRoute.js
+ccf69e4acf5f51745060853c6ce48339  dist/routers/Admin/didRoute.js
+ce496234465d3b1e5631f31ea4990914  dist/models/PaymentWebhook.js
+ceb3d91f5b3edc031f70750ca0aed667  dist/validators/CommonValidator.js
+cf4ab85d43f02eddcf37bb0dd8800eb2  dist/services/CentralAuditHistoryService.js
+cf9916fb3a6b70476b9989500dbde8c8  dist/models/TempUser.js
+cfab70f66a38b9f5d351fc1d939d3123  dist/routers/contactRoute.js
+d02136e8f18a2b284b5c1a1965fa2dde  dist/services/inviteRevoke.js
+d073123987997234958e1a46f4e16e78  dist/controllers/AlertController.js
+d12f4840759aa6a2b1cb0a0bc7fb9423  dist/services/SitePolicyService.js
+d133341a42f166428fb29cb307f907c4  dist/services/CampaignApiService.js
+d2d5c47e1f06bfc50f3ac9456a2d703d  dist/services/DeletedUserService.js
+d2dda991ebd07f6a4e41320e43eece34  dist/controllers/Admin/CampaignController.js
+d347a1077380ebce930388b2324655d7  dist/models/Admin/AdminNotification.js
+d381312328c2db4e245a1fa46a71fc89  dist/routers/userRoute.js
+d3a3a7a7245c65f4bc89a21b6c527b10  dist/models/Identity/IdentityModel.js
+d3cf9dff4e8ba42913e08055533255f2  dist/models/QueueAgentModel.js
+d458fb0fb2ef3ead61d2bcf704680358  dist/models/DeletedDIDNumber.js
+d5718ce0a982ebac0929b056d1584377  dist/controllers/Admin/OtpController.js
+d5ba3a0743a484b1ddde7e2b27717ebe  dist/controllers/Tenant/TenantDepartmentController.js
+d5c64729346768827274984f11b5ff67  dist/services/scimMapping.js
+d65184ef6f36919dfec8c8634bf1ed71  dist/controllers/V1/V1Controller.js
+d770aa60548199e2d8daa3d4d8002ff9  dist/controllers/Admin/UserController.js
+d8d30e2bcc3b9967e93708753cb4f697  dist/middlewares/ScopeListFilter.js
+d9173d3c996d8a6b74fad7599b886cc1  dist/models/AiWidgetRegistry.js
+d932c7c0534ae8cf513b7b1adf0de288  dist/constants/workdayPermissions.js
+d9458299603c0d5ba0b7e5538c2e7959  dist/controllers/PersonOfficeTransferController.js
+d94f9bdc44bb36b55fd9e481aba49d37  dist/controllers/SitePolicyController.candidate.js
+d97692b4e96947e4f5c2515ad5f7ad64  dist/services/MasterOtpSettingService.js
+da6b77a9af045a899d2479c0674cb6d9  dist/helpers/newUserSeeds.js
+dac446deb65ecb3ec29bb517621a5aad  dist/models/CompanyAddon.js
+db1b684b7ebca3fefef56f7414049ca3  dist/controllers/ValidatorController.js
+dd1ee8dd1b4b39d84f1eef6236d4c544  dist/routers/profileSelfRoute.js
+dd3da49aafd8f2be2cf36555de02e9ef  dist/services/C12MembershipService.js
+dea983b1d6108673961213b3fadb51d8  dist/validators/AiValidator.js
+dfa2199823097ead10058ef811c5ab55  dist/validators/SiteValidator.js
+dff687fef0e7b5afa35a4fb8cb0b1575  dist/models/Role.js
+e00114aefe025e0ca224f4d32eacb035  dist/models/AiAgent.js
+e052a5da831122acf16715f3438b9541  dist/controllers/C12StructureController.js
+e0b3240e18bb66a727e3207448f851db  dist/services/alerts/QueueAlertService.js
+e1f73db799a1e0cfbc1f4577eec6123c  dist/validators/RoleValidator.js
+e2083e2479ea69637ababa92d97c20da  dist/controllers/DID/DidInventoryController.js
+e20ae54fc0be6be67198633bf6062af7  dist/controllers/Admin/RatesController.js
+e2cdc3a2d6f07492ef3784c7229ff9fc  dist/services/DidwwService.js
+e3149d65cbd586a8b019cd8312e197f9  dist/services/SecurityAlertApiService.js
+e353f615b748d37aed9610bb62e2392d  dist/models/AiKnowledgeBase.js
+e39d7f90ca36818ad0ed6ad878766d2e  dist/services/policyResponse.js
+e4dcb8113d67e175e6a646f20541e117  dist/services/RoleResolverService.js
+e6a124a8260c8483bd7b298f8950426a  dist/helpers/stripeHelper.js
+e6ae037b091e8ac81bbd400180c7baf6  dist/middlewares/SignupTokenAuth.js
+e7f7c803d3c9f4b59d0782cb8d840a9b  dist/controllers/Tenant/TenantCompanySettingsController.js
+e82d2c6260fd9865046c0ee2722c3809  dist/models/RoleFeature.js
+e9738c93ded9c38bcf41327e4e178d6a  dist/helpers/redisHelper.js
+ea959f36bd022745e5da3c88156b1b41  dist/validators/BillingValidator.js
+eab3e396f54bd59f57867525346ea900  dist/helpers/personOfficeTransfer.js
+eae4bb83a4fe4f2ccf860b3c28dc99c9  dist/controllers/Admin/PlansController.js
+eb00c81f968368819760cde17f50bee7  dist/models/QueueModel.js
+eb0751e7bc43fd145c55c47113b3b5c2  dist/services/SummaryLogsService.js
+eb0c843f2fbaab207e4d6c1f729c76d9  dist/services/ProjectionVerificationService.js
+eb9fa8e50c391ece50389f571e32fbf2  dist/controllers/Media/MediaController.js
+eba851476b0e355a06dd83ecbbaaa3e2  dist/routers/videoRoute.js
+ec1635a4356d5d2eb79e127303bc959c  dist/routers/Admin/smsV1Route.js
+ec47187364259f9b66624faaf4d9197e  dist/services/IpAllowlistService.js
+ec57bbcf9329f8a2052c223895064b15  dist/controllers/BaseController.js
+ecf3d6da7fbb2d22e6adca5451ef2f0d  dist/middlewares/VoicemailScopeGuard.js
+ed1e12d62c56c784b07726ef15995612  dist/helpers/emailHelper.js
+ed37c744997cb5be723a7e58beb763cf  dist/routers/callQueueRoute.js
+ede2f7f8348dbe441735cf5a442467ae  dist/routers/Admin/userRoute.js
+ee3b24eb0e7b948736ffba41c4338124  dist/routers/TenantRouter/tenantUserTemplate.js
+ef016f079963f37a1db1cc3e6a47d7c4  dist/services/CompanyPolicyService.js
+f07c1623fcfc5d17c73476a60bd0af43  dist/controllers/VideoController.js
+f1bfd4833bc5d8ae93f91e7e830b9e25  dist/helpers/queueRemoval.js
+f1f503c22e42e9fa6b0357945116c196  dist/routers/mediaRoute.js
+f20d1b3fc0f305da0488111fdd2c421e  dist/services/governedWriteGuard.js
+f34255a806c4c9dc4b81dfb2f3f86e45  dist/interfaces/ICRM.js
+f3aa5fd84f6a1393af536088c9dada98  dist/controllers/VoicemailProcess/index.js
+f3cf7e797ca65c9f4fb43af2f0edc07a  dist/routers/campaignRoute.js
+f3e6128ff24f2719ef902f99e0b08414  dist/controllers/DID/DidwwController.js
+f497f533e20a97e553eb5e820152d54d  dist/constants/c12Permissions.js
+f4a3bea2351e04659e78a38ebe00ffda  dist/models/AddonCatalogueEntry.js
+f4e1d0f0608908409aad6fab15b8f291  dist/routers/TenantRouter/tenantCompanySettings.js
+f5d9dd90ca98db66b1117408f655105c  dist/models/PlanRequestAdminReply.js
+f65eac705e050ebe5a414e4898d16a1b  dist/services/ProvisioningService.js
+f693df4e1bfc4e44c78d57f9fa0fd838  dist/middlewares/WorkdayPermissionGuard.js
+f871cfdac2701ac7c4f3572f5702100c  dist/helpers/PlanEntitlementGuard.js
+fa0f87946f0ccb85f9cee629b93bc604  dist/services/AiWritingService.js
+fad502b8a8e40624aa054627ecce18d9  dist/services/CaptchaService.js
+fb77deb75a3adf17b5b5f7e6f5e775ce  dist/routers/scimRoute.js
+fca36aa5664422beff4cadcabde40807  dist/lib/eslRegistrations.js
+fcb30b59a55606d42a408736029d4c52  dist/services/sitePolicyEvent.js
+fcfd19b80d0229a9fe4e3f08d40471c8  dist/controllers/DID/DidwwControllerOwn.js
+fcfe6cc08d5d8878da032d30409a5fca  dist/middlewares/RateLimit.js
+fd86b9fcbca0558aee77ee66f2ad1b00  dist/helpers/companyRuleFlags.js
+fe12839a5510490268a3691049f726b8  dist/models/CustomRole.js
+fe28ca984bb51b19f790353bdaf8d6b5  dist/middlewares/PendingRoleGuard.js
+fe44fac913bde7ed98a3226cab577a48  dist/middlewares/RecordingScopeGuard.js
+fe47568e5d1f022bf2e417be6f35c034  dist/models/Admin/RateCard.js
+febe7f87c07f567082bcfefa63ea991c  dist/helpers/didHelper.js
+feed8668aea0acf64d67e897ed78c937  dist/models/Admin/SmsRate.js
+ff617a06827f331abe6c5d37e0353d64  dist/models/PaymentMethod.js
+ffb77514a2691a62b89004ff7ef81a30  dist/errors/ThrowException.js
+ffd25890baabd25190f6bf3883e105cc  dist/routers/Admin/companyRoute.js
