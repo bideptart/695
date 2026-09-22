@@ -1618,3 +1618,149 @@ migrations belong in the package directory as files, or §10 must say they come
 out of the bundle and how. Neither was done here — a deployer rewriting a
 release package on the day is how a release stops being the thing that was
 tested.
+
+---
+
+## THE SIX-HOP REORDER REMEDY · **DONE**, every value matching the ladder
+
+Gate met first: `DEPLOY-CHAINS` at tip `094b9b07` now carries **rows 14a–14c**,
+so d6's two hops and d7's are published rather than measured-and-hoped:
+
+| row | package | file | before | after |
+|---|---|---|---|---|
+| 14a | `d6-menu-delete-keeps-routing` | `controllers/Tenant/TenantController.js` | `94401c96` | **`aec06e54`** |
+| 14b | (same run) | `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4b` | **`d5ba3a07`** |
+| 14c | `d7-queue-delete-cleanup` | `controllers/CallQueue/CallQueueControllerNew.js` | `b1670511` | **`c84c54b7`** |
+
+Row :67 of the inventory now says in terms that 181 was on `ba9bf891`
+**"OFF the order"**. That is the defect this remedy corrects.
+
+**Before starting**, 181 was confirmed exactly where it was left —
+`tenantRoute` `e1edd175`, `TenantController` `ba9bf891`,
+`TenantDepartmentController` `d5ba3a07`, `CallQueueControllerNew` `c84c54b7`,
+`RecordingScopeService` `62cc05ee`, `TenantApiService` `2d75e283`,
+`default-api` restarts **183** — and all six patchers were **md5-compared
+between 181 and 215** and are byte-identical.
+
+| hop | command | file | before | after | ladder | |
+|---|---|---|---|---|---|---|
+| 1 | `apply-tenant-report-permission.sh --rollback` | `routers/tenantRoute.js` | `e1edd175` | `37524bfa` | back to pristine | OK |
+| 2 | `patch_queue_scope_guard.py --apply` | `routers/tenantRoute.js` | `37524bfa` | `2d69373d` | **row 12** | OK |
+| 2 | " | `routers/callQueueRoute.js` | `178cbcf1` | `9e4e6dda` | named in c12's pin set as *"after e04 and cc-authz"* | OK |
+| 2 | " | `constants/workdayPermissions.js` | `67a1f95d` | `d932c7c0` | not in the ladder table | measured |
+| 2 | " | `middlewares/WorkdayPermissionGuard.js` | `a6153afc` | `f693df4e` | " | measured |
+| 2 | " | `TenantRouter/tenantQueueAlerts.js` | `b5327ef1` | `20bc6035` | " | measured |
+| 2 | " | `routers/campaignRoute.js` | `f3cf7e79` | `7d6bd900` | " | measured |
+| 3 | `apply-tenant-report-permission.sh --apply` | `routers/tenantRoute.js` | `2d69373d` | `2431c607` | **row 13** | OK |
+| 4 | `patch_d6…py --root / --rollback` | `controllers/Tenant/TenantController.js` | `ba9bf891` | `11feac22` | — | OK |
+| 4 | " | `controllers/Tenant/TenantDepartmentController.js` | `d5ba3a07` | `6e7c1a4b` | — | OK |
+| 5 | `patch_tenant_queue_series_scope.py --apply` | `controllers/Tenant/TenantController.js` | `11feac22` | `94401c96` | **row 14** | OK |
+| 6 | `patch_d6…py --root / --apply` | `controllers/Tenant/TenantController.js` | `94401c96` | **`aec06e54`** | **row 14a** | OK |
+| 6 | " | `controllers/Tenant/TenantDepartmentController.js` | `6e7c1a4b` | **`d5ba3a07`** | **row 14b** | OK |
+
+Every hop `--check` first, and each patcher printed the **position name** for
+every file rather than a bare hash — hop 2's phase-one table named all six
+(*"after c1-guard-dist e01"*, *"…e03"*, *"…e04"*,
+*"live on 181; this package is FIRST on this file in the order"*, and two
+*"no other package patches this file"*). Hop 4's rollback verified **both**
+backups in phase one before restoring either, and its note is worth keeping:
+the `11feac22` backup *"is the pristine live bytes. NOT an apply position any
+more … but 181 carries a backup on this md5 and must be able to roll back to
+it."*
+
+`node --check` passes on all nine files the remedy touched.
+
+**`d7` needed no remedy**: `CallQueueControllerNew.js` is `c84c54b7`, which row
+14c publishes as its correct position.
+
+**Net effect: `TenantDepartmentController.js` ends on `d5ba3a07`, the same md5
+it started the day on** — but reached the right way, from `6e7c1a4b` through
+d6 applied after cc-authz, rather than from a d6 that ran too early. The bytes
+are identical; the provenance is not, and the provenance is the point.
+
+---
+
+### Step 8 — `c10-voicemail-access` (default-api) · **ON DISK**
+
+The package that refused before now recognises all three positions, including
+`routers/tenantRoute.js` at *"after contact-center-authz queue-scope guard AND
+c1-guard-dist step 13"* — the position the remedy created.
+
+| file | before | after | expected | |
+|---|---|---|---|---|
+| `routers/mediaRoute.js` | `b00e2893` | `f1f503c22e42e9fa6b0357945116c196` | `f1f503c2` | OK |
+| `routers/tenantRoute.js` | `2431c607` | `8abe4a6e551d970204c2693bca6a91eb` | `8abe4a6e` | OK |
+| `controllers/SitePolicyController.js` | `e0623832` | `8af1e00e11742f7d14463c5adb6ee47e` | `8af1e00e` | OK |
+| + `helpers/voicemailScope.js` | absent | `18cc9954d3420caa549a137d42161946` | — | installed |
+| + `services/VoicemailScopeService.js` | absent | `90ac6cb8c4050423e58382e7323ae7fe` | — | installed |
+| + `middlewares/VoicemailScopeGuard.js` | absent | `ecf3d6da7fbb2d22e6adca5451ef2f0d` | — | installed |
+
+2 guards on `mediaRoute`, **4** on `tenantRoute`, 1 on `SitePolicyController`,
+each wired **before** its handler. Backups stamped `-vmscope-20260922-125602`,
+and it wrote `.mcm-voicemail-access-manifest.json` recording what `--rollback`
+is allowed to touch. **`c10` listen-grant remains SKIPPED-BY-DESIGN** for the
+measured reason above (`mailbox_listen` in 0 role trees, control `reports` 24).
+
+### The new reach-cache patch · **ON DISK**
+
+`c2-recordings-scope/patch_default_api_reach_cache.py` — `RecordingScopeService.js`
+`62cc05ee` → **`561dc40fe2b6397f5ad6f7d98c28249b`**, the expected value.
+`node --check` ok, backup `-reachcache-20260922-125618`.
+
+Its precondition was **read and reported, never assumed**:
+*"checked services/TenantApiService.js: 2d75e283…, carries
+MCM_RECORDING_SCOPE_V1 + MCM_TENANT_CLIENT_AUTH_V1 (read only, never written by
+this patcher)"* — both markers present, which is the 10:49 on-disk state.
+
+---
+
+## C12's TWO PRE-FLIGHT REPORTS — both CLEAN, both exit 0
+
+Run from the fixed staged package. The circular dependency is gone and both now
+return in seconds rather than hanging.
+
+### `c12-extension-collisions.js` — **exit 0**
+
+```
+73 companies examined.  users rows 4194 (4043 soft-deleted, 151 live).
+  live people, rooms and departments sharing a number : 0 groups
+  rows the migration's unique index covers            : 0 groups
+  all users rows, soft-deleted included               : 1815 groups
+  reserved codes in use: 0
+  office range overlaps: NOT RUN
+  companies whose departments could not be read: 0
+The migration's index can be built over this data.
+```
+
+**The gate is the middle number: 0 groups over `c12_extension_guard`**, so
+`20260921100000-c12-extension-pool.js` can build its unique index. The 1815 is
+expected and explained — it is what a plain `UNIQUE (company_uuid, extension)`
+would have covered, and the reason the index is on a generated column instead.
+
+Two honesty lines in its own output, both kept rather than smoothed over:
+
+- **`office range overlaps: NOT RUN`** — *"The three `sites.extension_*` columns
+  are not on this database yet, so this check was not run. That is not the same
+  as zero overlaps, and it is the expected answer before the migration."*
+- **`CONTACT-CENTRE QUEUES ARE NOT IN THIS REPORT.`** They live in MongoDB. *"A
+  zero above is a zero for people, room phones and departments only."*
+
+### `c12-default-office-report.js` — **exit 0**
+
+```
+73 companies examined.
+  exactly one default : 73
+  no default          : 0
+  more than one       : 0
+  no locations at all : 0
+```
+
+> Both reports now read **73** companies. The office report read **72** when it
+> was run at 11:47 from the earlier package. One company has appeared between
+> the two runs, which is ordinary on a live platform — recorded because a
+> changed denominator is exactly the sort of thing that is easier to explain now
+> than later.
+
+**Both reports are clean, so Step 9's gate is met.** Neither script has a write
+path and neither takes a `--fix`: which of two people keeps extension 2001 is
+the business's decision.
