@@ -498,7 +498,7 @@ written and is wrong now.
 | Switch | Live on 181 | Flip order and watch period |
 |---|---|---|
 | `HANGUP_TENANT_ENFORCE` | `report` | **FIRST among the call switches.** Flip only after the hangup-tenant proof has run against real traffic, and watch `would-refuse` for a full working day |
-| `HANGUP_IDENTITY_ENFORCE` | `report` | **BLOCKED — do not flip in this release.** See the note below the table |
+| `HANGUP_IDENTITY_ENFORCE` | `report` | **Unblocked by the website change on branch `build/call-control-refused-ui-20260921` once that is deployed** — not before. See the note below the table |
 | `CALLCTL_TENANT_ENFORCE` | `report` | After HANGUP_TENANT, same watch period |
 | `TRANSCRIPT_TENANT_ENFORCE` | `report` | After CALLCTL_TENANT, same watch period |
 | `PUBLIC_WRITE_GUARD` | `report` | Report first, then enforce, then the nginx allowlist LAST. §3 has the order and the reason |
@@ -529,22 +529,62 @@ installed.
 **Flip order:** `HANGUP_TENANT` first, watch `would-refuse` for a full working
 day, then `CALLCTL_TENANT`, watch, then `TRANSCRIPT_TENANT`, watch.
 
-> **`HANGUP_IDENTITY_ENFORCE` IS BLOCKED and must not be flipped in this
-> release.** When it refuses, socket-api emits `call-control-refused` — and
-> **the website does not handle that event anywhere.** The caller sees a
-> control that appears to do nothing: no error, no toast, no re-enabled button.
-> The call sites that would need to handle it, and do not:
+> **`HANGUP_IDENTITY_ENFORCE` is unblocked by the website change on branch
+> `build/call-control-refused-ui-20260921`, once that branch is deployed.** It
+> was blocked because a refusal arrived at a website that handled neither event
+> name, so the caller saw a control that appeared to do nothing. That branch
+> adds one listener in `src/context/socket-events-context.tsx`, registered with
+> the other domain listeners, for **both** `call-control-refused` and the older
+> `call-hangup-refused`. It de-duplicates the pair a hang-up sends, shows the
+> server's own `error` sentence through the product's existing toast, and rolls
+> back any state a button had already changed. `src/lib/call-control-refusal.ts`
+> holds the decision, with unit tests in the core gate.
 >
-> | Where | What the person is doing |
-> |---|---|
-> | `src/components/dialpad/components/dialpad-connected-screen.tsx` | ending a call, hold, mute |
-> | `src/components/dialpad/components/dialpad-merge-list.tsx` | merging calls into a conference |
-> | `src/context/socket-events-context.tsx` | the socket event router itself — this is where a handler belongs |
-> | `src/components/running-campaign-outer/my-campaigns-list-standalone.tsx` | ending a campaign call |
+> The call sites handled, all of them read off the branch:
 >
-> Until `socket-events-context.tsx` routes `call-control-refused` and the three
-> screens show it, flipping this switch converts a refusal into an inert
-> control, which is the exact failure this programme exists to remove.
+> | file:line | Action | What the change does |
+> |---|---|---|
+> | `src/pages/monitoring/all-calls/index.tsx:322` | end a call | message only — nothing was changed optimistically |
+> | `src/pages/monitoring/all-users/index.tsx:249` | end a call | message only |
+> | `src/pages/monitoring/department/index.tsx:158` | end a call | message only |
+> | `src/pages/monitoring/call-queue/index.tsx:258` | end a call | message only |
+> | `src/pages/dashboard/live-dashboard/index.tsx:412` | end a call | message only |
+> | `src/pages/auto-dialer/campaign/campagin-summary/index.tsx:1295` | campaign rescue hang-up | message only |
+> | `src/components/dialpad/components/dialpad-conference-members-list.tsx:118` | remove a conference member | message only — the list is the switch's, not the screen's |
+> | `src/components/dialpad/components/dialpad-merge-list.tsx:158` | merge into a conference | the merge tick is removed again |
+> | `src/components/dialpad/components/dialpad-add-user-list.tsx:225` | add to a conference | the person stops showing as added |
+> | `src/components/dialpad/components/dialpad-work-list.tsx:249` | transfer a call to your phone | message only |
+> | `src/pages/phone/console/stage-column.tsx:1145` | park a call | message only |
+> | `src/components/dialpad/components/dialpad-maxi-tab-transcript.tsx:475` | start, stop, resume a transcript | the badge goes back to what it said |
+> | `src/components/dialpad/components/dialpad-transcript-manager.tsx:287` | automatic transcript start | the badge goes back, and it is not retried |
+> | `src/context/socket-events-context.tsx:3830` | merge two calls from the context | message only |
+> | `src/context/socket-events-context.tsx:3891` | prerecorded transcript request | message only |
+>
+> `call-seperate`, `merge-call` and `conf-member-control` have **no emitter in
+> `src/`** (control: the same search finds `add-call-conf` and `park-call`), so
+> there is nothing on the website to change for those three. The agent's own red
+> hang-up button is **not** on this path: `dialpad-connected-screen.tsx` emits
+> nothing, its `onEndCall` reaches `endCall()` in `dialpad-context.tsx:2894`,
+> which is JsSIP `session.terminate()` — a SIP BYE. Neither does
+> `my-campaigns-list-standalone.tsx`, which emits only `campaign-event-logs` and
+> `campaign-preview-contact-list`. Both are listed above the line in older
+> copies of this note and are corrected here.
+>
+> **Before flipping it, all of these must be true:**
+>
+> 1. The website change is **deployed** to the live front end first — not
+>    merged, not pushed. A server that refuses in front of the old bundle is the
+>    inert control again.
+> 2. An auditor has run the P0 control pairs in `backend-patches/c1-guard-dist/README.md` §5
+>    with the switch still unset: every legitimate action still works.
+> 3. A refusal has been seen to produce **one** message on the screen carrying
+>    the server's own sentence, and the button's state has been seen to go back
+>    — the hang-up pair emits both event names, so one action must not say it
+>    twice.
+> 4. `HANGUP_TENANT` has been flipped first and watched, per the flip order above.
+> 5. After flipping, watch socket-api's log for `call-control-refused` for a full
+>    working day and report the count, the same watch period as every other
+>    switch here. A jump means somebody's real job is wider than their row says.
 
 ---
 
