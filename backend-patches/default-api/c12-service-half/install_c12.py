@@ -82,7 +82,14 @@ def accepted_pre(edit):
 EDITS = [
     {
         "path": "app.js",
-        "pre_md5": "7d4da60a1866599cf12648bddf215aa6",
+        "pre_md5": {
+            "7d4da60a1866599cf12648bddf215aa6":
+                "live on 181 at the 21 Sep 18:30 read, nothing else applied",
+            "b12a943227b451759deba7981ca3eee5":
+                "live on 181 at the 22 Sep 07:58 read - the 07:25 'ai2' patch by another"
+                " session changed ONE CORS origin near line 87; all three anchors below"
+                " still match exactly once",
+        },
         # The block is the router index itself: from the first /api mount to the
         # last. An anchor that appears somewhere else in the file - in a comment
         # at the top, say - is not this anchor.

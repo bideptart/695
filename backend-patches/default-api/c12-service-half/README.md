@@ -51,7 +51,7 @@ that caught it runs in `npm run test:core`.
 
 | File | The edit | Live md5 (pinned) |
 |---|---|---|
-| `app.js` | `require("./lib/c12/mount").mountC12(app);` beside `/api/site` | `7d4da60a1866599cf12648bddf215aa6` |
+| `app.js` | `require("./lib/c12/mount").mountC12(app);` beside `/api/site` | `7d4da60a1866599cf12648bddf215aa6` (21 Sep) **and** `b12a943227b451759deba7981ca3eee5` (22 Sep 07:58, after the 07:25 `ai2` CORS edit) |
 | `routers/callQueueRoute.js` | the licence gate on `POST /save` | `e409dee03a3ed6bf5bbe3fd772c090f4` |
 | `routers/TenantRouter/tenantDepartment.js` | the room gate on `POST /department/upsert/:uuid?` | `81c9edd3df649c1a48c857757d2348d4` |
 | `services/DeletedUserService.js` | **two** changes: decide at the top (read-only), write inside the transaction | `5aa482d1d0080c5485ca901a376c6af1` |
