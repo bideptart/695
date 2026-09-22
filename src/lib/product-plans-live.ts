@@ -123,6 +123,9 @@ const flaggedPopular = (plan: PricingPlan): boolean =>
    catalogue's own product lines, so all four join. */
 const EDITORIAL_FOR_LINE: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
+  /* No editorial catalogue entry of its own yet: the Support ladder's prose
+     comes from the plan records, which is where its bullets are written. */
+  CX: 'contact-centre',
   SUPPORT: 'contact-centre',
   SELL: 'dialer',
   AI: 'ai-agent',
@@ -142,20 +145,71 @@ const lower = (s: string | null | undefined): string => String(s || '').trim().t
  * gets its lines from the record instead.
  *
  * `used` stops one piece of prose being attached to two different tiers, which
- * would put the same "who this is for" sentence on two cards side by side. */
+ * would put the same "who this is for" sentence on two cards side by side.
+ *
+ * A rung that has been renamed lists the name it used to go by in
+ * `alsoKnownAs`, and a record still carrying the old name matches on that.
+ * Renaming a rung in this catalogue and renaming it in the database are two
+ * separate acts on two separate days; the card would otherwise lose every
+ * written line in the gap between them, which is the worst possible moment for
+ * a pricing page to go quiet.
+ *
+ * An old name never takes a rung that another record on this ladder claims by
+ * its current name — `claimed` is every name the line's records go by, and it
+ * is what makes that true whatever order the records come in. Without it the
+ * first record to be read wins, so a half-finished rename could hand one
+ * rung's writing to the record beneath it, which is worse than no writing at
+ * all: a card that is confidently wrong rather than visibly thin. */
 const proseFor = (
   line: ProductLine,
   plan: PricingPlan,
   used: Set<string>,
+  claimed: Set<string>,
 ): ProductTier | null => {
   const product = editorialProduct(line);
   if (!product) return null;
-  /* The rung name if the record names one, else the plan's own name: a plan
-     written before the tier column existed still carries its rung in its
-     name. */
-  const name = lower(tierLabel(plan)) || lower(plan.plan_name);
-  if (!name) return null;
-  return product.tiers.find((t) => !used.has(t.id) && lower(t.name) === name) || null;
+  /* Three spellings of the same rung, tried in order of how certain each one
+     is: the `tier` column where the record fills it in; then the plan's own
+     name, for a record written before that column existed; then the plan name
+     with the product name taken off the front, because the naming convention
+     on every ladder here is "product name + rung" and a record whose tier
+     column is blank still carries its rung as the tail of "Business phone Pro".
+
+     That third attempt is not a nicety. This join is all or nothing - a rung
+     that fails to match keeps its price and loses every written line at once,
+     falling back to the two or three bullets that can be read off the record
+     and an empty "who". So one blank column in the database would strip the
+     editorial out of an entire product line, and nothing on the resulting page
+     would look broken enough for anybody to report it.
+
+     Every spelling is tried against the tiers' CURRENT names first, and only
+     then against retired ones. A retired name never takes a rung that another
+     record claims by its current name, which is what `claimed` is for: during
+     a rename the catalogue and the database disagree for a while, and the
+     record that is right must win. */
+  const prefix = lower(PRODUCT_NAME[line]);
+  const planName = lower(plan.plan_name);
+  const candidates = [
+    lower(tierLabel(plan)),
+    planName,
+    planName.startsWith(`${prefix} `) ? planName.slice(prefix.length + 1) : '',
+  ].filter(Boolean);
+  if (!candidates.length) return null;
+  const free = (t: ProductTier): boolean => !used.has(t.id);
+  for (const name of candidates) {
+    const hit = product.tiers.find((t) => free(t) && lower(t.name) === name);
+    if (hit) return hit;
+  }
+  for (const name of candidates) {
+    const hit = product.tiers.find(
+      (t) =>
+        free(t) &&
+        !claimed.has(lower(t.name)) &&
+        (t.alsoKnownAs || []).some((old) => lower(old) === name),
+    );
+    if (hit) return hit;
+  }
+  return null;
 };
 
 /* ------------------------------------------------------------------ */
@@ -193,10 +247,16 @@ export const productsFromPlans = (rows: unknown[]): Product[] => {
 
     const editorial = editorialProduct(line);
     const used = new Set<string>();
+    /* Every rung name these records go by, so a retired name cannot take a
+       rung one of them still claims outright. Read before the loop, because
+       the record that would lose out may be the one read last. */
+    const claimed = new Set<string>(
+      forLine.map((p) => lower(tierLabel(p)) || lower(p.plan_name)).filter(Boolean),
+    );
     const tiers: ProductTier[] = [];
 
     for (const plan of forLine) {
-      const prose = proseFor(line, plan, used);
+      const prose = proseFor(line, plan, used, claimed);
       if (prose) used.add(prose.id);
 
       const name = tierLabel(plan) || String(plan.plan_name || '').trim();
