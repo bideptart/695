@@ -382,7 +382,7 @@ Branch `build/platform-account-20260921`, in the worktree
 | `4aa82bfe` | S6, S7, S9, S10, the 181 baseline |
 | `28c48482` | L1, L4, L5, the stress drills, the runner |
 | `34b6e3d3` | This report |
-| *(final)* | S5 scored against its own requirement; the F4 correction below |
+| `a08517b1` | S5 scored against its own requirement, and the F4 correction |
 
 **No file in any lane repository was modified.** The only files written outside
 this worktree are `platform-api/tests/.mysql-password` (gitignored, mode 600,
