@@ -23,8 +23,12 @@ controls. **Never LIVE VERIFIED** — that needs a real handset and the auditor.
 
 `/root/mcm-deploy-stage1-20260922/` — packages copied there because several
 patchers locate their payload from `__file__` / `BASH_SOURCE` and cannot be
-piped. Removed at the end of the stage; its presence is recorded here rather
-than hidden.
+piped. Its presence is recorded here rather than hidden.
+
+**It has deliberately been LEFT IN PLACE.** The stage stopped with a reload
+still owed and three packages rollable, and every `--rollback` command in this
+log resolves its payload from that directory. Deleting it would leave the
+rollbacks unrunnable. Whoever closes the stage removes it afterwards.
 
 ---
 
