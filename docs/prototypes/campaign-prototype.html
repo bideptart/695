@@ -473,15 +473,33 @@ table.g tr.sel td{background:transparent}
 .stage-b{padding:18px}
 .dock{padding:12px 14px}
 @media (max-width:900px){.main{padding:16px}.kpis-6,.kpis-4{grid-template-columns:repeat(2,minmax(0,1fr))}.hbar{grid-template-columns:90px 1fr 64px}}
-table.g.clist{min-width:1080px}
+table.g.clist{min-width:0}
 table.g .r{text-align:right}
-.cname{display:flex;gap:12px;align-items:center;min-width:280px}
+.cname{display:flex;gap:10px;align-items:center;min-width:170px}
 .cname .mtile{width:34px;height:34px}
 .cname .nm{font-size:14px;white-space:nowrap}
 .clist .sub.health{max-width:220px;margin-top:4px;line-height:1.35}
-.clist td:nth-child(3){min-width:150px}
+.clist td:nth-child(3){min-width:120px}
 .m-agentless{background:var(--warn-bg);color:var(--warn)}
 .toolbar .seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+
+.clist th .thsort{all:unset;cursor:pointer;display:inline;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit}
+.clist th .thsort:hover,.clist th .thsort.on{color:var(--ink)}
+.clist th .thsort:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.clist th .sarr{font-size:8px;opacity:.45;letter-spacing:0;margin-left:4px;display:inline-block}
+.clist th .thsort.on .sarr{opacity:1;color:var(--accent)}
+table.g.clist th{white-space:normal;vertical-align:bottom}
+.clist .rowacts{display:grid;grid-template-columns:repeat(3,30px);gap:4px}
+.clist td:nth-child(2){min-width:170px}
+.gearbtn{padding:0;width:40px;align-self:stretch;justify-content:center}
+table.g.clist th,table.g.clist td{padding-left:10px;padding-right:10px}
+.clist .cname .nm{white-space:normal}
+.clist .bar{min-width:90px}
+.clist td:nth-child(3){min-width:100px}
+.clist .rowacts .iconbtn{width:28px;height:28px}
+.clist .rowacts{grid-template-columns:repeat(3,28px)}
+@media (max-width:1320px){table.g.clist th,table.g.clist td{padding-left:8px;padding-right:8px}.clist .rowacts{grid-template-columns:repeat(2,28px)}.clist td:nth-child(3){min-width:90px}.clist .bar{min-width:80px}}
+.ph:has(.gearbtn)>div:first-child{flex:1 1 300px;min-width:0}
 
 </style>
 </head>
@@ -635,7 +653,7 @@ const ME={duty:'on',br:'',dutyT:7394,brT:0,joined:2,lead:0,previewT:30,waitT:0,t
 const MYCAMPS=[2,1,0,4];
 
 /* ---------- state ---------- */
-const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false};
+const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false,csk:'',csd:'asc'};
 const ROLES=[['admin','Admin'],['agent','Agent']];
 const SCENES={
  admin:[['list','Campaigns'],['wizard','New campaign'],['board','Live board'],['lists','Lists & DNC'],['rules','Rules & sequences'],['reports','Reports'],['settings','Company settings'],['perms','Who can do what'],['map','Feature map']],
@@ -690,11 +708,14 @@ function aList(){
  const run=CAMPS.filter(c=>c.st==='run'), sum=k=>CAMPS.reduce((s,c)=>s+c[k],0);
  const att=sum('att'),con=sum('con'),tot=sum('total'),rem=CAMPS.reduce((s,c)=>s+remaining(c),0),ab=sum('ab');
  const rows=CAMPS.map((c,i)=>[c,i]).filter(([c])=>(S.lstat==='all'||c.st===S.lstat)&&(S.lmode==='all'||c.mode===S.lmode));
+ const SORTV={n:c=>c.n.toLowerCase(),prog:c=>prog(c),att:c=>c.att,con:c=>c.con,ab:c=>c.con?abr(c):-1,prio:c=>c.prio||0,st:c=>stWord[c.st]};
+ if(S.csk&&SORTV[S.csk]){ const f=SORTV[S.csk],d=S.csd==='asc'?1:-1; rows.sort((x,y)=>{const a=f(x[0]),b=f(y[0]);return (a<b?-1:a>b?1:0)*d;}); }
+ const th=(k,label,cls)=>'<th'+(cls?' class="'+cls+'"':'')+' aria-sort="'+(S.csk===k?(S.csd==='asc'?'ascending':'descending'):'none')+'"><button class="thsort'+(S.csk===k?' on':'')+'" data-act="sort-'+k+'" title="Sort '+(S.csk===k&&S.csd==='asc'?'descending':'ascending')+'">'+label+'<span class="sarr">'+(S.csk===k?(S.csd==='asc'?'▲':'▼'):'▲▼')+'</span></button></th>';
  const segS=[['all','All'],['run','Running'],['paused','Paused'],['new','Not started'],['done','Completed']];
  const segM=['all','Preview','Progressive','Predictive','Agentless','Inbound'];
  const body={
   campaigns:'<div class="toolbar"><div class="search">'+I('search')+'Search campaigns</div><div class="seg">'+segS.map(s=>'<button data-set="lstat='+s[0]+'" aria-pressed="'+(S.lstat===s[0])+'">'+(s[0]==='run'?'<span class="livedot"></span>':'')+s[1]+'</button>').join('')+'</div><div class="seg">'+segM.map(m=>'<button data-set="lmode='+m+'" aria-pressed="'+(S.lmode===m)+'">'+(m==='all'?'All modes':m)+'</button>').join('')+'</div>'+btn('Pause selected','bulkpause','','pause')+NEW+'</div>'+
-  '<div class="tbl"><table class="g clist"><thead><tr><th><input type="checkbox" aria-label="Select all"></th><th>Campaign</th><th>Progress</th><th class="r">Attempted</th><th class="r">Connected</th><th class="r">Abandon</th><th>Priority · lines '+NEW+'</th><th>Status</th><th></th></tr></thead><tbody>'+
+  '<div class="tbl"><table class="g clist"><thead><tr><th><input type="checkbox" aria-label="Select all"></th>'+th('n','Campaign')+th('prog','Progress')+th('att','Attempted','r')+th('con','Connected','r')+th('ab','Abandon','r')+th('prio','Priority · lines '+NEW)+th('st','Status')+'<th>Actions</th></tr></thead><tbody>'+
   (rows.length?rows.map(([c,i])=>'<tr data-go="board|sel='+i+'"><td><input type="checkbox" aria-label="Select '+esc(c.n)+'"></td><td><div class="cname">'+(MODE_INFO[c.mode]?modeTile(c.mode):'<span class="mtile m-agentless">'+I('vm')+'</span>')+'<div><div class="nm">'+c.n+(c.isNew?' '+NEW:'')+'</div><div class="sub">'+c.mode+' · '+c.q+(c.total?' · '+c.list+' ('+fmtN(c.total)+')':'')+'</div></div></div></td><td>'+(c.total?'<div class="bar"><i class="a" style="width:'+pct(c.con,c.total)+'%"></i><i class="b" style="width:'+pct(c.na,c.total)+'%"></i><i class="c" style="width:'+pct(c.mach+c.busy+c.dnc,c.total)+'%"></i></div><div class="sub mono">'+prog(c)+' % · '+fmtN(remaining(c))+' left</div>':'<span class="sub">—</span>')+'</td><td class="mono r">'+fmtN(c.att)+'</td><td class="mono r">'+fmtN(c.con)+'</td><td class="mono r">'+(c.con?abr(c)+' %':'—')+'</td><td class="mono">'+(c.prio||'—')+' · '+(c.lines||'—')+'</td><td>'+pill(stCls[c.st],stWord[c.st])+'<div class="sub health">'+health(c)+'</div></td>'+
   '<td><div class="rowacts">'+(c.mode==='Inbound'||c.st==='done'?'':'<button class="iconbtn" data-act="toggle-'+i+'" title="'+(c.st==='run'?'Pause':'Start (preflight)')+'">'+I(c.st==='run'?'pause':'play')+'</button>')+'<button class="iconbtn" data-go="board|sel='+i+'" title="Open live board">'+I('eye')+'</button><button class="iconbtn" data-act="edit-'+i+'" title="Edit (paused only)">'+I('edit')+'</button><button class="iconbtn" data-act="copy-'+i+'" title="Copy campaign">'+I('copy')+'</button><button class="iconbtn" data-act="recycle-'+i+'" title="Recycle — start again from the first contact">'+I('redial')+'</button><button class="iconbtn" data-act="del-'+i+'" title="Delete">'+I('trash')+'</button></div></td></tr>').join(''):'<tr><td colspan="9" class="note" style="text-align:center;padding:24px">No campaign matches these filters.</td></tr>')+
   '</tbody></table></div>'+
@@ -704,7 +725,7 @@ function aList(){
   alerts:card('Health alerts '+NEW,CAMPS.filter(c=>c.st==='run'&&health(c).startsWith('Waiting')).map(c=>kv(c.n,'<span class="tag warn">Waiting for agents</span>')).join('')+kv('Q3 Renewals — West','<span class="tag ok">Abandon '+abr(CAMPS[0])+' % — under the 3 % cap</span>')+kv('Webinar follow-up','<span class="tag warn">Paused · 37 leads left</span>')+kv('+1 415 555 0177','<span class="tag warn">1 spam flag · rotated out</span>'))
  };
  return '<div class="ph"><div><div class="eyebrow">Campaign · Outbound and inbound</div><h1>Campaigns</h1><p>Every campaign on the account. Start and pause here; taking calls belongs to the agent workspace.</p></div>'+
- '<div class="acts">'+go('Contact lists','lists|ltab=lists','','list')+go('Rules '+NEW,'rules','','bolt')+go('New campaign','wizard|step=1','primary','useradd')+'</div></div>'+
+ '<div class="acts">'+go('Contact lists','lists|ltab=lists','','list')+go('Rules '+NEW,'rules','','bolt')+go('New campaign','wizard|step=1','primary','useradd')+'<button class="btn gearbtn" data-go="settings" title="Campaign defaults" aria-label="Campaign defaults">'+I('gear')+'</button></div></div>'+
  '<div class="kpis">'+kpi('Live campaigns',run.length+' / '+CAMPS.length,CAMPS.filter(c=>c.st==='paused').length+' paused · '+CAMPS.filter(c=>c.st==='new').length+' scheduled')+kpi('Leads assigned',fmtN(tot),fmtN(rem)+' still callable')+kpi('Dialled',fmtN(att),pct(att,tot)+' % of assigned')+kpi('Answered',pct(con,att)+' %',fmtN(con)+' connects','ok')+kpi('No answer',pct(sum('na'),att)+' %',fmtN(sum('na')))+kpi('Abandon rate',pct(ab,con+ab)+' %','cap 3 % · 0 days over',pct(ab,con+ab)>3?'bad':'ok')+kpi('DNC / blocked',pct(sum('dnc'),att)+' %',fmtN(sum('dnc')))+'</div>'+
  '<div class="tabs2">'+[['campaigns','Campaigns'],['sequences','Sequences '+NEW],['rules','Rules '+NEW],['alerts','Health alerts '+NEW]].map(t=>'<button data-set="ltabs='+t[0]+'" aria-pressed="'+(S.ltabs===t[0])+'">'+t[1]+'</button>').join('')+'</div>'+body[S.ltabs];
 }
@@ -1058,7 +1079,8 @@ function act(a){
   case 'recycle': { const c=CAMPS[i]; toast(c.n+': every contact goes back to callable; results are kept.'); addHist(i,'Recycled','results kept'); break; }
   case 'reset': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign before resetting its results.'); else { Object.assign(c,{att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0}); toast('Results reset. Call logs and recordings are kept.'); } break; }
   case 'del': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign first, then delete it.'); else if(i<6) toast('Demo campaigns cannot be deleted — copy one and delete the copy.'); else { CAMPS.splice(i,1); toast('Deleted.'); } break; }
-  case 'bulkpause': CAMPS.forEach(c=>{ if(c.st==='run'&&c.mode!=='Inbound') c.st='paused'; }); toast('Every running outbound campaign paused.'); break;
+  case 'sort': S.csd=S.csk===arg&&S.csd==='asc'?'desc':'asc'; S.csk=arg; break;
+ case 'bulkpause': CAMPS.forEach(c=>{ if(c.st==='run'&&c.mode!=='Inbound') c.st='paused'; }); toast('Every running outbound campaign paused.'); break;
   case 'create': { const nm='New '+S.wmode.toLowerCase()+' campaign '+(CAMPS.length-5); CAMPS.push({id:Date.now(),n:nm,mode:S.wmode,q:'Sales South · 7303',list:'Renewals Sep',total:1850,att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0,skip:0,st:'new',prio:3,lines:20,cpa:1.4,cap:3,team:6}); S.scene='list'; S.lstat='all'; S.lmode='all'; S.ltabs='campaigns'; toast('Created “'+nm+'”. Press Start when you are ready.'); break; }
   case 'pace': { const c=CAMPS[S.sel]; if(!c.cpa) { toast('Pace applies to progressive and predictive campaigns.'); break; } c.cpa=Math.round(Math.max(1,Math.min(3,c.cpa+(arg==='up'?0.2:-0.2)))*10)/10; FEED.unshift({camp:c.id,t:now().slice(0,5),txt:'Pace set to '+c.cpa+' calls per agent by Admin',tag:true}); toast('Calls per free agent: '+c.cpa+' — applied without pausing.'); break; }
   case 'listen': case 'whisper': case 'barge': { const g=AGENTS.find(x=>x.ext===arg); toast({listen:'Listening to ',whisper:'Whispering to ',barge:'Joined the call of '}[k]+g.n+' — '+(k==='whisper'?'only the agent hears you.':k==='barge'?'everyone hears you.':'nobody hears you.')); break; }
