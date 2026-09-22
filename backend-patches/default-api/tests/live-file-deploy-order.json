@@ -1,5 +1,5 @@
 {
-  "_what": "THE ORDER TABLE, machine readable. One entry per live file that MORE THAN ONE pinning package writes. Read with pin-set-order-consistency.test.cjs.",
+  "_what": "THE ORDER TABLE, machine readable. One entry per live file that more than one pinning package writes, plus any file whose single package had no ladder row until the completeness check asked for one. Read with pin-set-order-consistency.test.cjs.",
   "_why": "Stage 1 stopped at Step 5b on 22 Sep 2026 because c7-delete-keeps-routing and patch_c6b_user_controller.py each pinned the other as its PREDECESSOR. Both packages passed every test they had; neither could see the other. The contradiction only exists between a package's accepted set and the ORDER, so it is only checkable here.",
   "_rule": "Every md5 a package accepts stands for a POSITION, and a position is the set of packages already applied to that file. That set must be a subset of the packages the ORDER puts BEFORE this one. A package must also accept its own ORDER position. `after` lists the predecessors each accepted md5 stands for, by the `package` names below; [] means the untouched live file.",
   "_rule_reachable": "Added 22 Sep 2026. A position must also be one the ORDER can actually LEAVE THE FILE IN: the set of packages applied when the deploy is partway down this file's ladder, which is a PREFIX of the rung list, with any rung marked `skipped` optionally absent. A position that names a later package while omitting an earlier one is a photograph of a tree somebody built by hand, not a position, and it lets a package proceed at a moment the order never reaches. Where such a pin is knowingly kept, the entry carries `order_reachable: false` and a `why` sentence; an undeclared one FAILS.",
@@ -234,8 +234,112 @@
           }
         }
       ]
+    },
+    {
+      "path": "dist/controllers/Tenant/TenantController.js",
+      "live_md5": "11feac22cf68cb5936042a59c4bfab0f",
+      "live_read": "181 on 21 September 2026, re-read on 22 September at 07:58 UTC: unchanged",
+      "live_md5_today": "ba9bf891c6846819b27ae68e819d95a5",
+      "live_today_off_order": true,
+      "live_today_note": "181 on 22 September 2026 at 10:49, and it is OFF the order: d6-menu-delete-keeps-routing was applied to the PRISTINE file because neither of d6's two files had a row in DEPLOY-CHAINS and scripts/prove-deploy-chains.sh never ran d6, so nothing modelled its positions. contact-center-authz's queue-series scope goes on this file at step 3, before d6 at step 5c, and it had not been run. NO package may accept ba9bf891; the remedy is to roll d6 back to 11feac22, run queue-series to 94401c96, and run d6 again to aec06e54. RC2 section 3 step 5c carries it command by command.",
+      "order": [
+        {
+          "package": "contact-center-authz/queue-series-scope",
+          "step": "3",
+          "patcher": "../contact-center-authz/patch_tenant_queue_series_scope.py",
+          "pin_symbol": "EXPECTED_MD5",
+          "position_md5": "11feac22cf68cb5936042a59c4bfab0f",
+          "produces_md5": "94401c96656ef50d715616d13465ed97",
+          "note": "Its pin's own words - 'nothing in the order patches this file before this hop' - are true again now that d6 is modelled AFTER it rather than ahead of it by accident.",
+          "accepts": {
+            "11feac22cf68cb5936042a59c4bfab0f": {
+              "after": []
+            }
+          }
+        },
+        {
+          "package": "d6-menu-delete-keeps-routing",
+          "step": "5c",
+          "patcher": "d6-menu-delete-keeps-routing/patch_d6_delete_keeps_routing.py",
+          "pin_symbol": "MENU_ACCEPTED_MD5S",
+          "position_md5": "94401c96656ef50d715616d13465ed97",
+          "produces_md5": "aec06e5478f28dacf8a93c0fbe3b7ca4",
+          "note": "Re-cut 22 September 2026 from one pristine hash to this one position. No anchor was re-cut: queue-series edits callQueueSeries around line 606 and d6 edits ivrDelete around line 1348, and the ivrDelete block still matches by content exactly once on 94401c96. The patcher's ROLLBACK set additionally carries 11feac22, because 181's backup is on it; a rollback set is evidence of where a file was, not of where the order says it should have been.",
+          "accepts": {
+            "94401c96656ef50d715616d13465ed97": {
+              "after": [
+                "contact-center-authz/queue-series-scope"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "dist/controllers/Tenant/TenantDepartmentController.js",
+      "live_md5": "6e7c1a4bcca0d04609f722c5f2619c53",
+      "live_read": "181 on 21 September 2026, re-read on 22 September at 07:58 UTC: unchanged",
+      "live_md5_today": "d5ba3a0743a484b1ddde7e2b27717ebe",
+      "live_today_note": "181 on 22 September 2026 at 10:49. This half of d6 is ON the order: nothing else in the release writes this file, so applying d6 to the live bytes is exactly what the order asks for and d5ba3a07 is d6's own published output. Only d6's OTHER file went off the order.",
+      "order": [
+        {
+          "package": "d6-menu-delete-keeps-routing",
+          "step": "5c",
+          "patcher": "d6-menu-delete-keeps-routing/patch_d6_delete_keeps_routing.py",
+          "pin_symbol": "DEPT_ACCEPTED_MD5S",
+          "position_md5": "6e7c1a4bcca0d04609f722c5f2619c53",
+          "produces_md5": "d5ba3a0743a484b1ddde7e2b27717ebe",
+          "note": "One package on this file, which is exactly why it had no row: a file nobody else touches still needs one, or nothing proves the bytes it lands on.",
+          "accepts": {
+            "6e7c1a4bcca0d04609f722c5f2619c53": {
+              "after": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "dist/controllers/CallQueue/CallQueueControllerNew.js",
+      "live_md5": "b167051111bf02d3da9a78328516b755",
+      "live_read": "181 on 21 September 2026, re-read on 22 September at 07:58 UTC: unchanged",
+      "live_md5_today": "c84c54b7f7a7a9300f729de7af407faa",
+      "live_today_note": "181 on 22 September 2026 at 10:49, and ON the order: d7-queue-delete-cleanup is the only package that writes this file. Found by the same completeness check as d6 - in the ORDER at step 5c, in no ladder, in no hop - and re-measured on 215 against a replica, where it lands on the same c84c54b7.",
+      "order": [
+        {
+          "package": "d7-queue-delete-cleanup",
+          "step": "5c",
+          "pins_md5": false,
+          "position_md5": "b167051111bf02d3da9a78328516b755",
+          "produces_md5": "c84c54b7f7a7a9300f729de7af407faa",
+          "note": "Its pin is a single module-level string, TARGET_PRE_MD5, not a dict this table can read back, so only its position is recorded. It is the first and only rung on this file, so one hash is the right shape and nothing needed re-cutting."
+        }
+      ]
     }
   ],
+  "_control_d6": {
+    "_what": "d6's pin as the package carried it at branch tip 884d6eb2, the morning the reorder gate stopped. It is the THIRD species of bad pin and the simplest: a photograph of the live file taken before another package was put in front of it. Nothing here pins its own successor, and every position it names is reachable, so neither of the two controls above would have caught it. What catches it is rule 2 - a package must accept the position the ORDER actually hands it.",
+    "path": "dist/controllers/Tenant/TenantController.js",
+    "order": [
+      {
+        "package": "contact-center-authz/queue-series-scope",
+        "step": "3",
+        "pins_md5": false,
+        "position_md5": "11feac22cf68cb5936042a59c4bfab0f",
+        "produces_md5": "94401c96656ef50d715616d13465ed97"
+      },
+      {
+        "package": "d6-menu-delete-keeps-routing",
+        "step": "5c",
+        "position_md5": "94401c96656ef50d715616d13465ed97",
+        "produces_md5": "ba9bf891c6846819b27ae68e819d95a5",
+        "accepts": {
+          "11feac22cf68cb5936042a59c4bfab0f": {
+            "after": []
+          }
+        }
+      }
+    ]
+  },
   "_control": {
     "_what": "The pin sets as they stood at branch tip 287a34db, the ones that stopped the deploy. The checker must report a contradiction on these. Without it a green run would only mean the checker never fails.",
     "path": "dist/controllers/UserController.js",

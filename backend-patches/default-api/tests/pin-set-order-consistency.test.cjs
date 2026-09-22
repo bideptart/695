@@ -270,5 +270,26 @@ for (const file of ORDER.files) {
   if (found.length) console.log(`  the second control's complaints:\n    ${found.join('\n    ')}`);
 }
 
+/* ---- THE THIRD CONTROL: the pin set that stopped the reorder gate ------ */
+
+{
+  const control = ORDER._control_d6;
+  const found = complaints(control);
+  ok('THE THIRD CONTROL: d6 accepting only the pristine bytes is reported',
+    found.length > 0);
+  ok('  and the report names d6-menu-delete-keeps-routing',
+    found.some((line) => line.startsWith('d6-menu-delete-keeps-routing')));
+  ok('  and it names 94401c96, the position the ORDER hands d6',
+    found.some((line) => line.includes('94401c96')));
+  ok('  and it says d6 would refuse at its own step, which is what happened',
+    found.some((line) => /94401c96.*refuse at its own step/s.test(line)));
+  /* The pristine hash IS reachable as a position - it is just not d6's. A
+     checker that rejected it for the wrong reason would be caught here. */
+  ok('  and it does NOT complain that 11feac22 is an unreachable position',
+    !found.some((line) => /11feac22.*photograph of a tree/s.test(line)),
+    found.join('\n        '));
+  if (found.length) console.log(`  the third control's complaints:\n    ${found.join('\n    ')}`);
+}
+
 console.log(`pin-set order consistency: ${passed} passed, ${failed} failed`);
 assert.strictEqual(failed, 0);
