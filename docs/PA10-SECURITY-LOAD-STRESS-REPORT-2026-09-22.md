@@ -202,6 +202,25 @@ secret, because a 0600 file still undoes a rotation if it holds the old key.
 Full inventory: run section `s6-181` and read `tests/platform/evidence/`.
 
 ### MEDIUM
+> **A note on PA10-F1 and PA10-F2, added at 14:50 on 22 September, and it
+> matters more than either finding.** Both reproduced at 12:37 and 12:52
+> against `platform-api` commit `7b71696` with a **clean** working tree. Both
+> **stop reproducing** on a re-run at 14:45 — the audit row for a handler-level
+> refusal now reads `refused / CROSS_TENANT / 403`, and the invoice run no
+> longer double-bills. The commit is **unchanged**: `git log` still says
+> `7b71696`. What changed is the **uncommitted working tree**, where another
+> lane has `src/middleware/audit-writer.ts`, `src/middleware/errors.ts`,
+> `src/modules/compliance/index.ts` and `src/modules/invoices/run.ts` modified
+> right now.
+>
+> So: **both findings look addressed and neither is proven fixed.** A fix that
+> exists only in a working tree is not a fix — it is not on a branch, not
+> pushed, not reviewed, and one `git checkout` from gone. This lane records
+> the finding as it reproduced, records that it stops reproducing today, and
+> leaves the verdict to the auditor **after** whoever owns that tree commits
+> it. This is also a warning about the harness itself: it re-ran against a
+> moving target, and any section of it can.
+
 **PA10-F15 — `default-api`'s running build on 181 is being hand-edited today,
 and the newest edit is not the one running.** Read-only from 215 at
 **14:09 UTC on 22 September**, on **104.194.8.181**:
@@ -426,16 +445,22 @@ tests/platform/
 
 ### What a clean run says today
 
-One `bash tests/platform/run-all.sh`, 22 September, on 215:
+One `bash tests/platform/run-all.sh`, finished **14:52 UTC, 22 September**, on
+215, after the audit's corrections:
 
 ```
   PASS  s1     PASS  s2     PASS  s3s4   FAIL  s5
-  FAIL  s6     FAIL  s6-181 FAIL  s7     PASS  s9
-  PASS  s10    FAIL  l1l4   FAIL  l5     PASS  f
-  PASS  baseline
+  FAIL  s6     FAIL  s6-181 PASS  s7     PASS  s9
+  PASS  s10    PASS  l1l4   FAIL  l5     PASS  f
+  FAIL  baseline
 ```
 
-**Every one of those six failures is a finding below, not a broken script.**
+**Every one of those five failures is a finding below, not a broken script.**
+`baseline` is red *because* of D-PA10-1: it now refuses to call 181 settled
+while `default-api` has been up under two hours. `s7` and `l1l4` went green
+between 12:52 and 14:45 — read the boxed note above the MEDIUM findings before
+reading anything into that.
+
 The harness is built so a requirement that is not met makes its section red;
 a section that prints a problem and still says PASS is worse than no section
 at all. S5 did exactly that in its first version — it scored only its two

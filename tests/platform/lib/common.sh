@@ -116,6 +116,26 @@ link_node_modules() {
   fi
 }
 
+# WHERE THIS LANE KEEPS ITS DATABASE PASSWORD, and why not where the repo says.
+# platform-api's README puts it in platform-api/tests/.mysql-password - ONE path,
+# shared by every lane. Lanes running side by side clobber each other's: this
+# harness hit "Access denied for user 'root'" mid-run because another lane had
+# just written its own container's password there. So the password of record is
+# this lane's own file, and the shared one is written only as a courtesy for
+# the repo's scripts that insist on reading it.
+PA10_PWFILE="${PA10_EVIDENCE}/.mysql-password"
+
+pa10_password() {
+  if [ -s "$PA10_PWFILE" ]; then cat "$PA10_PWFILE"
+  else cat "${PLATFORM_API}/tests/.mysql-password" 2>/dev/null; fi
+}
+
+# Does the password actually open the container? Checked, never assumed.
+pa10_password_works() {
+  docker exec "$PA10_CONTAINER" mysql -uroot -p"$(pa10_password)" -e 'SELECT 1' \
+    >/dev/null 2>&1
+}
+
 # The environment the platform-api stack runs under for every section here.
 pa10_api_env() {
   export NODE_ENV=test
@@ -123,7 +143,8 @@ pa10_api_env() {
   export DB_PORT="$PA10_DB_PORT"
   export PA_TEST_DB_PORT="$PA10_DB_PORT"
   export DB_USER=root
-  export DB_PASSWORD="$(cat "${PLATFORM_API}/tests/.mysql-password")"
+  export DB_PASSWORD="$(pa10_password)"
+  export PA_TEST_DB_PASSWORD="$DB_PASSWORD"
   export DB_CONTROL_NAME=mcm_control_pa10
   export DB_MAIN_NAME=mycountrymobile_db_pa10
   export ADMIN_JWT_SECRET="pa10-admin-secret-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -135,7 +156,7 @@ pa10_api_env() {
 }
 
 pa10_sql() { # pa10_sql <statement>
-  docker exec -i "$PA10_CONTAINER" mysql -uroot -p"$(cat "${PLATFORM_API}/tests/.mysql-password")" \
+  docker exec -i "$PA10_CONTAINER" mysql -uroot -p"$(pa10_password)" \
     -N -B -e "$1" 2>/dev/null
 }
 

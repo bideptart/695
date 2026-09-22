@@ -72,7 +72,19 @@ if ! git -C "$PLATFORM_API" diff --quiet -- BENCHMARKS-PA8.md 2>/dev/null; then
     | sed -n 's/^+//p' | grep -v '^++' \
     | sed "s#container pa-test-int on 127\.0\.0\.1:33620#container ${PA10_CONTAINER} on 127.0.0.1:${PA10_DB_PORT}#g" \
     > "$MINE"
-  git -C "$PLATFORM_API" checkout -- BENCHMARKS-PA8.md
+  # Restore ONLY if every appended block is one this run produced. Another lane
+  # is editing that repository's working tree right now, and discarding their
+  # append to tidy up mine would be worse than leaving the file dirty.
+  OTHERS="$(git -C "$PLATFORM_API" diff -- BENCHMARKS-PA8.md \
+    | grep -c '^+Measured on' || true)"
+  MINE_N="$(grep -c '^Measured on' "$MINE" || true)"
+  if [ "${OTHERS:-0}" -eq "${MINE_N:-0}" ]; then
+    git -C "$PLATFORM_API" checkout -- BENCHMARKS-PA8.md
+  else
+    amber "    NOT restoring BENCHMARKS-PA8.md: it holds ${OTHERS} appended"
+    amber "    blocks and only ${MINE_N} are this run's. Another lane is"
+    amber "    editing that tree; theirs is not mine to discard."
+  fi
   echo "    The benchmark's own evidence block said 'pa-test-int on 33620'."
   echo "    It ran against ${PA10_CONTAINER} on 127.0.0.1:${PA10_DB_PORT}."
   echo "    Corrected copy: ${MINE}"

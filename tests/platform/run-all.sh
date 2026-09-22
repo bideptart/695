@@ -49,24 +49,45 @@ esac
 [ "$PA10_DB_PORT" = "3306" ] && { red "REFUSING: port 3306."; exit 2; }
 
 PWFILE="${PLATFORM_API}/tests/.mysql-password"
-if ! docker ps --format '{{.Names}}' | grep -qx "$PA10_CONTAINER"; then
-  echo
+
+start_throwaway_db() {
   echo "--- Starting ${PA10_CONTAINER} ---------------------------------"
   docker rm -f "$PA10_CONTAINER" >/dev/null 2>&1
   PW="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
   docker run -d --name "$PA10_CONTAINER" -e MYSQL_ROOT_PASSWORD="$PW" \
     -p "127.0.0.1:${PA10_DB_PORT}:3306" mysql:8.0 >/dev/null
-  printf '%s' "$PW" > "$PWFILE"; chmod 600 "$PWFILE"
+  printf '%s' "$PW" > "$PA10_PWFILE"; chmod 600 "$PA10_PWFILE"
+  # Create the shared file only if no other lane has one. platform-api's tests
+  # read PA_TEST_DB_PASSWORD in preference to it (tests/integration/harness.ts),
+  # and proof-suite.sh only checks that it EXISTS - so overwriting another
+  # lane's password there would break their run to no benefit of ours.
+  [ -s "$PWFILE" ] || { printf '%s' "$PW" > "$PWFILE"; chmod 600 "$PWFILE"; }
   for _ in $(seq 1 120); do
     docker exec "$PA10_CONTAINER" mysql -uroot -p"$PW" -e 'SELECT 1' >/dev/null 2>&1 && break
     sleep 1
   done
-  echo "    up, and its password is in ${PWFILE} (mode 600, gitignored)"
+  echo "    up. Password of record: ${PA10_PWFILE} (mode 600, gitignored)."
+  echo "    A copy goes to ${PWFILE} for the repo's own scripts, but that path"
+  echo "    is shared by every lane and another lane may overwrite it at any"
+  echo "    moment - which is exactly what happened mid-run once."
+}
+
+echo
+if ! docker ps --format '{{.Names}}' | grep -qx "$PA10_CONTAINER"; then
+  start_throwaway_db
+elif ! pa10_password_works; then
+  amber "    ${PA10_CONTAINER} is running but the password on file does not open"
+  amber "    it - another lane has overwritten the shared file. Recreating."
+  start_throwaway_db
 else
-  echo "    reusing the container already running"
+  echo "    reusing the container already running; its password still works"
 fi
 
 pa10_api_env
+# The repo's proof scripts only check that the shared file exists; its tests
+# take PA_TEST_DB_PASSWORD, which pa10_api_env exports. So make sure it exists
+# and otherwise leave whatever another lane put there alone.
+[ -s "$PWFILE" ] || { printf '%s' "$(pa10_password)" > "$PWFILE"; chmod 600 "$PWFILE"; }
 link_node_modules
 
 # ---------------------------------------------------------------- the stack
@@ -125,7 +146,7 @@ if [ "${PA10_KEEP:-0}" != "1" ]; then
   echo "--- Removing the throwaway container ---------------------------"
   docker rm -f "$PA10_CONTAINER" >/dev/null 2>&1 && echo "    ${PA10_CONTAINER} removed"
   docker rm -f pa-test-pa10-metering >/dev/null 2>&1
-  rm -f "$PWFILE"
+  rm -f "$PA10_PWFILE"   # the shared file is not ours to delete
 else
   amber "    PA10_KEEP=1, so ${PA10_CONTAINER} is still running. Remove it with:"
   amber "      docker rm -f ${PA10_CONTAINER}"
