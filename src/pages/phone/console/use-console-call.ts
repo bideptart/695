@@ -50,17 +50,17 @@ export const useConsoleCall = () => {
    * we hold the agent on the wrap-up screen until they save (or skip), which
    * is when the underlying session is finally cleared.
    */
-  const [wrapupId, setWrapupId] = useState<string | null>(null);
-  const prevRef = useRef<DialpadSession | null>(null);
+  const [wrapupIds, setWrapupIds] = useState<string[]>([]);
+  const queuedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const prev = prevRef.current;
-    const current = prev ? sessions?.[prev.id] : null;
-    if (prev && !isTerminalSession(prev) && isTerminalSession(current) && prev.hasAnswered) {
-      setWrapupId(prev.id);
-    }
-    prevRef.current = liveSession || (prev && sessions?.[prev.id]) || null;
-  }, [sessions, liveSession]);
+    const ended = Object.values(sessions || {})
+      .filter((s) => isTerminalSession(s) && s.hasAnswered && !queuedRef.current.has(s.id))
+      .sort((a, b) => (a.endedAt || a.startedAt) - (b.endedAt || b.startedAt));
+    if (!ended.length) return;
+    ended.forEach((s) => queuedRef.current.add(s.id));
+    setWrapupIds((current) => [...current, ...ended.map((s) => s.id)]);
+  }, [sessions]);
 
   /**
    * Resolve who is on the call.
@@ -96,6 +96,7 @@ export const useConsoleCall = () => {
     });
   }, [liveCalls, sessions, getMatchedLiveCallBySession]);
 
+  const wrapupId = wrapupIds[0] || null;
   const wrapupSession = wrapupId ? sessions?.[wrapupId] || null : null;
 
   /* CC-11, 19 Sep 2026. This used to clear the browser's own session and tell
@@ -119,7 +120,7 @@ export const useConsoleCall = () => {
     const rule = (ending as any)?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt;
 
     if (wrapupId) dialpad.clearSession(wrapupId);
-    setWrapupId(null);
+    setWrapupIds((current) => current.filter((id) => id !== wrapupId));
 
     if (queueUuid && maySkipWrapup(rule)) {
       Promise.resolve(
@@ -164,6 +165,7 @@ export const useConsoleCall = () => {
     state,
     secs,
     wrapupSession,
+    wrapupRemaining: wrapupIds.length,
     endWrapup,
     isRegistered: dialpad.isRegistered,
     uaStatus: dialpad.uaStatus,

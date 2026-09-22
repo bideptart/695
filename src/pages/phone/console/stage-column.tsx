@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
@@ -81,6 +81,7 @@ type StageProps = {
   turns: ConsoleTurn[];
   checklist: boolean[];
   onEndWrapup: () => void;
+  wrapupRemaining: number;
   /** a past call picked in the left column — shown in the stage while idle */
   selectedCall: ConsoleCallRow | null;
   onBackToDialer: () => void;
@@ -453,6 +454,7 @@ const StageColumn = ({
   turns,
   checklist,
   onEndWrapup,
+  wrapupRemaining,
   selectedCall,
   onBackToDialer,
   onOpenTranscript,
@@ -467,6 +469,8 @@ const StageColumn = ({
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
   const [consultOrigin, setConsultOrigin] = useState<null | 'transfer' | 'add'>(null);
+  const [autoAddPending, setAutoAddPending] = useState(false);
+  const closeAddPanel = useCallback(() => setPanel(null), []);
   const [showDone, setShowDone] = useState(false);
   const previousCallState = useRef(state);
   useEffect(() => {
@@ -475,6 +479,7 @@ const StageColumn = ({
   useEffect(() => {
     if (previousCallState.current === 'wrapup' && state === 'idle') setShowDone(true);
     if (state !== 'idle') setShowDone(false);
+    if (state !== 'active') setAutoAddPending(false);
     previousCallState.current = state;
   }, [state]);
   const {
@@ -997,7 +1002,7 @@ const StageColumn = ({
           <section className="card card-pad console-wrapup">
             <div className="console-wrapup-heading">
               <h2>Wrap-up</h2>
-              <p>Choose the outcome, add notes, then finish this call.</p>
+              <p>{wrapupRemaining > 1 ? `${wrapupRemaining} calls to finish. ` : ''}Choose the outcome, add notes, then finish this call.</p>
             </div>
             {/* The existing ended screen saves notes, disposition, callback and
                 queue/campaign availability through the real platform APIs. */}
@@ -1043,15 +1048,15 @@ const StageColumn = ({
               onClick={() => session && dialpad.toggleRecordingCall(session.id)}>
               {session?.isRecording ? 'Stop record' : 'Record'}
             </button>
-            <button type="button" disabled={!isCallConnected || liveSessions.length > 1 || Boolean(session?.conferenceData)}
+            <button type="button" disabled={!isCallConnected || autoAddPending || liveSessions.length > 1 || Boolean(session?.conferenceData)}
               title={liveSessions.length > 1 ? 'Manage the two calls below' : 'Transfer this call'}
               onClick={() => setTransfer({ conference: false })}>Transfer</button>
-            <button type="button" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData)}
+            <button type="button" disabled={!isCallConnected || autoAddPending || (liveSessions.length > 1 && !session?.conferenceData)}
               title={liveSessions.length > 1 && !session?.conferenceData ? 'Manage the two calls below' : 'Add someone to this call'}
               onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}>Add call</button>
             <button type="button" disabled={!isCallConnected || !socketEventsManager || liveSessions.length !== 1 || Boolean(session?.conferenceData)}
               title="Park this one call for a colleague to pick up" onClick={parkCall}>Park</button>
-            <button type="button" onClick={() => setPanel(panel === 'more' ? null : 'more')}
+            <button type="button" disabled={autoAddPending} onClick={() => setPanel(panel === 'more' ? null : 'more')}
               className={panel === 'more' ? 'on' : ''}>More</button>
             <button type="button" className="danger" disabled={!session}
               onClick={() => session && dialpad.endCall(session.id)}>
@@ -1102,14 +1107,14 @@ const StageColumn = ({
               sub-panel below: adding a person to a live call is a primary act
               and it needs to sit beside the call it is changing. */}
           {panel === 'add-user' ? (
-            <AddParticipant session={session} onClose={() => setPanel(null)} />
+            <AddParticipant session={session} onClose={closeAddPanel} onPendingChange={setAutoAddPending} />
           ) : null}
 
           {/* Two separate calls and no conference yet. The agent has to merge
               them and nothing on screen said so, which is most of why "add
               another call" felt broken. Announced here until V14 makes Add
               dial straight into the live call. */}
-          {liveSessions.length >= 2 && !session?.conferenceData &&
+          {liveSessions.length >= 2 && !session?.conferenceData && !autoAddPending &&
             !(dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer') ? (
             <div className="card card-pad console-two-call-prompt">
               <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
@@ -1169,8 +1174,8 @@ const StageColumn = ({
                 <span>Send tones to this call’s phone menu</span>
               </div>
               <div className="console-call-keypad-actions">
-                <button type="button" onClick={() => { setDtmfOpen(false); setPanel('add-user'); }}>Add a call</button>
-                <button type="button" disabled={liveSessions.length > 1}
+                <button type="button" disabled={autoAddPending} onClick={() => { setDtmfOpen(false); setPanel('add-user'); }}>Add a call</button>
+                <button type="button" disabled={autoAddPending || liveSessions.length > 1}
                   onClick={() => { setDtmfOpen(false); setTransfer({ conference: false }); }}>Transfer to a number</button>
               </div>
               <div className="keypad">

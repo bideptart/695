@@ -23,6 +23,9 @@ const getDisplayNumber = (session: DialpadSession) =>
   getDialpadSessionDisplayInfo(session).contactNumber || '-';
 const normalizeMergeTarget = (value?: string | null) => (value || '').replace(/\s+/g, '').trim();
 const MAX_CONFERENCE_CONNECTED_MEMBERS = 5;
+const isConnected = (leg?: DialpadSession | null) => Boolean(
+  leg && (leg.hasAnswered || ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase())),
+);
 
 const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | null) => {
   const conferenceMembers = Array.isArray(targetSession?.conferenceData?.conference_members)
@@ -42,14 +45,13 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   const currentSessionId = session?.id || activeSessionId;
   const currentSession = currentSessionId ? sessions[currentSessionId] : null;
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
-  const isCurrentSessionConnected = Boolean(
-    currentSession && ['accepted', 'confirmed'].includes(currentSession.status),
-  );
+  const isCurrentSessionConnected = isConnected(currentSession);
 
   const otherLiveSessions = useMemo(
     () =>
       Object.values(sessions)
         .filter((session) => !['ended', 'failed'].includes(session.status))
+        .filter(isConnected)
         .filter((session) => session.id !== currentSessionId)
         .sort((left, right) => right.startedAt - left.startedAt),
     [currentSessionId, sessions],
@@ -72,7 +74,7 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   };
 
   const handleMerge = (targetSession: DialpadSession) => {
-    if (isMerging) return;
+    if (isMerging || !isConnected(currentSession) || !isConnected(targetSession)) return;
     const normalizedTarget = normalizeMergeTarget(getDisplayNumber(targetSession));
     if (!normalizedTarget) return;
     const connectedConferenceMembers = Math.max(

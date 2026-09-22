@@ -87,9 +87,11 @@ const matchesTarget = (s: DialpadSession, target: string) => {
 const AddParticipant = ({
   session,
   onClose,
+  onPendingChange,
 }: {
   session: DialpadSession | null;
   onClose: () => void;
+  onPendingChange?: (pending: boolean) => void;
 }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -106,9 +108,11 @@ const AddParticipant = ({
   const { matches: contactHits } = useContactSuggestions(query);
   /* The person being brought in, while it is happening. Null means the screen
      is idle and showing the picker. */
-  const [pending, setPending] = useState<null | { target: string; name: string }>(null);
+  const [pending, setPending] = useState<null | { target: string; name: string; phase: 'calling' | 'joining'; startedAt: number; joinedAt?: number }>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const triesRef = useRef(0);
+  const seenTargetRef = useRef(false);
+  useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
 
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const inConference = Boolean(conferenceId);
@@ -174,7 +178,7 @@ const AddParticipant = ({
   /* Once the new person answers, join the two calls. Retried because the switch
      reports the leg ids after the answer, not with it. */
   useEffect(() => {
-    if (!pending || !socketEventsManager) return;
+    if (!pending || !socketEventsManager || pending.phase !== 'calling') return;
 
     const live = Object.values(dialpad.sessions || {}).filter(
       (s: any) => !isTerminalSession(s),
@@ -183,12 +187,14 @@ const AddParticipant = ({
 
     /* They rejected it, or it never connected. Say so and go back to the
        picker rather than leaving a progress line spinning. */
-    if (!target && triesRef.current > 0) {
+    if (!target && (seenTargetRef.current || Date.now() - pending.startedAt > 20000)) {
       setPending(null);
+      onPendingChange?.(false);
       setFailed(`${pending.name} did not join. Nothing on your call changed.`);
       triesRef.current = 0;
       return;
     }
+    if (target) seenTargetRef.current = true;
     if (!target || !target.hasAnswered) return;
 
     const anchor = live.find((s) => s.id !== target.id) || session || null;
@@ -208,10 +214,9 @@ const AddParticipant = ({
 
       if (payload) {
         socketEventsManager.emit('add-call-conf', { data: payload });
-        toast.success(`${pending.name} is joining the call.`);
-        setPending(null);
+        toast.info(`${pending.name} is joining the call.`);
+        setPending({ ...pending, phase: 'joining', joinedAt: Date.now() });
         triesRef.current = 0;
-        onClose();
         return;
       }
 
@@ -219,6 +224,7 @@ const AddParticipant = ({
         /* Deliberately does not hang anything up. Both calls are live and the
            stage still offers "Merge into one call" by hand. */
         setPending(null);
+        onPendingChange?.(false);
         setFailed(
           `${pending.name} answered, but the switch has not reported the call ids, so they could not be joined automatically. Both calls are still up — use "Merge into one call" on the call screen.`,
         );
@@ -235,13 +241,51 @@ const AddParticipant = ({
     conferenceId,
     conferenceOwner,
     session,
-    onClose,
+    onPendingChange,
   ]);
+
+  // Keep the manual Merge action hidden until the switch confirms the join.
+  // If it does not confirm, give the agent the two intact calls to manage.
+  useEffect(() => {
+    if (pending?.phase !== 'joining') return;
+    const joined = Object.values(dialpad.sessions || {}).some(
+      (leg) => Boolean(leg?.conferenceData?.conference_id),
+    );
+    if (joined) {
+      onPendingChange?.(false);
+      setPending(null);
+      onClose();
+      return;
+    }
+    const remaining = Math.max(0, 12000 - (Date.now() - (pending.joinedAt || Date.now())));
+    const timeout = window.setTimeout(() => {
+      setPending(null);
+      onPendingChange?.(false);
+      setFailed('The conference has not been confirmed. Both calls remain available; use Merge calls if needed.');
+    }, remaining);
+    return () => window.clearTimeout(timeout);
+  }, [pending, dialpad.sessions, onPendingChange, onClose]);
+
+  useEffect(() => {
+    if (pending?.phase !== 'calling') return;
+    const remaining = Math.max(0, 20000 - (Date.now() - pending.startedAt));
+    const timeout = window.setTimeout(() => {
+      if (seenTargetRef.current) return;
+      setPending(null);
+      onPendingChange?.(false);
+      setFailed('The call did not connect. Your original call remains available.');
+    }, remaining);
+    return () => window.clearTimeout(timeout);
+  }, [pending, onPendingChange]);
 
   const add = (target: string, name: string) => {
     const t = normalize(target);
     if (!t || isFull) return;
     setFailed(null);
+    if (alreadyOn.has(t)) {
+      setFailed(`${name} is already on a call. Manage the existing leg below.`);
+      return;
+    }
 
     /* Already a conference: the switch dials and joins in one step. This path
        always worked - it is the other one that did not. */
@@ -256,18 +300,30 @@ const AddParticipant = ({
 
     /* Not a conference yet: place the call, then join them automatically once
        they answer - the effect above. */
+    if (!socketEventsManager) {
+      setFailed('The call service is unavailable; the new call cannot be joined yet.');
+      return;
+    }
     triesRef.current = 0;
-    setPending({ target: t, name });
-    dialpad.handleTransfer('speak_first', t);
+    seenTargetRef.current = false;
+    if (!dialpad.makeCall(t)) {
+      setFailed(`Could not call ${name}. Your current call is still available.`);
+      return;
+    }
+    onPendingChange?.(true);
+    setPending({ target: t, name, phase: 'calling', startedAt: Date.now() });
   };
 
   const askFirst = (target: string, name: string) => {
     const t = normalize(target);
     if (!t) return;
     setFailed(null);
-    /* Places the consult call and hands over to the consult bar on the stage,
-       which offers complete / to voicemail / cancel. */
-    dialpad.handleTransfer('speak_first', t);
+    /* This is a second call to add, not an attended transfer. makeCall holds
+       the first leg and the stage lets the agent switch, merge or hang up. */
+    if (!dialpad.makeCall(t)) {
+      setFailed(`Could not call ${name}. Your current call is still available.`);
+      return;
+    }
     toast.info(`Calling ${name}. The caller is on hold while you speak.`);
     onClose();
   };
@@ -309,10 +365,11 @@ const AddParticipant = ({
         <div className="console-add-progress">
           <span className="dot amber pulsing" />
           <span>
-            Calling <b>{pending.name}</b>. They will be joined to this call as soon as they answer.
+            {pending.phase === 'joining' ? 'Joining' : 'Calling'} <b>{pending.name}</b>.
+            {pending.phase === 'joining' ? ' Waiting for the conference to be confirmed.' : ' They will be joined when they answer.'}
           </span>
         </div>
-        <button
+        {pending.phase === 'calling' ? <button
           type="button"
           className="btn ghost"
           style={{ width: '100%' }}
@@ -323,12 +380,13 @@ const AddParticipant = ({
             const target = live.find((s) => matchesTarget(s, pending.target));
             if (target) dialpad.endCall(target.id);
             setPending(null);
+            onPendingChange?.(false);
             triesRef.current = 0;
           }}
         >
           <Ic n="x" />
           Stop calling them
-        </button>
+        </button> : null}
       </div>
     );
   }

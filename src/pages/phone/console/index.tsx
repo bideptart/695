@@ -28,7 +28,7 @@ import './console-incall.css';
  */
 const PhoneConsole = () => {
   const { user } = useUser();
-  const { dialpad, session, state, secs, endWrapup } = useConsoleCall();
+  const { dialpad, session, state, secs, wrapupRemaining, endWrapup } = useConsoleCall();
 
   /* A call placed from this page did not show up in the list beside it until
      the query happened to refetch. This watches for hangup and refreshes. */
@@ -109,6 +109,7 @@ const PhoneConsole = () => {
           turns={spoken}
           checklist={checklist}
           onEndWrapup={endWrapup}
+          wrapupRemaining={wrapupRemaining}
           selectedCall={selectedCall}
           onBackToDialer={() => {
             setSelectedCall(null);
