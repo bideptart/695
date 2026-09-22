@@ -146,8 +146,11 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 28 | `c10` voicemail pin policy | `middlewares/VoicemailPinPolicy.js` | `770c8580` | `23e19702` |
 | 29 | `c10` retention sweep | `services/RetentionSweepService.js` | `a5a6899d` | `f0ab7a38` |
 | 30 | `c6` queue retention (after C10) | `services/RetentionSweepService.js` | `f0ab7a38` | `7a7b6567` |
-| 31 | `c10` listen grant | `routers/mediaRoute.js` | `b00e2893` | `c6c9abae` |
+| 31 | `c10` listen grant — **SKIPPED-BY-DESIGN in Stage 1**, see below | `routers/mediaRoute.js` | `b00e2893` | `c6c9abae` |
 | 32 | `c10-voicemail-access` | `routers/mediaRoute.js` | `c6c9abae` | `731ffd59` |
+| 32 | (same package, same run) | `routers/tenantRoute.js` | `2431c607` | `8abe4a6e` |
+| 32 | (same package, same run) | `controllers/SitePolicyController.js` | `e0623832` | `8af1e00e` |
+| 32s | **`c10-voicemail-access` at the STAGE 1 position**, row 31 skipped | `routers/mediaRoute.js` | `b00e2893` | **`f1f503c2`** |
 | 33 | `c6` CommonHelper release — **LAST** | `helpers/CommonHelper.js` | `5b4c2de0` | `4af116a3` |
 | 34 | `c6` CronController purge — **LAST** | `controllers/CronController.js` | `1b62a0ce` | `4482affe` |
 | 35 | `c12-service-half` | `controllers/UserController.js` | `4f182a38` | `b0cc3ed9` |
@@ -199,6 +202,36 @@ refusal. `backend-patches/default-api/tests/pin-set-order-consistency.test.cjs`
 (in `npm run test:core`) derives the same check from the patchers' own pin sets
 plus the ORDER table, and keeps the pre-fix sets as the control that must still
 be reported as a contradiction.
+
+### Rows 12, 13 and 31 — the two corrections made on deploy day
+
+**Added 22 September 2026.**
+
+**Rows 12 and 13 are the right way round, and RC2 §3 was the document that was
+wrong.** Row 12 (`contact-center-authz` queue-scope guard) goes on
+`routers/tenantRoute.js` before row 13 (e13 `tenant-report-permission`). That is
+not only this table's opinion: `patch_queue_scope_guard.py`'s pin says *"this
+package is FIRST on this file in the order"*, and its
+`SUCCESSOR_MARKERS_READ_ONLY` lists `MCM_REPORT_PERMISSION_V1` as a successor.
+RC2 §3 Step 3 named nine `c1-guard-dist` rungs and **not** the two
+`contact-center-authz` default-api patchers, so the deployer ran e13 on the
+pristine file and 181 is on `e1edd175`, a position this ladder cannot produce.
+RC2 §3 Step 3 now names them, and carries the three-command remedy. `e1edd175`
+was added to **no** accepted set; `c10-voicemail-access` carries it in an
+`OFF_ORDER` table that refuses it and prints the remedy. The script proves this:
+it reproduces `e1edd175` from the pristine bytes on a copy and then requires
+**both** packages to refuse it, cc-authz with exit 3 and the word ORDERING.
+
+**Row 31 is skipped in Stage 1.** `c10-voicemail-levels`' listen-grant is a bare
+`RequirePermission` with no `scopeMode()` and no `*_ENFORCE` variable, asking
+for `voicemail.action.mailbox_listen`, which is in **0** role trees on 181
+(positive control on the same query: `%reports%` = 24). Applying it refuses every
+voicemail playback for every customer, and only the sandbox-only role migration
+mints the key. RC2 §3 Step 8 carries the precondition to un-skip it and the
+route-by-route table showing that `c10-voicemail-access` guards the same route
+report-first, so nothing is unguarded. The ladder still proves row 31 — the
+skip must not need a re-cut to undo — and row 32s proves the position the skip
+actually creates, on a separate copy taken just before row 31 runs.
 
 ### Two preconditions that govern steps in this table (AUDIT D-A11)
 

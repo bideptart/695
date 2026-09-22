@@ -183,7 +183,41 @@ alone (`dialplan_service.py:1912-1942`), and `verify-voicemail-pin.lua` compares
 an MD5 and nothing else. So an office exception governs where the PIN is **set**
 and not yet where it is **entered**.
 
-### 3 · `patch_default_api_voicemail_listen_grant.py`
+### 3 · `patch_default_api_voicemail_listen_grant.py` — **SKIPPED-BY-DESIGN**
+
+> **NOT APPLIED IN STAGE 1, 22 September 2026, and the reason is an outage.**
+> The guard below is a bare `RequirePermission`: it has **no `scopeMode()` and
+> reads no `*_ENFORCE` variable**, so unlike `RecordingScopeGuard` and unlike
+> `c10-voicemail-access`'s `VoicemailScopeGuard` there is no report mode and no
+> switch to soften it. And the key it asks for is minted nowhere. Measured on
+> **181**, `mycountrymobile_db.role_features`, 51 rows:
+> `permission LIKE '%mailbox_listen%'` → **0**;
+> `permission LIKE '%voicemail%'` → **0**;
+> *positive control* `permission LIKE '%reports%'` → **24**. The control proves
+> the query shape works, so the zeros are real. Applying this and reloading
+> would refuse **every voicemail playback for every customer on the platform**.
+>
+> **Precondition to un-skip:** step 1 below — the role-tree migration has minted
+> `voicemail.action.mailbox_listen` (or `voicemail.action.listen`; the guard's
+> partner module accepts either) somewhere it is allowed to land, and it has
+> been read back from the database with the same positive control. The owner's
+> standing decision is that no role migration runs on 181, so this cannot be
+> un-skipped there today.
+>
+> **Nothing is left unguarded by the skip.** `c10-voicemail-access` guards the
+> same one route — `mediaRoute.get("/:uuid/:type/:file_name")`, where
+> `catchErrors)(getMediaFile)` appears exactly once — with
+> `VoicemailScopeGuard("listen", "file")`, report-first, and five more routes
+> besides. The route-by-route table is in
+> `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md` §3 Step 8. The key half is not lost
+> either: `voicemailScope.mayListenKey()` reads both spellings and folds the
+> grant into `decideVoicemailAccess`, behind `VOICEMAIL_SCOPE_ENFORCE`.
+>
+> **The skip is re-insertable and that is proved, not asserted.**
+> `scripts/prove-deploy-chains.sh` still applies this patcher in the main
+> ladder (`b00e2893` → `c6c9abae`) and separately proves the position the skip
+> creates on a copy (`c10-voicemail-access` at `b00e2893` → `f1f503c2`). Putting
+> the rung back needs no pin re-cut.
 
 **Today.** `mediaRoute.js:27` gates on `reports.action.call_recording_listen`
 only `when` the media type is `"recording"`. `voicemail` is a separate media
@@ -297,7 +331,10 @@ is approved, the order is set by what each patch depends on.
   ---- C10 starts here ----
   4. patch_default_api_voicemail_pin_policy.py     needs 2 and 3
   5. patch_default_api_retention_sweep.py          needs 2; restart required
-  6. patch_default_api_voicemail_listen_grant.py   needs 1, or it refuses all
+  6. patch_default_api_voicemail_listen_grant.py   SKIPPED-BY-DESIGN in Stage 1
+                              (22 Sep 2026). It needs 1, and 1 has not run
+                              anywhere; see section 3 for the measurement and
+                              the precondition to un-skip it.
   7. patch_fs_xml_api_group_mailbox.py             independent of 1-6
   8. c13 routing_options                           may go before or after 7;
                                                    they touch different

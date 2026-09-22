@@ -256,8 +256,47 @@ live attack/control pair.
 Order: `queue-duty-scope-service` → `admin-office-scope` →
 `workday-permission-guard` → `call-queue-duty-route` → **`auth-monitor-claims`
 (the minter)** → `auth-logout-self-only` → `admin-scope-provenance` →
-`admin-scope-route-rules` → `tenant-report-permission`, restarting default-api
-after steps 4, 5, 6, 7.
+`admin-scope-route-rules` → **`contact-center-authz/patch_queue_scope_guard.py`
+and `contact-center-authz/patch_tenant_queue_series_scope.py`** →
+`tenant-report-permission`, restarting default-api after steps 4, 5, 6, 7.
+
+> **CORRECTED 22 September 2026, and it cost Stage 1 a step.** The two
+> `contact-center-authz` **default-api** patchers were in no step of this list.
+> Only its socket half appeared, under Step 4. But `DEPLOY-CHAINS` rows 12 and
+> 13 put the queue-scope guard on `routers/tenantRoute.js` **before**
+> `tenant-report-permission` (e13); `patch_queue_scope_guard.py`'s own pin says
+> *"this package is FIRST on this file in the order"*; and its
+> `SUCCESSOR_MARKERS_READ_ONLY` names `MCM_REPORT_PERMISSION_V1` — e13 — as a
+> **successor**. All three agree, and this list was simply missing them.
+>
+> **What that omission did.** On deploy day the deployer followed this list, e13
+> went onto the pristine `37524bfa`, and `tenantRoute.js` on 181 is now
+> `e1edd175` — a position the order cannot produce. `c10-voicemail-access`
+> refused there at Step 8, correctly. cc-authz now **exits 3** over those bytes
+> and names e13 as the package to roll back, so **the order cannot be repaired
+> forwards**. Reproduced on **215**, not assumed: the committed pristine bytes
+> through `apply-tenant-report-permission.sh --apply` give exactly `e1edd175`.
+>
+> **The remedy, on 181, and it is three commands, in this order:**
+>
+> 1. `bash apply-tenant-report-permission.sh --rollback --root /var/www/prod/default-api/dist`
+>    → `tenantRoute.js` back to `37524bfa`
+> 2. `python3 patch_queue_scope_guard.py --root /var/www/prod/default-api/dist --apply`
+>    → `2d69373d`
+> 3. `bash apply-tenant-report-permission.sh --apply --root /var/www/prod/default-api/dist`
+>    → `2431c607`, which is what Step 8 expects
+>
+> Step 2 also moves five other files — `constants/workdayPermissions.js`,
+> `middlewares/WorkdayPermissionGuard.js`, `routers/callQueueRoute.js`,
+> `routers/TenantRouter/tenantQueueAlerts.js`, `routers/campaignRoute.js` — each
+> pinned to the md5 set for its position, so it will refuse rather than guess.
+> Then `patch_tenant_queue_series_scope.py` on
+> `controllers/Tenant/TenantController.js` (`11feac22` → `94401c96`).
+>
+> **No pin was re-cut for this.** `e1edd175` is accepted by nothing; it is in
+> `c10-voicemail-access`'s `OFF_ORDER` table, which refuses it and prints the
+> three commands above. Blessing the position would have left cc-authz
+> permanently unable to go on.
 
 **`minter → socket-api → esl-manager`.** The socket-api step must come after the
 default-api step that mints the claim. Without it every scope reads as nothing —
@@ -395,9 +434,80 @@ control of 111 live sites), and nine writers of `users.caller_id` are declared
 
 `c1-role-model` mints `voicemail.action.mailbox_listen` (**without it,
 listen-grant refuses every voicemail playback for everybody**) → C4 office
-policy → C5 resolver → `pin_policy` → `retention_sweep` → `listen_grant` →
-`group_mailbox` (which is step 6's hop 3.5, not a separate restart) →
-`c10-voicemail-access` on default-api and tenant-api.
+policy → C5 resolver → `pin_policy` → `retention_sweep` → ~~`listen_grant`~~
+**SKIPPED-BY-DESIGN, see below** → `group_mailbox` (which is step 6's hop 3.5,
+not a separate restart) → `c10-voicemail-access` on default-api and tenant-api.
+
+> ### `listen_grant` is SKIPPED-BY-DESIGN, and this is the precondition to undo it
+>
+> `patch_default_api_voicemail_listen_grant.py` is **not applied in Stage 1**.
+> It would apply cleanly; the reason is what it does after it applies.
+>
+> It puts a bare `RequirePermission(VOICEMAIL_LISTEN_KEY, { when: isVoicemailMedia })`
+> on one route. That is a **hard** guard: unlike `RecordingScopeGuard` and
+> unlike `VoicemailScopeGuard`, it has no `scopeMode()` and reads no `*_ENFORCE`
+> variable, so there is no switch to soften it. And the key exists nowhere.
+> Measured on **181**, `mycountrymobile_db.role_features`, 51 rows:
+>
+> | query | rows |
+> |---|---|
+> | `permission LIKE '%mailbox_listen%'` | **0** |
+> | `permission LIKE '%voicemail%'` | **0** |
+> | *positive control* `permission LIKE '%reports%'` | **24** |
+>
+> The control proves the query shape works, so the two zeros are real absences.
+> Applying it and reloading would **refuse every voicemail playback for every
+> customer on the platform**. The only thing that mints the key is
+> `c1-role-model`'s role-tree migration, and the owner's standing decision is
+> that no role migration runs on 181. So this is skipped by design, not by
+> accident.
+>
+> **PRECONDITION TO UN-SKIP IT:** the role-tree migration has minted
+> `voicemail.action.mailbox_listen` (or `voicemail.action.listen` — either
+> spelling) somewhere it is allowed to land, and that has been read back from
+> the database with the same control. Until then, un-skipping it is an outage.
+>
+> **NOTHING IS LEFT UNGUARDED BY SKIPPING IT.** `c10-voicemail-access`, later in
+> this same step, guards the same route and five more, and it is report-first:
+>
+> | route | what listen-grant would have put on it | what `c10-voicemail-access` puts on it |
+> |---|---|---|
+> | `GET /media/:uuid/:type/:file_name` (`getMediaFile`) | `RequirePermission("voicemail.action.mailbox_listen")`, hard, when `type === "voicemail"` | `VoicemailScopeGuard("listen", "file")`, report-first |
+> | `DELETE /media/delete` (`deleteFile`) | — | `VoicemailScopeGuard("delete", "file")` |
+> | `DELETE /api/tenant/.../call-list/delete/:uuid` (`callListDelete`) | — | `VoicemailScopeGuard("delete", "call_uuid")` |
+> | `POST /api/tenant/report/history/:uuid` (`callHistoryById`) | — | `VoicemailScopeGuard("listen", "call_uuid")` |
+> | the voicemail workflow GET (`voicemailActionGet`) | — | `VoicemailScopeGuard("listen", "call_uuid")` |
+> | the voicemail workflow upsert (`voicemailActionUpsert`) | — | `VoicemailScopeGuard("mark_read", "call_uuid")` |
+>
+> In the live `mediaRoute.js` (`460c4100`, read from 181 on 21 September)
+> `catchErrors)(getMediaFile)` appears **exactly once**, at line 29, and that is
+> the route both packages anchor on — listen-grant by the whole route
+> expression, `c10-voicemail-access` by that same `catchErrors` call. So the
+> first row of the table is one route, not two that look alike.
+> The key half is not lost either: `voicemailScope.mayListenKey()` accepts
+> **both** spellings of the key and folds it into `decideVoicemailAccess`, so
+> the moment the migration mints it the grant is read — with a switch in front
+> of it, which is the difference.
+>
+> **What this changes downstream.** `mediaRoute.js`'s ladder in Stage 1 is
+> `c2-recordings-scope` → `c10-voicemail-access`, so the position
+> `c10-voicemail-access` takes is `b00e2893`, not `c6c9abae`, and both are in
+> its accepted set. `scripts/prove-deploy-chains.sh` proves the skipped
+> position on a copy and the un-skipped one in the main ladder, so putting the
+> rung back needs no re-cut.
+>
+> **Post-md5s at the Stage 1 position** (measured on 215 against a replica of
+> 181's bytes; the chain script asserts all three):
+>
+> | file | before | after |
+> |---|---|---|
+> | `routers/mediaRoute.js` | `b00e2893` | **`f1f503c2`** |
+> | `routers/tenantRoute.js` | `2431c607` | **`8abe4a6e`** |
+> | `controllers/SitePolicyController.js` | `e0623832` | **`8af1e00e`** |
+>
+> With `listen_grant` un-skipped, `mediaRoute.js` is `c6c9abae` → `731ffd59`
+> instead; the other two are unchanged, because listen-grant does not touch
+> them.
 
 > **`RETENTION_SWEEP_MODE` is `dry-run` on 181 (`.env:107`) and nothing in this
 > release changes that. Never run that job by hand, and never switch it to
