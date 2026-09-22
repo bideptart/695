@@ -681,8 +681,7 @@ function subnavAdmin(){
  const a=(sc,label,icon,extra,cond)=>'<a href="#" data-go="'+sc+'"'+(cond?' class="on"':'')+'>'+I(icon)+label+(extra||'')+'</a>';
  const on=(sc,k,v)=>S.scene===sc&&(!k||S[k]===v);
  return '<h3>Campaign</h3>'+a('list','Campaigns','grid','',on('list'))+a('board','Live boards','eye','',on('board'))+
- a('lists|ltab=lists','Contact lists','list','',on('lists','ltab','lists'))+a('lists|ltab=dnc','Do-not-call','ban','',on('lists','ltab','dnc'))+
- a('lists|ltab=scripts','Call scripts','script','',on('lists','ltab','scripts'))+a('lists|ltab=disp','Dispositions','check','',on('lists','ltab','disp'))+
+ a('lists|ltab=lists','Lists & DNC','list','',on('lists'))+
  a('rules','Rules & sequences','bolt',NEW,on('rules'))+a('reports','Reports & compliance','chart','',on('reports'))+
  '<h3>Settings</h3>'+a('settings','Campaign defaults','gear','',on('settings'))+a('perms','Roles & permissions','shield','',on('perms'))+
  '<h3>Also on this account</h3>'+a('work|role=agent','My workspace','headset',' <span class="tag today">agent view</span>');
