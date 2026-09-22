@@ -244,6 +244,14 @@ try {
        two C12 pre-flight reports and the three C12 migrations existed only
        inside a git bundle on deploy day. */
     'backend-patches/default-api/tests/readme-runnables-exist.test.cjs',
+    /*  c12 reports  both pre-flight reports driven against a real MySQL 8.4,
+                     on 181's pre-migration DDL and again after the migration.
+                     The collisions report used to select a column its OWN
+                     migration creates, so the gate was circular, and the
+                     rejected promise held a socket open and looked like a
+                     43-minute hang. Its controls are the failure banner and
+                     `| tail -1`. SKIPS loudly without docker or mysql2. */
+    'backend-patches/default-api/c12-service-half/tests/c12-reports-preflight.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/twin-drift.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/permission-keys.test.cjs',
     'backend-patches/default-api/c12-service-half/tests/drive-c12-services.test.cjs',

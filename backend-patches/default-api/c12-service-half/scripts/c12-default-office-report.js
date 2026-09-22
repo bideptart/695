@@ -15,25 +15,29 @@
  * exactly one default, so this report was empty. It is still the right thing to
  * run on the day, because that number is not today's.
  *
+ * IT RAN CLEAN ON 181 ON 22 SEPTEMBER 2026 — 72 companies, one default each,
+ * exit 0 — and nothing about what it asks has changed. What it gained that
+ * day is the runtime its sibling needed: connect, every query and the whole
+ * run are on timers, and a failure exits non-zero with a banner on BOTH stdout
+ * and stderr, written unbuffered so a caller's `| tail` cannot swallow it.
+ * Its sibling died on its first query and presented as a 43-minute hang,
+ * because a rejected promise left an open mysql socket holding the event loop.
+ * This one reads no column any migration adds, so it can be run at any point.
+ *
  *   node scripts/c12-default-office-report.js
+ *
+ * Runtime on 181's data: seconds, not minutes. If it has not answered within
+ * C12_OVERALL_TIMEOUT_MS (default 300000) it stops itself and says so.
  */
 
-const mysql = require("mysql2/promise");
+const { say, query, run } = require("./report-runtime");
 
 const isDefault = (value) => ["1", "true", "y", "yes"].includes(String(value ?? "").trim().toLowerCase());
 
-const main = async () => {
-    const db = await mysql.createConnection({
-        host: process.env.DB_HOST || "127.0.0.1",
-        port: Number(process.env.DB_PORT || 3306),
-        user: process.env.DB_USER,
-        password: process.env.DB_PASSWORD,
-        database: process.env.DB_NAME || "mycountrymobile_db",
-    });
-
-    const [companies] = await db.execute(
+const main = async (db) => {
+    const [companies] = await query(db,
         "SELECT uuid, name FROM companies WHERE deleted_at IS NULL ORDER BY id",
-    );
+        [], "listing companies");
 
     let none = 0;
     let many = 0;
@@ -41,11 +45,10 @@ const main = async () => {
     let empty = 0;
 
     for (const company of companies) {
-        const [offices] = await db.execute(
+        const [offices] = await query(db,
             "SELECT uuid, name, is_default, created_at FROM sites "
             + "WHERE company_uuid = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
-            [company.uuid],
-        );
+            [company.uuid], `reading offices for ${company.uuid}`);
         if (!offices.length) {
             empty += 1;
             continue;
@@ -60,31 +63,26 @@ const main = async () => {
         if (defaults.length === 0) {
             none += 1;
             const oldest = offices[0];
-            console.log(`\nNO DEFAULT  ${company.name}  ${company.uuid}`);
-            console.log(`  ${offices.length} locations. A repair WOULD choose the oldest:`);
-            console.log(`      ${oldest.name}  ${oldest.uuid}  created ${oldest.created_at}`);
+            say(`\nNO DEFAULT  ${company.name}  ${company.uuid}`);
+            say(`  ${offices.length} locations. A repair WOULD choose the oldest:`);
+            say(`      ${oldest.name}  ${oldest.uuid}  created ${oldest.created_at}`);
             continue;
         }
 
         many += 1;
-        console.log(`\nTWO OR MORE ${company.name}  ${company.uuid}`);
-        console.log("  This script proposes nothing here. Somebody must choose:");
+        say(`\nTWO OR MORE ${company.name}  ${company.uuid}`);
+        say("  This script proposes nothing here. Somebody must choose:");
         defaults.forEach((office) => {
-            console.log(`      ${office.name}  ${office.uuid}  created ${office.created_at}`);
+            say(`      ${office.name}  ${office.uuid}  created ${office.created_at}`);
         });
     }
 
-    console.log(`\n${companies.length} companies examined.`);
-    console.log(`  exactly one default : ${fine}`);
-    console.log(`  no default          : ${none}`);
-    console.log(`  more than one       : ${many}`);
-    console.log(`  no locations at all : ${empty}`);
-    console.log("\nNothing was changed. This script has no write path.");
-
-    await db.end();
+    say(`\n${companies.length} companies examined.`);
+    say(`  exactly one default : ${fine}`);
+    say(`  no default          : ${none}`);
+    say(`  more than one       : ${many}`);
+    say(`  no locations at all : ${empty}`);
+    say("\nNothing was changed. This script has no write path.");
 };
 
-main().catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-});
+run(main);

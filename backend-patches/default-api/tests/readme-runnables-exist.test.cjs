@@ -165,8 +165,11 @@ if (fs.existsSync(manifest)) {
   const rows = fs.readFileSync(manifest, 'utf8').split('\n')
     .filter((line) => /^[0-9a-f]{32}\s/.test(line))
     .map((line) => { const [md5, rel] = line.trim().split(/\s+/); return { md5, rel }; });
-  ok('  and it lists the two reports and the three migrations', rows.length === 5,
-    `${rows.length} rows`);
+  /* Seven since 22 September 2026: the two reports, their shared runtime, the
+     package.json that marks the directory CommonJS, and the three migrations.
+     A deployer who copies fewer than all seven gets a report that dies on
+     `require` before it opens a connection. */
+  ok('  and it lists all seven runnables', rows.length === 7, `${rows.length} rows`);
   for (const row of rows) {
     const file = path.join(C12, row.rel);
     ok(`  ${row.rel} is here`, fs.existsSync(file));

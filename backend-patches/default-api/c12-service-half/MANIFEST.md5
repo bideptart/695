@@ -1,4 +1,4 @@
-# C12 runnables, extracted from this package's own git bundle on 22 September 2026.
+# C12 runnables. The seven files a deployer must have on the host.
 #
 # WHY THIS FILE EXISTS. README section 10 told the deployer to run
 # `node scripts/c12-extension-collisions.js` and the three migrations "from this
@@ -8,20 +8,42 @@
 # names over the whole tree returned 0; the control, the same search inside
 # `c12-service-half.patch`, returned 24. So the zero was real.
 #
-# PROVENANCE. `git clone --branch rc2phase4/c12-service-half-20260921
-# c12-service-half.bundle`, at tip c6624ff. Every md5 below was then checked a
-# SECOND way: the same five files reconstructed with `git apply` from
-# `c12-service-half.patch` into an empty repository give the same five md5s, so
-# the bundle and the patch agree and this copy is neither.
+# PROVENANCE OF THE THREE MIGRATIONS. `git clone --branch
+# rc2phase4/c12-service-half-20260921 c12-service-half.bundle`, at tip c6624ff.
+# Each md5 was then checked a SECOND way: the same file reconstructed with
+# `git apply` from `c12-service-half.patch` into an empty repository gives the
+# same md5, so the bundle and the patch agree and this copy is neither.
 #
-# `tests/c12-runnables-exist.test.cjs` re-measures every line of this file and
-# re-checks it against the patch, and it is in `npm run test:core`.
+# THE TWO REPORTS NO LONGER MATCH THE BUNDLE, AND THAT IS DELIBERATE.
+# 22 September 2026: `c12-extension-collisions.js` could not be run at the
+# moment README section 10 step 1 says to run it. Its first query selected
+# `companies.extension_pool_start`, a column its OWN migration creates, so on
+# 181 it died with "Unknown column" - and, because the rejection left an open
+# mysql socket holding the event loop, it presented as a 43-minute hang rather
+# than as an error. Both reports were rewritten: the five migration-added
+# columns are looked up in information_schema and read only if present, every
+# query and the whole run are on timers, and a failure exits non-zero with a
+# banner written unbuffered to BOTH stdout and stderr. The bundle's versions
+# are superseded, not lost - they are still in the bundle and in the patch.
 #
-# NOTHING HERE HAS BEEN RUN ON ANY HOST. The two reports read and print; they
-# take no --fix and write nothing. The migrations have not been run anywhere.
+# `report-runtime.js` and `scripts/package.json` are new and are NOT optional.
+# The first holds the timeouts and the exit discipline both reports use; the
+# second marks the directory CommonJS, without which node decides from the
+# nearest package.json going up and the reports die on `require`.
+#
+# `backend-patches/default-api/tests/readme-runnables-exist.test.cjs`
+# re-measures every line of this file, and
+# `tests/c12-reports-preflight.test.cjs` drives both reports against a real
+# MySQL 8.4 before and after the migration. Both are in `npm run test:core`.
+#
+# NOTHING HERE HAS BEEN RUN ON ANY HOST BY THIS BRANCH. The two reports read
+# and print; they take no --fix and write nothing. The migrations have not been
+# run anywhere.
 
-e7d648bb226ace22c5550abbcdee37d5  scripts/c12-default-office-report.js
-3f79dcc75df9a7ebe739b8a97fe74185  scripts/c12-extension-collisions.js
+42672ebc674303d6bd0b726f241237b4  scripts/c12-default-office-report.js
+7e90b81a09fc2c9726289bbc1a0b9e68  scripts/c12-extension-collisions.js
+e2ec0c4c3c6d0cc38b775cf4a3eeeb1b  scripts/report-runtime.js
+eb3ea3cc7c69a66830d9924745695ec0  scripts/package.json
 77ed2c959289db102b8d3b63b01777bd  migrations/20260921100000-c12-extension-pool.js
 a6623cb971322b088387aae7ffc9d057  migrations/20260921100100-c12-manager-and-caller-id-name.js
 73c47fead8240096a0b307fdd29e4ca5  migrations/20260921100200-c12-default-office-guard.js
