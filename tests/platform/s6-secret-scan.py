@@ -24,10 +24,21 @@ import tempfile
 
 HOST = "134.119.214.215 (215, this build host)"
 
+
+def required_path(name):
+    # No other checkout's path is named here at run time - it comes from the
+    # environment only, and a missing one fails fast rather than guessing.
+    # See backend-patches/platform-account/deploy-steps/harness.env.example.
+    v = os.environ.get(name)
+    if not v:
+        sys.exit(f"REFUSING: ${name} is not set - see backend-patches/platform-account/deploy-steps/harness.env.example")
+    return v
+
+
 REPOS = [
-    ("platform-api", "/home/ucaas/UCAAS/mcm-repos/platform-api", None),
-    ("metering", "/home/ucaas/UCAAS/mcm-repos/metering", None),
-    ("dialplan-router", "/home/ucaas/UCAAS/mcm-repos/dialplan-router", None),
+    ("platform-api", required_path("PLATFORM_API"), None),
+    ("metering", required_path("METERING"), None),
+    ("dialplan-router", required_path("DIALPLAN"), None),
     ("default-api admin gate", "/home/ucaas/wt-default-api-admin-gate",
      "security/platform-admin-gate-20260921"),
     ("admin-portal console", "/home/ucaas/wt-admin-portal-platform",

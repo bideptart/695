@@ -53,7 +53,7 @@ default-api `.env` for the cut-over only, then off.
 
 | # | Host | Command | Rollback |
 |---|---|---|---|
-| D1 | 181 | `cd delivery/platform-admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 315af325…/95d5c6b1…/1b62a0ce…; refuses otherwise) | n/a |
+| D1 | 181 | `cd backend-patches/platform-account/admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 315af325…/95d5c6b1…/1b62a0ce…; refuses otherwise) | n/a |
 | D2 | 181 | `bash deploy.sh --apply` (temp+rename per file, manifest, `.bak-platformgate-<stamp>`) | `bash rollback-platform-admin-gate.sh` (restores from the manifest, verifies md5s) |
 | D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 130 routes`) | rollback + reload |
 | D4 | 181 | `bash verify-live.sh` (401 on a customer token, 403 read_only on a mutating route, 404 invented, audit rows present — each with its control) | as above |
@@ -74,7 +74,7 @@ Order from `pa3-delivery/DEPLOY-ORDER.md`. Go toolchain for any rebuild-check: `
 |---|---|---|---|
 | F0 | 181 | `ADMISSION_MODE=shadow` in `/opt/call-manager-api/.env`, `/opt/fs-xml-api/.env` (if that Go service is ever started) and `/opt/fs-xml-api-1.2.5/.env` | remove the line (default is shadow anyway) |
 | F1 | 181 | call-manager-api binary from the bundle: `build_api.sh` stop-copy-start; `curl -d 'number=…' 127.0.0.1:9004/v1/rates` control must answer with `"admission":"checked"` | copy back the previous binary (kept beside) |
-| F2 | 181 | `cd /opt/dialplan-router-install && bash apply-admission.sh` (`--check` default; refuses unless the live sha is one it was proven on — currently b3ecd55f…) then `--apply`; restart the router service; **make the control call first**: an ordinary outside number from a handset must connect exactly as before | the apply script's rollback (`.bak-admission-<stamp>`) + restart |
+| F2 | 181 | `cd backend-patches/platform-account/dialplan-router && bash apply-admission.sh` (`--check` default; refuses unless the live sha is one it was proven on — currently b3ecd55f…) then `--apply`; restart the router service; **make the control call first**: an ordinary outside number from a handset must connect exactly as before | the apply script's rollback (`.bak-admission-<stamp>`) + restart |
 | F3 | 181 | Lua prompt map copy → `/etc/freeswitch/scripts/outbound_call_failure_handler.lua` (`.bak` beside); `fs_cli -x 'reloadxml'` | copy back |
 | F4 | 181 | read a week of `admission.would_refuse` log lines before anyone proposes `enforce` | n/a |
 

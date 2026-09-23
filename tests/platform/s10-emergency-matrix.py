@@ -29,7 +29,9 @@ import os
 import subprocess
 import sys
 
-DIALPLAN = os.environ.get("PA10_DIALPLAN", "/home/ucaas/UCAAS/mcm-repos/dialplan-router")
+DIALPLAN = os.environ.get("DIALPLAN")
+if not DIALPLAN:
+    sys.exit("REFUSING: $DIALPLAN is not set - see backend-patches/platform-account/deploy-steps/harness.env.example")
 HOST = "134.119.214.215 (215, this build host)"
 
 print("=" * 62)

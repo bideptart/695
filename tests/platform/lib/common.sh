@@ -21,13 +21,6 @@ export PA10_DB="${PA10_215}, container ${PA10_CONTAINER} on 127.0.0.1:${PA10_DB_
 PA10_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PA10_ROOT
 export PA10_EVIDENCE="${PA10_ROOT}/evidence"
-export PLATFORM_API="${PLATFORM_API:-/home/ucaas/UCAAS/mcm-repos/platform-api}"
-export ADMIN_GATE="${ADMIN_GATE:-/home/ucaas/wt-default-api-admin-gate}"
-export METERING="${METERING:-/home/ucaas/UCAAS/mcm-repos/metering}"
-export DIALPLAN="${DIALPLAN:-/home/ucaas/UCAAS/mcm-repos/dialplan-router}"
-export CONSOLE="${CONSOLE:-/home/ucaas/wt-admin-portal-platform}"
-
-mkdir -p "$PA10_EVIDENCE"
 
 PA10_PASS=0
 PA10_FAIL=0
@@ -36,6 +29,31 @@ PA10_SKIP=0
 green() { printf '\033[32m%s\033[0m\n' "$1"; }
 red()   { printf '\033[31m%s\033[0m\n' "$1"; }
 amber() { printf '\033[33m%s\033[0m\n' "$1"; }
+
+# This harness names no other checkout in its own files - see
+# tests/tests-are-self-contained-test.cjs. Every path to another repository
+# comes from the environment only, and a missing one fails fast, naming
+# itself, rather than guessing. Set them by sourcing
+# backend-patches/platform-account/deploy-steps/harness.env.example (or your
+# own copy of it) before calling run-all.sh: PA10_ENV=<that file> bash
+# tests/platform/run-all.sh
+require_env() { # require_env <VAR NAME>
+  if [ -z "${!1:-}" ]; then
+    red "REFUSING: \$$1 is not set. This harness takes every other checkout's" >&2
+    red "path from the environment only - see" >&2
+    red "backend-patches/platform-account/deploy-steps/harness.env.example" >&2
+    exit 2
+  fi
+}
+
+require_env PLATFORM_API
+require_env METERING
+require_env DIALPLAN
+export PLATFORM_API METERING DIALPLAN
+export ADMIN_GATE="${ADMIN_GATE:-/home/ucaas/wt-default-api-admin-gate}"
+export CONSOLE="${CONSOLE:-/home/ucaas/wt-admin-portal-platform}"
+
+mkdir -p "$PA10_EVIDENCE"
 
 # check <description> <actual> <expected> [host]
 check() {

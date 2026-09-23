@@ -20,6 +20,17 @@
 #   PA10_DB_PORT     its host port              (default 33621)
 #   PA10_API_PORT    platform-api's port        (default 18190)
 #   PA10_KEEP=1      leave the container up afterwards, to poke at it
+#   PA10_ENV         a file to source first, setting PLATFORM_API, METERING,
+#                    DIALPLAN and the rest of this lane's other-checkout paths
+#                    (example: backend-patches/platform-account/deploy-steps/
+#                    harness.env.example). This script and everything under
+#                    tests/platform/ name no such path themselves - see
+#                    tests/tests-are-self-contained-test.cjs.
+
+if [ -n "${PA10_ENV:-}" ]; then
+  # shellcheck disable=SC1090
+  . "$PA10_ENV"
+fi
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 

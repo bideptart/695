@@ -30,10 +30,9 @@ import urllib.request
 import yaml
 
 BASE = os.environ.get("PA10_BASE", "http://127.0.0.1:18190/api/platform/v1")
-SPEC = os.environ.get(
-    "PA10_OPENAPI",
-    "/home/ucaas/UCAAS/mcm-repos/platform-api/docs/openapi.yaml",
-)
+SPEC = os.environ.get("PA10_OPENAPI")
+if not SPEC:
+    sys.exit("REFUSING: $PA10_OPENAPI is not set - see backend-patches/platform-account/deploy-steps/harness.env.example")
 SEED = os.environ["PA10_SEED"]
 HOST = os.environ.get("PA10_DB", "134.119.214.215 (215)")
 

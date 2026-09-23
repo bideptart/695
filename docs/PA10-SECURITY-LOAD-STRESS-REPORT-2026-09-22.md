@@ -421,6 +421,23 @@ Observe instead:
 
 ## The harness
 
+**Method note, added 23 September 2026.** Nothing under `tests/platform/`
+names another checkout, branch, worktree or scratchpad at run time —
+`tests/tests-are-self-contained-test.cjs` is the core gate that enforces this,
+and this lane now passes it at zero violations. `PLATFORM_API`, `METERING`,
+`DIALPLAN` and `PA10_OPENAPI` are read from the environment only; each is
+required, and a missing one fails fast naming itself rather than guessing a
+path. Run with:
+
+```bash
+PA10_ENV=backend-patches/platform-account/deploy-steps/harness.env.example \
+  bash tests/platform/run-all.sh
+```
+
+`harness.env.example` holds this estate's values for 215
+(`/home/ucaas/UCAAS/mcm-repos/...`); copy and edit it if your checkout layout
+differs. `run-all.sh` sources `$PA10_ENV` if set, before anything else runs.
+
 ```
 tests/platform/
   run-all.sh                    every section, one verdict, --list for names
