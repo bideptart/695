@@ -78,6 +78,11 @@ textarea{resize:vertical;min-height:62px;line-height:1.45}
 .pill.pass{background:var(--ok-bg);color:var(--ok)} .pill.fail{background:var(--bad-bg);color:var(--bad)}
 .pill.block{background:var(--warn-bg);color:var(--warn)}
 .pill.known{background:var(--warn-bg);color:var(--warn)}
+.copywrap{position:relative;display:inline-flex}
+.cmenu{position:absolute;top:42px;right:0;z-index:40;min-width:210px;padding:6px;display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg)}
+.cmi{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:9px 11px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:13px;font-weight:700;color:var(--ink);text-align:left;cursor:pointer;white-space:nowrap}
+.cmi:hover,.cmi:focus-visible{background:var(--surface-2)}
+.cmi-s{font-size:12px;font-weight:600;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .cbtn{border:1px solid var(--line-strong);background:var(--surface);border-radius:8px;padding:3px 9px;font:inherit;font-size:11.5px;font-weight:700;color:var(--ink-3);cursor:pointer;white-space:nowrap}
 .cbtn:hover{border-color:var(--accent);color:var(--accent)}
 .cbody{padding:0 14px 14px;border-top:1px solid var(--line-2);margin-top:2px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -112,13 +117,17 @@ ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
 .jump a{font-size:12px;font-weight:700;text-decoration:none;background:var(--sunken);color:var(--ink-2);border-radius:99px;padding:5px 11px}
 .jump a:hover{background:var(--accent-bg);color:var(--accent)}
 @media (max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cbody{grid-template-columns:1fr}}
-@media print{.topbar,.toolbar,.upload,.sbtn,.jump,.shot button,.cbtn{display:none!important}.case{break-inside:avoid}.cbody{display:block}}
+@media print{.topbar,.toolbar,.upload,.sbtn,.jump,.shot button,.cbtn,.cmenu{display:none!important}.case{break-inside:avoid}.cbody{display:block}}
 </style>
 <div class="topbar"><div class="in">
  <div class="brand"><span class="dot"></span>Call Queue Test Plan</div>
  <span class="grow"></span>
  <div class="who"><label for="tester">Tester</label><input type="text" id="tester" placeholder="Your name"></div>
- <button class="btn" id="copyall" title="Copy every test case shown">Copy</button>
+ <div class="copywrap"><button class="btn" id="copybtn" aria-haspopup="true" aria-expanded="false" title="Copy test cases as text">Copy</button>
+  <div class="cmenu" id="cmenu" hidden>
+   <button class="cmi" data-copy-mode="all">Copy all<span class="cmi-s" id="cnt-all"></span></button>
+   <button class="cmi" data-copy-mode="tested">Copy tested<span class="cmi-s" id="cnt-tested"></span></button>
+  </div></div>
  <button class="btn" id="print">Print</button>
  <button class="btn" id="theme">Dark</button>
 </div></div>
@@ -398,10 +407,25 @@ document.getElementById('expand').addEventListener('click', ()=>{
   document.getElementById('expand').textContent = openAll ? 'Close all' : 'Open all';
   paint();
 });
-document.getElementById('copyall').addEventListener('click', ()=>{
-  const shownIds = CASES.filter(shown).map(c=>c.id);
-  copyText(planText(shownIds), shownIds.length + ' test case' + (shownIds.length===1?'':'s') + ' copied.');
+const copyBtn = document.getElementById('copybtn'), copyMenu = document.getElementById('cmenu');
+function testedIds(){ return CASES.filter(c=>statusOf(c.id)!=='new').map(c=>c.id); }
+function closeCopyMenu(){ copyMenu.hidden = true; copyBtn.setAttribute('aria-expanded','false'); }
+copyBtn.addEventListener('click', e=>{
+  e.stopPropagation();
+  const open = copyMenu.hidden;
+  document.getElementById('cnt-all').textContent = CASES.length;
+  document.getElementById('cnt-tested').textContent = testedIds().length;
+  copyMenu.hidden = !open; copyBtn.setAttribute('aria-expanded', String(open));
 });
+copyMenu.addEventListener('click', e=>{
+  const mi = e.target.closest('[data-copy-mode]'); if (!mi) return;
+  const all = mi.dataset.copyMode === 'all';
+  const ids = all ? CASES.map(c=>c.id) : testedIds();
+  closeCopyMenu();
+  if (!ids.length) { toast('Nothing has been marked passed, failed or blocked yet.'); return; }
+  copyText(planText(ids), (all ? 'All ' : '') + ids.length + ' test case' + (ids.length===1?'':'s') + ' copied.');
+});
+document.addEventListener('click', e=>{ if (!copyMenu.hidden && !e.target.closest('.copywrap')) closeCopyMenu(); });
 document.getElementById('print').addEventListener('click', ()=>window.print());
 document.getElementById('theme').addEventListener('click', ()=>{
   const r = document.documentElement;
@@ -409,7 +433,7 @@ document.getElementById('theme').addEventListener('click', ()=>{
   r.setAttribute('data-theme', dark?'dark':'light');
   document.getElementById('theme').textContent = dark?'Light':'Dark';
 });
-document.addEventListener('keydown', e=>{ if (e.key==='Escape') { const lb=document.querySelector('.lightbox'); if (lb) lb.remove(); } });
+document.addEventListener('keydown', e=>{ if (e.key==='Escape') { const lb=document.querySelector('.lightbox'); if (lb) lb.remove(); closeCopyMenu(); } });
 paint();
 boot();
 </script>
