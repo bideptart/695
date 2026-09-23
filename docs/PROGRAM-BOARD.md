@@ -33,16 +33,6 @@ next agent finds you instead of rebuilding your work. (Same table as on
 
 ---
 
-## Owner decisions on record (18 Sep 2026)
-
-| Decision | Answer |
-|---|---|
-| What "100% ready" means | **Expand existing customers.** The 71 companies already on the platform get more working features. Inert-control enforcement leads. Onboarding polish is secondary. |
-| Convergence freeze | **Yes — freeze first.** No new feature work until Phase 0 closes. |
-| Urgent security | **Recording playback ACL only.** Billing server-side permission check and the five `default-api` holes stay on the board at high priority, queued. They are *not* closed. |
-
----
-
 ## The rules this board enforces
 
 1. A row moves to **CONFIRMED** only on the Auditor's own retest, against the
