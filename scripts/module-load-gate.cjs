@@ -58,6 +58,14 @@
  * itself. --control plants a temporal dead zone in a scratch COPY and requires
  * the gate to fail on it; a gate that cannot fail proves nothing.
  *
+ * THE COPY IS MADE HERE — 23 September 2026. The line above was true only
+ * because `prove-deploy-chains.sh` copied the tree before calling this script.
+ * Run by hand, `--control` planted its fault in the replica it was GIVEN and
+ * left it there: the next honest run over that replica reported the control's
+ * leftover as a failure of its own, and a replica poisoned this way could be
+ * rsynced onto a live host. The copy is now made by the thing that does the
+ * damage, so the promise holds however this is called.
+ *
  * --fully-patched says the replica has every package in the ORDER applied, so
  * a live file the ORDER INSTALLS must be present. Without it a missing one is
  * reported and not counted against the run, because on an unpatched tree those
@@ -70,6 +78,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const Module = require('module');
 
@@ -156,19 +165,43 @@ const SHAPE = SHAPES[SERVICE];
 
 /* The root may be given as the package directory or as its dist. */
 const given = path.resolve(positional[0].replace(/[/]+$/, ''));
-const DIST = (() => {
+const GIVEN_DIST = (() => {
   const asPackage = path.join(given, SHAPE.dist);
   if (fs.existsSync(asPackage) && fs.statSync(asPackage).isDirectory()) return asPackage;
   if (fs.existsSync(given) && fs.statSync(given).isDirectory()) return given;
   return null;
 })();
-if (!DIST) {
+if (!GIVEN_DIST) {
   console.error(`REFUSED: ${given} holds no ${SHAPE.dist} and is not one. Nothing loaded.`);
   process.exit(2);
 }
 /* The package root is whatever holds the dist, because that is where the
    `"type": "commonjs"` marker has to sit. */
-const PKG_ROOT = DIST.endsWith(SHAPE.dist) ? DIST.slice(0, -SHAPE.dist.length - 1) : path.dirname(DIST);
+const GIVEN_PKG_ROOT = GIVEN_DIST.endsWith(SHAPE.dist)
+  ? GIVEN_DIST.slice(0, -SHAPE.dist.length - 1)
+  : path.dirname(GIVEN_DIST);
+
+/* --control WRITES to the tree it loads, and that tree must therefore not be
+   the one the caller gave. Everything below works on the copy instead, so the
+   replica a deploy is about is never modified — it is copied whole, minus
+   node_modules and .git, which are npm and git territory rather than the
+   service's own compiled code. The copy is removed on exit, including on a
+   failure, because the whole point of the control is that it fails. */
+const controlCopyOf = (root) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mcm-module-load-control-'));
+  fs.cpSync(root, scratch, {
+    recursive: true,
+    filter: (src) => !['node_modules', '.git'].includes(path.basename(src)),
+  });
+  process.on('exit', () => {
+    try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (error) { /* already gone */ }
+  });
+  return scratch;
+};
+const PKG_ROOT = CONTROL ? controlCopyOf(GIVEN_PKG_ROOT) : GIVEN_PKG_ROOT;
+const DIST = CONTROL
+  ? path.join(PKG_ROOT, path.relative(GIVEN_PKG_ROOT, GIVEN_DIST))
+  : GIVEN_DIST;
 const ORDER_BASE = path.join(PKG_ROOT, SHAPE.orderDist || ORDER_DIST_DEFAULT);
 
 let pass = 0;
@@ -184,7 +217,10 @@ const bad = (label, detail) => {
 
 console.log('='.repeat(72));
 console.log(`module-load gate — ${SERVICE}${CONTROL ? '   [CONTROL: a planted fault must fail]' : ''}`);
-console.log(`replica: ${DIST}`);
+console.log(`replica: ${CONTROL ? GIVEN_DIST : DIST}`);
+if (CONTROL) {
+  console.log(`         copied to ${DIST} first - the replica above is NOT written to`);
+}
 console.log('='.repeat(72));
 
 /* --------------------------------------------------------------------------
