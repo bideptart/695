@@ -501,6 +501,18 @@ table.g.clist th,table.g.clist td{padding-left:10px;padding-right:10px}
 @media (max-width:1320px){table.g.clist th,table.g.clist td{padding-left:8px;padding-right:8px}.clist .rowacts{grid-template-columns:repeat(2,28px)}.clist td:nth-child(3){min-width:90px}.clist .bar{min-width:80px}}
 .ph:has(.gearbtn)>div:first-child{flex:1 1 300px;min-width:0}
 
+.rowmenu{position:relative;display:flex;justify-content:flex-end}
+.rowmenu .dots{width:30px;height:30px}
+.rowmenu .dots[aria-expanded="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+.rowmenu .menu{position:absolute;top:34px;right:0;z-index:50;min-width:210px;padding:6px;display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg,0 12px 28px rgba(15,23,42,.18))}
+.rowmenu .mi{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--ink);text-align:left;cursor:pointer;white-space:nowrap}
+.rowmenu .mi:hover,.rowmenu .mi:focus-visible{background:var(--surface-2)}
+.rowmenu .mi svg{width:15px;height:15px;color:var(--ink-3);flex:none}
+.rowmenu .mi.danger{color:var(--bad)} .rowmenu .mi.danger svg{color:var(--bad)}
+.tbl:has(.menu){overflow:visible}
+table.g.clist td:last-child{min-width:54px}
+.rowmenu .menu.up{top:auto;bottom:34px}
+
 </style>
 </head>
 <body>
@@ -653,7 +665,7 @@ const ME={duty:'on',br:'',dutyT:7394,brT:0,joined:2,lead:0,previewT:30,waitT:0,t
 const MYCAMPS=[2,1,0,4];
 
 /* ---------- state ---------- */
-const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false,csk:'',csd:'asc'};
+const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false,csk:'',csd:'asc',rowmenu:null};
 const ROLES=[['admin','Admin'],['agent','Agent']];
 const SCENES={
  admin:[['list','Campaigns'],['wizard','New campaign'],['board','Live board'],['lists','Lists & DNC'],['rules','Rules & sequences'],['reports','Reports'],['settings','Company settings'],['perms','Who can do what'],['map','Feature map']],
@@ -700,9 +712,7 @@ function subnavAdmin(){
  const on=(sc,k,v)=>S.scene===sc&&(!k||S[k]===v);
  return '<h3>Campaign</h3>'+a('list','Campaigns','grid','',on('list'))+a('board','Live boards','eye','',on('board'))+
  a('lists|ltab=lists','Lists & DNC','list','',on('lists'))+
- a('rules','Rules & sequences','bolt',NEW,on('rules'))+a('reports','Reports & compliance','chart','',on('reports'))+
- '<h3>Settings</h3>'+a('settings','Campaign defaults','gear','',on('settings'))+a('perms','Roles & permissions','shield','',on('perms'))+
- '<h3>Also on this account</h3>'+a('work|role=agent','My workspace','headset',' <span class="tag today">agent view</span>');
+ a('rules','Rules & sequences','bolt',NEW,on('rules'))+a('reports','Reports & compliance','chart','',on('reports'));
 }
 function aList(){
  const run=CAMPS.filter(c=>c.st==='run'), sum=k=>CAMPS.reduce((s,c)=>s+c[k],0);
@@ -717,7 +727,10 @@ function aList(){
   campaigns:'<div class="toolbar"><div class="search">'+I('search')+'Search campaigns</div><div class="seg">'+segS.map(s=>'<button data-set="lstat='+s[0]+'" aria-pressed="'+(S.lstat===s[0])+'">'+(s[0]==='run'?'<span class="livedot"></span>':'')+s[1]+'</button>').join('')+'</div><div class="seg">'+segM.map(m=>'<button data-set="lmode='+m+'" aria-pressed="'+(S.lmode===m)+'">'+(m==='all'?'All modes':m)+'</button>').join('')+'</div>'+btn('Pause selected','bulkpause','','pause')+NEW+'</div>'+
   '<div class="tbl"><table class="g clist"><thead><tr><th><input type="checkbox" aria-label="Select all"></th>'+th('n','Campaign')+th('prog','Progress')+th('att','Attempted','r')+th('con','Connected','r')+th('ab','Abandon','r')+th('prio','Priority · lines '+NEW)+th('st','Status')+'<th>Actions</th></tr></thead><tbody>'+
   (rows.length?rows.map(([c,i])=>'<tr data-go="board|sel='+i+'"><td><input type="checkbox" aria-label="Select '+esc(c.n)+'"></td><td><div class="cname">'+(MODE_INFO[c.mode]?modeTile(c.mode):'<span class="mtile m-agentless">'+I('vm')+'</span>')+'<div><div class="nm">'+c.n+(c.isNew?' '+NEW:'')+'</div><div class="sub">'+c.mode+' · '+c.q+(c.total?' · '+c.list+' ('+fmtN(c.total)+')':'')+'</div></div></div></td><td>'+(c.total?'<div class="bar"><i class="a" style="width:'+pct(c.con,c.total)+'%"></i><i class="b" style="width:'+pct(c.na,c.total)+'%"></i><i class="c" style="width:'+pct(c.mach+c.busy+c.dnc,c.total)+'%"></i></div><div class="sub mono">'+prog(c)+' % · '+fmtN(remaining(c))+' left</div>':'<span class="sub">—</span>')+'</td><td class="mono r">'+fmtN(c.att)+'</td><td class="mono r">'+fmtN(c.con)+'</td><td class="mono r">'+(c.con?abr(c)+' %':'—')+'</td><td class="mono">'+(c.prio||'—')+' · '+(c.lines||'—')+'</td><td>'+pill(stCls[c.st],stWord[c.st])+'<div class="sub health">'+health(c)+'</div></td>'+
-  '<td><div class="rowacts">'+(c.mode==='Inbound'||c.st==='done'?'':'<button class="iconbtn" data-act="toggle-'+i+'" title="'+(c.st==='run'?'Pause':'Start (preflight)')+'">'+I(c.st==='run'?'pause':'play')+'</button>')+'<button class="iconbtn" data-go="board|sel='+i+'" title="Open live board">'+I('eye')+'</button><button class="iconbtn" data-act="edit-'+i+'" title="Edit (paused only)">'+I('edit')+'</button><button class="iconbtn" data-act="copy-'+i+'" title="Copy campaign">'+I('copy')+'</button><button class="iconbtn" data-act="recycle-'+i+'" title="Recycle — start again from the first contact">'+I('redial')+'</button><button class="iconbtn" data-act="del-'+i+'" title="Delete">'+I('trash')+'</button></div></td></tr>').join(''):'<tr><td colspan="9" class="note" style="text-align:center;padding:24px">No campaign matches these filters.</td></tr>')+
+  '<td><div class="rowmenu"><button class="iconbtn dots" data-act="menu-'+i+'" aria-haspopup="true" aria-expanded="'+(S.rowmenu===i)+'" title="More actions" aria-label="More actions for '+esc(c.n)+'">'+I('more')+'</button>'+
+  (S.rowmenu===i?'<div class="menu" role="menu">'+(c.mode==='Inbound'||c.st==='done'?'':'<button class="mi" data-act="toggle-'+i+'">'+I(c.st==='run'?'pause':'play')+(c.st==='run'?'Pause':'Start (preflight)')+'</button>')+
+  '<button class="mi" data-go="board|sel='+i+'">'+I('eye')+'Open live board</button><button class="mi" data-act="edit-'+i+'">'+I('edit')+'Edit (paused only)</button><button class="mi" data-act="copy-'+i+'">'+I('copy')+'Copy campaign</button><button class="mi" data-act="recycle-'+i+'">'+I('redial')+'Recycle — start again</button><button class="mi danger" data-act="del-'+i+'">'+I('trash')+'Delete</button></div>':'')+
+  '</div></td></tr>').join(''):'<tr><td colspan="9" class="note" style="text-align:center;padding:24px">No campaign matches these filters.</td></tr>')+
   '</tbody></table></div>'+
   '<div class="grid3">'+card('Row actions',kv('Start',TOD+' opens the Start preflight')+kv('Pause',TOD+' immediate; settings unlock')+kv('Edit / Delete',TOD+' blocked while running, with the reason')+kv('Copy campaign',NEW)+kv('Recycle',NEW+' start from the first contact')+kv('Force stop',NEW+' on the live board'))+card('Columns',kv('Health',IMP+' healthy / waiting for agents / at line limit / outside hours / invalid')+kv('Progress',IMP+' processed of total, outcome split')+kv('Priority · lines',NEW+' when campaigns share a queue'))+card('Live from the dialler',kv('Live stats',TOD+' idle agents, calls up, pace')+kv('Pause notice',TOD+' who paused and why')+kv('Health alerts',NEW+' see the Health alerts tab'))+'</div>',
   sequences:card('Sequences '+NEW,'<div class="tbl"><table class="g" style="min-width:0"><thead><tr><th>Sequence</th><th>Order</th><th>Repeat</th><th>Status</th></tr></thead><tbody><tr><td class="nm">Renewals season</td><td>1 Q3 Renewals — West → 2 Dormant accounts → 3 Lapsed trials Oct</td><td>No</td><td>'+pill('run','Running · step 1')+'</td></tr></tbody></table></div><div style="margin-top:10px">'+go('Open Rules & sequences','rules','primary','bolt')+'</div>'),
@@ -837,11 +850,8 @@ const MAPG=[['Workspace: running campaigns, Join / Switch / Leave, joined elsewh
 /* ---------- AGENT ---------- */
 function subnavAgent(){
  const a=(sc,label,icon,extra)=>'<a href="#" data-go="'+sc+'"'+(S.scene===sc.split('|')[0]&&S.scene!=='locked'?' class="on"':'')+'>'+I(icon)+label+(extra||'')+'</a>';
- const l=(label,icon)=>'<a href="#" class="lock'+(S.scene==='locked'&&S.locked===label?' on':'')+'" data-go="locked|locked='+label+'">'+I(icon)+label+'</a>';
  const due=CALLBACKS.filter(c=>c.mine).length;
- return '<h3>Campaign</h3>'+a('work','Workspace','grid')+a('callbacks','Callbacks & work list','cal2',' <span class="tag bad" style="margin-left:auto">'+due+'</span>')+a('day','My day','clock')+
- '<h3>Not shown to agents</h3>'+l('Campaign list','list')+l('Settings & rules','gear')+l('Company reports','chart')+
- '<div class="note" style="padding:6px 8px">An agent never sees campaign definitions; only what to do next. '+IMP+'</div>';
+ return '<h3>Campaign</h3>'+a('work','Workspace','grid')+a('callbacks','Callbacks & work list','cal2',' <span class="tag bad" style="margin-left:auto">'+due+'</span>')+a('day','My day','clock');
 }
 const lead=()=>LEADS[ME.lead%LEADS.length];
 const joinedCamp=()=>ME.joined>=0?CAMPS[ME.joined]:null;
@@ -1032,7 +1042,9 @@ function paintMain(keepScroll){
  $('work').classList.toggle('withctx',ctx);
  $('ctxp').hidden=!ctx; if(ctx) $('ctxp').innerHTML=ctxPanel();
  if(keepScroll) m.scrollTop=top;
+ placeRowMenu();
 }
+function placeRowMenu(){ const el=document.querySelector('.rowmenu .menu'); if(!el) return; el.classList.remove('up'); if(el.getBoundingClientRect().bottom>innerHeight-8) el.classList.add('up'); }
 function render(){ chrome(); paintMain(false); $('main').scrollTop=0; renderModal(); }
 
 /* ---------- modals ---------- */
@@ -1067,7 +1079,7 @@ function addHist(camp,what,det){ HIST.unshift({camp:CAMPS[camp].id,t:now().slice
 
 /* ---------- actions ---------- */
 function act(a){
- const [k,arg]=a.split(/-(.+)/); const i=arg!==undefined&&!isNaN(+arg)?+arg:null;
+ const [k,arg]=a.split(/-(.+)/); if(k!=='menu') S.rowmenu=null; const i=arg!==undefined&&!isNaN(+arg)?+arg:null;
  switch(k){
   case 'close': S.modal=null; break;
   case 'toggle': { const c=CAMPS[i]; if(c.st==='run'){ c.st='paused'; addHist(i,'Paused','by '+(S.role==='admin'?'Admin':'supervisor')); toast(c.n+' paused. Settings are unlocked.'); } else { S.modal={k:'preflight',i}; } break; }
@@ -1079,6 +1091,7 @@ function act(a){
   case 'recycle': { const c=CAMPS[i]; toast(c.n+': every contact goes back to callable; results are kept.'); addHist(i,'Recycled','results kept'); break; }
   case 'reset': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign before resetting its results.'); else { Object.assign(c,{att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0}); toast('Results reset. Call logs and recordings are kept.'); } break; }
   case 'del': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign first, then delete it.'); else if(i<6) toast('Demo campaigns cannot be deleted — copy one and delete the copy.'); else { CAMPS.splice(i,1); toast('Deleted.'); } break; }
+  case 'menu': S.rowmenu=S.rowmenu===i?null:i; break;
   case 'sort': S.csd=S.csk===arg&&S.csd==='asc'?'desc':'asc'; S.csk=arg; break;
  case 'bulkpause': CAMPS.forEach(c=>{ if(c.st==='run'&&c.mode!=='Inbound') c.st='paused'; }); toast('Every running outbound campaign paused.'); break;
   case 'create': { const nm='New '+S.wmode.toLowerCase()+' campaign '+(CAMPS.length-5); CAMPS.push({id:Date.now(),n:nm,mode:S.wmode,q:'Sales South · 7303',list:'Renewals Sep',total:1850,att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0,skip:0,st:'new',prio:3,lines:20,cpa:1.4,cap:3,team:6}); S.scene='list'; S.lstat='all'; S.lmode='all'; S.ltabs='campaigns'; toast('Created “'+nm+'”. Press Start when you are ready.'); break; }
@@ -1157,7 +1170,7 @@ document.addEventListener('click',e=>{
  const set=t.closest('[data-set]');
  if(set){ const [k,v]=set.dataset.set.split('='); if(k==='pvscen'){ PV.scenario=v; paintMain(true); return; } if(k==='role'){ S.role=v; S.scene=SCENES[v][0][0]; } else S[k]=(k==='step'||k==='sel')?+v:v; render(); return; }
  const g=t.closest('[data-go]');
- if(g&&!t.closest('button[data-act]')){ const parts=g.dataset.go.split('|'); if(parts.some(p=>p.startsWith('role='))){ S.role=parts.find(p=>p.startsWith('role=')).split('=')[1]; } S.scene=parts[0]; parts.slice(1).forEach(p=>{ const [k,v]=p.split('='); if(k!=='role') S[k]=(k==='step'||k==='sel')?+v:v; }); if(S.scene==='board'&&S.tab==='') S.tab='overview'; if(S.role==='agent'){ const want={preview:2,inbound:4}[S.scene]; if(want!==undefined&&ME.joined!==want){ ME.joined=want; if(want===2) pvGo('fetch'); } if(S.scene==='wait'&&(ME.joined<0||['Preview','Inbound'].includes(CAMPS[ME.joined].mode))) ME.joined=0; if(S.scene==='inbound'){ IN.phase='idle'; IN.t=0; } }
+ if(g&&!t.closest('button[data-act]')){ S.rowmenu=null; const parts=g.dataset.go.split('|'); if(parts.some(p=>p.startsWith('role='))){ S.role=parts.find(p=>p.startsWith('role=')).split('=')[1]; } S.scene=parts[0]; parts.slice(1).forEach(p=>{ const [k,v]=p.split('='); if(k!=='role') S[k]=(k==='step'||k==='sel')?+v:v; }); if(S.scene==='board'&&S.tab==='') S.tab='overview'; if(S.role==='agent'){ const want={preview:2,inbound:4}[S.scene]; if(want!==undefined&&ME.joined!==want){ ME.joined=want; if(want===2) pvGo('fetch'); } if(S.scene==='wait'&&(ME.joined<0||['Preview','Inbound'].includes(CAMPS[ME.joined].mode))) ME.joined=0; if(S.scene==='inbound'){ IN.phase='idle'; IN.t=0; } }
  if(S.scene==='wait') ME.waitT=0; render(); return; }
  const b=t.closest('[data-act]'); if(b&&!b.disabled){ act(b.dataset.act); return; }
  const nav=t.closest('[data-nav]'); if(nav){ const n=nav.dataset.nav; if(n==='Interactions'){ S.scene=S.role==='admin'?'list':'work'; render(); } else if(n==='Settings'){ if(S.role==='admin'){ S.scene='settings'; render(); } else { S.scene='locked'; S.locked='Settings & rules'; render(); } } else toast(n+' is outside the Campaign prototype.'); return; }
@@ -1168,6 +1181,7 @@ document.addEventListener('click',e=>{
  const ch=t.closest('.chip'); if(ch&&!t.closest('.demo')){ ch.parentElement.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===ch)); return; }
  const sb=t.closest('.seg button'); if(sb){ sb.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===sb)); return; }
  const cb=t.closest('input[type=checkbox]'); if(cb){ e.stopPropagation(); return; }
+ if(S.rowmenu!==null&&!t.closest('.rowmenu')){ S.rowmenu=null; paintMain(true); }
  const any=t.closest('.btn,.iconbtn'); if(any&&!any.disabled){ toast((any.title||any.textContent.trim())+' — opens in the product.'); }
 });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&S.modal){ S.modal=null; renderModal(); } if((e.key==='Enter'||e.key===' ')&&e.target.matches('[tabindex="0"]')){ e.preventDefault(); e.target.click(); } });
