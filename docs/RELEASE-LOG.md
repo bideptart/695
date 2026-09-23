@@ -7,8 +7,59 @@ Raw machine facts are appended by the deploy script to
 people read, and records what that log cannot: the version name, who approved
 it, whether the database changed, and the undo command.
 
-**No release has been made under this procedure yet.** The rows below are the
-reconstructed history of 18 Sep, recorded so the gap is visible rather than
+## Backend releases
+
+| When (UTC) | What | Host | File before → after | DB? | Approved by | Result | Undo |
+|---|---|---|---|---|---|---|---|
+| 2026-09-19 08:58 | **Q-2 logout privilege gate.** Closed the one exposure on the board a customer could exploit: `/api/logout` took `user_uuid` from the request body with no privilege check, so any signed-in user could end a colleague's sessions and a company admin could do it across companies. | 181 `reliablesite` | `AuthController.js` `7c8d8424…` → `52f2989a…` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-logout-privilege-gate.sh` — restores `AuthController.js.bak-logoutgate-20260919-085832`, one file, one block, no schema change |
+
+| 2026-09-19 09:38 | **CC-8 ring strategy rotation.** Round robin now rotates and Random is random. 38 ring groups across 82 tenants: 24 ring_all and 5 linear unchanged, 5 random + 2 round_robin begin behaving as named, 2 longest_idle unchanged and labelled not-in-effect. | 181 `reliablesite` | `dialplan_service.py` `5a6c7e4f06c8` → `d110cea85466` | no | **Owner, explicitly, 19 Sep** | **DEPLOYED — not yet LIVE VERIFIED** | `cp -a /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-ringrotation-20260919-093816 /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` |
+
+### CC-8 post-deploy health, 09:39 UTC
+
+| Check | Result |
+|---|---|
+| `fs-xml-api` | active |
+| Process newer than file | pid 1707234 at 09:38:34; file mtime 09:38:29 |
+| Calls routing after restart | Yes — a real inbound call logged at 09:38:37, 3s after restart |
+| Errors since restart | **0** (control: 0 in the hour before, so the comparison is meaningful) |
+
+**NOT YET CONFIRMED.** The rotation itself needs the four-call test with its
+control — a Round Robin group must ring a different member each time, and a
+Linear group with the same members must ring the same one every time. That needs
+a person with a phone; nobody has run it yet.
+
+**A process note worth keeping.** The programme lead invoked this script expecting
+a dry run, because the Q-2 script defaults to `--check`. **This one does not — its
+first invocation applies and restarts.** The deploy was therefore live several
+seconds before it was intended to be. No harm resulted, the backup was written in
+the same operation and calls kept flowing, but two deploy scripts in the same
+repository with opposite defaults is a trap, and the next person to meet it may
+be less lucky. Filed as P0-21.
+
+### Verification actually run, 09:00 UTC
+
+| Check | Result |
+|---|---|
+| ATTACK agent → colleague | **403** "You can only sign out your own sessions." Sessions unchanged 1→1 |
+| ATTACK admin → another company | **403** "You can only sign out people in your own company." Sessions unchanged 1→1 |
+| CONTROL admin → own company | **200**, sessions correctly cleared |
+| CONTROL person → their own other devices | **200**, 2→1, current session kept |
+| Process newer than file | pid 1646389 started 08:58:49; file mtime 08:58:32 |
+| Disposable accounts removed | 0 left, proven with a cleanup control |
+
+**The first run reported three failures and they were not real.** The test omitted
+`type`, which `AuthValidator` requires, so those requests were rejected at
+validation and never reached the gate — a 422, not the 403 the test wanted. The
+sessions-unchanged checks passed throughout, which is the tell: a gate that is
+never reached also leaves sessions alone. The test was corrected and re-run. Worth
+recording because "it failed, roll back" and "nothing broke, ship it" would both
+have been wrong, and the difference was only visible by reading *why* it failed.
+
+---
+
+**No FRONTEND release has been made under this procedure yet.** The rows below are
+the reconstructed history of 18 Sep, recorded so the gap is visible rather than
 forgotten.
 
 | Version | When (UTC) | Commit | Live bundle | DB? | Approved by | Result | Undo |
