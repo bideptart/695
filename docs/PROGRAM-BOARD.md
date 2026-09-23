@@ -10,6 +10,18 @@ research and evidence; they no longer carry authoritative status.
 
 ---
 
+## Claims — who is working on what
+
+**Add your row before your first edit.** A claim is not a lock; it is how the
+next agent finds you instead of rebuilding your work. (Same table as on
+`docs/campaign-module-audit-build-20260921` commit `a47ce97d`.)
+
+| Area | Branch | Session / who | Claimed | State |
+|---|---|---|---|---|
+| Call charging option A — deduct priced calls from `companies.credits` (extends `charge-ledger.py`; nothing deployed, 181 read-only) | `metering/charge/credits-deduct-20260923` in `bideptart/mcm-backend` (repo `/home/ucaas/UCAAS/mcm-repos/metering`) | voip-engineer subagent, 23 Sep | 23 Sep | CLAIMED — in progress |
+
+---
+
 ## Owner decisions on record (18 Sep 2026)
 
 | Decision | Answer |
