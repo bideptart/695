@@ -16,33 +16,12 @@ export interface CompanySection {
 export const COMPANY_SECTIONS: CompanySection[] = [
   { path: 'phone-rules', label: 'Phone rules' },
   { path: 'greetings', label: 'Greetings' },
-  /* Ringing & voicemail removed 3 Sep 2026, at the customer's request, and
-   * this is the SECOND removal - it was taken out once, restored by another
-   * change on the reasoning below, and taken out again. Read both halves
-   * before moving it either way.
-   *
-   * WHY IT WAS RESTORED: the switch reads how long a phone rings, and this
-   * page is where that is set. Removing the row does not stop the switch
-   * honouring whatever ring time is already stored - it stops anyone changing
-   * it from the product.
-   *
-   * WHY IT IS OUT ANYWAY: the customer asked twice. The route and the page
-   * are untouched, so /admin-settings/company/voicemail still opens if typed,
-   * which is the escape hatch if a ring time needs changing before this is
-   * settled. */
+  /* Back by owner decision 21 Sep 2026: the only screen that sets company ring time. */
+  { path: 'voicemail', label: 'Ringing & voicemail' },
   { path: 'emergency-address', label: 'Emergency address' },
   { path: 'holidays', label: 'Holidays' },
-  /* Calling was removed again on 3 Sep 2026, at the customer's request, having
-     been restored here for the reason above.
-   *
-   * KNOW WHAT THIS COSTS BEFORE PUTTING IT BACK OR LEAVING IT OUT. The switch
-   * reads `company_calling_permissions.international_calling` on the outbound
-   * path (dialplan_service.py:1999), and `company-calling-permissions.tsx` is
-   * the ONLY screen that writes that key - Policies writes a different
-   * `international_calling` under its own key, and does not reach this one. So
-   * with this row gone, whichever countries are allowed today stays enforced
-   * and nobody can change it from the product. The route and the page are
-   * untouched, so /admin-settings/company/calling still opens if typed. */
+  /* Back by owner decision 21 Sep 2026: the only writer of international_calling. */
+  { path: 'calling', label: 'Calling' },
   { path: 'messaging', label: 'Messaging' },
   { path: 'policies', label: 'Policies' },
   /* What an agent picks when stepping away from the queues; soft allowances. */
@@ -62,6 +41,10 @@ export const COMPANY_SECTIONS: CompanySection[] = [
      The header of this file says a section needs a row here AND a route; that
      rule is why it was findable at all. */
   { path: 'profile-fields', label: 'Profile fields' },
+  /* C12. The business name outbound calls present. Saved here; not yet put on
+     a call — the switch half is packaged in backend-patches/fs-xml-api/
+     c12-caller-id-name/ and has never been installed. The screen says so. */
+  { path: 'caller-id-name', label: 'Caller ID name' },
   /* Who changed which rule, and what it was before (audit row 9.10). */
   { path: 'change-log', label: 'Change log' },
   /* Company-wide handset rules (admin password, self setup). The list of

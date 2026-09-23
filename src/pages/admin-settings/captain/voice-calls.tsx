@@ -108,7 +108,9 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
           const json = await res.json();
           if (json?.data?.transcript) return json.data;
         }
-      } catch (_) {}
+      } catch (_) {
+        /* the direct read is best-effort; the fallback below is the real answer */
+      }
       const fallback = await getSessionChat({ agentId: call?.agent_id || call?.receptionist_id, sessionId: call?.id });
       return fallback?.data?.data;
     },
@@ -223,7 +225,9 @@ const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
             return json.data;
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        /* the direct read is best-effort; the fallback below is the real answer */
+      }
       const fallback = await getSessionList({ agentId: inboxId, channel: 'call', limit: 100 });
       return fallback?.data?.data?.sessions || fallback?.data?.data?.calls || fallback?.data?.calls || [];
     },

@@ -83,6 +83,7 @@ import {
   upsertIVR,
 } from '@/services/api';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { preserveUnrelatedFields } from '@/lib/person-record-echo';
 
 /* The same cap the business-hours dialog enforces. It is a local constant there
    too, so this is a second copy rather than a shared one — worth knowing if the
@@ -523,7 +524,7 @@ const CompanyHolidayApply = () => {
     const roleId = person?.custom_role_uuid || person?.role_uuid;
     const siteUuid = person?.site_uuid || person?.site?.uuid;
 
-    await updateMemberForwading({
+    await updateMemberForwading(preserveUnrelatedFields(person, {
       first_name: person?.first_name,
       last_name: person?.last_name,
       job_title: person?.job_title,
@@ -544,7 +545,7 @@ const CompanyHolidayApply = () => {
       },
       uuid: person?.uuid,
       userID: person?.uuid,
-    });
+    }));
 
     return result;
   };

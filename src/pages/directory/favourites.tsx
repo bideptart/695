@@ -46,6 +46,8 @@ type FavouriteRow = {
   whatsapp: string;
   presence?: string;
   tone?: string;
+  /** How a colleague wants to be referred to. Empty for an outside contact. */
+  pronouns: string;
 };
 
 const TONE_CLASS: Record<string, string> = {
@@ -97,6 +99,7 @@ const Favourites = () => {
         whatsapp: '',
         presence: person.presence,
         tone: person.tone,
+        pronouns: person.pronouns,
       }));
 
     const fromContacts = (contacts as any[])
@@ -117,6 +120,9 @@ const Favourites = () => {
         whatsapp: contact?.social?.whatsapp || contact?.contact?.phone || '',
         presence: undefined,
         tone: undefined,
+        /* A contact record has no pronouns field, so there is nothing honest to
+           show. Blank rather than borrowed from anywhere. */
+        pronouns: '',
       }));
 
     return [...fromPeople, ...fromContacts];
@@ -199,7 +205,18 @@ const Favourites = () => {
                         type={row.kind === 'contact' ? 'contact' : undefined}
                         size="30"
                       />
-                      <span style={{ fontWeight: 700 }}>{row.name}</span>
+                      <span style={{ fontWeight: 700 }}>
+                        {row.name}
+                        {/* Shown only when the person set them, exactly as the
+                            People row and drawer do. Nothing is drawn for
+                            somebody who set none - an absent optional field is
+                            not a gap to fill with a dash. */}
+                        {row.pronouns ? (
+                          <span style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: 6 }}>
+                            ({row.pronouns})
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
                   </td>
                   <td>

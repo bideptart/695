@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# C10 group-mailbox: the whole switch chain, on LOCAL copies of today's live
+# bytes. NOTHING here touches 181 and nothing is deployed.
+#
+# It proves four things an auditor would otherwise have to take on trust:
+#   1. C4 -> C13 -> C14 on today's live bytes reproduce the md5s the parity
+#      lane's chain table prints (871cb888..., 4fee6366..., 688521d7...);
+#   2. C10 group-mailbox applies at step 3.5 and the fully chained file compiles;
+#   3. --check writes NOTHING under the target, --apply is idempotent, and the
+#      two-phase rollback restores the pre-patch bytes exactly;
+#   4. a foreign file and a missing MCM_C14_SWITCH_POLICY_PARITY both exit 3.
+#
+# Every md5 here is a pin against bytes that will move again. ON DEPLOY DAY THE
+# PINS ARE RE-CUT: run this, and give each patcher the hash the previous step
+# printed with --accept-md5.
+set -u
+W="${MCM_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+S="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${S:-}" ] && [ -d "${S:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
+trap 'rm -rf "$S" "$SNAP"' EXIT
+SNAP="$(mktemp -d)"
+# AUDIT D-A9: a failed mktemp yields an EMPTY string, and `rm -rf ""` plus
+# `mkdir -p ""` then work at the filesystem root. Refuse instead.
+[ -n "${SNAP:-}" ] && [ -d "${SNAP:-}" ] || { echo "REFUSED: mktemp -d produced no directory (a bad or full TMPDIR does this)." >&2; exit 1; }
+C10="$W/backend-patches/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py"
+cp "$W/backend-patches/switch/c14-switch-policy-parity/live/dialplan_service.py" "$S/dialplan_service.py"
+M() { md5sum "$S/dialplan_service.py" | cut -d' ' -f1; }
+echo "step 0  $(M)"
+
+B=$(M); python3 "$W/backend-patches/switch/c4-office-hours-resolved/patch_office_hours_resolved.py" "$S/dialplan_service.py" --apply --accept-md5 "$B" > "$S/c4.log" 2>&1
+echo "c4  exit=$?  md5=$(M)"; grep -m1 -i abort "$S/c4.log"
+B=$(M); python3 "$W/backend-patches/switch/c13-open-closed-routing/patch_routing_options.py" "$S/dialplan_service.py" --apply --accept-md5 "$B" > "$S/c13.log" 2>&1
+echo "c13 exit=$?  md5=$(M)"; grep -m1 -i abort "$S/c13.log"
+B=$(M); python3 "$W/backend-patches/switch/c14-switch-policy-parity/patch_switch_policy_parity.py" --root "$S" --apply --accept-md5 "$B" > "$S/c14.log" 2>&1
+echo "c14 exit=$?  md5=$(M)"; grep -m1 -i refusing "$S/c14.log"
+
+BEFORE=$(M)
+echo "--- C10 --check (want 0, writes nothing) ---"
+find "$S" -type f ! -name '*.log' | sort > "$SNAP/before.snap"
+python3 "$C10" --root "$S" --accept-md5 "$BEFORE" > "$S/c10-check.log" 2>&1; echo "exit=$?"
+find "$S" -type f ! -name '*.log' | sort > "$SNAP/after.snap"
+echo "files created by --check: $(diff "$SNAP/before.snap" "$SNAP/after.snap" | grep -c '^>')"
+echo "md5 unchanged by --check: $([ "$(M)" = "$BEFORE" ] && echo yes || echo NO)"
+
+echo "--- C10 --apply ---"
+python3 "$C10" --root "$S" --apply --accept-md5 "$BEFORE" > "$S/c10-apply.log" 2>&1; echo "exit=$?"
+grep -E "^(patched|wrote|backup|accepted)" "$S/c10-apply.log"
+echo "step 3.5 md5=$(M)"
+python3 -c "import py_compile; py_compile.compile('$S/dialplan_service.py', cfile='$S/x.pyc', doraise=True); print('py_compile OK on the fully chained file')"
+python3 -c "import py_compile; py_compile.compile('$S/group_mailbox.py', cfile='$S/y.pyc', doraise=True); print('py_compile OK on group_mailbox.py')"
+
+echo "--- second --apply (idempotent) ---"
+AFTER=$(M)
+python3 "$C10" --root "$S" --apply > "$S/c10-apply2.log" 2>&1; echo "exit=$?"
+echo "idempotent: $([ "$(M)" = "$AFTER" ] && echo yes || echo NO)  backups=$(ls "$S" | grep -c 'bak-c10-group-mailbox')"
+
+echo "--- rollback ---"
+python3 "$C10" --root "$S" --rollback --accept-md5 "$BEFORE" > "$S/c10-rb.log" 2>&1; echo "exit=$?"
+echo "restored to pre-patch: $([ "$(M)" = "$BEFORE" ] && echo yes || echo NO)"
+echo "group_mailbox.py removed: $([ -f "$S/group_mailbox.py" ] && echo NO || echo yes)"
+
+echo "--- foreign file ---"
+printf '\n# foreign\n' >> "$S/dialplan_service.py"
+python3 "$C10" --root "$S" > /dev/null 2>&1; echo "foreign --check exit=$? (want 3)"
+python3 "$C10" --root "$S" --apply > /dev/null 2>&1; echo "foreign --apply exit=$? (want 3)"

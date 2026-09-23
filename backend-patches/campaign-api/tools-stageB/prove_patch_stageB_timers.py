@@ -8,7 +8,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LIVE = HERE / "stageB-campaign-live-index.js"
 COPY = HERE / "stageB-campaign-patched-index.js"
-PATCH = Path("/root/mycountrymobile-web/.claude/worktrees/agent-a6a45d4726f7bdcfb/backend-patches/campaign-api/patch_stageB_timers.py")
+# AUDIT D-A8: this was an absolute path into an agent worktree that no longer
+# exists, so this harness read a patcher that was not there and proved nothing.
+PATCH = HERE.parent / "patch_stageB_timers.py"
+if not PATCH.is_file():
+    raise SystemExit(f"REFUSED: {PATCH} is not there, so there is nothing to prove.")
+# The live campaign-api bundle is not committed (it is a large replica of a
+# running service). Say so rather than raising FileNotFoundError from inside
+# shutil, which reads as a broken harness rather than a missing input.
+if not LIVE.is_file():
+    raise SystemExit(
+        f"REFUSED: {LIVE.name} is not in this tree.\n"
+        "         Put a copy of campaign-api's live bundle beside this script to run it.\n"
+        "         NOT RUN, NOT PASSED. This harness is not in the core gate."
+    )
 
 shutil.copy(LIVE, COPY)
 print("== --check"); print(subprocess.run([sys.executable, str(PATCH), "--check", str(COPY)], capture_output=True, text=True).stdout.strip())

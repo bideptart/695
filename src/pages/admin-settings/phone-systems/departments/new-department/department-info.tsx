@@ -48,7 +48,7 @@ const DepartmentInfo = ({
                 <Input
                   {...register(`name`)}
                   label="Name"
-                  placeholder="Enter group name"
+                  placeholder="Enter department name"
                   error={errors?.name?.message}
                   maxLength={50}
                 />

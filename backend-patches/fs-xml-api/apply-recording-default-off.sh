@@ -62,3 +62,5 @@
 #
 #   ssh root@142.93.121.121 "cp /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-recdefaultoff-20260901-114041 \
 #     /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api"
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"

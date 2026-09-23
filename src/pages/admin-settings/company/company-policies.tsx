@@ -26,6 +26,12 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
+import { legalHoldNote, readLegalHoldCapability } from '@/lib/voicemail-retention';
+import {
+  OFFICE_POLICY_CATALOG_QUERY_KEY,
+  fetchOfficePolicyCatalog,
+} from '@/lib/site-policy-api';
 
 /**
  * Company policies
@@ -88,7 +94,7 @@ const LANGUAGE_OPTIONS = [
 ];
 
 const RETENTION_MODE_OPTIONS = [
-  { label: 'Keep indefinitely (Dialpad default)', value: 'indefinite' },
+  { label: 'Keep indefinitely (default)', value: 'indefinite' },
   { label: 'Keep for a set number of days', value: 'days' },
   { label: 'Delete on the next nightly sweep', value: 'immediate' },
 ];
@@ -362,6 +368,17 @@ const CompanyPolicies = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [makingAudio, setMakingAudio] = useState(false);
 
+  /* AUDIT D-3. Whether a legal hold can be RECORDED at all. False while the
+     catalogue is loading and false if the request fails, because the safe
+     answer is always the one that does not promise a hold nothing can store. */
+  const { data: policyCatalog } = useQuery({
+    queryKey: OFFICE_POLICY_CATALOG_QUERY_KEY,
+    queryFn: fetchOfficePolicyCatalog,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const legalHoldAvailable = readLegalHoldCapability(policyCatalog);
+
   const {
     data: companyDefaultTemplate = null,
     isLoading,
@@ -415,7 +432,20 @@ const CompanyPolicies = () => {
 
   const updateForm = (patch: Partial<PoliciesForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateForm(form);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -549,8 +579,9 @@ const CompanyPolicies = () => {
                 We could not load the saved policies
               </p>
               <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values. Reload before
-                you save, or you may overwrite settings you cannot currently see.
+                What you see below are the built-in defaults, not your saved values, so
+                saving is switched off until they load. Nothing has been changed or lost.
+                Reload the page.
               </p>
             </div>
           )}
@@ -863,7 +894,10 @@ const CompanyPolicies = () => {
             title="Data retention"
             description="How long call recordings and voicemail messages are kept before deletion."
             status="active"
-            note="Like Dialpad, content is kept indefinitely by default. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. Nothing is removed while a legal hold is set."
+            /* AUDIT D-3: the last sentence used to say a legal hold stops a
+               deletion. No hold table exists on this platform, so it stopped
+               nothing. Feature-detected, absent means not available. */
+            note={`By default, content is kept indefinitely. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. ${legalHoldNote(legalHoldAvailable)}`}
           >
             {renderRetention(
               'retention_recordings',
@@ -916,7 +950,8 @@ const CompanyPolicies = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

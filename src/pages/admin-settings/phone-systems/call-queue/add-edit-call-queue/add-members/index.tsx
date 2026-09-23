@@ -7,6 +7,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
 import StarRating from '@/components/custom/star-rating';
+import { useQuery } from '@tanstack/react-query';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  checkRoster,
+  probeC12,
+  readContactCentreLicences,
+} from '@/lib/c12-api';
+import { LICENCES_LINK } from '@/lib/contact-centre-licences';
 import {
   holdsQueueSkills,
   readRouting,
@@ -21,7 +29,10 @@ import { FC, useState, useMemo, memo, useCallback } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import useDebounce from '@/hooks/use-debounce';
 import { SearchLine } from '@/assets/icons';
+import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
 import GroupPicker from './group-picker';
+import MembershipRoleCell from '@/components/custom/membership-role-cell';
+import { CONTACT_CENTRE_WORDS } from '@/lib/group-words';
 
 interface IMEMBER {
   first_name: string;
@@ -54,10 +65,33 @@ const roleOf = (member: IMEMBER): string =>
   member?.custom_role_data?.name || member?.role_data?.name || member?.role || '';
 
 /* Who may be the manager of a queue. Agents answer calls; they do not own the
-   queue. */
-const MANAGER_ROLES = ['MANAGER', 'ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN'];
-const canManage = (member: IMEMBER): boolean =>
-  MANAGER_ROLES.includes(roleOf(member).toUpperCase());
+   queue.
+ *
+ * The RESOLVED role key decides it, not the role's name. `roleOf` above reads
+ * custom_role_data.name first because that is what the list SHOWS, and a name
+ * is free text a company chose: a tenant could name a custom role "Super
+ * Admin" and have it match, and an account owner whose custom role is called
+ * "Reports and monitoring" could not be made a manager at all. The name list
+ * stays only as a fallback for rows where no key resolves, and SUPER-ADMIN is
+ * out of it -- that is not a key this server issues, and the word is now
+ * reserved on the way in (item C14). */
+const MANAGER_ROLE_KEYS = ['MANAGER', 'ADMIN', 'SUB-ADMIN'];
+const canManage = (member: IMEMBER): boolean => {
+  const key = resolvedRoleKey(member);
+  if (key) return MANAGER_ROLE_KEYS.includes(key);
+  return MANAGER_ROLE_KEYS.includes(roleOf(member).toUpperCase());
+};
+
+// A licence is held by the person, so somebody in several contact centres still holds one.
+const SEAT_FOLLOWS_PERSON =
+  'A licence follows the person, not the membership: somebody who is in three '
+  + 'contact centres still uses one licence.';
+
+// Said here because this is where an admin would look for a room phone and not find one.
+const ROOMS_NOT_OFFERED_HERE =
+  'Room phones cannot be added here. A place on this list needs a person with a '
+  + 'sign-in and an e-mail address behind it, and a room phone has neither, so the '
+  + 'server turns it away. Put a room phone in a department instead.';
 
 /* How this person rates on the skills the queue asks for. Rated per person,
    on their profile; shown here so an admin building the queue can see who
@@ -176,7 +210,7 @@ const MemberCheckboxCell = ({ memberData }: { memberData: IMEMBER }) => {
       role="button"
       tabIndex={0}
       aria-pressed={isOn}
-      title={isOn ? 'Click to take them off this queue' : 'Click to put them on this queue'}
+      title={isOn ? 'Click to take them out of this contact centre' : 'Click to put them in this contact centre'}
       onClick={() => toggle()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -247,7 +281,7 @@ const MemberNameCell = memo(({ data }: { data: IMEMBER }) => {
       role="button"
       tabIndex={0}
       aria-pressed={isOn}
-      title={isOn ? 'Click to take them off this queue' : 'Click to put them on this queue'}
+      title={isOn ? 'Click to take them out of this contact centre' : 'Click to put them in this contact centre'}
       onClick={() => toggle()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -378,7 +412,7 @@ const ChosenStrip = () => {
   if (list.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-gray-300 px-3 py-2.5 text-sm text-gray-600">
-        Nobody on this queue yet. Click a person below to add them.
+        Nobody in this contact centre yet. Click a person below to add them.
       </div>
     );
   }
@@ -386,7 +420,7 @@ const ChosenStrip = () => {
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50/60 px-3 py-2.5">
       <p className="mb-2 text-sm font-semibold text-gray-900">
-        {list.length} {list.length === 1 ? 'person is' : 'people are'} on this queue
+        {list.length} {list.length === 1 ? 'person is' : 'people are'} in this contact centre
         {managerKey ? '' : ' - nobody can run it yet'}
       </p>
       <div className="flex flex-wrap gap-1.5">
@@ -406,8 +440,8 @@ const ChosenStrip = () => {
               {isManager ? <span className="text-[10px] uppercase">runs it</span> : null}
               <button
                 type="button"
-                aria-label={`Take ${m?.name || m?.label} off this queue`}
-                title="Take them off this queue"
+                aria-label={`Take ${m?.name || m?.label} out of this contact centre`}
+                title="Take them out of this contact centre"
                 onClick={() => remove(m)}
                 className="ml-0.5 rounded-full px-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
               >
@@ -445,13 +479,13 @@ const SourceTabs = ({
 }) => {
   const tabs: { id: MemberSource; label: string }[] = [
     { id: 'people', label: 'People' },
-    { id: 'groups', label: 'Groups' },
+    { id: 'groups', label: 'Departments' },
   ];
 
   return (
     <div
       role="tablist"
-      aria-label="Add people to this queue from"
+      aria-label="Add people to this contact centre from"
       className="inline-flex w-fit items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1"
     >
       {tabs.map((tab) => {
@@ -477,7 +511,10 @@ const SourceTabs = ({
   );
 };
 
-const AddMembers: FC = () => {
+/* `groupId` is this contact centre's 24-hex ObjectId while editing one, and
+   empty while a new one is being created — a role cannot be written against a
+   group the server does not have yet. */
+const AddMembers: FC<{ groupId?: string }> = ({ groupId = '' }) => {
   const {
     watch,
     formState: { errors },
@@ -498,6 +535,42 @@ const AddMembers: FC = () => {
   const routingKey = JSON.stringify(routingRaw);
   const routing: QueueRouting = useMemo(() => readRouting(routingRaw), [routingKey]);
   const { byUser: peopleSkills } = useMembersSkills(currentMembers.map((m) => m?.uuid));
+
+  // Asked once: this build meets servers that have the licence routes and servers that do not.
+  const availability = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasLicenceApi = availability.data?.present === true;
+
+  const licences = useQuery({
+    queryKey: ['c12ContactCentreLicences'],
+    queryFn: readContactCentreLicences,
+    enabled: hasLicenceApi,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60 * 1000,
+  });
+
+  // The people ticked, as the server names them; a row with no user_uuid cannot be counted.
+  const chosenPeople: string[] = (watch('members') || [])
+    .map((member: any) => String(member?.user_uuid || ''))
+    .filter(Boolean);
+  const chosenKey = useDebounce(chosenPeople.join(','), 600);
+
+  // A preview of the save's own refusal; a check that cannot be made shows nothing, not a guess.
+  const roster = useQuery({
+    queryKey: ['c12RosterCheck', groupId, chosenKey],
+    /* C1 is merged now, so the queue is known while editing one and the check
+       can be made against it rather than against no queue at all. */
+    queryFn: () => checkRoster(groupId || null, chosenKey ? chosenKey.split(',') : []),
+    enabled: hasLicenceApi && chosenKey.length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const refusal = roster.data?.ok === false ? String(roster.data?.message || '') : '';
 
   const handleSuccess = useCallback((tbldata: any) => {
     const rows = tbldata?.data?.data?.result?.rows || [];
@@ -534,6 +607,22 @@ const AddMembers: FC = () => {
         cell: ({ row }: any) => <MemberNameCell data={row?.original} />,
       },
       {
+        /* C1's second axis. Supervisor IS offered here — a contact centre has
+           calls to watch, which is the whole difference from a department. */
+        header: `Role in this ${CONTACT_CENTRE_WORDS.lower}`,
+        id: 'membership_role',
+        accessorKey: 'membership_role',
+        cell: ({ row }: any) => (
+          <MembershipRoleCell
+            groupType="contact_centre"
+            groupId={groupId}
+            memberValue={row?.original?.extension || row?.original?.value || ''}
+            userUuid={row?.original?.uuid || ''}
+            personName={`${row?.original?.first_name || ''} ${row?.original?.last_name || ''}`.trim()}
+          />
+        ),
+      },
+      {
         header: 'Skills',
         id: 'skills',
         accessorKey: 'skills',
@@ -546,19 +635,19 @@ const AddMembers: FC = () => {
         ),
       },
     ],
-    [currentMembers, peopleSkills, routing],
+    [currentMembers, peopleSkills, routing, groupId],
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <SettingCard
-        title="Who this queue rings"
+        title="Who this contact centre rings"
         description={
           source === 'people'
-            ? 'Tick somebody to put them on this queue, untick to take them off. The change is kept when you press Submit on the last step; closing this drawer discards it. Only people at the location chosen on Basic info are listed.'
-            : 'Add a whole team at once. The people in the group are put on this queue exactly as if you had ticked each of them, so you can still take any of them off again individually.'
+            ? 'Tick somebody to put them in this contact centre, untick to take them out. The change is kept when you press Submit on the last step; closing this drawer discards it. Only people at the location chosen on Basic info are listed.'
+            : 'Add a whole department at once. Its people are put in this contact centre exactly as if you had ticked each of them, so you can still take any of them out again individually.'
         }
-        note="Whoever runs the queue is chosen for you as soon as somebody eligible joins. Click a different Manager circle to change it."
+        note="Whoever runs the contact centre is chosen for you as soon as somebody eligible joins. Click a different Manager circle to change it."
         aside={
           /* The groups pane searches groups, not people, and has a box of its
              own - two search boxes meaning different things in one header is
@@ -594,6 +683,39 @@ const AddMembers: FC = () => {
             ) : null}
           </div>
         )}
+
+        {/* Licences, and what a room phone cannot do here - only when the server can answer. */}
+        {hasLicenceApi ? (
+          <div className="mt-3 flex flex-col gap-2">
+            {licences.data?.summary ? (
+              <p className="text-sm font-medium text-gray-900">{licences.data.summary}</p>
+            ) : null}
+            <p className="text-xs text-gray-600">{SEAT_FOLLOWS_PERSON}</p>
+            {refusal ? (
+              <div
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                role="alert"
+              >
+                <p>{refusal}</p>
+                <p className="mt-1 text-xs">
+                  <a
+                    href={LICENCES_LINK}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block py-1 underline underline-offset-2"
+                  >
+                    Buy another licence
+                  </a>{' '}
+                  in a new tab, or take somebody out of their contact centres first. Nothing here is
+                  lost while you do.
+                </p>
+              </div>
+            ) : null}
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+              <p className="text-xs text-amber-900">{ROOMS_NOT_OFFERED_HERE}</p>
+            </div>
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-3 py-3">
           {/* Who is on the queue sits above both panes, so adding a group shows

@@ -19,6 +19,8 @@
 # last line of an --apply run prints the exact restore command.
 
 set -uo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 # NOT the `mcm-api-new` alias. That Host block pins IdentityFile
 # /root/.ssh/mcm_server_ro with IdentitiesOnly yes, which a non-root user cannot

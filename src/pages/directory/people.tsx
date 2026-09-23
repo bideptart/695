@@ -918,6 +918,18 @@ const People = () => {
                       <span style={{ minWidth: 0 }}>
                         <span className="mcm-cell-main" style={{ fontWeight: 650 }}>
                           {row.name}
+                          {/* Beside the name, quietly, because that is the
+                              moment it is useful: somebody about to write to
+                              this person. Nothing at all is drawn when they
+                              have not set any - an absent optional field is
+                              not a gap to be filled with a dash. */}
+                          {row.pronouns ? (
+                            <span
+                              style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: 6 }}
+                            >
+                              ({row.pronouns})
+                            </span>
+                          ) : null}
                         </span>
                         {row.jobTitle ? (
                           <span className="mcm-cell-sub" style={{ color: 'var(--ink-3)' }}>
@@ -1292,6 +1304,16 @@ const People = () => {
               <span className="k">Job title</span>
               <span className="v">{open.jobTitle || '—'}</span>
             </div>
+            {/* The row is not drawn when they have set none. Every other row
+                here is a field an administrator fills in, so a dash reads as
+                "not filled in yet"; pronouns are the person's own and "none"
+                is a complete answer, not a missing one. */}
+            {open.pronouns ? (
+              <div className="kv">
+                <span className="k">Pronouns</span>
+                <span className="v">{open.pronouns}</span>
+              </div>
+            ) : null}
             <div className="kv">
               <span className="k">Location</span>
               <span className="v">

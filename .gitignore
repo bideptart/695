@@ -19,7 +19,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-package-lock.json
+# package-lock.json is COMMITTED since 21 Sep: `npm ci` cannot run without it
 .env
 # Compiled Python bytecode. Two .pyc files under backend-patches/ were tracked
 # by accident, so every run of those services dirtied the working tree with an
@@ -60,3 +60,39 @@ dist.addons-bak*/
 # Local Claude settings, same reasoning as .claude/settings.json above:
 # live-managed and accumulates local command text.
 .claude/settings.local.json
+
+# Playwright output. Reproducible, and the traces are large.
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# D-8 patcher exercises build their replicas here
+backend-patches/c1-guard-dist/exercise/.work/
+backend-patches/c1-guard-dist/exercise/.work-d1/
+
+# The D-8 package keeps byte-identical copies of the LIVE compiled dist that its
+# patchers are written against. The bare `dist` rule above would hide them, and
+# a patcher without the bytes it was written for cannot be checked by anyone.
+!backend-patches/c1-guard-dist/live-bytes/default-api/dist/
+!backend-patches/c1-guard-dist/live-bytes/default-api/dist/**
+!backend-patches/c1-guard-dist/live-bytes/socket-api/dist/
+!backend-patches/c1-guard-dist/live-bytes/socket-api/dist/**
+
+# The dated read-only copies of 181 that scripts/prove-deploy-chains.sh builds its
+# replica from. The bare `dist` rule hid all 41 of them, so the proof only passed
+# on the one disk that still carried them untracked.
+!backend-patches/live-bytes-181/**/dist/
+!backend-patches/live-bytes-181/**/dist/**
+
+# THE GENERAL RULE, and the reason it is general. The four negations above name
+# ONE service each, so the bare `dist` rule hid the bytes again the moment a new
+# service or a new dated read appeared - three times now, most recently
+# live-bytes/20260922-0000/chat-api/dist, which run-lifecycle.sh needed and which
+# only existed on the disk of the agent that wrote it. Anything under a
+# live-bytes folder anywhere in backend-patches is a read of a live host and is
+# tracked on purpose.
+!backend-patches/**/live-bytes*/**/dist/
+!backend-patches/**/live-bytes*/**/dist/**
+# tests/live-bytes-tracked-test.cjs fails if any MD5SUMS entry under one of these
+# folders names a file git is not tracking.

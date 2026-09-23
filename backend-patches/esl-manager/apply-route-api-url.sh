@@ -22,6 +22,8 @@
 # REVERT: remove the ROUTE_API_URL line from /opt/esl-manager/.env and
 #   systemctl restart esl-manager.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 ENV=/opt/esl-manager/.env
 STAMP=$(date +%Y%m%d-%H%M%S)
 test -f "$ENV"

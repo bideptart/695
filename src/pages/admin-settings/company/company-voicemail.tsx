@@ -15,6 +15,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Company voicemail
@@ -257,7 +258,20 @@ const CompanyVoicemail = () => {
 
   const updateForm = (patch: Partial<VoicemailForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateForm(form);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -329,8 +343,9 @@ const CompanyVoicemail = () => {
                 We could not load the saved settings
               </p>
               <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values. Reload before
-                you save, or you may overwrite settings you cannot currently see.
+                What you see below are the built-in defaults, not your saved values, so
+                saving is switched off until they load. Nothing has been changed or lost.
+                Reload the page.
               </p>
             </div>
           )}
@@ -473,7 +488,8 @@ const CompanyVoicemail = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

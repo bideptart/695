@@ -74,6 +74,8 @@
 # REVERT: cp dialplan_service.py.bak-transfer-context-<stamp> back over
 # dialplan_service.py and systemctl restart fs-xml-api.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HOST="${1:-mcm-695}"
 DIR=/opt/fs-xml-api-1.2.5

@@ -7,6 +7,11 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Ic } from '@/components/mcm/icons';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
+import {
+  ACCEPT_OFFER_BODY,
+  decideRestoreRefusal,
+  type RestoreOffer,
+} from '@/lib/restore-offer';
 import { EmptyRow } from './page-shell';
 
 /**
@@ -75,6 +80,14 @@ const when = (date: Date | null) =>
 const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
   const queryClient = useQueryClient();
   const [restoring, setRestoring] = useState<RemovedPerson | null>(null);
+  /* The server's offer of a different extension, when it has made one. The
+     dialog it replaces is the ordinary confirm, so there is never a moment
+     with two of them open. */
+  const [offer, setOffer] = useState<RestoreOffer | null>(null);
+  /* Which extension we have already put a button behind for this person. The
+     loop guard in decideRestoreRefusal reads it: an offer that comes back
+     naming the same number is shown as a message, never as another button. */
+  const [offeredExtension, setOfferedExtension] = useState('');
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['directoryRemovedPeople'],
@@ -93,9 +106,16 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
   const rows = data?.rows || [];
   const windowHours = data?.windowHours || 72;
 
+  const closeAll = () => {
+    setRestoring(null);
+    setOffer(null);
+    setOfferedExtension('');
+  };
+
   const { mutate: restore, isPending } = useMutation({
     mutationKey: ['restoreMember'],
-    mutationFn: restoreMember,
+    mutationFn: ({ uuid, accept }: { uuid: string; accept?: boolean }) =>
+      restoreMember(uuid, accept ? { ...ACCEPT_OFFER_BODY } : undefined),
     onSuccess: ({ data: reply }: any) => {
       queryClient.invalidateQueries({ queryKey: ['directoryRemovedPeople'] });
       queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
@@ -103,9 +123,25 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
       invalidateGlobalUsersDirectory(queryClient);
       handleAlert({ text: reply?.data?.message || 'Person restored', type: 'success' });
-      setRestoring(null);
+      closeAll();
     },
-    /* No onError: the API client toasts every failed request already. */
+    /* The API client toasts every failed request, which is the whole behaviour
+       on an older server. What is added here is the ONE refusal that has an
+       answer: the old extension is gone, and the server has offered another. */
+    onError: (error: any) => {
+      const decision = decideRestoreRefusal(error, offeredExtension);
+      if (decision.kind === 'offer') {
+        setOffer(decision);
+        setOfferedExtension(decision.nextExtension);
+        return;
+      }
+      if (decision.kind === 'message') {
+        /* Said here rather than left to the client's own toast, because on the
+           stale-offer path the sentence is this screen's, not the server's. */
+        handleAlert({ text: decision.text, type: 'error' });
+      }
+      closeAll();
+    },
   });
 
   return (
@@ -180,11 +216,11 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
       <AlertConfirm
         {...{
           apiLoading: isPending,
-          open: Boolean(restoring),
-          setOpen: (value: boolean) => !value && setRestoring(null),
-          onConfirm: () => restoring?.uuid && restore(restoring.uuid),
-          onCancel: () => setRestoring(null),
-          onClose: () => setRestoring(null),
+          open: Boolean(restoring) && !offer,
+          setOpen: (value: boolean) => !value && closeAll(),
+          onConfirm: () => restoring?.uuid && restore({ uuid: restoring.uuid }),
+          onCancel: closeAll,
+          onClose: closeAll,
           confirmBtnText: 'Restore',
           closeBtnText: 'Cancel',
           descriptionTextComp: (
@@ -193,6 +229,39 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
               {restoring?.extension ? ` (${restoring.extension})` : ''}, e-mail and role back, and a
               licence. Any call routing that pointed at them is not put back — set it again if you
               need it.
+            </div>
+          ),
+        }}
+      />
+
+      {/* THE OFFER. Their old extension was given to somebody else inside the
+          72 hours, and the server has named who has it and what is free
+          instead. Nothing has been restored at this point — `planRestore` is
+          read-only — so Cancel really does leave everything as it was. The
+          button names the number it will use, so nobody presses "Restore" and
+          discovers afterwards that the extension moved. */}
+      <AlertConfirm
+        {...{
+          apiLoading: isPending,
+          open: Boolean(offer),
+          setOpen: (value: boolean) => !value && closeAll(),
+          onConfirm: () => restoring?.uuid && restore({ uuid: restoring.uuid, accept: true }),
+          onCancel: closeAll,
+          onClose: closeAll,
+          headerText: 'That extension is taken',
+          confirmBtnText: offer?.acceptLabel || 'Restore',
+          closeBtnText: 'Cancel',
+          /* No role attribute below: this is already the dialog's own
+             description, and a second dialog role nested inside one is not a
+             thing a screen reader can make sense of. */
+          descriptionTextComp: (
+            <div className="text-md">
+              {offer?.question}
+              <span className="mt-2 block text-xs text-gray-500">
+                Nothing has been restored yet. Cancel leaves {restoring?.name || 'them'} removed,
+                with {offer?.oldExtension ? `extension ${offer.oldExtension}` : 'their extension'}{' '}
+                still belonging to {offer?.holderName || 'somebody else'}.
+              </span>
             </div>
           ),
         }}

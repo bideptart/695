@@ -1,0 +1,1241 @@
+{
+  "_what": "THE CONSOLIDATED DEPLOY ORDER, machine readable. One entry per PACKAGE in docs/RELEASE-CANDIDATE-RC2-2026-09-21.md section 3, in order. This is the list scripts/prove-deploy-chains.sh derives its coverage from; it is not a second copy of the byte detail, which stays in docs/DEPLOY-CHAINS-RC2-2026-09-21.md.",
+  "_why": "Twice on 22 September 2026 a package in the ORDER had no row in DEPLOY-CHAINS and no hop in the proof script, and the proof was green anyway because the script's coverage was a hand-written list of hops rather than anything derived from the ORDER. The first was c6b/user-controller (Step 5b stopped). The second was d6-menu-delete-keeps-routing (Step 5c): it writes TWO live controllers, neither had a ladder row, and the deployer applied it on 181 to bytes no ladder had ever produced. A green proof that does not know what it is supposed to cover proves only that it covered what it covers.",
+  "_rule_package": "Every package here must be EXERCISED by the run - its `exercised_as` label must appear among the hops or refusals the run performed, or its `exercised_in_log` needle must appear in the named log. A package that cannot be replayed offline carries `not_exercised_why`, a sentence of at least 40 characters, and is counted: `_not_exercised_count` must equal the number of them, so the list cannot grow quietly.",
+  "_rule_files": "Every live file a package writes must have a LADDER ROW. The file list is DERIVED from the patcher's own source by scripts/derive-patcher-targets.cjs, never read off a document, because the document is the thing being checked. Each derived path must be classified here as one of: `ladder` (it appears as a hop's file, before and after md5 asserted), `also_written` (it moves in the run but has no row of its own - verified by comparing the patched replica with the untouched copy, so the classification cannot be wrong on paper), or `reads_only` (it must NOT move - verified the same way, and only where no other package writes it). An unclassified derived path FAILS.",
+  "_rule_argument_targets": "A patcher that takes its target as a command-line argument names no path in its own source, so its file list cannot be derived at all. Those carry `target_is_an_argument` with a why. This is a real weakness in those packages, recorded rather than hidden: nothing cross-checks their ladder rows against the package.",
+  "_source": "docs/RELEASE-CANDIDATE-RC2-2026-09-21.md section 3 for the steps and the package names; each patcher's own source for the files. tests/deploy-order-matches-rc2-test.cjs checks this file against that section in both directions.",
+  "_not_exercised_count": 9,
+  "_rc2_tokens_not_packages": {
+    "patch-guard.sh": "the S0-6 shared guard every c1-guard-dist apply script sources. Not a deployable of its own.",
+    "prove-deploy-chains.sh": "this release's proof script, named in section 3 as the thing to re-run. Not a package.",
+    "verify-monitor-queue-chain.sh": "a test in the core gate that applies all three monitor-queue halves to copies of the live bytes. Not a deployable.",
+    "patch_esl_monitor_queue.py": "RETIRED, and section 3 names it only to say so. It carries a RETIRED- note in its own source.",
+    "c12-structure-setups": "ships no files any more and says so in its own README. Section 3 names it only to record that.",
+    "pin-set-order-consistency.test.cjs": "the core-gate test that checks two packages on one live file cannot pin each other as predecessor. Section 3 names it as the guard against a repeat, not as something to deploy.",
+    "deploy-order-matches-rc2-test.cjs": "the core-gate test that compares this file with section 3 in both directions. Section 3 names it for the same reason; it deploys nothing."
+  },
+  "packages": [
+    {
+      "step": "0.1",
+      "package": "audit-outcome/columns",
+      "service": "mysql",
+      "rc2_step": "Step 0",
+      "rc2_names": "apply-audit-outcome-columns.sh",
+      "patcher": "backend-patches/default-api/audit-outcome/apply-audit-outcome-columns.sh",
+      "not_exercised_why": "It is a MySQL migration against mycountrymobile_db on 181. This script contacts no host and opens no database, so it cannot replay it; DEPLOY-CHAINS already says Step 0 is not exercised rather than implying coverage it has not got."
+    },
+    {
+      "step": "0.2",
+      "package": "audit-outcome/files",
+      "service": "default-api",
+      "rc2_step": "Step 0",
+      "rc2_names": "apply-audit-outcome.sh",
+      "patcher": "backend-patches/default-api/audit-outcome/apply-audit-outcome.sh",
+      "not_exercised_why": "It refuses until the two Step 0.1 columns exist, by reading information_schema. Off a host there is no database to read, so the package cannot be driven here at all; its three pinned files are listed in DEPLOY-CHAINS section 4."
+    },
+    {
+      "step": "1",
+      "package": "c1-guard-dist/e01-workday-permission-keys",
+      "service": "default-api",
+      "rc2_step": "Step 1",
+      "rc2_names": "c1-guard-dist",
+      "patcher": "backend-patches/c1-guard-dist/apply-workday-permission-keys.sh",
+      "exercised_as": [
+        "e01 workday-permission-keys"
+      ],
+      "ladder": [
+        "constants/workdayPermissions.js"
+      ]
+    },
+    {
+      "step": "2",
+      "package": "c1-settings-privilege",
+      "service": "default-api",
+      "rc2_step": "Step 2",
+      "rc2_names": "c1-settings-privilege",
+      "patcher": "backend-patches/c1-settings-privilege/apply-settings-privilege.sh",
+      "exercised_as": [
+        "D-1 settings privilege"
+      ],
+      "ladder": [
+        "controllers/AuthController.js"
+      ],
+      "also_written": {
+        "controllers/UserController.js": "D-1 patches both controllers in one step; UserController's own ladder starts here and the run asserts 65885209 beside the hop.",
+        "helpers/settingsPrivilege.js": "installed by this step, and the run checks it is present. An installed file has no before-md5 to ladder."
+      }
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e02-queue-duty-scope-service",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "queue-duty-scope-service",
+      "patcher": "backend-patches/c1-guard-dist/apply-queue-duty-scope-service.sh",
+      "exercised_as": [
+        "e02 queue-duty-scope-service"
+      ],
+      "ladder": [
+        "services/QueueDutyScopeService.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e05-admin-office-scope",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "admin-office-scope",
+      "patcher": "backend-patches/c1-guard-dist/apply-admin-office-scope.sh",
+      "exercised_as": [
+        "e05 admin-office-scope"
+      ],
+      "ladder": [
+        "helpers/adminScope.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e03-workday-permission-guard",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "workday-permission-guard",
+      "patcher": "backend-patches/c1-guard-dist/apply-workday-permission-guard.sh",
+      "exercised_as": [
+        "e03 workday-permission-guard"
+      ],
+      "ladder": [
+        "middlewares/WorkdayPermissionGuard.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e04-call-queue-duty-route",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "call-queue-duty-route",
+      "patcher": "backend-patches/c1-guard-dist/apply-call-queue-duty-route.sh",
+      "exercised_as": [
+        "e04 call-queue-duty-route"
+      ],
+      "ladder": [
+        "routers/callQueueRoute.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e06-audit-record-rejections",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "audit-record-rejections",
+      "patcher": "backend-patches/c1-guard-dist/apply-audit-record-rejections.sh",
+      "exercised_as": [
+        "e06 audit-record-rejections"
+      ],
+      "ladder": [
+        "middlewares/AuditTrail.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e07-auth-monitor-claims",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "auth-monitor-claims",
+      "patcher": "backend-patches/c1-guard-dist/apply-auth-monitor-claims.sh",
+      "exercised_as": [
+        "e07 auth-monitor-claims the minter"
+      ],
+      "ladder": [
+        "controllers/AuthController.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e08-auth-logout-self-only",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "auth-logout-self-only",
+      "patcher": "backend-patches/c1-guard-dist/apply-auth-logout-self-only.sh",
+      "exercised_as": [
+        "e08 auth-logout-self-only MA-4"
+      ],
+      "ladder": [
+        "controllers/AuthController.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e11-admin-scope-provenance",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "admin-scope-provenance",
+      "patcher": "backend-patches/c1-guard-dist/apply-admin-scope-provenance.sh",
+      "exercised_as": [
+        "e11 admin-scope-provenance"
+      ],
+      "ladder": [
+        "helpers/adminScope.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e12-admin-scope-route-rules",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "admin-scope-route-rules",
+      "patcher": "backend-patches/c1-guard-dist/apply-admin-scope-route-rules.sh",
+      "exercised_as": [
+        "e12 admin-scope-route-rules"
+      ],
+      "ladder": [
+        "services/AdminScopeService.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "contact-center-authz/queue-scope-guard",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "patch_queue_scope_guard.py",
+      "patcher": "backend-patches/contact-center-authz/patch_queue_scope_guard.py",
+      "exercised_as": [
+        "cc-authz queue-scope guard"
+      ],
+      "ladder": [
+        "routers/tenantRoute.js"
+      ],
+      "also_written": {
+        "routers/callQueueRoute.js": "the same run also puts the queue option on this router; e04 laddered it one hop earlier, so it moves here without a row of its own.",
+        "routers/TenantRouter/tenantQueueAlerts.js": "same run, same package. The six files it pins are printed by name at this point in the proof.",
+        "routers/campaignRoute.js": "same run, same package, printed with the other five."
+      },
+      "reads_only": {
+        "constants/workdayPermissions.js": "the key list it checks is there; e01 writes this file, not cc-authz.",
+        "middlewares/WorkdayPermissionGuard.js": "the guard it puts the queue option on is read to confirm the option exists; e03 writes it."
+      }
+    },
+    {
+      "step": "3",
+      "package": "c1-guard-dist/e13-tenant-report-permission",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "tenant-report-permission",
+      "patcher": "backend-patches/c1-guard-dist/apply-tenant-report-permission.sh",
+      "exercised_as": [
+        "e13 tenant-report-permission"
+      ],
+      "ladder": [
+        "routers/tenantRoute.js"
+      ]
+    },
+    {
+      "step": "3",
+      "package": "contact-center-authz/queue-series-scope",
+      "service": "default-api",
+      "rc2_step": "Step 3",
+      "rc2_names": "patch_tenant_queue_series_scope.py",
+      "patcher": "backend-patches/contact-center-authz/patch_tenant_queue_series_scope.py",
+      "exercised_as": [
+        "cc-authz queue-series scope"
+      ],
+      "ladder": [
+        "controllers/Tenant/TenantController.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e20-default-socket-internal-sender",
+      "service": "default-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-default-socket-internal-sender.sh",
+      "exercised_as": [
+        "e20 default socket internal sender"
+      ],
+      "ladder": [
+        "services/SocketApiService.js"
+      ],
+      "_note": "DEPLOY-CHAINS section 2 puts it FIRST of the socket work - default-api mints the identity socket-api reads. It was in no ladder until the completeness check asked for it."
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e09-socket-monitor-scope",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "apply-socket-monitor-scope.sh",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-monitor-scope.sh",
+      "exercised_as": [
+        "e09 socket monitor scope"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e14-socket-hangup-identity",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "apply-socket-hangup-identity.sh",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-hangup-identity.sh",
+      "exercised_as": [
+        "e14 socket hangup identity V2"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "contact-center-authz/socket-monitor-authz",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "patch_socket_monitor_authz.py",
+      "patcher": "backend-patches/contact-center-authz/patch_socket_monitor_authz.py",
+      "not_exercised_why": "It is the one patcher in contact-center-authz with no md5 pin, and its position in RC2 Step 4 is between e14 and e16 on socket-api's src/index.js. Putting it in the ladder moves every rung after it, so it needs its own measured re-cut of e16, e18, e21, e22, e23, e26, e27 and e30 - a change to the socket ladder, not a deploy-day one. DEPLOY-CHAINS section 2 records it as hop 3 and unpinned."
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e16-socket-callctl-identity",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-callctl-identity.sh",
+      "exercised_as": [
+        "e16 socket callctl identity"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e18-socket-transcript-identity",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-transcript-identity.sh",
+      "exercised_as": [
+        "e18 socket transcript identity"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e21-socket-internal-call-auth",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-internal-call-auth.sh",
+      "exercised_as": [
+        "e21 socket internal call auth"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e22-socket-internal-secret-source",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-internal-secret-source.sh",
+      "exercised_as": [
+        "e22 socket internal secret source"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e23-socket-transcribe-login",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-transcribe-login.sh",
+      "exercised_as": [
+        "e23 socket transcribe login"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e26-socket-relay-field-allowlist",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-relay-field-allowlist.sh",
+      "exercised_as": [
+        "e26 socket relay field allowlist"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e27-socket-internal-gate-fail-closed",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-internal-gate-fail-closed.sh",
+      "exercised_as": [
+        "e27 socket internal gate fail closed"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e30-socket-transcribe-login-removed",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-transcribe-login-removed.sh",
+      "exercised_as": [
+        "e30 socket transcribe login removed"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e10-esl-monitor-reach",
+      "service": "esl-manager",
+      "rc2_step": "Step 4",
+      "rc2_names": "esl-manager",
+      "patcher": "backend-patches/c1-guard-dist/apply-esl-monitor-reach.sh",
+      "exercised_as": [
+        "e10 esl monitor reach"
+      ],
+      "ladder": [
+        "index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e15-esl-hangup-tenant",
+      "service": "esl-manager",
+      "rc2_step": "Step 4",
+      "rc2_names": "esl-manager",
+      "patcher": "backend-patches/c1-guard-dist/apply-esl-hangup-tenant.sh",
+      "exercised_as": [
+        "e15 esl hangup tenant V2"
+      ],
+      "ladder": [
+        "index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e17-esl-callctl-tenant",
+      "service": "esl-manager",
+      "rc2_step": "Step 4",
+      "rc2_names": "esl-manager",
+      "patcher": "backend-patches/c1-guard-dist/apply-esl-callctl-tenant.sh",
+      "exercised_as": [
+        "e17 esl callctl tenant"
+      ],
+      "ladder": [
+        "index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e19-esl-transcript-tenant",
+      "service": "esl-manager",
+      "rc2_step": "Step 4",
+      "rc2_names": "esl-manager",
+      "patcher": "backend-patches/c1-guard-dist/apply-esl-transcript-tenant.sh",
+      "exercised_as": [
+        "e19 esl transcript tenant"
+      ],
+      "ladder": [
+        "index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e24-default-private-call-dual-secret",
+      "service": "default-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-default-private-call-dual-secret.sh",
+      "exercised_as": [
+        "e24 default private-call dual secret"
+      ],
+      "ladder": [
+        "middlewares/PrivateCallAuth.js"
+      ],
+      "_note": "DEPLOY-CHAINS section 2: e24 and e25 land BEFORE the internal-secret rotation. Neither was in any ladder until the completeness check asked for them."
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e25-tenant-private-call-dual-secret",
+      "service": "tenant-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-tenant-private-call-dual-secret.sh",
+      "exercised_as": [
+        "e25 tenant private-call dual secret"
+      ],
+      "ladder": [
+        "middlewares/PrivateCallAuth.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e28-chat-config-log-redaction",
+      "service": "chat-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-chat-config-log-redaction.sh",
+      "exercised_as": [
+        "e28 chat-api config log redaction"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
+      "package": "c1-guard-dist/e29-default-alert-error-redaction",
+      "service": "log-fix-default-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-default-alert-error-redaction.sh",
+      "exercised_as": [
+        "e29 default-api alert error redaction"
+      ],
+      "ladder": [
+        "services/SecurityAlertApiService.js"
+      ]
+    },
+    {
+      "step": "5",
+      "package": "c2-recordings-scope/default-api",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c2-recordings-scope",
+      "patcher": "backend-patches/c2-recordings-scope/patch_default_api_recording_scope.py",
+      "exercised_as": [
+        "c2-recordings-scope default-api"
+      ],
+      "ladder": [
+        "routers/mediaRoute.js"
+      ],
+      "also_written": {
+        "middlewares/RecordingScopeGuard.js": "installed by this package; an installed file has no before-md5 to ladder.",
+        "services/RecordingScopeService.js": "installed by this package.",
+        "helpers/recordingScope.js": "installed by this package.",
+        "services/TenantApiService.js": "the same package also puts the recording scope on the tenant-api client. DEPLOY-CHAINS row 20 starts the internal-auth hop from ede89c45, which is the value c2 leaves here."
+      }
+    },
+    {
+      "step": "5",
+      "package": "c2-recordings-scope/reach-cache",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c2-recordings-scope",
+      "patcher": "backend-patches/c2-recordings-scope/patch_default_api_reach_cache.py",
+      "exercised_as": [
+        "c2-recordings-scope reach-cache"
+      ],
+      "ladder": [
+        "services/RecordingScopeService.js"
+      ],
+      "reads_only": {
+        "services/TenantApiService.js": "read for its md5 and its two markers, to prove the hot path whose cost was measured is the one on the box. Never written by this patcher; DEPLOY-CHAINS row 20 owns it, and this patcher refuses unless that row has already run (2d75e283)."
+      }
+    },
+    {
+      "step": "5",
+      "package": "c2-ai-recap-scope",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c2-ai-recap-scope",
+      "patcher": "backend-patches/c2-ai-recap-scope/patch_default_api_ai_recap_scope.py",
+      "exercised_as": [
+        "c2-ai-recap-scope"
+      ],
+      "ladder": [
+        "routers/aiRoute.js"
+      ],
+      "reads_only": {
+        "middlewares/RecordingScopeGuard.js": "it mounts the guard c2-recordings-scope installed, and refuses without it."
+      },
+      "also_written": {
+        "middlewares/AiRecapScopeGuard.js": "installed by this package, in report mode by default. An installed file has no before-md5 to ladder."
+      }
+    },
+    {
+      "step": "5a",
+      "package": "account-people-truth",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "account-people-truth",
+      "patcher": "backend-patches/account-people-truth/apply-dist.sh",
+      "exercised_as": [
+        "account-people-truth"
+      ],
+      "ladder": [
+        "controllers/UserController.js"
+      ],
+      "also_written": {
+        "routers/userRoute.js": "the same run also edits this router; person-office-transfer's hop asserts the 2d113c9e it leaves, which is where that position is proved.",
+        "routers/authRoute.js": "the same run, no row of its own. It moves, and this run checks that it does.",
+        "routers/inviteRoute.js": "the same run, no row of its own. It moves, and this run checks that it does."
+      }
+    },
+    {
+      "step": "5b",
+      "package": "c7-delete-keeps-routing",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c7-delete-keeps-routing",
+      "patcher": "backend-patches/default-api/c7-delete-keeps-routing/patch_c7_delete_keeps_routing.py",
+      "exercised_as": [
+        "c7-delete-keeps-routing"
+      ],
+      "ladder": [
+        "controllers/UserController.js"
+      ],
+      "target_is_an_argument": "It takes --target and names no path in its own source, so its ladder row cannot be cross-checked against the package. The pin set in backend-patches/default-api/tests/live-file-deploy-order.json is what holds its position instead.",
+      "reads_only": {
+        "models/DIDNumber.js": "it derives a number's owner through exports.__mcmOwnerFromRouting in this file and refuses exit 3 without it. No package in this release writes it, which section 0b of the proof checks before a single hop runs."
+      }
+    },
+    {
+      "step": "5c",
+      "package": "c14-reserved-role-names",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c14-reserved-role-names",
+      "patcher": "backend-patches/default-api/c14-reserved-role-names/patch_c14_reserved_role_names.py",
+      "exercised_as": [
+        "c14-reserved-role-names"
+      ],
+      "ladder": [
+        "controllers/Roles/index.js"
+      ],
+      "target_is_an_argument": "It takes --target and names no path in its own source. Its installed lib/reservedRoleNames.js is measured on 181 in the deploy log, not here.",
+      "also_written": {
+        "lib/reservedRoleNames.js": "installed by this package; measured on 181 as bf8bd5d0. An installed file has no before-md5 to ladder."
+      }
+    },
+    {
+      "step": "5c",
+      "package": "d6-menu-delete-keeps-routing",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "d6-menu-delete-keeps-routing",
+      "patcher": "backend-patches/default-api/d6-menu-delete-keeps-routing/patch_d6_delete_keeps_routing.py",
+      "exercised_as": [
+        "d6 menu-delete-keeps-routing"
+      ],
+      "ladder": [
+        "controllers/Tenant/TenantController.js",
+        "controllers/Tenant/TenantDepartmentController.js"
+      ],
+      "reads_only": {
+        "helpers/removalRouting.js": "the strip both patched blocks call. d6 asserts the export is there and does NOT write the file; d7 has the same dependency and also leaves it alone."
+      },
+      "_note": "THE DEFECT THIS FILE WAS CREATED FOR. d6 writes two live controllers, neither had a row in DEPLOY-CHAINS and the proof script never ran it, so the deployer applied it on 181 at Step 5c to the pristine TenantController.js - a position the ORDER stopped producing when cc-authz's queue-series scope was named at Step 3."
+    },
+    {
+      "step": "5c",
+      "package": "d7-queue-delete-cleanup",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "d7-queue-delete-cleanup",
+      "patcher": "backend-patches/default-api/d7-queue-delete-cleanup/patch_d7_queue_delete_cleanup.py",
+      "exercised_as": [
+        "d7 queue-delete-cleanup"
+      ],
+      "ladder": [
+        "controllers/CallQueue/CallQueueControllerNew.js"
+      ],
+      "also_written": {
+        "helpers/routingSlots.js": "installed by this package; an installed file has no before-md5 to ladder.",
+        "helpers/queueRemoval.js": "installed by this package.",
+        "services/QueueReferenceCleanup.js": "installed by this package."
+      },
+      "reads_only": {
+        "helpers/removalRouting.js": "the number strip the installed service calls. Deliberately NOT written: the person delete and the menu delete run the same file.",
+        "models/QueueModel.js": "read to confirm the tree is the one this patch was written for."
+      },
+      "_note": "Found by the same completeness check as d6: in the ORDER at Step 5c, in no ladder, in no hop."
+    },
+    {
+      "step": "5c",
+      "package": "default-api/internal-auth-sender",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "patch_tenant_client_auth_header.py",
+      "patcher": "backend-patches/default-api/patch_tenant_client_auth_header.py",
+      "exercised_as": [
+        "internal auth default-api sends"
+      ],
+      "ladder": [
+        "services/TenantApiService.js"
+      ],
+      "also_written": {
+        "services/admin/TenantApiService.js": "the second of the three files this one step rewrites. Named nowhere in the chain document until deploy day; the run measures it by name.",
+        "helpers/tenantHelper.js": "the third. Same history, same measurement."
+      }
+    },
+    {
+      "step": "6",
+      "package": "switch/c4-office-hours-resolved",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "C4",
+      "patcher": "backend-patches/switch/c4-office-hours-resolved/patch_office_hours_resolved.py",
+      "exercised_in_log": {
+        "file": "switch-chain.log",
+        "needle": "c4  exit=0"
+      },
+      "target_is_an_argument": "The dialplan path is the first positional argument. run-switch-chain.sh builds its own replica of /opt/fs-xml-api-1.2.5 and drives the whole chain there, which is why this is proved in section 5 rather than as a hop."
+    },
+    {
+      "step": "6",
+      "package": "switch/c13-open-closed-routing",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "patch_routing_options.py",
+      "patcher": "backend-patches/switch/c13-open-closed-routing/patch_routing_options.py",
+      "exercised_in_log": {
+        "file": "switch-chain.log",
+        "needle": "c13 exit=0"
+      },
+      "target_is_an_argument": "The dialplan path is the first positional argument, exactly as C4 takes it, so the package names no path of its own and its ladder row cannot be cross-checked against it. run-switch-chain.sh drives the whole chain on its own replica instead, and section 5 of the proof runs that."
+    },
+    {
+      "step": "6",
+      "package": "switch/c14-switch-policy-parity",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "C14",
+      "patcher": "backend-patches/switch/c14-switch-policy-parity/patch_switch_policy_parity.py",
+      "exercised_in_log": {
+        "file": "switch-chain.log",
+        "needle": "c14 exit=0"
+      },
+      "target_is_an_argument": "Takes --root, the fs-xml-api install directory."
+    },
+    {
+      "step": "6",
+      "package": "c10-voicemail-levels/group-mailbox",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "C10 group-mailbox",
+      "patcher": "backend-patches/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py",
+      "exercised_in_log": {
+        "file": "switch-chain.log",
+        "needle": "step 3.5 md5="
+      },
+      "target_is_an_argument": "Takes --root. It is hop 3.5 of the switch chain and refuses exit 3 without C14's marker."
+    },
+    {
+      "step": "6",
+      "package": "fs-xml-api/c12-caller-id-name",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "C12 caller-ID-name",
+      "patcher": "backend-patches/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py",
+      "not_exercised_why": "It is hop 4 of the switch chain in DEPLOY-CHAINS section 1 and run-switch-chain.sh stops at hop 3.5. It pins no md5 at apply, so nothing refuses over position - which is exactly why its post-md5 in its own README is wrong for this chain, a correction DEPLOY-CHAINS already carries."
+    },
+    {
+      "step": "6",
+      "package": "fs-xml-api/c12-room-operators",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "C12 room-operators",
+      "patcher": "backend-patches/fs-xml-api/c12-room-operators/apply-c12-room-operators.py",
+      "not_exercised_why": "Hop 5 of the switch chain, and the same story as hop 4: run-switch-chain.sh does not reach it and the package pins no md5, so its README's post-md5 was measured without C10 in front of it."
+    },
+    {
+      "step": "6",
+      "package": "default-api/c13-routing-options",
+      "service": "default-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "c13-routing-options",
+      "patcher": "backend-patches/default-api/c13-routing-options/patch-dist-routing-options.cjs",
+      "exercised_as": [
+        "c13 routing options (default-api)"
+      ],
+      "ladder": [
+        "services/policyRegistry.js"
+      ],
+      "target_is_an_argument": "The registry path is the first positional argument; the ladder row names it instead."
+    },
+    {
+      "step": "7",
+      "package": "c5-settings-resolver",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c5_settings_resolver.py",
+      "patcher": "backend-patches/default-api/c5-settings-resolver/patch_c5_settings_resolver.py",
+      "exercised_as": [
+        "c5-settings-resolver"
+      ],
+      "ladder": [
+        "middlewares/CompanyPolicyLock.js"
+      ],
+      "also_written": {
+        "services/settingsResolver.js": "installed by this step, and absent on 181. The run checks it is present afterwards; the existence chain below it depends on that."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c5-did-caller-id",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c5_did_caller_id.py",
+      "patcher": "backend-patches/default-api/c5-settings-resolver/patch_c5_did_caller_id.py",
+      "exercised_as": [
+        "c5 did-caller-id"
+      ],
+      "ladder": [
+        "controllers/DID/DidController.js"
+      ],
+      "reads_only": {
+        "services/settingsResolver.js": "it refuses without the resolver the previous step installs."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c5-apply-scope",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c5_apply_scope.py",
+      "patcher": "backend-patches/default-api/c5-apply-scope/patch_c5_apply_scope.py",
+      "exercised_as": [
+        "c5-apply-scope"
+      ],
+      "ladder": [
+        "routers/companySelfRoute.js"
+      ],
+      "reads_only": {
+        "services/settingsResolver.js": "same existence chain; its own test proves the refusal leaves the router untouched."
+      },
+      "also_written": {
+        "controllers/CompanyApplyScopeController.js": "installed by this package, the controller behind the apply-scope undo route.",
+        "models/ApplyScopeRun.js": "installed by this package. Until its sandbox-only migration runs, the undo route answers 503, which is the correct answer rather than a bug."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/did-controller",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c6_did_controller.py",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_did_controller.py",
+      "exercised_as": [
+        "c6 did-controller"
+      ],
+      "ladder": [
+        "controllers/DID/DidController.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard all seven C6 patchers install. The LAST one out removes it, once no MCM_C6_ marker is left on the tree."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/didww-own",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "C6",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_didww_own.py",
+      "exercised_as": [
+        "c6 didww-own"
+      ],
+      "ladder": [
+        "controllers/DID/DidwwControllerOwn.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard, installed by whichever C6 patcher runs first."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/didww-provider",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "C6",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_didww_provider.py",
+      "exercised_as": [
+        "c6 didww-provider"
+      ],
+      "ladder": [
+        "controllers/DID/DidwwController.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/person-purge",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "C6",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_person_purge.py",
+      "exercised_as": [
+        "c6 person-purge"
+      ],
+      "ladder": [
+        "services/DeletedUserService.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6b-governed-writers-final/did-controller",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "C6",
+      "patcher": "backend-patches/default-api/c6b-governed-writers-final/patchers/patch_c6b_did_controller.py",
+      "exercised_as": [
+        "c6b did-controller THIRD"
+      ],
+      "ladder": [
+        "controllers/DID/DidController.js"
+      ],
+      "also_written": {
+        "services/governedFieldGuard.js": "the guard C6b installs, distinct from C6's governedWriteGuard.js. A shared marker on a file both patch would make the second a silent no-op, which is why C6b has its own."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6b-governed-writers-final/user-controller",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c6b_user_controller.py",
+      "patcher": "backend-patches/default-api/c6b-governed-writers-final/patchers/patch_c6b_user_controller.py",
+      "exercised_as": [
+        "c6b user-controller",
+        "c6b user-controller REFUSES before c7"
+      ],
+      "ladder": [
+        "controllers/UserController.js"
+      ],
+      "also_written": {
+        "services/governedFieldGuard.js": "the same C6b guard, installed by whichever C6b rung runs first."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6b-governed-writers-final/person-delete-routing",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c6b_person_delete_routing.py",
+      "patcher": "backend-patches/default-api/c6b-governed-writers-final/patchers/patch_c6b_person_delete_routing.py",
+      "exercised_as": [
+        "c6b person-delete-routing LAST"
+      ],
+      "ladder": [
+        "controllers/UserController.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "C6's shared guard, which this rung reads and re-installs if the tree has lost it. The LAST C6 patcher out removes it, once no MCM_C6_ marker is left."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/common-helper-release",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c6_common_helper_release.py",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_common_helper_release.py",
+      "exercised_as": [
+        "c6 CommonHelper release LAST"
+      ],
+      "ladder": [
+        "helpers/CommonHelper.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard."
+      }
+    },
+    {
+      "step": "7",
+      "package": "c6-governed-writers/cron-purge-release",
+      "service": "default-api",
+      "rc2_step": "Step 7",
+      "rc2_names": "patch_c6_cron_purge_release.py",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_cron_purge_release.py",
+      "exercised_as": [
+        "c6 CronController purge LAST"
+      ],
+      "ladder": [
+        "controllers/CronController.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "the shared guard."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-levels/pin-policy",
+      "service": "default-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "pin_policy",
+      "patcher": "backend-patches/c10-voicemail-levels/patchers/patch_default_api_voicemail_pin_policy.py",
+      "exercised_as": [
+        "c10 voicemail pin policy"
+      ],
+      "ladder": [
+        "middlewares/VoicemailPinPolicy.js"
+      ],
+      "also_written": {
+        "lib/voicemailPinRules.js": "installed by this package: the PIN rules module the middleware resolves through. An installed file has no before-md5 to ladder."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-levels/retention-sweep",
+      "service": "default-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "retention_sweep",
+      "patcher": "backend-patches/c10-voicemail-levels/patchers/patch_default_api_retention_sweep.py",
+      "exercised_as": [
+        "c10 retention sweep"
+      ],
+      "ladder": [
+        "services/RetentionSweepService.js"
+      ],
+      "also_written": {
+        "services/voicemailRetentionRules.js": "installed by this package, and absent on 181. C6's queue-retention rung reads it, which is why C6 goes after C10 on this file."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c6-governed-writers/queue-retention",
+      "service": "default-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "patch_c6_queue_retention.py",
+      "patcher": "backend-patches/default-api/c6-governed-writers/patchers/patch_c6_queue_retention.py",
+      "exercised_as": [
+        "c6 queue retention after C10"
+      ],
+      "ladder": [
+        "services/RetentionSweepService.js"
+      ],
+      "also_written": {
+        "services/governedWriteGuard.js": "C6's shared guard, installed by whichever C6 patcher runs first and removed by the last one out.",
+        "services/queueMailboxRetention.js": "installed by this package: a contact centre's own voicemail retention, which C10's rules module is consulted by."
+      },
+      "reads_only": {
+        "services/voicemailRetentionRules.js": "C10 installs it and this rung REQUIRES it to be present, calling loadCompanyRules and selectionCutoff through it. It is read, not written, which is why C6 goes after C10 on the sweep and not the other way round."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-levels/listen-grant",
+      "service": "default-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "patch_default_api_voicemail_listen_grant.py",
+      "patcher": "backend-patches/c10-voicemail-levels/patchers/patch_default_api_voicemail_listen_grant.py",
+      "exercised_as": [
+        "c10 listen grant"
+      ],
+      "ladder": [
+        "routers/mediaRoute.js"
+      ],
+      "skipped_in_stage1": "SKIPPED-BY-DESIGN. The ladder still proves it - a skip must not need a re-cut to undo - and row 32s proves the position the skip creates.",
+      "also_written": {
+        "lib/voicemailGrants.js": "installed by this package. It is the half that reads the key the role-tree migration would mint, and it lands even though the route edit is skipped."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-access/default-api",
+      "service": "default-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "c10-voicemail-access",
+      "patcher": "backend-patches/c10-voicemail-access/patch_default_api_voicemail_access.py",
+      "exercised_as": [
+        "c10-voicemail-access default-api"
+      ],
+      "ladder": [
+        "routers/mediaRoute.js"
+      ],
+      "also_written": {
+        "routers/tenantRoute.js": "the same package, same run. Its own pin set names the 2431c607 the ORDER leaves here, and the Stage 1 control asserts the post-md5 8abe4a6e.",
+        "controllers/SitePolicyController.js": "the same package, same run; the Stage 1 control asserts 8af1e00e.",
+        "helpers/voicemailScope.js": "installed by this package.",
+        "services/VoicemailScopeService.js": "installed by this package.",
+        "middlewares/VoicemailScopeGuard.js": "installed by this package."
+      }
+    },
+    {
+      "step": "9",
+      "package": "c12-service-half",
+      "service": "default-api",
+      "rc2_step": "Step 9",
+      "rc2_names": "c12-service-half",
+      "patcher": "backend-patches/default-api/c12-service-half/install_c12.py",
+      "exercised_as": [
+        "c12 service half"
+      ],
+      "ladder": [
+        "controllers/UserController.js"
+      ],
+      "also_written": {
+        "routers/callQueueRoute.js": "one of the five files C12 pins; the run prints all five with the md5s the ORDER leaves them on.",
+        "routers/TenantRouter/tenantDepartment.js": "one of the five files C12 pins, and the run prints all five with the md5s the ORDER leaves them on before the install runs.",
+        "routers/userRoute.js": "one of the five files C12 pins. person-office-transfer goes on the same file at step 9b, after this.",
+        "services/DeletedUserService.js": "one of the five; its pin gained 58f43077 after C6's person-purge.",
+        "middlewares/AuditTrail.js": "C12 mounts its own audit actions here."
+      },
+      "reads_only": {
+        "middlewares/PermissionGuard.js": "read to mount the installed routes behind the guard that is already there.",
+        "middlewares/RoleGuard.js": "read for the same reason.",
+        "helpers/responseHelper.js": "the installed services answer through the response helper that is already on the tree. Read to confirm its shape, never rewritten - and this run checks it did not move."
+      }
+    },
+    {
+      "step": "9b",
+      "package": "person-office-transfer",
+      "service": "default-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "person-office-transfer",
+      "patcher": "backend-patches/default-api/person-office-transfer/patch_person_office_transfer.py",
+      "exercised_as": [
+        "person-office-transfer"
+      ],
+      "ladder": [
+        "routers/userRoute.js"
+      ],
+      "target_is_an_argument": "Takes the default-api root positionally. It installs a helper and a controller as well as the one route; the hop asserts both ends of the route file."
+    },
+    {
+      "step": "9",
+      "package": "c12-service-half/migrations-and-reports",
+      "service": "mysql",
+      "rc2_step": "Step 9",
+      "rc2_names": "c12-service-half",
+      "not_exercised_why": "Three MySQL migrations and two pre-flight reports, all of which open mycountrymobile_db. This script contacts no host; backend-patches/default-api/tests/readme-runnables-exist.test.cjs is what checks they are files a deployer can reach."
+    },
+    {
+      "step": "10",
+      "package": "crm-integration-api/owner-scope",
+      "service": "crm-integration-api",
+      "rc2_step": "Step 10",
+      "rc2_names": "crm-integration-api",
+      "patcher": "backend-patches/crm-integration-api/patch_crm_owner_scope.py",
+      "exercised_as": [
+        "crm owner scope"
+      ],
+      "ladder": [
+        "src/index.js"
+      ],
+      "target_is_an_argument": "Takes --target."
+    },
+    {
+      "step": "10",
+      "package": "crm-integration-api/integration-health",
+      "service": "crm-integration-api",
+      "rc2_step": "Step 10",
+      "rc2_names": "crm-integration-api",
+      "patcher": "backend-patches/crm-integration-api/patch_integration_health.py",
+      "exercised_as": [
+        "crm integration health"
+      ],
+      "ladder": [
+        "src/index.js"
+      ],
+      "target_is_an_argument": "Takes --path."
+    },
+    {
+      "step": "5c",
+      "package": "tenant-api/internal-auth-requirer",
+      "service": "tenant-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "patch_tenant_internal_auth.py",
+      "patcher": "backend-patches/tenant-api/patch_tenant_internal_auth.py",
+      "exercised_as": [
+        "internal auth tenant-api requires"
+      ],
+      "ladder": [
+        "middlewares/TenantAuthMiddleware.js"
+      ],
+      "target_is_an_argument": "It takes the middleware path positionally and names no path in its own source, so nothing cross-checks its ladder row against the package. The hop in section 2 of the proof asserts the file it lands on instead."
+    },
+    {
+      "step": "5",
+      "package": "c2-recordings-scope/tenant-api",
+      "service": "tenant-api",
+      "rc2_step": "Step 5",
+      "rc2_names": "c2-recordings-scope",
+      "patcher": "backend-patches/c2-recordings-scope/patch_tenant_api_recording_scope.py",
+      "exercised_as": [
+        "c2-recordings-scope tenant-api"
+      ],
+      "ladder": [
+        "routers/api.js"
+      ],
+      "also_written": {
+        "utils/recordingScope.js": "installed on tenant-api by the same package. It is utils/, not the middlewares/ path default-api uses: patch_tenant_api_recording_scope.py installs HELPER, TENANT_HELPER and ROW_HANDLER under utils/.",
+        "utils/tenantRecordingScope.js": "installed by the same package, beside the one above.",
+        "utils/recordingRowHandler.js": "installed by the same package, beside the two above.",
+        "middlewares/TenantAuthMiddleware.js": "the same package teaches this middleware to read the queue reach headers. Its own ladder row belongs to the internal-auth requirer, which goes on the same file later.",
+        "repositories/CallListRepository.js": "the same package narrows the two call lists here. TWO accepted bases, both proven in prove-deploy-chains.sh section 2b and documented in DEPLOY-CHAINS section 2.2: 018c9bfc -> a9e890a5 (the 07:58 read) and c5ed107e -> 553a7345 (the 14:29 read, where an office developer put a self_only clause on one of the file's two identical call-list blocks at 11:55:26 on 22 Sep). c10-voicemail-access's ladder row on this file starts from whichever value c2 leaves."
+      }
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-access/tenant-api",
+      "service": "tenant-api",
+      "rc2_step": "Step 8",
+      "rc2_names": "c10-voicemail-access",
+      "patcher": "backend-patches/c10-voicemail-access/patch_tenant_api_voicemail_access.py",
+      "exercised_as": [
+        "c10-voicemail-access tenant-api"
+      ],
+      "ladder": [
+        "repositories/CallListRepository.js"
+      ],
+      "also_written": {
+        "controllers/VoicemailController.js": "the same package also puts the scope check on the three voicemail workflow routes in this controller. 47e337e9 -> 1c0e0a1e from either tenant base."
+      }
+    },
+    {
+      "step": "11",
+      "package": "c1-role-model/role-migration",
+      "service": "mysql",
+      "rc2_step": "Step 11",
+      "rc2_names": "c1-role-model",
+      "not_exercised_why": "SANDBOX ONLY. It is a role-tree migration against MySQL and the owner's standing decision is that no role migration runs on 181. It also requires the literal --i-am-a-sandbox token on argv, so it cannot be driven by a script that contacts no host."
+    },
+    {
+      "step": "11",
+      "package": "c5-apply-scope/apply-scope-runs-migration",
+      "service": "mysql",
+      "rc2_step": "Step 11",
+      "rc2_names": "c5-apply-scope",
+      "not_exercised_why": "SANDBOX ONLY, additive, and unrun anywhere. Until the table exists the apply-scope undo answers 503, which is the correct answer rather than a bug. A migration cannot be replayed by a script that opens no database."
+    },
+    {
+      "step": "8",
+      "package": "c10-voicemail-levels/voicemail-holds-migration",
+      "service": "mysql",
+      "rc2_step": "Step 8",
+      "rc2_names": "2026-09-21-voicemail-holds.sql",
+      "not_exercised_why": "migrations/2026-09-21-voicemail-holds.sql. Additive, with a .down.sql, and run nowhere. Until it is deployed the sweep HOLDS every company's voicemail, which is the fail-safe direction and is deliberate. SQL, so not replayable here."
+    }
+  ]
+}

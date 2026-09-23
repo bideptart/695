@@ -7,6 +7,8 @@
 # NOT YET APPLIED - authored for review only. See leads/README.md for the
 # full design writeup, the exact anchor text, and the fail-open guarantee.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 R=mcm-api-new                                  # never the IP - fail2ban bans it
 D=/var/www/prod/default-api

@@ -1,0 +1,85 @@
+{
+  "built_from": "src/**.ts by esbuild, per file, no bundling",
+  "files": [
+    {
+      "path": "constants/c12Permissions.js",
+      "md5": "f497f533e20a97e553eb5e820152d54d"
+    },
+    {
+      "path": "controllers/C12StructureController.js",
+      "md5": "e052a5da831122acf16715f3438b9541"
+    },
+    {
+      "path": "lib/c12/auditRules.js",
+      "md5": "012f859e328fcf2fd7a754401435b65f"
+    },
+    {
+      "path": "lib/c12/auditSeam.js",
+      "md5": "8feb634016383419aa57ca78cef1922f"
+    },
+    {
+      "path": "lib/c12/callerIdName.js",
+      "md5": "47066eb32266ba945080c21262ff9d33"
+    },
+    {
+      "path": "lib/c12/contactCentreLicences.js",
+      "md5": "679cc81984fd27cc484af37f63c7122c"
+    },
+    {
+      "path": "lib/c12/defaultOffice.js",
+      "md5": "3ec0a5652b2c692e523f5a3bc29f7ef3"
+    },
+    {
+      "path": "lib/c12/extensionPool.js",
+      "md5": "a144779a1dfb8651693061cf7febbd79"
+    },
+    {
+      "path": "lib/c12/managerLine.js",
+      "md5": "3f997206543deee49ade090f0b25cf9c"
+    },
+    {
+      "path": "lib/c12/mount.js",
+      "md5": "8fbe12b96fd5bd7ae640f77ff0ced88f"
+    },
+    {
+      "path": "lib/c12/refusalStatus.js",
+      "md5": "7caab5f08fd47be04ac9b9a3943ac68a"
+    },
+    {
+      "path": "lib/c12/roomOperators.js",
+      "md5": "5ace2c6aa02c7b83f18a74aeffac175d"
+    },
+    {
+      "path": "middlewares/C12MembershipGuards.js",
+      "md5": "8263a3e619861e70d1dd0f9aead6592a"
+    },
+    {
+      "path": "routers/c12Route.js",
+      "md5": "4697159133fc45285b0ce12f007f3e28"
+    },
+    {
+      "path": "routers/c12UserRoute.js",
+      "md5": "4ed92a839ce57cc73e94f65373537be6"
+    },
+    {
+      "path": "services/C12CompanyService.js",
+      "md5": "1676fd4229a761cb773e0fbf208af77e"
+    },
+    {
+      "path": "services/C12ExtensionService.js",
+      "md5": "064a78ae8438c0642693e34e2da5b12d"
+    },
+    {
+      "path": "services/C12ManagerService.js",
+      "md5": "7e322090e76e94e8ea1a1a73af0477dd"
+    },
+    {
+      "path": "services/C12MembershipService.js",
+      "md5": "dd3da49aafd8f2be2cf36555de02e9ef"
+    },
+    {
+      "path": "services/C12RestoreService.js",
+      "md5": "02c8fbdb5c3c6880de78776964e7ef90"
+    }
+  ]
+}

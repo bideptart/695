@@ -4,6 +4,8 @@
 #   bash apply_meter.sh --enable   additionally start the 60-second timer that writes the ledger
 # Nothing here charges anyone. The meter only writes usage_meter rows.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 R=mcm-api-new
 S=/root/patches-staged/plans-billing-15sep

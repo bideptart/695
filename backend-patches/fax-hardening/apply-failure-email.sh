@@ -28,6 +28,8 @@
 #   bash apply-failure-email.sh --apply    # patch, back up, syntax-check
 
 set -uo pipefail
+MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 APP=/var/www/prod/default-api
 F="$APP/dist/controllers/Stripe/PaymentController.js"

@@ -142,6 +142,10 @@ export const basicInitialState = {
   first_name: '',
   last_name: '',
   profile: null,
+  /* C12. Display only for now: the server has nowhere to put it yet, so the
+     form shows a blank and says so rather than offering a control that lies.
+     See the note beside the field in basic-information/index.tsx. */
+  manager_name: '',
 };
 
 export const callForwardingInitialState = {

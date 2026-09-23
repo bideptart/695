@@ -1,0 +1,127 @@
+"use strict";
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+var _a;
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.SocketApiService = exports.SocketApiError = void 0;
+const axios_1 = __importDefault(require("axios"));
+const opossum_1 = __importDefault(require("opossum"));
+const winston_1 = __importDefault(require("winston"));
+const path_1 = __importDefault(require("path"));
+const fs_1 = __importDefault(require("fs"));
+const logDir = path_1.default.join(__dirname, "../../logs");
+// Ensure the log directory exists
+if (!fs_1.default.existsSync(logDir)) {
+    fs_1.default.mkdirSync(logDir, { recursive: true });
+}
+const isoDate = new Date().toISOString();
+const ymdDate = isoDate.substring(0, 10); // e.g., 2024-10-11
+// Configure Winston logger
+const logger = winston_1.default.createLogger({
+    level: "info",
+    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json()),
+    transports: [
+        // Error log file (e.g., /logs/errors-YYYY-MM-DD.log)
+        new winston_1.default.transports.File({
+            filename: path_1.default.join(logDir, `errors-${ymdDate}.log`),
+            level: "error",
+        }),
+        // Combined log file (e.g., /logs/combined-YYYY-MM-DD.log)
+        new winston_1.default.transports.File({
+            filename: path_1.default.join(logDir, `combined-${ymdDate}.log`),
+        }),
+    ],
+});
+// Create an axios instance
+const socketApi = axios_1.default.create();
+const SOCKET_TIMEOUT_MS = 30000;
+const SOCKET_BREAKER_TIMEOUT_MS = 32000;
+// Define a custom error for Tenant API
+class SocketApiError extends Error {
+    constructor(message, statusCode) {
+        super(message);
+        this.statusCode = statusCode;
+        this.name = "SocketApiError";
+        this.service = "SOCKET";
+    }
+}
+exports.SocketApiError = SocketApiError;
+const breaker = new opossum_1.default((config) => socketApi(config), {
+    timeout: SOCKET_BREAKER_TIMEOUT_MS,
+    errorThresholdPercentage: 60,
+    volumeThreshold: 10,
+    rollingCountTimeout: 30000,
+    resetTimeout: 15000,
+    errorFilter: (error) => {
+        var _b, _c;
+        const statusCode = Number((_c = (_b = error === null || error === void 0 ? void 0 : error.response) === null || _b === void 0 ? void 0 : _b.status) !== null && _c !== void 0 ? _c : 0);
+        return statusCode >= 400 && statusCode < 500;
+    },
+});
+// Circuit breaker events
+breaker.on("open", () => logger.warn("Socket API circuit opened"));
+breaker.on("halfOpen", () => logger.info("Socket API circuit half-open"));
+breaker.on("close", () => logger.info("Socket API circuit closed"));
+class SocketApiService {
+}
+exports.SocketApiService = SocketApiService;
+_a = SocketApiService;
+SocketApiService.callSocketApi = (endpoint_1, ...args_1) => __awaiter(void 0, [endpoint_1, ...args_1], void 0, function* (endpoint, method = "GET", data) {
+    var _b, _c, _d, _e, _f, _g;
+    try {
+        const config = {
+            method: method,
+            url: `${process.env.SOCKET_API_URL}/${endpoint}`,
+            data: ["POST"].includes(method) ? data : undefined,
+            timeout: SOCKET_TIMEOUT_MS,
+        };
+        const response = yield breaker.fire(config);
+        // Log successful API call
+        logger.info(`Socket server call successful: ${config.url}`, {
+            responseStatus: response.status,
+            responseData: response.data,
+        });
+        // Optionally check if response is empty and throw an error
+        if (!response || response.status !== 200 || !response.data) {
+            throw new SocketApiError("No response from socket API", 500);
+        }
+        return response;
+    }
+    catch (error) {
+        // Log the error
+        logger.error(`Socket server call failed: ${error.message}`, {
+            error: error.stack,
+            endpoint,
+        });
+        if (error instanceof SocketApiError) {
+            throw error;
+        }
+        else if ((error === null || error === void 0 ? void 0 : error.code) === "EOPENBREAKER") {
+            throw new SocketApiError(`Socket API is temporarily unavailable #${endpoint}`, 503);
+        }
+        else if ((error === null || error === void 0 ? void 0 : error.code) === "ETIMEDOUT" ||
+            (error === null || error === void 0 ? void 0 : error.code) === "ECONNABORTED") {
+            throw new SocketApiError(`Socket API request timed out #${endpoint}`, 504);
+        }
+        else if (error.response) {
+            const errorMessage = ((_d = (_c = (_b = error === null || error === void 0 ? void 0 : error.response) === null || _b === void 0 ? void 0 : _b.data) === null || _c === void 0 ? void 0 : _c.error) === null || _d === void 0 ? void 0 : _d.message) ? (_g = (_f = (_e = error === null || error === void 0 ? void 0 : error.response) === null || _e === void 0 ? void 0 : _e.data) === null || _f === void 0 ? void 0 : _f.error) === null || _g === void 0 ? void 0 : _g.message : error === null || error === void 0 ? void 0 : error.message;
+            throw new SocketApiError(`Socket server: ${errorMessage}`, error.response.status);
+        }
+        else if (error.request) {
+            throw new SocketApiError((error === null || error === void 0 ? void 0 : error.message) || "Socket API request did not receive a response", 500);
+        }
+        else {
+            throw new SocketApiError(`Socket server call failed: ${error.message}`, 500);
+        }
+    }
+});

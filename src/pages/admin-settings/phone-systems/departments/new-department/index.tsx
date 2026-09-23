@@ -35,8 +35,17 @@ import { DEPARTMENT_ERROR_TYPES_MESSAGES, DEPARTMENT_TAB_CONSTANT } from './cons
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { requiredString } from '@/lib/schema';
-import { useGetSite } from '@/hooks/common';
+import { useGetIVR, useGetSite } from '@/hooks/common';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options';
+import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
+import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
 import { dedupeMembers } from '@/lib/queue-members';
+import {
+  EMPTY_MAILBOX,
+  departmentMailboxPayload,
+  readDepartmentMailbox,
+} from '@/lib/department-mailbox';
 
 const baseValueSchema = yup.object({
   label: yup.string(),
@@ -137,12 +146,23 @@ const TABS_ORDER = [
   DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION,
 ];
 
-const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyChange }: any) => {
+/* `initialStep` opens the drawer on a named step, the way the queue editor
+   opens on the tab in its URL. Absent means the first step, as before. */
+const NewDepartment = ({
+  rowData,
+  setDrawerState,
+  setTabData,
+  onCancel,
+  onDirtyChange,
+  initialStep,
+}: any) => {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const { user_info } = user || {};
   const isEdit = getObjectLength(rowData);
-  const [currentStep, setCurrentStep] = useState<string>(DEPARTMENT_TAB_CONSTANT.BASIC_INFORMATION);
+  const [currentStep, setCurrentStep] = useState<string>(
+    TABS_ORDER.includes(initialStep) ? initialStep : DEPARTMENT_TAB_CONSTANT.BASIC_INFORMATION,
+  );
   const [schemaContext, setSchemaContext] = useState<any>(null);
   const { forward_call_actions = {} } = rowData || {};
   const { data: dataSiteList, isLoading } = useGetSite();
@@ -169,6 +189,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
     name: '',
     description: '',
     extension: generateRandomExtension(),
+    /* C13. Null, not an empty shape: a group that sets nothing must be stored
+       exactly as it is today. */
+    routing_options: null,
     members: [],
     manager: {
       label: '',
@@ -190,6 +213,9 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
       personal: false,
     },
     timeout: DEPARTMENT_DEFAULT_TIMEOUT,
+    /* C10 / AUDIT D-12. Off for a brand new department, exactly as every
+       department on the platform is today. */
+    voicemail: EMPTY_MAILBOX,
     media: greetingsInitialState,
     // callerId: {
     //   enabled: false,
@@ -338,19 +364,65 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
     setValue('timeout', seeded, { shouldValidate: true });
   }, [companyDefaults, isEdit, formInstance, setValue]);
 
+  /* C13: which closed-hours control this screen may show. Same rule as the
+     office and the contact centre. */
+  const closedHours = closedHoursControls(useRoutingOptionsCapability());
+
+  /* C13: what a closed-hours configuration may point at. Menus come from the
+     real list, so "hears a menu" is never a control with nothing behind it. */
+  const { data: ivrMenus = [] } = useGetIVR();
+  const departmentMenus = (ivrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
+  const departmentDestinations = [
+    ...(watch('members') || []).map((member: any) => ({
+      label: `${member?.label || member?.name || member?.value} (extension)`,
+      value: String(member?.value || ''),
+      type: 'EXTENSION',
+    })),
+    ...departmentMenus,
+    { label: "This group's voicemail", value: String(watch('extension') || ''), type: 'VOICEMAIL' },
+    { label: 'Hang up', value: 'HANGUP', type: 'HANGUP' },
+  ].filter((option) => option.value);
+
   const stepLookUp: any = {
     [DEPARTMENT_TAB_CONSTANT.BASIC_INFORMATION]: (
       <DepartmentInfo {...{ isEdit, dataSiteList, isLoading }} />
     ),
     [DEPARTMENT_TAB_CONSTANT.SETTING_PERMISSIONS]: (
-      <CommonSettingPermission
-        isChooseTemplate={false}
-        data={{ settings: forward_call_actions }}
-        customClass="h-full min-h-0"
-        origin="department"
-      />
+      <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto">
+        <CommonSettingPermission
+          isChooseTemplate={false}
+          data={{ settings: forward_call_actions }}
+          customClass="min-h-0"
+          origin="department"
+          closedHoursOwnedElsewhere={!closedHours.legacyPickerVisible}
+        />
+        {/* C13: the closed-hours behaviour as a thing to set, not an absence.
+            Read-only, behind its own label, until the server reads it. */}
+        {closedHours.panelVisible ? (
+          <OpenClosedRouting
+            objectType="department"
+            objectId={rowData?.uuid || 'new'}
+            hours={watch('settings.operational_hours')}
+            timezone={watch('settings.operational_hours.regional.timezone.value')}
+            value={watch('routing_options')}
+            onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
+            operatorOptions={(watch('members') || []).map((member: any) => ({
+              label: `${member?.label || member?.name || member?.value} (${member?.value})`,
+              value: String(member?.value || ''),
+            }))}
+            destinationOptions={departmentDestinations}
+            menuOptions={departmentMenus}
+            readOnly={closedHours.panelReadOnly}
+            note={closedHours.note}
+          />
+        ) : null}
+      </div>
     ),
-    [DEPARTMENT_TAB_CONSTANT.ADD_MEMBER]: <AddMembers />,
+    [DEPARTMENT_TAB_CONSTANT.ADD_MEMBER]: <AddMembers groupId={rowData?.uuid || ''} />,
     [DEPARTMENT_TAB_CONSTANT.RING_STRETEGY]: <RingStrategy />,
     [DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION]: <Media />,
   };
@@ -365,12 +437,36 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
       ring_strategy,
       members,
       call_waiting,
+      routing_options,
+      voicemail,
       ...rest
     } = data || {};
     /* Keyed on the id, falling back to the extension. Keying on user_uuid alone
        collapsed the whole group to one person whenever the people list came
        back under the other id spelling and every member's was blank. */
     const uniqueMembers = dedupeMembers(members);
+    /* C13. Normalised, never the raw form value: configuring only the Closed
+       half used to persist a junk Open half. Written only once the server says
+       it reads the field. */
+    const c13 = closedHours.writesRoutingOptions
+      ? readRoutingOptions(routing_options)
+      : null;
+    /* Dual-write, so rolling the switch patch back cannot leave this group
+       with no closed-hours behaviour at all. */
+    const legacyClosed = {
+      type: settings?.operational_hours?.closed_hour_action?.type?.value,
+      value: settings?.operational_hours?.closed_hour_action?.value?.value,
+      enabled: settings?.operational_hours?.closed_hour_action?.enabled,
+      personal: settings?.operational_hours?.closed_hour_action?.personal,
+      type_label: settings?.operational_hours?.closed_hour_action?.type?.label,
+      value_label: settings?.operational_hours?.closed_hour_action?.value?.label,
+    };
+    /* N3: built over the block above, so `personal` survives the dual-write. */
+    const c13Legacy =
+      c13 && closedHours.writesLegacyAction ? legacyActionFromRouting(c13, legacyClosed) : null;
+    /* C10 / AUDIT D-12. null when this department has no mailbox, which is
+       every department on the platform today. */
+    const c10Mailbox = departmentMailboxPayload(voicemail);
     const payload = {
       site: JSON.stringify(site),
       forward_call_actions: {
@@ -381,15 +477,18 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
             ? getHolidaysPayload(settings?.operational_hours.holidays)
             : [],
           regional: settings?.operational_hours?.regional,
-          closed_hour_action: {
-            type: settings?.operational_hours?.closed_hour_action?.type?.value,
-            value: settings?.operational_hours?.closed_hour_action?.value?.value,
-            enabled: settings?.operational_hours?.closed_hour_action?.enabled,
-            personal: settings?.operational_hours?.closed_hour_action?.personal,
-            type_label: settings?.operational_hours?.closed_hour_action?.type?.label,
-            value_label: settings?.operational_hours?.closed_hour_action?.value?.label,
-          },
+          closed_hour_action: c13Legacy || legacyClosed,
         },
+        /* Omitted entirely when the admin has set neither side, so a group that
+           never opens this screen is stored exactly as it is today. */
+        ...(c13 ? { routing_options: c13 } : {}),
+        /* C10 / AUDIT D-12: the department's OWN mailbox, at the only place
+           `department_record` and `group_mailbox.py` look for it. Omitted
+           entirely when nobody has given this department one, so a department
+           that never touches this control is stored byte-identically to today.
+           Its no-answer failover below is untouched and stays the second
+           choice, exactly as the switch patch orders them. */
+        ...(c10Mailbox ? { voicemail: c10Mailbox } : {}),
         recording: settings?.recording,
         display_number: {
           incoming: settings?.display_number?.incoming,
@@ -458,6 +557,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
         display_number = {},
         transcription = false,
         ai_call_monitoring = false,
+        routing_options = null,
       } = forward_call_actions || {};
       const parsedMembers = typeof members === 'string' ? parseJSON(members) : members;
       const uniqueMembers = dedupeMembers(parsedMembers);
@@ -484,6 +584,11 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
           },
           personal: false,
         },
+        /* C13: the new field if this group has one, otherwise its existing
+           closed-hours destination read as a closed configuration. */
+        routing_options: initialRoutingOptions(routing_options, operational_hours),
+        /* C10 / AUDIT D-12: the department's own mailbox. Absent reads as off. */
+        voicemail: readDepartmentMailbox(forward_call_actions),
         settings: {
           operational_hours: {
             ...operational_hours,
