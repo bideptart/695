@@ -1,6 +1,7 @@
 # Nobody could create a call queue — what broke and what fixes it
 
-**Status: TESTED. Not merged, not deployed.** 23 September 2026.
+**Status: DEPLOYED to 104.194.8.181, 23 September 2026 11:23 UTC. Not merged.
+Not LIVE VERIFIED until a queue is created through the real website.**
 Branch `fix/queue-create-scope-20260923`.
 
 ## What you saw
@@ -83,9 +84,30 @@ is the half with the tests. The patch scripts mirror it.
 None of that is evidence about the running platform. It becomes LIVE VERIFIED
 when a queue is created through the real website.
 
-## To deploy — needs the owner's explicit approval
+## The deploy, as it happened
 
-Nothing below has been run on 181.
+Owner approved it on 23 September. On **104.194.8.181**:
+
+1. Pulled a replica of the live `dist` to 215 and applied the patch to the
+   replica. `scripts/module-load-gate.cjs` then **loaded all 141 modules the
+   service loads on start-up**: 0 failed. (Its `--control` run plants a fault in
+   `routers/IdentityRoute.js` **inside the replica it is given**, not in a
+   scratch copy as its header claims, and leaves it there. The replica was
+   re-pulled clean before the real run. Worth fixing in that script; not touched
+   here.)
+2. `python3 patch_queue_create_scope.py --apply` wrote the two files, each
+   behind a `.bak-queuecreate-20260923-112300` copy. The live bytes are
+   byte-identical (md5 `4e612644…`, `d8237725…`) to the tree that was load-tested.
+3. `pm2 reload default-api` at **11:23:55 UTC**. The files were written at
+   11:23:00, so the process is **newer than the files it loaded**. Restarts
+   234 → 235: one reload, no crash loop. Error log clean, route answering
+   (`POST /api/call-queue/save` unauthenticated → 401 from the auth layer, which
+   is the same answer its neighbour `/list` gives).
+
+Still to do: **LIVE VERIFIED** — create a queue through the website. And this
+branch is not merged into `main`.
+
+## The commands, for the record
 
 ```bash
 # 1. rehearse on a copy, and load every patched module before touching the live tree
