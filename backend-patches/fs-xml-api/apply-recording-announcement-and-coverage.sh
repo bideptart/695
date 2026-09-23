@@ -151,13 +151,20 @@ new = '''def recording_actions(company_uuid, direction=\"inbound\"):
     execute_on_answer instead - playing it inline would announce to the agent
     placing the call and leave the customer untold.
 
+    The \"::\" in playback::<path> is not cosmetic. Without it the playback
+    runs INLINE in the answer hook and blocks for the length of the clip,
+    which races the bridge hand-off and wedges carrier legs - eight of them
+    over eleven days. With it the switch queues the app as a private event
+    and the B-leg's own bridge thread plays it. Do not remove it. See
+    docs/DEFECT-RECORDING-NOTICE-ORPHANS-CARRIER-LEGS-2026-09-22.md.
+
     direction is \"inbound\" or \"outbound\". recording_announcement_path is read
     from config.lua by the notice; if the clip is missing the call still records
     and the switch logs a missing-file error rather than dropping the call.
     \"\"\"
     notice = (
         {\"application\": \"set\",
-         \"data\": \"execute_on_answer=playback \\${recording_announcement_path}\"}
+         \"data\": \"execute_on_answer=playback::\\${recording_announcement_path}\"}
         if direction == \"outbound\"
         else {\"application\": \"playback\", \"data\": \"\\${recording_announcement_path}\"}
     )

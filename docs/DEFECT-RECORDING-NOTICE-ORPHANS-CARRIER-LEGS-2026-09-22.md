@@ -287,3 +287,110 @@ the A-leg is hung up during the notice, after which **neither** leg survives —
 `uuid_exists` false for both and CDR rows written; and `show channels` filtered
 through `uuid_exists` before and after, because the raw count on this box is not
 trustworthy (40 rows, 17 real sessions, 23 orphan rows at the time of writing).
+
+---
+
+# CORRECTION AND FIX, 23 September 2026 — settled from the FreeSWITCH source
+
+The three items this document listed as NOT ESTABLISHED are now established, and
+**the recommendation above is refuted.** Source read at the exact build running on
+181: FreeSWITCH `1.10.12-release`, commit `a88d069d6f`, tag `v1.10.12` from
+`github.com/signalwire/freeswitch`. Files downloaded and grepped directly rather
+than summarised, with a positive control and an invented control on each file.
+
+*Process note: my first control failed — I searched `switch_channel.h` for
+`SWITCH_CHANNEL_EXECUTE_ON_ANSWER_VARIABLE` and got 0. The constant is real and is
+used at `switch_channel.c:3895`; I was looking in the wrong file. The control
+caught it, which is the whole point of having one.*
+
+## `execute_on_orphaned_bleg` would have made things WORSE. Do not use it.
+
+`switch_ivr_bridge.c:1014` fires it **only for an UNANSWERED leg**, and only as an
+**alternative** to hanging up:
+
+```c
+if (!switch_channel_test_flag(channel, CF_ANSWERED)) {
+    if (switch_channel_execute_on(channel, "execute_on_orphaned_bleg") == SWITCH_STATUS_SUCCESS) x++;
+    if (switch_channel_api_on(channel, "api_on_orphaned_bleg") == SWITCH_STATUS_SUCCESS) x++;
+    if (!x) switch_channel_hangup(channel, SWITCH_CAUSE_ORIGINATOR_CANCEL);
+```
+
+Three consequences, all against the earlier recommendation:
+
+1. **An unanswered orphan is already hung up with `ORIGINATOR_CANCEL` when no hook
+   is set.** The proposed `execute_on_orphaned_bleg=hangup ORIGINATOR_CANCEL` buys
+   nothing that the switch does not already do.
+2. **Setting the hook SUPPRESSES that automatic hangup** (`if (!x)`). Any
+   non-hangup value would *create* orphans rather than clear them.
+3. **It cannot apply to our eight anyway** — they all answered; they completed a
+   playback. The originate-side site (`switch_ivr_originate.c:3847`) fires only
+   under `CF_XFER_ZOMBIE`, an attended-transfer case that is not ours either.
+
+`uuid_broadcast` is also not needed, so the `${uuid}`-expansion worry is moot.
+
+## The fix: `playback::<path>` instead of `playback <path>`
+
+`switch_channel_execute_on_value()` (`switch_channel.c:3733`) parses the variable's
+value, and a bare `::` sets `bg`, which sends it to the **async** dispatcher:
+
+```c
+} else if (*p == ':' && (*(p+1) == ':')) { bg++; break; }
+...
+if (bg) status = switch_core_session_execute_application_async(channel->session, app, arg);
+else    status = switch_core_session_execute_application(channel->session, app, arg);
+```
+
+The async form splits app from argument on that same `::` and **queues** the app
+instead of running it (`switch_core_session.c`):
+
+```c
+if (!arg && strstr(app, "::")) { ... arg = arp + 2; }
+...
+switch_core_session_queue_private_event(session, &execute_event, SWITCH_FALSE);
+```
+
+So the answer hook returns immediately. **The cause is removed, not worked around.**
+
+## Why the notice still plays — the question that had to be settled
+
+A queued event nobody dequeues would be **worse** than a wedge: a silent
+compliance failure instead of a visible stuck call. It is dequeued.
+`audio_bridge_thread()` parses its own session's private events mid-bridge
+(`switch_ivr_bridge.c:558`):
+
+```c
+if (read_frame_count > DEFAULT_LEAD_FRAMES && switch_channel_media_ack(chan_a)
+    && switch_core_session_private_event_count(session_a)) {
+        ... INDICATE_UNBRIDGE; switch_ivr_parse_next_event(session_a); INDICATE_BRIDGE ...
+```
+
+and **both legs run that function as their own `session_a`** — the A-leg directly
+(`switch_ivr_bridge.c:1794`), the B-leg via `CS_EXCHANGE_MEDIA` →
+`audio_bridge_on_exchange_media()` → `audio_bridge_thread(NULL, b_leg)`
+(`switch_ivr_bridge.c:979`). That unbridge/parse/bridge cycle is the switch's own
+designed way to run an application on a bridged leg — the same machinery
+`uuid_broadcast` uses.
+
+`CF_BLOCK_BROADCAST_UNTIL_MEDIA`, which the async path sets, is not a hazard here:
+the dequeue condition already requires `switch_channel_media_ack`, and this fires
+on answer, when media is up.
+
+## What is built
+
+| File | What |
+|---|---|
+| `backend-patches/fs-xml-api/patch_recording_notice_async.py` | both sites, anchored, idempotent, `.bak` first, refuses a wrong target, and **warns if pointed at the stale `running/` snapshot** |
+| `backend-patches/fs-xml-api/test_recording_notice_async.py` | 14 checks that **run the patched functions** via `ast` and assert the actions list FreeSWITCH receives — plus the control: the same assertions FAIL on the unpatched file |
+| `apply-recording-announcement-and-coverage.sh` | fixed — **it would have re-introduced the defect if re-run**, which is the more dangerous half |
+| `README-recording-announcement-and-coverage.md` | says the `::` is load-bearing, so nobody tidies it away |
+
+Proven against the live file: `/opt/fs-xml-api-1.2.5/dialplan_service.py`, sha256
+`b3ecd55ffacfed8a`, md5 `22be917025c0fb7b`, 310231 bytes, mtime 2026-09-21
+14:02:59, path confirmed from the systemd unit's own `ExecStart`.
+
+**Not deployed, and not to be deployed casually.** `fs-xml-api` serves the dialplan
+for every call on the platform and was written to three times by other hands
+between 21 and 22 September. It also still needs one real outbound call to confirm
+the called party hears the notice — the source says it will, and a real call is
+what makes it LIVE VERIFIED. Status: **CLAIMED**, tests passing, awaiting an
+independent auditor and a real call.
