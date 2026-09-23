@@ -22,6 +22,15 @@ assert.match(bar, /'Parking…'\s*:\s*'Park'/, 'park remains in the live control
 assert.match(bar, />More</, 'more remains in the live control bar');
 assert.match(bar, /Hang up/, 'hang up remains in the live control bar');
 
+const cardsStart = source.indexOf('const LiveCallCards =');
+assert.notEqual(cardsStart, -1, 'live call card renderer exists');
+const cardsEnd = source.indexOf('/* ------------------------------------------------------------ enrichment', cardsStart);
+const cards = source.slice(cardsStart, cardsEnd);
+assert.match(cards, /ordered\.map\(\(leg, index\)/, 'every genuine live session receives its own card');
+assert.match(cards, /dialpad\.unmuteCall\(leg\.id\)[\s\S]*dialpad\.muteCall\(leg\.id\)/, 'each call card owns mute and unmute controls');
+assert.match(cards, /dialpad\.endCall\(leg\.id\)/, 'each call card owns its hang-up control');
+assert.match(cards, /dialpad\.switchActiveSession\(leg\.id\)[\s\S]*dialpad\.holdCall\(leg\.id\)/, 'each call card can be selected or held independently');
+
 const transferStart = source.indexOf('const started = dialpad.handleTransfer(type, target);');
 assert.ok(transferStart > transferPanel, 'transfer start result is checked by the stage');
 const transferStartBlock = source.slice(transferStart, transferStart + 300);
@@ -30,8 +39,10 @@ assert.match(transferStartBlock, /if \(started\)[\s\S]*setTransfer\(null\)/, 'pa
 const transferSource = readFileSync(join(__dirname, '../src/pages/phone/console/transfer-panel.tsx'), 'utf8');
 assert.match(transferSource, /const started = onTransfer\(t, type\);\s*if \(!started\) return false;/, 'failed transfer start does not announce success');
 assert.match(source, /dialpad\.cancelSpeakFirstTransfer\(\)/, 'consult Cancel uses the tracked consult session instead of raw number matching');
-assert.match(bar, /recordingStatusError[\s\S]*'Recording unavailable'/, 'record button exposes an unavailable switch status');
-assert.match(bar, /recordingStatusError !== null[\s\S]*'Checking recording…'/, 'record button does not claim Off before switch confirmation');
+assert.match(bar, /recordingControl\.recording[\s\S]*console-recording-pill/, 'automatic recording is visible in the live bar');
+assert.match(bar, /className=\{recordingControl\.recording \? 'recording'/, 'record button turns red from effective recording state');
+assert.doesNotMatch(bar, /Recording unavailable|Checking recording/, 'transient status errors do not replace the recording control');
+assert.match(bar, />Transfer<\/button>[\s\S]*className="merge"/, 'transfer and the single top merge control remain available together');
 const adapter = readFileSync(join(__dirname, '../src/pages/phone/console/copilot-adapter.ts'), 'utf8');
-assert.match(adapter, /k: 'Recording'[\s\S]*'Unavailable'[\s\S]*'Checking…'/, 'line health does not claim recording is Off when status is unknown');
-console.log('phone-panel-nonblocking: 19 passed, 0 failed');
+assert.match(adapter, /k: 'Recording'[\s\S]*effectiveRecording \? 'On' : 'Off'/, 'line health uses the effective policy-aware recording state');
+console.log('phone-panel-nonblocking: 25 passed, 0 failed');
