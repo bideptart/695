@@ -52,8 +52,13 @@ same table is in ../RESCUE-HANGUP-EVIDENCE.md with its controls.
                                                                   i=b_leg_uuid|bLeg
                                                                   Uuid (BROWSER)
                                                                   |ge(a,r) (derived)
-  remove-call-conf    removeCallToConf    uuid_kill               uniqueId (browser)   V2: conference
-                                                                                       member + tenant
+  remove-call-conf    removeCallToConf    uuid_kill               uniqueId (browser)   CA-Q6, 23 Sep: NOT
+                                                                                       edited here - today's
+                                                                                       live bytes forward it
+                                                                                       to section-07's
+                                                                                       confMemberControl,
+                                                                                       whose own gate already
+                                                                                       refuses on mismatch
   call-transfer       transferUuid        uuid_transfer           uuid|call_uuid|      NO - separate lane.
                                                                   callUuid|uniqueId    socket-api DOES stamp
                                                                   (browser)            domain+value here and
@@ -139,12 +144,25 @@ THE DECISION
      refuses, `null` is every contact centre, `[]` is none, a list is those,
      and the queue comes off the LIVE CHANNEL, never from the browser.
 
-  remove-call-conf (D-A5) runs steps 1 and then three tests taken off SWITCH
-  STATE, never a browser claim: the target must BE a member of that conference
-  (`conferenceMembers` in the store, keyed by confId); that member's domain
-  must equal the stamped tenant; and the requester's extension must itself
-  appear among the members. Removing yourself is always allowed. An empty
-  member list is `conference-unreadable`: report allows, enforce refuses.
+  remove-call-conf (D-A5) is NOT edited by this revision. CA-Q6, 23 Sep 2026:
+  today's live bytes (md5 3b77824f70499e575aaccdf566b028fd, 218,207 bytes,
+  08:56:44, a deliberate deploy from codex/multileg-controls-20260922) already
+  rewrote `removeCallToConf` to a one-line forward -
+  `static async removeCallToConf(e){return this.confMemberControl(
+  Object.assign({},e,{action:"drop"}))}` - onto section 7's
+  `confMemberControl`, whose own gate REFUSES on a tenant mismatch
+  (`requester-not-in-conference`) before any switch command runs. A second
+  gate on `removeCallToConf` here would be a second source of truth for the
+  same decision on the same call, so this revision does not add one. The old
+  ungated body survives unreachable as `removeCallToConf_UNGATED_DO_NOT_CALL`,
+  proof the forward is real and not a name coincidence.
+  `decideConfRemoval` (below) stays in the guard, UNUSED: it is not wired into
+  `removeCallToConf` and nothing on this bundle calls it. It is kept, not
+  deleted, because it is already fully tested against real conference-member
+  shapes and stands ready if CA-Q6 is ever revisited - deleting tested,
+  correct logic to save bytes when the risk is a second gate, not a missing
+  one, is the wrong trade. It costs nothing at runtime: an unused function in
+  a closure that is never called is never evaluated.
 
 TWO SWITCHES, both default report, anything but the exact word `enforce` is
 report: `HANGUP_TENANT_ENFORCE` for steps 1-4 and the conference tests,
@@ -178,10 +196,12 @@ PRE_KILL = ');Ne(l,...s),console.log("CallController.hangupUuid request:"'
 # ---------------------------------------------------------------- anchor B3
 KILL_LOOP = 'for(const e of s){const t={command:"uuid_kill",arg:`${e} NORMAL_CLEARING`,fsServer:n};'
 
-# ---------------------------------------------------------------- anchor B4
-CONF_REMOVE = ('static async removeCallToConf(e){const n=null==e?void 0:e.fsServer,'
-               't={command:"uuid_kill",arg:`${null==e?void 0:e.uniqueId} NORMAL_CLEARING `,fsServer:n};'
-               'o.ESLController.event(t)}')
+# anchor B4 (CONF_REMOVE) retired 23 Sep 2026, CA-Q6: today's live bytes already
+# rewrote removeCallToConf to forward to section-07's confMemberControl, so the
+# old ungated body this anchor matched is gone. See CONF_REMOVE_FORWARD below.
+
+# Positive control that the forward is real: today's live bytes.
+CONF_REMOVE_FORWARD = 'static async removeCallToConf(e){return this.confMemberControl('
 
 GUARD = (
     "/*MCM_HANGUP_GUARD_SNIPPET_START*/"
@@ -366,14 +386,10 @@ CALL = (
 
 NEW_KILL_LOOP = 'for(const e of mcmKill){const t={command:"uuid_kill",arg:`${e} NORMAL_CLEARING`,fsServer:n};'
 
-NEW_CONF_REMOVE = (
-    "static async removeCallToConf(e){const n=null==e?void 0:e.fsServer;"
-    "/*" + MARKER + "*/const mcmOk=await __mcmHangup.decideConfRemoval({data:e,"
-    "members:Le(String((e&&e.confId)||\"\").trim()),monitor:c&&c.__mcmMonitor});"
-    "if(!mcmOk.allow)return;"
-    "const t={command:\"uuid_kill\",arg:`${null==e?void 0:e.uniqueId} NORMAL_CLEARING `,fsServer:n};"
-    "o.ESLController.event(t)}"
-)
+# No NEW_CONF_REMOVE, no 4th edit. CA-Q6, 23 Sep 2026: removeCallToConf already
+# forwards to section-07's confMemberControl on today's live bytes, and that
+# gate already refuses a tenant mismatch before any switch command runs. This
+# revision must not add a second gate on removeCallToConf.
 
 SPEC = {
     "marker": MARKER,
@@ -382,19 +398,31 @@ SPEC = {
     "target": "index.js",
     # Informational. The live file moved on 21 Sep 14:03; require_md5 is what refuses.
     "expected_md5": "1d1c58dc0c1da978fae1f559970d5753",
+    # THE BASE PIN. 23 Sep 2026: today's live bytes (3b77824f..., 218,207 bytes,
+    # 08:56:44, a codex/multileg-controls deploy) with e10 applied, MEASURED.
+    # The two 21/22 Sep pins are kept as documented history of earlier bases;
+    # neither is the base this revision now ships against.
     "require_md5": [
+        "80a34e2ba23e1a6b67307ad1b4d9a29b",
         "0bb599e1e1ba91775e760d24c22143e3",
         "9c308f797e2ea3149a9ab77b0aa5afe9",
     ],
     "require_md5_notes": {
-        "0bb599e1e1ba91775e760d24c22143e3": "the 21 Sep 14:03 live bytes with e10 applied",
-        "9c308f797e2ea3149a9ab77b0aa5afe9": "the 15 Sep pinned replica with e10 applied",
+        "80a34e2ba23e1a6b67307ad1b4d9a29b":
+            "181 on 23 Sep 08:56:44 (3b77824f..., codex/multileg-controls deploy) with e10 applied, measured",
+        "0bb599e1e1ba91775e760d24c22143e3": "the 21 Sep 14:03 live bytes with e10 applied (history)",
+        "9c308f797e2ea3149a9ab77b0aa5afe9": "the 15 Sep pinned replica with e10 applied (history)",
     },
     "anchors": [
         (CLASS_HEAD, 1),
         (PRE_KILL, 1),
         (KILL_LOOP, 1),
-        (CONF_REMOVE, 1),
+        # removeCallToConf is not edited here (CA-Q6): prove the forward is
+        # real, and prove the old ungated body is unreachable dead code, not
+        # silently missing.
+        (CONF_REMOVE_FORWARD, 1),
+        ("MCM_CONF_MEMBER_CTL_START", 1),
+        ("removeCallToConf_UNGATED_DO_NOT_CALL", 1),
         # The browser-supplied second uuid this revision exists for.
         ("e.b_leg_uuid||e.bLegUuid||ge(a,r)", 1),
         # The conference member list resolver, module 551 local.
@@ -407,7 +435,10 @@ SPEC = {
         # Positive controls in the same file.
         ("sip_h_X-Domain", 16),
         ("cc_queue_id", 4),
-        ("uuid_kill", 2),
+        # Today's live bytes already carry a 3rd uuid_kill (removeCallToConf's
+        # forward target inside confMemberControl, section 07). Not this
+        # revision's edit, but its count must be measured, not assumed.
+        ("uuid_kill", 3),
         ("MCM_MONITOR_SNIPPET_START", 1),
         # V1 of this edit must not be on the bundle: it decides on one uuid and
         # would run before this one, allowing what this one refuses.
@@ -421,7 +452,6 @@ SPEC = {
         ("the hang-up guard, self-contained beside CallController", CLASS_HEAD, GUARD + CLASS_HEAD, 1),
         ("decide EVERY target before the tracker update", PRE_KILL, CALL, 1),
         ("kill only the targets that passed", KILL_LOOP, NEW_KILL_LOOP, 1),
-        ("prove the conference member before removing them", CONF_REMOVE, NEW_CONF_REMOVE, 1),
     ],
     "install": [],
     "guard_keys": [],

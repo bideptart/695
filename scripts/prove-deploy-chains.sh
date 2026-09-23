@@ -1004,9 +1004,29 @@ fi
 
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
-note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
+note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> (e19 REFUSES, see below)."
+note "  23 Sep 2026: re-staged from live-bytes-181/20260923T1150Z, a dated read"
+note "  of 3b77824f70499e575aaccdf566b028fd (218,207 bytes, mtime 08:56:44), the"
+note "  codex/multileg-controls deploy. The base this run picked for every OTHER"
+note "  service ($(basename "$LIVE")) stays in place; only esl-manager's own"
+note "  file is re-staged here, on top of it."
+ESL_2309="$BP/live-bytes-181/20260923T1150Z/opt/esl-manager/lib/index.js"
+if [ -f "$ESL_2309" ]; then
+  cp -p "$ESL_2309" "$R/esl-manager/lib/index.js"
+  check "esl-manager re-staged from 20260923T1150Z" "3b77824f70499e575aaccdf566b028fd" \
+    "$(md5 "$R/esl-manager/lib/index.js")"
+  # $ORIG was snapshotted from the $LIVE-based replica BEFORE this re-stage, so
+  # it must be updated too or section 6's "byte-for-byte back" check compares
+  # the post-rollback file against the WRONG baseline and fails on a file that
+  # is actually fine.
+  cp -p "$R/esl-manager/lib/index.js" "$ORIG/esl-manager/lib/index.js"
+else
+  note "  REFUSED: no backend-patches/live-bytes-181/20260923T1150Z esl-manager fixture on disk."
+  note "           Falling back to $(basename "$LIVE")'s own esl-manager read."
+  FAIL=$((FAIL + 1))
+fi
 hop "e10 esl monitor reach" "esl-manager/lib/index.js" \
-  "1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
+  "3b77824f70499e575aaccdf566b028fd 1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
 hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \
@@ -1015,9 +1035,23 @@ roll bash "$SAPI/apply-esl-hangup-tenant.sh" --rollback --root "$R/esl-manager/l
 hop "e17 esl callctl tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-callctl-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-callctl-tenant.sh" --rollback --root "$R/esl-manager/lib"
-hop "e19 esl transcript tenant" "esl-manager/lib/index.js" "-" \
+# e19 REFUSES on today's base, and correctly so: CA-Q6 closed the analogous
+# question for e15's removeCallToConf edit (dropped, 23 Sep), but e19's Row 9
+# (OLD_CONFMEM, "our tenant proof in front of the other lane's member
+# decision") targets confMemberControl too, and today's deploy rewrote that
+# function's body. anchors_ok() refuses the WHOLE spec rather than silently
+# apply seven of eight edits, so this is asserted as a REFUSAL, not a hop, and
+# no rollback is queued for it - it was never applied. See CA-Q6's follow-on in
+# the builder's report and docs/DEPLOY-CHAINS-RC2-2026-09-21.md section 3.
+# The label matches deploy-order.json's exercised_as exactly: this package WAS
+# driven by this run (the patcher ran for real, on real bytes) even though the
+# outcome is a refusal, not a hop, so a synthetic no-movement row is recorded
+# for the completeness check too.
+esl19_before="$(md5 "$R/esl-manager/lib/index.js")"
+refuse "e19 esl transcript tenant" \
+  "esl-manager/lib/index.js" "3" \
   bash "$SAPI/apply-esl-transcript-tenant.sh" --apply --root "$R/esl-manager/lib"
-roll bash "$SAPI/apply-esl-transcript-tenant.sh" --rollback --root "$R/esl-manager/lib"
+ladder_row "e19 esl transcript tenant" "esl-manager/lib/index.js" "$esl19_before" "$esl19_before"
 
 head2 "2. tenant-api"
 hop "c2-recordings-scope tenant-api" "tenant-api/dist/routers/api.js" \

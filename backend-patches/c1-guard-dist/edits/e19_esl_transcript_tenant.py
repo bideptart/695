@@ -421,11 +421,17 @@ SPEC = {
     # THE CHAIN PIN. ONE base, and that is measured: the 15 Sep pinned replica
     # carries `confMemberControl` 0 times (control: `static async startTrans` 1
     # in both), so no 15 Sep chain can satisfy anchor T9.
+    # 23 Sep 2026: today's base is measured after e10+e15+e17, and kept as
+    # history beside the 21 Sep pin. See the CONFMEM note below: this require_md5
+    # is necessary but NOT sufficient on today's bytes - anchor T9 also fails.
     "require_md5": [
+        "f3c89ff3524e7ea0e2616aa396de7844",
         "07109d3b50df7f94c908ce2941734155",
     ],
     "require_md5_notes": {
-        "07109d3b50df7f94c908ce2941734155": "the 21 Sep 14:03 live bytes with e10, e15 and e17 applied",
+        "f3c89ff3524e7ea0e2616aa396de7844":
+            "181 on 23 Sep 08:56:44 (3b77824f..., codex/multileg-controls deploy) with e10+e15+e17 applied, measured",
+        "07109d3b50df7f94c908ce2941734155": "the 21 Sep 14:03 live bytes with e10, e15 and e17 applied (history)",
     },
     "anchors": [
         (CLASS_HEAD, 1),
@@ -434,13 +440,27 @@ SPEC = {
         (OLD_STOP, 1),
         (OLD_RESTART, 1),
         (OLD_QUEUE, 1),
+        # CA-Q6 FOLLOW-ON, 23 Sep 2026, NOT YET DECIDED: today's live deploy
+        # (3b77824f...) also rewrote confMemberControl's own body - it no
+        # longer calls `__mcmConfCtl.decide(` the way this anchor expects, it
+        # calls it as `__mcmConfCtl.decide(Le(...),req)` from inside a
+        # normalised `req` object, and it already refuses on `!d.ok` before any
+        # switch command. THIS ANCHOR IS THEREFORE EXPECTED TO MISS on today's
+        # bytes, and the whole apply REFUSES rather than silently no-op the
+        # Row 9 edit. Row 9 (our tenant proof in front of their decision) is
+        # NOT re-cut here: whether it is still needed now that section 7's own
+        # gate looks like it genuinely refuses is the same class of question
+        # CA-Q6 answered for removeCallToConf, and this lane was not given that
+        # decision for confMemberControl. Flagged for the owner/orchestrator,
+        # not decided unilaterally. See the builder's report.
         (OLD_CONFMEM, 1),
         # e17 must already be on the file: the conference gate reuses its decision.
         ("MCM_CALLCTL_TENANT_ESL_V1", 7),
         ("const __mcmCallCtl=(function(){", 1),
         ("decideAct:decideAct", 1),
         # e15 and e10 must already be on the file.
-        ("MCM_HANGUP_TENANT_ESL_V2", 3),
+        # 2, not 3: CA-Q6 dropped e15's 4th edit. Measured, not assumed.
+        ("MCM_HANGUP_TENANT_ESL_V2", 2),
         ("MCM_C2_ESL_MONITOR_REACH_V1", 1),
         # The module-926 bindings the transcript guard reaches lazily.
         ("i.ESLController.event", 10),
