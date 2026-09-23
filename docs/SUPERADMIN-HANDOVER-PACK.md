@@ -4,7 +4,7 @@
 ours stands today measured on the server, every item with the test that proves
 it, how the work gets done, and the decisions needed to start.
 
-**21 September 2026** · For the development team · Thirteen sections, one
+**21 September 2026** · For the development team · Seventeen sections, one
 document · **Nothing here is CONFIRMED**
 
 ---
@@ -13,7 +13,7 @@ document · **Nothing here is CONFIRMED**
 
 Everything in this document lives **above** the customer account. A customer gets
 a company, offices, departments, contact centres and people, and hands out roles
-among themselves; that is Section 4's pack and it is not repeated here. This pack
+among themselves; that is the customer-account pack and it is not repeated here. This pack
 is the other side of the wall: **the business that sells those accounts.** Signing
 a customer up, putting them on a plan, giving them numbers, metering what they
 use, pricing it, knowing what it cost us, invoicing it, collecting it, stopping
@@ -333,7 +333,220 @@ a draft before issue.
 
 ---
 
-# 3 · How a platform decision is resolved
+# 3 · The target architecture
+
+Three new services and one new database. **Nothing that exists is replaced.**
+Every addition below is an extension of something already running, and the
+reason each one exists is written next to it.
+
+## X.1 The principles the build must follow
+
+1. **One writer per fact.** `central-identity` owns the person;
+   `central-company-profile` owns the company row. Extend them. Never add a
+   second writer of the same field.
+2. **Money is append-only.** A charge, a rated row, a cost row and a ledger
+   entry are never updated and never deleted. A correction is a new row.
+3. **The write path and the read path are separate.** No report ever fans out
+   across the tenant databases at request time.
+4. **Metering before billing.** Nothing is billed that was not first metered as
+   an immutable event carrying an idempotency key.
+5. **Authorise every route, not every screen.** Hiding a menu item is not
+   access control.
+6. **Fail closed.** Copy the decision order already written in
+   `helpers/adminScope.ts`.
+7. **Honest labels.** A control that does nothing yet says so on the screen.
+8. **Evidence with every claim**, naming the host it came from.
+
+## X.2 The shape of the system
+
+```
+                  ┌──────────────────────────────────────────┐
+                  │  admin-portal   React + Vite             │
+                  │  permission-aware nav · saved views      │
+                  │  admin-unified.mycountrymobile.com       │
+                  └───────────────┬──────────────────────────┘
+                                  │ HTTPS · platform token + scope
+                  ┌───────────────▼──────────────────────────┐
+                  │  admin-api                        NEW    │
+                  │  authN · authZ per route · audit ·       │
+                  │  idempotency · rate limit · aggregation  │
+                  └──┬───────────┬───────────┬───────────┬───┘
+                     │           │           │           │
+       ┌─────────────▼──┐ ┌──────▼──────┐ ┌──▼────────┐ ┌▼───────────┐
+       │ default-api    │ │ billing-core│ │ reporting │ │ central-*  │
+       │ EXISTING       │ │        NEW  │ │      NEW  │ │ EXISTING   │
+       │ tenant ops     │ │ plans       │ │ rollups   │ │ identity   │
+       │ numbers        │ │ charging    │ │ exports   │ │ company    │
+       │ provisioning   │ │ cost        │ │ scheduled │ │ policy     │
+       │ 126 admin rts  │ │ invoicing   │ │  reports  │ │ outbox     │
+       └────────┬───────┘ └──────┬──────┘ └─────┬─────┘ └──────┬─────┘
+                │                │              │              │
+ ┌──────────────▼────────────────▼──────────────▼──────────────▼──────┐
+ │  Data on 181                                                        │
+ │  MySQL   83 tenant databases (UNCHANGED) + NEW  mcm_control         │
+ │  MongoDB AI sessions + livekit_agent_daily_analytics (UNCHANGED)    │
+ │  NEW     fact_* rollup tables inside mcm_control                    │
+ │  Redis   idempotency keys · entitlement cache · live counters       │
+ └──────────────────────────────┬─────────────────────────────────────┘
+                                │
+ ┌──────────────────────────────▼─────────────────────────────────────┐
+ │  Ingest                                                       NEW  │
+ │  existing: cdr-ingest.py → call_history → usage-meter.py           │
+ │  to add:   SMS · DID orders · AI sessions · carrier invoices ·     │
+ │            payment webhooks                                        │
+ └────────────────────────────────────────────────────────────────────┘
+```
+
+## X.3 Why a separate `admin-api` rather than more routes on `default-api`
+
+- **One place to enforce authorisation, audit and idempotency**, instead of
+  retro-fitting 126 existing route handlers one at a time.
+- **`default-api` is the customer API, and it shares a box with the switch.** A
+  superadmin report must not be able to exhaust the connection pool that
+  customers' calls depend on. `tenantDb()` makes that a live risk today.
+- It lets the commercial work start **without touching any `central-*` service**,
+  which Section 9's reconciliation has not yet cleared.
+
+The 126 existing routes keep working: `admin-api` proxies them unchanged for one
+release, then they migrate one screen at a time, each gaining a permission key
+as it moves.
+
+## X.4 The control database — `mcm_control`
+
+One shared MySQL schema on 181. **Not per tenant**: these are business-wide
+facts. Every money table is append-only.
+
+### Plans, subscriptions and entitlements
+
+| Table | Key columns |
+|---|---|
+| `plan` | `uuid`, `code`, `name`, `product_line`, `is_public`, `archived_at` |
+| `plan_version` | `plan_uuid`, `version`, `effective_from`, `effective_to`, `status` (draft/active/retired), `published_by`, `published_at`, `currency`, `billing_period`, `base_price`, `commitment_months` |
+| `plan_entitlement` | `plan_version_uuid`, `key`, `limit_type` (hard/soft/unlimited), `included_qty`, `overage_price`, `unit` |
+| `plan_rate_binding` | `plan_version_uuid`, `service` (CALL/SMS/MMS/FAX/DID), `direction`, `ratecard_uuid` |
+| `addon`, `addon_version` | The same version shape as plans |
+| `subscription` | `company_uuid`, `plan_version_uuid`, `quantity`, `status` (trial/active/past_due/suspended/cancelled), `current_period_start`, `current_period_end`, `trial_ends_at` |
+| `subscription_item` | `subscription_uuid`, `addon_version_uuid`, `quantity` |
+| `subscription_change` | Append-only: every plan move, with actor and reason |
+
+**Why versions.** Today a `plan_uuid` column on the company row is the whole
+model, and editing a plan silently re-prices every customer already on it. A
+customer must stay bound to the version they bought. That is grandfathering, and
+no enterprise agreement is signed without it.
+
+### Metering, rating, charging
+
+| Table | Key columns |
+|---|---|
+| `usage_event` | `company_uuid`, `service`, `event_time`, `quantity`, `unit`, `source` (freeswitch/sms/ai/did), `source_ref`, **`idempotency_key` UNIQUE**, `raw` JSON — append-only |
+| `rated_usage` | `usage_event_uuid`, `subscription_uuid`, `ratecard_uuid`, `rate_applied`, `billable_qty`, `sell_amount`, `currency`, `rating_version` — append-only |
+| `rating_snapshot` | The existing `usage_meter_rating_snapshots` shape: `evidence_version`, `snapshot_sha256`, `snapshot_json`, `observed_at` |
+| `charge_event` | `rated_usage_uuid`, `wallet_txn_uuid`, `charged_at`, `reversal_of` — the missing Stage 4 |
+
+The existing `usage_meter` table **is** `rated_usage` in an earlier form. The
+migration is to widen it, not to replace it, and to keep writing the snapshots.
+
+### Cost
+
+| Table | Key columns |
+|---|---|
+| `cost_rate_card`, `cost_rate` | The buy-side mirror: `vendor`, `dialprefix`, `destination`, `cost`, `billing_increment`, `effective_from` |
+| `cogs_event` | `usage_event_uuid`, `company_uuid`, `cost_type`, `vendor`, `cost_amount`, `currency`, `source` (estimated/vendor_invoice), `reconciled_at` — append-only |
+| `vendor_price_book` | `vendor`, `sku` (e.g. `gpt-4o:input`, `tts:per_1k_chars`), `unit`, `unit_price`, `effective_from` |
+| `vendor_invoice`, `vendor_invoice_line` | The supplier's own bill, imported, so estimate can be reconciled against actual |
+
+### Finance
+
+| Table | Key columns |
+|---|---|
+| `invoice` | `company_uuid`, `number`, `status` (draft/issued/paid/part_paid/overdue/void), `period_start`, `period_end`, `subtotal`, `tax`, `total`, `currency`, `due_at`, `issued_at` |
+| `invoice_line` | `type` (subscription/usage/addon/did/one_off/credit), `description`, `qty`, `unit_price`, `amount`, `rated_usage_ref`, `tax_calculation_id` |
+| `ledger_entry` | Double entry: `account`, `company_uuid`, `debit`, `credit`, `currency`, `ref_type`, `ref_uuid`, `posted_at` — append-only, never edited |
+| `credit_note` | `invoice_uuid`, `amount`, `reason`, `approved_by` |
+| `dunning_state` | `company_uuid`, `stage`, `attempts`, `next_action_at`, `suspended_at` |
+| `wallet_transaction` | Balance movements, append-only, **idempotent on the source reference** |
+
+### Governance
+
+| Table | Key columns |
+|---|---|
+| `admin_user` | `email`, `status`, `mfa_enrolled_at`, `last_login_at` |
+| `admin_role`, `admin_permission` | `role_code`, `permission_key`, `effect` (allow/deny) |
+| `admin_grant` | `admin_uuid`, `role_uuid`, `scope` (all / organisation list / company list), `granted_by`, `expires_at` |
+| `admin_action_audit` | `admin_uuid`, `permission_key`, `route`, `method`, `target_type`, `target_uuid`, `company_uuid`, `before` JSON, `after` JSON, `outcome`, `status_code`, `client_ip` — append-only, kept seven years |
+| `impersonation_session` | `admin_uuid`, `company_uuid`, `user_uuid`, `reason`, `ticket_ref`, `started_at`, `expires_at`, `ended_at`, `actions_count` |
+| `approval_request` | The two-person rule: `kind`, `payload`, `requested_by`, `approved_by`, `state` |
+
+## X.5 How cross-tenant reporting works
+
+The part most likely to be got wrong, so it is prescribed rather than suggested.
+
+**Forbidden:** a report endpoint that loops over the tenant databases at request
+time. `tenantDb()` opens a **new connection pool on every call**; 83 pools will
+take down the box that carries live calls.
+
+**Required — three layers:**
+
+1. **Collect.** Producers write `usage_event` rows through the ingest API with an
+   idempotency key derived from the natural key — call uuid plus leg, message id,
+   AI session id. Re-delivery is then free. `cdr-ingest.py` already proves this
+   pattern works; extend it rather than inventing a second one.
+2. **Roll up.** Scheduled jobs build `fact_daily_company_usage`,
+   `fact_daily_company_revenue`, `fact_daily_company_cost`,
+   `fact_daily_platform_summary`, `fact_daily_carrier_quality` and
+   `fact_daily_ai_usage`. One row per company per day per service. Each rollup is
+   **idempotent for a given day** — re-running a day replaces it. A `rollup_run`
+   table holds the watermark, row counts and duration.
+3. **Serve.** Every report endpoint reads only `fact_*`. Nothing else.
+
+**Real time, where it genuinely matters** — live calls, registrations, spend
+against a cap — comes from Redis counters updated on the ingest path, never from
+the facts.
+
+**Do not over-build this.** Around 1,700 calls a day. MySQL rollup tables carry
+that for years. **No Kafka, no ClickHouse, no data lake.** If sustained ingest
+passes roughly 50 events a second, revisit it — and say so in writing first.
+
+## X.6 API conventions for everything new
+
+- `/api/v1/...`, versioned from the first commit. A response shape is never
+  changed in place.
+- Every list endpoint takes `page`, `limit` (max 200) and `sort`; cursor
+  pagination above 10,000 rows.
+- Every mutating endpoint accepts `Idempotency-Key` and honours it for 24 hours.
+  The auto-recharge defect in the register is exactly what this prevents.
+- **Every endpoint declares exactly one `permission_key`**, checked in middleware
+  before the handler runs. A handler with no declared key **must stop the service
+  from starting** — a missing check should break the build, not leak.
+- **`X-ORG-ID` stops being trusted.** Scope comes from `admin_grant`. A header
+  naming an organisation the caller has no grant for returns **403**, and the
+  attempt is audited.
+- Errors as `problem+json` with a stable `code` and a `trace_id`.
+- Money as **integer minor units with an explicit currency**. Never a float.
+- Time in UTC in storage and on the wire; the viewer's zone only at render.
+
+## X.7 The front end
+
+Both portals stay React + Vite. What `admin-portal` needs added:
+
+- **A permission-aware shell.** Navigation and actions render from the
+  permissions the API returned for this administrator. No hard-coded menus —
+  which is also what fixes the two working screens currently missing from the
+  navigation.
+- **One table component** behind every list: server-side paging, sort, column
+  chooser, saved views, and export that goes through the async export API rather
+  than the browser assembling a large file.
+- **A `<NotYetActive>` badge.** One component, used on every control that does
+  not work yet — starting with the Cost, Charge and Profit columns.
+- **A global company switcher** with a recent list and keyboard access.
+- **Design tokens and a component library**, so the provider portal and the
+  tenant platform stop diverging visually.
+- Route-level code splitting; first contentful paint under two seconds cold.
+- **WCAG 2.1 AA and keyboard-complete.** Support staff live in this tool all day.
+
+---
+
+# 4 · How a platform decision is resolved
 
 Two cascades. Neither exists today; both must be **one function with one test
 suite**, not a check scattered through 126 route handlers.
@@ -382,7 +595,7 @@ tested separately from everything else in this document.
 
 ---
 
-# 4 · The shape of the platform
+# 5 · The shape of the platform
 
 ```
 organisation  (website_settings — brand/reseller boundary; ONE exists today)
@@ -419,7 +632,7 @@ row.
 
 ---
 
-# 5 · Who may do what — two axes, not a list of roles
+# 6 · Who may do what — two axes, not a list of roles
 
 ## The mistake to avoid
 
@@ -501,7 +714,7 @@ this time".
 | `company:[…]` | Named customers only — the shape a reseller's own staff would get |
 
 There is one organisation and 83 companies today, so the axis looks unnecessary.
-**Build it anyway.** The reseller decision (Section 14) turns on it, and
+**Build it anyway.** The reseller decision (Section 16) turns on it, and
 retrofitting scope is far harder than carrying an unused column.
 
 ## Four rules that close almost every hole
@@ -527,7 +740,7 @@ incident that is the only question anyone asks.
 
 ---
 
-# 6 · How a price is decided
+# 7 · How a price is decided
 
 Our cascade — already implemented — written out so nobody re-derives it:
 
@@ -557,7 +770,7 @@ Our cascade — already implemented — written out so nobody re-derives it:
 
 ---
 
-# 7 · How cost is decided — the mirror that does not exist
+# 8 · How cost is decided — the mirror that does not exist
 
 The largest single gap on the platform, and the reason no margin figure on any
 screen can be trusted.
@@ -596,9 +809,9 @@ until cost exists.
 
 ---
 
-# 8 · What is already built and not yet live
+# 9 · What is already built and not yet live
 
-**Read this section before quoting for anything in Section 10.** A great deal of
+**Read this section before scoping anything in Section 12.** A great deal of
 the work in this pack may already exist. It is not missing — it is *stranded*,
 in five separate holding areas that nobody can reconcile against each other.
 
@@ -655,7 +868,7 @@ September. The `dist` directory itself was last **built** on **16 September at
   and any developer told to "just redeploy" will cause an incident.
 
 > **Rule for the incoming team, before any other rule.** Do not rebuild and
-> redeploy any service from source until the reconciliation in Section 10, Wave
+> redeploy any service from source until the reconciliation in Section 12, Wave
 > One is complete and signed off. A clean build today is a security regression.
 
 ## 8.3 Where the two front ends stand
@@ -719,7 +932,7 @@ been costing this project weeks.
 
 ---
 
-# 9 · The functionality register
+# 10 · The functionality register
 
 What the platform side must be able to do, what exists, and whether anything acts
 on it. **"Does anything act on it" is the column people skip and the one that
@@ -727,7 +940,7 @@ matters** — a setting that saves and is read by nothing is not a feature, and 
 the screen does not say so it is worse than absent.
 
 Key: **Works** · **Partly** · **Inert** (present, nothing acts on it) ·
-**Missing** · **Stranded** (built, not live — see Section 8)
+**Missing** · **Stranded** (built, not live — see Section 9)
 
 ## A · Platform and tenants
 
@@ -847,7 +1060,27 @@ Key: **Works** · **Partly** · **Inert** (present, nothing acts on it) ·
 
 ---
 
-# 10 · What to build, in order
+# 11 · Non-functional requirements
+
+Measured targets, not aspirations. Each one is a thing the vendor is held to.
+
+| Area | Requirement |
+|---|---|
+| **Availability** | Provider portal 99.5%. It must remain possible to **suspend a customer while the portal is degraded** — the enforcement path cannot depend on the user interface |
+| **Performance** | Any dashboard tile p95 under 800 ms over a 13-month window; any list p95 under 1.5 s; an export of a million rows is asynchronous with progress and an expiring link |
+| **Correctness of money** | Integer minor units end to end. Every rated row carries its snapshot. A re-run of any batch produces no duplicate and no missing row |
+| **Data retention** | `usage_event` 25 months hot then archived; `admin_action_audit` seven years; recordings per the retention policy; **a deleted company's database is dealt with deliberately** — today 11 survive their owners |
+| **Backup and recovery** | `mcm_control` joins the existing nightly path (21:30 UTC to `/home/mysql` on 181, copied to 215). RPO 24 hours, RTO 4 hours, and **a restore tested once a quarter and the test written down** |
+| **Security** | Platform MFA mandatory; IP allowlist on the provider portal; **a signing key separate from customer tokens**; 30-minute idle session; no personal data in logs or URLs |
+| **Observability** | Structured JSON logs carrying `trace_id`; request-rate, error-rate and duration per route; alerts on rollup lag, ingest gap, failed-payment rate, negative margin, carrier ASR drop, enforcement failure and any spike in 403s |
+| **Auditability** | Every platform action and every refusal recorded, including reads of recordings and exports containing personal data |
+| **Compliance posture** | The governance tables exist so that a future SOC 2 or ISO 27001 audit is possible. Design for it now; do not certify now |
+| **Environments** | dev → staging → production, with **a staging environment that is not 181**. Standing it up is part of Wave One, because the testing in the security section is unsafe on the box carrying live calls |
+| **Supportability** | Every service in version control, every deployment through one locked path, every release rollback-able by a documented procedure that has been rehearsed |
+
+---
+
+# 12 · What to build, in order
 
 **There are no dates in this section, deliberately.** The owner has stated there
 is no estimated timeline. What matters is the order, because each wave unblocks
@@ -874,10 +1107,10 @@ Until that gate is passed, **nobody rebuilds anything in production.**
 
 ## Wave Two — the two gates everything else waits on
 
-- **W2.1 — Platform identity (Section 5).** Permission keys, roles, grants,
+- **W2.1 — Platform identity (Section 6).** Permission keys, roles, grants,
   scope, MFA, the audit log, governed impersonation, the two-person rule. Every
   later screen and endpoint hangs off this.
-- **W2.2 — Enforcement (Section 3.2).** Suspension and wallet must be able to
+- **W2.2 — Enforcement (Section 4.2).** Suspension and wallet must be able to
   refuse a call at the switch. This is also the thing that makes W3 safe: you
   cannot switch on charging until you can stop a customer who does not pay.
 
@@ -910,7 +1143,7 @@ Until that gate is passed, **nobody rebuilds anything in production.**
 
 ---
 
-# 11 · Every item, with the test that proves it
+# 13 · Every item, with the test that proves it
 
 Each item carries a **proof** and a **control**. The control is not optional: a
 zero proves nothing on this platform until the same test finds something you know
@@ -1018,7 +1251,7 @@ gets 200 on its own recording, and that read is audited too.
 
 ---
 
-# 12 · Security, load and stress work before production
+# 14 · Security, load and stress work before production
 
 This section is a requirement on the vendor, not a suggestion, and none of it may
 be waived because a date is close.
@@ -1079,12 +1312,12 @@ every test in this section is unsafe to run on the box that carries live calls.
 
 ---
 
-# 13 · How this gets done, and what "done" means
+# 15 · How this gets done, and what "done" means
 
 ## The single most important fact before anybody writes code
 
 **A rebuild from source today would silently revert 516 hand-patches in
-production, including the security ones.** Section 8 is not background reading.
+production, including the security ones.** Section 9 is not background reading.
 
 ## Six gates. An item is finished when all six are true.
 
@@ -1140,7 +1373,7 @@ a pushed branch plus a written handover.
 
 ---
 
-# 14 · Decisions and approvals — sign once
+# 16 · Decisions and approvals — sign once
 
 | # | Decision | Recommendation |
 |---|---|---|
@@ -1151,11 +1384,12 @@ a pushed branch plus a written handover.
 | 5 | **Reseller in or out of version one** | Out. Keep the scope axis; defer the feature; label the two screens honestly |
 | 6 | **Who holds break-glass**, and who is alerted when it is used | Two named people, and the owner alerted every time |
 | 7 | **Retention: does deleting a company delete its database?** 11 orphans today | Decide, then build it either way |
-| 8 | **Budget envelope** | Tell us the envelope and we will cut the scope to fit and say exactly what was cut |
 
 ---
 
-## What this is built on
+---
+
+# 17 · What this is built on
 
 **Measured on the server, 21 September 2026.** `134.119.214.215` ("215") — all
 source. `104.194.8.181` ("181") — everything that runs: 30 pm2 services, 6
