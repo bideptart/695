@@ -404,7 +404,7 @@ def main(argv=None):
         raise SystemExit("REFUSING: %s does not exist." % router)
 
     if args.rollback:
-        return rollback(router)
+        return rollback(router, args.accept_md5)
 
     current = read(router)
     current_md5 = md5_of(router)
@@ -486,7 +486,7 @@ def main(argv=None):
     return 0
 
 
-def rollback(router):
+def rollback(router, accept_md5=None):
     directory = os.path.dirname(router) or "."
     prefix = os.path.basename(router) + ".bak-c14-policy-parity-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -498,12 +498,18 @@ def rollback(router):
     print("restoring %s" % newest)
     print("md5       %s" % backup_md5)
 
+    # Same --accept-md5 escape hatch as c4/c13/c10: a hop applied on a
+    # re-cut base leaves a backup whose md5 is not KNOWN_MD5, and only the
+    # operator who named that base at --apply time may name it again here.
+    allowed = KNOWN_GOOD_MD5S + ((accept_md5,) if accept_md5 else ())
     """PHASE ONE: the backup is the file this patcher replaced, or nothing
     moves. Checked before a single byte is written."""
-    if backup_md5 not in KNOWN_GOOD_MD5S:
+    if backup_md5 not in allowed:
         print("REFUSING: that backup's md5 is not one this patcher replaced (%s).\n"
-              "Restoring it would install bytes nobody has looked at."
-              % ", ".join(KNOWN_GOOD_MD5S))
+              "Restoring it would install bytes nobody has looked at.\n"
+              "If this patch was applied on a re-cut base with --accept-md5, roll\n"
+              "back with the same --accept-md5 %s."
+              % (", ".join(KNOWN_GOOD_MD5S), backup_md5))
         return 3
 
     if MARKER not in read(router):
