@@ -1133,3 +1133,63 @@ lines, md5 `22be917025c0fb7b5d84f815a3f76630`; 215's mirror is 6,755 lines, md5
 that is the Auditor's word, not mine. Every claim names the host it came from, and
 every absence claim carries the control that proves the search could have found
 something.*
+
+---
+
+## Addendum, 23 September 2026 — half of §6b is already built, and the two documents each missed a twin
+
+**Not my work.** Reported by the session working `security/lane-u-did-list-auth-20260920`
+after I flagged §3.1 and §5.3 to them. Recorded here because this document cites
+`docs/AUDIT-NUMBERS-2026-09-20.md` §6b, and anyone reading §6b as six pieces of
+fresh work would be wrong. **CLAIMED, not CONFIRMED** — it is a document-to-patch
+mapping plus one live structural check on 181, and none of it was tested
+cross-tenant, which would need the owner's say-so.
+
+### §6b's six against Lane K's built patch (`security/lane-k-tenant-isolation-20260920`, `11ad2592`)
+
+| Route | State |
+|---|---|
+| `POST /api/did/call-forwarding` | **covered** — two edits, pre-read and write |
+| `POST /api/did/remove-forward-call-actions` | **covered** — pre-read scoped |
+| `GET /api/numbers/release/:uuid` | **covered** — scoped write, 404 on miss |
+| `DELETE /api/did/delete-did/:did_number` | **not covered** — see the twin below |
+| `POST /api/did/remove-assign-did` | **not covered** (`unassignDidNumber`, `DidController.js:71`) |
+| `POST /api/did/assign-did/:uuid` (person) | **not covered** (`DidController.js:1007`) |
+
+Of the three platform-wide `User.update({caller_id: null})` writes, `DidController.js:883`
+and `:1091` are covered; `DidwwController.js:506` is not.
+
+### The twin-route gap — the part worth acting on
+
+There are **two** delete-did routes, on two routers, backed by two different
+controller copies that both define `deleteDIDNumber`:
+
+| Router | Route | Controller |
+|---|---|---|
+| `didRoute.js:37` | `DELETE /api/did/delete-did/:did_number` | `DidwwController.deleteDIDNumber` |
+| `didWRoute.js:42` | `DELETE /api/didw/delete-did/:did_number` | `DidwwControllerOwn.deleteDIDNumber` |
+
+**Lane K patched `DidwwControllerOwn` — the `/api/didw` one. §6b cites
+`DidwwController.js:503-505` — the `/api/did` one.** Each document caught a
+different twin and neither mentions the other exists. Both copies still carry one
+unscoped `caller_id: null` write (1 each, against an invented-string control of 0
+on the same file).
+
+So Lane K's `deleteDIDNumber` edit is **not inert** — it is bound and real. It
+simply covers the sibling route rather than the one §6b named.
+
+### A seventh that §6b does not carry
+
+Lane K found `addDidToReceptionist` in `AIController.js`, which §6b omits. Lane K
+calls it the sharpest of the set: it points **another company's number at the
+caller's own AI agent**, redirecting that company's live inbound calls rather than
+merely breaking them. Presenting §6b as the complete set drops this one in the gap
+between the two documents.
+
+### What this does and does not say
+
+"Not covered" means Lane K's patch does not touch that path. **It does not mean
+the path was proven exploitable** — nobody has tested any of these cross-tenant.
+The reporting session is not picking this up as a build; it belongs to whoever owns
+Lane K. My §5.3 three-live-numbers finding and the unassign/routing split are
+outside what they looked at and they explicitly did not speak to them.
