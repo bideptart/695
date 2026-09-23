@@ -122,6 +122,57 @@ Two things were found while fixing them, and are fixed too:
 Each lane defaulted to its own throwaway container and port. Everything now
 defaults to `pa-test-int` on `127.0.0.1:33620`, and every override still works.
 
+### 3.6 The rehearsal's defect: the audit chain never wrote under its own grants
+
+The dress rehearsal of 23 September (`docs/REHEARSAL-2026-09-23.md`) found the
+biggest thing wrong with this service: `src/services/audit.ts:211` serialised
+the hash chain with `SELECT ... FOR UPDATE`, and MySQL 8.0.13+ requires the
+`UPDATE` privilege for **any** locking read — even one that writes nothing.
+`scripts/mysql-audit-grants.sql` correctly grants the service user only
+`SELECT, INSERT` on `admin_action_audit` (contract 3.4, D-PA1-1). Under those
+grants, in a real deployment, **every** audit write failed with MySQL error
+1142, was caught, logged to stderr and swallowed — the request itself still
+answered its normal 2xx/4xx, and `npm run verify-chain` reported `CHAIN
+INTACT` on a table that had never accepted a row. Nobody would notice without
+watching the process log at the exact moment.
+
+**Fixed two ways:**
+
+1. **No more locking read.** `writeAudit` now serialises the chain with a
+   MySQL named lock — `GET_LOCK`/`RELEASE_LOCK` on a dedicated connection,
+   scoped per table, released in `finally` (`withAuditChainLock` in
+   `src/core/single-instance.ts`, built on the same primitive
+   `acquireJobLock` uses) — plus a **plain** `SELECT row_hash ... LIMIT 1`
+   with no locking clause. Only `SELECT` and `INSERT` are needed now, which is
+   exactly what the append-only grant gives. `recording_access_log` and
+   `ledger_entry` never used `FOR UPDATE` (grepped across `src/`), so nothing
+   else needed this.
+2. **Fail closed.** The old design wrote the audit row after the response had
+   already gone to the wire (`res.on('finish')`), which is why a failed write
+   could only be logged, never acted on. `auditWriter` now patches
+   `res.json` so the row is written **before** anything is sent: on success
+   the real body goes out; on failure the caller gets `500
+   {"error":{"code":"AUDIT_UNAVAILABLE"}}` instead, for every gated route,
+   reads included, and for login and the one-time-passcode step too (both are
+   `public: true` but still audited). The one exception is `GET /health`
+   (`skipAudit: true` on the route), which never touches the audit table at
+   all — a liveness probe cannot depend on it. The one route that streams its
+   body directly instead of calling `res.json` (`GET /reports/export` and
+   `/reports/export-pii`) calls the same gate itself, before the first CSV
+   byte goes out, via the exported `auditGate()`.
+3. **`npm run verify-chain` no longer gives false comfort on an empty table.**
+   `rows checked: 0` now prints `NO ROWS` and exits **2** (a warning, not
+   proof of anything — an empty chain is trivially intact) instead of
+   printing `CHAIN INTACT`.
+
+`tests/integration/int-audit-grants-2026-09-23.test.ts` is the test the
+rehearsal proved was missing: it creates the databases, migrates as root,
+applies `scripts/mysql-audit-grants.sql` **unmodified**, then runs the whole
+server as the generated `platform_api` user — not root, which every earlier
+suite used — and proves both the write now succeeds under those grants and
+that a broken grant (`REVOKE INSERT` mid-test) produces a 500, not a silent
+gap, with a control proving the grant, not the route, was what changed.
+
 ---
 
 ## 4. The cross-lane wiring the lanes deliberately left open

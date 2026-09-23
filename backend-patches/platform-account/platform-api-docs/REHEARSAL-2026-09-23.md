@@ -161,6 +161,20 @@ whoever fixes it should decide whether to drop `FOR UPDATE` in favour of the
 existing in-process `chain` promise plus a different cross-process lock, or to
 grant the minimum privilege MySQL actually requires for a locking read.
 
+**Fixed in `df7cae47d5e24a48f386a15c5d5154945f79deb0`.** `FOR UPDATE` is gone,
+replaced by a named `GET_LOCK`/`RELEASE_LOCK` (`withAuditChainLock` in
+`src/core/single-instance.ts`) plus a plain `SELECT`, which needs only the
+`SELECT, INSERT` the append-only grant already gives. The service also now
+fails closed: a request whose audit row cannot be written is refused `500
+AUDIT_UNAVAILABLE` instead of answering normally with a silent gap in the
+log, for every gated route including reads and login, health excepted.
+`npm run verify-chain` on an empty table now prints `NO ROWS` and exits 2
+instead of the misleading `CHAIN INTACT` seen at C6c above.
+`tests/integration/int-audit-grants-2026-09-23.test.ts` reruns this
+rehearsal's own C4/C6 steps under the generated `platform_api` grants —
+migrated as root, grants applied unmodified — and passes; see `HANDOVER.md`
+§3.6. TESTED by the builder; not yet CONFIRMED by an independent auditor.
+
 ---
 
 ## What 181 will need that 215 did not
