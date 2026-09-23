@@ -3445,6 +3445,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       const shouldStartRecording = !sessionState.isRecording;
       const action = shouldStartRecording ? 'start' : 'stop';
+      const showRecordingError = (message: string) => {
+        setLastError(message);
+        handleAlert({ text: message, type: 'error' });
+      };
       // The SIP Call-ID FreeSWITCH stores as sip_call_id, so the server can find
       // this exact live channel. DTMF does not survive this WebRTC path, so the
       // Record button asks the server to toggle recording instead of sending a tone.
@@ -3479,7 +3483,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
               return;
             }
             patchSession(sessionId, { recordingPending: null });
-            setLastError(
+            showRecordingError(
               result?.message ||
                 (shouldStartRecording
                   ? 'Unable to start recording'
@@ -3488,11 +3492,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           })
           .catch((error: any) => {
             patchSession(sessionId, { recordingPending: null });
-            setLastError(error?.message || 'Unable to toggle recording');
+            showRecordingError(error?.message || 'Unable to toggle recording');
           });
       } catch (error: any) {
         patchSession(sessionId, { recordingPending: null });
-        setLastError(error?.message || 'Unable to toggle recording');
+        showRecordingError(error?.message || 'Unable to toggle recording');
       }
     },
     [patchSession, sessions],
