@@ -47,30 +47,30 @@
   "cost": [
     {
       "type": "MONTHLY",
-      "original_price": 155,
+      "original_price": 99,
       "discount": 0,
       "discount_price": 0,
       "discount_enabled": false
     },
     {
       "type": "QUARTERLY",
-      "original_price": 465,
+      "original_price": 297,
       "discount": 0,
       "discount_price": 0,
       "discount_enabled": false
     },
     {
       "type": "SIX_MONTH",
-      "original_price": 930,
+      "original_price": 594,
       "discount": 0,
       "discount_price": 0,
       "discount_enabled": false
     },
     {
       "type": "YEARLY",
-      "original_price": 1860,
-      "discount": 16,
-      "discount_price": 1560,
+      "original_price": 1188,
+      "discount": 14,
+      "discount_price": 1020,
       "discount_enabled": true
     }
   ],
@@ -185,7 +185,7 @@
       "campaign": {
         "access": {
           "POWER_DIALER": true,
-          "PREDICTIVE_DIALER": true,
+          "PREDICTIVE_DIALER": false,
           "PROGRESSIVE_DIALER": true
         },
         "action": {
@@ -355,8 +355,8 @@
       }
     }
   },
-  "plan_name": "Sales dialer Premium",
-  "description": "Adds predictive pacing with abandon-rate control, and a live campaign monitor.",
+  "plan_name": "Sell Advanced",
+  "description": "Adds progressive pacing and the compliance rules an outbound floor is held to.",
   "is_default": 0,
   "is_trial": 0,
   "trial_period": 0,
@@ -385,21 +385,20 @@
   "custom_plan": "No",
   "show_on_pricing": 1,
   "sort_order": 0,
-  "is_popular": 0,
+  "is_popular": 1,
   "trial_requires_card": "N",
   "pricing_bullets": [
-    "Everything in Sales dialer Advanced",
-    "Predictive campaigns with abandon-rate control",
-    "A floor predictive will not run below",
-    "Live campaign monitor",
-    "Screen capture",
-    "Dedicated onboarding"
+    "Everything in Sell Essentials",
+    "Progressive campaigns",
+    "Answering machine detection",
+    "Calling-hour compliance, do-not-call and blocked lists",
+    "Attempt limits, retry rules and consent-only dialling"
   ],
   "product_line": "SELL",
-  "tier": "Premium",
-  "tier_rank": 3,
+  "tier": "Advanced",
+  "tier_rank": 2,
   "billing_model": "PER_SEAT",
   "pool_size": null,
-  "min_seats": 5,
+  "min_seats": 3,
   "status": "A"
 }

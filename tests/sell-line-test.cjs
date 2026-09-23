@@ -139,7 +139,7 @@ const sell = (o) => ({
   cost: o.cost || cost(o.monthly ?? 0, (o.monthly ?? 0) * 12),
 });
 
-const dialerOf = (rows) => live.productsFromPlans(rows).find((p) => p.id === 'sales-dialer');
+const dialerOf = (rows) => live.productsFromPlans(rows).find((p) => p.id === 'sell');
 const tierOf = (rows, name) => (dialerOf(rows) || { tiers: [] }).tiers.find((x) => x.name === name);
 
 /* The ladder as the records are expected to carry it once they are renamed. */

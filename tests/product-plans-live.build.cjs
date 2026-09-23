@@ -230,7 +230,7 @@ var PRODUCTS = [
   },
   {
     id: "dialer",
-    name: "Sales dialer",
+    name: "Sell",
     summary: "Outbound campaigns \u2014 work a list, keep the talking time, log every outcome.",
     note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. Preview, progressive and predictive are settings on a campaign rather than plans of their own: a rung decides which pacing you may switch on, and you switch it on campaign by campaign. The seat price is quoted on your volume: tell us your list size and how many agents.",
     includedMinutesPerSeat: 2e3,
@@ -344,19 +344,19 @@ var PRODUCTS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
 var PRODUCT_NAME = {
   BUSINESS: "Business phone",
   CX: "Support",
   SUPPORT: "Contact centre",
-  SELL: "Sales dialer",
-  AI: "AI agent"
+  SELL: "Sell",
+  AI: "AI agents"
 };
 var PRODUCT_BLURB = {
   BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
   CX: "A contact centre with real-time AI, for a team whose job is answering customers.",
   SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
-  SELL: "Dial through a list, keep the talking time, log every outcome.",
+  SELL: "Work an outbound list, keep the talking time, and log every outcome.",
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The
@@ -369,7 +369,7 @@ var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
   CX: "support",
   SUPPORT: "contact-centre",
-  SELL: "sales-dialer",
+  SELL: "sell",
   AI: "ai-agent"
 };
 var SLUG_TO_PRODUCT = (() => {
@@ -379,6 +379,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
   out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";

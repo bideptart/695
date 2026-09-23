@@ -6,7 +6,7 @@ set -euo pipefail
 API="${API:-https://api2.mycountrymobile.com/api}"
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128 Safari/537.36'
 : "${ADMIN_TOKEN:?set ADMIN_TOKEN to a super-admin JWT}"
-FILES="${FILES:-cx-records/support-essentials.json cx-records/support-advanced.json cx-records/support-premium.json sell-records/sales-dialer-essentials.json sell-records/sales-dialer-advanced.json sell-records/sales-dialer-premium.json}"
+FILES="${FILES:-cx-records/support-essentials.json cx-records/support-advanced.json cx-records/support-premium.json sell-records/sell-essentials.json sell-records/sell-advanced.json sell-records/sell-premium.json}"
 for f in $FILES; do
   name=$(python3 -c "import json;print(json.load(open('$f'))['plan_name'])")
   if [ "${APPLY:-0}" != "1" ]; then echo "  would POST $API/admin/plan/create  <- $f  ($name)"; continue; fi
