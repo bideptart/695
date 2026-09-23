@@ -145,6 +145,24 @@ the live system. That comes only after your approvals, one step at a time.
 What is ready for you now: **A1** — the script is written, its check has run on
 181 (43 files found, control passed, nothing changed). Say yes and I run it.
 
+## 23 September — brought level with `main`; still all ten confirmed
+
+The shared code branch `main` had moved on, so `main` was merged **into** the
+platform-account branch (no history rewriting, so every audited commit keeps
+its identity). Three pricing files conflicted; none belonged to this programme;
+all now match `main`, and the branch builds cleanly. The auditor re-ran the two
+lanes that live in this repository after the merge: **PA-5 and PA-10 stay
+CONFIRMED**, no new harness failure. The other eight lanes live in other
+repositories whose confirmed commits did not change.
+
+Three housekeeping facts: (1) a programme orchestrator session now sequences
+Sections 5–8 and routes deploy approvals — your answers to A1–C4 go through it;
+(2) a different session added three "charge-ledger option A" commits to the
+metering repository this morning, after the confirmed commit — they are
+**unaudited** and not part of this plan; (3) the exact deploy commands are now
+written out, one host and one rollback per line, none run:
+`backend-patches/platform-account/deploy-steps/DEPLOY-COMMANDS.md`.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
