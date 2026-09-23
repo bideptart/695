@@ -1358,6 +1358,80 @@ check "the switch rollback restores the pre-patch bytes" "0" "$?"
 python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
 check "both C4/C13 argument orders read the same target" "0" "$?"
 
+# All six step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2), on the newest
+# dated live-bytes-181 read of the router, then rolled back in exact reverse.
+note ""
+note "  the router ladder, on the newest dated live read:"
+sed -n '/^base /,/^LADDER RESTORED/p' "$LOGS/switch-chain.log" | sed 's/^/    /'
+grep -q "^LADDER c12room exit=0" "$LOGS/switch-chain.log"
+check "the full 6-package ladder reaches hop 5 (c12-room-operators)" "0" "$?"
+grep -q "LADDER py_compile OK on the full-ladder file" "$LOGS/switch-chain.log"
+check "the full-ladder file compiles" "0" "$?"
+grep -q "LADDER RESTORED to base: yes" "$LOGS/switch-chain.log"
+check "the full ladder rolls back in exact reverse to the base md5" "0" "$?"
+grep -q "LADDER no installed files left behind: yes" "$LOGS/switch-chain.log"
+check "no file the ladder installed is left behind after rollback" "0" "$?"
+
+head2 "5a. the python module-load gate, on the fully-ladder replica"
+# node --check has no python equivalent claim: py_compile proves the file
+# PARSES, not that it LOADS. Build a fresh full-ladder replica (same base
+# run-switch-chain.sh picked) and import it for real, pymysql stubbed.
+# dialplan_service.py does `from channel_limit import ...` etc. at module
+# scope, so the sibling *.py files it lives beside on 181 must sit next to it
+# too, or the gate reports an ImportError that is really "fixture
+# incomplete", not a defect in the six packages. None of the six packages
+# WRITE those siblings (git status confirms - the ladder only touches
+# dialplan_service.py, routing_options.py, group_mailbox.py,
+# c12_caller_id_name.py, c12_room_members.py) so per COMMON-RULES they are
+# not committed here; they are read from the scratch replica named in the
+# brief, overridable with MCM_FSX_SIBLINGS_DIR.
+FSXSIB="${MCM_FSX_SIBLINGS_DIR:-$ROOT/../fsx-live}"
+FSXG="$WORK/fsxml-gate"
+under_work "$FSXG"
+rm -rf "$FSXG"; mkdir -p "$FSXG"
+FSXSRC="$(ls -1 "$BP"/live-bytes-181/*/opt/fs-xml-api-1.2.5/dialplan_service.py 2>/dev/null | sort | tail -1)"
+cp "$FSXSRC" "$FSXG/dialplan_service.py"
+FSXSIBCOUNT=0
+if [ -d "$FSXSIB" ]; then
+  for sib in call_waiting.py campaign_connect.py channel_limit.py consent_notice.py \
+             mwi.py person_endpoints.py queue_media.py toll_fraud.py voicemail_inbox.py; do
+    if [ -f "$FSXSIB/$sib" ]; then
+      cp "$FSXSIB/$sib" "$FSXG/$sib"
+      FSXSIBCOUNT=$((FSXSIBCOUNT + 1))
+    fi
+  done
+fi
+if [ "$FSXSIBCOUNT" -eq 0 ]; then
+  note "  REFUSED: no fs-xml-api sibling-module replica at $FSXSIB (MCM_FSX_SIBLINGS_DIR)."
+  note "           dialplan_service.py imports these at module scope; the gate cannot run without them."
+  FAIL=$((FAIL + 1))
+else
+FSXM() { md5sum "$FSXG/dialplan_service.py" | cut -d' ' -f1; }
+FB=$(FSXM); python3 "$BP/switch/c4-office-hours-resolved/patch_office_hours_resolved.py" "$FSXG/dialplan_service.py" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c4.log" 2>&1
+FB=$(FSXM); python3 "$BP/switch/c13-open-closed-routing/patch_routing_options.py" "$FSXG/dialplan_service.py" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c13.log" 2>&1
+FB=$(FSXM); python3 "$BP/switch/c14-switch-policy-parity/patch_switch_policy_parity.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c14.log" 2>&1
+FB=$(FSXM); python3 "$BP/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c10.log" 2>&1
+python3 "$BP/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12name.log" 2>&1
+python3 "$BP/fs-xml-api/c12-room-operators/apply-c12-room-operators.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12room.log" 2>&1
+for f in dialplan_service.py routing_options.py group_mailbox.py c12_caller_id_name.py c12_room_members.py; do
+  python3 -m py_compile "$FSXG/$f" > "$LOGS/fsxg-pycompile-$f.log" 2>&1
+  check "  py_compile: $f" "0" "$?"
+done
+python3 "$ROOT/scripts/python-module-load-gate.py" "$FSXG" --service fs-xml-api > "$LOGS/fsxg-gate.log" 2>&1
+GRC2=$?
+sed 's/^/  /' "$LOGS/fsxg-gate.log"
+check "fs-xml-api: dialplan_service.py imports for real on the fully-ladder replica" "0" "$GRC2"
+
+python3 "$ROOT/scripts/python-module-load-gate.py" "$FSXG" --service fs-xml-api --control \
+  > "$LOGS/fsxg-gate-control.log" 2>&1
+sed 's/^/  /' "$LOGS/fsxg-gate-control.log"
+check "  CONTROL: a planted NameError FAILS the gate" "0" "$?"
+grep -q "py_compile.*exit 0" "$LOGS/fsxg-gate-control.log"
+check "  and py_compile passed on that same planted file" "0" "$?"
+grep -q "NameError" "$LOGS/fsxg-gate-control.log"
+check "  and the gate names the error the router died of" "0" "$?"
+fi
+
 # ---------------------------------------------------------------------------
 # AUDIT D-A10. `default-api/c13-routing-options` was in the deploy ORDER and in
 # neither this script nor DEPLOY-CHAINS, so a developer following the byte
