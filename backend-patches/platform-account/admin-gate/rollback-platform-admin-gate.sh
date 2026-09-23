@@ -48,25 +48,28 @@ m = json.load(open(manifest_path))
 print("stamp:    %s   written %s" % (m["stamp"], m.get("written_at", "?")))
 
 # 0. cross-check the manifest against the static list BEFORE touching anything.
-manifest_files = [entry["path"] for entry in m.get("files", [])]
+# D-PA2-12: a subset manifest (a real partial apply) is accepted; only a file outside the static list refuses.
+def entry_paths(entries, label):
+    try:
+        return [e["path"] for e in entries]
+    except (TypeError, KeyError):
+        print("REFUSED: manifest '%s' entries are malformed" % label, file=sys.stderr)
+        sys.exit(1)
+
+manifest_files = entry_paths(m.get("files", []), "files")
 outside_static = sorted(set(manifest_files) - set(static_files))
 if outside_static:
     print("REFUSED: the manifest names a file the static list does not own: %s"
           % ", ".join(outside_static), file=sys.stderr)
     sys.exit(1)
-if manifest_files and sorted(manifest_files) != sorted(static_files):
-    missing = sorted(set(static_files) - set(manifest_files))
-    print("REFUSED: the static list names a file the manifest does not: %s"
-          % ", ".join(missing), file=sys.stderr)
-    sys.exit(1)
 
-for entry in m.get("module", []):
-    p = entry["path"]
+manifest_module_paths = entry_paths(m.get("module", []), "module")
+for p in manifest_module_paths:
     if not any(p == s or p.startswith(s + "/") for s in static_module):
         print("REFUSED: the manifest names a module path the static list does not own: %s"
               % p, file=sys.stderr)
         sys.exit(1)
-print("cross-check: manifest and the static file list agree")
+print("cross-check: manifest is a subset of the static file list")
 
 problems = []
 
