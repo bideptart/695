@@ -4,7 +4,10 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { maySkipWrapup } from '@/lib/wrapup-rule';
 import { makeCallQueueAvailable } from '@/services/api';
-import { selectWrapupSessionIds } from '@/lib/console-wrapup-sessions';
+import {
+  selectWrapupSessionIds,
+  wrapupSettleDelay,
+} from '@/lib/console-wrapup-sessions';
 
 /**
  * The five call states the console renders, straight from the artifact's
@@ -58,16 +61,35 @@ export const useConsoleCall = () => {
   const queuedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const eligibleIds = selectWrapupSessionIds(Object.values(sessions || {}));
+    const allSessions = Object.values(sessions || {});
+    const eligibleIds = selectWrapupSessionIds(allSessions);
     const eligibleSet = new Set(eligibleIds);
-    const fresh = eligibleIds.filter((id) => !queuedRef.current.has(id));
-    fresh.forEach((id) => queuedRef.current.add(id));
+
+    // Always withdraw a provisional item when later conference information
+    // proves that its conversation is still running.
     setWrapupIds((current) => {
-      // A leg may end just before its conference update arrives. Remove that
-      // provisional wrap-up once the update proves the conversation continues.
       const retained = current.filter((id) => eligibleSet.has(id));
-      return [...retained, ...fresh.filter((id) => !retained.includes(id))];
+      return retained.length === current.length ? current : retained;
     });
+
+    const delay = wrapupSettleDelay(allSessions);
+    if (delay === null) return;
+
+    // Merge, consult transfer and conference events reach the browser in
+    // separate socket messages. Wait briefly after the final-looking BYE so a
+    // replacement live leg can arrive. The cleanup cancels this timer whenever
+    // any session changes, so Wrap-up cannot win a race with the live call.
+    const timer = window.setTimeout(() => {
+      const fresh = eligibleIds.filter((id) => !queuedRef.current.has(id));
+      if (!fresh.length) return;
+      fresh.forEach((id) => queuedRef.current.add(id));
+      setWrapupIds((current) => [
+        ...current,
+        ...fresh.filter((id) => !current.includes(id)),
+      ]);
+    }, delay);
+
+    return () => window.clearTimeout(timer);
   }, [sessions]);
 
   /**
