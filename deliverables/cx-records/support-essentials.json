@@ -399,6 +399,6 @@
   "tier_rank": 1,
   "billing_model": "PER_SEAT",
   "pool_size": null,
-  "min_seats": 1,
+  "min_seats": 3,
   "status": "A"
 }
