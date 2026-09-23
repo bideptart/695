@@ -24,6 +24,12 @@ import tempfile
 
 HOST = "134.119.214.215 (215, this build host)"
 
+# This repository's own root, from this script's own location - not a
+# hard-coded sibling worktree. Any worktree path works equally for the git
+# plumbing below (worktrees share refs/objects), so self-referencing is
+# strictly more portable and changes no object that gets scanned.
+THIS_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 def required_path(name):
     # No other checkout's path is named here at run time - it comes from the
@@ -43,7 +49,7 @@ REPOS = [
      "security/platform-admin-gate-20260921"),
     ("admin-portal console", "/home/ucaas/wt-admin-portal-platform",
      "build/platform-console-20260921"),
-    ("mycountrymobile-web", "/home/ucaas/wt-platform-account",
+    ("mycountrymobile-web", THIS_REPO,
      "build/platform-account-20260921"),
 ]
 

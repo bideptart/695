@@ -438,6 +438,15 @@ PA10_ENV=backend-patches/platform-account/deploy-steps/harness.env.example \
 (`/home/ucaas/UCAAS/mcm-repos/...`); copy and edit it if your checkout layout
 differs. `run-all.sh` sources `$PA10_ENV` if set, before anything else runs.
 
+**D-CLEAN-1, fixed 23 September 2026.** `l1-l4-load.sh` hard-coded
+`/home/ucaas/wt-platform-account` for its L4 seed step instead of
+self-referencing via `$PA10_ROOT`, which broke L4 whenever the harness ran
+from another worktree (`tests/tests-are-self-contained-test.cjs`'s
+forbidden-shape regex only matches `/home/ucaas/UCAAS`, so it did not catch a
+sibling-worktree path); `s6-secret-scan.py`'s own `mycountrymobile-web` entry
+had the same shape and is fixed the same way. Re-run from this worktree: L1+L4
+9/9 pass, self-contained checker 0/0 violations.
+
 ```
 tests/platform/
   run-all.sh                    every section, one verdict, --list for names

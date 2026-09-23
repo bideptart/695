@@ -123,7 +123,7 @@ fi
 echo
 echo "--- L4: the invoice run for every company, timed, then repeated -"
 echo "    Seeding synthetic companies with a month of ledger rows."
-SEEDOUT="$(cd /home/ucaas/wt-platform-account && node tests/platform/seed-l4.mjs 2>&1)"
+SEEDOUT="$(node "${PA10_ROOT}/seed-l4.mjs" 2>&1)"
 echo "$SEEDOUT" | sed 's/^/      /'
 MONTH="$(printf '%s' "$SEEDOUT" | awk -F'month=' '/month=/{print $2}' | awk '{print $1}')"
 MONTH="${MONTH:-2026-08}"
