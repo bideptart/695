@@ -1,0 +1,945 @@
+{
+  "groups": [
+    {
+      "id": "QUE-A",
+      "name": "Building and saving a queue",
+      "cases": [
+        {
+          "id": "QUE-A1",
+          "title": "Create a queue with the minimum fields",
+          "steps": [
+            "Open Admin > Phone System > Call Queues and press New queue.",
+            "Fill in a name, an extension, a site, one member and a manager.",
+            "Save."
+          ],
+          "expected": "The queue saves and appears in the list with the right site, extension, ring strategy and members.",
+          "where": "Admin > Phone System > Call Queues > New queue > Basic Information"
+        },
+        {
+          "id": "QUE-A2",
+          "title": "Two queues cannot share an extension",
+          "steps": [
+            "Create a second queue in the same company with the extension you just used.",
+            "Try again with the same extension but a different site."
+          ],
+          "expected": "Both are refused with a clear message naming the clash. Extensions are unique per company, not per site.",
+          "where": "Admin > Phone System > Call Queues > New queue > Basic Information"
+        },
+        {
+          "id": "QUE-A3",
+          "title": "A queue must have a manager and at least one member",
+          "steps": [
+            "Clear the manager and save.",
+            "Put the manager back, remove every member and save."
+          ],
+          "expected": "Both saves are refused.",
+          "where": "Admin > Phone System > Call Queues > New queue > Add Member"
+        },
+        {
+          "id": "QUE-A4",
+          "title": "Numbers outside their allowed range are refused",
+          "steps": [
+            "Set the queue timeout to 5 seconds, then to 20000.",
+            "Set the maximum waiting callers to 0, then to 501.",
+            "Choose a phone number as the timeout destination and type 7 digits."
+          ],
+          "expected": "Every one is refused. Queue timeout allows 10 to 18000 seconds, waiting callers 1 to 500, and a timeout phone number needs at least 8 digits.",
+          "where": "Admin > Phone System > Call Queues > New queue > Queue Settings"
+        },
+        {
+          "id": "QUE-A5",
+          "title": "Everything survives a reload",
+          "steps": [
+            "Fill in all six tabs, including audio choices and outcome list, and save.",
+            "Hard-refresh the browser and reopen each tab."
+          ],
+          "expected": "Every field reads back exactly as saved on Basic Information, Settings and Permissions, Queue Settings, Add Member, Ring Strategy and Media.",
+          "where": "Admin > Phone System > Call Queues > open the queue"
+        },
+        {
+          "id": "QUE-A7",
+          "title": "Delete a queue that a number points at",
+          "steps": [
+            "Point a number at the queue, then delete the queue.",
+            "Call that number and write down exactly what the caller hears."
+          ],
+          "expected": "The caller hears something sensible, and the number is not left pointing at nothing without a warning at delete time.",
+          "where": "Admin > Phone System > Call Queues > row menu > Delete"
+        }
+      ]
+    },
+    {
+      "id": "QUE-B",
+      "name": "Members, skills, duty and breaks",
+      "cases": [
+        {
+          "id": "QUE-B1",
+          "title": "Add members one at a time and by group",
+          "steps": [
+            "Add three people individually, save and reopen.",
+            "Add a group in the member picker and save.",
+            "Reopen the Add Member tab."
+          ],
+          "expected": "The three people keep their extension, ring time and tier controls. The group has expanded into its people, so the queue stores people and not the group.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Add Member"
+        },
+        {
+          "id": "QUE-B2",
+          "title": "A new member starts ready to be rung",
+          "steps": [
+            "Add someone who has never been in this queue and save.",
+            "Have them sign in and open the phone screen.",
+            "Call the queue."
+          ],
+          "expected": "They show as Available and their phone rings.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Add Member"
+        },
+        {
+          "id": "QUE-B3",
+          "title": "Saving the queue must not end somebody's shift",
+          "steps": [
+            "Put a member On Break.",
+            "Change something unrelated on the queue and save.",
+            "Check that member's status."
+          ],
+          "expected": "They are still On Break. A queue save must never reset a shift. A suspended seat must come back logged out, not Available.",
+          "where": "Admin > Phone System > Call Queues > open the queue"
+        },
+        {
+          "id": "QUE-B4",
+          "title": "Going available from the dashboard",
+          "steps": [
+            "Open the Home dashboard and find the Call Queue card for this queue.",
+            "Make yourself available.",
+            "Call the queue within ten seconds."
+          ],
+          "expected": "The phone rings. Availability takes effect within a few seconds.",
+          "where": "Home > Call Queue card"
+        },
+        {
+          "id": "QUE-B5",
+          "title": "Closing the browser signs you out of every queue",
+          "steps": [
+            "Put one person in two queues and set them On Break in one of them.",
+            "Close the browser completely and check both queues.",
+            "Sign back in, open the phone, and check both queues again."
+          ],
+          "expected": "They are logged out of both. On returning they are Available in both. Record whether the per-queue On Break choice survives.",
+          "where": "Home > Call Queue card"
+        },
+        {
+          "id": "QUE-B6",
+          "title": "Start shift, end shift and breaks",
+          "steps": [
+            "Open the duty controls and press Start shift, then take a break with a reason, then End shift.",
+            "Write down any error message that appears."
+          ],
+          "expected": "Record exactly what each control does and whether the screen is honest about anything that does not work.",
+          "where": "Header > duty control",
+          "known": "Known gap: 'Start shift, end shift, breaks, agent-day reports, workforce screens. Nine endpoints the app calls do not exist on the server; they return not-found.'"
+        },
+        {
+          "id": "QUE-B7",
+          "title": "Member skills change nothing",
+          "steps": [
+            "Open Admin > Phone System > Skills and create one skill.",
+            "Give it to one member of the queue and require it on the queue.",
+            "Call the queue with everybody free."
+          ],
+          "expected": "Record who is rung. Then change that member's status and re-read their skills.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Add Member",
+          "known": "Known gap: member skills are 'stored and returned, never used to choose anybody', and a known defect wipes a member's skills back to English only when their status changes."
+        },
+        {
+          "id": "QUE-B8",
+          "title": "Remove a member while they are on a call",
+          "steps": [
+            "While a member is on a queue call, remove them from the queue and save.",
+            "Listen to the live call for any interruption."
+          ],
+          "expected": "The live call is not cut off. The whole member list is deleted and rebuilt on every save, so listen carefully.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Add Member"
+        }
+      ]
+    },
+    {
+      "id": "QUE-C",
+      "name": "Getting the call into the queue",
+      "cases": [
+        {
+          "id": "QUE-C1",
+          "title": "An outside call reaches the queue",
+          "steps": [
+            "Point a number at the queue.",
+            "Call that number from a mobile with one agent free."
+          ],
+          "expected": "The greeting or hold audio starts and the agent's phone rings.",
+          "where": "Admin > Numbers, then dial the number from a mobile"
+        },
+        {
+          "id": "QUE-C2",
+          "title": "An extension dials the queue",
+          "steps": [
+            "Sign an agent into the queue and make them available.",
+            "From another extension in the same company, dial the queue's extension.",
+            "Answer it and note how the call was offered."
+          ],
+          "expected": "The call enters the same queue and is offered to agents in exactly the same way as an outside call.",
+          "where": "Phone > keypad"
+        },
+        {
+          "id": "QUE-C3",
+          "title": "Two numbers on one queue behave the same",
+          "steps": [
+            "Point a second number at the same queue.",
+            "Call each number in turn."
+          ],
+          "expected": "Both behave identically. Keep this pair of numbers, the concurrency group needs them.",
+          "where": "Admin > Numbers"
+        },
+        {
+          "id": "QUE-C4",
+          "title": "Outside opening hours",
+          "steps": [
+            "Set today's hours to a window that has already passed.",
+            "Call the queue number."
+          ],
+          "expected": "The closed-hours action runs at once and the queue is never entered. The caller must not hear hold music first.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-C5",
+          "title": "A holiday beats the weekday hours",
+          "steps": [
+            "Add today as a holiday with its own action.",
+            "Call the queue during what would be open hours."
+          ],
+          "expected": "The holiday action runs and it wins over the normal weekday hours.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-C6",
+          "title": "Hours are judged in the queue's own timezone",
+          "steps": [
+            "Set the queue's timezone several hours away from your own.",
+            "Call at a time that is open for you but closed for the queue."
+          ],
+          "expected": "Open and closed are judged in the queue's timezone, not yours and not the server's.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-C7",
+          "title": "A blocked caller never reaches the queue",
+          "steps": [
+            "Add your test mobile to the company's blocked numbers.",
+            "Call the queue number from it."
+          ],
+          "expected": "The call is rejected before the queue is entered.",
+          "where": "Admin > Company > Blocked numbers"
+        }
+      ]
+    },
+    {
+      "id": "QUE-D",
+      "name": "Who rings, and in what order",
+      "cases": [
+        {
+          "id": "QUE-D1",
+          "title": "Ring All",
+          "steps": [
+            "Set the strategy to Ring All with three genuinely free agents.",
+            "Call the queue and watch all three screens at once.",
+            "Time the gap between each phone starting to ring."
+          ],
+          "expected": "Write down whether the three phones ring together or one after another, and the gap in seconds between them.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
+          "known": "Known defect: 'The screen promises everyone rings together. In fact they ring one after another.' Precise timings are wanted."
+        },
+        {
+          "id": "QUE-D2",
+          "title": "Top down",
+          "steps": [
+            "Set the strategy to Top down.",
+            "Place five calls, letting the first agents ring out each time.",
+            "Record who rang first on each call."
+          ],
+          "expected": "Every call starts with the first member in the list and walks down in order.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy"
+        },
+        {
+          "id": "QUE-D3",
+          "title": "Round robin",
+          "steps": [
+            "Set the strategy to Round robin.",
+            "Place five calls, each answered by whoever is rung first.",
+            "Record the first agent rung on each call."
+          ],
+          "expected": "The starting agent moves on by one each call.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy"
+        },
+        {
+          "id": "QUE-D4",
+          "title": "Longest idle and fewest calls",
+          "steps": [
+            "Set Longest idle, have agent 3 take a call, then place a new call.",
+            "Set Fewest calls, give one agent two answered calls, then place a new call."
+          ],
+          "expected": "On Longest idle the agent idle the longest is rung first, not agent 3. On Fewest calls the agent with the fewest answered calls is rung first.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy"
+        },
+        {
+          "id": "QUE-D5",
+          "title": "Random",
+          "steps": [
+            "Set the strategy to Random.",
+            "Place ten calls and record who rang first each time."
+          ],
+          "expected": "There is no fixed order, and every agent is first at least once across ten calls.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy"
+        },
+        {
+          "id": "QUE-D6",
+          "title": "Least talk time",
+          "steps": [
+            "Give your agents very different amounts of talk time over several calls.",
+            "Set the strategy to Least talk time and place a call.",
+            "Record who rings first."
+          ],
+          "expected": "Record the order. Compare it with the Top down order you recorded earlier.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
+          "known": "Known gap: 'Talk time is never recorded, so every agent scores zero and it behaves as top-down.' The screen admits this."
+        },
+        {
+          "id": "QUE-D7",
+          "title": "Per-agent ring time, and a blank one",
+          "steps": [
+            "Give agent 1 a ring time of 10 seconds and agent 2 of 30 seconds, and call the queue.",
+            "Then clear one member's ring time completely, save, and call again."
+          ],
+          "expected": "Each agent rings for their own time. With a blank ring time, record whether the caller is dropped out of the queue almost at once.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Add Member"
+        },
+        {
+          "id": "QUE-D8",
+          "title": "Decline, no answer, and three misses in a row",
+          "steps": [
+            "Have agent 1 press decline on a call.",
+            "On the next call, let agent 1's phone simply ring out.",
+            "Then have agent 1 ignore five calls in a row."
+          ],
+          "expected": "On decline the caller stays in the queue and the next agent is tried promptly. On no answer the next agent is tried after that agent's ring time. Record whether agent 1 is ever taken out of rotation.",
+          "where": "Phone > incoming call screen",
+          "known": "Known gap: 'Agent gives no answer three times. The counter never increases, so they are never taken out of rotation.'"
+        }
+      ]
+    },
+    {
+      "id": "QUE-E",
+      "name": "What the caller hears while waiting",
+      "cases": [
+        {
+          "id": "QUE-E1",
+          "title": "Welcome greeting and hold music",
+          "steps": [
+            "Upload a distinct file to the welcome slot and another to the hold slot on the Media tab.",
+            "Call the queue with nobody free and listen for two minutes."
+          ],
+          "expected": "Your welcome file plays once at the start, then your own hold music plays and loops for the whole wait. The platform default must not be heard.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Media"
+        },
+        {
+          "id": "QUE-E2",
+          "title": "Audio quality on a long hold",
+          "steps": [
+            "Call the queue from a mobile and stay on hold for two full minutes.",
+            "Then get answered and listen to the agent."
+          ],
+          "expected": "No clicks, drop-outs or restarts in the middle of the file, and the hold volume is consistent with the agent's voice afterwards.",
+          "where": "Any mobile dialling the queue number"
+        },
+        {
+          "id": "QUE-E3",
+          "title": "A message that repeats every so often",
+          "steps": [
+            "Switch on the delayed message with a 30 second interval on the Media tab.",
+            "Call the queue and wait two minutes, listening carefully."
+          ],
+          "expected": "Record how many times, if at all, the message is heard.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Media",
+          "known": "Known gap: 'Repeating hold message and its interval. Never sent to the switch, never played.'"
+        },
+        {
+          "id": "QUE-E4",
+          "title": "Position in the queue",
+          "steps": [
+            "Switch on the position announcement.",
+            "Put two callers in the queue and listen as the second one for two minutes."
+          ],
+          "expected": "Record whether any position is ever announced.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'Announce position, announce estimated wait. Nothing announces either. No wait time is measured anywhere.'"
+        },
+        {
+          "id": "QUE-E5",
+          "title": "How long the wait will be",
+          "steps": [
+            "Switch on the estimated wait announcement.",
+            "Call the queue and wait two minutes."
+          ],
+          "expected": "Record whether any time estimate is ever announced.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'The toggle saves. No estimate is ever computed, because nothing measures how long recent callers waited.'"
+        },
+        {
+          "id": "QUE-E6",
+          "title": "The no-agent and all-busy messages",
+          "steps": [
+            "Upload your own file to the no-agent slot and to the all-agents-busy slot.",
+            "With nobody available, call and wait out the whole timeout.",
+            "Then with every agent on a call, call again and listen."
+          ],
+          "expected": "The no-agent file should play before the timeout action. Record what is heard in both cases, including any silence.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Media",
+          "known": "Known gap: the all-agents-busy audio is 'loaded onto the call and never played'. With no no-agent file uploaded the caller may hear silence, because the stock sound is not installed."
+        },
+        {
+          "id": "QUE-E7",
+          "title": "The callback offer while waiting",
+          "steps": [
+            "Switch callback on with an offer after one caller waiting.",
+            "Call the queue, wait past that point, and press every key on the handset."
+          ],
+          "expected": "Record whether any offer is made and whether any key does anything.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'No caller is ever offered a callback. The two callback screens in the app return not-found.' All six or seven callback fields save and reload perfectly, which is what makes it convincing."
+        }
+      ]
+    },
+    {
+      "id": "QUE-F",
+      "name": "When the wait ends",
+      "cases": [
+        {
+          "id": "QUE-F1",
+          "title": "The wait is as long as you set it",
+          "steps": [
+            "Set the queue timeout to 30 seconds with nobody available.",
+            "Call the queue and time the wait with a stopwatch."
+          ],
+          "expected": "The timeout action begins at 30 seconds, not 60.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-F2",
+          "title": "Timeout to voicemail",
+          "steps": [
+            "Set the timeout action to voicemail with nobody available.",
+            "Call, wait out the timeout, leave a message.",
+            "Go and find the message afterwards."
+          ],
+          "expected": "The caller reaches voicemail, can leave a message, and the message can be played back afterwards.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-F3",
+          "title": "Timeout to a person, an outside number and a menu",
+          "steps": [
+            "Set the timeout action to a person's extension and repeat the call.",
+            "Set it to an outside mobile and repeat.",
+            "Set it to a menu and repeat, then press the menu keys."
+          ],
+          "expected": "The extension rings, the mobile rings and connects, and the menu plays with its keys working.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-F4",
+          "title": "Timeout to another queue",
+          "steps": [
+            "Set the timeout action to a second queue that has a free agent.",
+            "Call the first queue and wait out the timeout.",
+            "Open the queue report afterwards."
+          ],
+          "expected": "The caller moves to the second queue and is answered there. Record whether the move appears in the report as a hand-off.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-F5",
+          "title": "There is no overflow to a second queue while people are still waiting",
+          "steps": [
+            "Look through all six tabs for any way to overflow to another queue before the timeout.",
+            "Look for a queue priority field."
+          ],
+          "expected": "Record what you find on the screens.",
+          "where": "Admin > Phone System > Call Queues > open the queue",
+          "known": "Known gaps: 'Overflow to another queue. Does not exist' and 'Queue priority. Does not exist, no field, no logic', so two queues sharing agents compete on arrival time alone."
+        },
+        {
+          "id": "QUE-F6",
+          "title": "Maximum waiting callers",
+          "steps": [
+            "Set the maximum waiting callers to 1.",
+            "Place five calls into the queue at once.",
+            "Record what each caller heard."
+          ],
+          "expected": "Record how many callers were allowed to wait.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'Maximum waiting callers. Not enforced. Set it to 1 and five callers still queue.'"
+        },
+        {
+          "id": "QUE-F7",
+          "title": "The caller hangs up while waiting",
+          "steps": [
+            "Call the queue and hang up after 15 seconds of hold music.",
+            "Immediately call again with an agent free."
+          ],
+          "expected": "The first call is recorded as abandoned with its wait time, and the new caller is offered an agent straight away. If the new caller waits with nobody rung, the queue is wedged by the abandoned record.",
+          "where": "Any mobile dialling the queue number"
+        }
+      ]
+    },
+    {
+      "id": "QUE-G",
+      "name": "More than one call at a time",
+      "cases": [
+        {
+          "id": "QUE-G1",
+          "title": "Two calls at once, two free agents",
+          "steps": [
+            "With two agents genuinely free, have two mobiles dial the same queue number within two seconds of each other.",
+            "Record what each caller heard and which agent answered."
+          ],
+          "expected": "Both callers connect, each to a different agent.",
+          "where": "Two mobiles dialling the same queue number"
+        },
+        {
+          "id": "QUE-G2",
+          "title": "Two calls at once to two different numbers",
+          "steps": [
+            "Point a second number at the same queue.",
+            "Have two mobiles dial a different one of those two numbers within two seconds of each other.",
+            "Record what each caller heard."
+          ],
+          "expected": "Both connect. If this passes while the previous case fails, the limit is per number and sits with the carrier rather than with us.",
+          "where": "Two mobiles dialling two numbers on the same queue"
+        },
+        {
+          "id": "QUE-G3",
+          "title": "One free agent is not a concurrency test",
+          "steps": [
+            "With only one agent free, place two calls at once.",
+            "Record what the second caller heard."
+          ],
+          "expected": "The first connects, the second waits on hold and then takes the timeout action. This is correct behaviour, not a fault.",
+          "where": "Two mobiles dialling the same queue number"
+        },
+        {
+          "id": "QUE-G4",
+          "title": "The company's limit on calls at once",
+          "steps": [
+            "Ask an engineer for the company's licence count.",
+            "Place one more simultaneous call than the licences plus one.",
+            "Record what the last caller heard."
+          ],
+          "expected": "Every call up to the allowance connects, and the one over it hears the engaged tone. A company with 5 licences gets 6 calls at once, and a company recorded with 0 licences gets 1.",
+          "where": "Several mobiles dialling the queue number, with an engineer watching the switch",
+          "known": "Note: the licences-plus-one rule 'has never been proven with real phones'. Also, a licence bought in the last minute may not count yet, because the licence figure is remembered for 60 seconds."
+        },
+        {
+          "id": "QUE-G5",
+          "title": "An agent on another call is not offered a second",
+          "steps": [
+            "Have agent 1 answer a queue call and stay on it for more than three minutes.",
+            "Call the queue again with no other agent free.",
+            "Then repeat with agent 1 on an ordinary non-queue call."
+          ],
+          "expected": "Agent 1 is never rung while still talking. If their phone rings, write down the exact time it happened.",
+          "where": "Phone > connected call"
+        },
+        {
+          "id": "QUE-G6",
+          "title": "One agent in two queues",
+          "steps": [
+            "Put one agent in two queues.",
+            "Call both queues at the same moment."
+          ],
+          "expected": "One call connects and the other waits. The agent is never rung by both at once.",
+          "where": "Two mobiles dialling two queue numbers"
+        },
+        {
+          "id": "QUE-G7",
+          "title": "Ten callers waiting",
+          "steps": [
+            "Get ten callers into one queue.",
+            "Free one agent at a time and watch who is answered.",
+            "Listen to the hold audio on a few of the waiting phones."
+          ],
+          "expected": "Callers are answered in the order they arrived, the audio stays clean for everyone waiting, and the rest of the product stays responsive.",
+          "where": "Ten phones dialling the queue number"
+        }
+      ]
+    },
+    {
+      "id": "QUE-H",
+      "name": "After the call",
+      "cases": [
+        {
+          "id": "QUE-H1",
+          "title": "Wrap-up holds the agent, and a wrap-up of zero does not mean zero",
+          "steps": [
+            "Set the wrap-up time to 30 seconds.",
+            "End a queue call and immediately call the queue again.",
+            "Wait without touching anything until that agent is rung again.",
+            "Now set the wrap-up time to 0, save, and take another queue call.",
+            "Time how long the agent is held out after that call."
+          ],
+          "expected": "With 30 seconds set, the agent is not rung for 30 seconds and then becomes available on their own with no button pressed. With 0 set, the switch falls back to 15 seconds, and the screen must not claim zero.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-H3",
+          "title": "The outcome list after a call",
+          "steps": [
+            "Configure three outcomes on the queue.",
+            "End a queue call and pick one."
+          ],
+          "expected": "All three appear on the end-of-call screen and the choice is saved against that call.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings"
+        },
+        {
+          "id": "QUE-H4",
+          "title": "The five wrap-up prompt rules",
+          "steps": [
+            "Try each of the wrap-up prompt rules in turn.",
+            "End a call and pick nothing each time.",
+            "Time how long the agent is held."
+          ],
+          "expected": "Record what each rule actually does.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'Wrap-up prompt modes. All five behave as the plain timer.'"
+        },
+        {
+          "id": "QUE-H5",
+          "title": "A repeat caller and the person they last spoke to",
+          "steps": [
+            "Switch on last-agent routing.",
+            "Call the queue and speak to agent 2.",
+            "Call again a few minutes later with all agents free."
+          ],
+          "expected": "Record which agent is rung on the second call.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
+          "known": "Known gap: 'Last-agent routing. A repeat caller is not returned to the person they spoke to.'"
+        }
+      ]
+    },
+    {
+      "id": "QUE-I",
+      "name": "Transfers and adding a person",
+      "cases": [
+        {
+          "id": "QUE-I1",
+          "title": "Hand the caller straight over to a colleague",
+          "steps": [
+            "Answer a queue call.",
+            "Open Transfer, pick another extension, and choose to transfer now.",
+            "Hang up and ask the colleague what they got."
+          ],
+          "expected": "The colleague's phone rings, the caller hears ringing, and when answered the two are talking with the first agent out of the call.",
+          "where": "Phone > connected call > Transfer"
+        },
+        {
+          "id": "QUE-I2",
+          "title": "Speak to the colleague first, then complete",
+          "steps": [
+            "Answer a queue call and choose Ask first on a transfer to another extension.",
+            "Talk to the colleague, then press Complete transfer.",
+            "Ask the caller what they heard while you talked."
+          ],
+          "expected": "The caller hears hold music while the two agents talk, a bar says who is being asked, and Complete transfer connects the caller to the colleague.",
+          "where": "Phone > connected call > Transfer > Ask first"
+        },
+        {
+          "id": "QUE-I3",
+          "title": "Cancel a transfer you have started",
+          "steps": [
+            "Start an Ask first transfer and have the colleague answer.",
+            "Press cancel instead of completing.",
+            "Speak to the original caller."
+          ],
+          "expected": "The consult call ends, the original caller comes off hold, and the agent is talking to them again without retyping anything.",
+          "where": "Phone > connected call > consult bar"
+        },
+        {
+          "id": "QUE-I4",
+          "title": "Send the caller straight to somebody's voicemail",
+          "steps": [
+            "Answer a queue call on the full phone screen at Phone.",
+            "Transfer the caller to an internal extension's voicemail.",
+            "Then try the same from the small dialer that floats on other pages."
+          ],
+          "expected": "Record whether each screen offers a transfer to voicemail, and what the caller hears.",
+          "where": "Phone > connected call > Transfer",
+          "known": "Known gap: transfer to voicemail is 'console-only and extension-only'; the small dialer used on every other page 'has no transfer-to-voicemail at all'. Sending a caller to voicemail from the middle of an Ask first consult is also missing."
+        },
+        {
+          "id": "QUE-I5",
+          "title": "Transfer to a team or a queue",
+          "steps": [
+            "Answer a queue call and open the transfer target search.",
+            "Type the name of a department and then the name of another queue."
+          ],
+          "expected": "Record whether anything other than named people and raw numbers can be found.",
+          "where": "Phone > connected call > Transfer",
+          "known": "Known gap: 'You can only transfer to a person or a raw number... No department, no queue, no main line, no menu, no contacts, no recents.'"
+        },
+        {
+          "id": "QUE-I6",
+          "title": "Transfer a caller to an outside mobile",
+          "steps": [
+            "Ask an admin to switch off transfers outside the company.",
+            "Answer a queue call and try to transfer it to an outside mobile from the full phone screen.",
+            "Try the same from the small floating dialer."
+          ],
+          "expected": "Record whether each screen warns you, blocks you, or lets the transfer go through. Repeat with the permission switched on as a control.",
+          "where": "Phone > connected call > Transfer",
+          "known": "Known defect: the full phone screen 'does not check transfer permissions at all', and the browser check on the other screen is not enforcement anyway, because the switch accepts the transfer whatever the browser thinks."
+        },
+        {
+          "id": "QUE-I7",
+          "title": "Add a third person to the call",
+          "steps": [
+            "Answer a queue call and press Add.",
+            "Bring in a colleague, then keep adding people up to six.",
+            "Try to press Hold once more than two people are on the call."
+          ],
+          "expected": "Record how many people you can add and what happens on the sixth, and whether Hold can be used during a three-way call.",
+          "where": "Phone > connected call > Add",
+          "known": "Known limits: the five-person ceiling 'is enforced in the browser only', and 'Hold is unavailable during a conference'."
+        }
+      ]
+    },
+    {
+      "id": "QUE-J",
+      "name": "Recording and supervision",
+      "cases": [
+        {
+          "id": "QUE-J1",
+          "title": "Automatic recording of queue calls",
+          "steps": [
+            "Switch on automatic recording for incoming calls on the queue.",
+            "Wait two minutes on hold, then get answered and talk for one minute.",
+            "Play the recording back afterwards."
+          ],
+          "expected": "A recording exists and holds the whole conversation. Note whether the hold time is included in it.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Settings and Permissions"
+        },
+        {
+          "id": "QUE-J2",
+          "title": "On-demand recording and the announcement",
+          "steps": [
+            "Switch on on-demand recording and the recording announcement.",
+            "Take a queue call and have the agent start, then stop, the recording."
+          ],
+          "expected": "The caller hears the announcement before the conversation starts, both agent controls work with their confirmation tones, and a file is produced.",
+          "where": "Phone > connected call > Record"
+        },
+        {
+          "id": "QUE-J3",
+          "title": "Listen, whisper and barge",
+          "steps": [
+            "As a supervisor, open Monitoring > Call Queue during a live queue call.",
+            "Listen, then whisper to the agent, then barge into the call.",
+            "Ask the caller and the agent what they heard at each step."
+          ],
+          "expected": "Listening is inaudible to both parties, the whisper is heard only by the agent, barging joins both, and there is no audible click for the caller on entry.",
+          "where": "Monitoring > Call Queue"
+        },
+        {
+          "id": "QUE-J4",
+          "title": "An ordinary agent cannot monitor",
+          "steps": [
+            "Sign in as an ordinary agent with no supervisor role.",
+            "Try to reach the monitoring screen and to listen to a live call."
+          ],
+          "expected": "Refused. Repeat as a supervisor as a control to prove the test works.",
+          "where": "Monitoring > Call Queue"
+        },
+        {
+          "id": "QUE-J5",
+          "title": "Playing a recording leaves a trace",
+          "steps": [
+            "As an admin, play back a queue recording.",
+            "Open the audit log."
+          ],
+          "expected": "An entry names who played which recording and when.",
+          "where": "Admin > Audit log"
+        },
+        {
+          "id": "QUE-J6",
+          "title": "The queue's own transcription switch",
+          "steps": [
+            "Switch transcription off on the queue and take a call.",
+            "Look for a transcript afterwards."
+          ],
+          "expected": "Record what happens.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Settings and Permissions",
+          "known": "Known gap: 'Queue transcription, AI monitoring, screen capture. No queue-level consumer. Transcription is controlled elsewhere', so switching it off here does not switch it off."
+        }
+      ]
+    },
+    {
+      "id": "QUE-K",
+      "name": "The live board and the reports",
+      "cases": [
+        {
+          "id": "QUE-K1",
+          "title": "The live board matches reality",
+          "steps": [
+            "Put two callers in the queue and answer one.",
+            "Watch Monitoring > Call Queue."
+          ],
+          "expected": "Waiting callers, the agent on the call and the wait time all update within a few seconds and match what you can see on the phones.",
+          "where": "Monitoring > Call Queue"
+        },
+        {
+          "id": "QUE-K2",
+          "title": "The totals match what you dialled",
+          "steps": [
+            "Place ten calls: six answered, two hung up on hold, two left to time out.",
+            "Keep your own tally.",
+            "Open Reports > Queue for today."
+          ],
+          "expected": "Offered, answered, missed and voicemail all match your tally exactly.",
+          "where": "Reports > Queue"
+        },
+        {
+          "id": "QUE-K3",
+          "title": "The service level target",
+          "steps": [
+            "Set the queue's service level target to 90 percent in 45 seconds.",
+            "Place calls that are answered at about 30 seconds.",
+            "Compare the figure on the report with the one on the live board."
+          ],
+          "expected": "Write down both numbers.",
+          "where": "Admin > Phone System > Call Queues > open the queue > Queue Settings",
+          "known": "Known gap: 'Used in the historical report; the live board still measures against a fixed 20 seconds', so the two are expected to disagree."
+        },
+        {
+          "id": "QUE-K4",
+          "title": "Short hang-ups are excluded",
+          "steps": [
+            "Set the short-abandon floor to 5 seconds.",
+            "Hang up two calls within three seconds of joining the queue.",
+            "Open the report."
+          ],
+          "expected": "Both count as short abandons and are left out of the abandon rate.",
+          "where": "Reports > Queue"
+        },
+        {
+          "id": "QUE-K5",
+          "title": "Average wait time against a stopwatch",
+          "steps": [
+            "Place calls with very different waits, shared unevenly between two agents.",
+            "Time each wait with a stopwatch.",
+            "Compare your average with the reported one."
+          ],
+          "expected": "Record both. The reported figure is an average of per-agent averages, so an agent with one call counts as much as one with twenty.",
+          "where": "Reports > Queue"
+        },
+        {
+          "id": "QUE-K7",
+          "title": "A queue alert fires and recovers",
+          "steps": [
+            "Create a rule such as more than one caller waiting for over five minutes.",
+            "Hold two callers long enough to breach it.",
+            "Then clear the queue."
+          ],
+          "expected": "The alert is raised, the email reaches the listed recipients, and the history shows both the breach and the recovery.",
+          "where": "Admin > Phone System > Call Queues > open the queue > alerts"
+        }
+      ]
+    },
+    {
+      "id": "QUE-L",
+      "name": "Ordinary calls, Indian and United States numbers",
+      "cases": [
+        {
+          "id": "QUE-L1",
+          "title": "Extension to extension",
+          "steps": [
+            "From one signed-in extension, dial another extension in the same company.",
+            "Answer and talk for thirty seconds.",
+            "Hang up and check both call histories."
+          ],
+          "expected": "The call connects with clear two-way audio both ways, and appears in both people's call history.",
+          "where": "Phone > keypad"
+        },
+        {
+          "id": "QUE-L2",
+          "title": "Call an Indian mobile from the console",
+          "steps": [
+            "From the phone screen, dial an Indian mobile in full international form starting +91.",
+            "Answer it and talk for thirty seconds.",
+            "Check the number shown on the handset and the call history afterwards."
+          ],
+          "expected": "The call connects with clear audio, the handset shows the company's outgoing number, and the call is logged as outgoing, not as a missed call.",
+          "where": "Phone > keypad"
+        },
+        {
+          "id": "QUE-L3",
+          "title": "Call a United States number from the console",
+          "steps": [
+            "From the phone screen, dial a United States number in full international form starting +1.",
+            "Answer it and talk for thirty seconds.",
+            "Check the call history afterwards."
+          ],
+          "expected": "The call connects with clear audio, the outgoing number is shown, and the call is logged as outgoing.",
+          "where": "Phone > keypad"
+        },
+        {
+          "id": "QUE-L4",
+          "title": "An Indian mobile and a United States number call in",
+          "steps": [
+            "Call a company number from an Indian mobile, and separately from a United States number.",
+            "Answer each on the agent's phone screen.",
+            "Note what caller number the agent sees each time."
+          ],
+          "expected": "Both calls arrive and are answered with clear audio, and the agent sees a sensible caller number for each.",
+          "where": "Phone > incoming call screen"
+        },
+        {
+          "id": "QUE-L5",
+          "title": "The agent's device is really registered",
+          "steps": [
+            "Sign an agent in and open the phone screen.",
+            "Read the station line on the phone screen.",
+            "Call their extension from another extension."
+          ],
+          "expected": "The screen shows the station registered with its extension and outgoing number, and the extension call rings the browser. A member can show as Available while their phone is not registered, and then the queue rings nothing.",
+          "where": "Phone > ready state"
+        },
+        {
+          "id": "QUE-L6",
+          "title": "Browser and desk phone together",
+          "steps": [
+            "Give one agent both a signed-in browser and a registered desk phone.",
+            "Call the queue and watch both.",
+            "Time how long each rings."
+          ],
+          "expected": "The browser rings first and the desk phone only after the browser gives up. Record both times.",
+          "where": "Phone > ready state, plus the agent's desk phone"
+        },
+        {
+          "id": "QUE-L7",
+          "title": "A transferred call does not use up a second line",
+          "steps": [
+            "Fill the company up to one call below its limit on calls at once.",
+            "Transfer one of those calls to another extension.",
+            "Then place one more call in and record what the caller heard."
+          ],
+          "expected": "The transfer does not cost the company a second line, so the extra caller still gets through.",
+          "where": "Phone > connected call > Transfer"
+        }
+      ]
+    }
+  ]
+}

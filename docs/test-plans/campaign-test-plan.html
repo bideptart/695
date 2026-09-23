@@ -1,0 +1,361 @@
+<title>Campaign Test Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+ --bg:#f4f6fb; --surface:#fff; --surface-2:#f7f9fc; --sunken:#eef1f7;
+ --ink:#0f172a; --ink-2:#334155; --ink-3:#64748b; --line:#e2e8f0; --line-2:#eef2f7; --line-strong:#cbd5e1;
+ --accent:#4f46e5; --accent-bg:#eef0ff; --accent-ink:#fff;
+ --ok:#0f766e; --ok-bg:#e2f5f1; --bad:#d32f2f; --bad-bg:#fde9e9; --warn:#b45309; --warn-bg:#fdf1de; --info:#0e7490; --info-bg:#dcf1f7;
+ --r:14px; --r-lg:18px; --shadow-sm:0 1px 2px rgba(15,23,42,.05); --shadow:0 6px 20px rgba(15,23,42,.08); --shadow-lg:0 16px 40px rgba(15,23,42,.18);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --bg:#0b1120; --surface:#111827; --surface-2:#16202f; --sunken:#1b2537;
+ --ink:#e8eef8; --ink-2:#c3cee0; --ink-3:#94a3b8; --line:#243044; --line-2:#1c2739; --line-strong:#33415a;
+ --accent:#818cf8; --accent-bg:#1e2547; --accent-ink:#0b1120;
+ --ok:#34d399; --ok-bg:#0f2f2a; --bad:#f87171; --bad-bg:#361618; --warn:#fbbf24; --warn-bg:#3a2a10; --info:#38bdf8; --info-bg:#0d2a3a;
+ --shadow:0 6px 20px rgba(0,0,0,.4); --shadow-lg:0 16px 40px rgba(0,0,0,.5);
+}}
+:root[data-theme="dark"]{
+ --bg:#0b1120; --surface:#111827; --surface-2:#16202f; --sunken:#1b2537;
+ --ink:#e8eef8; --ink-2:#c3cee0; --ink-3:#94a3b8; --line:#243044; --line-2:#1c2739; --line-strong:#33415a;
+ --accent:#818cf8; --accent-bg:#1e2547; --accent-ink:#0b1120;
+ --ok:#34d399; --ok-bg:#0f2f2a; --bad:#f87171; --bad-bg:#361618; --warn:#fbbf24; --warn-bg:#3a2a10; --info:#38bdf8; --info-bg:#0d2a3a;
+ --shadow:0 6px 20px rgba(0,0,0,.4); --shadow-lg:0 16px 40px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.mono{font-family:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+.wrap{max-width:1120px;margin:0 auto;padding:16px;padding-block:20px}
+a{color:var(--accent)}
+h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:4px 0 6px;text-wrap:balance}
+h2{font-size:17px;font-weight:800;margin:0}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.lead{color:var(--ink-2);margin:0;max-width:70ch}
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-bottom:14px}
+.topbar .in{max-width:1120px;margin:0 auto;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:800;display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:99px;background:var(--accent)}
+.grow{flex:1 1 auto}
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 13px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{opacity:.92;color:var(--accent-ink)}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=text],textarea,select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;padding:8px 11px;width:100%}
+textarea{resize:vertical;min-height:62px;line-height:1.45}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm)}
+.hero{padding:18px 20px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px;box-shadow:var(--shadow-sm)}
+.kpi b{display:block;font-size:22px;font-weight:800;letter-spacing:-.01em}
+.kpi span{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.kpi.ok b{color:var(--ok)} .kpi.bad b{color:var(--bad)} .kpi.warn b{color:var(--warn)}
+.progress{height:10px;border-radius:99px;background:var(--sunken);overflow:hidden;display:flex;margin-top:12px}
+.progress i{display:block;height:100%}
+.progress .p{background:var(--ok)} .progress .f{background:var(--bad)} .progress .b{background:var(--warn)}
+.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.seg{display:flex;gap:3px;background:var(--sunken);border-radius:11px;padding:3px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:7px 11px;font:inherit;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
+.search{flex:1 1 220px;max-width:340px}
+.who{display:flex;align-items:center;gap:7px;flex:0 1 250px}
+.who label{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap}
+.group{margin:18px 0 0}
+.ghead{display:flex;align-items:baseline;gap:10px;margin:0 0 9px;flex-wrap:wrap}
+.ghead .gid{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--ink-3)}
+.ghead .gcount{font-size:12px;color:var(--ink-3)}
+.case{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);margin-bottom:9px;box-shadow:var(--shadow-sm);overflow:hidden}
+.case.s-pass{border-left:4px solid var(--ok)} .case.s-fail{border-left:4px solid var(--bad)} .case.s-block{border-left:4px solid var(--warn)}
+.chead{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;cursor:pointer;list-style:none}
+.chead::-webkit-details-marker{display:none}
+.cid{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;color:var(--ink-3);padding-top:2px;flex:none;min-width:58px}
+.ctitle{font-weight:700;flex:1 1 auto;min-width:0}
+.cwhere{display:block;font-weight:500;font-size:12px;color:var(--ink-3);margin-top:2px}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:3px 10px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.pill.new{background:var(--sunken);color:var(--ink-3)}
+.pill.pass{background:var(--ok-bg);color:var(--ok)} .pill.fail{background:var(--bad-bg);color:var(--bad)}
+.pill.block{background:var(--warn-bg);color:var(--warn)}
+.pill.known{background:var(--warn-bg);color:var(--warn)}
+.cbody{padding:0 14px 14px;border-top:1px solid var(--line-2);margin-top:2px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.lbl{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:5px}
+ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
+.expect{background:var(--ok-bg);color:var(--ok);border-radius:10px;padding:9px 11px;font-weight:600}
+.knownbox{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:9px 11px;margin-top:9px;font-size:12.5px;font-weight:600}
+.statusrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.sbtn{border:1px solid var(--line-strong);background:var(--surface);border-radius:10px;padding:7px 12px;font:inherit;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer}
+.sbtn[aria-pressed="true"]{color:var(--accent-ink)}
+.sbtn.pass[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+.sbtn.fail[aria-pressed="true"]{background:var(--bad);border-color:var(--bad);color:#fff}
+.sbtn.block[aria-pressed="true"]{background:var(--warn);border-color:var(--warn);color:#fff}
+.sbtn.clear[aria-pressed="true"]{background:var(--ink-3);border-color:var(--ink-3);color:#fff}
+.meta{font-size:11.5px;color:var(--ink-3);margin-top:7px}
+.shots{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.shot{position:relative;width:88px;height:66px;border-radius:9px;overflow:hidden;border:1px solid var(--line);background:var(--sunken);cursor:zoom-in}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot button{position:absolute;top:2px;right:2px;width:19px;height:19px;border-radius:99px;border:0;background:rgba(15,23,42,.72);color:#fff;font-size:12px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.upload{display:inline-flex;align-items:center;gap:7px;border:1px dashed var(--line-strong);border-radius:10px;padding:7px 12px;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer;background:var(--surface-2)}
+.upload:hover{border-color:var(--accent);color:var(--accent)}
+.upload input{display:none}
+.note{font-size:12.5px;color:var(--ink-3)}
+.banner{border-radius:var(--r);padding:11px 14px;margin-bottom:12px;font-weight:600;font-size:13px}
+.banner.info{background:var(--info-bg);color:var(--info)}
+.banner.warn{background:var(--warn-bg);color:var(--warn)}
+.lightbox{position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.82);display:grid;place-items:center;padding:24px}
+.lightbox img{max-width:100%;max-height:86vh;border-radius:12px;box-shadow:var(--shadow-lg)}
+.lightbox .close{position:absolute;top:16px;right:16px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-weight:700;font-size:13px;box-shadow:var(--shadow-lg);z-index:95}
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}
+.jump a{font-size:12px;font-weight:700;text-decoration:none;background:var(--sunken);color:var(--ink-2);border-radius:99px;padding:5px 11px}
+.jump a:hover{background:var(--accent-bg);color:var(--accent)}
+@media (max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cbody{grid-template-columns:1fr}}
+@media print{.topbar,.toolbar,.upload,.sbtn,.jump,.shot button{display:none!important}.case{break-inside:avoid}.cbody{display:block}}
+</style>
+<div class="topbar"><div class="in">
+ <div class="brand"><span class="dot"></span>Campaign Test Plan</div>
+ <span class="grow"></span>
+ <div class="who"><label for="tester">Tester</label><input type="text" id="tester" placeholder="Your name"></div>
+ <button class="btn" id="print">Print</button>
+ <button class="btn" id="theme">Dark</button>
+</div></div>
+
+<div class="wrap">
+ <div class="card hero">
+  <div class="eyebrow">MyCountryMobile · live testing</div>
+  <h1>Campaign Test Plan</h1>
+  <p class="lead">Eighty checks for outbound and inbound campaigns, from building a campaign to the calls themselves. Mark each one passed, failed or blocked, write a note, and add a picture. Everyone with the link sees the same results.</p>
+  <div class="progress" id="bar"><i class="p" style="width:0"></i><i class="f" style="width:0"></i><i class="b" style="width:0"></i></div>
+  <div class="kpis">
+   <div class="kpi"><span>Test cases</span><b id="k-all">80</b></div>
+   <div class="kpi ok"><span>Passed</span><b id="k-pass">0</b></div>
+   <div class="kpi bad"><span>Failed</span><b id="k-fail">0</b></div>
+   <div class="kpi warn"><span>Blocked</span><b id="k-block">0</b></div>
+   <div class="kpi"><span>Not run</span><b id="k-new">80</b></div>
+  </div>
+  <div class="jump" id="jump"></div>
+ </div>
+
+ <div id="sync" class="banner info">Connecting to shared results…</div>
+
+ <div class="toolbar">
+  <div class="seg" id="filter">
+   <button data-f="all" aria-pressed="true">All</button>
+   <button data-f="new" aria-pressed="false">Not run</button>
+   <button data-f="pass" aria-pressed="false">Passed</button>
+   <button data-f="fail" aria-pressed="false">Failed</button>
+   <button data-f="block" aria-pressed="false">Blocked</button>
+   <button data-f="known" aria-pressed="false">Known issues</button>
+  </div>
+  <div class="search"><input type="text" id="q" placeholder="Search test cases…"></div>
+  <button class="btn" id="expand">Open all</button>
+ </div>
+
+ <div id="list"></div>
+ <p class="note" style="margin:22px 0 8px">Every result, note and picture is saved for everyone who opens this page. Nothing here changes the live system.</p>
+</div>
+<script>
+const GROUPS = [{"id": "CMP-A", "name": "Contact lists and do-not-call", "cases": [{"id": "CMP-A1", "title": "Upload a contact list from a file", "steps": ["Open Campaign > Leads and press Upload.", "Upload a file with a phone column holding 10 numbers in full international form, such as +919876543210.", "Name the list PROG-TEST-10 and finish the upload."], "expected": "The upload summary reads 10 total, 10 success, 0 failed, and the list PROG-TEST-10 appears on the Leads page with 10 leads.", "where": "Campaign > Leads > Upload"}, {"id": "CMP-A2", "title": "A contact saved with the wrong type vanishes from the campaign", "steps": ["Add one row to the list that is saved as a contact rather than a lead.", "Pick the list on a campaign and start it.", "Count the contacts on the campaign page."], "expected": "Record how many contacts the campaign shows and whether any warning is given about the missing row.", "where": "Campaign > Leads > open the list, then the campaign page > Contacts tab", "known": "Known gap K6: a contact typed CONTACT inside a lead list is 'silently dropped from the campaign' with 'no warning'."}, {"id": "CMP-A3", "title": "A number with no country code", "steps": ["Add a lead written as 9876543210 with no country code.", "Build a campaign with Country you are calling set to India.", "Read the warning on the Review and launch step."], "expected": "The wizard warns about leads without a country code, and the campaign country is used to read the number.", "where": "Campaign > Campaign List > New campaign > Step 6 Review and launch"}, {"id": "CMP-A4", "title": "Add a number to the do-not-call list", "steps": ["Open Campaign > DNC.", "Add one of your own test mobiles.", "Reload the page."], "expected": "The number is listed on the do-not-call list and is still there after the reload.", "where": "Campaign > DNC"}, {"id": "CMP-A5", "title": "A do-not-call number is never dialled", "steps": ["Put the number from CMP-A4 into the campaign contact list.", "Start the campaign and watch the dial log.", "Open the Contacts tab and find that lead."], "expected": "The phone never rings, the dial log says skipped: on the do-not-call list, the Do not call tile reads 1, and the lead shows 0 attempts.", "where": "Campaign page > Live tab and Contacts tab"}, {"id": "CMP-A6", "title": "A number added to do-not-call part way through is respected", "steps": ["Start a campaign with a lead that has not been reached yet.", "While the campaign is running, add that lead's number in Campaign > DNC.", "Wait for the campaign to reach that lead."], "expected": "The number is never dialled, because the do-not-call check is made just before each number is reserved and not only at upload time.", "where": "Campaign > DNC, then the campaign page > Live tab"}, {"id": "CMP-A7", "title": "The do-not-call list is our own list only", "steps": ["Open Campaign > DNC and look for any national registry feed or import.", "Count how many numbers the list holds."], "expected": "Record what you find. There is no national registry feed to switch on.", "where": "Campaign > DNC", "known": "Known gap: 'Do-not-call is internal only. The list is per company... The one external feed wired up is a complaints feed, not the national registry.'"}]}, {"id": "CMP-B", "name": "Call scripts and outcomes", "cases": [{"id": "CMP-B1", "title": "Create a call script", "steps": ["Open Campaign > Call Scripts and create a short script.", "Save it and reopen it."], "expected": "The script is saved and reads back exactly as typed.", "where": "Campaign > Call Scripts"}, {"id": "CMP-B2", "title": "The script appears beside the agent's call", "steps": ["On the campaign wizard Team step, switch on Show a script on calls and pick the script.", "Try to save with the switch on and no script picked.", "Run the campaign and answer one call as the customer."], "expected": "Saving with no script is refused with 'Script is required', and on the live call the agent sees the script beside the call.", "where": "Campaign > Campaign List > New campaign > Step 2 Team"}, {"id": "CMP-B3", "title": "Create the five outcomes the test run needs", "steps": ["Open Campaign > Dispositions.", "Create Interested, Not Interested, Wrong Number, Call back later, and a Callback outcome that needs a time.", "Save each one."], "expected": "All five are saved and can be ticked on a campaign.", "where": "Campaign > Dispositions"}, {"id": "CMP-B4", "title": "The words in an outcome name decide whether the lead is finished", "steps": ["Answer a campaign call and pick Interested.", "On a second lead, answer and pick Call back later.", "Open the Contacts tab and compare the two leads."], "expected": "Interested marks the lead COMPLETED. Call back later puts the lead back to SCHEDULED with one attempt used, because the name contains the words call back.", "where": "Campaign page > Contacts tab"}, {"id": "CMP-B5", "title": "Only the ticked outcomes are offered", "steps": ["Tick three of the five outcomes on the campaign.", "Take a call and open the outcome list at the end."], "expected": "Exactly those three outcomes are shown, and an outcome that needs a time says so.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Agent Disposition"}, {"id": "CMP-B6", "title": "A campaign cannot be saved with no outcome", "steps": ["Untick every outcome on step 3.", "Try to save the campaign."], "expected": "Refused, with the message 'Pick at least one outcome the agent can choose after a call'.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules"}]}, {"id": "CMP-C", "name": "Building the campaign, step by step", "cases": [{"id": "CMP-C1", "title": "Pick how the calls are placed", "steps": ["Open Campaign > Campaign List > New campaign.", "Pick each of the four cards in turn: Preview, Progressive, Predictive, Inbound.", "Watch which fields appear and disappear on step 3."], "expected": "Each card shows its own sentence. Preview time only appears for Preview. For Progressive only the line ceiling shows under pacing, with the text 'Only the line ceiling applies.'", "where": "Campaign > Campaign List > New campaign > Step 1 Campaign"}, {"id": "CMP-C2", "title": "Campaign name rules", "steps": ["Leave the name empty and press Next, then try one character.", "Type the name of a campaign that already exists in this company and save on step 6."], "expected": "Empty and one character are both refused (2 to 50 characters). The duplicate name lands back on step 1 with the message under the Name box and the cursor in the field.", "where": "Campaign > Campaign List > New campaign > Step 1 Campaign"}, {"id": "CMP-C3", "title": "The outgoing number the customer sees", "steps": ["Leave the outgoing number empty and press Next.", "Pick a number the company owns and can call out on.", "Later, answer one campaign call and read the number on the handset."], "expected": "An empty field is refused with 'Choose the number the customer will see', and the customer's phone shows that same number.", "where": "Campaign > Campaign List > New campaign > Step 1 Campaign"}, {"id": "CMP-C4", "title": "Rotate between several numbers", "steps": ["Add a second outgoing number whose area code matches one of your leads.", "Switch on Rotate between several numbers and save.", "Let that lead be dialled and read the number shown on the handset."], "expected": "That lead sees the matching number. With the switch off, every lead sees the one chosen number.", "where": "Campaign > Campaign List > New campaign > Step 1 Campaign"}, {"id": "CMP-C5", "title": "Team members and a skill requirement", "steps": ["On step 2 search for people by name, then by email, then by extension.", "Try to save with no members.", "Add a skill row and require it, having rated only one of your agents on that skill."], "expected": "No members is refused with 'Add at least one person to the team'. With the skill required, only the rated agent is ever rung.", "where": "Campaign > Campaign List > New campaign > Step 2 Team"}, {"id": "CMP-C6", "title": "The timers on Calling rules stay inside their ranges", "steps": ["Set Wrap-up time to 5 seconds, then to 1300.", "Set Wait after a call to 61.", "Set Default retry period to 0, then to 31."], "expected": "Each is refused: wrap-up 10 to 1200 seconds, wait after a call 0 to 60 seconds, retry period 1 to 30.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules"}, {"id": "CMP-C7", "title": "Customer ring time and agent ring time", "steps": ["Set Customer ring time to 30 seconds and Agent ring time to 20 seconds, and save.", "Let one lead ring out without answering and time it with a stopwatch.", "Let one answered call ring the agent without them picking up, and time that too."], "expected": "Record both measured times against the settings.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules", "known": "Known gap 26.3: max_ring_time and ringing_agent_time 'have no consumer anywhere... Both are editable, and neither changes how long anything rings.'"}, {"id": "CMP-C8", "title": "Nothing is saved until the last step", "steps": ["Fill in steps 1 to 5.", "Close the browser tab before pressing Save on step 6.", "Open Campaign > Campaign List."], "expected": "No campaign has been created. Next only checks the step you are leaving; nothing reaches the server until Review and launch.", "where": "Campaign > Campaign List > New campaign > Step 6 Review and launch"}, {"id": "CMP-C9", "title": "Every saved value reads back", "steps": ["Save the campaign.", "Reopen it and step through all six steps without changing anything."], "expected": "Every field shows the saved value, including the wait-by-outcome rows, the retry ladder, the customer wait, and what callers hear. Nothing has reset to a default.", "where": "Campaign > Campaign List > open the campaign > Edit"}]}, {"id": "CMP-D", "name": "Calling hours and compliance", "cases": [{"id": "CMP-D1", "title": "The campaign window is the first gate", "steps": ["On step 4 set the team country and timezone, a start date of today and an end date two days out.", "Set all seven day rows to Full day.", "Read the grey chip beside the dates."], "expected": "The chip counts the calendar days in the window and how many of them allow calling. An end date equal to the start date is refused.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording"}, {"id": "CMP-D2", "title": "Switching a day off lowers the callable-day count", "steps": ["Switch one weekday off on step 4.", "Watch the grey chip beside the dates."], "expected": "The callable-day count drops by one and the times on that row are greyed out.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording"}, {"id": "CMP-D3", "title": "A holiday stops the campaign for the day", "steps": ["Pause the campaign and add today as a holiday on step 4.", "Resume and press Start."], "expected": "The start panel says calling hours are blocked, and the campaign stays stopped for the rest of today.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording > Select Holidays"}, {"id": "CMP-D4", "title": "The country you are calling is the second gate", "steps": ["On step 3 set Country you are calling to United States.", "Read the grey Compliance panel beside it."], "expected": "The panel reads 08:00 to 21:00, every day, 3% over 30 days, measured in the lead's own local time, and the amber not-checked line disappears.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Compliance"}, {"id": "CMP-D5", "title": "The India window", "steps": ["Set Country you are calling to India.", "Read the grey Compliance panel."], "expected": "Record the hours and days shown, and whether the amber 'this rule has not been checked' line is present.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Compliance", "known": "Sources disagree by date: the 12 Sep guide records India as 09:00 to 19:00 Mon-Fri, a 'deliberately cautious placeholder' that closes Saturdays; the 15 Sep test plan records 07:00 to 22:00 every day as a 'temporary test setting'. Write down what the panel says today."}, {"id": "CMP-D6", "title": "A held lead says why it is held", "steps": ["Put a United States number in the list and run the campaign during the Indian working day.", "Open the Contacts tab and find that lead.", "Open the agent dialer and read the card."], "expected": "The lead is held with a plain reason naming the lead's own local time and the allowed window, and the time it becomes callable. Attempts stay at 0.", "where": "Campaign page > Contacts tab, and Campaign > Campaign Workspace"}, {"id": "CMP-D7", "title": "Consent-only starves a list with no consent column", "steps": ["Make a copy of the campaign with 'Only call leads with consent on file' switched on.", "Point it at a list that has no consent column and start it."], "expected": "Nothing is dialled and every lead is parked with the reason 'No consent on file'. This is expected, not a fault.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Compliance"}]}, {"id": "CMP-E", "name": "Starting, joining and pacing", "cases": [{"id": "CMP-E1", "title": "The check panel before the campaign starts", "steps": ["With four agents on duty, press Start campaign.", "Read every line of the check panel, then confirm."], "expected": "The panel names how calls are placed, whether calling hours are open, the contact count and the agents, and then the campaign reports 'Campaign started'.", "where": "Campaign > Campaign List > open the campaign > Start campaign"}, {"id": "CMP-E2", "title": "Agents on duty join by themselves", "steps": ["Have four agents signed in and on duty, sitting on any page.", "Start the campaign and wait a few seconds.", "Open the Agents tab."], "expected": "Four rows, each showing Idle, joined without anyone pressing anything.", "where": "Campaign page > Agents tab"}, {"id": "CMP-E3", "title": "One call for each free agent", "steps": ["With four agents idle and leads due, watch the Live tab for ten seconds.", "Count the calls in flight."], "expected": "Up to four calls ring at the same time, Calls in flight reads 4, and each row names the agent it is held for.", "where": "Campaign page > Live tab"}, {"id": "CMP-E4", "title": "An agent on a break is never dialled for", "steps": ["Put agent 1 On break and choose a reason.", "Watch the Live tab and the Agents tab."], "expected": "Agent 1 shows On break, at most three calls run at once, and no call is ever offered to agent 1.", "where": "Campaign page > Agents tab"}, {"id": "CMP-E5", "title": "Leaving and rejoining a campaign", "steps": ["Have agent 2 press Leave and pick a reason.", "Watch the Agents tab and count the calls in flight.", "Have agent 2 press Join again."], "expected": "Agent 2 reads Not joined and at most two calls run at once; after Join they return to Idle and four calls run again.", "where": "Campaign > Campaign Workspace"}, {"id": "CMP-E6", "title": "The line ceiling holds", "steps": ["Pause the campaign, set the line ceiling to 2, save and start again.", "With four idle agents, count the calls in flight.", "Read the health line on the Live tab."], "expected": "Never more than two calls at once, and the health line reads 'At the line limit' while two are up.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Pacing"}, {"id": "CMP-E7", "title": "A brand new campaign has no line ceiling", "steps": ["Create a fresh campaign and open step 3.", "Read the line ceiling field without changing it."], "expected": "Record the value it starts at.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Pacing", "known": "Known gap U2: 'max_lines defaults to 0. Every new campaign is created with no line ceiling. One campaign can take the whole box and starve the same company's inbound queue.'"}, {"id": "CMP-E8", "title": "Somebody who was never at the dialer still counts as free", "steps": ["Assign a person to the campaign but do not have them open the campaign workspace.", "Have them sign in, go on duty and stay on an unrelated page.", "Start the campaign and watch how many calls are placed."], "expected": "Record whether calls are placed for that person and whether a real customer is called with nobody at the dialer.", "where": "Campaign page > Agents tab and Live tab", "known": "Known defect 26.1: 'Joining is screen-only state... Nothing checks whether the agent joined the campaign... Progressive starts dialling real people with nobody at the dialer.'"}]}, {"id": "CMP-F", "name": "The calls themselves, Indian and United States numbers", "cases": [{"id": "CMP-F1", "title": "An Indian mobile answers and talks", "steps": ["Put an Indian mobile in the list as lead L01 and let it be dialled.", "Answer, talk for 30 seconds, then have the agent hang up and pick Interested."], "expected": "The customer sees the campaign's outgoing number, the agent's window connects by itself with a short tone, there is no long silence, and the lead ends COMPLETED with 1 of 3 attempts used.", "where": "Campaign > Campaign Workspace, and the campaign page > Contacts tab"}, {"id": "CMP-F2", "title": "A United States number answers and talks", "steps": ["Put a United States number in the list and run the campaign inside the United States window of 08:00 to 21:00 local time.", "Answer the call and talk for 30 seconds.", "Pick an outcome."], "expected": "The call connects and completes exactly as the Indian one did, with the same outgoing number shown and a recording produced.", "where": "Campaign > Campaign Workspace"}, {"id": "CMP-F3", "title": "An Indian campaign call that never connects", "steps": ["Dial several Indian mobiles from the campaign.", "Record for each one whether the phone rang at all, and what the result says."], "expected": "Write down the exact result wording for every Indian number, and how many of them ever rang.", "where": "Campaign page > Live tab and Attempts tab", "known": "Known limit: 'Campaigns dialing India will keep failing. The carrier answers without offering a voice codec, so the call is rejected at negotiation... fixed by a second carrier, which is a commercial decision.' The 15 Sep test plan nevertheless runs on Indian mobiles, so record what really happens."}, {"id": "CMP-F4", "title": "Nobody answers", "steps": ["Let one lead ring out without answering, three times over.", "Watch the Contacts tab after each attempt."], "expected": "The phone rings for the customer ring time, the result is No answer rather than Failed, no agent is rung, and after the third attempt the lead reads ATTEMPT_LIMIT_EXHAUSTED at 3 of 3.", "where": "Campaign page > Contacts tab"}, {"id": "CMP-F5", "title": "The customer rejects the call", "steps": ["Press reject on the first call to one lead.", "Answer the next call to the same lead and pick Wrong Number."], "expected": "The first result is Busy and the next attempt waits the Busy wait you set. After the second call the lead reads COMPLETED at 2 of 3.", "where": "Campaign page > Contacts tab"}, {"id": "CMP-F6", "title": "An answering machine picks up", "steps": ["Switch on Answering Machine Detection with the action Hangup.", "Put a phone that goes to voicemail in the list and let it be dialled.", "Read the result on the Attempts tab."], "expected": "Record exactly what the result says and whether any agent was connected to the voicemail.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Answering Machine Detection", "known": "Known gap K4: 'Answering machine detection has never been proven by a real machine on this switch. A voicemail may come back as No answer or as an answered call instead of Machine.'"}, {"id": "CMP-F7", "title": "A dead number does not burn an attempt", "steps": ["Put a disconnected or not-in-service number in the list.", "Let the campaign try it and watch for twenty minutes."], "expected": "The result is Failed or not reached, the lead note explains it did not count as an attempt, attempts stay at 0, and it is retried after about 5 minutes, then 15, then 60.", "where": "Campaign page > Contacts tab"}, {"id": "CMP-F8", "title": "Nobody free when the customer answers", "steps": ["Leave only one agent on duty and set 'How long an answered customer waits' to 45 seconds.", "When that lead's phone rings, have the agent close their browser window.", "Answer the call as the customer and stay on the line."], "expected": "The customer hears the hold music, then the no-agent message within 45 seconds, and the call ends. The result is Abandoned, the abandon rate tile rises, and the lead goes back to SCHEDULED at 1 of 3.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Waiting for an agent"}, {"id": "CMP-F9", "title": "Prove the agent's phone works before blaming the dialer", "steps": ["From one agent's extension, dial another agent's extension.", "Answer and talk for ten seconds."], "expected": "The extension-to-extension call connects with clear two-way audio. If this fails, stop and fix the bench before running any campaign case.", "where": "Phone > keypad"}]}, {"id": "CMP-G", "name": "The agent's workspace and wrap-up", "cases": [{"id": "CMP-G1", "title": "Before anything is running", "steps": ["Have an agent sign in and go on duty.", "Open Campaign > Campaign Workspace before any campaign has been started.", "Read what the screen says."], "expected": "The screen says plainly that nothing is running for them right now.", "where": "Campaign > Campaign Workspace"}, {"id": "CMP-G2", "title": "The idle dialer tells the agent not to dial", "steps": ["Start a campaign and let an agent join it.", "Have the agent open the full-page dialer while no call is in progress.", "Read the idle screen and look for anything to dial by hand."], "expected": "The idle screen explains that the dialer places the call and connects them once a person answers, and that there is nothing to dial by hand.", "where": "Campaign > Campaign Workspace > full-page dialer"}, {"id": "CMP-G3", "title": "The lead panel on a live call", "steps": ["Answer one campaign call as the customer.", "On the agent screen, open each tab beside the call."], "expected": "The lead's details, notes, history and transcript each sit in their own tab, and the script is shown.", "where": "Campaign > Campaign Workspace > call screen"}, {"id": "CMP-G4", "title": "Preview time counts down", "steps": ["Build a Preview campaign with Preview time set to 30 seconds.", "Join it as an agent and let a lead be offered.", "Watch the countdown without pressing anything."], "expected": "The agent gets the full 30 seconds to read the lead before anything happens. Values below 10 or above 300 seconds are refused by the form.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Timers"}, {"id": "CMP-G5", "title": "When the preview time runs out", "steps": ["Leave 'When the preview time runs out' on the default.", "Let the preview timer expire without pressing anything."], "expected": "The lead is given back and the next one is offered. No call is placed, because a person decides to place a call.", "where": "Campaign > Campaign Workspace > preview screen"}, {"id": "CMP-G6", "title": "Skipping a lead, with a reason", "steps": ["On a Preview campaign, switch on Allow skipping and tick two skip reasons on step 3.", "As the agent, skip a previewed lead."], "expected": "The skip panel offers exactly those two reasons and nothing else from the full outcome list.", "where": "Campaign > Campaign Workspace > preview screen > Skip"}, {"id": "CMP-G7", "title": "The five wrap-up rules", "steps": ["Pause the campaign and change the wrap-up rule between each test.", "Take one call for each rule and pick nothing when the call ends.", "Time how long the agent stays in wrap-up."], "expected": "Optional lets the agent leave with no outcome. Required with no time limit holds them until they pick. Required, then moves on closes the call as No Disposition after the wrap-up time. Required and forced closed shuts the panel mid-typing.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Wrap-up rule"}, {"id": "CMP-G8", "title": "Hold, mute, transfer and record on a campaign call", "steps": ["Answer a campaign call.", "Press Hold, then Mute, then open Transfer, then start a recording.", "Ask the customer what they heard each time."], "expected": "All four behave exactly as they do on any other call. A campaign call uses the same connected screen with no campaign-specific restriction.", "where": "Campaign > Campaign Workspace > call screen"}]}, {"id": "CMP-H", "name": "Retries, attempts and callbacks", "cases": [{"id": "CMP-H1", "title": "The retry ladder is used before the default", "steps": ["Set Default retry period to 2 minutes, and a ladder row of 3 minutes after attempt 1.", "Let a lead go unanswered twice.", "Read the next-call time on the Contacts tab after each attempt."], "expected": "After attempt 1 the next call is 3 minutes later. After attempt 2 it is 2 minutes later, because the ladder has no row for attempt 2.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Wait between attempts"}, {"id": "CMP-H2", "title": "Wait by outcome beats the ladder", "steps": ["Set Busy to 1 minute and Answering machine to 10 minutes under Wait by outcome.", "Make one lead busy and let another ring out.", "Compare the two next-call times."], "expected": "The busy lead waits 1 minute, the unanswered lead waits the ladder or default time. The outcome wait wins wherever it is set.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Wait by outcome"}, {"id": "CMP-H3", "title": "Attempts run out", "steps": ["Set Max attempts per record to 3.", "Let one lead go unanswered three times."], "expected": "After the third attempt the lead reads ATTEMPT_LIMIT_EXHAUSTED, has no next call time, and the 'Attempts used up' tile rises by one.", "where": "Campaign page > Contacts tab"}, {"id": "CMP-H4", "title": "Max attempts of 1 makes the retry rows pointless", "steps": ["Set Max attempts per record to 1.", "Fill in the retry ladder underneath."], "expected": "A warning says the retry rows below will never be used. The ladder is accepted but can never fire.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Retries"}, {"id": "CMP-H5", "title": "The daily cap on one lead", "steps": ["Pause, set Max attempts per record to 5, Max attempts per day to 1, and Default retry period to 1 minute.", "Resume and leave a lead unanswered.", "Watch that lead for the next ten minutes."], "expected": "Record how many times that lead is dialled today.", "where": "Campaign > Campaign List > New campaign > Step 3 Calling rules > Retries", "known": "Known gap K1: 'Max attempts per day is not enforced for progressive... A lead can be dialled more times in a day than the cap says.'"}, {"id": "CMP-H6", "title": "Book a callback and let it fire", "steps": ["On a live call, have the agent pick the Callback outcome and set a time 10 minutes ahead, with Who calls back set to Anyone.", "Try to set a time in the past first.", "Wait for the booked time."], "expected": "A past time is refused with 'Past time cannot be scheduled'. The lead reads CALLBACK_SCHEDULED, and at the booked time it is dialled before the other due leads.", "where": "Campaign > Campaign Workspace > end-of-call screen"}, {"id": "CMP-H7", "title": "A callback booked for one person only", "steps": ["Have agent 2 book a callback with Who calls back set to themselves.", "Wait for the booked time with all four agents idle."], "expected": "The callback is placed for agent 2 and for nobody else.", "where": "Campaign > Campaign Workspace > end-of-call screen"}]}, {"id": "CMP-I", "name": "Recording, monitoring and supervisor actions", "cases": [{"id": "CMP-I1", "title": "Automatic recording of campaign calls", "steps": ["Switch Call Recording on for the campaign.", "Take one answered call and one unanswered call.", "Open the recordings afterwards."], "expected": "The answered call has a recording that plays and covers the conversation. The unanswered call has none.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording > Call Recording"}, {"id": "CMP-I2", "title": "On-demand recording during a campaign call", "steps": ["Switch on on-demand recording.", "On a live call, have the agent start and then stop the recording.", "Ask both parties what tones they heard."], "expected": "Both actions work, the configured tones play, and a file is produced.", "where": "Campaign > Campaign Workspace > call screen"}, {"id": "CMP-I3", "title": "Listen, whisper and barge on a campaign call", "steps": ["As a supervisor, open the live board during a campaign call.", "Try to listen, then whisper, then barge."], "expected": "Record exactly what each control does and any message it gives.", "where": "Monitoring > Campaign", "known": "Known gap: supervisor listen, whisper and barge are a build item; the Monitoring switch in the wizard is labelled 'Coming soon' and does nothing, and the conference patch it needs is recorded as not installed."}, {"id": "CMP-I4", "title": "End call and End wrap-up from the live board", "steps": ["While an agent is in wrap-up, press End wrap-up on the live board.", "During a live call, press End call."], "expected": "Record the message each button gives.", "where": "Campaign page > Live tab", "known": "Known gap K3: 'Reset results and End wrap-up are not installed on the server. The buttons exist; the server routes answer 404' and show 'This action is not installed on the server yet'."}, {"id": "CMP-I5", "title": "Campaign calls on the monitoring screen", "steps": ["While a campaign call is live, open Monitoring > Call Queue and the All calls view.", "Compare with the campaign page's own Live tab."], "expected": "Record whether the call appears in both places.", "where": "Monitoring > Campaign", "known": "Known gap K8: 'Monitoring, All calls had nine faults on 12 Sep... The campaign page's own Live tab uses a different feed and does work.'"}, {"id": "CMP-I6", "title": "Call monitoring and transcription switches", "steps": ["Open step 4 and look at Call Monitoring and Transcription.", "Switch each one on if your plan allows, take a call, and look for the result."], "expected": "If either carries a Coming soon chip, record it and mark the case not applicable rather than raising a defect.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording"}]}, {"id": "CMP-J", "name": "Pausing, finishing and the numbers", "cases": [{"id": "CMP-J1", "title": "Pause while calls are up", "steps": ["With two calls in flight, press Pause.", "Watch the health line and both calls."], "expected": "The health line says paused with two calls still finishing, no new calls are placed, and the two calls run to their end.", "where": "Campaign page > Live tab"}, {"id": "CMP-J2", "title": "A running campaign cannot be edited", "steps": ["While the campaign is running, open Edit.", "Try to change the wrap-up time."], "expected": "The fields are locked and the wizard offers a Pause button in place. After pausing, the change saves and the new value is used on the next call.", "where": "Campaign > Campaign List > open the campaign > Edit"}, {"id": "CMP-J3", "title": "A contact list cannot be removed after the first call", "steps": ["Pause a campaign that has already placed a call.", "Try to remove its lead list on step 1."], "expected": "Refused, with a message saying existing contact groups cannot be removed after the campaign has started and only new ones may be added.", "where": "Campaign > Campaign List > open the campaign > Edit > Step 1 Campaign"}, {"id": "CMP-J4", "title": "The campaign stops and starts itself on its hours", "steps": ["Pause, set today's end time ten minutes from now, and resume.", "Wait for that time.", "Then widen the hours again and wait."], "expected": "At the end time the campaign stops by itself with a message about calling hours, calls in flight finish, and it starts again on its own when the hours reopen. A campaign paused by a person never restarts by itself.", "where": "Campaign > Campaign List > New campaign > Step 4 Hours and recording"}, {"id": "CMP-J5", "title": "The campaign finishes itself", "steps": ["Run a small campaign until every lead is answered and labelled.", "Watch the campaign status and the agents' screens."], "expected": "The campaign completes by itself with a message that no contacts are left to dial, and the agents see it finished. It must not complete while any lead is still scheduled or held.", "where": "Campaign page > header status"}, {"id": "CMP-J6", "title": "The tiles match your own tally", "steps": ["Keep a written tally of every call you place and how it ended.", "Open the campaign page tiles and compare."], "expected": "Remaining, Attempted, Connected, No answer, Machine, Do not call, Abandon rate and Agents all match your tally.", "where": "Campaign page > tiles"}, {"id": "CMP-J7", "title": "Attempts, history and export", "steps": ["Open the Attempts tab and count the rows.", "Export them.", "Open the History tab."], "expected": "One row per call with the right result and agent on each, the export holds the same rows, and History lists created, started, paused with who or what paused it, resumed and completed, with times.", "where": "Campaign page > Attempts tab and History tab"}]}, {"id": "CMP-K", "name": "Permissions, and things going wrong", "cases": [{"id": "CMP-K1", "title": "An agent cannot reach the admin campaign screens", "steps": ["Sign in as an ordinary agent.", "Try to open Campaign > Campaign List by pasting the address.", "Try to start or pause a campaign."], "expected": "The list does not open for an agent and starting or pausing is refused. Record the exact behaviour, and repeat as an admin as a control.", "where": "Campaign > Campaign List"}, {"id": "CMP-K2", "title": "Campaign data without signing in", "steps": ["Ask the engineer to try the four diagnostic campaign addresses with no sign-in.", "Record what comes back."], "expected": "Every one must refuse. Anything that returns live call data is a serious defect.", "where": "Server side, run by an engineer", "known": "Known defect 26.2: 'Four campaign endpoints have no authentication... They return live customer call data to anyone who can reach the service.' Route names are withheld from the public copy."}, {"id": "CMP-K3", "title": "The agent refreshes the page mid-call", "steps": ["During a live campaign call, have the agent hard-refresh their browser.", "Watch the call and then the lead."], "expected": "The call either continues or ends cleanly, the lead is settled once with attempts not counted twice, and the agent rejoins after the reload.", "where": "Campaign > Campaign Workspace"}, {"id": "CMP-K4", "title": "Two console windows open at once", "steps": ["Have one agent open the console in a second window.", "Let a campaign call arrive."], "expected": "Record which window rings and whether the other offers to take the call.", "where": "Campaign > Campaign Workspace", "known": "Known gap K5: 'Each browser window is a separate phone... With two windows open the call can be answered in the other one', showing '1 call is waiting for you' with no way to pick up."}, {"id": "CMP-K5", "title": "The microphone is blocked", "steps": ["Block the microphone for the site in the browser.", "Sign in as an agent and go on duty on a running campaign."], "expected": "A message says campaign calling needs microphone access before it can start, and the agent is not joined automatically.", "where": "Campaign > Campaign Workspace"}, {"id": "CMP-K6", "title": "Calls to the campaign number while it runs", "steps": ["Switch on 'Send all calls to the campaign number to this team while it runs' on step 5, with 'Outside the calling hours' set to one agent's voicemail.", "From a customer phone, call the outgoing number while the campaign is running.", "Call it again after the hours have ended."], "expected": "While running, the campaign team rings. After hours, the caller reaches that agent's voicemail.", "where": "Campaign > Campaign List > New campaign > Step 5 Inbound and callbacks"}]}];
+const CASES = GROUPS.flatMap(g => g.cases.map(c => ({...c, gid: g.id, gname: g.name})));
+const S = { res:{}, shots:{}, filter:'all', q:'', open:new Set(), who:'' };
+let DB=null, UID=null, LOCAL=false, READONLY=false;
+
+/* ---------- storage ---------- */
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+function banner(kind,text){ const el=document.getElementById('sync'); el.className='banner '+kind; el.textContent=text; }
+
+async function boot(){
+  S.who = LS.get('tester','') || '';
+  document.getElementById('tester').value = S.who;
+  try { DB = await claude.use('db'); } catch(e){ DB=null; }
+  if (DB) {
+    DB.collection('results').onSnapshot(snap=>{
+      S.res = {}; snap.docs.forEach(d=>{ S.res[d.id] = d.data(); }); paint();
+    }, e=>{ banner('warn','Shared results stopped updating ('+e.code+'). Reload the page to reconnect.'); });
+    DB.collection('shots').onSnapshot(snap=>{
+      S.shots = {}; snap.docs.forEach(d=>{ const v=d.data(); (S.shots[v.caseId]=S.shots[v.caseId]||[]).push({id:d.id,...v}); });
+      Object.values(S.shots).forEach(a=>a.sort((x,y)=>(x.at||'').localeCompare(y.at||'')));
+      paint();
+    }, e=>{});
+    banner('info','Shared. Every result, note and picture you add here shows up for everyone who opens this link, on any device.');
+  } else {
+    LOCAL = true;
+    S.res = LS.get('res_'+PAGEKEY,{}); S.shots = LS.get('shots_'+PAGEKEY,{});
+    banner('warn','Saving on this device only. Open the shared link on claude.ai for results everyone can see.');
+  }
+  paint();
+}
+function saveLocal(){ LS.set('res_'+PAGEKEY,S.res); LS.set('shots_'+PAGEKEY,S.shots); }
+const PAGEKEY = 'campaign-test-plan';
+
+async function writeResult(id, patch){
+  const now = new Date().toISOString();
+  const cur = S.res[id] || {};
+  const doc = { status: cur.status||'new', note: cur.note||'', ...patch, by: S.who||cur.by||'', at: now };
+  S.res[id] = doc; paint();
+  if (LOCAL) { saveLocal(); return; }
+  try { await DB.doc('results/'+id).set(doc); }
+  catch(e){
+    if (e && e.code==='invalid_argument') { READONLY=true; banner('warn','You can read this plan but not change it. Ask for edit access to record results.'); paint(); }
+    else toast('Could not save ('+(e&&e.code||'error')+'). Try again.');
+  }
+}
+
+/* ---------- pictures ---------- */
+function shrink(file, maxPx, quality){
+  return new Promise((res,rej)=>{
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = ()=>{
+      const sc = Math.min(1, maxPx/Math.max(img.width,img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1,Math.round(img.width*sc)); c.height = Math.max(1,Math.round(img.height*sc));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',quality));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); rej(new Error('bad image')); };
+    img.src = url;
+  });
+}
+async function addShots(caseId, files){
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) { toast('Only pictures can be added.'); continue; }
+    try {
+      let full = await shrink(f, 1400, .72);
+      for (let q=.6; full.length > 190000 && q >= .3; q -= .12) full = await shrink(f, 1100, q);
+      if (full.length > 220000) { toast('That picture is too big even after shrinking.'); continue; }
+      const thumb = await shrink(f, 220, .6);
+      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+      const meta = { caseId, thumb, name: f.name.slice(0,60), by: S.who||'', at: new Date().toISOString() };
+      if (LOCAL) { (S.shots[caseId]=S.shots[caseId]||[]).push({id,...meta}); LS.set('full_'+id, full); saveLocal(); paint(); continue; }
+      await DB.doc('shotdata/'+id).set({ full });
+      await DB.doc('shots/'+id).set(meta);
+      toast('Picture added.');
+    } catch(e){ toast('Could not add that picture'+(e&&e.code?' ('+e.code+')':'')+'.'); }
+  }
+}
+async function delShot(caseId, id){
+  if (!confirm('Remove this picture for everyone?')) return;
+  if (LOCAL) { S.shots[caseId]=(S.shots[caseId]||[]).filter(s=>s.id!==id); try{localStorage.removeItem('full_'+id);}catch(e){} saveLocal(); paint(); return; }
+  try { await DB.doc('shots/'+id).delete(); await DB.doc('shotdata/'+id).delete(); }
+  catch(e){ toast('Could not remove it ('+(e&&e.code||'error')+').'); }
+}
+async function openShot(id){
+  let full = null;
+  if (LOCAL) full = LS.get('full_'+id,null);
+  else { try { const d = await DB.doc('shotdata/'+id).get(); full = d.exists ? d.data().full : null; } catch(e){} }
+  if (!full) { toast('That picture could not be opened.'); return; }
+  const box = document.createElement('div'); box.className='lightbox';
+  box.innerHTML = '<button class="btn close">Close</button><img alt="Test picture">';
+  box.querySelector('img').src = full;
+  box.addEventListener('click', e=>{ if (e.target===box || e.target.classList.contains('close')) box.remove(); });
+  document.body.appendChild(box);
+}
+
+/* ---------- painting ---------- */
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const WORD = { pass:'Passed', fail:'Failed', block:'Blocked', new:'Not run' };
+function statusOf(id){ return (S.res[id]&&S.res[id].status) || 'new'; }
+function shown(c){
+  const st = statusOf(c.id);
+  if (S.filter==='known' ? !c.known : (S.filter!=='all' && st!==S.filter)) return false;
+  if (!S.q) return true;
+  const hay = (c.id+' '+c.title+' '+c.where+' '+c.expected+' '+(c.known||'')+' '+c.steps.join(' ')).toLowerCase();
+  return hay.includes(S.q);
+}
+function paint(){
+  const counts = { pass:0, fail:0, block:0, new:0 };
+  CASES.forEach(c=>counts[statusOf(c.id)]++);
+  document.getElementById('k-pass').textContent = counts.pass;
+  document.getElementById('k-fail').textContent = counts.fail;
+  document.getElementById('k-block').textContent = counts.block;
+  document.getElementById('k-new').textContent = counts.new;
+  const n = CASES.length || 1;
+  const bar = document.getElementById('bar').children;
+  bar[0].style.width = (counts.pass/n*100)+'%'; bar[1].style.width = (counts.fail/n*100)+'%'; bar[2].style.width = (counts.block/n*100)+'%';
+
+  document.getElementById('jump').innerHTML = GROUPS.map(g=>'<a href="#g-'+esc(g.id)+'">'+esc(g.name)+'</a>').join('');
+
+  const out = [];
+  for (const g of GROUPS) {
+    const cs = g.cases.filter(shown);
+    if (!cs.length) continue;
+    out.push('<section class="group" id="g-'+esc(g.id)+'"><div class="ghead"><span class="gid">'+esc(g.id)+'</span><h2>'+esc(g.name)+'</h2><span class="gcount">'+cs.length+' of '+g.cases.length+' shown</span></div>');
+    for (const c of cs) {
+      const st = statusOf(c.id), r = S.res[c.id]||{}, shots = S.shots[c.id]||[];
+      const open = S.open.has(c.id);
+      out.push('<details class="case s-'+st+'" data-id="'+esc(c.id)+'"'+(open?' open':'')+'>'+
+      '<summary class="chead"><span class="cid">'+esc(c.id)+'</span>'+
+      '<span class="ctitle">'+esc(c.title)+'<span class="cwhere">'+esc(c.where)+'</span></span>'+
+      (c.known?'<span class="pill known">Known issue</span>':'')+
+      '<span class="pill '+st+'">'+WORD[st]+'</span></summary>'+
+      '<div class="cbody"><div>'+
+      '<div class="lbl">What to do</div><ol class="steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
+      '<div class="lbl" style="margin-top:11px">What should happen</div><div class="expect">'+esc(c.expected)+'</div>'+
+      (c.known?'<div class="knownbox">Already known: '+esc(c.known)+'</div>':'')+
+      '</div><div>'+
+      '<div class="lbl">Result</div><div class="statusrow">'+
+      ['pass','fail','block','clear'].map(k=>'<button class="sbtn '+k+'" data-st="'+k+'" aria-pressed="'+(k==='clear'?st==='new':st===k)+'">'+(k==='clear'?'Not run':WORD[k])+'</button>').join('')+
+      '</div>'+
+      '<div class="lbl">Notes for everyone</div><textarea data-note placeholder="What happened? Numbers, call ids, anything the next person needs.">'+esc(r.note||'')+'</textarea>'+
+      '<div class="shots">'+shots.map(s=>'<figure class="shot" data-shot="'+esc(s.id)+'" title="'+esc(s.name||'picture')+'"><img src="'+esc(s.thumb)+'" alt="'+esc(s.name||'Test picture')+'"><button data-del="'+esc(s.id)+'" title="Remove">×</button></figure>').join('')+
+      '<label class="upload">+ Add picture<input type="file" accept="image/*" multiple data-up></label></div>'+
+      (r.at?'<div class="meta">Last change '+esc(fmt(r.at))+(r.by?' by '+esc(r.by):'')+'</div>':'')+
+      '</div></div></details>');
+    }
+    out.push('</section>');
+  }
+  document.getElementById('list').innerHTML = out.join('') || '<div class="card hero"><b>Nothing matches.</b><p class="note">Change the filter or clear the search.</p></div>';
+}
+function fmt(iso){ try { const d=new Date(iso); return d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); } catch(e){ return iso; } }
+let toastT;
+function toast(msg){ let t=document.querySelector('.toast'); if(!t){ t=document.createElement('div'); t.className='toast'; document.body.appendChild(t);} t.textContent=msg; clearTimeout(toastT); toastT=setTimeout(()=>t.remove(),2600); }
+
+/* ---------- events ---------- */
+document.addEventListener('click', e=>{
+  const sb = e.target.closest('.sbtn');
+  if (sb) { const id = sb.closest('.case').dataset.id; const k = sb.dataset.st;
+    writeResult(id, { status: k==='clear' ? 'new' : k }); return; }
+  const del = e.target.closest('[data-del]');
+  if (del) { e.preventDefault(); e.stopPropagation(); delShot(del.closest('.case').dataset.id, del.dataset.del); return; }
+  const shot = e.target.closest('[data-shot]');
+  if (shot) { openShot(shot.dataset.shot); return; }
+  const fb = e.target.closest('#filter button');
+  if (fb) { S.filter = fb.dataset.f; document.querySelectorAll('#filter button').forEach(b=>b.setAttribute('aria-pressed', b===fb)); paint(); return; }
+});
+document.addEventListener('toggle', e=>{
+  const d = e.target.closest('.case'); if (!d) return;
+  if (d.open) S.open.add(d.dataset.id); else S.open.delete(d.dataset.id);
+}, true);
+document.addEventListener('change', e=>{
+  const up = e.target.closest('[data-up]');
+  if (up) { const id = up.closest('.case').dataset.id; addShots(id, [...up.files]); up.value=''; }
+});
+let noteT;
+document.addEventListener('input', e=>{
+  if (e.target.matches('[data-note]')) {
+    const id = e.target.closest('.case').dataset.id, v = e.target.value;
+    clearTimeout(noteT); noteT = setTimeout(()=>writeResult(id,{note:v}), 700);
+  }
+  if (e.target.id==='q') { S.q = e.target.value.trim().toLowerCase(); paint(); }
+  if (e.target.id==='tester') { S.who = e.target.value.trim().slice(0,40); LS.set('tester', S.who); }
+});
+document.getElementById('expand').addEventListener('click', ()=>{
+  const all = document.querySelectorAll('.case');
+  const openAll = S.open.size < all.length;
+  S.open = new Set(openAll ? CASES.map(c=>c.id) : []);
+  document.getElementById('expand').textContent = openAll ? 'Close all' : 'Open all';
+  paint();
+});
+document.getElementById('print').addEventListener('click', ()=>window.print());
+document.getElementById('theme').addEventListener('click', ()=>{
+  const r = document.documentElement;
+  const dark = r.getAttribute('data-theme')!=='dark' && !(r.getAttribute('data-theme')!=='light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  r.setAttribute('data-theme', dark?'dark':'light');
+  document.getElementById('theme').textContent = dark?'Light':'Dark';
+});
+document.addEventListener('keydown', e=>{ if (e.key==='Escape') document.querySelector('.lightbox')?.remove(); });
+boot();
+</script>
