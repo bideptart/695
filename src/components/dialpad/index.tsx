@@ -21,17 +21,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-display';
-import { autoAnswerDelayMs } from '@/lib/campaign-timers';
+import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadRenderMode = 'route' | 'overlay';
-/* Predictive auto-answer used to wait a fixed 3 s while the wizard collected,
-   saved and displayed "Answer after (seconds)" - a control with no consumer,
-   and two different answers to "when does my phone pick up". The campaign's
-   own number is read below; the old constant survives as the fallback inside
-   autoAnswerDelayMs (src/lib/campaign-timers.ts). */
+/* A campaign leg whose agent's phone answers by itself answers AT ONCE.
+   It used to wait the campaign's "Answer after (seconds)" (2 s by default),
+   which on the switch's own measurement of 15 Sep 2026 was 2.0 s of the
+   3.80 s median between the agent's phone ringing and it picking up - all of
+   it silence for a customer who had already said hello. The stored number is
+   now the window, not the delay: autoAnswerPlan (src/lib/campaign-timers.ts). */
 
 type DialpadProps = {
   mode?: DialpadRenderMode;
@@ -526,20 +527,26 @@ const Dialpad = ({
     const autoAnswerFromHeader = parseBooleanFlag(
       getHeaderFirstValue(ringingSession?.headers, 'x-autoanswer'),
     );
-    const autoAnswerFromCampaign = parseBooleanFlag(
-      autoAnsweringSetting?.enabled ?? autoAnsweringSetting?.enable,
-    );
-    const isAutoAnswerEnabled = autoAnswerFromHeader ?? autoAnswerFromCampaign ?? false;
-    /* The campaign's own number, not a constant: the wizard collected it, the
-       server stored it, and nothing read it. */
-    const autoAnswerDelay = autoAnswerDelayMs(autoAnsweringSetting);
+    /* No delay: the customer said hello before this leg was even created, so
+       every millisecond here is silence on their end. The stored "answer
+       after" number is the window instead - past it the call is left for the
+       agent to take by hand. See autoAnswerPlan. */
+    const plan = autoAnswerPlan({
+      fromHeader: autoAnswerFromHeader,
+      windowSecondsFromHeader: getHeaderFirstValue(
+        ringingSession?.headers,
+        'x-autoanswertimeout',
+      ),
+      autoAnswering: autoAnsweringSetting,
+      ringingForMs: ringingSession?.startedAt ? Date.now() - ringingSession.startedAt : undefined,
+    });
 
     if (autoAnswerTimeoutRef.current) {
       clearTimeout(autoAnswerTimeoutRef.current);
       autoAnswerTimeoutRef.current = null;
     }
 
-    if (!sessionId || !isAutoAnswerEnabled) return;
+    if (!sessionId || !plan.enabled) return;
     if (autoAnsweredSessionIdRef.current === sessionId) return;
 
     autoAnswerTimeoutRef.current = setTimeout(() => {
@@ -552,7 +559,7 @@ const Dialpad = ({
          auto-answer without it leaves out. */
       playZipTone();
       handleAcceptIncomingCall(sessionId);
-    }, autoAnswerDelay);
+    }, plan.delayMs);
 
     return () => {
       if (autoAnswerTimeoutRef.current) {

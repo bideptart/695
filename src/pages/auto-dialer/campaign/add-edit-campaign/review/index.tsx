@@ -213,7 +213,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                   Number(ds?.max_lines) > 0 ? `at most ${Number(ds.max_lines)} lines at once` : 'no line ceiling'
                 }.`,
                 ds?.auto_answering?.enabled
-                  ? `Automatic Answer: the agent's phone answers each campaign call by itself after ${ds?.auto_answering?.timeout ?? 2} s.`
+                  ? `Automatic Answer: the agent's phone answers each campaign call by itself, straight away. If the call has been ringing more than ${ds?.auto_answering?.timeout ?? 2} s by the time the workspace can act, it is left for the agent to answer by hand.`
                   : 'Automatic Answer: off; agents answer each campaign call themselves.',
               ]
             : []),
