@@ -1,0 +1,95 @@
+--- a/src/controllers/MonitorController.ts	2026-09-20 14:08:22.720181747 +0000
++++ b/src/controllers/MonitorController.ts	2026-09-20 14:10:00.943701395 +0000
+@@ -313,6 +313,12 @@
+   };
+ };
+ 
++/* A contact centre's id. Two shapes are accepted because two are reachable:
++   the 24-character MongoDB ObjectId the platform stores and the switch
++   carries today, and a dashed uuid in case a queue ever gains one. Anything
++   else is not an id and is never compared against a reach list. */
++export const QUEUE_ID_RE = /^(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
++
+ const varValue = (raw: string): string => {
+   const v = String(raw ?? "").trim();
+   if (!v || v === "_undef_" || v.startsWith("-ERR")) return "";
+@@ -336,6 +342,14 @@
+   endpoint?: string;
+   requested_by?: string;
+   fsServer?: string;
++  /** S-3, 20 Sep 2026. The caller's contact-centre reach, minted by
++      default-api at socket-verify and carried through socket-api. Never
++      supplied by the browser - socket-api deletes any queue the browser
++      sends. `queue_uuids: null` means company-wide. */
++  monitor_scope?: { system_role?: string | null; queue_uuids?: string[] | null } | null;
++  /** Set by monitorCall once the target's queue has been read off the
++      channel, so the caller and the audit line can see which one it was. */
++  resolved_queue_uuid?: string;
+ }
+ 
+ export interface MonitorResult {
+@@ -402,6 +416,64 @@
+       return { ok: false, error: "target call not found in your company" };
+     }
+ 
++    /* THE QUEUE PROOF, and it sits here for the same reason the tenant proof
++       does: this is the only place that can read the TRUTH of the target
++       channel instead of a claim about it.
++
++       The browser names a call uuid or an agent extension and never a queue,
++       so socket-api cannot authorise by queue without trusting a queue id the
++       browser chose. It carries the caller's reach instead, and the
++       intersection happens here.
++
++       `cc_queue_id` is on the AGENT leg - the leg monitoring targets -
++       because callcenter-queue.lua's `stamp_queue_bridge_vars` runs
++       `uuid_setvar <bridge_uuid> cc_queue_id <queue_key>` on the bridged
++       channel. The value originates as `sip_h_X-Queue`, which the dialplan
++       sets to the queue document's `_id`, so it is a 24-character MongoDB
++       ObjectId and NOT a dashed uuid. Matching it against a uuid pattern
++       drops every real queue id and refuses the legitimate supervisor as
++       readily as the attacker.
++
++       Every branch fails closed. Losing the ability to barge for a minute
++       costs nobody anything; joining the wrong contact centre's call is the
++       finding. */
++    const scope = data?.monitor_scope;
++    if (!scope || typeof scope !== "object") {
++      console.warn(
++        `Monitor refused: no monitor_scope on the request. default-api and socket-api must carry the socket-verify block. uuid=${target.uuid}`,
++      );
++      return { ok: false, error: "Sign in again to monitor calls." };
++    }
++    const reach = scope.queue_uuids;
++    if (Array.isArray(reach)) {
++      let channelQueue = "";
++      try {
++        channelQueue = varValue(await sw.api("uuid_getvar", `${target.uuid} cc_queue_id`, targetFs));
++      } catch {
++        console.warn(`Monitor refused: could not read cc_queue_id uuid=${target.uuid} domain=${domain}`);
++        return {
++          ok: false,
++          error: "We could not tell which contact centre that call is in, so it was not joined.",
++        };
++      }
++      if (!channelQueue || !QUEUE_ID_RE.test(channelQueue)) {
++        console.warn(
++          `Monitor refused: not a contact-centre call uuid=${target.uuid} domain=${domain} by=${data?.requested_by || "?"}`,
++        );
++        return { ok: false, error: "That call is not in one of your contact centres." };
++      }
++      const allowed = reach
++        .map((q) => String(q ?? "").trim())
++        .filter((q) => QUEUE_ID_RE.test(q));
++      if (!allowed.includes(channelQueue)) {
++        console.warn(
++          `Monitor refused: queue not in reach queue=${channelQueue} uuid=${target.uuid} domain=${domain} by=${data?.requested_by || "?"}`,
++        );
++        return { ok: false, error: "That contact centre is not one of yours." };
++      }
++      data.resolved_queue_uuid = channelQueue;
++    }
++
+     const targetExtension = target.extension || normalizeExtension(target.cid_num);
+     if (targetExtension && targetExtension === supervisor) {
+       return { ok: false, error: "you cannot monitor your own call" };

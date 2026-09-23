@@ -1,6 +1,6 @@
 import { updateUserSettings } from '@/services/api';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   NOTIFICATION_DELIVERY,
@@ -11,7 +11,15 @@ import {
 } from '../constant';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
-import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
+import {
+  accountLoadState,
+  accountSaveGate,
+  buildAccountColumnSave,
+} from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
+import { ChangedElsewhereNote } from '@/components/mcm/changed-elsewhere-note';
+import { useRebasedSave } from '@/hooks/use-rebased-save';
+import { useUserDetails } from '@/hooks/use-user-details';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -22,7 +30,13 @@ import PhoneInput from 'react-phone-input-2';
 
 const SettingsNotification = () => {
   // const breadcrumbData = [{ label: 'Settings' }, { label: 'Notification' }];
-  const { data: userInfoData } = useUserDetails();
+  /* The whole query. `reset(stored)` below only runs when the record arrived,
+     so a read that failed leaves the form holding NOTIFICATION_SETTINGS_INITIAL
+     with Save live - and this column is what the voicemail e-mail sender reads,
+     so writing the defaults over it silently stops a person's alerts. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
 
   const queryClient: any = useQueryClient();
   const { setValue, watch, handleSubmit, reset } = useForm<any>({
@@ -30,17 +44,35 @@ const SettingsNotification = () => {
     defaultValues: NOTIFICATION_SETTINGS_INITIAL,
   });
 
-  const { mutate, isPending } = useMutation({
-    mutationFn: updateUserSettings,
-    onSuccess: () => {
-      invalidateUserDetails(queryClient);
+  const [dismissedNote, setDismissedNote] = useState(false);
+
+  /* MA-1 and MA-5 together. The record is re-read here, this screen's four
+     keys are laid onto what comes back, and the isolation check runs on the
+     value that is actually going out. Before this, a save wrote the
+     notification column as it looked when the tab was opened - so a preference
+     set on a phone five minutes earlier was quietly put back. */
+  const { save, saving, changedElsewhere } = useRebasedSave({
+    page: 'notifications',
+    loaded: userInfoData,
+    send: updateUserSettings,
+    buildBody: (value, version) => ({
+      key: 'notification_settings',
+      value,
+      /* Only when the server gave us one. A body with no version is today's
+         behaviour on every build, which is what keeps this backward
+         compatible - see backend-patches/account-people-truth/README.md, step
+         `version`. */
+      ...(version ? { if_updated_at: version } : {}),
+    }),
+    onSaved: () => {
+      setDismissedNote(false);
       invalidateGlobalUsersDirectory(queryClient);
-      handleAlert({
-        text: 'Notification settings saved successfully!',
-        type: 'success',
-      });
+      handleAlert({ text: 'Notification settings saved.', type: 'success' });
     },
+    onRefused: (reason) => handleAlert({ text: reason, type: 'error' }),
+    queryClient,
   });
+  const isPending = saving;
 
   useEffect(() => {
     if (userInfoData) {
@@ -51,23 +83,24 @@ const SettingsNotification = () => {
     }
   }, [userInfoData]);
 
-  const onSubmit = (data: any) => {
-    const formattedData = { ...data };
+  const gate = accountSaveGate(userDetailsQuery, { saving: isPending });
 
-    Object.keys(formattedData).forEach((key) => {
-      if (formattedData[key] && typeof formattedData[key] === 'object') {
-        if (formattedData[key].sms === false) {
-          formattedData[key].phone = '';
+  const onSubmit = useCallback(
+    (data: any) => {
+      const formattedData = { ...data };
+
+      Object.keys(formattedData).forEach((key) => {
+        if (formattedData[key] && typeof formattedData[key] === 'object') {
+          if (formattedData[key].sms === false) {
+            formattedData[key].phone = '';
+          }
         }
-      }
-    });
+      });
 
-    const payload = {
-      key: 'notification_settings',
       /* Flat, one level: the voicemail sender reads `column[type]` and used to
          find the wrapper instead of the event, which is why no voicemail email
          went out after 24 Aug. */
-      value: {
+      const proposed = {
         ...formattedData,
         forgot_password: {
           email: true,
@@ -75,11 +108,27 @@ const SettingsNotification = () => {
           sms: true,
           push: false,
         },
-      },
-    };
+      };
 
-    mutate(payload);
-  };
+      /* The failed-load gate still runs first and still refuses first. It is
+         about a record that never arrived; the rebase below is about a record
+         that arrived and then moved. Two different faults, both fatal to a
+         save, and the older one has the older sentence. */
+      const built = buildAccountColumnSave({
+        loaded: userInfoData,
+        loadFailed,
+        column: 'notification_settings',
+        value: proposed,
+      });
+      if (!built.ok) {
+        handleAlert({ text: built.reason, type: 'error' });
+        return;
+      }
+
+      void save(proposed);
+    },
+    [loadFailed, save, userInfoData],
+  );
 
   return (
     <section
@@ -137,6 +186,11 @@ const SettingsNotification = () => {
             inches above already says. Two titles for one screen, so the second
             is gone. */}
         <div className="flex min-w-0 flex-col gap-3">
+          <SaveBlockedNote reason={gate.reason} show={loadFailed} />
+          <ChangedElsewhereNote
+            keys={dismissedNote ? [] : changedElsewhere}
+            onDismiss={() => setDismissedNote(true)}
+          />
 
           {/* One line, computed from NOTIFICATION_DELIVERY in constant.ts - the
               same map that paints the badge in every channel box - so the
@@ -294,7 +348,12 @@ const SettingsNotification = () => {
             sat on top of the card behind it; at the end of the form it is
             simply the last thing you reach, same as My Phone and Preferences. */}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
-          <Button variant={'primary'} type="submit" disabled={isPending}>
+          <Button
+            variant={'primary'}
+            type="submit"
+            disabled={gate.disabled}
+            title={gate.reason || undefined}
+          >
             {isPending ? 'Submitting...' : 'Save notifications'}
           </Button>
         </div>

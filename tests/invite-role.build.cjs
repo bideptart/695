@@ -90,7 +90,11 @@ var TIERS = [
     scope: "location",
     description: "Runs one or more locations day to day: adds and removes people, sets up call handling, hands out numbers, connects other software, reads the reports.",
     boundary: "No spending and no changing the shape of the account \u2014 no buying numbers, no plan changes, no billing, no new locations.",
-    aliases: ["sub admin", "subadmin", "location admin", "site admin", "branch admin"]
+    /* 'manager' is here because the platform's built-in MANAGER *is* the
+       location admin on the server. 'department manager', 'team manager' and
+       'team lead' stay with department_admin below: the match is on the whole
+       flattened name, never a substring, so they are unaffected. */
+    aliases: ["manager", "location admin", "site admin", "branch admin"]
   },
   {
     tier: "department_admin",
@@ -98,8 +102,12 @@ var TIERS = [
     scope: "department",
     description: "Runs one or more departments: their call handling, their opening hours, who is in them, and watching them work. Reads their reports and hears their recordings.",
     boundary: "Cannot create, delete or edit a person, cannot buy anything, and cannot connect other software.",
+    /* 'sub admin' / 'subadmin' are here because the platform's built-in
+       SUB-ADMIN *is* the group admin on the server, and "group admin" is the
+       word the server's own refusal messages use for it. */
     aliases: [
-      "manager",
+      "sub admin",
+      "subadmin",
       "department admin",
       "department manager",
       "group admin",

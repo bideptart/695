@@ -1,0 +1,117 @@
+"use strict";
+/* The agent-workday permission keys, in ONE place on this side.
+ *
+ * Mirrors campaign-api src/constants/workdayPermissions.ts and the website's
+ * src/lib/workday-permissions.ts: the same keys, sentences and defaults. A
+ * change to one is a change to all three.
+ *
+ * WHO DECIDES WHAT
+ *
+ * The role STRING is still the real gate on this platform (never rename a
+ * role: ADMIN, MANAGER, SUB-ADMIN, AGENT; SUPER-ADMIN turns up in some
+ * checks). Here the string is the caller's RESOLVED system role
+ * (RoleResolverService: a custom role reads as its parent), never the
+ * free-text users.role column on its own.
+ *
+ *   ADMIN / SUPER-ADMIN   the account owner: everything.
+ *   MANAGER / SUB-ADMIN   there is no SUPERVISOR role string today, so these
+ *                         two play the supervisor's part: other people's duty
+ *                         and the agent reports, never the timers, reasons,
+ *                         limits or the lock.
+ *   AGENT                 their own duty and their own day.
+ *   unresolved            the narrowest answer (the AGENT column).
+ *
+ * This gateway is the one place that can read the company's role TREE
+ * (custom_roles.permission and the role_features rows) and the company's
+ * settings (the duty lock), so it enforces both; campaign-api behind it
+ * enforces the same built-in defaults on the role it is forwarded. */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.readDutyLock = exports.resolveWorkdayPermission = exports.WORKDAY_REFUSALS = exports.DUTY_POLICY_SECTION = exports.workdayTreePath = exports.WORKDAY_TREE_MODULE = exports.isWorkdayKey = exports.workdayColumnForRole = exports.WORKDAY_DEFAULTS = exports.WORKDAY_SENTENCES = exports.WORKDAY_KEYS = void 0;
+exports.WORKDAY_KEYS = [
+    "duty.own",
+    "duty.others",
+    "breaks.reasons.manage",
+    "breaks.limits.manage",
+    "campaign.timers.manage",
+    "reports.agents.view",
+    "reports.agents.export",
+    "reports.agents.schedule",
+    "duty.lock",
+];
+/* Plain sentences, the same ones the Roles screen shows. */
+exports.WORKDAY_SENTENCES = {
+    "duty.own": "May start and end their own shift and take their own breaks",
+    "duty.others": "May end another person's shift or change their duty",
+    "breaks.reasons.manage": "May add, rename and remove the company's break reasons",
+    "breaks.limits.manage": "May set the allowance on a break reason",
+    "campaign.timers.manage": "May change the company's campaign timer defaults",
+    "reports.agents.view": "May read agent reports for everyone (without it: their own day only)",
+    "reports.agents.export": "May export agent reports",
+    "reports.agents.schedule": "May schedule agent reports to be sent",
+    "duty.lock": "May lock agents out of changing their own duty",
+};
+exports.WORKDAY_DEFAULTS = {
+    "duty.own": { AGENT: true, SUPERVISOR: true, ADMIN: true },
+    "duty.others": { AGENT: false, SUPERVISOR: true, ADMIN: true },
+    "breaks.reasons.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
+    "breaks.limits.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
+    "campaign.timers.manage": { AGENT: false, SUPERVISOR: false, ADMIN: true },
+    /* AGENT: true here means "their own day"; the report route scopes it. */
+    "reports.agents.view": { AGENT: true, SUPERVISOR: true, ADMIN: true },
+    "reports.agents.export": { AGENT: false, SUPERVISOR: true, ADMIN: true },
+    "reports.agents.schedule": { AGENT: false, SUPERVISOR: false, ADMIN: true },
+    "duty.lock": { AGENT: false, SUPERVISOR: false, ADMIN: true },
+};
+const workdayColumnForRole = (role) => {
+    const key = String(role !== null && role !== void 0 ? role : "").trim().toUpperCase().replace(/_/g, "-");
+    if (key === "ADMIN" || key === "SUPER-ADMIN")
+        return "ADMIN";
+    if (key === "MANAGER" || key === "SUB-ADMIN")
+        return "SUPERVISOR";
+    return "AGENT";
+};
+exports.workdayColumnForRole = workdayColumnForRole;
+const isWorkdayKey = (key) => exports.WORKDAY_KEYS.includes(String(key !== null && key !== void 0 ? key : ""));
+exports.isWorkdayKey = isWorkdayKey;
+/* Where a key sits in a company's role tree: `agent_workday.action.duty_own`.
+   The tree reader splits on dots, so the key's own dots become underscores. */
+exports.WORKDAY_TREE_MODULE = "agent_workday";
+const workdayTreePath = (key) => `${exports.WORKDAY_TREE_MODULE}.action.${key.replace(/\./g, "_")}`;
+exports.workdayTreePath = workdayTreePath;
+/* The company setting that locks agents out of their own duty. */
+exports.DUTY_POLICY_SECTION = "duty_policy";
+exports.WORKDAY_REFUSALS = {
+    default: "Your role does not allow this.",
+    tree: "Your role does not allow this.",
+    locked: "Your supervisor sets your status.",
+};
+/* The one decision, in order: the owner passes everything; the lock refuses
+   an agent's own duty; an explicit tree box decides; else the default column. */
+const resolveWorkdayPermission = (input) => {
+    const column = (0, exports.workdayColumnForRole)(input.role);
+    if (column === "ADMIN")
+        return { ok: true, reason: "owner" };
+    if (input.key === "duty.own" && column === "AGENT" && input.lockOwnStatus) {
+        return { ok: false, reason: "locked", message: exports.WORKDAY_REFUSALS.locked };
+    }
+    if (typeof input.tree === "boolean") {
+        return input.tree
+            ? { ok: true, reason: "tree" }
+            : { ok: false, reason: "tree", message: exports.WORKDAY_REFUSALS.tree };
+    }
+    return exports.WORKDAY_DEFAULTS[input.key][column]
+        ? { ok: true, reason: "default" }
+        : { ok: false, reason: "default", message: exports.WORKDAY_REFUSALS.default };
+};
+exports.resolveWorkdayPermission = resolveWorkdayPermission;
+/* The lock as the folded company policy carries it (CompanyPolicyService
+   .readPolicy().settings[duty_policy]). `1`/"1"/"true" count, because JSON
+   that has been through MySQL and back has arrived in those shapes before. */
+const readDutyLock = (policySettings) => {
+    const section = policySettings && typeof policySettings === "object"
+        ? policySettings[exports.DUTY_POLICY_SECTION]
+        : undefined;
+    const value = section && typeof section === "object" ? section.lock_own_status : undefined;
+    return value === true || value === 1 || value === "1" || value === "true";
+};
+exports.readDutyLock = readDutyLock;

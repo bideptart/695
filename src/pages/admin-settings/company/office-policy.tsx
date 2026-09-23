@@ -6,7 +6,7 @@
  * safely work on different rules at the same time.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -57,6 +57,21 @@ import {
   type OfficePolicySection,
 } from '@/lib/site-policy-api';
 import { siteList } from '@/services/api';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { readRoutingOptions } from '@/lib/routing-options';
+import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
+import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
+import { useGetIVR } from '@/hooks/common';
+import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
+import {
+  buildApplyScopeRequests,
+  runIdFor,
+  scopableFields,
+  type ApplyScope,
+  type ScopePlan,
+} from '@/lib/company-apply-scope';
+import { probeApplyScope, runApplyScopePlan } from '@/lib/apply-scope-api';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   voicemail_pin: 'voicemail',
@@ -65,6 +80,15 @@ const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   ai_call_monitoring: 'ai_call_monitoring',
   display_number: 'display_number',
   operational_hours: 'business_hours',
+};
+
+const SECTION_NAME: Record<OfficePolicySection, string> = {
+  voicemail_pin: 'Voicemail to text',
+  recording: 'Call recording',
+  transcription: 'Call transcription',
+  ai_call_monitoring: 'AI call monitoring',
+  display_number: 'Displayed number',
+  operational_hours: 'Opening hours',
 };
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? {}));
@@ -115,15 +139,27 @@ const buildDraft = (
   return next;
 };
 
-const sectionValue = (settings: Record<string, any>, section: OfficePolicySection): any => {
+/* What actually goes on the wire for one section.
+ *
+ * `keepRoutingOptions` is the C13 capability. When the server has not said it
+ * reads `routing_options`, the key is stripped here rather than sent and
+ * refused: a 400 on this one field used to throw the whole save loop out and
+ * take the admin's opening-hours edit with it. */
+const sectionValue = (
+  settings: Record<string, any>,
+  section: OfficePolicySection,
+  keepRoutingOptions = false,
+): any => {
   const node = clone(settings?.[section] || {});
   if (section === 'voicemail_pin') {
     const { value: _pin, users: _users, ...officeVoicemail } = node;
     return officeVoicemail;
   }
   if (section !== 'operational_hours') return node;
-  const { regional: _regional, ...hours } = node;
-  return hours;
+  const { regional: _regional, routing_options: routing, ...hours } = node;
+  if (!keepRoutingOptions) return hours;
+  const readable = readRoutingOptions(routing);
+  return readable ? { ...hours, routing_options: readable } : hours;
 };
 
 const formatUpdated = (value?: string | null): string => {
@@ -192,12 +228,28 @@ const OfficePolicy = () => {
     enabled: Boolean(locationId),
   });
 
+  /* C13: which closed-hours control this screen may show. The same rule the
+     department and contact-centre editors use. */
+  const closedHours = closedHoursControls(useRoutingOptionsCapability());
+
+  /* C13: an office has no member list of its own, so both halves of its routing
+     point at menus and the company's shared destinations. */
+  const { data: officeIvrMenus = [] } = useGetIVR();
+  const officeMenuOptions = (officeIvrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
+
+  /* What the admin was shown when the screen loaded. Save compares against it
+     so it can tell an edit that is being withheld from one that was never made. */
+  const baseline = useRef<Record<string, any>>({});
+
   useEffect(() => {
     if (companyLoading || policiesLoading) return;
-    reset({
-      basic: { site: { value: locationId } },
-      settings: buildDraft(companyDefaults?.settings || {}, rows),
-    });
+    const draft = buildDraft(companyDefaults?.settings || {}, rows);
+    baseline.current = draft;
+    reset({ basic: { site: { value: locationId } }, settings: draft });
   }, [companyDefaults, companyLoading, locationId, policiesLoading, reset, rows]);
 
   const writeFlags = (section: OfficePolicySection, change: Partial<RuleFlags>) => {
@@ -211,31 +263,56 @@ const OfficePolicy = () => {
     setValue('settings', next, { shouldDirty: true });
   };
 
+    /* WHO DOES THIS APPLY TO. The same question the company level asks, asked
+     here too: an office default that changes is a parent default that changes.
+     Both save triggers go through it — the header button and the form submit —
+     because a dialog one of two buttons skips is not a dialog. */
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [endpointPresent, setEndpointPresent] = useState(false);
+  const { users: directoryUsers = [], ensureUsersDirectory } = useUsersDirectory();
+  useEffect(() => {
+    let live = true;
+    probeApplyScope().then((present) => {
+      if (live) setEndpointPresent(present);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: async () => {
       let savedCount = 0;
       let skippedCount = 0;
+      /* Sections saved with neither toggle on: stored as this office's default,
+         which reaches only people who have not chosen for themselves. */
+      const defaulted: string[] = [];
+      const failed: { name: string; message: string; conflict: boolean }[] = [];
 
       for (const section of OFFICE_POLICY_SECTIONS) {
         const field = SECTION_FIELD[section];
         const flags = readRuleFlags(settings, field);
         const current = rows[section];
-        const next = sectionValue(settings, section);
+        const next = sectionValue(settings, section, closedHours.writesRoutingOptions);
+        const shown = sectionValue(baseline.current, section, closedHours.writesRoutingOptions);
 
-        /* An untouched draft borrowed from the company is not an office rule.
-           It becomes one only after an admin applies or locks it. */
-        if (!current && !flags.apply && !flags.locked) {
+        /* C4-a.5. A value without "apply" or "lock" is a DEFAULT, not an
+           absence (spec §3.2), so an admin who edits hours and presses Save
+           gets their edit saved. The toggles still decide what the value MEANS
+           - whether it is applied to everyone and whether people may override
+           it - they no longer decide whether it is stored at all. Merely
+           opening the page still writes nothing, because then nothing differs
+           from what was shown. */
+        const previous = current ? current.settings : shown;
+        if (canonicalOfficePolicyJson(previous) === canonicalOfficePolicyJson(next)) {
           skippedCount += 1;
           continue;
         }
-        if (
-          current &&
-          canonicalOfficePolicyJson(current.settings) === canonicalOfficePolicyJson(next)
-        ) {
-          skippedCount += 1;
-          continue;
-        }
 
+        /* D3: each section is sent on its own and a refusal of one never
+           cancels the rest. One 400 on a single field used to throw the loop
+           out and lose a legitimate opening-hours edit made in the same
+           sitting. */
         try {
           await saveOfficePolicy({
             siteUuid: locationId,
@@ -244,37 +321,83 @@ const OfficePolicy = () => {
             version: current?.version || 0,
           });
           savedCount += 1;
+          if (!flags.apply && !flags.locked) defaulted.push(SECTION_NAME[section]);
         } catch (error: any) {
-          error.officePolicySavedCount = savedCount;
-          throw error;
+          failed.push({
+            name: SECTION_NAME[section],
+            message: describeOfficePolicyError(error),
+            conflict: isOfficePolicyConflict(error),
+          });
         }
       }
 
-      return { savedCount, skippedCount };
+      return { savedCount, skippedCount, defaulted, failed };
     },
-    onSuccess: async ({ savedCount }) => {
+    onSuccess: async ({ savedCount, defaulted, failed }) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
+
+      if (failed.length) {
+        const names = failed.map((item) => item.name).join(' and ');
+        const conflict = failed.some((item) => item.conflict);
+        handleAlert({
+          text: conflict
+            ? `${names} could not be saved because someone else changed ${failed.length === 1 ? 'it' : 'them'}. The latest version has been reloaded; review and save again.${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved and ${savedCount === 1 ? 'is' : 'are'} unaffected.` : ''}`
+            : `${names} could not be saved: ${failed[0].message}${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved and ${savedCount === 1 ? 'is' : 'are'} unaffected.` : ''}`,
+          type: 'error',
+        });
+        return;
+      }
+
+      if (!savedCount) {
+        handleAlert({ text: 'Nothing has changed.', type: 'success' });
+        return;
+      }
+
+      /* Say what was actually done. A default is not the same promise as
+         "applied to everyone", and the screen must not imply it is. */
       handleAlert({
-        text: savedCount
-          ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`
-          : 'Nothing has changed.',
+        text: defaulted.length
+          ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned. ${defaulted.join(' and ')} ${defaulted.length === 1 ? 'was' : 'were'} saved as this office's default: ${defaulted.length === 1 ? 'it reaches' : 'they reach'} people who have not chosen their own, and people who have set their own are unchanged. Turn on "Apply the office value" to override them too.`
+          : `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`,
         type: 'success',
       });
     },
     onError: async (error: any) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
-      const alreadySaved = Number(error?.officePolicySavedCount || 0);
-      const prefix = alreadySaved
-        ? `${alreadySaved} ${alreadySaved === 1 ? 'rule was' : 'rules were'} saved before the problem. `
-        : '';
-      handleAlert({
-        text: isOfficePolicyConflict(error)
-          ? `${prefix}Someone else changed this office rule. The latest version has been reloaded; review it and save again.`
-          : `${prefix}${describeOfficePolicyError(error)}`,
-        type: 'error',
-      });
+      handleAlert({ text: describeOfficePolicyError(error), type: 'error' });
     },
   });
+
+  /* The rules this save moves, from the feature table. Nothing governed moved
+     means there is nobody to ask about, so the save goes straight through. */
+  const changingFields = () => scopableFields(settings, 'office');
+
+  const askScope = () => {
+    if (changingFields().length === 0) {
+      save();
+      return;
+    }
+    ensureUsersDirectory?.();
+    setScopeOpen(true);
+  };
+
+  /* Saved first, then the plan is run. The plan for "only new people" was built
+     from the office's settings as they are NOW, which is what pinning somebody
+     where they are means. */
+  const onScopeConfirm = (scope: ApplyScope, plan: ScopePlan) => {
+    setScopeOpen(false);
+    save(undefined, {
+      onSuccess: () => {
+        if (plan.nothingToWrite || !endpointPresent) return;
+        /* R-5 and R-4: one request per rule, each naming the OFFICE rather
+           than carrying a list of that office's people. */
+        void runApplyScopePlan(buildApplyScopeRequests(plan, runIdFor(plan), locationId)).then((result) => {
+          handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
+        });
+      },
+    });
+    void scope;
+  };
 
   const ruleRows = (section: OfficePolicySection, what: string) => {
     const field = SECTION_FIELD[section];
@@ -389,7 +512,7 @@ const OfficePolicy = () => {
             type="button"
             variant="primary"
             disabled={saving || !isDirty || policiesError || companyError}
-            onClick={() => save()}
+            onClick={() => askScope()}
           >
             {saving ? 'Saving…' : 'Save office rules'}
           </Button>
@@ -402,7 +525,7 @@ const OfficePolicy = () => {
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            save();
+            askScope();
           }}
         >
           {policiesError || companyError ? (
@@ -459,6 +582,59 @@ const OfficePolicy = () => {
             />
             {ruleRows('operational_hours', 'opening-hours schedule')}
           </SettingCard>
+
+          {/* C13: the office's own Open and Closed routing. Confined to this one
+              card so it does not collide with the identity and default-office
+              work happening on the locations screens. */}
+          {closedHours.panelVisible ? (
+            <SettingCard
+              title="Open and Closed routing"
+              description="Two complete configurations. The schedule above, and every holiday on it, decide which one is in force."
+              icon={<Clock className="h-4 w-4" />}
+              note="Saved with the opening-hours rule, so it needs the same “Apply the office value” switch to take effect."
+            >
+              <div className="px-4 pb-4">
+                <OpenClosedRouting
+                  objectType="office"
+                  objectId={locationId}
+                  hours={settings?.operational_hours}
+                  timezone={site?.timezone}
+                  value={settings?.operational_hours?.routing_options}
+                  onChange={(next) => {
+                    /* D3: only written when the server accepts the field. The
+                       dual-write keeps the field the switch reads today in
+                       step, so a rollback strands nobody. */
+                    if (!closedHours.writesRoutingOptions) return;
+                    /* N3: over the stored block, so `personal` and any other
+                       key the dual-write does not own survive it. */
+                    const legacy = closedHours.writesLegacyAction
+                      ? legacyActionFromRouting(
+                          next,
+                          settings?.operational_hours?.closed_hour_action,
+                        )
+                      : null;
+                    setValue(
+                      'settings',
+                      {
+                        ...settings,
+                        operational_hours: {
+                          ...(settings?.operational_hours || {}),
+                          routing_options: next,
+                          ...(legacy ? { closed_hour_action: legacy } : {}),
+                        },
+                      },
+                      { shouldDirty: true },
+                    );
+                  }}
+                  destinationOptions={officeMenuOptions}
+                  menuOptions={officeMenuOptions}
+                  disabled={companyLocked('operational_hours') || saving}
+                  readOnly={closedHours.panelReadOnly}
+                  note={closedHours.note}
+                />
+              </div>
+            </SettingCard>
+          ) : null}
 
           <SettingCard
             title="Call recording"
@@ -610,11 +786,14 @@ const OfficePolicy = () => {
           </div>
 
           {hoursOpen ? (
+            /* D4: the office was the one editor still asking for a closed-hours
+               destination twice. It now follows the same rule as the other two. */
             <BussinessHoursModal
               modalState={hoursOpen}
               setModalState={setHoursOpen}
               setError={setHoursError}
               data={{ settings }}
+              closedHoursOwnedElsewhere={!closedHours.legacyPickerVisible}
             />
           ) : null}
           {recordingOpen ? (
@@ -632,6 +811,21 @@ const OfficePolicy = () => {
           ) : null}
         </form>
       </FormProvider>
+
+      <ApplyScopeDialog
+        open={scopeOpen}
+        setOpen={setScopeOpen}
+        level="office"
+        companySettings={settings}
+        previousCompanySettings={buildDraft(companyDefaults?.settings || {}, rows)}
+        people={directoryUsers.filter(
+          (person: any) => String(person?.site_uuid || person?.user_info?.site_uuid || '') === locationId,
+        )}
+        fields={changingFields()}
+        endpointPresent={endpointPresent}
+        saving={saving}
+        onConfirm={onScopeConfirm}
+      />
     </AdminPage>
   );
 };

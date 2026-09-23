@@ -57,8 +57,6 @@ const BlockNumberButton: FC<Props> = ({ number, source = 'call-history', classNa
   });
   const lines = lineChoices(reach);
 
-  if (!clean || isExtensionNumber(clean) || isShortCode(clean) || isEmergencyNumber(clean)) return null;
-
   const { mutate, isPending } = useMutation({
     mutationFn: addBlockedNumbers,
     onSuccess: (res: any) => {
@@ -74,6 +72,9 @@ const BlockNumberButton: FC<Props> = ({ number, source = 'call-history', classNa
     onError: (error: any) =>
       toast.error(error?.response?.data?.error?.message || error?.response?.data?.message || 'That did not save. Try again.'),
   });
+
+  // After the hooks, not before: an early return above them changes hook order.
+  if (!clean || isExtensionNumber(clean) || isShortCode(clean) || isEmergencyNumber(clean)) return null;
 
   const sheet = open
     ? createPortal(

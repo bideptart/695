@@ -2,6 +2,7 @@ import type { DialpadSession, DialpadTranscriptMessage } from '@/context/dialpad
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { useEffect, useRef } from 'react';
 
@@ -284,6 +285,13 @@ const DialpadTranscriptManager = () => {
       };
 
       console.log('[transcript] auto-start emitting', { sessionId: session.id, sipCallId });
+      // a refused auto-start leaves the pane honest, and is not retried
+      const previousTranscriptionStatus = session.transcriptionHasStarted;
+      registerCallControlRollback({
+        event: 'transcript',
+        targets: [sipCallId, session.id],
+        rollback: () => handleTranscription(session, previousTranscriptionStatus || 'stop'),
+      });
       socketEventsManager.emit('transcript', payload);
       handleTranscription(session, 'start');
       autoStartedBySessionRef.current[session.id] = true;

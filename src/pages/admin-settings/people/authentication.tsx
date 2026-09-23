@@ -182,10 +182,26 @@ const AuthenticationPage = () => {
         />
       </SettingCard>
 
+      {/* Corrected 20 Sep 2026 against the running default-api on 181
+          (104.194.8.181). This card said the rule applied to people added by
+          hand, by CSV and by provisioning. It applies to provisioning only:
+          `allowed_domains` is read in exactly one file, services/ScimService.js
+          (allowedDomainsFor), and the by-hand path — UserController.addMember,
+          behind POST /api/user/add-member — reads `company_security` zero
+          times. The control for that zero: eight other modules in the same dist
+          tree do read `company_security`, ScimService among them, and an
+          invented marker finds nothing in any of them. In this app,
+          `isAllowedEmail` in lib/authentication-settings.ts is exported and
+          called by no screen, while `normaliseDomains` from the same file is
+          called on line 102 below.
+          So the words are narrowed to what is true, rather than the field being
+          hidden: the rule is real, it works, and it covers one of the three
+          ways a person arrives. Widening it to the other two is a server change
+          and is on the board as its own row. */}
       <SettingCard
         title="Allowed e-mail domains"
         icon={<Mail className="w-4 h-4" />}
-        description="A new person must have an e-mail address on one of these domains. Leave empty to allow any address. Applies to people added by hand, by CSV and by provisioning."
+        description="A person created by your identity provider must have an e-mail address on one of these domains. Leave empty to allow any address. It does not yet stop an administrator adding somebody by hand or by CSV with an address outside the list."
       >
         <SettingRow
           label="Domains"

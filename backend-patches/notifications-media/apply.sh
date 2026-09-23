@@ -9,6 +9,8 @@
 # *.bak-notifications-media-<stamp>. `--check` verifies the patches would apply and
 # changes nothing.
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK=0

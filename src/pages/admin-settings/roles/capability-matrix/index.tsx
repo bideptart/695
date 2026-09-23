@@ -18,15 +18,18 @@
  * model nobody was using.
  *
  * It describes the model, so it saves nothing and has no buttons. What it says
- * about enforcement is on the card, and it is the same thing every screen in
- * this area says: these permissions decide what the app puts on screen, and the
- * platform does not check them when it answers a request.
+ * about enforcement is on the card, and it comes from one place —
+ * `lib/server-enforcement-truth.ts` — so this screen, Default permissions and
+ * Admin scope cannot describe the same server three different ways. They did:
+ * this page used to say the platform does not check these permissions when it
+ * answers a request, and it does.
  */
 
 import { Fragment, useMemo } from 'react';
 import { Check, Minus, ScrollText, Table2 } from 'lucide-react';
 
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
+import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
 import {
@@ -83,7 +86,9 @@ const CapabilityMatrixPage = () => {
           title="The six kinds of person"
           icon={<Table2 className="h-4 w-4" />}
           description="Each one is named after how far it reaches, not after how senior anybody is. A Group admin is not a junior administrator — they are an administrator of one group."
-          status="app-only"
+          /* No badge. This card explains a model and saves nothing, so it makes
+             no claim about itself either way — "In this app only" was the badge
+             here, and it read as a claim that none of this reaches the server. */
           note={
             <>
               This table is the model rather than a report on your company. What your own roles
@@ -116,8 +121,18 @@ const CapabilityMatrixPage = () => {
           title="Capability by role"
           icon={<Table2 className="h-4 w-4" />}
           description="A tick means this kind of person gets it by default. A dash means it is held back on purpose — hover any row heading for the reason."
-          status="app-only"
-          note="This table is the model rather than a report on your company. What your own roles actually hold is on the Roles screen, and Default permissions shows how far each one has drifted from this."
+          /* PE-7. This card carried "In this app only", which says nothing
+             checks these further down. The server checks them. The measured
+             reading, with its date and its control, is in
+             lib/server-enforcement-truth.ts. */
+          status="active"
+          note={
+            <>
+              {PERMISSIONS_ARE_CHECKED_NOTE} This table is the model rather than a report on your
+              company: what your own roles actually hold is on the Roles screen, and Default
+              permissions shows how far each one has drifted from this.
+            </>
+          }
         >
           {/* Wide on purpose: seven columns do not fold onto a phone, so the
               table scrolls inside its own box rather than the whole page moving

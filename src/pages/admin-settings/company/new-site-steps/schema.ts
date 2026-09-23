@@ -87,6 +87,21 @@ export const upsertSiteSchema = yup.object().shape({
     otherwise: (schema) => schema,
   }),
 
+  /* C12. Digits only, 1 to 4 of them, and never required: a company that has
+     not set up an extension pool has no prefix to give, and refusing to save a
+     location over a field that does nothing yet is exactly the trap the caller
+     ID name above was fixed for. */
+  extension_prefix: yup.string().when('$currentStep', {
+    is: 1,
+    then: () =>
+      yup
+        .string()
+        .matches(/^[0-9]{1,4}$/, { message: 'A prefix is 1 to 4 digits', excludeEmptyString: true })
+        .transform((value) => (value === '' ? undefined : value))
+        .optional(),
+    otherwise: (schema) => schema,
+  }),
+
   timezone: yup.mixed().when('$currentStep', {
     is: 1,
     then: () =>

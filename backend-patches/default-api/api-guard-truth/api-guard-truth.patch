@@ -1,0 +1,780 @@
+From 531af18890110433fb92a49092f193252d8825bd Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:37:36 +0000
+Subject: [PATCH 1/5] API guard truth: one env switch for the shadow guards,
+ auth on didw/list, a narrowed public plan list
+
+Measured on 181 (reliablesite, /var/www/prod/default-api) before anything was
+written. Three things the brief assumed turned out to be different there.
+
+1. PERMISSION_ENFORCE is "enforce", not unset. Read from the live .env
+   (mtime 20 Sep 07:45:57; the running process pid 3205044 started 07:46:18, so
+   it is that file the process loaded). COMPANY_POLICY_LOCK is "enforce" too.
+   The fail-closed patch B-NEW-4 is also already live: PermissionGuard.js carries
+   MCM_PERMISSION_FAILCLOSED_V1 once, its own .bak-failclosed backup carries it
+   zero times, control RequirePermission 5 in both.
+
+   So the platform enforces by default and the exposure is the opposite shape to
+   the one described: 119 RequirePermission call sites are live and 49 literal
+   mode:"report" plus 9 mcmShadow consts override the global switch to report.
+   Those routes are islands of non-enforcement inside an enforcing platform,
+   because RequirePermission reads options.mode BEFORE the env default.
+
+   routeGuardMode() replaces the four hard-coded consts with one switch,
+   ROUTE_PERMISSION_ENFORCE, defaulting to report so today's behaviour is
+   unchanged. "all", a comma list of areas, or "inherit" to follow
+   PERMISSION_ENFORCE. A mode passed at a call site still wins. Nothing is
+   flipped on here; the table in the status doc is what the owner decides from.
+
+2. didw/list has no auth and is locked down. didw/order, reservation/general
+   and reservation/quantity ALREADY carry auth in the live dist, but no branch
+   in this repo has it - so a rebuild from source would have re-opened real
+   carrier orders and reservations. Auth is added to all four so source matches
+   live rather than regressing it.
+
+   Safe because nothing calls didw/list: zero callers in both frontends (the
+   constant was moved to /api/numbers/list, which is authenticated), zero across
+   28 repos and captain-api, and zero requests in 6h of nginx api_access.log on
+   181 - against controls of 742, 8604 and 13770 hits for three busy routes in
+   the same log.
+
+3. plan/list is NOT locked down, and the brief's guess was right to hedge. It is
+   load-bearing and public: 17 real requests in the same 6h window, referer
+   unified.mycountrymobile.com, and the pricing page provably renders only when
+   there is no token (router puts it under AuthRemover). A 401 there would also
+   trip the frontend's session-teardown path for a visitor who never had a
+   session.
+
+   It stays public and read-only, and is narrowed instead. An anonymous caller
+   loses twelve internal fields; a caller with a valid token gets exactly what it
+   gets today. The twelve were each checked: the five rate-card ids are read only
+   on an authenticated billing screen, and the other seven appear nowhere in
+   either frontend. Row filtering was NOT done - deciding which plans a stranger
+   may see is a product decision, and guessing it would break sign-up.
+
+Not deployed, not restarted, not confirmed. Status CLAIMED and TESTED.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/routeGuardMode.ts       | 39 +++++++++++++++++
+ src/middlewares/PublicPlanFields.ts | 68 +++++++++++++++++++++++++++++
+ src/routers/callQueueRoute.ts       |  5 ++-
+ src/routers/contactRoute.ts         |  5 ++-
+ src/routers/didRoute.ts             |  7 ++-
+ src/routers/didWRoute.ts            | 10 +++--
+ src/routers/planRoute.ts            |  6 ++-
+ src/routers/siteRoute.ts            |  5 ++-
+ 8 files changed, 129 insertions(+), 16 deletions(-)
+ create mode 100644 src/helpers/routeGuardMode.ts
+ create mode 100644 src/middlewares/PublicPlanFields.ts
+
+diff --git a/src/helpers/routeGuardMode.ts b/src/helpers/routeGuardMode.ts
+new file mode 100644
+index 0000000..e4fdec3
+--- /dev/null
++++ b/src/helpers/routeGuardMode.ts
+@@ -0,0 +1,39 @@
++// One switch for the per-operation permission guards that hard-coded { mode: "report" }.
++// ROUTE_PERMISSION_ENFORCE: unset/"" = every area reports (today's behaviour on 181).
++// "all" = every area enforces; "numbers,sites" = only those; "inherit" = follow PERMISSION_ENFORCE.
++// A mode passed at the call site still wins, because RequirePermission reads options.mode first.
++
++export type GuardMode = "report" | "enforce";
++
++export const GUARD_AREAS = ["numbers", "contacts", "sites", "queues"] as const;
++
++export type GuardArea = (typeof GUARD_AREAS)[number];
++
++export interface GuardModeOption {
++    mode?: GuardMode;
++}
++
++const wantedAreas = (env: NodeJS.ProcessEnv): string[] =>
++    String(env.ROUTE_PERMISSION_ENFORCE ?? "")
++        .trim()
++        .toLowerCase()
++        .split(",")
++        .map((part) => part.trim())
++        .filter(Boolean);
++
++// "report" | "enforce" | null, where null means "say nothing and let PERMISSION_ENFORCE decide".
++export const routeGuardModeFor = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardMode | null => {
++    const wanted = wantedAreas(env);
++    if (!wanted.length) return "report";
++    if (wanted.includes("inherit")) return null;
++    if (wanted.includes("all")) return "enforce";
++    return wanted.includes(area) ? "enforce" : "report";
++};
++
++// The options object the routers hand to RequirePermission.
++export const routeGuardMode = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardModeOption => {
++    const mode = routeGuardModeFor(area, env);
++    return mode === null ? {} : { mode };
++};
++
++export default routeGuardMode;
+diff --git a/src/middlewares/PublicPlanFields.ts b/src/middlewares/PublicPlanFields.ts
+new file mode 100644
+index 0000000..a8e1cf6
+--- /dev/null
++++ b/src/middlewares/PublicPlanFields.ts
+@@ -0,0 +1,68 @@
++import { Response, NextFunction } from "express";
++import jwt from "jsonwebtoken";
++
++// GET /api/plan/list must stay public: the pricing, sign-up, get-started and payment pages read it with no token.
++// So it is narrowed, not gated. A caller without a valid token loses the internal-only fields below.
++// Each hidden field was checked against both frontends: the five rate-card ids are read only on an
++// authenticated billing screen, the other seven are referenced nowhere at all.
++export const PUBLIC_PLAN_HIDDEN_FIELDS: readonly string[] = [
++    "inbound_ratecard_uuid",
++    "outbound_ratecard_uuid",
++    "sms_rate_card_uuid",
++    "mms_rate_card_uuid",
++    "fax_rate_card_uuid",
++    "fax_countries",
++    "sms_countries",
++    "free_outbound_fax",
++    "free_outbound_mms",
++    "number_of_agents",
++    "tollfree_did_count",
++    "tollfree_rates",
++];
++
++// Signature only. A plan list is public, so this never refuses - it decides which shape to answer with.
++export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env): boolean => {
++    const header = req?.headers?.authorization;
++    if (!header) return false;
++    const parts = String(header).split(" ");
++    if (parts.length !== 2 || parts[0] !== "Bearer") return false;
++    const secret = env.JWT_SECRET;
++    if (!secret) return false;
++    try {
++        jwt.verify(parts[1], secret as string);
++        return true;
++    } catch {
++        return false;
++    }
++};
++
++const stripRow = (row: any): any => {
++    if (!row || typeof row !== "object" || Array.isArray(row)) return row;
++    const out: any = {};
++    for (const key of Object.keys(row)) {
++        if (!PUBLIC_PLAN_HIDDEN_FIELDS.includes(key)) out[key] = row[key];
++    }
++    return out;
++};
++
++// Rewrites only the plan rows, wherever they sit, and leaves every other key of the envelope alone.
++export const stripPlanPayload = (body: any): any => {
++    if (Array.isArray(body)) return body.map(stripRow);
++    if (!body || typeof body !== "object") return body;
++    const out: any = Array.isArray(body) ? [] : { ...body };
++    for (const key of Object.keys(out)) {
++        const value = out[key];
++        if (Array.isArray(value)) out[key] = value.map(stripRow);
++        else if (value && typeof value === "object") out[key] = stripPlanPayload(value);
++    }
++    return out;
++};
++
++export const PublicPlanFields = () => (req: any, res: Response, next: NextFunction): void => {
++    if (hasValidSession(req)) return next();
++    const original = res.json.bind(res);
++    (res as any).json = (body: any) => original(stripPlanPayload(body));
++    next();
++};
++
++export default PublicPlanFields;
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 6355aad..3e408de 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -4,9 +4,10 @@ import auth from "../middlewares/AuthMiddleware";
+ import callQueueControllerNew from "@/controllers/CallQueue/CallQueueControllerNew";
+ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const QUEUES = "phone_system_action.access.QUEUE.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("queues");
+ const callQueueRoute = express.Router();
+ 
+ const callQueue = new callQueueControllerNew();
+diff --git a/src/routers/contactRoute.ts b/src/routers/contactRoute.ts
+index 250d5bb..93b5014 100644
+--- a/src/routers/contactRoute.ts
++++ b/src/routers/contactRoute.ts
+@@ -9,9 +9,10 @@ import { CampaignApiError, CampaignApiService } from "@/services/CampaignApiServ
+ import { ResponseModel } from "@/base/ResponseModel";
+ import { blockReachFor, reachAllows } from "@/lib/blockReach";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const CONTACTS = "contact.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("contacts");
+ 
+ const contactRoute = express.Router();
+ 
+diff --git a/src/routers/didRoute.ts b/src/routers/didRoute.ts
+index 6e372fa..14e36d4 100644
+--- a/src/routers/didRoute.ts
++++ b/src/routers/didRoute.ts
+@@ -12,11 +12,10 @@ import { RateLimit } from "@/middlewares/RateLimit";
+ import { signupPurchaseAuth, ownCompanyDidProcess } from "../middlewares/SignupTokenAuth";
+ import { AuditTrail, NUMBER_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), in shadow mode: the guard logs
+-   "would have refused" and lets the call through. Switch to enforce by
+-   dropping `shadow` once a week of logs shows no surprises. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4). ROUTE_PERMISSION_ENFORCE decides report vs enforce; default report.
+ const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("numbers");
+ 
+ const didRoute = express.Router();
+ 
+diff --git a/src/routers/didWRoute.ts b/src/routers/didWRoute.ts
+index 0898c88..0d2728f 100644
+--- a/src/routers/didWRoute.ts
++++ b/src/routers/didWRoute.ts
+@@ -13,7 +13,8 @@ const { list, countryList, cityList, groupList, regionList, prefixList, owned, g
+ const { claimIncludedNumber, getNumberEntitlement } = new DidwwControllerOwn() as unknown as { claimIncludedNumber: any; getNumberEntitlement: any };
+ 
+ 
+-didRoute.post("/list", catchErrors(list));
++// Proxies the provider's own inventory on our credential; no caller in any repo and no live request in 6h of nginx logs.
++didRoute.post("/list", auth, catchErrors(list));
+ didRoute.post("/entitlement", auth, catchErrors(getNumberEntitlement));
+ didRoute.post("/claim-included", auth, catchErrors(claimIncludedNumber));
+ 
+@@ -24,9 +25,10 @@ didRoute.post("/region-list", catchErrors(regionList));//used
+ didRoute.post("/nanpa/prefix", catchErrors(prefixList));//used
+ didRoute.post("/group", catchErrors(groupList));//used
+ didRoute.post("/available", catchErrors(AvailableDidNumbers));//used
+-didRoute.post("/reservation/general", catchErrors(reservation));//used
+-didRoute.post("/reservation/quantity", catchErrors(reservationQuantity));//used
+-didRoute.post("/order", catchErrors(createOrderNEW));//used for testing
++// These three already carry auth in the LIVE dist on 181; source never absorbed it, so a rebuild would re-open them.
++didRoute.post("/reservation/general", auth, catchErrors(reservation));//used
++didRoute.post("/reservation/quantity", auth, catchErrors(reservationQuantity));//used
++didRoute.post("/order", auth, catchErrors(createOrderNEW));//used for testing
+ didRoute.post("/create-order", auth, catchErrors(createOrder));//used
+ 
+ didRoute.get("/city-list", catchErrors(cityList));
+diff --git a/src/routers/planRoute.ts b/src/routers/planRoute.ts
+index 3aa5a5f..a3123df 100644
+--- a/src/routers/planRoute.ts
++++ b/src/routers/planRoute.ts
+@@ -4,13 +4,15 @@ import PlanController from "../controllers/PlanController";
+ import auth from "@/middlewares/AuthMiddleware";
+ import { validate } from "@/middlewares/validator";
+ import { buyExtraStorageValidation, getProratedCostValidation, getRateValidation, getSmsRateValidation } from "@/validators/PlanValidator";
++import { PublicPlanFields } from "@/middlewares/PublicPlanFields";
+ 
+ const planRoute = express.Router();
+ 
+ const Main = new PlanController();
+ 
+-planRoute.get("/info/:plan_uuid", catchErrors(Main.info));
+-planRoute.get("/list", catchErrors(Main.list));
++// Deliberately public and read-only: the logged-out pricing and sign-up pages depend on it. Narrowed, not gated.
++planRoute.get("/info/:plan_uuid", PublicPlanFields(), catchErrors(Main.info));
++planRoute.get("/list", PublicPlanFields(), catchErrors(Main.list));
+ planRoute.post("/change/request", auth, catchErrors(Main.changePlanRequest));
+ planRoute.get("/cancel/request/:uuid", auth, catchErrors(Main.cancelPlanRequest));
+ 
+diff --git a/src/routers/siteRoute.ts b/src/routers/siteRoute.ts
+index 2bfd172..8db8e51 100644
+--- a/src/routers/siteRoute.ts
++++ b/src/routers/siteRoute.ts
+@@ -4,9 +4,10 @@ import SiteController from "../controllers/SiteController";
+ import auth from "../middlewares/AuthMiddleware"
+ import { AuditTrail, SITE_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+-/* Per-operation permissions (audit row 9.4), shadow mode - see didRoute. */
++import { routeGuardMode } from "@/helpers/routeGuardMode";
++// Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+ const SITES = "account_setting.access.SITE.action";
+-const shadow = { mode: "report" as const };
++const shadow = routeGuardMode("sites");
+ const siteUpsertKey = (req: any) => (req?.params?.uuid ? `${SITES}.edit` : `${SITES}.add`);
+ 
+ const { list, upsert, rDelete, siteUserList } = new SiteController();
+-- 
+2.43.0
+
+
+From 75cdc44869ba35746d2f449a3a4b56e67b80ff0a Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 08:55:50 +0000
+Subject: [PATCH 2/5] PublicPlanFields: lazy-require jsonwebtoken and make the
+ session check injectable
+
+The plan list is public, so this middleware never refuses - it only decides
+which shape to answer with. Requiring jsonwebtoken at module load meant the
+field list and the stripper could not be exercised without it, and the test
+harness in the website repo has no jsonwebtoken. The require moves inside the
+function and PublicPlanFields takes an optional isSignedIn, so the test can run
+both halves of the pair - narrowed for a stranger, untouched for a session -
+against the real code rather than a copy of it.
+
+No behaviour change on 181: with no options passed, isSignedIn is still the
+same signature check against JWT_SECRET.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/middlewares/PublicPlanFields.ts | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/middlewares/PublicPlanFields.ts b/src/middlewares/PublicPlanFields.ts
+index a8e1cf6..9f8b85e 100644
+--- a/src/middlewares/PublicPlanFields.ts
++++ b/src/middlewares/PublicPlanFields.ts
+@@ -1,5 +1,4 @@
+ import { Response, NextFunction } from "express";
+-import jwt from "jsonwebtoken";
+ 
+ // GET /api/plan/list must stay public: the pricing, sign-up, get-started and payment pages read it with no token.
+ // So it is narrowed, not gated. A caller without a valid token loses the internal-only fields below.
+@@ -21,6 +20,7 @@ export const PUBLIC_PLAN_HIDDEN_FIELDS: readonly string[] = [
+ ];
+ 
+ // Signature only. A plan list is public, so this never refuses - it decides which shape to answer with.
++// jsonwebtoken is required lazily so the field list and the stripper can be tested without it.
+ export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env): boolean => {
+     const header = req?.headers?.authorization;
+     if (!header) return false;
+@@ -29,6 +29,8 @@ export const hasValidSession = (req: any, env: NodeJS.ProcessEnv = process.env):
+     const secret = env.JWT_SECRET;
+     if (!secret) return false;
+     try {
++        // eslint-disable-next-line @typescript-eslint/no-var-requires
++        const jwt = require("jsonwebtoken");
+         jwt.verify(parts[1], secret as string);
+         return true;
+     } catch {
+@@ -58,11 +60,15 @@ export const stripPlanPayload = (body: any): any => {
+     return out;
+ };
+ 
+-export const PublicPlanFields = () => (req: any, res: Response, next: NextFunction): void => {
+-    if (hasValidSession(req)) return next();
+-    const original = res.json.bind(res);
+-    (res as any).json = (body: any) => original(stripPlanPayload(body));
+-    next();
++// isSignedIn is injectable so a test can exercise both halves of the pair without a real token.
++export const PublicPlanFields = (options: { isSignedIn?: (req: any) => boolean } = {}) => {
++    const isSignedIn = options.isSignedIn || ((req: any) => hasValidSession(req));
++    return (req: any, res: Response, next: NextFunction): void => {
++        if (isSignedIn(req)) return next();
++        const original = res.json.bind(res);
++        (res as any).json = (body: any) => original(stripPlanPayload(body));
++        next();
++    };
+ };
+ 
+ export default PublicPlanFields;
+-- 
+2.43.0
+
+
+From 581dd4cdf68ac11c21a7655f38891ff8efcd591c Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:18:40 +0000
+Subject: [PATCH 3/5] Guard keys: ask for the path the seeded trees actually
+ store
+
+The coordinator's decision, 21 Sep: the trees are canonical, the router key
+strings are the bug. Changing data in 82 tenant databases to match a typo in
+code would be the wrong direction.
+
+Both routers built every key from one constant, so 13 call sites move with two
+edits:
+
+  didRoute      virtual_numbers.access.VIRTUAL_NUMBER.action -> virtual_numbers.action
+  callQueueRoute  phone_system_action.access.QUEUE.action    -> phone_system_action.action
+
+The trees store virtual_numbers.action.{assign_number,buy,release,
+remove_forwarding,set_forwarding,update_forwarding,view} and
+phone_system_action.action.{add,delete,edit,view}. access.QUEUE is a boolean
+area gate, not a path to verbs, which is why walking through it reached nothing.
+
+The website already agreed with the trees, and it makes the same distinction the
+routers missed: router/index.tsx uses `feature: phone_system_action.access.QUEUE`
+for the area and `permission: phone_system_action.action.view` for the verb, and
+asks for virtual_numbers.action.view with no access level at all.
+
+The live log proves it independently of any reading of the trees. The guard
+writes its own reason code, and across 915 permissionGuard would-have-refused
+lines on 181 the split is exact: all 113 "missing" are one of these broken
+shapes, all 801 "refused" are not, zero exceptions. "missing" means the path was
+not found; "refused" means it was found and false.
+
+Effect, re-evaluating those same 915 real requests for the same caller's role:
+113 become passes, 802 would still be refused, and 789 of those 802 are one key,
+campaign.action.summary for AGENT, which this switch does not cover.
+
+Blast radius of flipping ROUTE_PERMISSION_ENFORCE, against the 8 real seeded
+trees per role: keys refused on every tree fall from 13 to 0 for AGENT, MANAGER
+and SUB-ADMIN alike. Per area after the fix: numbers 0, contacts 0, sites 0,
+queues 0.
+
+These guards stay in REPORT mode. Nothing starts refusing.
+
+A correction to my own earlier measurement: I reported 17 seeded trees per role.
+There are 17 role_features rows but 9 have permission = NULL, so there are 8 real
+trees. The first pass parsed the NULLs as empty trees and counted them as
+refusals, which made the numbers worse than reality. A NULL row is not a refusal
+- selectTree falls through to the next candidate.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/routers/callQueueRoute.ts | 3 ++-
+ src/routers/didRoute.ts       | 3 ++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/routers/callQueueRoute.ts b/src/routers/callQueueRoute.ts
+index 3e408de..8d88ae1 100644
+--- a/src/routers/callQueueRoute.ts
++++ b/src/routers/callQueueRoute.ts
+@@ -6,7 +6,8 @@ import { RequireWorkdayPermission } from "@/middlewares/WorkdayPermissionGuard";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+ import { routeGuardMode } from "@/helpers/routeGuardMode";
+ // Per-operation permissions (audit row 9.4) - see didRoute for the switch.
+-const QUEUES = "phone_system_action.access.QUEUE.action";
++// Was "phone_system_action.access.QUEUE.action", but access.QUEUE is a boolean area gate; the verbs live here.
++const QUEUES = "phone_system_action.action";
+ const shadow = routeGuardMode("queues");
+ const callQueueRoute = express.Router();
+ 
+diff --git a/src/routers/didRoute.ts b/src/routers/didRoute.ts
+index 14e36d4..abe4fe9 100644
+--- a/src/routers/didRoute.ts
++++ b/src/routers/didRoute.ts
+@@ -14,7 +14,8 @@ import { AuditTrail, NUMBER_RULES } from "@/middlewares/AuditTrail";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+ import { routeGuardMode } from "@/helpers/routeGuardMode";
+ // Per-operation permissions (audit row 9.4). ROUTE_PERMISSION_ENFORCE decides report vs enforce; default report.
+-const NUMBERS = "virtual_numbers.access.VIRTUAL_NUMBER.action";
++// Was "virtual_numbers.access.VIRTUAL_NUMBER.action", a path no seeded tree has; the trees and the website use this one.
++const NUMBERS = "virtual_numbers.action";
+ const shadow = routeGuardMode("numbers");
+ 
+ const didRoute = express.Router();
+-- 
+2.43.0
+
+
+From 846b7a10febd43bd1e516c5e798a4c1f8fdb4f15 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 10:11:29 +0000
+Subject: [PATCH 4/5] A-2: the guard tolerates both key shapes instead of
+ choosing one
+
+The audit is right and my key change was wrong in the direction that matters.
+
+"A shape no tree stores" is false. roles.permission - candidate 3 in
+PermissionTreeService.decide(), the tree a company falls back to when its plan
+has a NULL role_features row - stores BOTH old shapes and resolves them to true
+for all four roles, and stores NEITHER new shape. I re-read it on 181 rather
+than take it on faith: for ADMIN, AGENT, MANAGER and SUB-ADMIN alike,
+virtual_numbers.access.VIRTUAL_NUMBER.action.buy and
+phone_system_action.access.QUEUE.action.add are both true, and virtual_numbers
+there has the single sub-key ["access"], no action at all.
+
+So a one-way key change turns a pass into a refusal for any caller resolving
+that way. Live exposure is nil today - no company sits on a plan with a NULL
+row, and the six with no row have only ADMIN users, who bypass the tree - but
+the stated reason was wrong and the reason is what the next person relies on.
+
+The routers keep the tree/website spelling as canonical. The lookup gains a
+bridge: when the first answer is "missing" - the path is absent - the guard asks
+again in the other spelling of the same family and takes a yes. When the answer
+is "false", the box is ticked off and it stays a refusal. A ticked-off box is
+never overridden.
+
+Each distinct fallback logs one line naming both shapes and the tree source, so
+the C1 migration lane can see exactly what still depends on it. Adding the new
+shape to the four predefined roles.permission rows is that lane's work, not
+this one's; this is the bridge that makes the change safe in the meantime.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/permissionKeyShape.ts  | 59 ++++++++++++++++++++++++++++++
+ src/middlewares/PermissionGuard.ts | 19 +++++++++-
+ 2 files changed, 77 insertions(+), 1 deletion(-)
+ create mode 100644 src/helpers/permissionKeyShape.ts
+
+diff --git a/src/helpers/permissionKeyShape.ts b/src/helpers/permissionKeyShape.ts
+new file mode 100644
+index 0000000..8075271
+--- /dev/null
++++ b/src/helpers/permissionKeyShape.ts
+@@ -0,0 +1,59 @@
++// Two spellings of the same permission exist in real data, so the lookup tolerates both.
++// The seeded role_features trees, the custom_roles trees and the website all use
++//   <module>.action.<verb>
++// while roles.permission - the fallback for a company whose plan has no role_features row -
++// uses only
++//   <module>.access.<AREA>.action.<verb>
++// Asking for one shape alone refuses somebody, whichever one is chosen.
++// The canonical string in the routers is the <module>.action.<verb> form; this is the bridge.
++// Retiring the old shape is a data change (add the new shape to the four predefined
++// roles.permission rows) and belongs to the C1 migration lane, not to the guard.
++
++export interface ShapeFamily {
++    module: string;
++    area: string;
++}
++
++export const SHAPE_FAMILIES: readonly ShapeFamily[] = [
++    { module: "virtual_numbers", area: "VIRTUAL_NUMBER" },
++    { module: "phone_system_action", area: "QUEUE" },
++];
++
++// The other spelling of the same permission, or null when the key is in neither family.
++export const alternateKeyShape = (key: string, families: readonly ShapeFamily[] = SHAPE_FAMILIES): string | null => {
++    const clean = String(key ?? "").trim();
++    if (!clean) return null;
++    for (const { module, area } of families) {
++        const short = `${module}.action.`;
++        const long = `${module}.access.${area}.action.`;
++        if (clean.startsWith(short)) return long + clean.slice(short.length);
++        if (clean.startsWith(long)) return short + clean.slice(long.length);
++    }
++    return null;
++};
++
++const announced = new Set<string>();
++
++// One line the first time a key is answered by the other shape, so the data fix can be scheduled.
++export const announceShapeFallback = (
++    canonical: string,
++    alternate: string,
++    treeSource: string,
++    log: (message: string) => void = console.warn,
++): boolean => {
++    const token = `${canonical}->${alternate}`;
++    if (announced.has(token)) return false;
++    announced.add(token);
++    log(
++        `permissionGuard: key shape fallback, ${JSON.stringify({
++            asked: canonical,
++            answered_by: alternate,
++            tree_source: treeSource,
++            note: "old shape still in use; retire it by adding the new shape to this tree",
++        })}`,
++    );
++    return true;
++};
++
++// Test seam only.
++export const resetShapeFallbackLog = (): void => announced.clear();
+diff --git a/src/middlewares/PermissionGuard.ts b/src/middlewares/PermissionGuard.ts
+index d335b35..a6b553c 100644
+--- a/src/middlewares/PermissionGuard.ts
++++ b/src/middlewares/PermissionGuard.ts
+@@ -46,6 +46,7 @@ import { IAuth, IRequest } from "@/interfaces/IRequest";
+ import PermissionTreeService from "@/services/PermissionTreeService";
+ import AdminScopeService from "@/services/AdminScopeService";
+ import { applyMode, permissionMode, PermissionMode } from "@/helpers/permissionTree";
++import { alternateKeyShape, announceShapeFallback } from "@/helpers/permissionKeyShape";
+ 
+ export interface RequirePermissionOptions {
+     /**
+@@ -138,10 +139,26 @@ export const RequirePermission = (key: string, options: RequirePermissionOptions
+         const isSelf = !Array.isArray(rawTarget) && targets.length === 1 && targets[0] === String(auth.uuid).trim();
+ 
+         try {
+-            const { decision, context } = await PermissionTreeService.decide(auth, key, {
++            let { decision, context } = await PermissionTreeService.decide(auth, key, {
+                 isSelf,
+                 selfKey: options.selfKey,
+             });
++            /* The key is absent from this tree, not ticked false. The same permission
++               is spelled the other way in roles.permission, so ask again before refusing. */
++            if (!decision.ok && decision.reason === "missing") {
++                const alternate = alternateKeyShape(key);
++                if (alternate) {
++                    const retry = await PermissionTreeService.decide(auth, alternate, {
++                        isSelf,
++                        selfKey: options.selfKey,
++                    });
++                    if (retry.decision.ok) {
++                        announceShapeFallback(key, alternate, retry.context.chosen.source);
++                        decision = retry.decision;
++                        context = retry.context;
++                    }
++                }
++            }
+             const outcome = applyMode(decision, mode, key);
+ 
+             if (!outcome.pass) {
+-- 
+2.43.0
+
+
+From 90ba7331df39dbddc075da60a82532f677e30c66 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 10:11:29 +0000
+Subject: [PATCH 5/5] A-5: ROUTE_PERMISSION_ENFORCE=enforce now enforces, and
+ anything odd shouts
+
+Setting a variable called ..._ENFORCE to "enforce", restarting, and seeing no
+change was indistinguishable from a broken deploy. "enforce" was not "all", not
+"inherit" and matched no area name, so it fell through to report in silence.
+
+The accepted values are now spelled out and each is tested:
+  (unset) | "" | report      every area reports - today's behaviour, unchanged
+  enforce | all              every area enforces
+  enforce:numbers,sites      only those areas; the prefixed form
+  numbers,sites              the same without the prefix
+  inherit                    defer to PERMISSION_ENFORCE
+
+Anything else still resolves to report - failing open on a typo is the safer
+direction - but parseGuardSwitch now returns the problem and announceGuardSwitch
+logs a WARNING naming the token it did not understand, plus one line at start-up
+saying what each of the four areas actually resolved to.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/routeGuardMode.ts | 103 +++++++++++++++++++++++++++++-----
+ 1 file changed, 88 insertions(+), 15 deletions(-)
+
+diff --git a/src/helpers/routeGuardMode.ts b/src/helpers/routeGuardMode.ts
+index e4fdec3..be7138e 100644
+--- a/src/helpers/routeGuardMode.ts
++++ b/src/helpers/routeGuardMode.ts
+@@ -1,7 +1,14 @@
+ // One switch for the per-operation permission guards that hard-coded { mode: "report" }.
+-// ROUTE_PERMISSION_ENFORCE: unset/"" = every area reports (today's behaviour on 181).
+-// "all" = every area enforces; "numbers,sites" = only those; "inherit" = follow PERMISSION_ENFORCE.
+-// A mode passed at the call site still wins, because RequirePermission reads options.mode first.
++// Accepted values for ROUTE_PERMISSION_ENFORCE, and nothing else:
++//   (unset) | ""        every area reports. Today's behaviour on 181.
++//   report              every area reports, said out loud.
++//   enforce | all       every area enforces.
++//   enforce:numbers,sites   only the named areas enforce; the rest report.
++//   numbers,sites       the same, without the prefix.
++//   inherit             say nothing and let PERMISSION_ENFORCE decide.
++// Anything else reports AND logs a loud warning, because a variable called
++// ..._ENFORCE that silently does nothing is indistinguishable from a broken deploy.
++// A mode passed at the call site still wins: RequirePermission reads options.mode first.
+ 
+ export type GuardMode = "report" | "enforce";
+ 
+@@ -13,21 +20,64 @@ export interface GuardModeOption {
+     mode?: GuardMode;
+ }
+ 
+-const wantedAreas = (env: NodeJS.ProcessEnv): string[] =>
+-    String(env.ROUTE_PERMISSION_ENFORCE ?? "")
+-        .trim()
+-        .toLowerCase()
+-        .split(",")
+-        .map((part) => part.trim())
+-        .filter(Boolean);
++export interface GuardSwitch {
++    /** "report" everywhere, "enforce" everywhere, "inherit", or the named areas. */
++    kind: "report" | "enforce-all" | "inherit" | "areas";
++    areas: GuardArea[];
++    /** Present when the value was not understood; the caller logs it loudly. */
++    problem?: string;
++}
++
++const RESERVED = new Set(["report", "enforce", "all", "inherit"]);
++
++export const parseGuardSwitch = (raw: unknown): GuardSwitch => {
++    const text = String(raw ?? "").trim().toLowerCase();
++    if (!text) return { kind: "report", areas: [] };
++
++    // "enforce:numbers,sites" - the prefixed form
++    const prefixed = text.startsWith("enforce:") ? text.slice("enforce:".length) : null;
++    const body = prefixed === null ? text : prefixed;
++
++    const tokens = body.split(",").map((t) => t.trim()).filter(Boolean);
++    if (!tokens.length) return { kind: "report", areas: [] };
++
++    if (prefixed === null && tokens.length === 1) {
++        const only = tokens[0];
++        if (only === "report") return { kind: "report", areas: [] };
++        if (only === "enforce" || only === "all") return { kind: "enforce-all", areas: [] };
++        if (only === "inherit") return { kind: "inherit", areas: [] };
++    }
++
++    const areas: GuardArea[] = [];
++    const unknown: string[] = [];
++    for (const token of tokens) {
++        if (RESERVED.has(token) && prefixed === null) {
++            unknown.push(token);
++            continue;
++        }
++        if ((GUARD_AREAS as readonly string[]).includes(token)) areas.push(token as GuardArea);
++        else unknown.push(token);
++    }
++
++    if (unknown.length) {
++        return {
++            kind: "areas",
++            areas,
++            problem: `ROUTE_PERMISSION_ENFORCE: not understood: ${unknown.join(", ")}. `
++                + `Accepted: report, enforce, all, inherit, enforce:<areas>, or a comma list of `
++                + `${GUARD_AREAS.join(", ")}. Those parts are being treated as report.`,
++        };
++    }
++    return { kind: "areas", areas };
++};
+ 
+ // "report" | "enforce" | null, where null means "say nothing and let PERMISSION_ENFORCE decide".
+ export const routeGuardModeFor = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardMode | null => {
+-    const wanted = wantedAreas(env);
+-    if (!wanted.length) return "report";
+-    if (wanted.includes("inherit")) return null;
+-    if (wanted.includes("all")) return "enforce";
+-    return wanted.includes(area) ? "enforce" : "report";
++    const parsed = parseGuardSwitch(env.ROUTE_PERMISSION_ENFORCE);
++    if (parsed.kind === "report") return "report";
++    if (parsed.kind === "enforce-all") return "enforce";
++    if (parsed.kind === "inherit") return null;
++    return parsed.areas.includes(area) ? "enforce" : "report";
+ };
+ 
+ // The options object the routers hand to RequirePermission.
+@@ -36,4 +86,27 @@ export const routeGuardMode = (area: GuardArea, env: NodeJS.ProcessEnv = process
+     return mode === null ? {} : { mode };
+ };
+ 
++let announced = false;
++
++// Says once, at start-up, what the switch resolved to - and shouts if it was not understood.
++export const announceGuardSwitch = (
++    env: NodeJS.ProcessEnv = process.env,
++    log: (message: string) => void = console.warn,
++): string => {
++    const parsed = parseGuardSwitch(env.ROUTE_PERMISSION_ENFORCE);
++    const resolved = GUARD_AREAS.map((a) => `${a}=${routeGuardModeFor(a, env) ?? "inherit"}`).join(" ");
++    const line = `routeGuardMode: ROUTE_PERMISSION_ENFORCE=${JSON.stringify(env.ROUTE_PERMISSION_ENFORCE ?? null)} -> ${resolved}`;
++    if (!announced) {
++        announced = true;
++        if (parsed.problem) log(`routeGuardMode: WARNING ${parsed.problem}`);
++        log(line);
++    }
++    return line;
++};
++
++// Test seam only.
++export const resetGuardSwitchAnnounce = (): void => {
++    announced = false;
++};
++
+ export default routeGuardMode;
+-- 
+2.43.0
+

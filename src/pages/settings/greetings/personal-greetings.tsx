@@ -23,18 +23,22 @@
 
 import CommonGreetingNotification from '@/components/common-greetings';
 import { useGetGreetings } from '@/hooks/common';
-import { COMPANY_LOCK_WORDING, type GreetingSlot } from '@/lib/company-policy';
+import { type GreetingSlot } from '@/lib/company-policy';
+import { describeLock, sourceTag, type ResolvedSetting } from '@/lib/settings-resolver';
 import { greetingOptionsForSlots } from '@/lib/greeting-slots';
 import { LiveFlag } from '../not-applied-note';
 
 const PersonalGreetings = ({
   customClass,
-  /* Which slots the company rule has locked for this person; the page reads
-     the rule once and passes the answer down. */
-  isSlotLocked = () => false,
+  /* Each slot resolved across the levels: the value in force, which level
+     supplied it, whether it is locked and by whom. The page reads the rule
+     once and passes the answer down. */
+  slotPolicy,
+  officeName = null,
 }: {
   customClass?: string;
-  isSlotLocked?: (slot: GreetingSlot) => boolean;
+  slotPolicy?: (slot: GreetingSlot) => ResolvedSetting;
+  officeName?: string | null;
 }) => {
   const { allGreetings } = useGetGreetings();
 
@@ -74,10 +78,21 @@ const PersonalGreetings = ({
       icon: 'RingtoneIcon',
       iconClass: 'h-4 w-4 text-purple-500',
     },
-  ].map((option) => ({
-    ...option,
-    lockNote: isSlotLocked(option.name as GreetingSlot) ? COMPANY_LOCK_WORDING : undefined,
-  }));
+  ].map((option) => {
+    const resolved = slotPolicy?.(option.name as GreetingSlot);
+    if (!resolved) return option;
+    return {
+      ...option,
+      /* The full sentence, not a bare "Locked": who locked it, when, and —
+         when the lock is freezing their own recording rather than replacing
+         it — that theirs is still what plays. */
+      lockNote: resolved.locked ? describeLock(resolved, officeName) : undefined,
+      lockLabel: resolved.lockedAt === 'office' ? 'Set by your office' : 'Set by your company',
+      /* Shown whether or not it is locked: "which level decided this?" is
+         worth answering for a slot the person simply never set. */
+      sourceNote: sourceTag(resolved, officeName),
+    };
+  });
 
   return (
     <section className="mcm-fsec">

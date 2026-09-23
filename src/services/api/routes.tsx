@@ -983,6 +983,32 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/person/scope',
   },
+  /* C1's feature probe. Built by the server lane on
+     security/c1-c2-c3-audit-fixes-20260921 and NOT DEPLOYED, so today it 404s
+     and every control that depends on it renders read-only. Called with
+     hideToastOnError so the 404 never reaches the person.
+     Answers {data:{data:{result:{capabilities:{role_model:{…}}}}}}. */
+  ROLE_MODEL_CAPABILITY: {
+    METHOD: 'GET',
+    URL: '/api/meta/role-model',
+  },
+  /* C1 axis 2. Body: { group_id, group_type, user_uuid, role }. The id shape
+     must match the store the server reads — a 24-hex ObjectId for a contact
+     centre or coaching team, a uuid for an office or department — and a
+     mismatch is a 422, not a guess. `role` null/""/"none" all clear it.
+     Supervisor on a department or an office is refused with a 422 naming the
+     rule. NOT DEPLOYED. */
+  MEMBERSHIP_ROLE_SET: {
+    METHOD: 'POST',
+    URL: '/api/membership/role',
+  },
+  /* PE-5, per contact centre. Body: { queue_uuid, enabled }. `enabled` must be
+     a real boolean; false is stored rather than removed, because the narrower
+     answer has to survive. NOT DEPLOYED. */
+  MEMBERSHIP_DUTY_SWITCH: {
+    METHOD: 'POST',
+    URL: '/api/membership/duty-switch',
+  },
   LIST_DELETED_MEMBERS: {
     METHOD: 'POST',
     URL: '/api/user/list-deleted',
@@ -1074,6 +1100,70 @@ export const routes = {
   COMPANY_SETTINGS_HISTORY: {
     METHOD: 'POST',
     URL: '/api/tenant/user/company-settings/history',
+  },
+  /* C12 structure setups. These routes may not exist on the server this build
+     is talking to - the API and the app deploy separately - so every screen
+     that uses one asks src/lib/c12-api.ts first and keeps its honest read-only
+     label when the answer is no. */
+  C12_COMPANY_CALLER_ID_NAME_GET: {
+    METHOD: 'GET',
+    URL: '/api/c12/company/caller-id-name',
+  },
+  C12_COMPANY_CALLER_ID_NAME_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/company/caller-id-name',
+  },
+  C12_NUMBER_CALLER_ID_NAME_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/number/:uuid/caller-id-name',
+  },
+  C12_EXTENSION_NEXT_FREE: {
+    METHOD: 'GET',
+    URL: '/api/c12/extension/next-free',
+  },
+  C12_EXTENSION_CHECK: {
+    METHOD: 'POST',
+    URL: '/api/c12/extension/check',
+  },
+  C12_PERSON_MANAGER_SET: {
+    METHOD: 'PUT',
+    URL: '/api/user/:uuid/manager',
+  },
+  C12_PEOPLE_BY_MANAGER: {
+    METHOD: 'GET',
+    URL: '/api/c12/people/by-manager',
+  },
+  C12_PEOPLE_SEARCH: {
+    METHOD: 'GET',
+    URL: '/api/c12/people/search',
+  },
+  C12_EXTENSION_SET: {
+    METHOD: 'PUT',
+    URL: '/api/c12/extension/:user_uuid',
+  },
+  C12_EXTENSION_POOL_GET: {
+    METHOD: 'GET',
+    URL: '/api/c12/extension/pool',
+  },
+  C12_OFFICE_RANGE_SAVE: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/extension-range',
+  },
+  C12_OFFICE_MAKE_DEFAULT: {
+    METHOD: 'POST',
+    URL: '/api/c12/office/:site_uuid/make-default',
+  },
+  C12_CONTACT_CENTRE_LICENCES: {
+    METHOD: 'GET',
+    URL: '/api/c12/contact-centre/licences',
+  },
+  C12_CONTACT_CENTRE_CHECK_ROSTER: {
+    METHOD: 'POST',
+    URL: '/api/c12/contact-centre/check-roster',
+  },
+  C12_ROOMS: {
+    METHOD: 'GET',
+    URL: '/api/c12/rooms',
   },
   /* The server's configuration-change log (people, roles, numbers, sites, desk
      phones, recording access). Administrators only. */

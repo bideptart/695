@@ -19,6 +19,8 @@
 # go on if it does not, rather than installing a catalogue reader on a host
 # with nothing to read it.
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 API_HOST=mcm-api-new                              # 104.194.8.181; never the IP - fail2ban bans it
 API_DIR=/var/www/prod/default-api

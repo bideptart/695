@@ -4,6 +4,8 @@
 # Restarts the picker (about a second; the switch retries a failed poll).
 # REVERT: cp queue_agent_service.py.bak-disc-<stamp> back, restart.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET=/opt/queue-agent-service/queue_agent_service.py
 STAMP=$(date +%Y%m%d-%H%M%S)

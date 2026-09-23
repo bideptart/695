@@ -9,7 +9,47 @@
 
 export type PersonTab = 'active' | 'pending' | 'removed' | 'reserved';
 
-export type InviteInfo = { expired: boolean; expiresAt: Date | null; expiresText: string };
+export type InviteInfo = {
+  expired: boolean;
+  expiresAt: Date | null;
+  expiresText: string;
+  /** When the link was sent. The badge reads "Invited 3 Sep", not "Pending". */
+  sentAt: Date | null;
+  sentText: string;
+};
+
+/** The badge for somebody who has been invited and has not accepted yet.
+    "Pending" said nothing about what anybody should do; "Invited" says what
+    happened, and the date says whether it was long enough ago to chase. */
+export const inviteBadgeText = (invite: InviteInfo | undefined): string => {
+  if (!invite) return 'Invited';
+  if (invite.expired) return invite.sentText ? `Invite expired · sent ${invite.sentText}` : 'Invite expired';
+  return invite.sentText ? `Invited ${invite.sentText}` : 'Invited';
+};
+
+/* ---- Changing a role while somebody is still invited --------------------- */
+
+export const ROLE_CHANGE_WHILE_INVITED_REASON =
+  'This person has not accepted their invite yet, so their role cannot be changed. Their role is written into the account they are about to create. Wait until they have signed in once, or revoke the invite and add them again.';
+
+/**
+ * May this person's role be changed right now?
+ *
+ * The server is the one that has to answer this — the screen can only decline
+ * to ask. Both are here: the browser check stops the mistake, and
+ * `backend-patches/account-people-truth/` (step `pending`) stops the request.
+ * Neither replaces
+ * the other, and the screen never claims the server's half.
+ */
+export const canChangeRole = (
+  row: { uuid: string; state: string | null },
+  invites: Map<string, InviteInfo>,
+): { allowed: boolean; reason: string } => {
+  const pending = row.state === 'PENDING' || invites.has(row.uuid);
+  return pending
+    ? { allowed: false, reason: ROLE_CHANGE_WHILE_INVITED_REASON }
+    : { allowed: true, reason: '' };
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /* Fixed short months: the locale API writes "Sept" on newer runtimes and "Sep" on older ones. */
@@ -79,7 +119,18 @@ export const pendingInviteMap = (rows: unknown, now: Date = new Date()): Map<str
     if (!uuid) continue;
     const expiresAt = toDate(row.expires_at ?? row.expiresAt);
     const expired = typeof row.expired === 'boolean' ? row.expired : expiresAt ? expiresAt.getTime() <= now.getTime() : false;
-    map.set(uuid, { expired, expiresAt, expiresText: expiresAt ? lastSeenText(expiresAt, now) : '' });
+    /* `sent_at` is the invite row's created_at, sent by the gateway's pending
+       list (UserInviteService.pendingForCompany on 181 maps it). A build that
+       does not send it leaves the badge reading a plain "Invited", which is
+       still true — a date is never invented from the expiry. */
+    const sentAt = toDate(row.sent_at ?? row.sentAt ?? row.created_at);
+    map.set(uuid, {
+      expired,
+      expiresAt,
+      expiresText: expiresAt ? lastSeenText(expiresAt, now) : '',
+      sentAt,
+      sentText: sentAt ? lastSeenText(sentAt, now) : '',
+    });
   }
   return map;
 };

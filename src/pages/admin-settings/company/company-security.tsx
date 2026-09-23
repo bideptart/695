@@ -42,12 +42,14 @@ import {
   appendAudit,
   migrateLegacyAllowlist,
 } from '@/lib/ip-allowlist';
+import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
 import IpListPanel, { type IpListPanelHandle, IP_LIST_MAX_ENTRIES } from './ip-list-panel';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Company security
@@ -140,11 +142,19 @@ const MY_IP_LOOKUP_URL = 'https://api64.ipify.org?format=json';
 
 /* Roles this platform treats as administrative. the usual hard rule is that
    Company, Office and Regional Admins cannot be put on the MFA exception list;
-   this account's nearest equivalents are ADMIN and SUB-ADMIN, plus any custom
-   role someone has named with "admin" in it. Matching on the name as well as
-   the fixed roles is deliberate: a custom role called "Billing Admin" carries
-   admin powers here even though it is not one of the built-in values. */
-const FIXED_ADMIN_ROLES = ['ADMIN', 'SUB-ADMIN', 'SUPER-ADMIN', 'SUPERADMIN'];
+   this account's nearest equivalents are ADMIN and SUB-ADMIN, which is also
+   what the server's own MFA_ADMIN_ROLES holds.
+
+   The RESOLVED role key is read first. Matching on a role's NAME as well is
+   kept and is deliberate: a custom role called "Billing Admin" carries admin
+   powers here even though it is not one of the built-in values. But the name
+   is now a widening on top of the key rather than a substitute for it --
+   reading the name FIRST meant an account owner whose custom role is called
+   "Reports and monitoring" was read as not an administrator, and could be put
+   on the MFA exception list. SUPER-ADMIN and SUPERADMIN are out of the list
+   because they are not keys this server ever issues; the word is reserved on
+   the way in instead (item C14). */
+const ADMIN_ROLE_KEYS = ['ADMIN', 'SUB-ADMIN'];
 
 interface SecurityForm {
   mfa_required: boolean;
@@ -304,10 +314,11 @@ const isHttpsUrl = (value: string): boolean => {
   }
 };
 
-const isAdminRole = (roleName: string): boolean => {
-  const normalised = roleName.trim().toUpperCase();
-  if (!normalised) return false;
-  return FIXED_ADMIN_ROLES.includes(normalised) || normalised.includes('ADMIN');
+const isAdminPerson = (person: any, roleName: string): boolean => {
+  const key = resolvedRoleKey(person);
+  if (key && ADMIN_ROLE_KEYS.includes(key)) return true;
+  /* The deliberate widening, kept: "Billing Admin" is meant to count. */
+  return roleName.trim().toUpperCase().includes('ADMIN');
 };
 
 interface RosterPerson {
@@ -333,7 +344,7 @@ const toRosterPerson = (person: any): RosterPerson | null => {
     extension: String(person?.extension || ''),
     email: String(person?.email || ''),
     roleName: roleName || 'No role',
-    isAdmin: isAdminRole(roleName),
+    isAdmin: isAdminPerson(person, roleName),
   };
 };
 
@@ -660,7 +671,20 @@ const CompanySecurity = () => {
     return nextErrors;
   };
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateForm();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -747,8 +771,9 @@ const CompanySecurity = () => {
                 We could not load the saved security settings
               </p>
               <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values. Reload before
-                you save, or you may overwrite settings you cannot currently see.
+                What you see below are the built-in defaults, not your saved values, so
+                saving is switched off until they load. Nothing has been changed or lost.
+                Reload the page.
               </p>
             </div>
           )}
@@ -1282,7 +1307,8 @@ const CompanySecurity = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

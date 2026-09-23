@@ -130,7 +130,7 @@ const GroupMemberRow = ({ person }: { person: any }) => {
 const UnreachableMemberRow = ({ person }: { person: any }) => (
   <div
     className="flex items-center gap-2.5 rounded-md px-2 py-1.5 opacity-60"
-    title="This person has no extension, so a queue cannot ring them"
+    title="This person has no extension, so a contact centre cannot ring them"
   >
     <Checkbox checked={false} disabled className="pointer-events-none" tabIndex={-1} />
     <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-300 bg-white text-[10px] font-medium uppercase text-gray-500">
@@ -344,7 +344,7 @@ const GroupPicker = ({ queueSite }: { queueSite: string }) => {
         <div className="relative w-full min-w-[13rem] sm:max-w-xs">
           <Input
             type="text"
-            placeholder="Search groups"
+            placeholder="Search departments"
             IconPosition="left-0 pl-2 inset-y-0"
             value={search}
             Icon={<SearchLine className="text-gray-700" />}

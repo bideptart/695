@@ -1,0 +1,62 @@
+Source twin for patch_user_update_preserve_profile.py
+=====================================================
+
+Repository : bitbucket.org:mycountry/default-api
+Checkout   : /home/ucaas/UCAAS/mcm-repos/default-api on 134.119.214.215 ("215")
+File       : src/controllers/UserController.ts
+Line       : 1868 in that checkout on 2026-09-20
+
+WHY THIS IS A PATCH FILE AND NOT AN EDIT
+----------------------------------------
+The 215 checkout of default-api is BEHIND the dist deployed on 104.194.8.181.
+Proof, run on 2026-09-20:
+
+    grep -c centralProfileValues /home/ucaas/UCAAS/mcm-repos/default-api/src/controllers/UserController.ts
+      -> 0
+    grep -c centralProfileValues /var/www/prod/default-api/dist/controllers/UserController.js   (on 181)
+      -> present, and calling writeSelfProfile at dist line 1593
+
+`centralProfileValues` is the central-identity hand-off that routes first_name,
+last_name and job_title through ProfileSelfService so the identity outbox fires.
+It is live on 181 and absent from the 215 source. Editing that source file here
+would produce a twin that does not correspond to the bytes being patched, and
+committing it into a repo this branch does not own would put a half-updated
+controller in front of whoever next builds default-api from source.
+
+So the change is recorded here, exactly, for whoever reconciles the source tree
+with the deployed dist. Apply it at the same time as that reconciliation, not
+before.
+
+THE CHANGE
+----------
+
+  --- a/src/controllers/UserController.ts
+  +++ b/src/controllers/UserController.ts
+  @@ around line 1868 @@
+  -        obj["profile"] = profile ?? null;
+  +        /* Guarded like its neighbours (settings, caller_id, greetings,
+  +           call_forwarding): a request that does not carry `profile` must leave
+  +           the photo alone. An empty string is still a clear — that is the
+  +           "Remove photo" control on Basic info — only ABSENCE changed meaning.
+  +
+  +           Unguarded, this line nulled the column on every call that came here
+  +           for an unrelated reason: attaching a voicemail greeting, applying a
+  +           company holiday, a bulk settings run. */
+  +        if (profile !== undefined) {
+  +            obj["profile"] = profile ?? null;
+  +        }
+
+That is the whole change. `!== undefined` rather than a truthiness test is the
+substance of it, not a style choice: `profile: ""` must keep clearing the photo.
+
+EQUIVALENCE WITH THE DIST PATCH
+-------------------------------
+tsc (target es6, commonjs) emits the guarded TypeScript above as the two lines
+patch_user_update_preserve_profile.py writes into
+dist/controllers/UserController.js:
+
+        if (profile !== undefined)
+            obj["profile"] = profile !== null && profile !== void 0 ? profile : null;
+
+`??` compiles to the `!== null && !== void 0` pair already present on the live
+line, so the dist edit adds the guard and changes nothing else.

@@ -11,10 +11,9 @@ import { upsertCustomRole, userRolesList } from '@/services/api';
 import SelectRole from './select-role';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import { withWorkdayGroup } from '@/lib/workday-permissions';
-import Loader from '@/components/custom/loader';
 import { handleAlert, sanitizePlainTextInput } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
-import { BLANK_PARENT, systemRoleUuid } from './role-presets';
+import { BLANK_PARENT, systemRoleUuid } from './role-parent';
 import '@/components/mcm/mcm-page.css';
 
 interface AddEditRoleProps {
@@ -106,14 +105,16 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
 
      The server keeps a parent on every company role (custom_roles.role_uuid,
      NOT NULL) and it is what the holder becomes on the server side - AGENT
-     means their own calls and numbers only. The sentinels for "Nothing" and
-     the ready-made roles name no real row, so for those the parent is looked
-     up by name in the list the server returned. A copied or edited role
-     already carries its own. Without a parent the server refused every save
-     from a preset or from "Nothing" - silently, as a 500. */
+     means their own calls and numbers only. "Nothing - start empty" names no
+     real row, so its parent is looked up by name in the list the server
+     returned. A role copied from a built-in, or an edited one, already carries
+     its own. Without a parent the server refused the save silently, as a 500.
+
+     The `__preset__:` sentinel that also passed through here is gone with the
+     invented starting points; see role-parent.ts. */
   const parentRoleUuid = (): string => {
     const chosen = String(selectedRole?.role_uuid || '');
-    if (chosen && chosen !== '__blank__' && !chosen.startsWith('__preset__:')) return chosen;
+    if (chosen && chosen !== '__blank__') return chosen;
     return systemRoleUuid(allRoleList, selectedRole?.parent || BLANK_PARENT);
   };
 
@@ -161,7 +162,6 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
               preset picker fills itself in the moment the roles arrive. Holding
               the whole form behind that one request meant a spinner where the
               form should be, for as long as it took. */}
-          {true ? (
             <div className="flex h-full min-h-0 w-full flex-col justify-between gap-4">
               <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
                 <SelectRole
@@ -232,11 +232,6 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-            <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
-              <Loader variant="blue" />
-            </div>
-          )}
         </form>
       </FormProvider>
     </>

@@ -21,6 +21,8 @@ var role_templates_exports = {};
 __export(role_templates_exports, {
   ROLE_TEMPLATES_KEY: () => ROLE_TEMPLATES_KEY,
   describeStarter: () => describeStarter,
+  describeStarterOffer: () => describeStarterOffer,
+  offerStarterOnRoleChange: () => offerStarterOnRoleChange,
   readRoleTemplates: () => readRoleTemplates,
   setRoleTemplate: () => setRoleTemplate,
   settingsFromTemplate: () => settingsFromTemplate,
@@ -82,10 +84,58 @@ var describeStarter = (map, roleId, templates) => {
   const template = templateForRole(map, roleId, templates);
   return template ? `Starts with the "${template.name || "unnamed"}" template.` : "";
 };
+var KEY_LABELS = {
+  recording: "call recording",
+  transcription: "automatic transcription",
+  ai_call_monitoring: "AI call monitoring",
+  display_number: "the number people show",
+  operational_hours: "opening hours",
+  voicemail_pin: "the voicemail rule",
+  international_calling: "international dialling"
+};
+var labelFor = (key) => KEY_LABELS[key] || String(key).replace(/_/g, " ");
+var offerStarterOnRoleChange = ({
+  currentSettings,
+  map,
+  roleId,
+  templates
+}) => {
+  const template = templateForRole(map, roleId, templates);
+  const starter = settingsFromTemplate(template);
+  const current = currentSettings && typeof currentSettings === "object" && !Array.isArray(currentSettings) ? currentSettings : {};
+  if (!template || !starter) return { template, adds: [], keeps: [], settings: null };
+  const adds = [];
+  const keeps = [];
+  Object.keys(starter).forEach((key) => {
+    const change = { key, label: labelFor(key), to: starter[key] };
+    const held = current[key];
+    if (held === void 0 || held === null) adds.push(change);
+    else keeps.push(change);
+  });
+  if (adds.length === 0) return { template, adds, keeps, settings: null };
+  const settings = { ...current };
+  adds.forEach((change) => {
+    settings[change.key] = change.to;
+  });
+  return { template, adds, keeps, settings };
+};
+var describeStarterOffer = (offer) => {
+  if (!offer.template) return "";
+  const name = offer.template.name || "unnamed";
+  if (offer.adds.length === 0) {
+    return `This role starts with the "${name}" template, and this person already has a setting of their own for everything in it. Nothing would change.`;
+  }
+  const names = offer.adds.map((change) => change.label);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const kept = offer.keeps.length > 0 ? ` ${offer.keeps.length} setting${offer.keeps.length === 1 ? "" : "s"} they chose themselves would be left alone.` : "";
+  return `This role starts with the "${name}" template. It would set ${list} for this person.${kept}`;
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ROLE_TEMPLATES_KEY,
   describeStarter,
+  describeStarterOffer,
+  offerStarterOnRoleChange,
   readRoleTemplates,
   setRoleTemplate,
   settingsFromTemplate,

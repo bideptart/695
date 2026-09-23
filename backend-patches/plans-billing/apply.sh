@@ -3,6 +3,8 @@
 # Run from this host as root:  bash backend-patches/plans-billing/apply.sh
 # Every step is its own ssh; the script stops at the first failure.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 R=mcm-api-new                                  # never the IP - fail2ban bans it
 D=/var/www/prod/default-api

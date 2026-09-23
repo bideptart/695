@@ -4,7 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import WhoMayListen from '@/components/mcm/who-may-listen';
 import { useUser } from '@/hooks/use-user';
+import { useVoicemailListenCapability } from '@/hooks/use-voicemail-listen-capability';
+import { listenControls } from '@/lib/voicemail-listen-capability';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { ModalProps } from '@/interfaces/common-interface';
 import { capitalizeFirstLetter } from '@/lib/utils';
@@ -45,6 +48,11 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
   const SITE_UUID = watch('basic.site.value') || user?.user_info?.site_uuid;
   const watchVoicemailSettings = watch('settings.voicemail_pin');
 
+  /* Whether the server actually refuses on this list, asked of the server
+     rather than assumed. False while loading and false on failure. */
+  const listenEnforced = useVoicemailListenCapability();
+  const listen = listenControls(listenEnforced);
+
   const { data: membersList = [] } = useQuery({
     queryKey: ['getForwardingActionType'],
     queryFn: () =>
@@ -65,6 +73,7 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
       'settings.voicemail_pin.voicemail_to_text',
       settings?.voicemail_pin?.voicemail_to_text || 'NO',
     );
+    setValue('settings.voicemail_pin.listeners', settings?.voicemail_pin?.listeners || []);
     setModalState(false);
   };
   return (
@@ -84,9 +93,14 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
 
         <DialogDescription>
           <p className="text-gray-900 text-sm mb-1 font-semibold">Shared Voicemail</p>
+          {/* While the server does not refuse on the listeners list, this picker
+              is still the one that decides who can hear the mailbox, so its own
+              description has to keep saying so. Once the server enforces, the
+              two rights are separate and this says only what it still does. */}
           <p className="text-gray-700 text-sm">
-            Select co recipients who will receive voicemail notification and will be abe to check
-            your voicemail messages
+            {listen.sharedPickerAuthoritative
+              ? 'Select co recipients who will receive voicemail notification and will be abe to check your voicemail messages'
+              : 'These people are told when a message arrives. Who may play it back is set below.'}
           </p>
         </DialogDescription>
 
@@ -105,6 +119,22 @@ const VoiceMailConfigureModal: FC<ModalProps> = ({ modalState, setModalState, da
           inputClass="team_chat"
           FormatOptionLabel={ExtensionListViewForVoiceMail}
         />
+        {/* C10: who may LISTEN is a different grant from who may configure.
+            Written to its own key so the picker above keeps doing exactly what
+            it does today for the things that already read it. */}
+        <WhoMayListen
+          value={watchVoicemailSettings?.listeners ?? null}
+          options={(membersList ?? []).map((item: IMEMBER) => ({
+            label: `${capitalizeFirstLetter(item?.first_name)} ${item?.last_name} / ${item?.extension}`,
+            value: item?.uuid,
+          }))}
+          onChange={(next) =>
+            setValue('settings.voicemail_pin.listeners', next, { shouldValidate: true })
+          }
+          enforced={listenEnforced}
+          FormatOptionLabel={ExtensionListViewForVoiceMail}
+        />
+
         <div className="flex items-center justify-between">
           <Label htmlFor="voicemail_to_text">Voicemail to text</Label>
           <Switch

@@ -1,0 +1,58 @@
+1d1c58dc0c1da978fae1f559970d5753  opt/esl-manager/lib/index.js
+22be917025c0fb7b5d84f815a3f76630  opt/fs-xml-api-1.2.5/dialplan_service.py
+7039913a66eff03573243950c20b8c16  var/www/prod/crm-integration-api/dist/src/index.js
+52f2989ae5e68be2928e9f9cf4ca008e  var/www/prod/default-api/dist/controllers/AuthController.js
+c07f873b7b09df9fd349407a7cbf67b8  var/www/prod/default-api/dist/controllers/CRMController.js
+1b62a0ce82c0f72fe50ab5a6b1a9e497  var/www/prod/default-api/dist/controllers/CronController.js
+dc6853b4626485df58c47b2fa57bf53f  var/www/prod/default-api/dist/controllers/DID/DidController.js
+506e597b5d089ebc1b642591aae657fa  var/www/prod/default-api/dist/controllers/DID/DidwwController.js
+30cf31b36b60f7b6cc8db5d45154b6c6  var/www/prod/default-api/dist/controllers/DID/DidwwControllerOwn.js
+009cd40eb17f207677f07795d118f1d3  var/www/prod/default-api/dist/controllers/Roles/index.js
+e06238327f75d76063d294954c2acd57  var/www/prod/default-api/dist/controllers/SitePolicyController.js
+11feac22cf68cb5936042a59c4bfab0f  var/www/prod/default-api/dist/controllers/Tenant/TenantController.js
+b346ec0601c72e79bf94fdd17a98aa4d  var/www/prod/default-api/dist/controllers/UserController.js
+d2ca5a430ea8bf7c6a9c9c4ae4b20697  var/www/prod/default-api/dist/helpers/adminScope.js
+5b4c2de0688aa3fe9ae815ab63a67000  var/www/prod/default-api/dist/helpers/CommonHelper.js
+fd86b9fcbca0558aee77ee66f2ad1b00  var/www/prod/default-api/dist/helpers/companyRuleFlags.js
+9b0e98ab6276572eb8deafbd695a49f6  var/www/prod/default-api/dist/helpers/removalRouting.js
+3fec0fc696f721ec319a2ce3bcb9ed72  var/www/prod/default-api/dist/middlewares/AuditTrail.js
+90de325bd57580f44f27b25389c52581  var/www/prod/default-api/dist/middlewares/CompanyPolicyLock.js
+ad7734faa4d653f00c0c49e30d3b0f13  var/www/prod/default-api/dist/middlewares/PermissionGuard.js
+770c85807b8ffa8b64c5a41bccf8a172  var/www/prod/default-api/dist/middlewares/VoicemailPinPolicy.js
+0eb09c61fb9004fa7c607b3429a58760  var/www/prod/default-api/dist/middlewares/WorkdayPermissionGuard.js
+16d4d32d20af327106281fd0289f95f2  var/www/prod/default-api/dist/models/CompanyAuditLog.js
+2b4e83785191f67eaf06fa801e739f50  var/www/prod/default-api/dist/routers/aiRoute.js
+278d6d8db28d00a24fc0f35811fd40c8  var/www/prod/default-api/dist/routers/authRoute.js
+e409dee03a3ed6bf5bbe3fd772c090f4  var/www/prod/default-api/dist/routers/callQueueRoute.js
+2a2fee1fdacf2898bbbe708ed4006ed2  var/www/prod/default-api/dist/routers/companySelfRoute.js
+b6e56b547b736310cc0a9a8dc78c53cf  var/www/prod/default-api/dist/routers/didRoute.js
+10a15ef59eecd105dd1e5c1d87254eff  var/www/prod/default-api/dist/routers/internalRoute.js
+460c4100ae346bbf650509a31f8d818e  var/www/prod/default-api/dist/routers/mediaRoute.js
+628695f002cbc64388e27a6b0134f9f0  var/www/prod/default-api/dist/routers/siteRoute.js
+37524bfa48a28e9d5a3dd9634c81bb16  var/www/prod/default-api/dist/routers/tenantRoute.js
+ac41dd7ede656e708d5925be91fea952  var/www/prod/default-api/dist/routers/userRoute.js
+3cf64a4f187845b3426bc0b2a802c70d  var/www/prod/default-api/dist/services/AdminScopeService.js
+231e993b12c58621633f4112f9c7c21e  var/www/prod/default-api/dist/services/AuditLogService.js
+5aa482d1d0080c5485ca901a376c6af1  var/www/prod/default-api/dist/services/DeletedUserService.js
+a5a6899d99ba40c902a0b7999b9c4db6  var/www/prod/default-api/dist/services/RetentionSweepService.js
+d12f4840759aa6a2b1cb0a0bc7fb9423  var/www/prod/default-api/dist/services/SitePolicyService.js
+4e12491549d4f16622cdbd3f34e25424  var/www/prod/default-api/dist/services/TenantApiService.js
+# REDACTED IN THIS REPOSITORY. socket-api's bundle carried the LIVE internal
+# service secret (PRIVATE_CALL_SECRET) compiled in as an env fallback. This
+# copy has a 259-byte, SAME-LENGTH placeholder in its place, so every offset
+# holds and the content anchors the patchers match on are untouched.
+# Two md5s, both true, neither replacing the other:
+#   LIVE, as read off 104.194.8.181 at 18:06 on 21 Sep 2026 - what the patchers
+#   pin and what deploy day must find on the host:
+#       93518945669af4363c6c261adae54400
+#   COMMITTED HERE, redacted - what a checkout of this branch has:
+#       22228aaa304a379d0c84e226ac0d05fa
+# scripts/prove-deploy-chains.sh §0c proves the placeholder is the ONLY
+# difference: same byte count, exactly one placeholder, and the recorded live
+# md5 restored when a 259-byte value is put back in its place.
+# See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md. Redaction is not
+# rotation: 181 still holds the original.
+93518945669af4363c6c261adae54400  var/www/prod/socket-api/dist/src/index.js
+47e337e9b256a24105a6a78e4f5a6f18  var/www/prod/tenant-api/dist/controllers/VoicemailController.js
+018c9bfc17970ce8bdbe86dd783aca03  var/www/prod/tenant-api/dist/repositories/CallListRepository.js
+aeb73ddae0b79504cbbef0cb0e0af088  var/www/prod/tenant-api/dist/routers/api.js

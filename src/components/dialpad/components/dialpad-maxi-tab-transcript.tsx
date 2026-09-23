@@ -6,6 +6,7 @@ import type {
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { InfoIcon, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -472,6 +473,13 @@ const DialpadMaxiTabTranscript = ({ activeSession }: DialpadMaxiTabTranscriptPro
       };
 
       console.log('[transcript] manual action emitting', { sessionId: activeSession.id, sipCallId, eventName });
+      // the badge goes back to what it said if the switch refuses this call
+      const previousTranscriptionStatus = activeSession.transcriptionHasStarted;
+      registerCallControlRollback({
+        event: eventName,
+        targets: [sipCallId, activeSession.id],
+        rollback: () => handleTranscription(activeSession, previousTranscriptionStatus || 'stop'),
+      });
       socketEventsManager.emit(eventName, payload);
       handleTranscription(activeSession, transcriptionType);
       return true;

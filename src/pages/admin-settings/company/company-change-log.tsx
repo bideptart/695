@@ -10,6 +10,8 @@ import {
   entriesForAuditLog,
   changeLogToCsv,
   filterChangeLog,
+  isRefusal,
+  outcomeLabel,
   sectionLabel,
   type AuditLogRow,
   type ChangeLogEntry,
@@ -350,6 +352,8 @@ const CompanyChangeLog = () => {
   const [section, setSection] = useState('');
   const [actor, setActor] = useState('');
   const [text, setText] = useState('');
+  /* "Show me every refusal" is the question the outcome column exists for. */
+  const [outcome, setOutcome] = useState<'' | 'refusals' | 'succeeded' | 'denied' | 'rejected' | 'failed'>('');
 
   const sections = useMemo(
     () => Array.from(new Set(entries.map((entry) => entry.section))).sort(),
@@ -360,9 +364,14 @@ const CompanyChangeLog = () => {
     [entries],
   );
   const rows = useMemo(
-    () => filterChangeLog(entries, { section, actor, text }),
-    [entries, section, actor, text],
+    () => filterChangeLog(entries, { section, actor, text, outcome }),
+    [entries, section, actor, text, outcome],
   );
+
+  /* How many rows could carry an outcome at all. Until the server change is
+     deployed this is 0, and the screen says so rather than showing an empty
+     refusal list as if it meant there were none. */
+  const withOutcome = useMemo(() => entries.filter((entry) => entry.outcome !== undefined).length, [entries]);
 
   const exportCsv = () => {
     const blob = new Blob([changeLogToCsv(rows)], { type: 'text/csv;charset=utf-8' });
@@ -444,6 +453,19 @@ const CompanyChangeLog = () => {
             </option>
           ))}
         </select>
+        <select
+          className="h-9 rounded-md border bg-background px-2 text-sm"
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value as typeof outcome)}
+          aria-label="Filter by what happened"
+        >
+          <option value="">Anything that happened</option>
+          <option value="refusals">Refusals only</option>
+          <option value="denied">Refused (not allowed)</option>
+          <option value="rejected">Rejected</option>
+          <option value="failed">Failed</option>
+          <option value="succeeded">Done</option>
+        </select>
         <Input
           className="h-9 w-64"
           placeholder="Search setting, value or correlation"
@@ -455,6 +477,14 @@ const CompanyChangeLog = () => {
           {rows.length} of {entries.length} changes
         </span>
       </div>
+
+      {withOutcome === 0 ? (
+        <p className="text-xs text-amber-700">
+          No loaded row records what happened, so filtering by outcome will show nothing.
+          That is not the same as there having been no refusals: until the audit-outcome
+          change is deployed, the server records successes only.
+        </p>
+      ) : null}
 
       {isLoading ? (
         <Loader />
@@ -474,6 +504,7 @@ const CompanyChangeLog = () => {
                 <th className="px-3 py-2 font-medium">When</th>
                 <th className="px-3 py-2 font-medium">Section</th>
                 <th className="px-3 py-2 font-medium">Setting</th>
+                <th className="px-3 py-2 font-medium">What happened</th>
                 <th className="px-3 py-2 font-medium">Before</th>
                 <th className="px-3 py-2 font-medium">After</th>
                 <th className="px-3 py-2 font-medium">Who</th>
@@ -486,6 +517,15 @@ const CompanyChangeLog = () => {
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums">{whenLabel(entry.at)}</td>
                   <td className="px-3 py-2">{sectionLabel(entry.section)}</td>
                   <td className="px-3 py-2 font-mono text-xs">{entry.field || '—'}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    <span className={
+                      entry.outcome === undefined ? 'italic text-muted-foreground/70'
+                        : isRefusal(entry.outcome) ? 'font-medium text-red-700'
+                          : entry.outcome === 'failed' ? 'font-medium text-amber-700'
+                            : 'text-muted-foreground'
+                    }>{outcomeLabel(entry.outcome)}</span>
+                    {entry.status_code ? <span className="ml-1 text-muted-foreground/70">{entry.status_code}</span> : null}
+                  </td>
                   <td className={`max-w-[16rem] break-words px-3 py-2 ${entry.before === NOT_RECORDED ? 'italic text-muted-foreground/70' : 'text-muted-foreground'}`}>{entry.before}</td>
                   <td className="max-w-[16rem] break-words px-3 py-2">{entry.after}</td>
                   <td className="whitespace-nowrap px-3 py-2">{entry.actor}</td>
@@ -499,7 +539,7 @@ const CompanyChangeLog = () => {
               ))}
               {!rows.length ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">
                     Nothing matches these filters.
                   </td>
                 </tr>

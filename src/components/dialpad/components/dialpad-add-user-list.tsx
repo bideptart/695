@@ -3,6 +3,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import CustomAvatar from '@/components/custom/custom-avatar';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
@@ -222,6 +223,27 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
     ).trim();
     const domain = String(user?.sip_credentials?.domain || user?.user_info?.domain || '').trim();
 
+    const markAddedUserId = options?.markAddedUserId;
+    // "Added" stands only while the switch has not refused the request
+    registerCallControlRollback({
+      event: 'add-call-conf',
+      targets: [conferenceId, normalizedTarget],
+      rollback: () => {
+        if (markAddedUserId) {
+          setAddedUserIds((previousState) => {
+            const nextState = { ...previousState };
+            delete nextState[markAddedUserId];
+            return nextState;
+          });
+        }
+        setAddedTargets((previousState) => {
+          const nextState = { ...previousState };
+          delete nextState[normalizedTarget];
+          return nextState;
+        });
+      },
+    });
+
     socketEventsManager?.emit('add-call-conf', {
       data: {
         confId: conferenceId,
@@ -231,7 +253,6 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
       },
     });
 
-    const markAddedUserId = options?.markAddedUserId;
     if (markAddedUserId) {
       setAddedUserIds((previousState) => ({
         ...previousState,

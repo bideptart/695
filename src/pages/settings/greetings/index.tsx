@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
+import { GREETING_SLOTS, useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
+import { describeRestored, guardLockedFields } from '@/lib/locked-field-guard';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import {
@@ -9,27 +10,20 @@ import {
   greetingsInitialState,
 } from '@/pages/admin-settings/constants';
 import PersonalGreetings from './personal-greetings';
+import { buildPersonalGreetingsPayload } from '@/lib/personal-greetings-payload';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { updateUserSettings } from '@/services/api';
+import {
+  accountLoadState,
+  accountSaveGate,
+  buildAccountColumnSave,
+} from '@/lib/account-record-save';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-
-type GreetingValue = {
-  label?: string;
-  value?: string;
-  uuid?: string;
-  is_default?: boolean | number;
-};
-
-type GreetingItem = {
-  enabled?: boolean;
-  value?: GreetingValue;
-};
-
-type GreetingsMap = Record<string, GreetingItem>;
 
 type GreetingKey = 'welcome_greeting' | 'voicemail' | 'ring_tone' | 'on_hold_music';
 
@@ -64,10 +58,19 @@ const Greetings = () => {
      (which plays the company's choice whenever the row is locked). The query is
      shared with the Preferences page, so this costs no extra request. */
   const companyPolicy = useCompanyPolicy({ enabled: true });
-  const isSlotLocked = (slot: GreetingSlot) =>
-    companyPolicy.isActive && !companyPolicy.allowsGreeting(slot);
+  /* C5: the same lock, now answered by the one resolver, so the row can say
+     WHICH LEVEL decided it and WHO locked it rather than only that somebody
+     did. `resolveGreeting` returns the same shape as every other governed
+     setting, which is what lets one component draw both. */
+  const slotPolicy = (slot: GreetingSlot) => companyPolicy.resolveGreeting(slot);
 
-  const { data: userInfoData } = useUserDetails();
+  /* The whole query. This page replaces the person's `greetings` column
+     outright, and the hydration below is guarded by `userInfoData` - so a read
+     that failed leaves the form holding `greetingsInitialState` with the Save
+     button live, and one click unsets all four of the person's recordings. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
 
   const { handleSubmit, reset, watch } = methods;
   const { dirtyFields } = methods.formState;
@@ -83,45 +86,63 @@ const Greetings = () => {
     },
   });
 
-  const onSubmit = () => {
-    const greetings: any = watch('greetings');
-    const greetingsRequest = {
-      welcome: getGreetingConfig('welcome_greeting', greetings),
-      voicemail: getGreetingConfig('voicemail', greetings),
-      ring_tone: getGreetingConfig('ring_tone', greetings),
-      hold: getGreetingConfig('on_hold_music', greetings),
-    };
+  const gate = accountSaveGate(userDetailsQuery, { saving: PendingGreetingSetting });
 
-    const payload = {
-      key: 'greetings',
-      value: greetingsRequest,
-    };
-    mutateGreetingSettings(payload);
+  /* Where a locked slot lands in the greetings column. Each one is written
+     under BOTH the name the router reads and the short name 4,162 records
+     already carry (see buildPersonalGreetingsPayload), so both have to be put
+     back or the save changes half of it. */
+  const SLOT_NOUNS: Record<string, string> = {
+    welcome_greeting: 'your welcome message',
+    on_hold_music: 'your hold music',
+    voicemail: 'your voicemail greeting',
+    ring_tone: 'your ring tone',
   };
 
-  const getGreetingConfig = (
-    key: string,
-    greetings: GreetingsMap,
-  ): {
-    enabled?: boolean;
-    label?: string;
-    value?: string;
-    uuid?: string;
-    is_default?: boolean | number;
-  } => ({
-    enabled: greetings?.[key]?.enabled,
-    label: greetings?.[key]?.value?.label,
-    value: greetings?.[key]?.value?.value,
-    /* Without these two, a stock recording that plays fine right after picking
-       it stops playing the moment the page reloads: the player only knows to
-       fetch from the shared default path (not this company's folder, where a
-       stock file does not exist) when it can see is_default or a uuid on the
-       recognised list — see greeting-select.tsx's own note. Losing them here,
-       at save, is what "Unable to load this recording." on a saved default
-       traces back to. */
-    uuid: greetings?.[key]?.value?.uuid,
-    is_default: greetings?.[key]?.value?.is_default,
-  });
+  const SLOT_PATHS: Record<GreetingSlot, string[]> = {
+    welcome_greeting: ['welcome_greeting', 'welcome'],
+    on_hold_music: ['on_hold_music', 'hold'],
+    voicemail: ['voicemail'],
+    ring_tone: ['ring_tone'],
+  };
+
+  const onSubmit = () => {
+    const greetings: any = watch('greetings');
+    /* Each slot written under BOTH the name the router reads
+       (`welcome_greeting`, `on_hold_music`) and the short name 4,162 records
+       already carry — and laid over the stored record rather than replacing it.
+       Before this, a personal welcome greeting and personal hold music were
+       saved as `welcome` and `hold`, which dialplan_service.py never looks up.
+       The reasoning and the measured counts are in the module's own header. */
+    const greetingsRequest = buildPersonalGreetingsPayload(userInfoData?.greetings, greetings);
+
+    /* C5: a locked slot must not leave the browser. This endpoint REPLACES the
+       whole greetings column, so a picker that is greyed out still contributes
+       its hydrated value to the body — and the server, once the C5 patch is on,
+       refuses the entire save rather than the one slot. Sending the stored
+       value for every locked slot means the rest of the save goes through and
+       nothing locked can move. */
+    const locked = GREETING_SLOTS.flatMap((slot) =>
+      companyPolicy.resolveGreeting(slot).locked
+        ? SLOT_PATHS[slot].map((path) => ({ key: slot, path }))
+        : [],
+    );
+    const guarded = guardLockedFields(userInfoData?.greetings, greetingsRequest, locked);
+
+    const built = buildAccountColumnSave({
+      loaded: userInfoData,
+      loadFailed,
+      column: 'greetings',
+      value: guarded.value,
+    });
+    if (!built.ok) {
+      handleAlert({ text: built.reason, type: 'error' });
+      return;
+    }
+    const heldBack = describeRestored(guarded.restored, SLOT_NOUNS);
+    if (heldBack) handleAlert({ text: heldBack, type: 'info' });
+    mutateGreetingSettings(built.payload);
+  };
 
   useEffect(() => {
     if (!userInfoData || hasHydratedGreetingsRef.current) return;
@@ -238,9 +259,11 @@ const Greetings = () => {
             >
               {/* Flows as plain content instead of scrolling inside its own
                   13rem-short box. */}
+              <SaveBlockedNote reason={gate.reason} show={loadFailed} />
               <PersonalGreetings
                 customClass="!h-auto !overflow-visible"
-                isSlotLocked={isSlotLocked}
+                slotPolicy={slotPolicy}
+                officeName={companyPolicy.officeName}
               />
               {/* Plain flow, not `mcm-stickyfoot`: the button sat on top of the
                   card behind it. Now the last thing on the page. */}
@@ -251,7 +274,8 @@ const Greetings = () => {
                 <Button
                   variant={'primary'}
                   type="submit"
-                  disabled={PendingGreetingSetting || companyPolicy.isLoading}
+                  disabled={gate.disabled || companyPolicy.isLoading}
+                  title={gate.reason || undefined}
                 >
                   {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
                 </Button>

@@ -16,6 +16,8 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { DEVICE_TYPE_NAME_CONST } from '../../../constants';
 import { describeBusyAction, readBusyActionForm } from '@/lib/busy-action';
+import { LockedFieldNote, SettingSource } from '@/components/mcm/setting-source';
+import type { ResolvedSetting } from '@/lib/settings-resolver';
 
 const collapseInitialState = {
   forwardCall: false,
@@ -46,12 +48,20 @@ interface CallRulesProps {
   UUID?: string;
   userData?: any;
   customClass?: any;
+  /* C5 D-4. The Default Caller ID is a home of the governed `display_number`
+     rule, and this editor is where it is edited. Null — the default, and what
+     every admin screen passes — draws exactly what it always drew: an admin
+     configuring a colleague is not governed by the company's own lock. */
+  displayNumberLock?: ResolvedSetting | null;
+  officeName?: string | null;
 }
 
 const CallRules: FC<CallRulesProps> = ({
   UUID,
   userData,
   customClass = 'h-[calc(100vh_-_17rem)]',
+  displayNumberLock = null,
+  officeName = null,
 }) => {
   const [collapse, setCollapse] = useState(collapseInitialState);
   const [isOpenModal, setIsOpenModal] = useState(false);
@@ -816,18 +826,41 @@ const CallRules: FC<CallRulesProps> = ({
                   <div className="flex flex-col divide-gray-200">
                     <label>
                       <span className="block max-h-36 transition-all duration-300 peer-checked/showLabel:max-h-72">
-                        <div className="flex sm:flex-row flex-col items-center justify-between gap-2 min-h-16 cursor-pointer p-3">
-                          <div className="flex flex-col gap-1.5">
-                            <p className="font-semibold truncate text-md text-gray-900">
-                              Default Caller ID
-                            </p>
+                        {/* `flex-wrap` and no fixed width: at 375px the label
+                            column, the source tag and the select stack instead
+                            of overflowing, and the lock note runs full width
+                            underneath. */}
+                        <div
+                          className="flex sm:flex-row flex-col sm:items-center justify-between gap-2 min-h-16 cursor-pointer p-3"
+                          aria-disabled={displayNumberLock?.locked ? true : undefined}
+                          aria-describedby={
+                            displayNumberLock?.locked ? 'call-rules-caller-id-note' : undefined
+                          }
+                        >
+                          <div className="flex flex-col gap-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold truncate text-md text-gray-900">
+                                Default Caller ID
+                              </p>
+                              {displayNumberLock ? (
+                                <SettingSource resolved={displayNumberLock} officeName={officeName} />
+                              ) : null}
+                            </div>
                             <p className="text-gray-800 text-sm">
                               Select the number that will be displayed to the people that you called
                             </p>
+                            {displayNumberLock ? (
+                              <LockedFieldNote
+                                resolved={displayNumberLock}
+                                officeName={officeName}
+                                id="call-rules-caller-id-note"
+                              />
+                            ) : null}
                           </div>
 
                           <div className="flex items-center gap-3 sm:w-1/5 w-full">
                             <CustomSelect
+                              isDisabled={displayNumberLock?.locked === true}
                               options={
                                 assignedDIDList && assignedDIDList?.length
                                   ? assignedDIDList.map((item: { did_number: string }) => ({
@@ -839,6 +872,10 @@ const CallRules: FC<CallRulesProps> = ({
                                   : []
                               }
                               handleChange={(e: ISELECTVALUE | null) => {
+                                /* Belt as well as braces: a locked select is
+                                   disabled, and if anything ever renders it
+                                   enabled the change still does not land. */
+                                if (displayNumberLock?.locked) return;
                                 setValue(`callRules.outgoingCall.defaultCallerId`, e, {
                                   shouldValidate: true,
                                 });
