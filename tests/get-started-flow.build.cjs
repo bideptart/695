@@ -63,6 +63,7 @@ __export(get_started_flow_exports, {
   numberListStage: () => numberListStage,
   numberScreenState: () => numberScreenState,
   numberTypeLabel: () => numberTypeLabel,
+  openToNewAccounts: () => openToNewAccounts,
   otpDigits: () => otpDigits,
   otpErrorText: () => otpErrorText,
   otpNext: () => otpNext,
@@ -103,6 +104,35 @@ module.exports = __toCommonJS(get_started_flow_exports);
 
 // src/lib/billing-money.ts
 var CURRENCY_SYMBOL = "$";
+
+// src/lib/pricing-cards.ts
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
+var PRICING_TABS = ["BUSINESS", "SELL", "CX", "AI"];
+var PRODUCT_SLUG = {
+  BUSINESS: "business-phone",
+  CX: "support",
+  SUPPORT: "contact-centre",
+  SELL: "sell",
+  AI: "ai-agent"
+};
+var SLUG_TO_PRODUCT = (() => {
+  const out = {};
+  for (const p of PRODUCT_ORDER) {
+    out[PRODUCT_SLUG[p]] = p;
+    out[p.toLowerCase()] = p;
+  }
+  out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
+  out["support"] = "CX";
+  out["business_phone"] = "BUSINESS";
+  out["sales_dialer"] = "SELL";
+  out["ai_agent"] = "AI";
+  return out;
+})();
+var productOf = (plan) => {
+  const raw = String(plan.product_line || "").trim().toUpperCase();
+  return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
+};
 
 // src/lib/get-started-flow.ts
 var GATE_STEPS = ["identify", "verify"];
@@ -148,6 +178,8 @@ var prevStep = (path, current, options = {}) => {
   const i = list.indexOf(current);
   return i > 0 ? list[i - 1] : null;
 };
+var openToNewAccounts = (plan) => !!plan && PRICING_TABS.includes(productOf(plan));
+var tabRank = (plan) => PRICING_TABS.indexOf(productOf(plan));
 var trialNeedsCard = (plan) => plan?.trial_requires_card !== "N";
 var seatPricePerMonth = (plan, cycle) => {
   const row = (plan?.cost || []).find((c) => c.type === cycle);
@@ -207,8 +239,8 @@ var planHasTrial = (plan) => Number(plan?.trial_period) > 0;
 var trialPlanOf = (plans) => plans.find((p) => planHasTrial(p) && planSellable(p)) || null;
 var choosePlan = (plans, planUuid, linkPath) => {
   const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
-  if (hit && (planSellable(hit) || isFreePlan(hit))) return hit;
-  const buyable = plans.filter((p) => planSellable(p));
+  if (hit && openToNewAccounts(hit) && (planSellable(hit) || isFreePlan(hit))) return hit;
+  const buyable = plans.filter((p) => openToNewAccounts(p) && planSellable(p)).sort((a, b) => tabRank(a) - tabRank(b));
   return (linkPath === "trial" ? trialPlanOf(buyable) : null) || buyable[0] || null;
 };
 var effectivePath = (path, plan) => {
@@ -454,6 +486,8 @@ var planLinkNote = (planIdParam, plans, chosen, linkPath = "buy") => {
   if (!planIdParam || !plans.length || !chosen) return "";
   const linked = plans.find((p) => p.uuid === planIdParam);
   if (!linked) return `That plan link is out of date, so ${chosen.plan_name || "the current plan"} is shown instead.`;
+  if (linked.uuid !== chosen.uuid && !openToNewAccounts(linked))
+    return `${linked.plan_name || "That plan"} is no longer offered to new accounts, so ${chosen.plan_name || "the current plan"} is shown instead. Companies already on it keep it.`;
   if (linked.uuid !== chosen.uuid)
     return `${linked.plan_name || "That plan"} is priced on a quote, so ${chosen.plan_name || "the current plan"} is shown instead. Talk to sales for ${linked.plan_name || "it"}.`;
   if (linkPath === "trial" && !planHasTrial(chosen))
@@ -573,6 +607,7 @@ var requestErrorText = (input) => {
   numberListStage,
   numberScreenState,
   numberTypeLabel,
+  openToNewAccounts,
   otpDigits,
   otpErrorText,
   otpNext,
