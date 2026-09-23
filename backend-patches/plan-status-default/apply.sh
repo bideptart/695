@@ -26,6 +26,8 @@
 # live patches (signup-lead-gate) exist only as compiled files there and a
 # source build silently reverts them. Step 6 checks they survived this apply.
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
@@ -38,7 +40,18 @@ API_STAGE=/root/patches-staged/plan-status-default
 # Cloudflare, which answers 403 to a plain request, so the verification below
 # pins the origin instead of trusting DNS.
 ADMIN_HOST="$API_HOST"
-ADMIN_DIR=/var/www/admin-portal
+# The live admin portal is served from /var/www/admin-unified/dist on 104, NOT
+# /var/www/admin-portal. Both directories exist, which is how this went unnoticed:
+# /var/www/admin-portal/dist holds a 13 Aug build (6 bundles, no "Plan is active",
+# no "Show on the pricing page") that nothing serves. Writing there succeeds and
+# changes nothing a customer or admin can see.
+#
+# Established by locating the bundle the live site actually returns:
+#   curl --resolve admin-unified.mycountrymobile.com:443:104.194.8.181 -> index-BXc09kOr.js
+#   find / -name index-BXc09kOr.js -> /var/www/admin-unified/dist/assets/
+# That tree has 11 bundles, updated 18 Sep 12:15, and does carry "Plan is active",
+# "Show on the pricing page" and "Included on these plans".
+ADMIN_DIR=/var/www/admin-unified
 ADMIN_ORIGIN_IP=104.194.8.181
 ADMIN_URL=https://admin-unified.mycountrymobile.com
 

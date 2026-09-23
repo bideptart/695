@@ -43,6 +43,7 @@ import {
 } from '@/hooks/use-presence-control';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import RoleChangeModal from '@/pages/admin-settings/people/role-change-modal';
+import AddFaxLineDialog from './add-fax-line-dialog';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-caller-id-modal';
 import AddUsers from '@/pages/admin-settings/people/add-users';
@@ -56,6 +57,7 @@ import {
   MessageSquare,
   Phone,
   PhoneOff,
+  Printer,
   PhoneOutgoing,
   PlayCircle,
   Send,
@@ -353,6 +355,7 @@ const People = () => {
      administrator?" needs everybody, so the check fetches its own list. */
   const removal = useRemovalImpact((deleting?.raw ?? null) as any, Boolean(deleting));
   const [unassigning, setUnassigning] = useState<PersonRow | null>(null);
+  const [addingFaxLine, setAddingFaxLine] = useState<PersonRow | null>(null);
 
   const { mutate: removePerson, isPending: isDeletingPerson } = useMutation({
     mutationKey: ['deleteMember'],
@@ -915,6 +918,18 @@ const People = () => {
                       <span style={{ minWidth: 0 }}>
                         <span className="mcm-cell-main" style={{ fontWeight: 650 }}>
                           {row.name}
+                          {/* Beside the name, quietly, because that is the
+                              moment it is useful: somebody about to write to
+                              this person. Nothing at all is drawn when they
+                              have not set any - an absent optional field is
+                              not a gap to be filled with a dash. */}
+                          {row.pronouns ? (
+                            <span
+                              style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: 6 }}
+                            >
+                              ({row.pronouns})
+                            </span>
+                          ) : null}
                         </span>
                         {row.jobTitle ? (
                           <span className="mcm-cell-sub" style={{ color: 'var(--ink-3)' }}>
@@ -1127,6 +1142,16 @@ const People = () => {
                               icon: PhoneOff,
                               onSelect: () => setUnassigning(row),
                             },
+                          /* Fax attaches to a person, so it is bought from the
+                             person's own row. The numbers wizard asks which
+                             number and never asks for whom, so a fax line
+                             bought there lands on whoever was signed in. */
+                          canAssignCallerId && {
+                            key: 'fax-line',
+                            label: 'Add a fax line',
+                            icon: Printer,
+                            onSelect: () => setAddingFaxLine(row),
+                          },
                           canSuspendOf(row) &&
                             row.state !== 'SUSPENDED' && {
                               key: 'suspend',
@@ -1279,6 +1304,16 @@ const People = () => {
               <span className="k">Job title</span>
               <span className="v">{open.jobTitle || '—'}</span>
             </div>
+            {/* The row is not drawn when they have set none. Every other row
+                here is a field an administrator fills in, so a dash reads as
+                "not filled in yet"; pronouns are the person's own and "none"
+                is a complete answer, not a missing one. */}
+            {open.pronouns ? (
+              <div className="kv">
+                <span className="k">Pronouns</span>
+                <span className="v">{open.pronouns}</span>
+              </div>
+            ) : null}
             <div className="kv">
               <span className="k">Location</span>
               <span className="v">
@@ -1695,6 +1730,21 @@ const People = () => {
         setOpen={(val: boolean) => {
           if (!val) setChangingRole(null);
         }}
+      />
+
+      <AddFaxLineDialog
+        open={Boolean(addingFaxLine)}
+        person={
+          addingFaxLine
+            ? {
+                uuid: addingFaxLine.raw?.user_uuid || addingFaxLine.raw?.uuid,
+                first_name: addingFaxLine.raw?.first_name,
+                last_name: addingFaxLine.raw?.last_name,
+                name: addingFaxLine.name,
+              }
+            : null
+        }
+        onClose={() => setAddingFaxLine(null)}
       />
 
       {/* The Extension page normalises the key before handing the record over,

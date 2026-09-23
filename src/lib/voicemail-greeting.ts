@@ -5,6 +5,7 @@ import {
   updateMemberForwading,
 } from '@/services/api';
 import { convertBase64ToBlob } from '@/lib/utils';
+import { preserveUnrelatedFields } from '@/lib/person-record-echo';
 
 /**
  * Personalised voicemail greetings, generated rather than recorded.
@@ -154,7 +155,11 @@ export const assignVoicemailGreeting = async (
   const roleId = person?.custom_role_uuid || person?.role_uuid;
   const siteUuid = person?.site_uuid || person?.site?.uuid;
 
-  return updateMemberForwading({
+  /* `preserveUnrelatedFields` puts back the fields the live handler clears when
+     they are omitted — today that is the person's photo, which this save used
+     to wipe every time an admin attached a greeting. See
+     `src/lib/person-record-echo.ts` for the handler line that does it. */
+  return updateMemberForwading(preserveUnrelatedFields(person, {
     first_name: person?.first_name,
     last_name: person?.last_name,
     job_title: person?.job_title,
@@ -179,5 +184,5 @@ export const assignVoicemailGreeting = async (
     settings: asObject(person?.settings),
     uuid: person?.uuid,
     userID: person?.uuid,
-  });
+  }));
 };

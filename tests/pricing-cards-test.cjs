@@ -70,13 +70,18 @@ const poolPlan = { uuid: 'ai1', plan_name: 'Answer', product_line: 'AI', tier: '
 const sellPlan = { uuid: 'sd1', plan_name: 'Dialer', product_line: 'SELL', tier: 'Starter', tier_rank: 0, billing_model: 'PER_SEAT', licenses: 25, cost: cost(40, 480), call_countries: us };
 
 console.log('  --- product lines ---');
-t('the four products keep our words', f.PRODUCT_NAME.BUSINESS === 'Business phone' && f.PRODUCT_NAME.SUPPORT === 'Contact centre' && f.PRODUCT_NAME.SELL === 'Sales dialer' && f.PRODUCT_NAME.AI === 'AI agent');
+t('the four products keep our words', f.PRODUCT_NAME.BUSINESS === 'Business phone' && f.PRODUCT_NAME.SUPPORT === 'Contact centre' && f.PRODUCT_NAME.SELL === 'Sell' && f.PRODUCT_NAME.AI === 'AI agents');
 t('an unlabelled record is a business phone plan', f.productOf(pro) === 'BUSINESS' && f.productOf({ ...pro, product_line: null }) === 'BUSINESS' && f.productOf({ ...pro, product_line: 'nonsense' }) === 'BUSINESS');
 t('the record\'s product wins', f.productOf(seatPlan) === 'SUPPORT' && f.productOf(poolPlan) === 'AI' && f.productOf({ ...sellPlan, product_line: 'sell' }) === 'SELL');
 t('a slug opens a tab, in either spelling', f.productFromSlug('contact-centre') === 'SUPPORT' && f.productFromSlug('contact-center') === 'SUPPORT' && f.productFromSlug('AI-Agent') === 'AI' && f.productFromSlug('rubbish') === null && f.productFromSlug(null) === null);
-t('only products with a visible plan get a tab', f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,SUPPORT,AI'
-  && f.visibleProducts([pro, { ...seatPlan, show_on_pricing: 0 }]).join() === 'BUSINESS'
+t('only products with a visible plan get a tab', f.visibleProducts([pro, { ...seatPlan, show_on_pricing: 0 }]).join() === 'BUSINESS'
   && f.visibleProducts([]).join() === '');
+t('until Support has a plan, Contact centre holds its slot, so a new company always has one to buy',
+  f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,SUPPORT,AI' && f.visibleProducts([seatPlan]).join() === 'SUPPORT');
+t('once Support has a plan it takes the slot, and Contact centre leaves the page',
+  f.visibleProducts([pro, seatPlan, poolPlan, { ...seatPlan, uuid: 'cx1', product_line: 'CX' }]).join() === 'BUSINESS,CX,AI'
+  && f.visibleProducts([{ ...seatPlan, product_line: 'CX' }]).join() === 'CX');
+t('a Support plan the admin hid does not take the slot', f.visibleProducts([seatPlan, { ...seatPlan, uuid: 'cx2', product_line: 'CX', show_on_pricing: 0 }]).join() === 'SUPPORT');
 t('plans are grouped by product, rung first', f.orderPlans([quotePlan, poolPlan, seatPlan2, seatPlan, pro]).map((p) => p.uuid).join() === 'p,cc1,cc2,cc9,ai1');
 t('one product at a time, in card order', f.plansForProduct([quotePlan, seatPlan2, seatPlan, pro], 'SUPPORT').map((p) => p.uuid).join() === 'cc1,cc2,cc9');
 t('the tab in the url wins', f.initialProduct('sales-dialer', null, [pro, sellPlan]) === 'SELL');
@@ -161,7 +166,7 @@ t('the AI blurb no longer says the agent answers calls',
 t('the other three blurbs are untouched',
   f.PRODUCT_BLURB.BUSINESS.startsWith('Calls, texts and meetings')
   && f.PRODUCT_BLURB.SUPPORT.startsWith('Queues, routing')
-  && f.PRODUCT_BLURB.SELL.startsWith('Dial through a list'));
+  && f.PRODUCT_BLURB.SELL.startsWith('Work an outbound list'));
 t('only the quoted category explains what replaces a price',
   typeof f.PRODUCT_NOTE.AI === 'string' && f.PRODUCT_NOTE.AI.includes('quote')
   && f.PRODUCT_NOTE.BUSINESS === undefined && f.PRODUCT_NOTE.SUPPORT === undefined && f.PRODUCT_NOTE.SELL === undefined);

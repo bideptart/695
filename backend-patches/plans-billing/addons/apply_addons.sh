@@ -4,6 +4,8 @@
 #   bash apply_addons.sh --check    # only syntax-check the staged files
 # Everything it touches is backed up to $API/dist.addons-bak-<stamp>/ first.
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 API="${API:-/var/www/prod/default-api}"
 DIST="$API/dist"

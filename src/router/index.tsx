@@ -7,6 +7,8 @@ import {
 import { JitsiContextProvider } from '@/context/jitsi-context';
 import { lazy, type ReactElement } from 'react';
 import ProtectedRoute from './protected-route';
+import LegacyRedirect from './legacy-redirect';
+import { ACCOUNT_TREE_FALLBACK, ACCOUNT_URL_TWINS } from './account-url-tree';
 import { SocketEventsProvider } from '@/context/socket-events-context';
 import { QUEUE_TYPE } from '@/pages/monitoring/constants';
 import VideoSection from '@/pages/meetings/video-section';
@@ -92,6 +94,7 @@ const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/comp
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
 const CompanyProfileFieldsPage = lazy(() => import('@/pages/admin-settings/company/company-profile-fields'));
+const CompanyCallerIdNamePage = lazy(() => import('@/pages/admin-settings/company/company-caller-id-name'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -760,6 +763,19 @@ export const router = createBrowserRouter([
                     ),
                   },
                   {
+                    /* C12. Administrator-only: it decides what every outbound
+                       call from this company presents. The screen says plainly
+                       that the switch half is written and not installed. */
+                    path: 'caller-id-name',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyCallerIdNamePage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Caller ID name"
+                      />
+                    ),
+                  },
+                  {
                     /* Administrator-only, matching Security next door. These
                        definitions shape every person's record, so they are not
                        a phone-system setting — and the values are filled in by
@@ -917,125 +933,270 @@ export const router = createBrowserRouter([
               { path: 'security', element: <Security /> },
             ],
           },
+          /* Captain is administrator-only: its screens edit, and captain-api does not check role. */
           {
             path: 'captain/playground',
             id: 'captain-playground',
-            element: <CaptainPlayground />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainPlayground />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/assistants',
             id: 'captain-assistants',
-            element: <CaptainAssistants />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainAssistants />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/documents',
             id: 'captain-documents',
-            element: <CaptainDocuments />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainDocuments />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/faqs',
             id: 'captain-faqs',
-            element: <CaptainFaqs />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainFaqs />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/scenarios',
             id: 'captain-scenarios',
-            element: <CaptainScenarios />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainScenarios />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions',
             id: 'captain-actions',
-            element: <CaptainActions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainActions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions/toolkit/:slug',
             id: 'captain-toolkit-detail',
-            element: <CaptainToolkitDetail />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolkitDetail />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/new',
             id: 'captain-tool-new',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/edit',
             id: 'captain-tool-edit',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets',
             id: 'captain-widgets',
-            element: <CaptainWidgets />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgets />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets/:widgetId',
             id: 'captain-widget-builder',
-            element: <CaptainWidgetBuilder />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgetBuilder />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/submissions',
             id: 'captain-submissions',
-            element: <CaptainSubmissions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSubmissions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes',
             id: 'captain-inboxes',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations',
             id: 'captain-inbox-conversations',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations/:conversationId',
             id: 'captain-inbox-conversation-detail',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId',
             id: 'captain-inbox-detail',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/:tab',
             id: 'captain-inbox-detail-tab',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations',
             id: 'captain-conversations',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations/:conversationId',
             id: 'captain-conversation-detail',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
           path: 'captain/settings',
             id: 'captain-settings',
-            element: <CaptainSettings />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSettings />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/guardrails',
             id: 'captain-guardrails',
-            element: <CaptainGuardrails />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainGuardrails />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/response-guidelines',
             id: 'captain-response-guidelines',
-            element: <CaptainResponseGuidelines />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainResponseGuidelines />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls',
             id: 'captain-voice-calls',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls/:inboxId',
             id: 'captain-voice-calls-detail',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             /* People, not "users/extension". An extension is a number a person
@@ -1501,7 +1662,11 @@ export const router = createBrowserRouter([
             path: 'billing',
             id: 'billing',
             children: [
-              { index: true, element: <BillingSummary /> },
+              {
+                /* Admin-only like every section below: it is the company's money. */
+                index: true,
+                element: <ProtectedRoute element={<BillingSummary />} guard={{ adminOnly: true }} />,
+              },
               ...BILLING_SECTIONS.map((section) => ({
                 path: section.path,
                 element: (
@@ -1796,55 +1961,26 @@ export const router = createBrowserRouter([
 
       {
         path: 'settings',
-        /* These screens are the same components rendered under
-           `/admin-settings/account`, which is where the navigation points and
-           where they sit inside the Admin shell. Two live URLs for one screen
-           meant Video existed only here and so had no navigation at all, and a
-           person following an old link landed outside the shell they had just
-           been in. Redirected rather than deleted: these paths are bookmarked
-           and are linked from support articles. */
+        /* The old tree. Every path here is the same screen as one under
+           `/admin-settings/account`, which is the tree the navigation, the
+           prefetcher, the global search and `ACCOUNT_PAGES` all point at, and
+           the one that renders inside the Admin shell. The table and the
+           reasoning are in `router/account-url-tree.ts`; this loop is only the
+           wiring, so a screen cannot be added to one tree and forgotten in the
+           other.
+
+           `LegacyRedirect` rather than `Navigate`: a plain Navigate to a fixed
+           string drops `?tab=…` and `#…`, and old links are exactly the ones
+           that carry them. */
         children: [
-          { index: true, element: <Navigate to="/admin-settings/account/profile" replace /> },
-          {
-            path: 'basic-info',
-            element: <Navigate to="/admin-settings/account/profile" replace />,
-          },
-          {
-            path: 'general',
-            element: <Navigate to="/admin-settings/account/preferences" replace />,
-          },
-          { path: 'video', element: <Navigate to="/admin-settings/account/video" replace /> },
-          { path: 'phone', element: <Navigate to="/admin-settings/account/phone" replace /> },
-          {
-            path: 'notification',
-            element: <Navigate to="/admin-settings/account/notifications" replace />,
-          },
-          {
-            path: 'greetings',
-            element: <Navigate to="/admin-settings/account/greetings" replace />,
-          },
-          {
-            path: 'media',
-            children: [
-              { index: true, element: <Navigate to="/admin-settings/account/media" replace /> },
-              {
-                path: 'type-greeting',
-                element: <Navigate to="/admin-settings/account/media/greetings" replace />,
-              },
-              {
-                path: 'type-prompt',
-                element: <Navigate to="/admin-settings/account/media/prompts" replace />,
-              },
-              {
-                path: 'type-voicemail',
-                element: <Navigate to="/admin-settings/account/media/voicemail" replace />,
-              },
-            ],
-          },
-          {
-            path: 'security',
-            element: <Navigate to="/admin-settings/account/security" replace />,
-          },
+          { index: true, element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
+          ...ACCOUNT_URL_TWINS.map(({ legacy, target }) => ({
+            path: legacy,
+            element: <LegacyRedirect to={target} />,
+          })),
+          /* Anything under /settings nobody listed. It used to fall through to
+             "not found", outside the shell, with no navigation to leave by. */
+          { path: '*', element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
         ],
       },
       {

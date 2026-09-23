@@ -190,8 +190,8 @@ const QueueNumbersPanel: FC<QueueNumbersPanelProps> = ({
   return (
     <>
       <SettingCard
-        title="Numbers that ring this queue"
-        description="Callers reach this queue on these numbers. Add as many as you need - one per city, a toll-free number, one per advert."
+        title="Numbers that ring this contact centre"
+        description="Callers reach this contact centre on these numbers. Add as many as you need - one per city, a toll-free number, one per advert."
         status="active"
         note={
           isCreating

@@ -3,6 +3,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import CustomAvatar from '@/components/custom/custom-avatar';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { handleAlert } from '@/lib/utils';
 import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
@@ -158,8 +159,20 @@ const DialpadMergeList = ({ onBack, onMergeCanceled, onMergeStart, session }: Di
         handleAlert({ text: 'A call changed before Merge started. The merge was canceled.', type: 'error' });
         return;
       }
-      socketEventsManager.emit('add-call-conf', {
-        data: payload,
+            // the tick stays marked only while the switch has not refused the merge
+      const callerKey = payload.callerUniqueId || payload.callerSipCallId;
+      const childKey = payload.childUniqueId || payload.childSipCallId;
+      registerCallControlRollback({
+        event: 'add-call-conf',
+        targets: [callerKey, childKey, payload.callerUniqueId, payload.childUniqueId],
+        rollback: () =>
+          setAddedMergeTargets((previousState) => {
+            const nextState = { ...previousState };
+            delete nextState[normalizedTarget];
+            return nextState;
+          }),
+      });
+      socketEventsManager.emit('add-call-conf', {        data: payload,
       });
       setIsMerging(false);
       setMergingSessionId(null);

@@ -1,0 +1,11 @@
+This dated read covers TWO files, not the whole of 181.
+
+scripts/prove-deploy-chains.sh never chooses a directory carrying this file as
+the BASE of its replica: a two-file read that sorts newest would otherwise win
+the glob and 59 files would simply vanish from the replica, reading as 59
+packages that "are not on this host".
+
+Lay it over the base read deliberately:
+
+  MCM_LIVE_OVERLAY=backend-patches/live-bytes-181/20260922T1412Z \
+    bash scripts/prove-deploy-chains.sh <work-dir>

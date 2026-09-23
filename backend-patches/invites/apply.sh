@@ -9,6 +9,8 @@
 # Production has no src (see README): on the box use the dist/ files and
 # apply-dist-app.sh instead.
 set -euo pipefail
+MCM_PATCH_DRY='--check'  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK=0; BUILD=0

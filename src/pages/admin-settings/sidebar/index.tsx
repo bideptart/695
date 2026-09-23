@@ -13,6 +13,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
+import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
 export const canShowItem = (item: any, isAdmin: boolean) => {
   if ('visible' in item && item.visible !== true) return false;
@@ -23,8 +24,19 @@ export const canShowItem = (item: any, isAdmin: boolean) => {
 };
 
 /* IS_ACCOUNT_ADMIN: the person holds the account-admin role (the one shown as
-   "Location admin"), which may set admin scopes alongside the owner. */
-export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADMIN = false) =>
+   "Location admin"), which may set admin scopes alongside the owner.
+
+   companyFeatures is the COMPANY plan and is a different object from `features`
+   for a non-administrator (see hooks/rbac.tsx). A row whose route checks the
+   plan must check it here too, or the row hides on a screen the route admits —
+   which is what MA-3-a was. It defaults to `features` so an older caller keeps
+   today's behaviour rather than crashing; both real callers pass it. */
+export const adminSettingArr = (
+  features: any,
+  IS_ADMIN: boolean,
+  IS_ACCOUNT_ADMIN = false,
+  companyFeatures: any = features,
+) =>
   [
     {
       title: 'Captain',
@@ -124,6 +136,25 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
         },
         { title: 'My Phone', icon: 'PhoneIcon', path: '/admin-settings/account/phone' },
         {
+          /* Video settings were routed and unreachable: the screen lived only
+             at `/settings/video`, and when the navigation moved to
+             `/admin-settings/account` nothing pointed at it any more.
+
+             The row now asks the SAME function the route asks, with the same
+             guard object, so the plan half is answered from the company plan and
+             the permission half from the person's role tree. Reading both from
+             `features` hid this row from exactly the non-admins the route lets
+             in — MA-3-a. */
+          title: 'Video',
+          icon: 'VideoIcon',
+          path: '/admin-settings/account/video',
+          visible: passesFeatureGate(ACCOUNT_SCREEN_GUARDS['/admin-settings/account/video'], {
+            features,
+            companyFeatures,
+            IS_ADMIN,
+          }),
+        },
+        {
           title: 'Notifications',
           icon: 'NotificationLine2',
           path: '/admin-settings/account/notifications',
@@ -148,7 +179,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       title: 'People',
       type: 'accordion',
       value: 'users',
-      icon: 'UserCircleIcon',
+      icon: 'UsersGroupLine',
       visible:
         IS_ADMIN || Boolean(features?.plan_features?.account_setting?.access?.USER?.action?.view),
       enabled: true,
@@ -264,7 +295,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
       children: [
         {
-          title: 'Call Queues',
+          title: 'Contact Centres',
           path: '/admin-settings/phone/queues',
           icon: 'CallQueue',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.QUEUE),
@@ -283,7 +314,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           /* A group is a team calls route to, so it belongs beside the other
              routing targets rather than under People. The path keeps the
              platform's own word; only the label changes. */
-          title: 'Groups',
+          title: 'Departments',
           path: '/admin-settings/phone/departments',
           icon: 'DepartmentIcon1',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
@@ -443,12 +474,12 @@ const Sidebar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
-  const { features } = useCompanyFeatures();
+  const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
   const settingsItems = useMemo(
-    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN),
-    [features, IS_ADMIN, IS_ACCOUNT_ADMIN],
+    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures),
+    [features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures],
   );
 
   /* Admin has ~35 screens; typing beats opening sections one by one. A section
@@ -523,7 +554,9 @@ const Sidebar = () => {
 
       <div className="hidden h-full min-h-0 overflow-y-auto overflow-x-hidden lg:flex lg:flex-col">
         <div className="mcm-adminnav-search">
-          <Icon name={'SearchLine' as IconType} className="h-4 w-4" />
+          {/* 15px, not 16: the same size the hub's search field and the
+              header's use. At 16 this mark read as the heavy one of the three. */}
+          <Icon name={'SearchLine' as IconType} className="h-[15px] w-[15px]" />
           <input
             value={navSearch}
             onChange={(event) => setNavSearch(event.target.value)}

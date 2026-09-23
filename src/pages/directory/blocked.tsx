@@ -224,9 +224,8 @@ const Blocked = () => {
         <div style={{ padding: 14 }}>
           <SettingCard
             title="Block a number"
-            description="Read on every incoming call by the phone system and on every incoming text by the messaging service."
+            description="Takes effect on the next call or text from that number. There is nothing to switch on afterwards."
             icon={<Ic n="shield" size={16} />}
-            status="active"
             note={
               <>
                 Emergency numbers, short codes and your own numbers cannot be blocked. A block on

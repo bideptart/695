@@ -14,6 +14,8 @@
 # production box and it is left as a deliberate, separate decision - see step 1
 # below, which checks for it and stops with the exact command to run.
 set -euo pipefail
+MCM_PATCH_DRY=''  # S0-6: dry run is the default; applying needs --apply
+. "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 
 HOST="${1:-mcm-switch}"
 DIR=/opt/queue-agent-service

@@ -158,6 +158,31 @@
   color: var(--cadm-ink);
   background:
     radial-gradient(90% 40% at 50% 0%, rgba(37, 99, 235, 0.05), transparent 70%), var(--cadm-ground);
+  /* The outlet is a fixed-height box that clips what overflows it, and this
+     page had no height of its own - Compliance rendered 4763px tall inside
+     451px, so everything past the first screen was simply unreachable. Fill
+     the outlet and let the body below the header do the scrolling. */
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Everything on the page keeps its natural height, or the flex column squashes
+   it and the cards - which clip what overflows - swallow their own rows
+   instead of the page scrolling past them. */
+.mcm-campaign-area .mcm-cadm > *,
+.mcm-campaign-area .mcm-cadm .table-scroll {
+  flex: 0 0 auto;
+}
+/* TableManager measures a height and writes it inline (`height: 260px` here),
+   which made the table its own little scroller inside a page that also
+   scrolled - two rows of travel, then the wheel jumped to the page behind it.
+   Inline wins over a plain rule, so this has to shout. Scoped to the campaign
+   area: every table in here is meant to be as tall as its rows and to scroll
+   sideways only. */
+.mcm-campaign-area .table-scroll {
+  height: auto !important;
+  max-height: none !important;
 }
 
 /* ---- page header -------------------------------------------------------- */
@@ -381,6 +406,14 @@
 
 /* ---- tables (TableManager) --------------------------------------------- */
 .mcm-campaign-area .mcm-cadm .table-scroll {
+  /* Not a second scroller. This box was capped at 260px with 2259px of rows
+     inside it, so the wheel moved two rows at a time and then jumped to the
+     page behind it. It is now as tall as its rows and only scrolls sideways;
+     the body above owns the vertical direction. */
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--cadm-line);
   border-radius: 16px;
   background: var(--cadm-surface);

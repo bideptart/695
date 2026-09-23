@@ -1,0 +1,144 @@
+{
+  "_what": "RE-AUDIT R-1. A THIRD sweep of every writer of a person's record, cut on the shape both earlier sweeps were blind to: the payload on the line AFTER the call opens. C5's grep was anchored on an object literal within 400 characters of `User.update({` on one line; C6 widened it to every import binding, every verb, bulkCreate and raw SQL, but still read the payload from the same line. Every writer below opens its call and puts the first key on the next line, so neither earlier sweep could see any of them.",
+  "_host": "104.194.8.181 (ssh mcm-api-new, hostname reliablesite), /var/www/prod/default-api/dist",
+  "_read_on": "2026-09-21 16:41-16:55 UTC",
+  "_read_only": "Nothing was written on 181. cat, sed, grep, awk and md5sum only. No temp file was left behind.",
+  "_process_note": "default-api on 181 was restarted at 11:16:53 UTC on 21 Sep 2026 by another session. Every claim here is md5-compared, not pid-compared. DidController.js md5 dc6853b4626485df58c47b2fa57bf53f is the same byte string the re-audit recorded at 12:14 UTC, so these bytes have not moved since.",
+  "_commands": {
+    "A": "grep -rnE 'User_[0-9]+\\.default\\.update\\(\\{$' --include=*.js .",
+    "B": "for each hit: sed -n '<n+1>,<n+5>p' to read the payload the sweep could not see",
+    "C": "grep -rnE '^    [a-zA-Z_][a-zA-Z0-9_]*\\(' <file> to name the enclosing method",
+    "D": "grep -rn '<method>' routers/*.js to find the route and the middleware chain"
+  },
+  "_control": "Sweep A returns 22 hits. On its own that proves nothing, so: (1) the CONTROL for the shape is `grep -rcE \"User_[0-9]+\\.default\\.update\\(\\{.\" --include=*.js .` which finds the SAME-LINE writers in 14 files, so the two shapes together are the whole population and neither is empty; (2) the CONTROL for the middleware zeroes is that the identical grep for CompanyPolicyLock finds it TWICE in routers/userRoute.js and TWICE in routers/authRoute.js while finding it zero times on the five routes below - a zero from a grep that can find the thing is a real zero; (3) the CONTROL for the dead-code zero is that `grep -rn buyVirtualDidOLD` returns only the declaration and its own log strings, while `grep -c 'buyVirtualDid\\b' routers/didRoute.js` returns 2 for the live twin.",
+  "_files_md5": {
+    "helpers/CommonHelper.js": "5b4c2de0688aa3fe9ae815ab63a67000",
+    "controllers/CronController.js": "1b62a0ce82c0f72fe50ab5a6b1a9e497",
+    "controllers/DID/DidController.js": "dc6853b4626485df58c47b2fa57bf53f"
+  },
+  "_honesty": "Two of these ten were patched by this lane (patch_c6_common_helper_release.py, patch_c6_cron_purge_release.py). Two are creation paths the policy seeder already covers. Two are in a file nothing imports. FIVE ARE STILL OPEN and are recorded as `unaudited`, which is the defect category. They are NOT fixed. Declaring them is the fix R-1 asked for; closing them is a further piece of work this lane did not have the budget to do properly, and a half-read classification would be worse than an honest OPEN.",
+  "writers": [
+    {
+      "id": "common-helper-release",
+      "where": "helpers/CommonHelper.js:2426",
+      "method": "static releaseDidForwarding(db_name, did_number), declared :2374",
+      "columns": ["caller_id", "call_forwarding"],
+      "reached_from": ["controllers/Stripe/PaymentController.js:1088", "controllers/DID/DidController.js:1312", "controllers/CronController.js:841"],
+      "middleware": "none - it is a helper",
+      "verdict": "admin-audited",
+      "closed_by": "patchers/patch_c6_common_helper_release.py",
+      "new_in_r1": true,
+      "note": "Writes BOTH homes of display_number in one statement: caller_id: null and call_forwarding.outgoing_calls.default_caller_id = \"\"."
+    },
+    {
+      "id": "cron-purge-release",
+      "where": "controllers/CronController.js:926",
+      "method": "releaseDidForwardingForPurge(dbName, didNumber), declared :878",
+      "columns": ["caller_id", "call_forwarding"],
+      "reached_from": ["controllers/CronController.js:1060"],
+      "middleware": "none - a cron, no request and no actor",
+      "verdict": "admin-audited",
+      "closed_by": "patchers/patch_c6_cron_purge_release.py",
+      "new_in_r1": true,
+      "note": "Same two homes, same statement shape. The guard builds a system actor from the person's own company so there is something to audit against."
+    },
+    {
+      "id": "user-add-member-settings",
+      "where": "controllers/UserController.js:1333",
+      "method": "addMember(req, res), declared :1002",
+      "columns": ["settings"],
+      "reached_from": ["routers/userRoute.js:49 POST /api/user/add-member"],
+      "middleware": "AuthMiddleware + RequireAdminRole + RequirePermission(people.add). No CompanyPolicyLock.",
+      "verdict": "admin-audited",
+      "new_in_r1": true,
+      "note": "CREATION, not an overwrite, and the company's rules are applied first: :1331 calls CompanyPolicyService.seedNewUserSettings on the blob before it is written. Same reasoning as bulk-create."
+    },
+    {
+      "id": "did-buy-virtual",
+      "where": "controllers/DID/DidController.js:1921",
+      "method": "buyVirtualDid(req, res), declared :1728",
+      "columns": ["caller_id", "settings", "call_forwarding"],
+      "reached_from": ["routers/didRoute.js:42 POST /api/did/buy-virtual-did"],
+      "middleware": "RateLimit + signupPurchaseAuth. No AuthMiddleware and no CompanyPolicyLock.",
+      "verdict": "unaudited",
+      "new_in_r1": true,
+      "note": "OPEN. The signup purchase writes all three governed columns onto an existing user row behind a signup token rather than a session. It may well be a creation path like add-member, but I did not read enough of it to say so and a guessed clearance is worse than an honest OPEN."
+    },
+    {
+      "id": "did-set-default",
+      "where": "controllers/DID/DidController.js:1124",
+      "method": "setDefaultDid(req, res), declared :1106",
+      "columns": ["caller_id"],
+      "reached_from": ["routers/didRoute.js:49 POST /api/did/set-default-did"],
+      "middleware": "AuthMiddleware only. No CompanyPolicyLock.",
+      "verdict": "unaudited",
+      "new_in_r1": true,
+      "note": "OPEN. Sets the displayed number directly. This is the D-4 shape - a governed value reached through a door the table does not list - on a route C5's patcher never touched."
+    },
+    {
+      "id": "user-update-caller-id",
+      "where": "controllers/UserController.js:2463",
+      "method": "updateCallerId(request, response), declared :2443",
+      "columns": ["caller_id", "call_forwarding"],
+      "reached_from": ["routers/userRoute.js:67 POST /api/user/update-caller-id"],
+      "middleware": "validate(updateCallerId) + AuthMiddleware. No CompanyPolicyLock.",
+      "verdict": "unaudited",
+      "new_in_r1": true,
+      "note": "OPEN, and the worst of the five: an endpoint whose entire purpose is writing both homes of display_number, with no lock check, reachable by any signed-in person for themselves."
+    },
+    {
+      "id": "user-status-call-forwarding",
+      "where": "controllers/UserController.js:2423",
+      "method": "updateUserStatus(request, response), declared :2336",
+      "columns": ["call_forwarding"],
+      "reached_from": ["routers/userRoute.js:66 POST /api/user/update-status"],
+      "middleware": "AuthMiddleware only. No CompanyPolicyLock.",
+      "verdict": "unaudited",
+      "new_in_r1": true,
+      "note": "OPEN. Writes a rebuilt call_forwarding blob beside socket_status, so a governed node can ride along with a presence change."
+    },
+    {
+      "id": "user-bulk-role-settings",
+      "where": "controllers/UserController.js:2320",
+      "method": "assignBulkRoleToUser(req, res), declared :2245",
+      "columns": ["settings"],
+      "reached_from": ["routers/userRoute.js:58"],
+      "middleware": "RequirePermission(people.edit) + validate. No CompanyPolicyLock.",
+      "verdict": "unaudited",
+      "new_in_r1": true,
+      "note": "OPEN, and it contradicts the table: the role-starter-template row claims starter settings are written THROUGH user-update and so inherit its refusal. This endpoint writes settings onto EXISTING people directly. It is also the server-side half of R-9."
+    },
+    {
+      "id": "did-buy-virtual-old",
+      "where": "controllers/DID/DidController.js:1698",
+      "method": "buyVirtualDidOLD(req, res), declared :1517",
+      "columns": ["caller_id"],
+      "reached_from": [],
+      "middleware": "n/a",
+      "verdict": "dead",
+      "new_in_r1": true,
+      "dead_evidence": {
+        "grep": "grep -rn buyVirtualDidOLD --include=*.js . on 181",
+        "result": "six hits, all inside the method's own body: the declaration at :1517 and five of its own console messages. Nothing references it.",
+        "control": "grep -c 'buyVirtualDid\\b' routers/didRoute.js returns 2 for the live twin, so the zero for the OLD spelling is a real zero"
+      },
+      "note": "Unreachable. Kept in the list so the file's dead half is on the record as looked at."
+    },
+    {
+      "id": "crm-socket-status",
+      "where": "controllers/CRMController.js:801 (top level, not controllers/CRM/)",
+      "method": "n/a",
+      "columns": ["call_forwarding"],
+      "reached_from": [],
+      "middleware": "n/a",
+      "verdict": "dead",
+      "new_in_r1": true,
+      "dead_evidence": {
+        "grep": "the same grep as crm-delete-caller-id and crm-update-person - one file, so one answer",
+        "result": "no importer of controllers/CRMController.js anywhere in the dist; routers/crmRoute.js:8 requires controllers/CRM/CRMController, a different file",
+        "control": "the CRM/ spelling's importer IS found by the same grep, so the zero is a real zero"
+      },
+      "note": "A THIRD writer in the same dead file, which C5 and C6 between them listed two of. Unreachable."
+    }
+  ]
+}

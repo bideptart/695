@@ -1,0 +1,29 @@
+diff --git a/src/routers/didRoute.ts b/src/routers/didRoute.ts
+index 6e372fa..7230a91 100644
+--- a/src/routers/didRoute.ts
++++ b/src/routers/didRoute.ts
+@@ -86,14 +86,22 @@ const {
+ };
+ 
+ //need to comment out the below lines if you want to use the DidwwController instead of DidController
+-didRoute.get("/list", catchErrors(list));
++/* `/list` and `/owned-list` proxy the upstream provider's own DID inventory
++   using our provider credential (DidwwController.list / .owned -> DID_WW_URL).
++   Until 20 Sep 2026 they carried no middleware at all and answered the open
++   internet with 50 rows of the provider account's numbers and billing state,
++   while `/numbers` and `/pending-release` on the identical prefix returned 401.
++   Neither handler reads req.auth, so requiring a login cannot change what a
++   logged-in caller receives. The catalogue routes below stay open on purpose:
++   sign-up reads them before it has a token. */
++didRoute.get("/list", auth, catchErrors(list));
+ didRoute.get("/group-types", catchErrors(groupTypes));
+ didRoute.get("/country-list", catchErrors(countryList));
+ didRoute.post("/country-list-V2", catchErrors(didCountryV2));
+ didRoute.post("/region-list", catchErrors(regionList));
+ didRoute.get("/city-list", catchErrors(cityList));
+ didRoute.get("/area-list", catchErrors(areaList));
+-didRoute.get("/owned-list", catchErrors(owned));
++didRoute.get("/owned-list", auth, catchErrors(owned));
+ didRoute.get("/prefixes", catchErrors(groupList));
+ didRoute.get("/available", catchErrors(AvailableDidNumbers));
+ didRoute.get("/available-did", catchErrors(AvailableSingleDid));

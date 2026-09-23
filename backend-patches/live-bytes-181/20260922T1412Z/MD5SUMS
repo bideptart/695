@@ -1,0 +1,18 @@
+# Dated read of 104.194.8.181, 22 September 2026 14:10-14:12 UTC. Read-only.
+# TWO FILES ONLY - this is a PARTIAL read, taken because both of them were
+# rewritten on 181 at 11:40 today, after the 07:58 base read. See PARTIAL-READ.
+#
+# REDACTED IN THIS REPOSITORY. socket-api's bundle carries the LIVE internal
+# service secret as a 259-byte env fallback. The committed copy replaces that
+# span with the established same-length placeholder, so every offset and every
+# content anchor is unchanged. BOTH md5s are recorded: the live one the
+# patchers pin on 181, and the redacted one this file actually has.
+#   live      f5d4d2f16ec7c518ad6079fb29da4174   100,600 bytes
+#   redacted  fc272eaf055d3ccf4a034d7050950585   100,600 bytes
+# The removed span was proved to be the credential by its recorded md5,
+# 4ba642f1fd8a9066e8650db4b23436e9, computed from the file itself. The value
+# was never printed, never written and never put on a command line.
+# See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md.
+fc272eaf055d3ccf4a034d7050950585  var/www/prod/socket-api/dist/src/index.js
+# esl-manager's bundle carries no credential, so this is the live md5.
+5e8f15b4636cbdf7844d165092731187  opt/esl-manager/lib/index.js

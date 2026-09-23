@@ -1,0 +1,133 @@
+{
+  "_what": "Every place the live default-api writes a person's record, read off 181 so a test can check the feature table against something real instead of against itself.",
+  "_host": "104.194.8.181 (ssh mcm-api-new, hostname reliablesite), /var/www/prod/default-api/dist",
+  "_read_on": "2026-09-21",
+  "_read_only": "cd, grep, sed and md5sum. Nothing was written and nothing was left behind.",
+  "_commands": [
+    "find . -name '*.js' | wc -l   -> 496   (the control: the tree is really there)",
+    "grep -rnoE \"User_1\\\\.default\\\\.(update|upsert)\\\\(\\\\{[^}]{0,400}\" --include=*.js . | grep -E 'call_forwarding|greetings:|caller_id|settings:'",
+    "grep -rnoE \"User_1\\\\.default\\\\.update\\\\(\\\\{ ?\\\\[[a-zA-Z_]+\\\\]\" --include=*.js .   -> 0 hits, so no computed-key writer was missed by the literal grep except the one read by hand at AuthController.js:4096"
+  ],
+  "_control": "The same grep shape finds 10 writers of caller_id and 2 of greetings. A zero for a column would therefore have meant something. The C5 audit's own sweep found ONE caller-id writer (DidController.js:258); this sweep finds ten, which is why the sweep is checked in rather than described.",
+  "_files_md5": {
+    "controllers/DID/DidController.js": "dc6853b4626485df58c47b2fa57bf53f",
+    "controllers/AuthController.js": "52f2989ae5e68be2928e9f9cf4ca008e",
+    "controllers/UserController.js": "b346ec0601c72e79bf94fdd17a98aa4d",
+    "middlewares/CompanyPolicyLock.js": "90de325bd57580f44f27b25389c52581",
+    "helpers/companyRuleFlags.js": "fd86b9fcbca0558aee77ee66f2ad1b00"
+  },
+  "writers": [
+    {
+      "id": "update-user-setting",
+      "at": "controllers/AuthController.js:4096",
+      "columns": ["settings", "call_forwarding", "greetings", "notification_settings"],
+      "behind_middleware": true,
+      "note": "User.update({ [key]: requestData.value }). The one computed-key writer, read by hand."
+    },
+    {
+      "id": "update-user-setting-caller-id",
+      "at": "controllers/AuthController.js:4089",
+      "columns": ["caller_id"],
+      "behind_middleware": true,
+      "note": "The same save writes users.caller_id, sanitised from value.outgoing_calls.default_caller_id. This is D-4's second column."
+    },
+    {
+      "id": "user-update",
+      "at": "controllers/UserController.js:1586",
+      "columns": ["settings", "call_forwarding", "greetings", "caller_id"],
+      "behind_middleware": true,
+      "note": "User.update(userRequestObj). Body fields destructured at UserController.js:1470. This is D-2."
+    },
+    {
+      "id": "notification-settings",
+      "at": "controllers/AuthController.js:4078",
+      "columns": ["notification_settings"],
+      "behind_middleware": true,
+      "note": "notification_settings only, which no feature row claims."
+    },
+    {
+      "id": "number-assignment",
+      "at": "controllers/DID/DidController.js:258",
+      "columns": ["caller_id", "call_forwarding"],
+      "behind_middleware": false,
+      "note": "assignPoolNumberToPerson. D-5. Routed through the policy decision by patch_c5_did_caller_id.py."
+    },
+    {
+      "id": "did-create-caller-id",
+      "at": "controllers/DID/DidController.js:663",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "A newly bought number becomes the person's caller id."
+    },
+    {
+      "id": "did-assign-caller-id",
+      "at": "controllers/DID/DidController.js:805",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "A number assigned to a person becomes their caller id."
+    },
+    {
+      "id": "did-release-caller-id",
+      "at": "controllers/DID/DidController.js:883",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "The number went away; the caller id is cleared."
+    },
+    {
+      "id": "did-release-caller-id-2",
+      "at": "controllers/DID/DidController.js:1091",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "The same, on the second release path."
+    },
+    {
+      "id": "didww-own-create-caller-id",
+      "at": "controllers/DID/DidwwControllerOwn.js:1236",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "Own-number import sets the caller id."
+    },
+    {
+      "id": "didww-own-release-caller-id",
+      "at": "controllers/DID/DidwwControllerOwn.js:1454",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "Own-number release clears it."
+    },
+    {
+      "id": "didww-release-caller-id",
+      "at": "controllers/DID/DidwwController.js:506",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "Provider release clears it."
+    },
+    {
+      "id": "crm-delete-caller-id",
+      "at": "controllers/CRMController.js:259",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "Clears the caller id immediately before User.destroy. The person is being deleted."
+    },
+    {
+      "id": "person-removal",
+      "at": "services/DeletedUserService.js:67",
+      "columns": ["caller_id"],
+      "behind_middleware": false,
+      "note": "Anonymises a removed person's row. The person is gone."
+    },
+    {
+      "id": "scim",
+      "at": "services/ScimService.js:110",
+      "columns": ["settings"],
+      "behind_middleware": false,
+      "note": "Writes settings.scim_external_id only."
+    },
+    {
+      "id": "admin-scope",
+      "at": "services/AdminScopeService.js:347",
+      "columns": ["settings"],
+      "behind_middleware": false,
+      "note": "Writes settings.admin_scope only."
+    }
+  ]
+}

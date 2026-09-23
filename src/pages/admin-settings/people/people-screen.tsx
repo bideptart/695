@@ -20,6 +20,13 @@ import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
@@ -56,7 +63,10 @@ import UpdateForwarding from './update-forwarding';
 import RoleChangeModal from './role-change-modal';
 import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
+import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
 import {
+  canChangeRole,
+  inviteBadgeText,
   LAST_SEEN_FILTERS,
   LastSeenFilter,
   lastSeenText,
@@ -65,6 +75,13 @@ import {
   personTab,
   PersonTab,
 } from '@/lib/people-screen';
+import { INVITE_REVOKE_LIVE, REVOKE_NOT_LIVE_NOTE, revokeInvite } from '@/lib/invite-revoke';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  describeC12Error,
+  probeC12,
+  readPeopleByManager,
+} from '@/lib/c12-api';
 
 type BulkAction = 'role' | 'suspend' | 'remove' | 'signout';
 
@@ -102,7 +119,8 @@ const PeopleScreen: FC = () => {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
-  const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend'; row: PersonRow } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend' | 'revoke'; row: PersonRow } | null>(null);
+  const [addingFaxLine, setAddingFaxLine] = useState<any>(null);
   /* The Add people form (add-users/index.tsx) reports up whether it has
      anything typed - its own Cancel button already asks before discarding,
      but this dialog's X, Escape and outside-click bypass that button
@@ -187,6 +205,15 @@ const PeopleScreen: FC = () => {
     onSuccess: () => { handleAlert({ type: 'success', text: 'Invite sent again.' }); invalidateAll(); },
     onError: (e: any) => handleAlert({ type: 'error', text: e?.response?.data?.message || 'Could not resend the invite.' }),
   });
+  /* Written now so that turning it on is one constant rather than a second
+     round of UI work. `revokeInvite` refuses while INVITE_REVOKE_LIVE is false,
+     and the button that would call it is disabled, so this never fires today.
+     See lib/invite-revoke.ts for what must be true of the live host first. */
+  const { mutate: doRevoke, isPending: isRevoking } = useMutation({
+    mutationFn: revokeInvite,
+    onSuccess: () => { handleAlert({ type: 'success', text: 'Invite taken back. That link no longer works.' }); setConfirm(null); invalidateAll(); },
+    onError: (e: any) => handleAlert({ type: 'error', text: e?.response?.data?.message || e?.message || 'Could not take that invite back.' }),
+  });
   const { mutate: doRemove, isPending: isRemoving } = useMutation({
     mutationFn: deleteMember,
     onSuccess: () => { handleAlert({ type: 'success', text: 'Removed. They can be restored for 72 hours.' }); setConfirm(null); invalidateAll(); invalidateNumberLists(queryClient); },
@@ -236,6 +263,47 @@ const PeopleScreen: FC = () => {
 
   const roleLabels = useMemo(() => Array.from(new Set(rows.map((r) => r.roleLabel).filter(Boolean))).sort(), [rows]);
 
+  /* Grouping by manager is the server's answer, not this screen's: only the
+     server can see everybody, including the people no page of the list holds.
+     Asked once whether that route is here at all - where it is not, the
+     control is not offered rather than offered and dead. */
+  const c12 = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasManagerApi = c12.data?.present === true;
+  const [grouped, setGrouped] = useState(false);
+  const flatTab = tab !== 'removed' && tab !== 'reserved';
+  const showGrouped = grouped && hasManagerApi && flatTab;
+
+  const byManager = useQuery({
+    queryKey: ['c12PeopleByManager'],
+    queryFn: readPeopleByManager,
+    enabled: showGrouped,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const managerView = useMemo(() => {
+    const groups = byManager.data?.groups || [];
+    const named = groups.filter((group) => group.manager_uuid);
+    const unassigned = groups.find((group) => !group.manager_uuid) || null;
+    const listed = groups.reduce((sum, group) => sum + (group.people?.length || 0), 0);
+    return {
+      named,
+      unassigned,
+      label: byManager.data?.unassigned_label || 'Unassigned',
+      /* A grouping that quietly drops people is the failure this exists to
+         prevent, so the shortfall is shown rather than swallowed. */
+      missing: Math.max(0, Number(byManager.data?.total || 0) - listed),
+      total: Number(byManager.data?.total || 0),
+    };
+  }, [byManager.data]);
+
+  const rowByUuid = useMemo(() => new Map(rows.map((row) => [row.uuid, row])), [rows]);
+
   const canActOn = (row: PersonRow) => {
     if (!isAdministrator) return false;
     if (row.uuid === myUuid) return false;
@@ -253,8 +321,16 @@ const PeopleScreen: FC = () => {
     setBulkBusy(true);
     let done = 0; const failed: string[] = [];
     if (bulkAction === 'role') {
-      try { await assignRoleBulkUsers({ role_uuid: bulkRole, users: selectedRows.map((r) => r.uuid) }); done = selectedRows.length; }
-      catch { failed.push(...selectedRows.map((r) => r.name)); }
+      /* The same rule as the row menu, applied before the request rather than
+         after it: a bulk call carrying one invited person used to take the
+         whole batch down with it, and the toast named everybody. */
+      const eligible = selectedRows.filter((r) => canChangeRole(r, invites).allowed);
+      const invited = selectedRows.filter((r) => !canChangeRole(r, invites).allowed);
+      failed.push(...invited.map((r) => `${r.name} (still invited)`));
+      if (eligible.length) {
+        try { await assignRoleBulkUsers({ role_uuid: bulkRole, users: eligible.map((r) => r.uuid) }); done = eligible.length; }
+        catch { failed.push(...eligible.map((r) => r.name)); }
+      }
     } else {
       for (const row of selectedRows) {
         try {
@@ -340,6 +416,18 @@ const PeopleScreen: FC = () => {
               {LAST_SEEN_FILTERS.map((f) => <option key={f.key} value={f.key}>Last signed in: {f.label}</option>)}
             </select>
             <div className="flex-1" />
+            {hasManagerApi && (
+              <div className="inline-flex rounded-md border" role="group" aria-label="How the list is arranged">
+                <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}
+                  className={`min-h-11 rounded-l-md px-3 text-sm ${grouped ? 'text-muted-foreground' : 'bg-primary/10 font-semibold text-primary'}`}>
+                  Flat list
+                </button>
+                <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}
+                  className={`min-h-11 rounded-r-md border-l px-3 text-sm ${grouped ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground'}`}>
+                  By manager
+                </button>
+              </div>
+            )}
             <Button variant="outline" size="sm" onClick={exportRoster} disabled={!visible.length}>Export CSV</Button>
           </div>
         )}
@@ -373,7 +461,23 @@ const PeopleScreen: FC = () => {
           </div>
         )}
 
-        <div className="px-3 pb-6">
+        {/* On screen, not only in the Revoke button's tooltip. A tooltip is not
+            a label: it needs a pointer, it is gone on a phone, and somebody
+            reading down the page never meets it. */}
+        {tab === 'pending' && !INVITE_REVOKE_LIVE && isAdministrator && (
+          <p
+            id="revoke-not-live"
+            className="mx-3 mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900"
+          >
+            {REVOKE_NOT_LIVE_NOTE}
+          </p>
+        )}
+
+        {/* The Pending tab now carries two buttons in its Actions column where
+            it carried one, and eight columns never fitted a phone anyway. The
+            table scrolls sideways inside this box rather than pushing the whole
+            page wider, which is what would otherwise happen at 375px. */}
+        <div className="px-3 pb-6 overflow-x-auto">
           {tab === 'removed' ? (
             <RemovedPeople canRestore={isAdministrator} />
           ) : tab === 'reserved' ? (
@@ -387,12 +491,65 @@ const PeopleScreen: FC = () => {
                   ))}
               </tbody>
             </table>
+          ) : showGrouped ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-xs text-muted-foreground">
+                Grouped by who each person reports to. Everybody with no manager is listed under &ldquo;{managerView.label}&rdquo;.
+              </p>
+              {byManager.isLoading ? (
+                <p className="py-6 text-muted-foreground">Loading the reporting lines…</p>
+              ) : byManager.isError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                  {describeC12Error(byManager.error, 'The reporting lines could not be loaded.')}{' '}
+                  <button type="button" className="underline" onClick={() => byManager.refetch()}>Try again</button>
+                </div>
+              ) : (
+                <>
+                  {managerView.missing > 0 && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+                      <p className="text-xs text-amber-900">
+                        {managerView.missing} of {managerView.total} people are not in any group below, so this view is not showing everybody. Use the flat list until that is put right.
+                      </p>
+                    </div>
+                  )}
+                  {[...managerView.named, ...(managerView.unassigned?.people?.length ? [managerView.unassigned] : [])].map((group) => (
+                    <section key={group.manager_uuid || 'unassigned'} className="rounded-lg border">
+                      <h3 className="flex items-center gap-2 border-b px-3 py-2 text-sm font-semibold">
+                        {group.manager_uuid ? group.label : managerView.label}
+                        <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{group.people?.length || 0}</span>
+                      </h3>
+                      <ul className="divide-y">
+                        {(group.people || []).map((member) => {
+                          const row = rowByUuid.get(member.uuid);
+                          return (
+                            <li key={member.uuid} className="flex items-center justify-between gap-2 px-3 py-2">
+                              <div className="min-w-0">
+                                <div className="truncate font-medium">{member.name}</div>
+                                <div className="truncate text-xs text-muted-foreground">
+                                  {row?.email || '—'}{row?.extension ? ` · ext ${row.extension}` : ''}
+                                </div>
+                              </div>
+                              {row && (
+                                <CustomTooltip text="Edit"><button aria-label={`Edit ${member.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openFor(row, 'updateForwarding')}><Pencil className="w-4 h-4" /></button></CustomTooltip>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ))}
+                  {!managerView.named.length && !managerView.unassigned?.people?.length && (
+                    <p className="py-6 text-muted-foreground">Nobody to group yet.</p>
+                  )}
+                </>
+              )}
+            </div>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase text-muted-foreground">
                   {isAdministrator && <th className="py-2 w-8"><input type="checkbox" aria-label="Select everyone shown" checked={visible.length > 0 && visible.every((r) => selected.has(r.uuid))} onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((r) => r.uuid)) : new Set())} /></th>}
-                  <th className="py-2">Person</th><th>Role</th><th>Location</th><th>Ext</th>
+                  <th className="py-2 min-w-[11rem]">Person</th><th>Role</th><th>Location</th><th>Ext</th>
                   {tab === 'pending' ? <th>Invite expires</th> : <th>Last signed in</th>}
                   <th>Status</th><th className="text-right">Actions</th>
                 </tr>
@@ -400,11 +557,11 @@ const PeopleScreen: FC = () => {
               <tbody>
                 {isLoading ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>Loading people…</td></tr>
                   : visible.length === 0 ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>{tab === 'pending' ? 'Nobody is waiting on an invite.' : 'Nobody matches these filters.'}</td></tr>
-                  : visible.map((row, rowIndex) => {
+                  : visible.map((row) => {
                     const inv = invites.get(row.uuid);
                     const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
                     const actionable = canActOn(row);
-                    const opensUpward = rowIndex >= visible.length - 2;
+                    const roleChange = canChangeRole(row, invites);
                     return (
                       <tr key={row.uuid} className="border-t hover:bg-muted/40">
                         {isAdministrator && <td><input type="checkbox" aria-label={`Select ${row.name}`} disabled={!actionable} checked={selected.has(row.uuid)} onChange={() => toggleRow(row.uuid)} /></td>}
@@ -421,28 +578,100 @@ const PeopleScreen: FC = () => {
                           ? <td className="tabular-nums">{inv?.expired ? <span className="rounded-full bg-destructive/10 text-destructive px-2 py-0.5 text-xs">Expired {inv.expiresText}</span> : <span>{inv?.expiresText || '—'}</span>}</td>
                           : <td className="tabular-nums">{row.raw?.last_login_at ? lastSeenText(row.raw.last_login_at) : <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs">Never</span>}</td>}
                         <td>{tab === 'pending'
-                          ? <span className={`rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inv?.expired ? 'Expired' : 'Pending'}</span>
+                          /* PE-4. This said "Pending", which describes our
+                             database rather than what happened to the person.
+                             "Invited 3 Sep" says what was done and when, so an
+                             administrator can see at a glance who needs
+                             chasing. Wraps rather than truncates at 375px. */
+                          ? <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inviteBadgeText(inv)}</span>
                           : state ? <span className={`rounded-full px-2 py-0.5 text-xs ${row.state === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : row.state === 'SUSPENDED' ? 'bg-red-100 text-red-800' : 'bg-muted'}`}>{state.label}</span> : '—'}</td>
                         <td className="text-right">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
                             {tab === 'pending' && actionable && (
-                              <Button size="sm" variant="outline" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</Button>
+                              <>
+                                <Button size="sm" variant="outline" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</Button>
+                                {/* Drawn and disabled, with the reason on it.
+                                    The endpoint is built and not installed;
+                                    hiding the button would leave an
+                                    administrator who invited the wrong person
+                                    hunting for something that is not there,
+                                    and a live-looking button that does nothing
+                                    is worse than either. */}
+                                <CustomTooltip text={INVITE_REVOKE_LIVE ? 'Cancel this invite' : REVOKE_NOT_LIVE_NOTE}>
+                                  <span>
+                                    {/* `disabled` takes a button out of the tab
+                                        order, so a keyboard user never reached
+                                        this one and never heard the note saying
+                                        why it cannot act. aria-disabled keeps
+                                        it focusable and announced; the handler
+                                        below is what actually refuses, so it
+                                        still cannot revoke anything. */}
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-destructive aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                      aria-disabled={!INVITE_REVOKE_LIVE || isRevoking || undefined}
+                                      aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
+                                      onClick={() => {
+                                        if (!INVITE_REVOKE_LIVE || isRevoking) return;
+                                        setConfirm({ kind: 'revoke', row });
+                                      }}
+                                    >
+                                      Revoke
+                                    </Button>
+                                  </span>
+                                </CustomTooltip>
+                              </>
                             )}
                             <CustomTooltip text="Edit"><button aria-label={`Edit ${row.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openFor(row, 'updateForwarding')}><Pencil className="w-4 h-4" /></button></CustomTooltip>
                             {actionable && (
-                              <details className="relative">
-                                <summary className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs">More ▾</summary>
-                                <div className={`absolute right-0 z-10 w-56 rounded-md border bg-popover p-1 text-left shadow-md ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
-                                  <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
-                                  {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'assignUser')}>Assign a number</button>}
-                                  <div className="my-1 border-t" />
-                                  <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</button>
+                              /* This was a <details> holding an absolutely
+                                 positioned box. The table sits inside
+                                 `overflow-x-auto` (line 473), which clips its
+                                 other axis too, so the box was cut off at the
+                                 container edge and the toolbar above took the
+                                 clicks meant for its top items — Change role
+                                 among them. The menu now portals out of the
+                                 scroll box and picks its own side. */
+                              <DropdownMenu>
+                                {/* "More" on its own is the same name on every
+                                    row. The menu takes its name from here too. */}
+                                <DropdownMenuTrigger
+                                  aria-label={`Actions for ${row.name}`}
+                                  className="list-none cursor-pointer rounded border px-2 py-0.5 text-xs"
+                                >
+                                  More ▾
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56 text-left">
+                                  {/* PE-4. A role is written into the account
+                                      the invited person is about to create, so
+                                      changing it now is a change that vanishes
+                                      when they accept. Disabled with the reason
+                                      under it rather than hidden — an absent
+                                      menu item teaches nobody anything. The
+                                      server refuses it too from the next
+                                      release (backend-patches/account-people-truth/, step `pending`). */}
+                                  {roleChange.allowed ? (
+                                    <DropdownMenuItem onSelect={() => openFor(row, 'changeRole')}>Change role</DropdownMenuItem>
+                                  ) : (
+                                    <div className="rounded px-2 py-1.5">
+                                      <span className="block text-muted-foreground">Change role</span>
+                                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{roleChange.reason}</span>
+                                    </div>
+                                  )}
+                                  {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => openFor(row, 'assignUser')}>Assign a number</DropdownMenuItem>}
+                                  {/* Fax attaches to a person, so it is bought from their row. Same
+                                      permission as assigning a number: both hand this person a
+                                      number, one of them by buying it first. */}
+                                  {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => setAddingFaxLine(row)}>Add a fax line</DropdownMenuItem>}
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</DropdownMenuItem>
                                   {row.state === 'SUSPENDED'
-                                    ? <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => doReactivate(row.uuid)}>Reactivate</button>
-                                    : <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setConfirm({ kind: 'suspend', row })}>Suspend</button>}
-                                  <button className="block w-full rounded px-2 py-1.5 text-left text-destructive hover:bg-muted" onClick={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</button>
-                                </div>
-                              </details>
+                                    ? <DropdownMenuItem onSelect={() => doReactivate(row.uuid)}>Reactivate</DropdownMenuItem>
+                                    : <DropdownMenuItem onSelect={() => setConfirm({ kind: 'suspend', row })}>Suspend</DropdownMenuItem>}
+                                  <DropdownMenuItem className="text-destructive" onSelect={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             )}
                           </div>
                         </td>
@@ -487,17 +716,40 @@ const PeopleScreen: FC = () => {
         </Dialog>
       )}
       <RoleChangeModal open={Boolean(drawerState.changeRole)} userData={selectedUser} setOpen={(val) => { setDrawerState((prev: any) => ({ ...prev, changeRole: val })); if (!val) setSelectedUser(null); }} />
+
+      <AddFaxLineDialog
+        open={Boolean(addingFaxLine)}
+        person={
+          addingFaxLine
+            ? {
+                uuid: addingFaxLine.raw?.user_uuid || addingFaxLine.raw?.uuid || addingFaxLine.uuid,
+                first_name: addingFaxLine.raw?.first_name,
+                last_name: addingFaxLine.raw?.last_name,
+                name: addingFaxLine.name,
+              }
+            : null
+        }
+        onClose={() => setAddingFaxLine(null)}
+      />
       <AlertConfirm
-        apiLoading={isRemoving || isSuspending || isSigningOut}
-        onConfirm={() => { if (!confirm) return; if (confirm.kind === 'remove') doRemove(confirm.row.uuid); else if (confirm.kind === 'suspend') doSuspend(confirm.row.uuid); else doSignOut(confirm.row.uuid); }}
+        apiLoading={isRemoving || isSuspending || isSigningOut || isRevoking}
+        onConfirm={() => {
+          if (!confirm) return;
+          if (confirm.kind === 'remove') doRemove(confirm.row.uuid);
+          else if (confirm.kind === 'suspend') doSuspend(confirm.row.uuid);
+          else if (confirm.kind === 'revoke') doRevoke({ user_uuid: confirm.row.uuid });
+          else doSignOut(confirm.row.uuid);
+        }}
         open={Boolean(confirm)}
         setOpen={(v: boolean) => { if (!v) setConfirm(null); }}
-        headerText={confirm?.kind === 'remove' ? 'Remove this person' : confirm?.kind === 'suspend' ? 'Suspend this person' : 'Sign out everywhere'}
+        headerText={confirm?.kind === 'remove' ? 'Remove this person' : confirm?.kind === 'suspend' ? 'Suspend this person' : confirm?.kind === 'revoke' ? 'Take this invite back' : 'Sign out everywhere'}
         descriptionTextComp={confirm?.kind === 'remove'
           ? `${confirm.row.name} will be removed now and can be restored for 72 hours. Their number is freed and their extension leaves every routing rule.`
           : confirm?.kind === 'suspend'
             ? `${confirm.row.name} will be signed out on every device, logged out of every queue, and unable to sign in until reactivated.`
-            : `${confirm?.row.name} will be signed out on every device and app. They can sign in again straight away.`}
+            : confirm?.kind === 'revoke'
+              ? `${confirm.row.name}'s invite link will stop working. They stay on this list until you remove them, and you can invite them again at any time.`
+              : `${confirm?.row.name} will be signed out on every device and app. They can sign in again straight away.`}
       />
     </>
   );

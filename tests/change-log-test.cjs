@@ -2,6 +2,7 @@ const {
   showValue, diffSettings, entriesForSection, entriesForSecurityAudit,
   buildChangeLog, filterChangeLog, changeLogToCsv, sectionLabel,
   entriesForAuditLog, auditArea, NOT_RECORDED,
+  readOutcome, isRefusal, outcomeLabel,
 } = require('./change-log.build.cjs');
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
@@ -82,5 +83,33 @@ t('central evidence and version survive',central[0].source==='central' && centra
 t('correlation and subject searchable',filterChangeLog(central,{text:'correlation-42'}).length===1 && filterChangeLog(central,{text:'person-42'}).length===1);
 t('CSV includes central correlation, subject and evidence',changeLogToCsv(central).includes('correlation-42') && changeLogToCsv(central).includes('transactional_history'));
 t('CSV neutralizes spreadsheet formula prefixes',changeLogToCsv([{...central[0],actor:' =HYPERLINK("bad")',after:'\t=cmd'}]).includes("' =HYPERLINK") && changeLogToCsv([{...central[0],after:'@SUM(1)'}]).includes("'@SUM(1)"));
+
+console.log('  --- C9: what happened, not just that something did ---');
+const outcomes = entriesForAuditLog([
+  { action: 'people.role.bulk', summary: 'Changed the role of 2 people — refused: Only an administrator can change a role.', outcome: 'rejected', status_code: 422, created_at: '2026-09-21T09:00:00Z' },
+  { action: 'recordings.play', summary: 'Opened recording call-9.wav', outcome: 'denied', status_code: 403, created_at: '2026-09-21T09:01:00Z' },
+  { action: 'sites.upsert', summary: 'Saved location Delhi', outcome: 'succeeded', status_code: 200, created_at: '2026-09-21T09:02:00Z' },
+  { action: 'numbers.assign', summary: 'Assigned a number', outcome: 'failed', status_code: 500, created_at: '2026-09-21T09:03:00Z' },
+  { action: 'people.add', summary: 'Added sam@example.com', created_at: '2026-09-21T09:04:00Z' },
+]);
+t('the outcome is carried onto the entry', outcomes[0].outcome === 'rejected' && outcomes[0].status_code === 422);
+t('a row with no outcome is undefined, not a success', outcomes[4].outcome === undefined);
+t('an unknown word is not read as a success', readOutcome('probably fine') === undefined);
+t('a missing outcome reads as not recorded', outcomeLabel(undefined) === NOT_RECORDED);
+t('denied and rejected are both refusals', isRefusal('denied') && isRefusal('rejected'));
+t('a success is not a refusal, and neither is a 5xx failure', !isRefusal('succeeded') && !isRefusal('failed'));
+t('"Refusals only" keeps the 403 and the 422 and nothing else', filterChangeLog(outcomes, { outcome: 'refusals' }).length === 2);
+t('and a row with no outcome is NOT counted as a refusal', !filterChangeLog(outcomes, { outcome: 'refusals' }).some((e) => e.outcome === undefined));
+t('one outcome word can be filtered on its own', filterChangeLog(outcomes, { outcome: 'failed' }).length === 1);
+t('no outcome filter shows everything', filterChangeLog(outcomes, { outcome: '' }).length === 5);
+t('the reason the guard gave is in the row and searchable',
+  outcomes[0].field.includes('refused: Only an administrator')
+  && filterChangeLog(outcomes, { text: 'only an administrator' }).length === 1);
+t('the outcome word is searchable', filterChangeLog(outcomes, { text: 'refused' }).length >= 1);
+const outcomeCsv = changeLogToCsv(outcomes);
+t('CSV has an Outcome and a Status column', outcomeCsv.startsWith('"When","Section","Setting","Outcome","Status"'));
+t('CSV writes the refusal and its status code', outcomeCsv.includes('"Rejected","422"'));
+t('CSV says not recorded where the server did not record one', outcomeCsv.includes('"' + NOT_RECORDED + '",""'));
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

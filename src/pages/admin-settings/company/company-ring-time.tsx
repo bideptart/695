@@ -16,6 +16,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Company ring time
@@ -236,7 +237,20 @@ const CompanyRingTime = () => {
 
   const updateForm = (patch: Partial<RingTimeForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     // Merge, never replace: the Company Default row also carries the rest of the
     // company defaults blob, and other screens write into it.
     const nextSettings = {
@@ -278,8 +292,8 @@ const CompanyRingTime = () => {
                 We could not load the saved ring time
               </p>
               <p className="text-xs text-gray-500">
-                What you see below is the built-in default, not your saved value. Reload before you
-                save, or you may overwrite a setting you cannot currently see.
+                What you see below is the built-in default, not your saved value, so saving is
+                switched off until it loads. Nothing has been changed or lost. Reload the page.
               </p>
             </div>
           )}
@@ -421,7 +435,8 @@ const CompanyRingTime = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

@@ -241,7 +241,7 @@ var PRODUCTS = [
   },
   {
     id: "dialer",
-    name: "Sales dialer",
+    name: "Sell",
     summary: "Outbound campaigns \u2014 work a list, keep the talking time, log every outcome.",
     note: "Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one \u2014 the two sit side by side and share the same agents. Preview, progressive and predictive are settings on a campaign rather than plans of their own: a rung decides which pacing you may switch on, and you switch it on campaign by campaign. The seat price is quoted on your volume: tell us your list size and how many agents.",
     includedMinutesPerSeat: 2e3,
@@ -459,12 +459,12 @@ var CATALOGUE_ADD_ONS = [
 ];
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
   CX: "support",
   SUPPORT: "contact-centre",
-  SELL: "sales-dialer",
+  SELL: "sell",
   AI: "ai-agent"
 };
 var SLUG_TO_PRODUCT = (() => {
@@ -474,6 +474,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
   out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";

@@ -154,7 +154,11 @@ const DepartmentDetails = () => {
               <div className="flex shrink-0 flex-wrap justify-end gap-2 items-center">
                 {hasDepartmentAccess && departmentActions?.edit && (
                   <CustomTooltip text="Edit" side="top">
-                    <div
+                    {/* Was a div with an onClick: no keyboard focus, no Enter,
+                        and nothing for a screen reader to announce. */}
+                    <button
+                      type="button"
+                      aria-label={`Edit ${tabData?.name || 'this department'}`}
                       onClick={() => {
                         setDrawerDepartmentData(tabData || {});
                         setDrawerState(true);
@@ -162,17 +166,19 @@ const DepartmentDetails = () => {
                       className="cursor-pointer flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white"
                     >
                       <Icon name="EditStrokIcon" className="w-5 h-5" />
-                    </div>
+                    </button>
                   </CustomTooltip>
                 )}
                 {hasDepartmentAccess && departmentActions?.delete && (
                   <CustomTooltip text="Delete" side="top">
-                    <div
+                    <button
+                      type="button"
+                      aria-label={`Delete ${tabData?.name || 'this department'}`}
                       onClick={() => setModalState(true)}
                       className="cursor-pointer flex items-center justify-center rounded-full w-9 h-9 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"
                     >
                       <Icon name="TrashBin" className="w-5 h-5" />
-                    </div>
+                    </button>
                   </CustomTooltip>
                 )}
               </div>

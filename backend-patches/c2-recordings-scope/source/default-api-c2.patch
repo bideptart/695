@@ -1,0 +1,544 @@
+From 1bace3403ca96ecca4e2579fb9e996e4642d77b2 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 09:50:16 +0000
+Subject: [PATCH] C2: bind a call recording to its call row, and split the
+ mailbox grants
+
+The media route proved a file was in the caller's company and stopped there, so
+any signed-in person could fetch any colleague's recording by its file name.
+The role-tree key on that route is company-wide too - holding "call recording
+listen" says nothing about whose call it is.
+
+default-api: a pure decision module (helpers/recordingScope), a server-side
+resolver for the caller's contact-centre reach and for the call row behind a
+media file (services/RecordingScopeService), and a guard on the media play and
+delete routes (middlewares/RecordingScopeGuard). The reach comes from MongoDB
+membership through c1's QueueDutyScopeService, never from the request.
+
+tenant-api: the same decision module, the where-clause builder and row guard
+(utils/tenantRecordingScope), the binding lookup default-api asks for
+(controllers/RecordingRowController), the reach headers on TenantAuthMiddleware,
+callHistoryById bound to the caller - it took authUser and never read it - and
+deleting a call made account-owner or company-administrator only.
+
+It also writes back resolveCallLogScope and ownCallsOnly, which were measured
+in the compiled tenant-api on 104.194.8.181 on 21 Sep 2026 and are absent from
+this repository. A rebuild from source would have deleted a scope control that
+is running today.
+
+RECORDING_SCOPE_ENFORCE defaults to "report": every refusal is logged with its
+reason and its caller, and the request goes through until somebody flips it.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ src/helpers/recordingScope.ts          | 204 +++++++++++++++++++++++++
+ src/middlewares/RecordingScopeGuard.ts | 127 +++++++++++++++
+ src/routers/mediaRoute.ts              |   5 +-
+ src/services/RecordingScopeService.ts  | 120 +++++++++++++++
+ 4 files changed, 455 insertions(+), 1 deletion(-)
+ create mode 100644 src/helpers/recordingScope.ts
+ create mode 100644 src/middlewares/RecordingScopeGuard.ts
+ create mode 100644 src/services/RecordingScopeService.ts
+
+diff --git a/src/helpers/recordingScope.ts b/src/helpers/recordingScope.ts
+new file mode 100644
+index 0000000..46f3d6d
+--- /dev/null
++++ b/src/helpers/recordingScope.ts
+@@ -0,0 +1,204 @@
++/* MCM_RECORDING_SCOPE_V1 - who may hear, download or destroy a call recording.
++   Pure: no database, no network, no express. The source twin of the runtime
++   module shipped by backend-patches/c2-recordings-scope, and of the website's
++   src/lib/account-role-model.ts. */
++
++export const QUEUE_CALL_FORWARD_TYPE = "QUEUE";
++export const VOICEMAIL_FORWARD_TYPES = ["VOICEMAIL", "VOICEMAILGROUP"];
++
++const OBJECT_ID_RE = /^[0-9a-f]{24}$/i;
++const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
++
++const str = (v: unknown): string => String(v ?? "").trim();
++
++/* A contact centre is a 24-hex Mongo _id; a department is a dashed uuid. */
++export const isGroupIdLike = (v: unknown): boolean => {
++    const s = str(v);
++    return OBJECT_ID_RE.test(s) || UUID_RE.test(s);
++};
++
++export function cleanQueueIds(list: unknown): string[] {
++    if (!Array.isArray(list)) return [];
++    const seen = new Set<string>();
++    const out: string[] = [];
++    for (const item of list) {
++        const s = str(item);
++        if (s && isGroupIdLike(s) && !seen.has(s)) { seen.add(s); out.push(s); }
++    }
++    return out;
++}
++
++export const MODE_ENV = "RECORDING_SCOPE_ENFORCE";
++
++/* Anything that is not exactly "enforce" reports. An unset or misspelt value
++   must never silently start refusing customers. */
++export function scopeMode(env: Record<string, string | undefined>): "report" | "enforce" {
++    return str((env || {})[MODE_ENV]).toLowerCase() === "enforce" ? "enforce" : "report";
++}
++
++export type QueueFilter = { forward_type: string; forward_value: string[] } | null | "none";
++
++/* null = no narrowing (company-wide reach only); "none" = narrow to nothing. */
++export function recordingQueueFilter(queueIds: string[] | null | undefined): QueueFilter {
++    if (queueIds === null || queueIds === undefined) return null;
++    const clean = cleanQueueIds(queueIds);
++    if (!clean.length) return "none";
++    return { forward_type: QUEUE_CALL_FORWARD_TYPE, forward_value: clean };
++}
++
++export interface RecordingCaller {
++    uuid?: string;
++    company_uuid?: string;
++    extension?: string;
++    is_account_owner?: boolean;
++    is_admin?: boolean;
++    admin_office_ids?: string[] | "ALL";
++}
++
++export interface QueueReach { unresolved?: boolean; queues?: string[] }
++
++export interface CallRow {
++    sipcall_id?: string;
++    extension?: string;
++    destination_number?: string;
++    forward_type?: string;
++    forward_value?: string;
++    members?: string | string[];
++    is_voicemail?: number;
++}
++
++export const SCOPE_ALL = "all";
++export const SCOPE_QUEUES = "queues";
++export const SCOPE_OWN = "own";
++export const SCOPE_NONE = "none";
++
++export function reachesEverything(caller: RecordingCaller | null | undefined): boolean {
++    const c = caller || {};
++    return c.is_account_owner === true || (c.is_admin === true && c.admin_office_ids === "ALL");
++}
++
++/* The three-tier answer the list endpoints need, resolved from membership on
++   the server. Nothing here reads a queue list from a request. */
++export function listScopeFor(caller: RecordingCaller, reach: QueueReach | null) {
++    if (reachesEverything(caller)) {
++        return { scope: SCOPE_ALL, reason: caller?.is_account_owner ? "account_owner" : "company_admin", queues: null as string[] | null };
++    }
++    if (reach && reach.unresolved === true) return { scope: SCOPE_NONE, reason: "reach_unresolved", queues: [] };
++    const queues = cleanQueueIds(reach?.queues);
++    if (queues.length) return { scope: SCOPE_QUEUES, reason: "membership", queues };
++    if (str(caller?.extension)) return { scope: SCOPE_OWN, reason: "own_calls", queues: [] };
++    return { scope: SCOPE_NONE, reason: "no_extension", queues: [] };
++}
++
++export const RECORDING_DENY_MESSAGES = {
++    not_your_queue: "That call is not in a contact centre you look after.",
++    not_your_call: "You can only open recordings of your own calls.",
++    role_may_not: "Your role does not allow this.",
++    queue_unresolved: "We could not tell which contact centre that call is in, so it was not opened.",
++    no_such_call: "We could not find a call for that recording, so it was not opened.",
++    delete_is_admin_only: "Only an account owner or a company administrator can delete a call recording.",
++} as const;
++
++/* The four ways a person appears on a call row. */
++export function isOwnCallRow(row: CallRow | null | undefined, extension: unknown): boolean {
++    const ext = str(extension);
++    if (!ext || !row) return false;
++    if (str(row.extension) === ext) return true;
++    if (str(row.destination_number) === ext) return true;
++    if (str(row.forward_value) === ext) return true;
++    const members = row.members;
++    const list = typeof members === "string" ? members.split(",") : Array.isArray(members) ? members : [];
++    return list.some((m) => str(m) === ext);
++}
++
++export function isVoicemailRow(row: CallRow | null | undefined): boolean {
++    if (!row) return false;
++    if (Number(row.is_voicemail) === 1) return true;
++    return VOICEMAIL_FORWARD_TYPES.includes(str(row.forward_type).toUpperCase());
++}
++
++export type RecordingAction = "list" | "play" | "download" | "delete";
++
++export type RecordingDecision =
++    | { ok: true; reason: string }
++    | { ok: false; reason: string; message: string };
++
++export function decideRecordingAccess(input: {
++    caller: RecordingCaller;
++    action: RecordingAction | string;
++    row?: CallRow | null;
++    rowUnresolved?: boolean;
++    reach?: QueueReach | null;
++}): RecordingDecision {
++    const caller = input.caller || {};
++    const action = str(input.action).toLowerCase() || "play";
++
++    if (reachesEverything(caller)) {
++        return { ok: true, reason: caller.is_account_owner ? "account_owner" : "company_admin" };
++    }
++    /* Destroying a call record is admin-level and nothing else grants it. */
++    if (action === "delete") {
++        return { ok: false, reason: "role_may_not", message: RECORDING_DENY_MESSAGES.delete_is_admin_only };
++    }
++    if (input.rowUnresolved === true) {
++        return { ok: false, reason: "queue_unresolved", message: RECORDING_DENY_MESSAGES.queue_unresolved };
++    }
++    if (!input.row) {
++        return { ok: false, reason: "no_such_call", message: RECORDING_DENY_MESSAGES.no_such_call };
++    }
++    if (isOwnCallRow(input.row, caller.extension)) return { ok: true, reason: "own_call" };
++
++    const reach = input.reach || {};
++    if (reach.unresolved === true) {
++        return { ok: false, reason: "queue_unresolved", message: RECORDING_DENY_MESSAGES.queue_unresolved };
++    }
++    const mine = cleanQueueIds(reach.queues);
++    if (!mine.length) {
++        return { ok: false, reason: "not_your_call", message: RECORDING_DENY_MESSAGES.not_your_call };
++    }
++    const type = str(input.row.forward_type).toUpperCase();
++    const value = str(input.row.forward_value);
++    if (type !== QUEUE_CALL_FORWARD_TYPE || !value || !mine.includes(value)) {
++        return { ok: false, reason: "not_your_queue", message: RECORDING_DENY_MESSAGES.not_your_queue };
++    }
++    return { ok: true, reason: "membership" };
++}
++
++export const MAILBOX_CONFIGURE_KEY = "voicemail.action.configure";
++export const MAILBOX_LISTEN_KEY = "voicemail.action.listen";
++
++export const MAILBOX_DENY_MESSAGE =
++    "Setting up a mailbox and listening to its messages are two different permissions. You have one of them, not the other.";
++
++/* Holding configure never implies listen, and the reverse. */
++export function decideMailboxAccess(input: {
++    caller?: RecordingCaller;
++    action: "configure" | "listen" | string;
++    grant?: { configure?: boolean; listen?: boolean } | null;
++    isOwnMailbox?: boolean;
++}): RecordingDecision {
++    const action = str(input.action).toLowerCase();
++    if (action !== "configure" && action !== "listen") {
++        return { ok: false, reason: "no_grant", message: MAILBOX_DENY_MESSAGE };
++    }
++    if (reachesEverything(input.caller)) return { ok: true, reason: "company_admin" };
++    if (action === "listen" && input.isOwnMailbox === true) return { ok: true, reason: "own_mailbox" };
++    if (input.grant && (input.grant as Record<string, unknown>)[action] === true) return { ok: true, reason: "grant" };
++    return { ok: false, reason: "no_grant", message: MAILBOX_DENY_MESSAGE };
++}
++
++/* The one line the report-mode log writes. Caller and reason, never the file. */
++export function refusalLine(context: Record<string, unknown>): string {
++    const c = context || {};
++    return JSON.stringify({
++        guard: "recordingScope",
++        mode: c.mode || "report",
++        outcome: "failure",
++        user: str(c.user) || null,
++        company: str(c.company) || null,
++        action: str(c.action) || null,
++        reason: str(c.reason) || null,
++        route: str(c.route) || null,
++        call_uuid: str(c.call_uuid) || null,
++    });
++}
+diff --git a/src/middlewares/RecordingScopeGuard.ts b/src/middlewares/RecordingScopeGuard.ts
+new file mode 100644
+index 0000000..04310e1
+--- /dev/null
++++ b/src/middlewares/RecordingScopeGuard.ts
+@@ -0,0 +1,127 @@
++/* MCM_RECORDING_SCOPE_V1 - the media route's per-row check.
++ *
++ * WHAT THIS CLOSES. The live route proves the file is in the caller's COMPANY
++ * and stops there (controllers/Media/MediaController.ts, getMediaFile), so any
++ * signed-in person can fetch any colleague's call recording by asking for its
++ * file name. The role-tree key on the route is company-wide too: holding
++ * "reports.action.call_recording_listen" says nothing about WHOSE call it is.
++ *
++ * WHY IT BINDS THE FILE TO A ROW. Measured on 104.194.8.181 on 21 Sep 2026:
++ * 167 of 187 recording file names in the busiest tenant schema begin with a
++ * 36-character uuid, so a name is not brute-forceable - but every call-list
++ * endpoint hands the names out, and before this nothing checked that the
++ * person asking was on that call. The check is therefore on the ROW, not on
++ * the name.
++ *
++ * REPORT FIRST. RECORDING_SCOPE_ENFORCE defaults to "report": the refusal is
++ * logged with its reason and its caller, and the request goes through. The
++ * owner's developer flips it to "enforce" after watching.
++ */
++
++import { Request, Response, NextFunction } from "express";
++import {
++    scopeMode,
++    decideRecordingAccess,
++    decideMailboxAccess,
++    isOwnCallRow,
++    refusalLine,
++    RECORDING_DENY_MESSAGES,
++} from "@/helpers/recordingScope";
++import RecordingScopeService from "@/services/RecordingScopeService";
++
++const str = (v: unknown): string => String(v ?? "").trim();
++
++/* The media types this guard owns. Everything else it lets past untouched. */
++const GUARDED_TYPES = ["recording", "voicemail"];
++
++/* C9's audit API when it is on the box, a log line when it is not. */
++function recordRefusal(request: any, line: string, action: string, entity: string): void {
++    console.error(`recordingScope: ${line}`);
++    try {
++        // eslint-disable-next-line @typescript-eslint/no-var-requires
++        const mod = require("@/services/AuditLogService");
++        const service = mod?.default ?? mod;
++        if (!service || typeof service.record !== "function") return;
++        const auth = request?.auth ?? {};
++        service.record({
++            company_uuid: str(auth.company_uuid),
++            user_uuid: str(auth.uuid),
++            action,
++            entity_type: "recording",
++            entity_uuid: entity,
++            outcome: "failure",
++            status_code: 403,
++            summary: `Refused ${action} of ${entity}`,
++        });
++    } catch { /* the seam is best-effort; the log line above is not */ }
++}
++
++export const RecordingScopeGuard = (action: "play" | "download" | "delete" = "play") => {
++    const wanted = str(action).toLowerCase() || "play";
++    return async (request: Request, response: Response, next: NextFunction): Promise<unknown> => {
++        const params: any = (request as any)?.params ?? {};
++        const body: any = (request as any)?.body ?? {};
++        /* The play route names the file in the path, the delete route in the body. */
++        const type = str(params.type ?? body.type).toLowerCase();
++        const fileName = str(params.file_name ?? body.file_name);
++        if (!GUARDED_TYPES.includes(type) || !fileName) return next();
++
++        const mode = scopeMode(process.env as Record<string, string | undefined>);
++
++        try {
++            const context = await RecordingScopeService.contextFor(request, fileName);
++            const decision = type === "voicemail"
++                ? decideMailboxAccess({
++                    caller: context.caller,
++                    action: wanted === "delete" ? "configure" : "listen",
++                    grant: (request as any)?.auth?.voicemail_grant ?? null,
++                    isOwnMailbox: isOwnCallRow(context.row, context.caller.extension),
++                })
++                : decideRecordingAccess({
++                    caller: context.caller,
++                    action: wanted,
++                    row: context.row,
++                    rowUnresolved: context.rowUnresolved,
++                    reach: context.reach,
++                });
++
++            if (decision.ok) return next();
++
++            const line = refusalLine({
++                mode,
++                user: context.caller.uuid,
++                company: context.caller.company_uuid,
++                action: `${type}.${wanted}`,
++                reason: decision.reason,
++                route: str((request as any).originalUrl ?? (request as any).url),
++                call_uuid: context.row?.sipcall_id ?? null,
++            });
++            if (mode !== "enforce") {
++                console.warn(`recordingScope: report mode, would have refused ${line}`);
++                return next();
++            }
++            recordRefusal(request, line, `${type}.${wanted}`, fileName);
++            return response.status(403).json({
++                success: false,
++                error: { message: decision.message, service: "MEDIA" },
++            });
++        } catch (error: any) {
++            /* A lookup that throws must not open the door. */
++            const line = refusalLine({
++                mode, action: `${type}.${wanted}`, reason: "lookup_failed",
++                route: str((request as any).originalUrl ?? (request as any).url),
++            });
++            if (mode !== "enforce") {
++                console.warn(`recordingScope: report mode, would have refused ${line} ${error?.message ?? ""}`);
++                return next();
++            }
++            recordRefusal(request, line, `${type}.${wanted}`, fileName);
++            return response.status(403).json({
++                success: false,
++                error: { message: RECORDING_DENY_MESSAGES.queue_unresolved, service: "MEDIA" },
++            });
++        }
++    };
++};
++
++export default RecordingScopeGuard;
+diff --git a/src/routers/mediaRoute.ts b/src/routers/mediaRoute.ts
+index 56ded84..f8e7ebc 100644
+--- a/src/routers/mediaRoute.ts
++++ b/src/routers/mediaRoute.ts
+@@ -5,6 +5,7 @@ import { PrivateCallAuth } from "@/middlewares/PrivateCallAuth";
+ import auth from "@/middlewares/AuthMiddleware";
+ import { RequirePermission } from "@/middlewares/PermissionGuard";
+ import { AuditTrail, MEDIA_RULES } from "@/middlewares/AuditTrail";
++import { RecordingScopeGuard } from "@/middlewares/RecordingScopeGuard";
+ 
+ const mediaRoute = express.Router();
+ 
+@@ -32,6 +33,8 @@ mediaRoute.get(
+     RequirePermission("reports.action.call_recording_listen", {
+         when: (req) => String(req.params?.type ?? "").trim().toLowerCase() === "recording",
+     }),
++    /* The tree key above is company-wide; this binds the file to its call row. */
++    RecordingScopeGuard("play"),
+     catchErrors(getMediaFile),
+ );
+ // Media served with NO login at all. This route exists so an outside party can
+@@ -65,7 +68,7 @@ const directTypeGuard = (request: any, response: any, next: any) => {
+ 
+ mediaRoute.get("/direct/:uuid/:type/:file_name", directTypeGuard, catchErrors(getDirectMediaFile));
+ mediaRoute.get("/default/:type/:file_name", auth, catchErrors(getDefaultMediaFile));
+-mediaRoute.delete("/delete", auth, catchErrors(deleteFile));
++mediaRoute.delete("/delete", auth, RecordingScopeGuard("delete"), catchErrors(deleteFile));
+ mediaRoute.post(`/get-bucket-size`, auth, catchErrors(getBucketSize));
+ 
+ // mediaRoute.post("/url", catchErrors(preAssignedUrlWasabi));
+diff --git a/src/services/RecordingScopeService.ts b/src/services/RecordingScopeService.ts
+new file mode 100644
+index 0000000..b1fb78f
+--- /dev/null
++++ b/src/services/RecordingScopeService.ts
+@@ -0,0 +1,120 @@
++/* MCM_RECORDING_SCOPE_V1 - the two lookups the recording guard needs, both
++   resolved on the server: which contact centres this caller may LISTEN to, and
++   which call row a media file belongs to.
++
++   NEVER FROM THE BROWSER. Nothing here reads a queue list, an extension or a
++   company out of the request body. The route says which file; this service
++   decides what that file is and who the caller is.
++
++   WHY THE CALL ROW IS FETCHED OVER HTTP. Call rows live in a per-company MySQL
++   schema behind tenant-api; this service has no connection to them. Measured on
++   104.194.8.181 on 21 Sep 2026: 83 tenant schemas carry call_history, none of
++   them carries a queue_uuid column, and a call names its contact centre with
++   forward_type='QUEUE' plus forward_value=<queue id>. */
++
++import { IAuth } from "@/interfaces/IRequest";
++import { TenantApiService } from "@/services/TenantApiService";
++import {
++    QueueReach,
++    CallRow,
++    RecordingCaller,
++} from "@/helpers/recordingScope";
++
++const str = (v: unknown): string => String(v ?? "").trim();
++
++const CACHE_KEY = "__mcmRecordingScope";
++
++/* Lazy, because c1-role-model's QueueDutyScopeService ships in a separate step
++   and a module-load throw takes the whole API down. Absent means UNRESOLVED,
++   which fails closed rather than reading as "reaches nothing". */
++function queueService(): any | null {
++    try {
++        // eslint-disable-next-line @typescript-eslint/no-var-requires
++        const mod = require("@/services/QueueDutyScopeService");
++        return (mod && mod.default) || mod || null;
++    } catch {
++        return null;
++    }
++}
++
++export interface RecordingScopeContext {
++    caller: RecordingCaller;
++    reach: QueueReach;
++    row: CallRow | null;
++    rowUnresolved: boolean;
++}
++
++export class RecordingScopeService {
++    /** The caller as the decision wants them, from req.auth only. */
++    public static axesOf(auth: Partial<IAuth> | undefined | null): RecordingCaller {
++        const a: any = auth || {};
++        const role = str(a.role ?? a.roles).toUpperCase();
++        let scope = a.admin_office_ids;
++        /* No stored scope on any of 4,189 users (measured 181, 21 Sep), so an
++           ADMIN with nothing stored is company-wide, which is today's truth. */
++        if (scope === undefined || scope === null || scope === "") scope = role === "ADMIN" ? "ALL" : [];
++        return {
++            uuid: str(a.uuid),
++            company_uuid: str(a.company_uuid),
++            extension: str(a.extension),
++            is_account_owner: a.is_account_owner === true || a.is_owner === true,
++            is_admin: role === "ADMIN" || a.is_admin === true,
++            admin_office_ids: scope,
++        };
++    }
++
++    /** The contact centres this caller may listen to. Fails closed. */
++    public static async listenReachOf(auth: Partial<IAuth> | undefined | null): Promise<QueueReach> {
++        const axes = RecordingScopeService.axesOf(auth);
++        if (!axes.company_uuid || !axes.uuid) return { unresolved: true, queues: [] };
++        const service = queueService();
++        if (!service || typeof service.queuesOf !== "function") return { unresolved: true, queues: [] };
++        try {
++            const mine: string[] = await service.queuesOf(axes.company_uuid, axes.uuid);
++            const candidates = Array.isArray(mine) ? mine : [];
++            if (!candidates.length) return { unresolved: false, queues: [] };
++            if (typeof service.watchableQueuesOf !== "function") return { unresolved: false, queues: [] };
++            const watchable: string[] = await service.watchableQueuesOf(axes.company_uuid, axes.uuid, candidates);
++            return { unresolved: false, queues: Array.isArray(watchable) ? watchable : [] };
++        } catch {
++            return { unresolved: true, queues: [] };
++        }
++    }
++
++    /** The call row a media file belongs to. `undefined` means the lookup
++        failed, which is not the same as "no such row". */
++    public static async callRowForFile(auth: Partial<IAuth> | undefined | null, fileName: string): Promise<CallRow | null | undefined> {
++        const a: any = auth || {};
++        const db = str(a.db_name);
++        const file = str(fileName);
++        if (!db || !file) return undefined;
++        try {
++            const response: any = await TenantApiService.callTenantApi(db, "report/recording-row", "POST", { file_name: file }, a);
++            const body = response?.data ?? {};
++            const payload = body.data ?? body;
++            if (payload?.found === false) return null;
++            return payload?.row ?? null;
++        } catch {
++            return undefined;
++        }
++    }
++
++    /** Cached per request so play and download do not ask twice. */
++    public static async contextFor(request: any, fileName: string): Promise<RecordingScopeContext> {
++        if (request?.[CACHE_KEY]) return request[CACHE_KEY];
++        const [reach, row] = await Promise.all([
++            RecordingScopeService.listenReachOf(request?.auth),
++            RecordingScopeService.callRowForFile(request?.auth, fileName),
++        ]);
++        const context: RecordingScopeContext = {
++            caller: RecordingScopeService.axesOf(request?.auth),
++            reach,
++            row: row === undefined ? null : row,
++            rowUnresolved: row === undefined,
++        };
++        try { request[CACHE_KEY] = context; } catch { /* frozen request */ }
++        return context;
++    }
++}
++
++export default RecordingScopeService;
+-- 
+2.43.0
+

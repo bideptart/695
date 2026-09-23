@@ -14,6 +14,13 @@ import {
   showPushNotification,
 } from '@/lib/utils';
 import {
+  CALL_CONTROL_REFUSAL_EVENTS,
+  createRefusalDedupe,
+  normalizeRefusal,
+  refusalMessage,
+  runCallControlRollbacks,
+} from '@/lib/call-control-refusal';
+import {
   EndedCall,
   isAuthoritativeSnapshot,
   reconcileLiveCallSnapshot,
@@ -1492,6 +1499,19 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
           }
         });
         getSocketConnection.on('conf-upd', handleConferenceUpdate);
+        /* A refused call-control action, said once in the server's own words:
+           hang-ups carry the older name as well, and both bodies are the same. */
+        const announceCallControlRefusal = createRefusalDedupe();
+        const handleCallControlRefusal = (payload: any) => {
+          const refusal = normalizeRefusal(payload);
+          if (!refusal) return;
+          runCallControlRollbacks(refusal);
+          if (!announceCallControlRefusal(refusal, Date.now())) return;
+          handleAlert({ text: refusalMessage(refusal), type: 'error' });
+        };
+        CALL_CONTROL_REFUSAL_EVENTS.forEach((refusalEvent) => {
+          getSocketConnection.on(refusalEvent, handleCallControlRefusal);
+        });
         getSocketConnection.on('sms-notification', (data: any) => {
           if (isDisconnecting) return;
           setSmsUnreadCountArray((prev) => {

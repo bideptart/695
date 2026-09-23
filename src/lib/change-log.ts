@@ -23,6 +23,34 @@ export interface HistoryRow {
   changed_by_name?: string;
 }
 
+/* What the server's audit trail records about how a request ended. Mirrors
+   default-api helpers/auditOutcome.ts, which is where the decision lives. */
+export type AuditOutcome = 'succeeded' | 'denied' | 'rejected' | 'failed';
+
+const AUDIT_OUTCOMES: AuditOutcome[] = ['succeeded', 'denied', 'rejected', 'failed'];
+
+/* A refusal is a denial or a rejection. A 5xx is a failure, which is a
+   different question and is not folded in here. */
+const REFUSAL_OUTCOMES: AuditOutcome[] = ['denied', 'rejected'];
+
+export const isRefusal = (outcome: AuditOutcome | undefined): boolean =>
+  !!outcome && REFUSAL_OUTCOMES.includes(outcome);
+
+/* An unknown word is NOT quietly read as a success: a row whose outcome cannot
+   be read is "not recorded", which is what the old rows genuinely are. */
+export const readOutcome = (value: unknown): AuditOutcome | undefined => {
+  const word = String(value ?? '').trim().toLowerCase() as AuditOutcome;
+  return AUDIT_OUTCOMES.includes(word) ? word : undefined;
+};
+
+export const outcomeLabel = (outcome: AuditOutcome | undefined): string => {
+  if (outcome === 'denied') return 'Refused';
+  if (outcome === 'rejected') return 'Rejected';
+  if (outcome === 'failed') return 'Failed';
+  if (outcome === 'succeeded') return 'Done';
+  return NOT_RECORDED;
+};
+
 export interface ChangeLogEntry {
   /* ISO time of the save. */
   at: string;
@@ -39,6 +67,12 @@ export interface ChangeLogEntry {
   event_id?: string;
   entity_uuid?: string;
   evidence?: string;
+  /* What happened, for server audit rows: 'succeeded', 'denied' (401/403),
+     'rejected' (an ordinary 4xx a rule opted in to) or 'failed' (5xx). Rows
+     from a source that does not record an outcome leave it undefined, which
+     the screen shows as "not recorded" rather than as a success. */
+  outcome?: AuditOutcome;
+  status_code?: number;
   /* 'settings' rows come from company_settings_history; 'security' rows are
      the IP-allowlist audit the Security page keeps; 'audit' rows are the
      server's configuration-change log (people, roles, numbers, sites, desk
@@ -240,6 +274,10 @@ export interface AuditLogRow {
   before_recorded?: boolean;
   source?: 'central';
   evidence?: string;
+  /* company_audit_logs.outcome and .status_code. Absent on every row written
+     before the trail could record a refusal at all. */
+  outcome?: string | null;
+  status_code?: number | null;
 }
 
 /* The action key's first word names the area: "people.update" -> people. */
@@ -260,6 +298,8 @@ export const entriesForAuditLog = (rows: AuditLogRow[]): ChangeLogEntry[] => {
         source: row.source === 'central' ? 'central' as const : 'audit' as const,
         version: row.version, correlation_id: row.correlation_id, event_id: row.uuid,
         entity_uuid: row.entity_uuid || undefined, evidence: row.evidence,
+        outcome: readOutcome(row.outcome),
+        status_code: typeof row.status_code === 'number' ? row.status_code : undefined,
       };
       const changes = row.changes && typeof row.changes === 'object' ? row.changes : null;
       const keys = changes ? Object.keys(changes) : [];
@@ -299,6 +339,10 @@ export interface ChangeLogFilter {
   section?: string;
   actor?: string;
   text?: string;
+  /* '' = everything. 'refusals' = denied and rejected only, which is the
+     question this whole column exists to answer. Any single outcome word may
+     also be passed. */
+  outcome?: 'refusals' | AuditOutcome | '';
 }
 
 export const filterChangeLog = (
@@ -309,10 +353,13 @@ export const filterChangeLog = (
   return entries.filter((entry) => {
     if (filter.section && entry.section !== filter.section) return false;
     if (filter.actor && entry.actor !== filter.actor) return false;
+    if (filter.outcome === 'refusals') {
+      if (!isRefusal(entry.outcome)) return false;
+    } else if (filter.outcome && entry.outcome !== filter.outcome) return false;
     if (text) {
       const hay = `${entry.field} ${entry.before} ${entry.after} ${entry.actor} ${sectionLabel(
         entry.section,
-      )} ${entry.correlation_id || ''} ${entry.entity_uuid || ''} ${entry.event_id || ''}`.toLowerCase();
+      )} ${outcomeLabel(entry.outcome)} ${entry.correlation_id || ''} ${entry.entity_uuid || ''} ${entry.event_id || ''}`.toLowerCase();
       if (!hay.includes(text)) return false;
     }
     return true;
@@ -329,10 +376,11 @@ export const changeLogToCsv = (entries: ChangeLogEntry[]): string => {
     const safe = /^[=+@-]/.test(raw.slice(start)) || /^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
     return `"${safe.replace(/"/g, '""')}"`;
   };
-  const lines = [['When', 'Section', 'Setting', 'Before', 'After', 'Who', 'Source', 'Version', 'Correlation', 'Event', 'Subject', 'Evidence'].map(q).join(',')];
+  const lines = [['When', 'Section', 'Setting', 'Outcome', 'Status', 'Before', 'After', 'Who', 'Source', 'Version', 'Correlation', 'Event', 'Subject', 'Evidence'].map(q).join(',')];
   entries.forEach((entry) => {
     lines.push(
-      [entry.at, sectionLabel(entry.section), entry.field, entry.before, entry.after, entry.actor, entry.source,
+      [entry.at, sectionLabel(entry.section), entry.field, outcomeLabel(entry.outcome),
+        String(entry.status_code ?? ''), entry.before, entry.after, entry.actor, entry.source,
         String(entry.version ?? ''), entry.correlation_id || '', entry.event_id || '', entry.entity_uuid || '', entry.evidence || '']
         .map(q)
         .join(','),
