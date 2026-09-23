@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/contact-labels.ts
 var contact_labels_exports = {};
 __export(contact_labels_exports, {
   LABEL_MAX_LENGTH: () => LABEL_MAX_LENGTH,
@@ -33,11 +35,11 @@ __export(contact_labels_exports, {
   writeEntries: () => writeEntries
 });
 module.exports = __toCommonJS(contact_labels_exports);
-const MAX_LABELS_PER_CONTACT = 20;
-const LABEL_MAX_LENGTH = 30;
-const normaliseLabel = (raw) => String(raw ?? "").replace(/\|/g, " ").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX_LENGTH).trim();
-const labelKey = (raw) => normaliseLabel(raw).toLowerCase();
-const checkLabel = (existing, raw) => {
+var MAX_LABELS_PER_CONTACT = 20;
+var LABEL_MAX_LENGTH = 30;
+var normaliseLabel = (raw) => String(raw ?? "").replace(/\|/g, " ").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX_LENGTH).trim();
+var labelKey = (raw) => normaliseLabel(raw).toLowerCase();
+var checkLabel = (existing, raw) => {
   const label = normaliseLabel(raw);
   const problems = [];
   if (!label) {
@@ -64,15 +66,15 @@ const checkLabel = (existing, raw) => {
   }
   return problems;
 };
-const addLabel = (existing, raw) => {
+var addLabel = (existing, raw) => {
   if (checkLabel(existing, raw).some((problem) => problem.blocking)) return existing;
   return [...existing, normaliseLabel(raw)];
 };
-const removeLabel = (existing, raw) => {
+var removeLabel = (existing, raw) => {
   const key = labelKey(raw);
   return existing.filter((entry) => labelKey(entry) !== key);
 };
-const labelIndex = (byContact) => {
+var labelIndex = (byContact) => {
   const seen = /* @__PURE__ */ new Map();
   Object.values(byContact || {}).forEach((labels) => {
     const unique = new Set((labels || []).map((label) => labelKey(label)));
@@ -87,12 +89,12 @@ const labelIndex = (byContact) => {
     (a, b) => b.count - a.count || a.label.localeCompare(b.label)
   );
 };
-const matchesLabelSearch = (labels, query) => {
+var matchesLabelSearch = (labels, query) => {
   const needle = labelKey(query);
   if (!needle) return true;
   return (labels || []).some((label) => labelKey(label).includes(needle));
 };
-const rankLabels = (labels, query) => {
+var rankLabels = (labels, query) => {
   const needle = labelKey(query);
   if (!needle) return [...labels || []];
   const score = (label) => {
@@ -104,8 +106,8 @@ const rankLabels = (labels, query) => {
   };
   return [...labels || []].map((label, index) => ({ label, index, score: score(label) })).sort((a, b) => a.score - b.score || a.index - b.index).map((entry) => entry.label);
 };
-const entryFor = (contactId, label) => `${contactId}|${normaliseLabel(label)}`;
-const parseEntries = (entries) => {
+var entryFor = (contactId, label) => `${contactId}|${normaliseLabel(label)}`;
+var parseEntries = (entries) => {
   const byContact = {};
   (entries || []).forEach((entry) => {
     const separator = String(entry).indexOf("|");
@@ -119,14 +121,31 @@ const parseEntries = (entries) => {
   });
   return byContact;
 };
-const writeEntries = (entries, contactId, labels) => [
+var writeEntries = (entries, contactId, labels) => [
   ...(entries || []).filter((entry) => !String(entry).startsWith(`${contactId}|`)),
   ...labels.map((label) => entryFor(contactId, label))
 ];
-const pruneEntries = (entries, liveContactIds) => {
+var pruneEntries = (entries, liveContactIds) => {
   const live = new Set(liveContactIds.map((id) => String(id)));
   return (entries || []).filter((entry) => {
     const separator = String(entry).indexOf("|");
     return separator > 0 && live.has(entry.slice(0, separator));
   });
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  LABEL_MAX_LENGTH,
+  MAX_LABELS_PER_CONTACT,
+  addLabel,
+  checkLabel,
+  entryFor,
+  labelIndex,
+  labelKey,
+  matchesLabelSearch,
+  normaliseLabel,
+  parseEntries,
+  pruneEntries,
+  rankLabels,
+  removeLabel,
+  writeEntries
+});

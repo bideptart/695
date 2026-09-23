@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/plan-allowance.ts
 var plan_allowance_exports = {};
 __export(plan_allowance_exports, {
   canStart: () => canStart,
@@ -22,12 +24,12 @@ __export(plan_allowance_exports, {
   periodTotal: () => periodTotal
 });
 module.exports = __toCommonJS(plan_allowance_exports);
-const money = (value) => Math.round(value * 100) / 100;
-const clean = (value, fallback = 0) => {
+var money = (value) => Math.round(value * 100) / 100;
+var clean = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
-const chargeFor = (plan, units, wallet) => {
+var chargeFor = (plan, units, wallet) => {
   const wantedUnits = clean(units);
   if (plan?.included === "unlimited") {
     return {
@@ -72,7 +74,7 @@ const chargeFor = (plan, units, wallet) => {
     message
   };
 };
-const canStart = (plan, wallet) => {
+var canStart = (plan, wallet) => {
   if (plan?.included === "unlimited") {
     return {
       decision: "included",
@@ -107,7 +109,7 @@ const canStart = (plan, wallet) => {
     reason: `Your plan allowance is used up and your balance of $${balance.toFixed(2)} does not cover ${rate.toFixed(2)} for the next ${(plan?.unit || "unit").replace(/s$/, "")}. Top up to carry on.`
   };
 };
-const periodTotal = (lines) => {
+var periodTotal = (lines) => {
   let total = 0;
   let counted = 0;
   const uncounted = [];
@@ -121,3 +123,9 @@ const periodTotal = (lines) => {
   });
   return { total: money(total), counted, uncounted };
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  canStart,
+  chargeFor,
+  periodTotal
+});

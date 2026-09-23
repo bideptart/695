@@ -14,6 +14,7 @@ import {
 } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
+import { conferenceMatchesSession } from '@/lib/conference-association';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
@@ -177,6 +178,9 @@ export type DialpadSession = {
   isSpeakerOn: boolean;
   isRecording: boolean;
   recordingLocked?: boolean;
+  recordingPending?: 'start' | 'stop' | null;
+  /** Undefined until checked, null when confirmed, otherwise why switch state is unknown. */
+  recordingStatusError?: string | null;
   hasAnswered: boolean;
   /** The agent saved a disposition for this call (wrap-up rules read it). */
   dispositionSaved?: boolean;
@@ -305,7 +309,9 @@ interface DialpadContextType {
   clearSession: (sessionId: string) => void;
   clearAllSessions: () => void;
   activeSpeakFirstTarget: string | null;
-  handleTransfer: (type: DialpadTransferType, number: string) => void;
+  cancelSpeakFirstTransfer: () => boolean;
+  /** Returns true only when the consult call or REFER request was started. */
+  handleTransfer: (type: DialpadTransferType, number: string) => boolean;
   handleTranscription: (
     session: DialpadSession | null,
     transcriptionType: DialpadTranscriptionStatus,
@@ -380,7 +386,8 @@ export const DialpadContext = createContext<DialpadContextType>({
   clearSession: EMPTY_FN,
   clearAllSessions: EMPTY_FN,
   activeSpeakFirstTarget: null,
-  handleTransfer: EMPTY_FN,
+  cancelSpeakFirstTransfer: EMPTY_FALSE_FN,
+  handleTransfer: EMPTY_FALSE_FN,
   handleTranscription: EMPTY_FN,
   getMatchedLiveCallBySession: EMPTY_NULL_FN,
   ensureSessionContactInfo: EMPTY_NULL_ASYNC_FN,
@@ -413,6 +420,34 @@ const normalizeOutgoingDialTarget = (target: string) => {
 };
 const SELF_CALL_ERROR_MESSAGE = 'You cannot call yourself';
 const DUPLICATE_CALL_ERROR_MESSAGE = 'Call already running for this number or extension';
+const STRICT_SWITCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const trustedChannelUuidsFromSession = (session: any): string[] =>
+  Array.from(
+    new Set(
+      [
+        session?.liveCallData?.call_uuid,
+        session?.liveCallData?.b_leg_uuid,
+        session?.liveCallData?.leg_uuid,
+      ]
+        .map((value) => String(value || '').trim())
+        .filter((value) => STRICT_SWITCH_UUID.test(value)),
+    ),
+  );
+const shouldRequestServerHangupAfterFailure = (
+  event: any,
+  sessionState?: DialpadSession,
+): boolean => {
+  if (sessionState?.conferenceData || event?.originator === 'local') return false;
+
+  const terminalDetails = [
+    event?.cause,
+    event?.message?.reason_phrase,
+    event?.message?.getHeader?.('Reason'),
+  ].map((value) => String(value || '').trim()).filter(Boolean).join(' ');
+  return !/(normal(?:[\s_-]+call)?[\s_-]+clearing|merge|transfer|replaced)/i.test(
+    terminalDetails,
+  );
+};
 const normalizeSelfCallTarget = (target?: string) => {
   const normalizedTarget = normalizeDialTarget(target || '');
   if (!normalizedTarget) return '';
@@ -467,6 +502,7 @@ const INCOMING_RINGTONE_SOURCE = '/tones/incoming-call.ogg';
 const AI_AUTH_EMIT_DELAY_MS = 350;
 const DEFAULT_STUN_URL = 'stun:stun.l.google.com:19302';
 const ICE_CANDIDATE_READY_DEBOUNCE_MS = 3000;
+const RECORDING_STATUS_RETRY_MS = 5000;
 type DialpadMediaPermissionName = 'microphone' | 'camera';
 
 type DialpadMandatoryPermissionPrompt = {
@@ -904,6 +940,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const uaRef = useRef<any>(null);
   const sessionRef = useRef<Record<string, any>>({});
   const recordingStatusCheckedRef = useRef<Set<string>>(new Set());
+  const recordingStatusRetryTimeoutRef = useRef<
+    Record<string, ReturnType<typeof setTimeout>>
+  >({});
   const isStartingRef = useRef(false);
   const credentialKeyRef = useRef<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
@@ -916,6 +955,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const incomingRingtoneRef = useRef<HTMLAudioElement | null>(null);
   const incomingRingingSessionIdsRef = useRef<Set<string>>(new Set());
   const speakFirstTransferRef = useRef<SpeakFirstTransferState | null>(null);
+  const serverHangupRequestedRef = useRef<Set<string>>(new Set());
   const permissionPopupResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const queueMetaDataCacheRef = useRef<Record<string, any>>({});
   const queueMetaDataRequestRef = useRef<Record<string, Promise<any> | null>>({});
@@ -1689,11 +1729,55 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     incomingRingtoneRef.current = audioElement;
   }, []);
 
+  const requestServerHangup = useCallback((sessionId: string, rawSession?: any) => {
+    const session = rawSession || sessionRef.current[sessionId];
+    const sipCallId = String(session?._request?.call_id || session?.id || sessionId || '').trim();
+    if (!sipCallId || serverHangupRequestedRef.current.has(sipCallId)) return;
+
+    const token = localStorage.getItem(SESSION_NAME) || '';
+    if (!token) return;
+
+    serverHangupRequestedRef.current.add(sipCallId);
+    try {
+      void fetch(`${getEnv().VITE_API_BASE_URL}/api/internal/recording-control/toggle`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          sip_call_id: sipCallId,
+          channel_uuids: trustedChannelUuidsFromSession(session),
+          action: 'hangup',
+        }),
+        keepalive: true,
+      })
+        .then(async (response) => ({
+          response,
+          result: await response.json().catch(() => ({})),
+        }))
+        .then(({ response, result }) => {
+          if (!response.ok || result?.success !== true) {
+            // Allow a later SIP end/failure or pagehide signal to retry when
+            // the server did not confirm that it handled the hangup.
+            serverHangupRequestedRef.current.delete(sipCallId);
+          }
+        })
+        .catch(() => {
+          // Allow a later SIP end/failure or unload signal to retry best-effort cleanup.
+          serverHangupRequestedRef.current.delete(sipCallId);
+        });
+    } catch {
+      serverHangupRequestedRef.current.delete(sipCallId);
+    }
+  }, []);
+
   const hangupLiveSessions = useCallback(() => {
     Object.entries(sessionsStateRef.current).forEach(([sessionId, sessionState]) => {
       if (!isLiveSessionStatus(sessionState.status)) return;
 
       const session = sessionRef.current[sessionId];
+      requestServerHangup(sessionId, session);
       if (!session) return;
 
       stopIncomingRingtone(sessionId);
@@ -1703,7 +1787,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         // Ignore termination errors during browser unload.
       }
     });
-  }, [stopIncomingRingtone]);
+  }, [requestServerHangup, stopIncomingRingtone]);
 
   useEffect(() => {
     if (!hasLiveSession) return;
@@ -2099,6 +2183,12 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         clearIceCandidateReadyTimeout();
         const wasActiveSession = activeSessionIdRef.current === sessionId;
         const sessionState = sessionsStateRef.current[sessionId];
+        if (
+          (!sessionState || isLiveSessionStatus(sessionState.status)) &&
+          shouldRequestServerHangupAfterFailure(event, sessionState)
+        ) {
+          requestServerHangup(sessionId, session);
+        }
         const shouldSwitchToMaxiOnSessionEnd =
           wasActiveSession && isCampaignOrQueueSession(sessionState);
         const shouldClearUnansweredIncomingSession =
@@ -2154,6 +2244,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       patchSession,
       playIncomingRingtone,
       removeSessionAudioResources,
+      requestServerHangup,
       setCampaignContactCards,
       setCampaignSkipRequest,
       stopIncomingRingtone,
@@ -2891,55 +2982,221 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     ],
   );
 
+  const showCallControlFailure = useCallback((message: string) => {
+    setLastError(message);
+    handleAlert({ text: message, type: 'error' });
+  }, []);
+
   const endCall = useCallback(
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
-      if (!session) return;
-      stopIncomingRingtone(sessionId);
-      session.terminate();
+      if (!session) {
+        requestServerHangup(sessionId);
+        showCallControlFailure('This call is no longer available');
+        return;
+      }
+
+      try {
+        const terminateResult = session.terminate();
+        if (terminateResult === false) {
+          showCallControlFailure('Unable to hang up this call');
+          return;
+        }
+        stopIncomingRingtone(sessionId);
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Unable to hang up this call');
+      } finally {
+        // JsSIP teardown can leave the switch channel alive if the browser leg
+        // disappears first. The authenticated server endpoint is idempotent.
+        requestServerHangup(sessionId, session);
+      }
     },
-    [stopIncomingRingtone],
+    [requestServerHangup, showCallControlFailure, stopIncomingRingtone],
   );
 
   const muteCall = useCallback(
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
-      if (!session) return;
-      patchSession(sessionId, { isMuted: true });
-      session.mute({ audio: true });
+      if (!session) {
+        showCallControlFailure('This call is no longer available');
+        return;
+      }
+
+      try {
+        const muteResult = session.mute({ audio: true });
+        if (muteResult === false) {
+          showCallControlFailure('Unable to mute this call');
+          return;
+        }
+        patchSession(sessionId, { isMuted: true });
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Unable to mute this call');
+      }
     },
-    [patchSession],
+    [patchSession, showCallControlFailure],
   );
 
   const unmuteCall = useCallback(
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
-      if (!session) return;
-      patchSession(sessionId, { isMuted: false });
-      session.unmute({ audio: true });
+      if (!session) {
+        showCallControlFailure('This call is no longer available');
+        return;
+      }
+
+      try {
+        const unmuteResult = session.unmute({ audio: true });
+        if (unmuteResult === false) {
+          showCallControlFailure('Unable to unmute this call');
+          return;
+        }
+        patchSession(sessionId, { isMuted: false });
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Unable to unmute this call');
+      }
     },
-    [patchSession],
+    [patchSession, showCallControlFailure],
   );
 
   const holdCall = useCallback(
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
-      if (!session) return;
-      patchSession(sessionId, { isOnHold: true });
-      session.hold();
+      if (!session) {
+        showCallControlFailure('This call is no longer available');
+        return;
+      }
+
+      try {
+        const holdResult = session.hold();
+        if (holdResult === false) {
+          showCallControlFailure('Unable to hold this call');
+          return;
+        }
+        patchSession(sessionId, { isOnHold: true });
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Unable to hold this call');
+      }
     },
-    [patchSession],
+    [patchSession, showCallControlFailure],
   );
 
   const unholdCall = useCallback(
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
-      if (!session) return;
-      patchSession(sessionId, { isOnHold: false });
-      session.unhold();
+      if (!session) {
+        showCallControlFailure('This call is no longer available');
+        return;
+      }
+
+      try {
+        const unholdResult = session.unhold();
+        if (unholdResult === false) {
+          showCallControlFailure('Unable to resume this call');
+          return;
+        }
+        patchSession(sessionId, { isOnHold: false });
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Unable to resume this call');
+      }
     },
-    [patchSession],
+    [patchSession, showCallControlFailure],
   );
+
+  const cancelSpeakFirstTransfer = useCallback((): boolean => {
+    const currentSpeakFirstTransfer = speakFirstTransferRef.current;
+    if (!currentSpeakFirstTransfer) {
+      showCallControlFailure('No speak first transfer is in progress');
+      return false;
+    }
+
+    let consultSessionId = currentSpeakFirstTransfer.consultSessionId;
+    let consultSession = consultSessionId ? sessionRef.current[consultSessionId] : null;
+
+    if (!consultSession) {
+      const targetVariants = new Set(getDialTargetVariants(currentSpeakFirstTransfer.target));
+      const fallbackConsultEntry = Object.entries(sessionsStateRef.current).find(
+        ([sessionId, sessionState]) => {
+          if (
+            sessionId === currentSpeakFirstTransfer.mainSessionId ||
+            !isLiveSessionStatus(sessionState.status) ||
+            !sessionRef.current[sessionId]
+          ) {
+            return false;
+          }
+
+          const sessionTargetVariants = [
+            ...getDialTargetVariants(sessionState.remoteNumber),
+            ...getDialTargetVariants(sessionState.extension || ''),
+          ];
+          return sessionTargetVariants.some((variant) => targetVariants.has(variant));
+        },
+      );
+      consultSessionId = fallbackConsultEntry?.[0];
+      consultSession = consultSessionId ? sessionRef.current[consultSessionId] : null;
+    }
+
+    const failures: string[] = [];
+    if (!consultSessionId || !consultSession) {
+      failures.push('Unable to find the consult call to cancel');
+    } else {
+      try {
+        const terminateResult = consultSession.terminate();
+        if (terminateResult === false) {
+          failures.push('Unable to end the consult call');
+        } else {
+          stopIncomingRingtone(consultSessionId);
+        }
+      } catch (error: any) {
+        failures.push(error?.message || 'Unable to end the consult call');
+      } finally {
+        requestServerHangup(consultSessionId, consultSession);
+      }
+    }
+
+    const mainSessionId = currentSpeakFirstTransfer.mainSessionId;
+    const mainSession = sessionRef.current[mainSessionId];
+    const mainSessionState = sessionsStateRef.current[mainSessionId];
+    if (!mainSession) {
+      failures.push('Unable to restore the original call');
+    } else {
+      try {
+        let didRestoreOriginal = true;
+        const isOnLocalHold = Boolean(mainSession?.isOnHold?.()?.local);
+        if (isOnLocalHold || mainSessionState?.isOnHold) {
+          const unholdResult = mainSession.unhold();
+          if (unholdResult === false) {
+            failures.push('Unable to resume the original call');
+            didRestoreOriginal = false;
+          } else {
+            patchSession(mainSessionId, { isOnHold: false });
+          }
+        }
+        if (didRestoreOriginal) {
+          setActiveSessionId(mainSessionId);
+        }
+      } catch (error: any) {
+        failures.push(error?.message || 'Unable to resume the original call');
+      }
+    }
+
+    // Always release the transfer lock so a failed cancellation cannot leave
+    // the transfer UI permanently stuck on the old consult destination.
+    speakFirstTransferRef.current = null;
+    setActiveSpeakFirstTarget(null);
+
+    if (failures.length > 0) {
+      showCallControlFailure(failures[0]);
+      return false;
+    }
+
+    setLastError(null);
+    return true;
+  }, [patchSession, requestServerHangup, showCallControlFailure, stopIncomingRingtone]);
 
   const toggleSpeakerCall = useCallback(
     (sessionId: string) => {
@@ -3016,10 +3273,14 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   const handleTransfer = useCallback(
     (type: DialpadTransferType, number: string) => {
+      const failTransfer = (message: string) => {
+        setLastError(message);
+        handleAlert({ text: message, type: 'error' });
+        return false;
+      };
       const normalizedNumber = normalizeDialTarget(number);
       if (!normalizedNumber) {
-        setLastError('Session is already running');
-        return;
+        return failTransfer('Enter a transfer destination');
       }
 
       const liveSessionEntries = Object.entries(sessions).filter(([, session]) =>
@@ -3041,8 +3302,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       if (type === 'speak_first') {
         if (matchingLiveSessionEntries.length > 0) {
-          setLastError('Session is already running');
-          return;
+          return failTransfer('Session is already running');
         }
 
         const activeSessionId = activeSessionIdRef.current;
@@ -3058,20 +3318,20 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             : (establishedSessionEntries[0] as [string, any] | undefined);
 
         if (!sourceSessionEntry) {
-          setLastError('No active call available for speak first transfer');
-          return;
+          return failTransfer('No active call available for speak first transfer');
         }
 
         const [sourceSessionId, sourceSession] = sourceSessionEntry;
+        let heldForConsult = false;
 
         try {
           const isOnLocalHold = Boolean(sourceSession?.isOnHold?.()?.local);
           if (!isOnLocalHold) {
             const holdResult = sourceSession.hold?.();
             if (holdResult === false) {
-              setLastError('Unable to hold active call for speak first transfer');
-              return;
+              return failTransfer('Unable to hold active call for speak first transfer');
             }
+            heldForConsult = true;
             patchSession(sourceSessionId, { isOnHold: true });
           }
 
@@ -3086,12 +3346,29 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           if (!didStartConsultCall) {
             speakFirstTransferRef.current = null;
             setActiveSpeakFirstTarget(null);
+            if (heldForConsult) {
+              try {
+                sourceSession.unhold?.();
+                patchSession(sourceSessionId, { isOnHold: false });
+              } catch {
+                // The visible error still explains the failed consult start.
+              }
+            }
+            return failTransfer('Could not start the consult call');
           }
-          return;
+          return true;
         } catch (error: any) {
-          setLastError(error?.message || 'Unable to start speak first transfer');
+          speakFirstTransferRef.current = null;
           setActiveSpeakFirstTarget(null);
-          return;
+          if (heldForConsult) {
+            try {
+              sourceSession.unhold?.();
+              patchSession(sourceSessionId, { isOnHold: false });
+            } catch {
+              // Keep the transfer error as the visible failure reason.
+            }
+          }
+          return failTransfer(error?.message || 'Unable to start speak first transfer');
         }
       }
 
@@ -3126,8 +3403,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           const consultSession = consultSessionId ? sessionRef.current[consultSessionId] : null;
 
           if (!mainSession?.refer || !consultSession?.isEstablished?.()) {
-            setLastError('No consult call available for attended transfer');
-            return;
+            return failTransfer('No consult call available for attended transfer');
           }
 
           const consultTarget =
@@ -3155,7 +3431,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                   console.log('[DialpadTransfer] accepted', { type, target: normalizedNumber });
                 },
                 failed: (event: any) => {
-                  setLastError(event?.cause || 'Attended transfer failed');
+                  failTransfer(event?.cause || 'Attended transfer failed');
                 },
                 requestSucceeded: () => {
                   speakFirstTransferRef.current = null;
@@ -3167,20 +3443,18 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                   });
                 },
                 requestFailed: (event: any) => {
-                  setLastError(event?.cause || 'Attended transfer request failed');
+                  failTransfer(event?.cause || 'Attended transfer request failed');
                 },
               },
             });
-            return;
+            return true;
           } catch (error: any) {
-            setLastError(error?.message || 'Unable to complete attended transfer');
-            return;
+            return failTransfer(error?.message || 'Unable to complete attended transfer');
           }
         }
 
         if (matchingLiveSessionEntries.length > 0) {
-          setLastError('Session is already running');
-          return;
+          return failTransfer('Session is already running');
         }
 
         const activeTransferSessionCandidate = activeSessionIdRef.current
@@ -3195,8 +3469,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         const transferSession = activeTransferSession || fallbackTransferSession;
 
         if (!transferSession?.refer) {
-          setLastError('No active call available for transfer');
-          return;
+          return failTransfer('No active call available for transfer');
         }
 
         const referTarget = buildReferTarget(normalizedNumber);
@@ -3215,25 +3488,25 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                 console.log('[DialpadTransfer] accepted', { type, target: referTarget });
               },
               failed: (event: any) => {
-                setLastError(event?.cause || 'Transfer failed');
+                failTransfer(event?.cause || 'Transfer failed');
               },
               requestSucceeded: () => {
                 setLastError(null);
                 console.log('[DialpadTransfer] requestSucceeded', { type, target: referTarget });
               },
               requestFailed: (event: any) => {
-                setLastError(event?.cause || 'Transfer request failed');
+                failTransfer(event?.cause || 'Transfer request failed');
               },
             },
           });
-          return;
+          return true;
         } catch (error: any) {
-          setLastError(error?.message || 'Unable to transfer call');
-          return;
+          return failTransfer(error?.message || 'Unable to transfer call');
         }
       }
 
       console.log('[DialpadTransfer]', { type, number: normalizedNumber });
+      return failTransfer('This transfer type is not available');
     },
     [makeCall, patchSession, sessions, sipCredentials?.domain],
   );
@@ -3353,55 +3626,24 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const updateConferenceDataBySipCallIds = useCallback((conferenceData: any) => {
-    const getNormalizedConferenceId = (data: any) =>
-      String(data?.conference_id || data?.conferenceId || data?.confID || data?.confId || '')
-        .trim()
-        .toLowerCase();
-
-    const getNormalizedSipCallIds = (data: any) => {
-      const sipCallIds = Array.isArray(data?.sip_call_ids) ? data.sip_call_ids : [];
-
-      return new Set(
-        [...sipCallIds, data?.sip_call_id, data?.sipCallId, data?.SipCallID, data?.['SipCallID']]
-          .map((sipCallId: unknown) =>
-            String(sipCallId || '')
-              .trim()
-              .toLowerCase(),
-          )
-          .filter(Boolean),
-      );
-    };
-
-    const normalizedConferenceId = getNormalizedConferenceId(conferenceData);
-    const normalizedSipCallIdSet = getNormalizedSipCallIds(conferenceData);
-
-    // Subsequent conference updates can be membership-only payloads. Those do not
-    // always include sip_call_ids, but they do retain the conference identifier.
-    if (!normalizedConferenceId && !normalizedSipCallIdSet.size) return;
-
     setSessions((prev) => {
       let hasChanges = false;
       const nextSessions: Record<string, DialpadSession> = { ...prev };
 
       Object.entries(prev).forEach(([sessionId, currentSession]) => {
-        const currentConferenceId = getNormalizedConferenceId(currentSession.conferenceData);
-        const hasMatchingConferenceId =
-          Boolean(normalizedConferenceId) && normalizedConferenceId === currentConferenceId;
-        const normalizedSessionSipIds = new Set([
-          ...getNormalizedSipCallIds(currentSession.conferenceData),
-          ...getNormalizedSipCallIds(currentSession.liveCallData),
-          getSessionHeaderValue(currentSession, 'x-cid'),
-          getSessionHeaderValue(currentSession, 'call-id'),
-        ]);
-        const hasMatchingSipCallId = [...normalizedSessionSipIds]
-          .map((sessionSipId) =>
-            String(sessionSipId || '')
-              .trim()
-              .toLowerCase(),
-          )
-          .filter(Boolean)
-          .some((sessionSipId) => normalizedSipCallIdSet.has(sessionSipId));
-        if (!hasMatchingConferenceId && !hasMatchingSipCallId) return;
+        const live = currentSession.liveCallData;
+        const matches = conferenceMatchesSession(
+          conferenceData,
+          currentSession.conferenceData,
+          [
+            sessionId,
+            live?.sip_call_id,
+            getSessionHeaderValue(currentSession, 'x-cid'),
+            getSessionHeaderValue(currentSession, 'call-id'),
+          ],
+          [live?.call_uuid, live?.b_leg_uuid, live?.leg_uuid, live?.member_uuid],
+        );
+        if (!matches) return;
 
         hasChanges = true;
         nextSessions[sessionId] = {
@@ -3417,25 +3659,77 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     });
   }, []);
 
-  const sendDtmf = useCallback((sessionId: string, tone: string) => {
-    const session = sessionRef.current[sessionId];
-    if (!session || !tone) return;
-    session.sendDTMF(tone, {
-      duration: 100,
-      interToneGap: 500,
-      transportType: 'INFO',
-    });
-  }, []);
+  const sendDtmf = useCallback(
+    (sessionId: string, tone: string) => {
+      if (!tone) return;
+
+      const session = sessionRef.current[sessionId];
+      const sessionState = sessionsStateRef.current[sessionId];
+      if (!session || !sessionState || !isLiveSessionStatus(sessionState.status)) {
+        showCallControlFailure('Keypad is available during a live call');
+        return;
+      }
+
+      try {
+        const isEstablishedOrAnswered =
+          Boolean(session?.isEstablished?.()) || Boolean(sessionState.hasAnswered);
+        if (!isEstablishedOrAnswered) {
+          showCallControlFailure('Connect the call before using keypad');
+          return;
+        }
+
+        const sendResult = session.sendDTMF(tone, {
+          duration: 100,
+          interToneGap: 500,
+          transportType: 'INFO',
+        });
+        if (sendResult === false) {
+          showCallControlFailure('Could not send keypad tone');
+          return;
+        }
+        setLastError(null);
+      } catch (error: any) {
+        showCallControlFailure(error?.message || 'Could not send keypad tone');
+      }
+    },
+    [showCallControlFailure],
+  );
 
   // Ask the switch whether this live call is recording (and whether it is
   // locked by automatic recording), so the Record button reflects reality on
   // every call, inbound or outbound, regardless of the agent's own settings.
   useEffect(() => {
+    const clearRecordingStatusRetry = (sessionId: string) => {
+      const retryTimeout = recordingStatusRetryTimeoutRef.current[sessionId];
+      if (!retryTimeout) return;
+      clearTimeout(retryTimeout);
+      delete recordingStatusRetryTimeoutRef.current[sessionId];
+    };
+
+    const retryRecordingStatus = (sessionId: string, message: string) => {
+      recordingStatusCheckedRef.current.delete(sessionId);
+
+      if (!recordingStatusRetryTimeoutRef.current[sessionId]) {
+        recordingStatusRetryTimeoutRef.current[sessionId] = setTimeout(() => {
+          delete recordingStatusRetryTimeoutRef.current[sessionId];
+          const currentSession = sessionsStateRef.current[sessionId];
+          if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
+
+          // Trigger this effect after the retry gate opens. Keeping the same
+          // message avoids briefly claiming recording is Off between attempts.
+          patchSession(sessionId, { recordingStatusError: message });
+        }, RECORDING_STATUS_RETRY_MS);
+      }
+
+      patchSession(sessionId, { recordingStatusError: message });
+    };
+
     Object.entries(sessions).forEach(([sessionId, sess]: [string, any]) => {
       const st = String(sess?.status || '').toLowerCase();
       if (
         (st === 'accepted' || st === 'confirmed' || st === 'connected') &&
-        !recordingStatusCheckedRef.current.has(sessionId)
+        !recordingStatusCheckedRef.current.has(sessionId) &&
+        !recordingStatusRetryTimeoutRef.current[sessionId]
       ) {
         recordingStatusCheckedRef.current.add(sessionId);
         const s = sessionRef.current[sessionId];
@@ -3446,20 +3740,45 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ sip_call_id: sipCallId, action: 'status' }),
         })
-          .then((r) => r.json().catch(() => ({})))
-          .then((res: any) => {
-            if (res && res.success) {
-              patchSession(sessionId, {
-                isRecording: !!res.recording,
-                recordingLocked: !!res.locked,
-              });
+          .then(async (response) => ({
+            response,
+            result: await response.json().catch(() => ({})),
+          }))
+          .then(({ response, result }: { response: Response; result: any }) => {
+            if (
+              !response.ok ||
+              !result?.success ||
+              typeof result?.recording !== 'boolean'
+            ) {
+              retryRecordingStatus(
+                sessionId,
+                result?.message || 'Recording status unavailable',
+              );
+              return;
             }
+
+            clearRecordingStatusRetry(sessionId);
+            patchSession(sessionId, {
+              isRecording: result.recording,
+              ...(typeof result.locked === 'boolean'
+                ? { recordingLocked: result.locked }
+                : {}),
+              recordingPending: null,
+              recordingStatusError: null,
+            });
           })
-          .catch(() => {});
+          .catch(() => {
+            retryRecordingStatus(sessionId, 'Recording status unavailable');
+          });
       }
     });
     recordingStatusCheckedRef.current.forEach((id) => {
-      if (!sessions[id]) recordingStatusCheckedRef.current.delete(id);
+      if (sessions[id]) return;
+      recordingStatusCheckedRef.current.delete(id);
+      clearRecordingStatusRetry(id);
+    });
+    Object.keys(recordingStatusRetryTimeoutRef.current).forEach((id) => {
+      if (!sessions[id]) clearRecordingStatusRetry(id);
     });
   }, [sessions, patchSession]);
 
@@ -3469,17 +3788,23 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       const sessionState = sessions[sessionId];
       if (!session || !sessionState) return;
       if (!isLiveSessionStatus(sessionState.status)) return;
-      if ((sessionState as any).recordingLocked) return;
+      if (sessionState.recordingLocked || sessionState.recordingPending) return;
 
       const shouldStartRecording = !sessionState.isRecording;
+      const action = shouldStartRecording ? 'start' : 'stop';
+      const showRecordingError = (message: string) => {
+        setLastError(message);
+        handleAlert({ text: message, type: 'error' });
+      };
       // The SIP Call-ID FreeSWITCH stores as sip_call_id, so the server can find
       // this exact live channel. DTMF does not survive this WebRTC path, so the
       // Record button asks the server to toggle recording instead of sending a tone.
       const sipCallId =
         session?._request?.call_id || session?.id || sessionId;
 
-      // Optimistic UI; roll back if the server rejects.
-      patchSession(sessionId, { isRecording: shouldStartRecording });
+      // Show that the request is in progress, but do not claim the switch is
+      // recording until it confirms success.
+      patchSession(sessionId, { recordingPending: action });
 
       try {
         const token = localStorage.getItem(SESSION_NAME) || '';
@@ -3491,28 +3816,63 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           },
           body: JSON.stringify({
             sip_call_id: sipCallId,
-            action: shouldStartRecording ? 'start' : 'stop',
+            action,
           }),
         })
-          .then((response) => response.json().catch(() => ({})))
-          .then((result: any) => {
-            if (!result?.success) {
-              patchSession(sessionId, { isRecording: !shouldStartRecording });
-              setLastError(
-                result?.message ||
-                  (shouldStartRecording
-                    ? 'Unable to start recording'
-                    : 'Unable to stop recording'),
-              );
+          .then(async (response) => ({
+            response,
+            result: await response.json().catch(() => ({})),
+          }))
+          .then(({ response, result }: { response: Response; result: any }) => {
+            const hasRecordingState = typeof result?.recording === 'boolean';
+            const hasLockedState = typeof result?.locked === 'boolean';
+            const errorMessage =
+              result?.message ||
+              (shouldStartRecording
+                ? 'Unable to start recording'
+                : 'Unable to stop recording');
+            const recordingPatch: Partial<DialpadSession> = {
+              recordingPending: null,
+              ...(hasRecordingState ? { isRecording: result.recording } : {}),
+              ...(hasLockedState ? { recordingLocked: result.locked } : {}),
+            };
+
+            if (response.ok && result?.success) {
+              patchSession(sessionId, {
+                ...recordingPatch,
+                isRecording: hasRecordingState ? result.recording : shouldStartRecording,
+                recordingStatusError: null,
+              });
+              setLastError(null);
+              return;
             }
+
+            if (hasRecordingState) {
+              recordingPatch.recordingStatusError = null;
+            } else {
+              recordingPatch.recordingStatusError = errorMessage;
+              recordingStatusCheckedRef.current.delete(sessionId);
+            }
+            patchSession(sessionId, recordingPatch);
+            showRecordingError(errorMessage);
           })
           .catch((error: any) => {
-            patchSession(sessionId, { isRecording: !shouldStartRecording });
-            setLastError(error?.message || 'Unable to toggle recording');
+            const message = error?.message || 'Unable to toggle recording';
+            recordingStatusCheckedRef.current.delete(sessionId);
+            patchSession(sessionId, {
+              recordingPending: null,
+              recordingStatusError: message,
+            });
+            showRecordingError(message);
           });
       } catch (error: any) {
-        patchSession(sessionId, { isRecording: !shouldStartRecording });
-        setLastError(error?.message || 'Unable to toggle recording');
+        const message = error?.message || 'Unable to toggle recording';
+        recordingStatusCheckedRef.current.delete(sessionId);
+        patchSession(sessionId, {
+          recordingPending: null,
+          recordingStatusError: message,
+        });
+        showRecordingError(message);
       }
     },
     [patchSession, sessions],
@@ -3545,6 +3905,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     return () => {
       clearCampaignClearingTimer(false);
+      Object.values(recordingStatusRetryTimeoutRef.current).forEach(clearTimeout);
+      recordingStatusRetryTimeoutRef.current = {};
       Object.keys(sessionAudioRef.current).forEach((sessionId) => {
         removeSessionAudioResources(sessionId);
       });
@@ -3610,6 +3972,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         clearSession,
         clearAllSessions,
         activeSpeakFirstTarget,
+        cancelSpeakFirstTransfer,
         handleTransfer,
         handleTranscription,
         getMatchedLiveCallBySession,

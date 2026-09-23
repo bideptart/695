@@ -6,7 +6,7 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { handleAlert } from '@/lib/utils';
-import { getHeaderFirstValue } from '@/components/dialpad/session-display';
+import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import { ChevronLeft, MergeIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDialpadSessionStatusLabel } from '../session-status';
@@ -14,6 +14,8 @@ import { getDialpadSessionDisplayInfo } from '../session-display';
 
 type DialpadMergeListProps = {
   onBack: () => void;
+  onMergeCanceled?: () => void;
+  onMergeStart?: () => void;
   session: DialpadSession | null;
 };
 
@@ -24,6 +26,9 @@ const getDisplayNumber = (session: DialpadSession) =>
   getDialpadSessionDisplayInfo(session).contactNumber || '-';
 const normalizeMergeTarget = (value?: string | null) => (value || '').replace(/\s+/g, '').trim();
 const MAX_CONFERENCE_CONNECTED_MEMBERS = 5;
+const isConnected = (leg?: DialpadSession | null) => Boolean(
+  leg && (leg.hasAnswered || ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase())),
+);
 
 const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | null) => {
   const conferenceMembers = Array.isArray(targetSession?.conferenceData?.conference_members)
@@ -32,8 +37,10 @@ const getConnectedConferenceMembersCount = (targetSession?: DialpadSession | nul
   return conferenceMembers.filter((conferenceMember: any) => !conferenceMember?.left).length;
 };
 
-const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
+const DialpadMergeList = ({ onBack, onMergeCanceled, onMergeStart, session }: DialpadMergeListProps) => {
   const { sessions, activeSessionId } = useDialpad();
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const [isMerging, setIsMerging] = useState(false);
@@ -43,14 +50,13 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   const currentSessionId = session?.id || activeSessionId;
   const currentSession = currentSessionId ? sessions[currentSessionId] : null;
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
-  const isCurrentSessionConnected = Boolean(
-    currentSession && ['accepted', 'confirmed'].includes(currentSession.status),
-  );
+  const isCurrentSessionConnected = isConnected(currentSession);
 
   const otherLiveSessions = useMemo(
     () =>
       Object.values(sessions)
         .filter((session) => !['ended', 'failed'].includes(session.status))
+        .filter(isConnected)
         .filter((session) => session.id !== currentSessionId)
         .sort((left, right) => right.startedAt - left.startedAt),
     [currentSessionId, sessions],
@@ -73,7 +79,7 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
   };
 
   const handleMerge = (targetSession: DialpadSession) => {
-    if (isMerging) return;
+    if (isMerging || !isConnected(currentSession) || !isConnected(targetSession)) return;
     const normalizedTarget = normalizeMergeTarget(getDisplayNumber(targetSession));
     if (!normalizedTarget) return;
     const connectedConferenceMembers = Math.max(
@@ -106,49 +112,33 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
       user?.user_info?.extension || user?.sip_credentials?.extension || user?.extension || '',
     ).trim();
 
-    // The switch needs one leg of each call: it moves that leg together with
-    // whoever it is bridged to. For a call this phone dialled the record carries
-    // the phone's own leg as call_uuid and often no b_leg_uuid at all, so until
-    // 5 Sep 2026 both ids went out empty, the server logged "missing UUIDs" and
-    // nothing happened while this panel closed as if the merge had worked.
-    const legOf = (live: any) => String(live?.b_leg_uuid || live?.call_uuid || '').trim();
-    // The phone always knows each call's SIP Call-ID (X-cid for calls it
-    // received); the server can resolve its own leg from that when the live
-    // record never arrived, which is the normal case for plain browser calls.
-    const sipIdOf = (s: DialpadSession | null | undefined) =>
-      String(
-        s?.liveCallData?.sip_call_id ||
-          getHeaderFirstValue(s?.headers, 'x-cid') ||
-          getHeaderFirstValue(s?.headers, 'call-id') ||
-          '',
-      ).trim();
-    const anchorSession = session || currentSession;
-    const payload = {
-      confId: conferenceId || targetSession?.conferenceData?.conference_id || '',
-      callerUniqueId: legOf(session?.liveCallData) || legOf(currentSession?.liveCallData),
-      childUniqueId: targetSession?.conferenceData?.conference_id
-        ? String(currentSession?.liveCallData?.call_uuid || '')
-        : legOf(targetSession?.liveCallData) ||
-          (currentSession?.liveCallData?.direction === 'inbound'
-            ? String(currentSession?.liveCallData?.call_uuid || '')
-            : legOf(currentSession?.liveCallData)),
-      callerSipCallId: sipIdOf(anchorSession),
-      childSipCallId: sipIdOf(targetSession),
-      direction: currentSession?.liveCallData?.direction,
+    /* The payload lives in merge-payload.ts so that "add someone to this call"
+       uses the same proven builder rather than a second copy of this logic. */
+    const { payload, error } = buildConferenceMergePayload({
+      anchorSession: session || currentSession,
+      currentSession,
+      targetSession,
+      conferenceId,
       conferenceOwner,
-    };
+    });
 
-    const callerKey = payload.callerUniqueId || payload.callerSipCallId;
-    const childKey = payload.childUniqueId || payload.childSipCallId;
-    if (!callerKey || !childKey || callerKey === childKey) {
+    if (error || !payload) {
       setIsMerging(false);
       setMergingSessionId(null);
       handleAlert({
-        text: 'These calls cannot be merged yet: the switch has not reported both call ids. Try again in a moment.',
+        text: error || 'These calls cannot be merged yet.',
         type: 'error',
       });
       return;
     }
+    if (!socketEventsManager) {
+      setIsMerging(false);
+      setMergingSessionId(null);
+      handleAlert({ text: 'The call service is unavailable. Try again when it reconnects.', type: 'error' });
+      return;
+    }
+
+    onMergeStart?.();
 
     setAddedMergeTargets((previousState) => ({
       ...previousState,
@@ -156,7 +146,22 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
     }));
 
     mergeTimeoutRef.current = setTimeout(() => {
-      // the tick stays marked only while the switch has not refused the merge
+      const latestCurrent = sessionsRef.current[currentSessionId || ''];
+      const latestTarget = sessionsRef.current[targetSession.id];
+      const ready = (leg?: DialpadSession) => Boolean(
+        leg && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
+      );
+      if (!ready(latestCurrent) || !ready(latestTarget)) {
+        setIsMerging(false);
+        setMergingSessionId(null);
+        onMergeCanceled?.();
+        onBack();
+        handleAlert({ text: 'A call changed before Merge started. The merge was canceled.', type: 'error' });
+        return;
+      }
+            // the tick stays marked only while the switch has not refused the merge
+      const callerKey = payload.callerUniqueId || payload.callerSipCallId;
+      const childKey = payload.childUniqueId || payload.childSipCallId;
       registerCallControlRollback({
         event: 'add-call-conf',
         targets: [callerKey, childKey, payload.callerUniqueId, payload.childUniqueId],
@@ -167,8 +172,7 @@ const DialpadMergeList = ({ onBack, session }: DialpadMergeListProps) => {
             return nextState;
           }),
       });
-      socketEventsManager?.emit('add-call-conf', {
-        data: payload,
+      socketEventsManager.emit('add-call-conf', {        data: payload,
       });
       setIsMerging(false);
       setMergingSessionId(null);

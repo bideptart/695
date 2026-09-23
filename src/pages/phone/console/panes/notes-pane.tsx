@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import { addDispositionInLeadContatc, getCallQueueNotesList } from '@/services/api';
@@ -129,13 +129,21 @@ const NoteCard = ({ note }: { note: any }) => {
 const NotesPane = ({
   session,
   selectedCall,
+  focusRequestAt,
 }: {
   session: DialpadSession | null;
   selectedCall?: ConsoleCallRow | null;
+  focusRequestAt?: number;
 }) => {
   const { user } = useUser();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!focusRequestAt) return;
+    composerRef.current?.focus();
+  }, [focusRequestAt]);
 
   const phone = String(session?.remoteNumber || selectedCall?.number || '').trim();
   const sipCallId =
@@ -345,6 +353,7 @@ const NotesPane = ({
       <div className="askdock">
         <div className="askrow">
           <textarea
+            ref={composerRef}
             rows={1}
             placeholder="Write a note about this call…"
             value={draft}

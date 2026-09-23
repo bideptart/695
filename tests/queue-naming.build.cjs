@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/queue-naming.ts
 var queue_naming_exports = {};
 __export(queue_naming_exports, {
   FULL_PREFIX: () => FULL_PREFIX,
@@ -29,22 +31,22 @@ __export(queue_naming_exports, {
   tidyName: () => tidyName
 });
 module.exports = __toCommonJS(queue_naming_exports);
-const INBOUND_PREFIX = "Inbound";
-const PREFIX_SEPARATOR = " - ";
-const FULL_PREFIX = `${INBOUND_PREFIX}${PREFIX_SEPARATOR}`;
-const QUEUE_NAME_MAX_LENGTH = 50;
-const TYPED_NAME_MIN_LENGTH = 2;
-const PREFIX_PATTERN = new RegExp(`^${INBOUND_PREFIX}\\s*-\\s*`, "i");
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
-const tidyName = (raw) => String(raw ?? "").replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
-const hasInboundPrefix = (raw) => PREFIX_PATTERN.test(tidyName(raw));
-const stripInboundPrefix = (raw) => tidyName(tidyName(raw).replace(PREFIX_PATTERN, ""));
-const buildQueueName = (raw) => {
+var INBOUND_PREFIX = "Inbound";
+var PREFIX_SEPARATOR = " - ";
+var FULL_PREFIX = `${INBOUND_PREFIX}${PREFIX_SEPARATOR}`;
+var QUEUE_NAME_MAX_LENGTH = 50;
+var TYPED_NAME_MIN_LENGTH = 2;
+var PREFIX_PATTERN = new RegExp(`^${INBOUND_PREFIX}\\s*-\\s*`, "i");
+var CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+var tidyName = (raw) => String(raw ?? "").replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
+var hasInboundPrefix = (raw) => PREFIX_PATTERN.test(tidyName(raw));
+var stripInboundPrefix = (raw) => tidyName(tidyName(raw).replace(PREFIX_PATTERN, ""));
+var buildQueueName = (raw) => {
   const typed = stripInboundPrefix(raw);
   if (!typed) return "";
   return `${FULL_PREFIX}${typed}`;
 };
-const checkQueueName = (raw) => {
+var checkQueueName = (raw) => {
   const typed = stripInboundPrefix(raw);
   if (!typed) {
     return { ok: false, reason: "Give this queue a name, so it can be told apart in reports." };
@@ -64,3 +66,16 @@ const checkQueueName = (raw) => {
   }
   return { ok: true };
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  FULL_PREFIX,
+  INBOUND_PREFIX,
+  PREFIX_SEPARATOR,
+  QUEUE_NAME_MAX_LENGTH,
+  TYPED_NAME_MIN_LENGTH,
+  buildQueueName,
+  checkQueueName,
+  hasInboundPrefix,
+  stripInboundPrefix,
+  tidyName
+});

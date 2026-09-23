@@ -1,12 +1,7 @@
-var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __commonJS = (cb, mod) => function __require() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
-};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -19,50 +14,7 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
-  mod
-));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-// tests/company-settings-stubs/api.cjs
-var require_api = __commonJS({
-  "tests/company-settings-stubs/api.cjs"(exports2, module2) {
-    var call = (name, ...args) => {
-      const api = globalThis.__mcmApi || {};
-      (globalThis.__mcmCalls = globalThis.__mcmCalls || []).push({ name, args });
-      const handler = api[name];
-      if (typeof handler !== "function") {
-        return Promise.reject(new Error(`no stub for ${name}`));
-      }
-      return Promise.resolve().then(() => handler(...args));
-    };
-    module2.exports = {
-      getTemplateList: (...args) => call("getTemplateList", ...args),
-      upsertTemplate: (...args) => call("upsertTemplate", ...args),
-      listCompanySettings: (...args) => call("listCompanySettings", ...args),
-      getCompanySettingsSection: (...args) => call("getCompanySettingsSection", ...args),
-      saveCompanySettingsSection: (...args) => call("saveCompanySettingsSection", ...args),
-      getCompanySettingsHistory: (...args) => call("getCompanySettingsHistory", ...args)
-    };
-  }
-});
-
-// tests/company-settings-stubs/utils.cjs
-var require_utils = __commonJS({
-  "tests/company-settings-stubs/utils.cjs"(exports2, module2) {
-    module2.exports = {
-      handleAlert: ({ text, type }) => {
-        (globalThis.__mcmToasts = globalThis.__mcmToasts || []).push({ text, type });
-        return null;
-      }
-    };
-  }
-});
 
 // src/lib/company-rule-flags.ts
 var company_rule_flags_exports = {};
@@ -79,17 +31,7 @@ __export(company_rule_flags_exports, {
 });
 module.exports = __toCommonJS(company_rule_flags_exports);
 
-// src/lib/company-policy.ts
-var import_react_query = require("@tanstack/react-query");
-
-// src/lib/company-defaults.ts
-var import_api2 = __toESM(require_api(), 1);
-var import_utils = __toESM(require_utils(), 1);
-
-// src/lib/company-settings-api.ts
-var import_api = __toESM(require_api(), 1);
-
-// src/lib/company-policy.ts
+// src/lib/company-policy-fields.ts
 var POLICY_FIELDS = {
   voicemail: "voicemail_pin.override",
   recording: "recording.override",

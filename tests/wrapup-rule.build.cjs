@@ -15,15 +15,21 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/wrapup-rule.ts
 var wrapup_rule_exports = {};
 __export(wrapup_rule_exports, {
+  UNLABELLED_WRAPUP_OUTCOME: () => UNLABELLED_WRAPUP_OUTCOME,
   WRAPUP_DEFAULT_MODE: () => WRAPUP_DEFAULT_MODE,
   WRAPUP_MODES: () => WRAPUP_MODES,
+  holdsForLabel: () => holdsForLabel,
+  maySkipWrapup: () => maySkipWrapup,
   readWrapupMode: () => readWrapupMode,
+  systemOutcomeOnTimeout: () => systemOutcomeOnTimeout,
   wrapupVerdict: () => wrapupVerdict
 });
 module.exports = __toCommonJS(wrapup_rule_exports);
-const WRAPUP_MODES = {
+var WRAPUP_MODES = {
   /** The agent may leave whenever they like. */
   OPTIONAL: "OPTIONAL",
   /** They must label the call, and nothing hurries them. */
@@ -35,14 +41,21 @@ const WRAPUP_MODES = {
   /** No wrap-up at all unless the agent asks for one. */
   AGENT_REQUESTED: "AGENT_REQUESTED"
 };
-const WRAPUP_DEFAULT_MODE = WRAPUP_MODES.MANDATORY_TIMEOUT;
-const KNOWN = new Set(Object.values(WRAPUP_MODES));
-const readWrapupMode = (raw) => {
+var WRAPUP_DEFAULT_MODE = WRAPUP_MODES.MANDATORY_TIMEOUT;
+var KNOWN = new Set(Object.values(WRAPUP_MODES));
+var readWrapupMode = (raw) => {
   const text = String(raw ?? "").trim().toUpperCase();
   return KNOWN.has(text) ? text : WRAPUP_DEFAULT_MODE;
 };
-const outOfTime = (state) => state.totalSeconds > 0 && state.elapsedSeconds >= state.totalSeconds;
-const wrapupVerdict = (state) => {
+var holdsForLabel = (raw) => readWrapupMode(raw) === WRAPUP_MODES.MANDATORY;
+var maySkipWrapup = (raw) => readWrapupMode(raw) === WRAPUP_MODES.OPTIONAL;
+var UNLABELLED_WRAPUP_OUTCOME = "No Disposition";
+var systemOutcomeOnTimeout = (raw) => {
+  const mode = readWrapupMode(raw);
+  return mode === WRAPUP_MODES.MANDATORY_TIMEOUT || mode === WRAPUP_MODES.MANDATORY_FORCED_TIMEOUT ? UNLABELLED_WRAPUP_OUTCOME : null;
+};
+var outOfTime = (state) => state.totalSeconds > 0 && state.elapsedSeconds >= state.totalSeconds;
+var wrapupVerdict = (state) => {
   const mode = readWrapupMode(state.mode);
   const needsLabel = "Choose how the call went before you finish.";
   if (mode === WRAPUP_MODES.AGENT_REQUESTED && !state.requested) {
@@ -95,3 +108,14 @@ const wrapupVerdict = (state) => {
     blockedReason: labelled || expired ? "" : needsLabel
   };
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  UNLABELLED_WRAPUP_OUTCOME,
+  WRAPUP_DEFAULT_MODE,
+  WRAPUP_MODES,
+  holdsForLabel,
+  maySkipWrapup,
+  readWrapupMode,
+  systemOutcomeOnTimeout,
+  wrapupVerdict
+});

@@ -34,6 +34,7 @@ __export(pricing_cards_exports, {
   costFor: () => costFor,
   ctasFor: () => ctasFor,
   describeRungCollision: () => describeRungCollision,
+  enterpriseCard: () => enterpriseCard,
   initialProduct: () => initialProduct,
   maxSavingPct: () => maxSavingPct,
   minSeats: () => minSeats,
@@ -58,7 +59,8 @@ __export(pricing_cards_exports, {
   tierBadge: () => tierBadge,
   tierLabel: () => tierLabel,
   trialDays: () => trialDays,
-  visibleProducts: () => visibleProducts
+  visibleProducts: () => visibleProducts,
+  withEnterprise: () => withEnterprise
 });
 module.exports = __toCommonJS(pricing_cards_exports);
 var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
@@ -323,6 +325,16 @@ var orderPlans = (plans) => {
   });
 };
 var plansForProduct = (plans, product) => orderPlans(plans).filter((p) => productOf(p) === product);
+var enterpriseCard = (product) => ({
+  uuid: `enterprise-${product.toLowerCase()}`,
+  plan_name: "Enterprise",
+  description: "For larger teams that buy on a contract rather than a card.",
+  billing_model: "QUOTE",
+  product_line: product,
+  licenses: null,
+  cost: null
+});
+var withEnterprise = (shown, product) => !shown.length || shown.some((p) => billingModelOf(p) === "QUOTE") ? shown : [...shown, enterpriseCard(product)];
 var cardColumns = (count, max = 4) => {
   const n = Math.max(1, Math.floor(count || 0));
   const cap = Math.max(1, Math.floor(max));
@@ -421,6 +433,7 @@ var ctasFor = (plan, cycle, base) => {
   costFor,
   ctasFor,
   describeRungCollision,
+  enterpriseCard,
   initialProduct,
   maxSavingPct,
   minSeats,
@@ -445,5 +458,6 @@ var ctasFor = (plan, cycle, base) => {
   tierBadge,
   tierLabel,
   trialDays,
-  visibleProducts
+  visibleProducts,
+  withEnterprise
 });
