@@ -513,6 +513,27 @@ table.g.clist th,table.g.clist td{padding-left:10px;padding-right:10px}
 table.g.clist td:last-child{min-width:54px}
 .rowmenu .menu.up{top:auto;bottom:34px}
 
+/* campaign table: headings on one line, cells centred vertically */
+.rowmenu .dots svg{transform:rotate(90deg)}
+table.g.clist th{white-space:nowrap;vertical-align:middle;padding-top:12px;padding-bottom:12px}
+table.g.clist td{vertical-align:middle}
+table.g.clist th:first-child,table.g.clist td:first-child{text-align:center;width:40px}
+table.g.clist th:last-child{text-align:right}
+.clist th .thsort{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.clist th.r .thsort{justify-content:flex-end}
+.clist th .sarr{font-size:10px;line-height:1;opacity:.4;margin-left:0}
+.clist th .thsort.on .sarr{opacity:1}
+.clist th .thsort:hover .sarr{opacity:.85}
+.clist .cname{align-items:center}
+.clist .sub.health{max-width:200px}
+.clist td:nth-child(7){text-align:left}
+table.g.clist th:nth-child(7){white-space:normal}
+.clist th:nth-child(7) .thsort{flex-wrap:wrap;row-gap:2px}
+@media (max-width:1340px){table.g.clist th{white-space:normal}.clist th .thsort{flex-wrap:wrap;row-gap:2px}}
+.clist td:nth-child(3){min-width:134px}
+.clist td:nth-child(3) .sub{white-space:nowrap}
+@media (max-width:1340px){.clist td:nth-child(3){min-width:118px}.clist td:nth-child(3) .sub{white-space:normal}}
+
 </style>
 </head>
 <body>
@@ -720,7 +741,7 @@ function aList(){
  const rows=CAMPS.map((c,i)=>[c,i]).filter(([c])=>(S.lstat==='all'||c.st===S.lstat)&&(S.lmode==='all'||c.mode===S.lmode));
  const SORTV={n:c=>c.n.toLowerCase(),prog:c=>prog(c),att:c=>c.att,con:c=>c.con,ab:c=>c.con?abr(c):-1,prio:c=>c.prio||0,st:c=>stWord[c.st]};
  if(S.csk&&SORTV[S.csk]){ const f=SORTV[S.csk],d=S.csd==='asc'?1:-1; rows.sort((x,y)=>{const a=f(x[0]),b=f(y[0]);return (a<b?-1:a>b?1:0)*d;}); }
- const th=(k,label,cls)=>'<th'+(cls?' class="'+cls+'"':'')+' aria-sort="'+(S.csk===k?(S.csd==='asc'?'ascending':'descending'):'none')+'"><button class="thsort'+(S.csk===k?' on':'')+'" data-act="sort-'+k+'" title="Sort '+(S.csk===k&&S.csd==='asc'?'descending':'ascending')+'">'+label+'<span class="sarr">'+(S.csk===k?(S.csd==='asc'?'▲':'▼'):'▲▼')+'</span></button></th>';
+ const th=(k,label,cls)=>'<th'+(cls?' class="'+cls+'"':'')+' aria-sort="'+(S.csk===k?(S.csd==='asc'?'ascending':'descending'):'none')+'"><button class="thsort'+(S.csk===k?' on':'')+'" data-act="sort-'+k+'" title="Sort '+(S.csk===k&&S.csd==='asc'?'descending':'ascending')+'">'+label+'<span class="sarr" aria-hidden="true">'+(S.csk===k?(S.csd==='asc'?'▲':'▼'):'↕')+'</span></button></th>';
  const segS=[['all','All'],['run','Running'],['paused','Paused'],['new','Not started'],['done','Completed']];
  const segM=['all','Preview','Progressive','Predictive','Agentless','Inbound'];
  const body={
