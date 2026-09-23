@@ -676,9 +676,10 @@ export const reachesQueue = (
 /**
  * **UNRESOLVED, and named here so it is not decided by accident.**
  *
- * A call queue carries no location. So an office admin's contact-centre reach
- * cannot be derived, and this model widens MANAGER to the whole company for
- * queue decisions. That is wider than the reference product, where an Office
+ * A call queue carries no location, and no group either. So neither an office
+ * admin's nor a department admin's contact-centre reach can be derived, and
+ * this model widens MANAGER **and SUB-ADMIN** to the whole company for queue
+ * decisions. That is wider than the reference product, where an Office
  * Admin administers one office.
  *
  * Three ways out, none chosen here: give a queue a `site_uuid`; derive the
@@ -1227,6 +1228,19 @@ export interface EffectiveQueueScope {
  *                          in my offices" cannot be computed. Widened to the
  *                          company deliberately and visibly rather than
  *                          guessed narrow and wrong.
+ *   SUB-ADMIN              the same, for the same reason and with the same
+ *                          gap. A SUB-ADMIN's stored scope is a list of GROUPS
+ *                          (`adminScopeLevelFor` in role-model.ts), and a queue
+ *                          carries no group any more than it carries a
+ *                          location. **This row was missing until 23 September
+ *                          2026**, so a SUB-ADMIN fell through to the
+ *                          fail-closed default below and reached NO contact
+ *                          centre: on 181 they could not edit a queue, and
+ *                          could not create one either. SUB-ADMIN is in
+ *                          ADMIN_ROLES, the live `workdayColumnForRole` gives
+ *                          it the same column as MANAGER, and the users table
+ *                          holds 75 of them - so the omission refused a company
+ *                          administrator while 4,011 MANAGERs went through.
  *   CONTACT-CENTER-ADMIN   the queues written in their stored scope. Nothing
  *                          stored -> an EMPTY list. Fail closed: a contact
  *                          centre admin with no contact centre administers
@@ -1240,7 +1254,7 @@ export interface EffectiveQueueScope {
  */
 export const effectiveQueueScope = (input: EffectiveQueueScopeInput): EffectiveQueueScope => {
   const role = normaliseRole(input?.role);
-  if (role === 'ADMIN' || role === 'MANAGER') {
+  if (role === 'ADMIN' || role === 'MANAGER' || role === 'SUB-ADMIN') {
     return { queue_uuids: null, source: 'role-default', companyWide: true };
   }
   if (role === 'CONTACT-CENTER-ADMIN') {

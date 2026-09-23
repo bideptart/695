@@ -1,8 +1,8 @@
 # Nobody could create a call queue — what broke and what fixes it
 
-**Status: DEPLOYED to 104.194.8.181, 23 September 2026 11:23 UTC. Not merged.
+**Status: DEPLOYED to 104.194.8.181 — part one 11:23 UTC, part two 11:41 UTC.
 Not LIVE VERIFIED until a queue is created through the real website.**
-Branch `fix/queue-create-scope-20260923`.
+Merged to `main`. Two faults, found one after the other; part two is below.
 
 ## What you saw
 
@@ -127,3 +127,85 @@ pm2 reload default-api
 **Rollback:** `bash rollback-queue-create-scope.sh --apply`, then
 `pm2 reload default-api`. Rolling back means nobody can create a queue again —
 it is the right move only if this change breaks something worse.
+
+
+---
+
+# Part two: the role that could not reach any contact centre
+
+After part one went live, the same person saw a different message:
+
+> You can change your own contact centres, but not create a new one.
+
+## Why
+
+That sentence is part one's refusal for somebody whose reach is limited to
+particular contact centres. It fired because the guard did not recognise their
+role at all.
+
+The guard works out "which contact centres does this person reach" from a list
+of roles: ADMIN, MANAGER, CONTACT-CENTER-ADMIN, SUPERVISOR. Anything else gets
+an empty list, which is the right default for a role nobody has thought about.
+
+**SUB-ADMIN was not on that list**, and SUB-ADMIN is one of this platform's
+three administrator roles. The users table on 181 holds 84 ADMINs, 4,011
+MANAGERs, **75 SUB-ADMINs** and 28 AGENTs. The live permission table gives
+SUB-ADMIN the same column as MANAGER, so they passed the first half of the
+check and were then refused every contact centre by the second.
+
+So since **22 September** a SUB-ADMIN could not edit a queue either — they were
+told "That contact centre is not one of yours" about queues they administer.
+That was live for a day before anybody hit it, and it is not caused by part one.
+
+Driven against the guard file the live process had loaded:
+
+| Role | Create | Edit |
+|---|---|---|
+| ADMIN | reaches the handler | reaches the handler |
+| MANAGER | reaches the handler | reaches the handler |
+| **SUB-ADMIN** | **403** | **403** |
+| AGENT | 403 (refused on the role — the control) | 403 (refused on the role) |
+
+## The fix, and the widening it admits to
+
+SUB-ADMIN joins ADMIN and MANAGER as company-wide for contact-centre decisions.
+
+That is a genuine widening and it is stated rather than hidden. A SUB-ADMIN is
+a department admin: their stored scope is a list of **groups**, and a MANAGER's
+is a list of **locations**. A queue record carries neither, so "the queues in my
+groups" is a question the data cannot answer today. The model already records
+this for MANAGER (`MANAGER_QUEUE_SCOPE_IS_UNRESOLVED`); SUB-ADMIN now sits
+beside it for the same reason. Closing it properly means giving a queue a
+location or a group, which is a schema change and your decision.
+
+Failing closed was tried by accident for a day: it refused the administrator,
+not an attacker.
+
+**Where the tenant boundary is.** This guard does not check which company a
+named queue belongs to — for any company-wide role, including ADMIN, and that
+has been true since the guard went on. The write is refused one layer down:
+campaign-api's `queue/upsert` takes `company_uuid` from the verified token and
+filters `{ _id, company_uuid }`, so another company's queue matches nothing.
+Read off the live bundle and asserted in the harness for ADMIN and SUB-ADMIN
+together, so it reads as a property of the layer rather than something
+SUB-ADMIN gained.
+
+## Tested
+
+* `bash backend-patches/contact-center-authz/tests/verify-queue-role-reach.sh`
+  — 6 checks before (SUB-ADMIN refused, the other three as expected) and 6
+  after, 0 failed.
+* 187 + 362 + 458 + 109 checks across the model, wiring, authorisation and
+  lifecycle tests. `npm run test:core` passed. `tsc` clean.
+
+## Deployed
+
+`patch_queue_role_reach.py --apply` wrote the guard at **11:41:05 UTC** behind
+`.bak-queuereach-20260923-114105`; `pm2 reload default-api` at **11:41:11 UTC**,
+so the process is newer than the file. Restarts 235 → 236, no crash loop. The
+file now running was then driven again: ADMIN, MANAGER and SUB-ADMIN all reach
+the handler for create and edit; AGENT is still refused.
+
+**Rollback:** `bash rollback-queue-role-reach.sh --apply` then
+`pm2 reload default-api`. That would lock those 75 accounts out of contact
+centres again.

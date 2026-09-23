@@ -376,4 +376,44 @@ eq(decideQueueWrite([], adminScope, 'required', { isSelf: true }).status, 422,
 eq(decideQueueWrite([], adminScope, 'required-or-create').scope, null,
   '7.13 a company-wide creator is scoped to null — every queue, which is NOT the same as []');
 
+/* ---------------------------------------------------------------------- */
+/* 8. SUB-ADMIN reaches its own company's contact centres                   */
+/* ---------------------------------------------------------------------- */
+
+/* The roles the users table on 181 actually holds are ADMIN (84), MANAGER
+   (4,011), SUB-ADMIN (75) and AGENT (28). SUB-ADMIN was missing from
+   effectiveQueueScope, so it fell through to the fail-closed default and
+   reached NO contact centre - while the live workdayColumnForRole gives it the
+   same column as MANAGER, so it passed the role half first. The result on
+   screen was "That contact centre is not one of yours" about a queue the
+   person administers. Each assertion below is paired with the control that
+   makes it mean something. */
+
+const REAL_ROLES = ['ADMIN', 'MANAGER', 'SUB-ADMIN', 'AGENT'];
+eq(REAL_ROLES.map((role) => effectiveQueueScope({ role }).companyWide),
+  [true, true, true, false],
+  '8.1 the three administrator roles are company-wide for queues; an AGENT is not');
+eq(effectiveQueueScope({ role: 'SUB-ADMIN' }).queue_uuids, null,
+  '8.2 SUB-ADMIN reaches every queue in its own company - null, not []');
+eq(effectiveQueueScope({ role: 'AGENT' }).queue_uuids, [],
+  '8.3 CONTROL: an AGENT still reaches nothing, so 8.2 is not "everybody passes"');
+eq(effectiveQueueScope({ role: 'SUB_ADMIN' }).companyWide, true,
+  '8.4 the underscore spelling normalises to the same role');
+
+/* A stored GROUP scope must not narrow a queue decision, because a queue
+   carries no group. Stated as a test so the widening cannot be undone by
+   accident and called a fix. */
+eq(effectiveQueueScope({ role: 'SUB-ADMIN', stored: { level: 'group', group_uuids: ['g-1'] } }).companyWide,
+  true,
+  '8.5 a stored group scope does not narrow it - a queue carries no group');
+
+const subAdmin = effectiveQueueScope({ role: 'SUB-ADMIN' });
+ok(decideQueueWrite([], subAdmin, 'required-or-create').ok,
+  '8.6 so a SUB-ADMIN may create a contact centre');
+ok(decideQueueWrite([SALES], subAdmin, 'required-or-create').ok,
+  '8.7 ... and may edit one, which is what broke on the live platform first');
+eq(decideQueueWrite([SALES], effectiveQueueScope({ role: 'AGENT' }), 'required-or-create').outcome,
+  'not-attached-to-queue',
+  '8.8 CONTROL: a role with no reach is still refused the same edit');
+
 console.log(`contact-centre QUEUE-LEVEL authorisation (S-3 correction): ${checks} checks passed.`);

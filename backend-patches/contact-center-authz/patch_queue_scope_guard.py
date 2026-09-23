@@ -186,11 +186,19 @@ GUARD_BLOCK = r"""
  * it. Mirrors effectiveQueueScope in the website's src/lib/contact-center-roles.ts,
  * which is the tested half. Keep the two in step.
  *
- *   ADMIN / MANAGER        null -> every queue in their own company.
- *                          MANAGER is company-wide because a queue carries no
+ *   ADMIN / MANAGER /      null -> every queue in their own company.
+ *   SUB-ADMIN              MANAGER is company-wide because a queue carries no
  *                          location, so "the queues in my offices" cannot be
- *                          computed. A STATED GAP, widened visibly rather than
- *                          guessed narrow and wrong.
+ *                          computed. SUB-ADMIN is company-wide for the same
+ *                          reason: its stored scope is a list of GROUPS, and a
+ *                          queue carries no group either. A STATED GAP, widened
+ *                          visibly rather than guessed narrow and wrong.
+ *                          SUB-ADMIN was missing here until 23 Sep 2026, and
+ *                          the live workdayColumnForRole gives it the same
+ *                          column as MANAGER - so it passed the role half and
+ *                          was then refused every contact centre, which read
+ *                          on screen as "that contact centre is not one of
+ *                          yours" on a queue the person administers.
  *   CONTACT-CENTER-ADMIN   the queues on their stored admin_scope. Nothing
  *                          stored -> an EMPTY list. Fail closed.
  *   SUPERVISOR             the queues they BELONG to, never a stored key.
@@ -222,7 +230,7 @@ const mcmNormaliseRole = (value) =>
 
 const mcmEffectiveQueueScope = (role, storedScope, memberQueueUuids) => {
     const key = mcmNormaliseRole(role);
-    if (key === "ADMIN" || key === "SUPER-ADMIN" || key === "MANAGER") {
+    if (key === "ADMIN" || key === "SUPER-ADMIN" || key === "MANAGER" || key === "SUB-ADMIN") {
         return { queue_uuids: null, companyWide: true };
     }
     if (key === "CONTACT-CENTER-ADMIN") {
