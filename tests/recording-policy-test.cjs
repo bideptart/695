@@ -19,6 +19,7 @@ const {
   shouldRecord,
   effectiveRecordingMode,
   willThisCallRecord,
+  recordingControlState,
 } = require('./recording-policy.build.cjs');
 
 let passed = 0;
@@ -97,6 +98,17 @@ ok('THE BADGE MUST NOW READ ON FOR THE OWNER\'S 06:36 CALL', ownerLiveCall.recor
 is('and it says the company decided it', ownerLiveCall.locked, true);
 is('and the reason names the company', ownerLiveCall.reason,
   'Automatic recording is on, set by your company and locked.');
+const ownerControl = recordingControlState({
+  policy: ownerLiveCall,
+  sessionRecording: false,
+  sessionLocked: false,
+});
+is('company automatic recording stays red even if live status has not confirmed it',
+  ownerControl.recording, true);
+is('company automatic recording uses a stable Recording label',
+  ownerControl.buttonLabel, 'Recording');
+is('company automatic recording is not stoppable when policy is locked',
+  ownerControl.locked, true);
 
 /* ------------------------------------------------------------- the rule flags */
 
@@ -171,6 +183,17 @@ const manual = willThisCallRecord({
 });
 ok('pressing Record on a call that is not automatically recorded shows On', manual.recording === true);
 is('and says so', manual.reason, 'You started recording this call.');
+is('manual recording remains stoppable', recordingControlState({ policy: manual }).buttonLabel,
+  'Stop recording');
+
+const manualOff = willThisCallRecord({
+  companyRecording: { automatic: { enabled: false } },
+  officeRecording: null,
+  userRecording: null,
+  direction: 'outbound',
+});
+is('recording off uses the normal Record action',
+  recordingControlState({ policy: manualOff }).buttonLabel, 'Record');
 
 /* ------------------------------------------------------- uncertainty is off */
 

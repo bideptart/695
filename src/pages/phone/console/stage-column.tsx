@@ -10,7 +10,7 @@ import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
-import { willThisCallRecord } from '@/lib/recording-policy';
+import { recordingControlState, willThisCallRecord } from '@/lib/recording-policy';
 import { groupLiveSessions } from '@/lib/console-live-session-groups';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { getDialpadSessionState } from '@/components/dialpad/session-status';
@@ -162,13 +162,12 @@ const CallerBlock = ({
     direction: session?.direction === 'incoming' ? 'inbound' : 'outbound',
     manuallyRecording: Boolean(session?.isRecording),
   });
-  const recordingStatusLabel = session?.isRecording
-    ? 'On'
-    : session?.recordingStatusError
-      ? 'Unavailable'
-      : session?.recordingStatusError === null
-        ? 'Off'
-        : 'Checking…';
+  const recordingControl = recordingControlState({
+    policy: recordingState,
+    sessionRecording: Boolean(session?.isRecording),
+    sessionLocked: Boolean(session?.recordingLocked),
+    pending: session?.recordingPending || null,
+  });
   const shownAs =
     session?.direction === 'incoming'
       ? ''
@@ -236,11 +235,11 @@ const CallerBlock = ({
           <div className="k">Recording</div>
           <div
             className="v"
-            style={{ color: session?.isRecording ? 'var(--crit)' : undefined }}
-            title={session?.recordingStatusError || recordingState.reason}
+            style={{ color: recordingControl.recording ? 'var(--crit)' : undefined }}
+            title={recordingControl.title}
           >
-            {recordingStatusLabel}
-            {session?.isRecording && (session?.recordingLocked || recordingState.locked) ? (
+            {recordingControl.statusLabel}
+            {recordingControl.recording && recordingControl.locked ? (
               <span className="mcm-field-note" style={{ marginLeft: 6 }}>
                 by your company
               </span>
@@ -540,6 +539,11 @@ const StageColumn = ({
   socketEventsManagerRef.current = socketEventsManager;
   const { user } = useUser();
   const { callerName } = useCallerName();
+  const { data: companyDefaults = null } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+    refetchOnWindowFocus: false,
+  });
 
   // same resolution order the dialpad's maxi side panel uses
   const scriptId = String(
@@ -555,6 +559,19 @@ const StageColumn = ({
     () => Object.values(dialpad.sessions || {}).filter((s) => !isTerminalSession(s)),
     [dialpad.sessions],
   );
+  const recordingPolicy = willThisCallRecord({
+    companyRecording: (companyDefaults?.settings as any)?.recording,
+    officeRecording: (user as any)?.site_settings?.recording ?? null,
+    userRecording: (user as any)?.settings?.recording,
+    direction: session?.direction === 'incoming' ? 'inbound' : 'outbound',
+    manuallyRecording: Boolean(session?.isRecording),
+  });
+  const recordingControl = recordingControlState({
+    policy: recordingPolicy,
+    sessionRecording: Boolean(session?.isRecording),
+    sessionLocked: Boolean(session?.recordingLocked),
+    pending: session?.recordingPending || null,
+  });
   const sessionsRef = useRef(dialpad.sessions);
   sessionsRef.current = dialpad.sessions;
 
@@ -1245,7 +1262,7 @@ const StageColumn = ({
           <div className="console-live-bar-label">
             <span className="dot green" />
             <strong>{session?.conferenceData ? 'Conference' : liveSessions.length > 1 ? `${liveSessions.length} calls` : 'Live call'}</strong>
-            {session?.isRecording ? <span className="console-recording-pill">Recording</span> : null}
+            {recordingControl.recording ? <span className="console-recording-pill">Recording</span> : null}
             <small>{callerName(session)} · {mmss(secs)}</small>
           </div>
           <div className="console-live-bar-actions">
@@ -1261,34 +1278,23 @@ const StageColumn = ({
               onClick={() => setDtmfOpen((open) => !open)}>Keypad</button>
             <button
               type="button"
-              disabled={!isCallConnected || Boolean(session?.recordingPending) || Boolean(session?.recordingLocked) || session?.recordingStatusError !== null}
-              className={session?.isRecording ? 'recording' : ''}
-              title={session?.recordingStatusError || (session?.recordingLocked ? 'Recording is required by your company' : undefined)}
+              disabled={!isCallConnected || Boolean(session?.recordingPending) || recordingControl.locked}
+              className={recordingControl.recording ? 'recording' : ''}
+              title={recordingControl.title}
               onClick={() => session && dialpad.toggleRecordingCall(session.id)}
             >
-              {session?.recordingStatusError
-                ? 'Recording unavailable'
-                : session?.recordingStatusError !== null
-                  ? 'Checking recording…'
-                  : session?.recordingPending === 'start'
-                ? 'Starting…'
-                : session?.recordingPending === 'stop'
-                  ? 'Stopping…'
-                  : session?.isRecording
-                    ? 'Stop recording'
-                    : 'Record'}
+              {recordingControl.buttonLabel}
             </button>
-            {liveSessions.length > 1 && !hasConference ? (
+            <button type="button" disabled={!isCallConnected || hasConference}
+              title="Transfer this call" onClick={() => setTransfer({ conference: false })}>Transfer</button>
+            {!hasConference ? (
               <button type="button" className="merge"
                 disabled={mergeBlocked || !canMerge}
-                title={mergeBlocked ? 'Check the two call cards before taking another action' : canMerge ? 'Join everyone in one call' : 'Available when the second call connects'}
+                title={mergeBlocked ? 'Check the two call cards before taking another action' : canMerge ? 'Join both connected calls' : 'Available when two calls are connected'}
                 onClick={mergeCalls}>
                 {mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : 'Merge calls'}
               </button>
-            ) : (
-              <button type="button" disabled={!isCallConnected || hasConference}
-                title="Transfer this call" onClick={() => setTransfer({ conference: false })}>Transfer</button>
-            )}
+            ) : null}
             {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked ? (
               <button type="button" className="transfer-complete" disabled={!canMerge}
                 title={canMerge ? 'Send the original caller to this recipient' : 'Available when the recipient connects'}
@@ -1315,7 +1321,6 @@ const StageColumn = ({
 
         {hasConference ? (
           <>
-            <CallerBlock session={primaryConferenceSession} state={state} secs={secs} />
             {conferenceSessions.map((conferenceSession) => (
               <ConferenceParticipants key={conferenceSession.id} session={conferenceSession} />
             ))}
@@ -1542,7 +1547,7 @@ const StageColumn = ({
             <Ic n="bolt" size={13} /> Line health · this leg
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
-            {lineHealth(session).map((m) => (
+            {lineHealth(session, recordingControl.recording).map((m) => (
               <div key={m.k}>
                 <div
                   style={{

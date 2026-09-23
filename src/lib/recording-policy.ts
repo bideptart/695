@@ -231,6 +231,56 @@ export interface WillRecordResult {
   reason: string;
 }
 
+export interface RecordingControlInput {
+  policy: WillRecordResult;
+  sessionRecording?: boolean;
+  sessionLocked?: boolean;
+  pending?: 'start' | 'stop' | null;
+}
+
+export interface RecordingControlState {
+  recording: boolean;
+  locked: boolean;
+  buttonLabel: string;
+  statusLabel: 'On' | 'Off';
+  title: string;
+}
+
+/**
+ * Present recording from the resolved policy first, then live switch state.
+ *
+ * The status endpoint is useful confirmation, but it is not allowed to erase
+ * an automatic company rule that the same call's dialplan is already applying.
+ * A temporary status failure also must not strand an otherwise permitted
+ * manual Record button; the actual start/stop request still reports failures.
+ */
+export const recordingControlState = ({
+  policy,
+  sessionRecording = false,
+  sessionLocked = false,
+  pending = null,
+}: RecordingControlInput): RecordingControlState => {
+  const recording = Boolean(policy.recording || sessionRecording);
+  const locked = Boolean(sessionLocked || (policy.recording && policy.locked));
+  const buttonLabel = pending === 'start'
+    ? 'Starting…'
+    : pending === 'stop'
+      ? 'Stopping…'
+      : recording
+        ? locked
+          ? 'Recording'
+          : 'Stop recording'
+        : 'Record';
+
+  return {
+    recording,
+    locked,
+    buttonLabel,
+    statusLabel: recording ? 'On' : 'Off',
+    title: locked && recording ? policy.reason : recording ? policy.reason : 'Record this call',
+  };
+};
+
 /**
  * The whole question, answered once, for the call screen.
  *

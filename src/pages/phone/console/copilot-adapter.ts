@@ -679,7 +679,10 @@ export const buildSayNext = (
  * jssip can expose WebRTC stats; until that is plumbed through the context the
  * console reports the codec it knows and marks the rest unavailable.
  * ------------------------------------------------------------------------ */
-export const lineHealth = (session: DialpadSession | null) => [
+export const lineHealth = (
+  session: DialpadSession | null,
+  effectiveRecording = Boolean(session?.isRecording),
+) => [
   {
     k: 'Status',
     v: session?.isOnHold ? 'On hold' : session?.hasAnswered ? 'Connected' : '—',
@@ -687,16 +690,8 @@ export const lineHealth = (session: DialpadSession | null) => [
   },
   {
     k: 'Recording',
-    v: session?.isRecording
-      ? 'On'
-      : session?.recordingStatusError
-        ? 'Unavailable'
-        : session?.recordingStatusError === null
-          ? 'Off'
-          : 'Checking…',
-    source: session?.recordingStatusError === null || session?.isRecording
-      ? 'live' as CopilotSource
-      : 'stub' as CopilotSource,
+    v: effectiveRecording ? 'On' : 'Off',
+    source: 'live' as CopilotSource,
   },
   { k: 'MOS', v: 'n/a', source: 'stub' as CopilotSource },
   { k: 'Jitter', v: 'n/a', source: 'stub' as CopilotSource },

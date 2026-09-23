@@ -4,7 +4,6 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { Ic } from './icons';
 import { initialsOf } from './copilot-adapter';
 
 type ConferenceMember = {
@@ -27,8 +26,6 @@ type ConferenceMember = {
 
 type MemberAction = 'mute' | 'unmute' | 'hold' | 'unhold' | 'drop';
 type PendingAction = { action: MemberAction; expiresAt: number };
-
-const MAX_CONFERENCE_MEMBERS = 5;
 
 const displayName = (m: ConferenceMember) =>
   `${m?.name || m?.username || ''}`.trim() ||
@@ -111,6 +108,10 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
       .filter(Boolean)
       .some((v) => myIdentifiers.has(v));
   const canManageOthers = present.some((m) => m.is_owner === true && isMe(m));
+  /* The agent owns the workspace controls above. This list is the people on
+     the other end of the call, so a two-caller conference stays two equal
+     caller cards after Merge instead of collapsing into one generic call. */
+  const callers = present.filter((member) => !isMe(member));
 
   // Socket commands are requests. Only a fresh conference update can confirm
   // their effect; a timeout leaves the button retryable and tells the agent.
@@ -148,18 +149,22 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
   };
 
   return (
-    <section className="card card-pad console-participants" aria-label="Conference participants">
-      <div className="console-participants-head">
-        <span className="sect-title"><Ic n="users" size={13} /> On this call</span>
-        <span className="console-participants-count">{present.length} of {MAX_CONFERENCE_MEMBERS}</span>
+    <section
+      className="card card-pad console-live-calls console-participants"
+      aria-label="Conference callers"
+    >
+      <div className="console-live-calls-head">
+        <strong>
+          {callers.length === 2 ? 'Both callers · conference' : `${callers.length} caller${callers.length === 1 ? '' : 's'} · conference`}
+        </strong>
+        <span>{callers.length} {callers.length === 1 ? 'caller' : 'callers'}</span>
       </div>
 
-      {!present.length ? (
-        <p className="console-participants-note" role="status">Connecting participants…</p>
-      ) : present.map((member, index) => {
+      {!callers.length ? (
+        <p className="console-participants-note" role="status">Connecting callers…</p>
+      ) : callers.map((member, index) => {
         const uniqueId = String(member.uniqueId || '').trim();
         const name = displayName(member);
-        const mine = isMe(member);
         const muted = mutedOf(member);
         const held = heldOf(member);
         const activeAction = pending[uniqueId]?.action;
@@ -167,61 +172,56 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
         const since = elapsed(joinedMs, nowMs);
         const controlsAvailable = Boolean(uniqueId && conferenceId && canManageOthers && socketEventsManager?.connected);
         return (
-          <div className="console-participant" key={uniqueId || `${name}-${index}`}>
-            <span className="console-participant-av">{initialsOf(name)}</span>
-            <span className="console-participant-id">
-              <span className="console-participant-name">
-                {name}
-                {mine ? <span className="console-participant-tag">You</span> : null}
-                {member.is_owner ? <span className="console-participant-tag">Host</span> : null}
+          <article className="console-live-leg" key={uniqueId || `${name}-${index}`}>
+            <div className="console-live-leg-identity">
+              <span className="console-live-leg-avatar">{initialsOf(name)}</span>
+              <span className="console-live-leg-name">
+                <strong>{name}</strong>
+                <small>
+                  {member.number || member.extension ? <span className="num">{member.number || member.extension}</span> : 'Caller'}
+                  {since ? <span> · {since}</span> : null}
+                  <span> · {index === 0 ? 'First caller' : index === 1 ? 'Second caller' : `Caller ${index + 1}`}</span>
+                </small>
               </span>
-              <span className="console-participant-meta">
-                {member.number || member.extension ? <span className="num">{member.number || member.extension}</span> : null}
-                {since ? <span> · {since}</span> : null}
-                {muted === true ? <span> · Muted</span> : null}
-                {held === true ? <span> · On hold</span> : null}
+              <span className={`console-live-leg-status${held ? ' held' : ''}`}>
+                {held === true ? 'On hold' : muted === true ? 'Muted' : 'In conference'}
               </span>
-            </span>
-            {!mine ? (
-              <span className="console-participant-actions">
-                <button
-                  type="button"
-                  className={`console-participant-btn${muted ? ' muted' : ''}`}
-                  disabled={!controlsAvailable || muted === null || Boolean(activeAction)}
-                  aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
-                  aria-pressed={muted === true}
-                  title={!canManageOthers ? 'Only the conference host can control another person' : muted === null ? 'Waiting for mute status from the call service' : `${muted ? 'Unmute' : 'Mute'} ${name}`}
-                  onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
-                >
-                  <Ic n="micoff" size={13} />
-                  {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
-                </button>
-                <button
-                  type="button"
-                  className={`console-participant-btn${held ? ' held' : ''}`}
-                  disabled={!controlsAvailable || held === null || Boolean(activeAction)}
-                  aria-label={`${held ? 'Resume' : 'Hold'} ${name}`}
-                  aria-pressed={held === true}
-                  title={!canManageOthers ? 'Only the conference host can control another person' : held === null ? 'Waiting for hold status from the call service' : `${held ? 'Resume' : 'Hold'} ${name}`}
-                  onClick={() => controlMember(member, held ? 'unhold' : 'hold')}
-                >
-                  <Ic n="pause" size={13} />
-                  {activeAction === 'hold' ? 'Holding…' : activeAction === 'unhold' ? 'Resuming…' : held ? 'Resume' : 'Hold'}
-                </button>
-                <button
-                  type="button"
-                  className="console-participant-btn danger"
-                  disabled={!controlsAvailable || Boolean(activeAction)}
-                  aria-label={`Hang up ${name}`}
-                  title={!canManageOthers ? 'Only the conference host can hang up another person' : `Hang up ${name} from this call`}
-                  onClick={() => controlMember(member, 'drop')}
-                >
-                  <Ic n="hangup" size={13} />
-                  {activeAction === 'drop' ? 'Hanging up…' : 'Hang up'}
-                </button>
-              </span>
-            ) : null}
-          </div>
+            </div>
+            <div className="console-live-leg-actions">
+              <button
+                type="button"
+                className={muted ? 'muted' : ''}
+                disabled={!controlsAvailable || muted === null || Boolean(activeAction)}
+                aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
+                aria-pressed={muted === true}
+                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : `${muted ? 'Unmute' : 'Mute'} ${name}`}
+                onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
+              >
+                {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
+              </button>
+              <button
+                type="button"
+                className={held ? 'muted' : ''}
+                disabled={!controlsAvailable || held === null || Boolean(activeAction)}
+                aria-label={`${held ? 'Resume' : 'Hold'} ${name}`}
+                aria-pressed={held === true}
+                title={!canManageOthers ? 'Only the conference host can control another caller' : held === null ? 'Waiting for hold status from the call service' : `${held ? 'Resume' : 'Hold'} ${name}`}
+                onClick={() => controlMember(member, held ? 'unhold' : 'hold')}
+              >
+                {activeAction === 'hold' ? 'Holding…' : activeAction === 'unhold' ? 'Resuming…' : held ? 'Resume' : 'Hold'}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={!controlsAvailable || Boolean(activeAction)}
+                aria-label={`Hang up ${name}`}
+                title={!canManageOthers ? 'Only the conference host can hang up another caller' : `Hang up ${name} from this conference`}
+                onClick={() => controlMember(member, 'drop')}
+              >
+                {activeAction === 'drop' ? 'Hanging up…' : 'Hang up this call'}
+              </button>
+            </div>
+          </article>
         );
       })}
     </section>
