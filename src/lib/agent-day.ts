@@ -12,8 +12,10 @@
  * What is exact and what is not:
  *  - time in each state (signed in, on duty, on break by reason, off duty)
  *    is exact: it comes straight from the history rows;
- *  - time on calls is the campaign call log's billsec, so it is exact for
- *    campaign calls and does not include queue or direct calls;
+ *  - time on calls is billsec: the campaign call log's for campaign calls,
+ *    and the tenant's call_history for queue and direct calls, counted once
+ *    each (the same call is in both stores) and only when the call actually
+ *    bridged to somebody;
  *  - wrap-up time is what the browser reported at the end of each wrap-up
  *    (a preview event); with no events it is zero, not a guess;
  *  - adherence needs a schedule to compare against, which does not exist, so

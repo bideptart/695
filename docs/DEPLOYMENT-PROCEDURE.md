@@ -7,6 +7,40 @@ Agreed 18 Sep 2026.
 
 ---
 
+## 0. ⚠️ READ BEFORE RUNNING ANY `apply-*.sh`
+
+**The deploy scripts in this repository do not agree on what happens when you
+run them with no arguments. Check before you type.**
+
+Measured 19 Sep 2026 across 50 scripts:
+
+| Default behaviour | Count |
+|---|---|
+| **Safe** — `--check` dry run, writes nothing | **3** |
+| **Everything else** — assume it applies on sight | **47** |
+
+The three safe ones are `apply-logout-privilege-gate.sh`,
+`apply-direct-media-secret-scope.sh` and `apply-permission-failclosed.sh`.
+
+This is not theoretical. On 19 Sep the programme lead ran
+`apply-ring-strategy-rotation.sh` with no flags **expecting a dry run**, because
+the script used minutes earlier defaulted to one. It did not: it patched
+`dialplan_service.py` and restarted `fs-xml-api` — **the service that routes every
+inbound call** — several seconds before it was meant to. No harm resulted; the
+backup was written in the same operation and calls kept flowing. That was luck.
+
+**Until every script defaults to doing nothing (board P0-21):**
+
+1. **Read the script's header before running it.** Every one states what it
+   touches and whether it restarts anything.
+2. `grep -n 'MODE=check' <script>` — if that finds nothing, assume it applies.
+3. Prefer running with an explicit flag you have chosen, never bare.
+
+Note that "NOT APPLIED" in a script header means *nobody has run it yet* — it is
+a status note, **not** a promise that running it is safe.
+
+---
+
 ## 1. The rules
 
 1. **Nothing deploys without the owner's explicit approval**, for that change,

@@ -1,0 +1,42 @@
+--- a/src/middlewares/PermissionGuard.ts	2026-09-19 09:45:14.981478934 +0000
++++ b/src/middlewares/PermissionGuard.ts	2026-09-19 09:45:15.019479118 +0000
+@@ -68,6 +68,21 @@
+     mode?: PermissionMode;
+ }
+ 
++/* B-NEW-4: the permission gate must FAIL CLOSED. Only the literal word "report"
++ * turns enforcement off; unset, empty or a typo enforces. A missing env var must
++ * never be able to silently disable authorisation platform-wide.
++ *
++ * Deliberately local to this file, and used ONLY for PERMISSION_ENFORCE. The
++ * shared permissionMode() in helpers/permissionTree also serves PLAN_ENFORCE
++ * (NOT set in production) and ADMIN_SCOPE_ENFORCE; flipping their defaults would
++ * make PlanEntitlementGuard start refusing real customer traffic. Do not "tidy"
++ * this by changing permissionMode itself - that is the trap this replaced.
++ *
++ * Per-route `options.mode` overrides are evaluated first and are unaffected, so
++ * the shadow routes keep shadowing. */
++const permissionEnforceMode = (raw: unknown): PermissionMode =>
++    String(raw ?? "").trim().toLowerCase() === "report" ? "report" : "enforce";
++
+ const targetUuids = (raw: unknown): string[] => {
+     const list = Array.isArray(raw) ? raw : [raw];
+     return list.map((item) => String(item ?? "").trim()).filter(Boolean);
+@@ -130,7 +145,7 @@
+ 
+         if (options.when && !options.when(req)) return next();
+ 
+-        const mode = options.mode || permissionMode(process.env.PERMISSION_ENFORCE);
++        const mode = options.mode || permissionEnforceMode(process.env.PERMISSION_ENFORCE);
+         const rawTarget = options.target ? options.target(req) : undefined;
+         const targets = targetUuids(rawTarget);
+         /* "Self" is a single-person route acting on the caller. A bulk route
+@@ -198,7 +213,7 @@
+         if (!auth?.uuid || !auth?.company_uuid) {
+             return res.status(401).json({ success: false, message: "Un-authenticate or deleted User" });
+         }
+-        const mode = permissionMode(process.env.PERMISSION_ENFORCE);
++        const mode = permissionEnforceMode(process.env.PERMISSION_ENFORCE);
+         const targets = targetUuids(target(req));
+         if (!targets.length) return next();
+         try {
