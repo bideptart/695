@@ -321,6 +321,8 @@ interface DialpadContextType {
   ensureSessionContactInfo: (session: DialpadSession | null) => Promise<any | null>;
   refreshSessionContactInfo: (sessionId: string, contactInfo: any) => void;
   updateConferenceDataBySipCallIds: (conferenceData: any) => void;
+  // The calls a merge was just sent for, so the switch's first update can find them.
+  expectConference: (sessionIds: string[]) => void;
   toggleRecordingCall: (sessionId: string) => void;
   sendDtmf: (sessionId: string, tone: string) => void;
   patchSessionAiInfo: (sessionId: string, aiInfo: DialpadSessionAiInfo | null) => void;
@@ -389,6 +391,7 @@ export const DialpadContext = createContext<DialpadContextType>({
   ensureSessionContactInfo: EMPTY_NULL_ASYNC_FN,
   refreshSessionContactInfo: EMPTY_FN,
   updateConferenceDataBySipCallIds: EMPTY_FN,
+  expectConference: EMPTY_FN,
   toggleRecordingCall: EMPTY_FN,
   sendDtmf: EMPTY_FN,
   patchSessionAiInfo: EMPTY_FN,
@@ -3362,6 +3365,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
+  const pendingConferenceRef = useRef<{ sessionIds: string[]; at: number } | null>(null);
+  const expectConference = useCallback((sessionIds: string[]) => {
+    pendingConferenceRef.current = { sessionIds: sessionIds.filter(Boolean), at: Date.now() };
+  }, []);
+
   const updateConferenceDataBySipCallIds = useCallback((conferenceData: any) => {
     const getNormalizedConferenceId = (data: any) =>
       String(data?.conference_id || data?.conferenceId || data?.confID || data?.confId || '')
@@ -3389,11 +3397,38 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     // always include sip_call_ids, but they do retain the conference identifier.
     if (!normalizedConferenceId && !normalizedSipCallIdSet.size) return;
 
+    // The switch names a merge "<legA>_<legB>" and often sends no SIP ids for browser legs.
+    const conferenceLegIds = new Set(normalizedConferenceId.split('_').filter(Boolean));
+    const pending = pendingConferenceRef.current;
+    const pendingIds =
+      pending && Date.now() - pending.at < 30000 ? new Set(pending.sessionIds) : new Set<string>();
+
     setSessions((prev) => {
       let hasChanges = false;
       const nextSessions: Record<string, DialpadSession> = { ...prev };
 
+      const legMatches = (s: DialpadSession) =>
+        [s.liveCallData?.call_uuid, s.liveCallData?.b_leg_uuid, s.liveCallData?.uuid]
+          .map((v) => String(v || '').trim().toLowerCase())
+          .some((v) => v && conferenceLegIds.has(v));
+      const anyMatch = Object.values(prev).some((s) => {
+        const id = String(
+          s.conferenceData?.conference_id || s.conferenceData?.conferenceId || '',
+        )
+          .trim()
+          .toLowerCase();
+        return (normalizedConferenceId && id === normalizedConferenceId) || legMatches(s);
+      });
+
       Object.entries(prev).forEach(([sessionId, currentSession]) => {
+        if (legMatches(currentSession) || (!anyMatch && pendingIds.has(sessionId))) {
+          hasChanges = true;
+          nextSessions[sessionId] = {
+            ...currentSession,
+            conferenceData: { ...(currentSession.conferenceData || {}), ...conferenceData },
+          };
+          return;
+        }
         const currentConferenceId = getNormalizedConferenceId(currentSession.conferenceData);
         const hasMatchingConferenceId =
           Boolean(normalizedConferenceId) && normalizedConferenceId === currentConferenceId;
@@ -3626,6 +3661,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         ensureSessionContactInfo,
         refreshSessionContactInfo,
         updateConferenceDataBySipCallIds,
+        expectConference,
         toggleRecordingCall,
         sendDtmf,
         patchSessionAiInfo,

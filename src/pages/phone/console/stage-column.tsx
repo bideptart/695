@@ -442,6 +442,14 @@ const toTransferTargets = (
     }))
     .filter((target) => target.extension && target.name);
 
+// Live status per extension, as the avatars read it: the switch sends a transfer to an offline person's voicemail.
+type TransferPresence = 'available' | 'call' | 'offline' | string;
+const PRESENCE_RANK: Record<string, number> = { available: 0, call: 1, offline: 3 };
+const presenceLabel = (p: TransferPresence) =>
+  p === 'available' ? 'Available' : p === 'call' ? 'On a call' : p === 'offline' ? 'Offline' : p.charAt(0).toUpperCase() + p.slice(1);
+const presenceColour = (p: TransferPresence) =>
+  p === 'available' ? 'var(--pos, #12b76a)' : p === 'offline' ? 'var(--ink-4, #98a2b3)' : 'var(--warn, #f79009)';
+
 const TransferPanel = ({
   conference,
   direction,
@@ -459,6 +467,16 @@ const TransferPanel = ({
   const { users } = useUsersDirectory();
   const transferPermissions = useTransferPermissions();
   const [query, setQuery] = useState('');
+  const { usersOnlineStatus } = useSocketEvents();
+  const presenceOf = (extension: string): TransferPresence => {
+    const u = Array.isArray(usersOnlineStatus)
+      ? usersOnlineStatus.find((x: any) => String(x?.userId ?? '').trim() === extension)
+      : null;
+    if (!u?.online) return 'offline';
+    if (u.onCall) return 'call';
+    const st = String(u.status || '').toLowerCase();
+    return st && st !== 'online' && st !== 'available' ? st : 'available';
+  };
 
   /* Only fetched while this panel is open, and served from the same react-query
      keys the admin screens use, so an open panel costs no extra request when
@@ -506,13 +524,18 @@ const TransferPanel = ({
           `${t.name} ${t.extension} ${t.meta}`.toLowerCase().includes(q),
         )
       : allTargets;
+    const rank = (t: TransferTarget) =>
+      t.kind === 'person' ? (PRESENCE_RANK[presenceOf(t.extension)] ?? 2) : 0;
     return TRANSFER_KIND_ORDER.map((kind) => ({
       kind,
       /* Capped per group, not overall, so eight people can never push every
          department off the end of the list. */
-      items: matched.filter((t) => t.kind === kind).slice(0, q ? 8 : 4),
+      items: matched
+        .filter((t) => t.kind === kind)
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, q ? 8 : 4),
     })).filter((group) => group.items.length);
-  }, [allTargets, trimmedQuery]);
+  }, [allTargets, trimmedQuery, usersOnlineStatus]);
 
   const target = trimmedQuery;
   const isRawNumber = /^[+0-9*#]{2,}$/.test(target);
@@ -533,6 +556,11 @@ const TransferPanel = ({
       : null;
   const blockedReason = permissionCheck && !permissionCheck.allowed ? permissionCheck.reason : null;
   const canSend = Boolean(target) && !blockedReason;
+  const targetOffline =
+    isInternalExtension &&
+    (!selectedTarget || selectedTarget.kind === 'person') &&
+    Boolean(users?.length) &&
+    presenceOf(target) === 'offline';
 
   /* Offered when we know the destination is a person: a department, a queue or a
      menu has no personal mailbox to leave the caller in - that is the team
@@ -608,6 +636,11 @@ const TransferPanel = ({
                     {item.name}
                   </span>
                   <span className="dres-m">
+                    {item.kind === 'person' ? (
+                      <span style={{ color: presenceColour(presenceOf(item.extension)) }}>
+                        ● {presenceLabel(presenceOf(item.extension))} ·{' '}
+                      </span>
+                    ) : null}
                     {item.meta ? `${item.meta} · ` : ''}
                     {TRANSFER_KIND_LABEL[item.kind]} ·{' '}
                     <span className="num">ext {item.extension}</span>
@@ -641,23 +674,38 @@ const TransferPanel = ({
         </div>
       ) : null}
 
+      {targetOffline ? (
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--warn-ink, #b54708)',
+            background: 'var(--warn-bg, #fffaeb)',
+            borderRadius: 8,
+            padding: '6px 10px',
+          }}
+        >
+          {selectedTarget?.name || `Ext ${target}`} is offline — their phone is not connected.{' '}
+          {conference ? 'They cannot be added until they sign in.' : 'Transfer now will send the caller to their voicemail.'}
+        </div>
+      ) : null}
+
       <div style={{ display: 'flex', gap: 8 }}>
         <button
           type="button"
           className="btn ghost"
           style={{ flex: 1 }}
-          disabled={!canSend}
+          disabled={!canSend || (conference && targetOffline)}
           title={blockedReason || undefined}
           onClick={() => send('transfer_now')}
         >
           <Ic n="transfer" />
-          {conference ? 'Add now' : 'Transfer now'}
+          {conference ? 'Add now' : targetOffline ? 'Transfer to voicemail' : 'Transfer now'}
         </button>
         <button
           type="button"
           className="btn primary"
           style={{ flex: 1 }}
-          disabled={!canSend}
+          disabled={!canSend || targetOffline}
           title={blockedReason || undefined}
           onClick={() => send('speak_first')}
         >
@@ -734,7 +782,7 @@ const StageColumn = ({
   });
   const joiningLine = joinCalls.job
     ? joinCalls.job.kind === 'add' && joinCalls.job.phase === 'calling'
-      ? `Calling ${joinCalls.job.name}. They join this call as soon as they answer.`
+      ? `Calling ${joinCalls.job.name}. When they answer, press Merge into one call to join them.`
       : 'Joining your calls into one…'
     : null;
 
