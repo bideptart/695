@@ -841,6 +841,8 @@ its repository tip and both branches match GitHub. Metering commits 631ba56..416
 | # | Item | Owner | State | Evidence |
 |---|---|---|---|---|
 | PA-A1 | 43 world-readable `.env.bak*` beside running services on 181 made 0600 | orchestrator session, with the owner's approval | DEPLOYED (not CONFIRMED — no independent auditor yet) | Orchestrator's run and its own re-check (0 readable, 77 backups 0600, 26 live `.env` control, 30 pm2 online). Lead's read-only re-check on `reliablesite` 23 Sep: `step-a1-envbak-perms.sh --check` → 0 readable, control 26 live `.env` files found |
+| PA-D0 | Admin gate re-anchored to the router as hand-patched 23 Sep 07:47 (19 inbox/SMPP/SMS/RCS routes keyed; 149 routes) | Claude / fullstack-engineer | CLAIMED (TESTED by builder) | Gate branch `5ff2878`; fresh anchors 6f09ce08/95d5c6b1/1b62a0ce read on `reliablesite`; check, apply, boot (149, all keyed), idempotent second apply, rollback by md5 re-proven on a read-only copy on 215; atomicity 14/14, unit 86/86. Awaits the independent auditor. Not deployed |
+| PA-GAP-1 | Known gap, not a blocker: the SMS/RCS compliance document-download route sits behind `registry.view`, which is not marked `auditAsRead`, so that download is not logged as a read | Claude | OPEN | One-line catalogue change in platform-api `packages/authz/src/permissions.ts` when budget allows; flagged by the D0 builder, accepted by the orchestrator 23 Sep |
 
 Owner decisions as relayed by the orchestrator on 23 Sep (recorded, not acted on):
 accept B1, B2, B5–B12, C2, A3; B3 deferred; A4 alone in its own window after the switch
