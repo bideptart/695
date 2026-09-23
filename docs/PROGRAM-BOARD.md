@@ -10,6 +10,29 @@ research and evidence; they no longer carry authoritative status.
 
 ---
 
+## Claims — who is working on what
+
+**Add your row before your first edit.** A claim is not a lock; it is how the
+next agent finds you instead of rebuilding your work. (Same table as on
+`docs/campaign-module-audit-build-20260921` commit `a47ce97d`.)
+
+| Area | Branch | Session / who | Claimed | State |
+|---|---|---|---|---|
+| Call charging option A — deduct priced calls from `companies.credits` (extends `charge-ledger.py`; nothing deployed, 181 read-only) | `metering/charge/credits-deduct-20260923` in `bideptart/mcm-backend` (repo `/home/ucaas/UCAAS/mcm-repos/metering`) | voip-engineer subagent, 23 Sep | 23 Sep | **TESTED** (builder) at `4163c9c` — 103 tests on 215 (mysql 8.4.11 + 8.0); dry run reconciles ($7.73 team / $34.9415 platform since 3 Aug). NOT deployed; 181 untouched. Needs the Auditor; deploy needs the owner's yes. Steps: `HANDOVER.md` "Option A" |
+| Block card adding / card payments for the 24 @ucaas.co.in team companies (default-api dist patcher + file-driven list; route, helper, webhook and renewPlanCron guards; nothing deployed, 181 read-only) | `security/block-cards-team-accounts-20260923` | Claude fullstack-engineer, 23 Sep | 2026-09-23 | TESTED (builder, 215, on a copy of live 181 dist; not CONFIRMED, not deployed) — `688713b3`: gate 138/0, 82/0 tests, rollback byte-identical; deploy needs owner yes |
+
+---
+
+## Owner decisions on record (18 Sep 2026)
+
+| Decision | Answer |
+|---|---|
+| What "100% ready" means | **Expand existing customers.** The 71 companies already on the platform get more working features. Inert-control enforcement leads. Onboarding polish is secondary. |
+| Convergence freeze | **Yes — freeze first.** No new feature work until Phase 0 closes. |
+| Urgent security | **Recording playback ACL only.** Billing server-side permission check and the five `default-api` holes stay on the board at high priority, queued. They are *not* closed. |
+
+---
+
 ## Owner decisions on record (18 Sep 2026)
 
 | Decision | Answer |
@@ -738,5 +761,71 @@ close carries a control.
 retested and were largely wrong; they are struck through above with the evidence
 that disproved them. Rows carrying no Evidence cell are still stated at their
 *reported* state and remain untested. Every row above is therefore stated at its
+*reported* state, and Phase 0 row P0-6 exists precisely to fix that for the
+inherited rows. Treat anything without an Evidence cell as OPEN.
+## LANE F — sheet row 55, audit trail
+
+| # | Item | Owner | State | Evidence |
+|---|---|---|---|---|
+| **F55-1** | **The audit trail could not record a refusal, and recorded nothing at all for the one read it was written for.** `dist/middlewares/AuditTrail.js` opened its finish listener with `res.statusCode < 200 \|\| >= 300`, so `company_audit_logs` held successes only. A call recording is handed over with `response.redirect(...)` (`MediaController.js:261`), which is a **302** — so in the five days 15–19 Sep nginx logged **661** recording fetches and the table holds **ZERO** `recordings.play` rows. Control: **527** rows over **22** other actions in the same window. The same route answered **4 × 401** and **3 × 403** and recorded none of them. | fullstack | **CLAIMED / TESTED** — needs an auditor | `docs/HANDOVER-AUDIT-OUTCOME-2026-09-20.md`, branch `build/audit-outcome-20260920`, bundle `backend-patches/default-api/audit-outcome/`. Two scripts, **columns first**: step 2 reads `information_schema` and **refuses** until `outcome` and `status_code` exist, because the model declares them and an insert against a table without them would stop the trail recording anything at all. Proved on 181 against the live dist bytes in a throwaway directory and a throwaway schema, both since removed — `--apply` then `ALREADY APPLIED` byte-identical, `node --check` on all four files. **The live dist is still `3fec0fc6`/`231e993b`/`16d4d32d` and the two columns still do not exist. NOTHING IS DEPLOYED.** Gate now 103 tests, up from 78, including two controls proving the *unpatched* file drops 302/403/500 while still recording a 200. |
+| **F55-2** | **`dist/helpers/auditRedaction.js` is deployed on 181 with no source twin.** `src/helpers/auditRedaction.ts` does not exist in `mcm-repos/default-api`, yet both `AuditTrail.js` and `AuditLogService.js` require it. Not lost — `backend-patches/default-api/audit-trail/helpers/auditRedaction.js` in this repo is byte-identical to the live file — but a dist patch with no source is the exact failure this project has already had once. | fullstack | OPEN | Found while building F55-1. Deliberately **not** fixed there: one builder per feature. |
+| **F55-3** | The trail still covers roughly **6%** of the mutating surface — 38 rules over 640 `POST`/`PUT`/`PATCH`/`DELETE` registrations across 45 routers, with the middleware mounted on 7. **`authRoute` (20 mutating routes) is not in the trail at all**, so sign-in and sign-out are unrecorded. F55-1 fixes *what* is recorded, not *how much*. | fullstack | OPEN | `docs/SHEET-LANE-F-FOUNDATIONS-2026-09-20.md`, row 55 hole 4. |
+
+---
+
+## QUEUED — high priority, not started (owner's explicit deferral)
+
+| # | Item | Owner | Note |
+|---|---|---|---|
+| **Q-0** | **🔴 LIVE EXPOSURE, FOUND 21 SEP, FLAGGED THE SAME SESSION.** The platform's one internal service secret `PRIVATE_CALL_SECRET` (md5 `4ba642f1fd8a9066e8650db4b23436e9`, 259 bytes) is **committed into this repository**, inside two byte-identical replicas of socket-api's bundle, on about twenty **pushed** branches including the RC2 release candidate. The repo is **private** (404 unauthenticated, control 200), so this is not public — it is open to everyone and every token with read access, and it stays in the history. The same string is also a **socket login**: `ensureVerifiedUser` returns early on it. Proved by scanning all 10,101 blobs in the object database, control `ensureVerifiedUser` 43. | security | **OPEN. Nothing has been rotated.** Rotation is the fix; history rewriting is secondary and was deliberately not attempted while other sessions share this repo. The code half is built and TESTED on branch `security/internal-secret-rotation-ready-20260921`: the literal is deleted from socket-api, the credential stops being a bare socket login, and both accepters take a second value so the eleven-plus holders can be switched one at a time with no outage. Record: `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`. Checklist and two-phase procedure: `backend-patches/c1-guard-dist/README.md` §8. **Deploy is not approved and nothing was installed.** |
+| **Q-1** | Billing has no server-side permission check at all | security | Same shape as P0-5. Deferred by owner, not closed. |
+| **Q-2** | **🔴 THE ONLY THING A CUSTOMER CAN EXPLOIT TODAY.** The live `/api/user/logout` (running pid 1540883 on 181) takes `user_uuid` **from the request body with no privilege gate**. Any signed-in user can end any colleague's sessions — and a company ADMIN can end sessions **across companies**, because `logOutUser` carries no `company_uuid`. Proved by reading the running file with a control (the August fix marker `isPrivileged` = 0 in live files; `logOutUser` = 2). | OPEN — deferral should be lifted | Patch prepared and the destructive exploit deliberately **not** fired, per the owner's deferral. Touches `AuthController.ts`, which is modified in another builder's in-flight branch — to be folded in **with** them, not dropped on a clean tree. |
+| **Q-5** | **Live exposure, inside one company only.** captain-api (215, 127.0.0.1:4502, pid 2058520) resolves the company from the token and never reads role, so any signed-in non-administrator can create, edit and delete the AI console's assistants, documents, tools and settings for their own company by calling the API. Other companies are not reachable. | security | OPEN. UI gate is TESTED on `security/c11-d2-captain-guards-20260921`; the server fix is not written. Evidence: `docs/SECURITY-C11-D2-CAPTAIN-GUARDS-2026-09-21.md`. |
+| **Q-3** | Get Started / onboarding polish | ui | Secondary under "expand existing customers" |
+| **Q-4** | Mobile app | — | Not yet scoped. Web app is the current product. |
+
+---
+
+## CUSTOMER-ACCOUNT PROGRAMME — the handover pack, built and audited (21–22 Sep 2026)
+
+One branch: `release/customer-account-rc2-20260921`. The plain-English cover is `docs/HANDOVER-CUSTOMER-ACCOUNT-2026-09-22.md`; the deploy order, switch flips, rollback and open owner decisions are `docs/RELEASE-CANDIDATE-RC2-2026-09-21.md`; the seventeen independent audit reports are in `docs/audits/`; the fresh-clone gate record is `docs/RC2-ACCEPTANCE-2026-09-22.md`. Every row's evidence is on host 215 unless it says 181; nothing is DEPLOYED and nothing is LIVE VERIFIED. "CONFIRMED" is the auditor's word, from its report; "TESTED" means the builder's gates pass and the area was audited but not that exact final revision.
+
+| # | Item | State | Evidence |
+|---|---|---|---|
+| **CA-S1** | Company details returned by e-mail lookup with no sign-in | CONFIRMED in source; still open on live until deployed | `docs/audits/AUDIT-INTEGRATION-CANDIDATE-2026-09-21.md`; live probe still 422 not 401 (181) |
+| **CA-S2** | Cross-tenant CRM overwrite | CONFIRMED | same |
+| **CA-S3** | Call monitoring — and every other call control — with no tenant or role proof | CONFIRMED; first hang-up fix bounced and rebuilt against every id the browser can send | `docs/audits/{AUDIT-C1-C2-C3,REAUDIT-SECURITY,FINAL-AUDIT-SECURITY,FINAL-REAUDIT-SECURITY-RC2}-2026-09-21.md` |
+| **CA-C1** | Two-axis role model, per-company trees; migration proven on MySQL 8.4 sandbox only | CONFIRMED (migration CLAIMED for live data) | AUDIT-C1-C2-C3, REAUDIT-SECURITY |
+| **CA-C2** | Supervisor / contact-centre admin scoped to their queues incl. recordings and AI recaps | CONFIRMED | same |
+| **CA-C3** | Office scope enforced — code runs in report mode today; flip only after the settings-blob self-escalation fix deploys | CONFIRMED | same; `docs/ENV-SWITCHES-181-2026-09-21.md` |
+| **CA-C4** | Office policy save: the server always worked, the screen never sent it | CONFIRMED | AUDIT-C4-C13, REAUDIT-TELEPHONY |
+| **CA-C5** | Default / lock / required value per feature, source shown, the three-way apply chooser built | CONFIRMED (office tier assumed: 0 rows on 181) | AUDIT-C5, REAUDIT-C5 |
+| **CA-C6** | Departments vs contact centres in data and words | CONFIRMED | REAUDIT-ACCOUNT-AND-ROLE-SCREENS |
+| **CA-C7** | Removing a person, menu, department or queue no longer wipes a number's routing | CONFIRMED | AUDIT-C7-C9-C14, REAUDIT-TELEPHONY |
+| **CA-C8** | Main Line | DROPPED by owner; branches proven absent | AUDIT-INTEGRATION-CANDIDATE |
+| **CA-C9** | Audit log records refusals; deploys FIRST | CONFIRMED | AUDIT-C7-C9-C14 |
+| **CA-C10** | Voicemail at every level, retention with legal hold, department mailbox; four retention P0s fixed; live sweep is dry-run | TESTED after fixes | AUDIT-C10 |
+| **CA-C11** | Ringing & voicemail and Calling back in the company menu | CONFIRMED by parser + build; browser walk owed | AUDIT-C11-ROUTE-GUARDS |
+| **CA-C12** | Extension pool, manager, caller-ID name, default office, licence on join, rooms | TESTED after fixes | AUDIT-C12 |
+| **CA-C13** | Open and closed as two routing configurations; dual-write keeps the legacy field | CONFIRMED after fixes | AUDIT-C4-C13, REAUDIT-TELEPHONY |
+| **CA-C14** | "Super admin" reserved; 55 disguised spellings refused | CONFIRMED | REAUDIT-TELEPHONY |
+| **CA-PE/MA/CO** | PE-1..8, MA-1..6, CO-1..5 | CONFIRMED (PE-1/2/8 were already on main) | AUDIT-ACCOUNT-PEOPLE-TRUTH, REAUDIT-ACCOUNT-AND-ROLE-SCREENS, AUDIT-C1-C2-C3 |
+| **CA-RAILS** | CI on every PR, dry-run default on all patch scripts, deploy lock, 16 browser journeys, secrets scan over live-file copies | TESTED; re-checked in FINAL-AUDIT-RELEASE-RC2 | `docs/RC2-ACCEPTANCE-2026-09-22.md` |
+| **CA-Q1** | 🔴 Internal secret hard-coded in socket-api, usable as a login, now also in this repo's history (21 refs) | OPEN — owner must ROTATE; code half built (e22–e25) | Q-0 above; `docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md`; checklist `backend-patches/c1-guard-dist/README.md` §8 |
+| **CA-Q2** | Inbound-SMS webhook verifies nothing; forged STOP = a customer's opt-out | OPEN — needs the provider's signing secret | `docs/PROVIDER-WEBHOOK-VERIFICATION-181-2026-09-21.md` |
+| **CA-Q3** | Six internet-reachable unauthenticated write routes + tenant-api company-list oracle | fix TESTED, report-first behind `PUBLIC_WRITE_GUARD` | `docs/UNAUTHENTICATED-ROUTES-181-2026-09-21.md` |
+| **CA-Q4** | Another session's 21 Sep 14:03 `confctl` patch: static ReferenceError on conference member control / add; its 14:02:59 call-router edit is newer than the service start | OPEN — not this programme's; owner to relay | c1-guard-dist `RESCUE-HANGUP-EVIDENCE.md` §2.6 (181) |
+| **CA-Q5** | NATS publish rights: a container publishing directly bypasses socket-api | OPEN — design only (§8.6 NOT BUILT) | RELEASE-CANDIDATE-RC2 §6 |
+| **CA-D1** | **Stage 1 deploy state (23 Sep 06:30 UTC), host 181.** `default-api` DEPLOYED 22 Sep 14:15:56 (pid 2328589, restarts 226→227, gate 136/136 + control caught, C9 proven live: `recordings.play` 0→11); `crm-integration-api` DEPLOYED (S-2). `tenant-api`: rungs 36/37/38 (c2 tenant half, c10 tenant half, internal-auth requirer) applied on disk 22 Sep 15:46:55 and **RELOADED 23 Sep 08:50:30 (pid 3436082, restarts 19→20; gate proven in report mode on a real route, three `would have refused` log lines, no 401)** — every md5 on the measured ladder (`553a7345→4b5d7d72`, `c705f617→95f00ee7`, `edba087d`, `1c0e0a1e`), gate 13/0 + control caught. `TENANT_INTERNAL_AUTH=report` added to tenant-api `.env` by the owner at 08:47:58 (unset would have meant ENFORCE). Rung 44 (e25) deliberately deferred to rotation day. One 70-second default-api outage 13:04–13:05 (TDZ in `campaignRoute.js`; patcher fixed, module-load gate built). | customer-account (this lane) | **DEPLOYED** (Stage 1 complete; MERGED to main via 6777402e; not LIVE VERIFIED) | `docs/DEPLOY-LOG-STAGE1-2026-09-22.md`, `docs/INCIDENT-API-SLOWDOWN-2026-09-22.md` |
+| **CA-D2** | **Stage 2 CLAIM — socket-api + esl-manager (call-control fixes, S-3).** Prepared read-only: socket-api e09/e14/e16/e18 READY on a re-cut pin (file moved 22 Sep 11:40 to `f5d4d2f1`); e21 blocked on e20; e22–e30 deferred with the rotation. esl-manager e10 READY; **e15 BLOCKED — anchor break**, see CA-Q6. Nothing applied. Claimed by this lane for the deploy; the esl-manager re-anchor is a joint decision with the section-07 lane. | customer-account (this lane) + section-07 lane | **CLAIMED (prep)** | `docs/DEPLOY-DAY-PREP-STAGE2-2026-09-22.md` |
+| **CA-Q6** | **Two lanes built protection for the same function.** `build/section-07-switch-patches-20260921` (`ef75e672`, 22 Sep 11:05) routes esl-manager's `removeCallToConf` through its gated `confMemberControl` (tenant = stamped domain, current-member check) and installed it on 181 at 11:40; the old body survives as `__removeCallToConf_UNGATED_DO_NOT_CALL`. Our `e15_esl_hangup_tenant` still anchors on that old body (0 of 1 found; `uuid_kill` 3 not 2). `git merge-tree` RC2 × section-07: no add/add on patch code (conflicts only in this board, `BUILD-TENANT-SCOPING`, two `apply.sh` modify/delete). **Recommendation:** drop the `removeCallToConf` edit from e15 — the other lane already built it — and keep e15's `hangupUuid` / b-leg proof; re-measure e17/e19 after. Owner decision. | customer-account + section-07 | OPEN — decision | this row; `docs/DEPLOY-DAY-PREP-STAGE2-2026-09-22.md` §0 |
+| **CA-Q7** | **Correction for another session:** `backup/tenant-api-live-voicemail-scope-20260923` (`5c7f0c09`, 23 Sep 04:48) backs up "two undeployed tenant-api access-control patches found live on 181 … exist nowhere in git". They are RC2 rungs 36–37 (`backend-patches/c2-recordings-scope/patch_tenant_api_recording_scope.py`, `backend-patches/c10-voicemail-access/patch_tenant_api_voicemail_access.py`), applied by this lane at 15:46:55 on 22 Sep with the owner's deploy approval, with `.bak-recscope-*` / `.bak-vmscope-*` backups and manifests beside the files. Its reading that nothing is loaded and the enforce flag is unset is correct. | customer-account | INFO | CA-D1 |
+| **CA-Q8** | `RELEASE-CANDIDATE-RC2` §4 omits the `TENANT_INTERNAL_AUTH` switch, whose unset value is ENFORCE (`patch_tenant_internal_auth.py` line 36). Found at the reload step. Doc fix owed; the rule "every switch ships report" held only because the operator read the middleware first. | customer-account | OPEN — doc | `docs/DEPLOY-LOG-STAGE1-2026-09-22.md` (tenant-api section) |
+| **CA-D3** | **PAUSED 23 Sep 2026 (owner, budget) with Stage 1 DEPLOYED on 181 and nothing in flight.** default-api 22 Sep 14:15:56, crm-integration-api, tenant-api 23 Sep 08:50:30 (pid 3436082 / restarts 20; gate in report mode, proven). Every switch report/unset. Stage 2 prepared, not applied: socket-api e09/e14/e16/e18 + esl e10 READY on re-cut pins; **CA-Q6 SETTLED by Section 7 with live evidence — drop e15's `removeCallToConf` edit, keep its hang-up proof, re-measure e17/e19** (builder task, not started). e21 waits on e20 + a watch day; e22–e30 deferred to rotation. Stages 3–4 not started. **Caution from the orchestrator, 23 Sep ~11:20:** FreeSWITCH's event socket (8021) on 181 is not listening (container unhealthy); calls unaffected; nothing of Section 6's that depends on ESL was measured in that window and none of Section 6's results rely on it. Nothing of this lane exists only on 215: every commit is on `main` (6777402e+) or on `docs/customer-account-stage1-deployed-20260923`; scratch clones hold only replicas of 181's files. Not LIVE VERIFIED. | customer-account | **PAUSED / DEPLOYED (Stage 1)** | `docs/DEPLOY-LOG-STAGE1-2026-09-22.md`, `docs/DEPLOY-DAY-PREP-STAGE2-2026-09-22.md` |
+
+## Freshness
+
+**Cutoff: 18 September 2026.** Nothing on this board has been retested by the
+Auditor since it was opened. Every row above is therefore stated at its
 *reported* state, and Phase 0 row P0-6 exists precisely to fix that for the
 inherited rows. Treat anything without an Evidence cell as OPEN.

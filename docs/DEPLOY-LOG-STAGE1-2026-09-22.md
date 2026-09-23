@@ -2468,3 +2468,24 @@ Backups beside each file: `*.bak-recscope-20260922-154655`, `*.bak-vmscope-20260
 The rung-38 gate reads `TENANT_INTERNAL_AUTH`; **unset means ENFORCE** (`patch_tenant_internal_auth.py` line 36, `BUILD-SERVICE-HARDENING-2026-09-20.md` §"ENFORCE (unset)"). `PRIVATE_CALL_SECRET` is in tenant-api's `.env` (name present; loaded by dotenv from `dist/config/database.js`), so the gate would not fail closed on a missing secret — but report-first is the rule, the default-api sender has been live only since 09:36 today, and **RC2 §4 does not list this switch at all** (a gap in the release doc, fixed by this row). `TENANT_INTERNAL_AUTH=report` must be appended to `/var/www/prod/tenant-api/.env` before the reload. The operator's write to that file was refused by the session's permission classifier (remote shell write), as was writing a tarball under `/root`; neither was worked around. **Owner action:** append the line (a backup of `.env` first), then the operator does `show calls count`, ONE `pm2 reload tenant-api`, both reload proofs, and the verify scripts.
 
 **Interim risk, stated plainly:** the patched files are on disk under a process that has not loaded them. If anyone restarts tenant-api before the `.env` line exists (the office developer restarted it at 11:55 today), the internal-auth gate comes up in enforce mode. `VOICEMAIL_SCOPE_ENFORCE` unset means report, so rungs 36–37 carry no such risk.
+
+---
+
+# tenant-api — RELOADED 23 Sep 08:50:30 UTC; Stage 1 DEPLOYED on both services
+
+**Host 104.194.8.181. Operator: the main session.** The owner's line landed at 08:47:58 (`TENANT_INTERNAL_AUTH=report`, count 1; `.env` 542 → 571 bytes, backup `.env.bak-internalauth-20260923` byte-identical to the old file). Pre-flight at 08:49: pid 2136274 / restarts 19 / online; the four patched md5s unchanged (`4b5d7d72 95f00ee7 edba087d 1c0e0a1e`); nothing under `dist/` or `src/` newer than 22 Sep 15:47; newest patched file 15:46:55.874.
+
+**ONE `pm2 reload tenant-api`** (fork mode = restart) → pid **3436082**, restarts **19 → 20**, online; process start **08:50:30** > newest patched file; `ss -ltnp` shows `:3001` held by 3436082; `Express is listening at http://localhost:3001`; 0 `ReferenceError|TypeError|Cannot find module|is not configured` in the error log after the reload; the office developer's `self_only` line served exactly once. Independent watch: 3436082/20 frozen across samples for the following 30 minutes.
+
+**Behavioural proof that the internal-auth gate is running and only watching** (`POST /api/v1/greeting/listing`, the first guarded route in `routers/api.js`, `this.path = /api/v1`):
+
+| probe | answer | what it proves |
+|---|---|---|
+| A — no headers, no secret | `400 Tenant and User headers are required` | the gate did not 401; the request fell through to the pre-existing header check |
+| B — tenant headers, no secret | `500 Unknown database 'nonexistent_db_probe'` | admitted past the gate into the repository (a 401 would have stopped it) |
+| C — tenant headers, wrong bearer | `500` (same) | a wrong credential is admitted in report mode |
+| log | three `tenantInternalAuth: report mode, would have refused {…"presented":"absent"/"wrong"}` lines, one per probe | the gate evaluated every request and recorded what enforce mode would do |
+
+`VOICEMAIL_SCOPE_ENFORCE` unset (= report). Real traffic since the reload: 0 `Unauthorized Access`, 0 `not configured`.
+
+**Stage 1 status: DEPLOYED** — default-api (22 Sep 14:15:56), crm-integration-api, tenant-api (23 Sep 08:50:30). Not LIVE VERIFIED: that needs the auditor with the two disposable companies and two handsets. Deferred by design: rung 44 (e25) to rotation day; C10 listen-grant; `apply_scope_runs` (sandbox only); voicemail-holds migration (owner decision).
