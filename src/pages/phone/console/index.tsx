@@ -39,10 +39,11 @@ const PhoneConsole = () => {
      shows a leg from the group you just left. */
   const [selectedLeg, setSelectedLeg] = useState<any>(null);
   const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
-  // a request from the stage to open a specific panel tab (transcript for a leg)
+  // A request from the stage to open a specific panel tab. `at` makes repeat
+  // requests focus the composer even when the same tab is already selected.
   const [panelRequest, setPanelRequest] = useState<{
-    tab: 'transcript';
-    leg: any;
+    tab: 'transcript' | 'notes';
+    leg?: any;
     at: number;
   } | null>(null);
 
@@ -117,6 +118,7 @@ const PhoneConsole = () => {
           }}
           onSelectLeg={setSelectedLeg}
           onOpenTranscript={(leg) => setPanelRequest({ tab: 'transcript', leg, at: Date.now() })}
+          onOpenNotes={() => setPanelRequest({ tab: 'notes', at: Date.now() })}
         />
         <PanelColumn
           state={state}

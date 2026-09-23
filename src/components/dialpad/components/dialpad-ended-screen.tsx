@@ -1381,6 +1381,7 @@ const DialpadEndedScreen = ({
                 {isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
+                    onCancel={() => setIsScheduleCallbackOpen(false)}
                     isLoading={isScheduling}
                     zone={callbackTimeZone}
                     requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}
@@ -1440,6 +1441,7 @@ const DialpadEndedScreen = ({
                 isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
+                    onCancel={() => setIsScheduleCallbackOpen(false)}
                     isLoading={isScheduling}
                     zone={callbackTimeZone}
                     requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}

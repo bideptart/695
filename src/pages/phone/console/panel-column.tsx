@@ -46,7 +46,7 @@ type Props = {
   selectedCall?: ConsoleCallRow | null;
   /** The one call inside the selected row that the panel should describe. */
   selectedLeg?: any;
-  panelRequest?: { tab: 'transcript'; leg: any; at: number } | null;
+  panelRequest?: { tab: 'transcript' | 'notes'; leg?: any; at: number } | null;
 };
 
 /* ---------------------------------------------------------------- meters ---- */
@@ -645,7 +645,13 @@ const PanelColumn = (props: Props) => {
                 />
               ) : null}
               {tab === 'notes' ? (
-                <NotesPane session={session} selectedCall={props.selectedCall} />
+                <NotesPane
+                  session={session}
+                  selectedCall={props.selectedCall}
+                  focusRequestAt={
+                    props.panelRequest?.tab === 'notes' ? props.panelRequest.at : undefined
+                  }
+                />
               ) : null}
               {tab === 'history' ? (
                 <HistoryPane

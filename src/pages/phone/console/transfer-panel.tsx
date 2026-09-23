@@ -91,7 +91,8 @@ export type TransferPanelProps = {
   direction?: string;
   currentNumber?: string;
   onClose: () => void;
-  onTransfer: (target: string, type: 'speak_first' | 'transfer_now') => void;
+  /** True means the consult call or REFER request was accepted for processing. */
+  onTransfer: (target: string, type: 'speak_first' | 'transfer_now') => boolean;
 };
 
 const TransferPanel = ({ conference = false, direction, currentNumber, onClose, onTransfer }: TransferPanelProps) => {
@@ -178,21 +179,23 @@ const TransferPanel = ({ conference = false, direction, currentNumber, onClose, 
 
   const send = (dial: string, type: 'speak_first' | 'transfer_now', name: string) => {
     const t = normalize(dial);
-    if (!t) return;
+    if (!t) return false;
     /* Checked again at the moment of the press. */
     if (!/^\d{3,6}$/.test(t)) {
       const c = permissions.canTransferTo(t, { direction });
       if (!c.allowed) {
         toast.error(c.reason || 'This transfer is not allowed.');
-        return;
+        return false;
       }
     }
-    onTransfer(t, type);
+    const started = onTransfer(t, type);
+    if (!started) return false;
     toast.info(
       type === 'transfer_now'
         ? `Transferring to ${name}.`
         : `Calling ${name}. The caller is on hold while you speak.`,
     );
+    return true;
   };
 
   const pressKey = (k: string) => setQuery((q) => sanitizeNumber(q + k));
@@ -228,8 +231,9 @@ const TransferPanel = ({ conference = false, direction, currentNumber, onClose, 
           className="btn ghost console-add-btn"
           title={`Send the caller straight to ${t.name}'s voicemail, without ringing`}
           onClick={() => {
-            onTransfer('*99' + t.dial, 'transfer_now');
-            toast.info(`Sending the caller to ${t.name}'s voicemail.`);
+            if (onTransfer('*99' + t.dial, 'transfer_now')) {
+              toast.info(`Sending the caller to ${t.name}'s voicemail.`);
+            }
           }}
         >
           <Ic n="vm" size={13} />

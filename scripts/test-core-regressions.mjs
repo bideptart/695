@@ -18,16 +18,16 @@ const run = (program, args) => {
 };
 
 try {
-  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'recording-policy', 'conference-association', 'console-wrapup-sessions']) {
+  for (const name of ['product-plans', 'product-plans-live', 'plan-catalogue', 'plan-compare', 'plan-parity', 'pricing-cards', 'save-confirmed-dnd', 'incoming-alert-visibility', 'person-profile-fields', 'recording-policy', 'conference-association', 'console-wrapup-sessions', 'console-live-session-groups']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
       `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
-  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'recording-policy-test.cjs', 'conference-association-test.cjs', 'console-wrapup-sessions-test.cjs']) {
+  for (const name of ['plans-fixture.json', 'product-plans-live-fixture.json', 'product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'recording-policy-test.cjs', 'conference-association-test.cjs', 'console-wrapup-sessions-test.cjs', 'console-live-session-groups-test.cjs']) {
     copyFileSync(join(root, 'tests', name), join(tests, name));
   }
-  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'recording-policy-test.cjs', 'conference-association-test.cjs', 'console-wrapup-sessions-test.cjs']) {
+  for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'recording-policy-test.cjs', 'conference-association-test.cjs', 'console-wrapup-sessions-test.cjs', 'console-live-session-groups-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
   /* The pricing page rendered, not just the libraries under it. Its own runner
@@ -36,6 +36,12 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* Opening Transfer or Add must not replace/disable the live call controls;
+     a failed transfer start also leaves its panel open with no success toast. */
+  run(process.execPath, [join(root, 'tests/phone-panel-nonblocking-test.cjs')]);
+  run(process.execPath, [join(root, 'tests/phone-wrapup-notes-route-test.cjs')]);
+  run(process.execPath, [join(root, 'tests/phone-socket-control-confirmation-test.cjs')]);
+  run(process.execPath, [join(root, 'tests/dialpad-control-failures-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

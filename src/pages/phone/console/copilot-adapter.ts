@@ -685,7 +685,19 @@ export const lineHealth = (session: DialpadSession | null) => [
     v: session?.isOnHold ? 'On hold' : session?.hasAnswered ? 'Connected' : '—',
     source: 'live' as CopilotSource,
   },
-  { k: 'Recording', v: session?.isRecording ? 'On' : 'Off', source: 'live' as CopilotSource },
+  {
+    k: 'Recording',
+    v: session?.isRecording
+      ? 'On'
+      : session?.recordingStatusError
+        ? 'Unavailable'
+        : session?.recordingStatusError === null
+          ? 'Off'
+          : 'Checking…',
+    source: session?.recordingStatusError === null || session?.isRecording
+      ? 'live' as CopilotSource
+      : 'stub' as CopilotSource,
+  },
   { k: 'MOS', v: 'n/a', source: 'stub' as CopilotSource },
   { k: 'Jitter', v: 'n/a', source: 'stub' as CopilotSource },
 ];

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -28,7 +28,14 @@ type Candidate = {
 
 /* Matches the browser-side ceiling the merge screen enforces. */
 const MAX_CONFERENCE_MEMBERS = 5;
+const CONFERENCE_INVITE_TIMEOUT_MS = 15000;
 const normalize = (v?: string | null) => String(v || '').replace(/\s+/g, '').trim();
+const participantKey = (v?: string | null) => {
+  const userPart = normalize(v).replace(/^sip:/i, '').split('@')[0];
+  return /^\+?[0-9().-]+$/.test(userPart)
+    ? userPart.replace(/\D/g, '')
+    : userPart.toLowerCase();
+};
 const sanitizeNumber = (v: string) => String(v || '').replace(/[^0-9*#+]/g, '').slice(0, 20);
 
 const AddParticipant = ({
@@ -51,6 +58,11 @@ const AddParticipant = ({
      90045 83988. That is how a typed number turns into a name on screen. */
   const { matches: contactHits } = useContactSuggestions(query);
   const [failed, setFailed] = useState<string | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<{
+    targetKey: string;
+    name: string;
+    expiresAt: number;
+  } | null>(null);
   const restoreOriginal = useCallback((id: string) => {
     const original = dialpad.sessions?.[id];
     if (original && !isTerminalSession(original)) dialpad.switchActiveSession(id);
@@ -68,6 +80,40 @@ const AddParticipant = ({
     return present || 2;
   }, [session?.conferenceData?.conference_members]);
   const isFull = presentCount >= MAX_CONFERENCE_MEMBERS;
+
+  const presentParticipantKeys = useMemo(() => {
+    const set = new Set<string>();
+    const members = Array.isArray(session?.conferenceData?.conference_members)
+      ? session!.conferenceData.conference_members
+      : [];
+    members.forEach((member: any) => {
+      if (member?.left) return;
+      [member?.number, member?.extension, member?.username]
+        .map(participantKey)
+        .filter(Boolean)
+        .forEach((value) => set.add(value));
+    });
+    return set;
+  }, [session?.conferenceData?.conference_members]);
+
+  // An invite is only complete when the authoritative roster contains the
+  // person. Until then the panel stays open and the action remains retryable
+  // after a bounded timeout.
+  useEffect(() => {
+    if (!pendingInvite) return;
+    if (presentParticipantKeys.has(pendingInvite.targetKey)) {
+      toast.success(`${pendingInvite.name} joined the conference.`);
+      setPendingInvite(null);
+      onClose();
+      return;
+    }
+    const remaining = Math.max(0, pendingInvite.expiresAt - Date.now());
+    const timer = window.setTimeout(() => {
+      setFailed(`The call service did not confirm ${pendingInvite.name}. Check the call and try again.`);
+      setPendingInvite(null);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [onClose, pendingInvite, presentParticipantKeys]);
 
   const conferenceOwner = String(
     user?.user_info?.extension || (user as any)?.sip_credentials?.extension || '',
@@ -120,7 +166,7 @@ const AddParticipant = ({
 
   const add = (target: string, name: string) => {
     const t = normalize(target);
-    if (!t || isFull) return;
+    if (!t || isFull || pendingInvite) return;
     setFailed(null);
     if (!inConference && Object.values(dialpad.sessions || {}).filter((leg) => !isTerminalSession(leg)).length > 1) {
       setFailed('Manage or merge the two calls before adding another person.');
@@ -132,15 +178,24 @@ const AddParticipant = ({
     }
 
     if (inConference) {
-      if (!socketEventsManager) {
+      if (!socketEventsManager?.connected) {
         setFailed('The call service is unavailable. Try again when it reconnects.');
+        return;
+      }
+      const targetKey = participantKey(t);
+      if (!conferenceId || !conferenceOwner || !targetKey) {
+        setFailed('This conference is missing the information needed to add someone.');
         return;
       }
       socketEventsManager.emit('add-call-conf', {
         data: { confId: conferenceId, sipUser: conferenceOwner, newcall: t, domain },
       });
-      toast.info(`Calling ${name}. They will join the conference when they answer.`);
-      onClose();
+      setPendingInvite({
+        targetKey,
+        name,
+        expiresAt: Date.now() + CONFERENCE_INVITE_TIMEOUT_MS,
+      });
+      toast.info(`Calling ${name}. Waiting for them to join the conference.`);
       return;
     }
 
@@ -189,7 +244,14 @@ const AddParticipant = ({
         <span className="console-add-count">
           {presentCount} of {MAX_CONFERENCE_MEMBERS}
         </span>
-        <button type="button" className="thumb" onClick={onClose} aria-label="Close">
+        <button
+          type="button"
+          className="thumb"
+          onClick={onClose}
+          aria-label="Close"
+          disabled={Boolean(pendingInvite)}
+          title={pendingInvite ? 'Wait for the conference invite to finish' : 'Close'}
+        >
           <Ic n="x" size={13} />
         </button>
       </div>
@@ -222,7 +284,7 @@ const AddParticipant = ({
               add(typed, matchedContact?.name || typed);
             }
           }}
-          disabled={isFull}
+          disabled={isFull || Boolean(pendingInvite)}
           aria-label="Name or number"
           autoComplete="off"
         />
@@ -231,6 +293,7 @@ const AddParticipant = ({
             type="button"
             className="thumb"
             onClick={backspace}
+            disabled={Boolean(pendingInvite)}
             aria-label="Delete last character"
             title="Delete last character"
           >
@@ -243,6 +306,7 @@ const AddParticipant = ({
           type="button"
           className={`thumb console-add-keypad-toggle${keypadOpen ? ' on' : ''}`}
           onClick={() => setKeypadOpen((v) => !v)}
+          disabled={Boolean(pendingInvite)}
           aria-label={keypadOpen ? 'Hide keypad' : 'Show keypad'}
           title={keypadOpen ? 'Hide keypad' : 'Show keypad'}
         >
@@ -267,7 +331,7 @@ const AddParticipant = ({
               className="key"
               key={d}
               onClick={() => pressKey(d)}
-              disabled={isFull}
+              disabled={isFull || Boolean(pendingInvite)}
             >
               <b>{d}</b>
               <i>{l}</i>
@@ -281,7 +345,7 @@ const AddParticipant = ({
         <button
           type="button"
           className="btn console-add-call"
-          disabled={!typedIsNumber || isFull}
+          disabled={!typedIsNumber || isFull || Boolean(pendingInvite)}
           title={
             typedIsNumber
               ? inConference
@@ -292,7 +356,7 @@ const AddParticipant = ({
           onClick={() => add(typed, matchedContact?.name || typed)}
         >
           <Ic n="phone" size={18} fill />
-          Call to add
+          {pendingInvite ? 'Calling…' : 'Call to add'}
         </button>
       </div>
 
@@ -311,7 +375,7 @@ const AddParticipant = ({
                     <span className="dres-m"><span className="num">{recent.number}</span> · {recent.time}</span>
                   </span>
                   <span className="console-add-actions">
-                    <button type="button" className="btn ghost console-add-btn" disabled={isFull}
+                    <button type="button" className="btn ghost console-add-btn" disabled={isFull || Boolean(pendingInvite)}
                       onClick={() => setQuery(recent.number)} title={`Select ${recent.number} to add to this call`}>
                       Use number
                     </button>
@@ -320,7 +384,7 @@ const AddParticipant = ({
               ))}
               {recentPending && !recentNumbers.length ? <p className="console-add-note">Loading recent numbers…</p> : null}
               {!recentPending && !recentError && !recentNumbers.length && !query.trim() ? <p className="console-add-note">No recent numbers yet.</p> : null}
-              {recentError ? <button type="button" className="btn ghost console-add-btn" onClick={() => void retryRecents()}>Recent numbers unavailable · Retry</button> : null}
+              {recentError ? <button type="button" className="btn ghost console-add-btn" disabled={Boolean(pendingInvite)} onClick={() => void retryRecents()}>Recent numbers unavailable · Retry</button> : null}
             </>
           ) : null}
           {contactRows.length ? (
@@ -342,7 +406,7 @@ const AddParticipant = ({
                       <button
                         type="button"
                         className="btn primary console-add-btn"
-                        disabled={isFull}
+                        disabled={isFull || Boolean(pendingInvite)}
                         title={inConference ? `Invite ${c.name || phone} to this conference` : `Call ${c.name || phone}; merge the calls when they answer`}
                         onClick={() => add(phone, c.name || phone)}
                       >
@@ -372,7 +436,7 @@ const AddParticipant = ({
                       <button
                       type="button"
                       className="btn primary console-add-btn"
-                      disabled={isFull}
+                      disabled={isFull || Boolean(pendingInvite)}
                       title={inConference ? `Invite ${c.name} to this conference` : `Call ${c.name}; merge the calls when they answer`}
                       onClick={() => add(c.extension, c.name)}
                     >
