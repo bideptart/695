@@ -114,28 +114,77 @@ const extractKeys = (raw) => {
 
 try {
     const fixture = JSON.parse(readFileSync(fixtureFile, 'utf8'));
-    const trees = fixture.trees.map((t) => ({ role: t.role, tree: unwrapPlanFeatures(t.permission) }));
+    const trees = fixture.trees.map((t) => ({
+        role: t.role, source: t.source, tree: unwrapPlanFeatures(t.permission),
+    }));
+    const bySource = (s) => trees.filter((t) => t.source === s);
 
-    console.log(`\nTrees: ${trees.length} real seeded trees ` +
-                `(${JSON.stringify(fixture._rows_per_role)})`);
+    console.log(`\nTrees: ${trees.length} across all three sources ` +
+                `(${JSON.stringify(fixture._counts.by_source)})`);
 
     /* ---- controls FIRST: the test must be able to tell good from bad ---- */
     console.log('\n0. Controls - prove the reader distinguishes a real key from an invented one');
-    const grantedSomewhere = (key) => trees.some(({ tree }) => readPermission(tree, key) === true);
-    const knownSomewhere = (key) => trees.some(({ tree }) => readPermission(tree, key) !== undefined);
+    const inSet = (set, key) => set.some(({ tree }) => readPermission(tree, key) !== undefined);
+    const grantedIn = (set, key) => set.some(({ tree }) => readPermission(tree, key) === true);
+    const knownSomewhere = (key) => inSet(trees, key);
+    const grantedSomewhere = (key) => grantedIn(trees, key);
 
     ok('CONTROL a known-good key resolves (contact.action.add)', knownSomewhere('contact.action.add'));
     ok('CONTROL a known-good key is granted somewhere', grantedSomewhere('contact.action.add'));
-    ok('CONTROL the tree shape for numbers is virtual_numbers.action.buy', knownSomewhere('virtual_numbers.action.buy'));
-    ok('CONTROL the tree shape for queues is phone_system_action.action.add', knownSomewhere('phone_system_action.action.add'));
     ok('CONTROL an invented key resolves nowhere', !knownSomewhere('zzz.not.a.real.key'));
-    ok('CONTROL the OLD broken numbers shape resolves nowhere',
-        !knownSomewhere('virtual_numbers.access.VIRTUAL_NUMBER.action.buy'),
-        'if this passes, the trees changed and the fix needs revisiting');
-    ok('CONTROL the OLD broken queue shape resolves nowhere',
-        !knownSomewhere('phone_system_action.access.QUEUE.action.add'));
     ok('CONTROL access.QUEUE itself IS a real leaf (the area gate)',
         knownSomewhere('phone_system_action.access.QUEUE'));
+
+    /* A-2: neither shape is universal. This is the table the audit produced,
+     * asserted here so a future data change cannot quietly invalidate the guard's
+     * shape tolerance without the build going red. */
+    console.log('\n0a. Both key shapes are real, in different tree sources (defect A-2)');
+    const NEW_N = 'virtual_numbers.action.buy';
+    const OLD_N = 'virtual_numbers.access.VIRTUAL_NUMBER.action.buy';
+    const NEW_Q = 'phone_system_action.action.add';
+    const OLD_Q = 'phone_system_action.access.QUEUE.action.add';
+
+    for (const [src, label] of [['plan_role_feature', 'role_features'], ['custom_role', 'custom_roles']]) {
+        const set = bySource(src);
+        ok(`${label}: NEW numbers shape present`, inSet(set, NEW_N), `${set.length} trees`);
+        ok(`${label}: OLD numbers shape absent`, !inSet(set, OLD_N));
+        ok(`${label}: NEW queue shape present`, inSet(set, NEW_Q));
+        ok(`${label}: OLD queue shape absent`, !inSet(set, OLD_Q));
+    }
+    const sys = bySource('system_role');
+    ok(`roles.permission: ${sys.length} trees loaded`, sys.length === 4, `got ${sys.length}`);
+    ok('roles.permission: OLD numbers shape present and TRUE', grantedIn(sys, OLD_N),
+        'this is why a one-way key change would have refused these callers');
+    ok('roles.permission: OLD queue shape present and TRUE', grantedIn(sys, OLD_Q));
+    ok('roles.permission: NEW numbers shape ABSENT', !inSet(sys, NEW_N));
+    ok('roles.permission: NEW queue shape ABSENT', !inSet(sys, NEW_Q));
+    // all four roles, both shapes
+    for (const role of ['ADMIN', 'AGENT', 'MANAGER', 'SUB-ADMIN']) {
+        const one = sys.filter((t) => t.role === role);
+        ok(`roles.permission[${role}]: old numbers true, new absent`,
+            one.length === 1 && readPermission(one[0].tree, OLD_N) === true
+                && readPermission(one[0].tree, NEW_N) === undefined);
+    }
+
+    /* The guard's bridge: every canonical key must be answerable by one shape or the other. */
+    console.log('\n0b. The shape bridge covers every key in both families');
+    const alternate = (key) => {
+        for (const [mod, area] of [['virtual_numbers', 'VIRTUAL_NUMBER'], ['phone_system_action', 'QUEUE']]) {
+            const short = `${mod}.action.`;
+            const long = `${mod}.access.${area}.action.`;
+            if (key.startsWith(short)) return long + key.slice(short.length);
+            if (key.startsWith(long)) return short + key.slice(long.length);
+        }
+        return null;
+    };
+    ok('alternate() maps new numbers -> old', alternate(NEW_N) === OLD_N);
+    ok('alternate() maps old numbers -> new', alternate(OLD_N) === NEW_N);
+    ok('alternate() maps new queue -> old', alternate(NEW_Q) === OLD_Q);
+    ok('alternate() leaves an unrelated key alone', alternate('contact.action.add') === null);
+    for (const k of [NEW_N, NEW_Q]) {
+        ok(`${k} is answerable via one shape or the other`,
+            knownSomewhere(k) || knownSomewhere(alternate(k)));
+    }
 
     /* ---- 1. the source twin ---- */
     console.log('\n1. Every guard key in the source twin must exist in some tree');
@@ -151,8 +200,20 @@ try {
     }
     ok('source twin yielded keys at all', srcKeys.size > 0, `got ${srcKeys.size}`);
     console.log(`     ${srcKeys.size} distinct keys extracted from ${routers.length} routers`);
+    // Tolerant rule: the key, or its other spelling, must resolve somewhere.
+    const answerable = (key) => {
+        const alt = alternate(key);
+        return knownSomewhere(key) || (alt !== null && knownSomewhere(alt));
+    };
     for (const [key, where] of [...srcKeys].sort()) {
-        ok(`${key}  (${where.join(', ')})`, knownSomewhere(key), 'resolves in NO seeded tree');
+        ok(`${key}  (${where.join(', ')})`, answerable(key),
+            'neither this key nor its other shape resolves in ANY tree');
+    }
+    // and the canonical spelling in the routers must be the one the trees prefer
+    for (const [key, where] of [...srcKeys].sort()) {
+        const isOld = key.includes('.access.VIRTUAL_NUMBER.action.') || key.includes('.access.QUEUE.action.');
+        ok(`${key} uses the canonical (tree/website) shape  (${where.join(', ')})`, !isOld,
+            'routers should ask in the <module>.action.<verb> shape; the guard bridges the rest');
     }
 
     /* ---- 2. the live compiled bytes from 181 ---- */
@@ -162,24 +223,18 @@ try {
     } else {
         const live = JSON.parse(readFileSync(distKeysFile, 'utf8'));
         const entries = Object.entries(live.keys);
-        const broken = live._known_broken.keys;
         ok('live key list is not empty', entries.length > 0, `got ${entries.length}`);
-        console.log(`     ${entries.length} keys from the compiled routers on 181, ` +
-                    `${Object.keys(broken).length} of them known broken and fixed by the patcher`);
+        ok('live sweep covers TenantRouter (defect A-4)',
+            entries.some(([, where]) => where.some((w) => w.includes('TenantRouter'))),
+            'no TenantRouter file in the sweep');
+        ok('live sweep includes reports.action.call (the key A-4 found missing)',
+            entries.some(([k]) => k === 'reports.action.call'));
+        console.log(`     ${entries.length} keys from the compiled routers on 181`);
 
-        // (a) everything NOT on the known-broken list must resolve. A new fault fails here.
+        // Every live key must be answerable by one shape or the other.
         for (const [key, where] of entries.sort()) {
-            if (key in broken) continue;
-            ok(`${key}  (${where.join(', ')})`, knownSomewhere(key), 'resolves in NO seeded tree');
-        }
-
-        // (b) each known-broken key must STILL be broken. If not, the list is stale.
-        for (const [key, info] of Object.entries(broken).sort()) {
-            ok(`known-broken still broken: ${key}`, !knownSomewhere(key),
-                'it resolves now - the patch has landed, regenerate live-dist-keys.json');
-            // (c) and the shape the patcher corrects it to must actually resolve.
-            ok(`  -> patcher fix resolves: ${info.fixed_to} [${info.patcher_fix}]`,
-                knownSomewhere(info.fixed_to), 'the correction is itself wrong');
+            ok(`${key}  (${where.join(', ')})`, answerable(key),
+                'neither this key nor its other shape resolves in ANY tree');
         }
     }
 } catch (error) {

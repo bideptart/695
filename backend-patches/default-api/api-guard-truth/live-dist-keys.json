@@ -1,5 +1,5 @@
 {
- "_source": "/var/www/prod/default-api/dist/routers/*.js on 181 (104.194.8.181, reliablesite), read-only, 21 September 2026. Commented-out blocks excluded; siteRoute.candidate.js excluded (not mounted).",
+ "_source": "/var/www/prod/default-api/dist/routers/**/*.js on 181 (104.194.8.181, reliablesite), read-only, 21 September 2026. Commented-out blocks excluded; siteRoute.candidate.js excluded (not mounted). routers/TenantRouter/** included (defect A-4).",
  "_method": "Only the first argument of a RequirePermission call is taken.",
  "_excluded_requireinscope": {
   "why": "RequireInScope is the scope check alone. PermissionGuard.js says it is 'for routes that have no tree key (restore, suspend, reactivate)', so its key is a label and is NOT expected to resolve in the tree.",
@@ -18,47 +18,7 @@
    ]
   }
  },
- "_known_broken": {
-  "why": "These resolve in NO seeded tree and are corrected by the dist patcher. The test asserts they are still broken on 181 today, that every OTHER live key resolves, and that each fixed_to form does resolve. When the patcher is deployed, re-run the generator and this list becomes empty.",
-  "keys": {
-   "phone_system_action.access.QUEUE.action.edit": {
-    "fixed_to": "phone_system_action.action.edit",
-    "patcher_fix": "callqueue-keys"
-   },
-   "phone_system_action.access.QUEUE.action.add": {
-    "fixed_to": "phone_system_action.action.add",
-    "patcher_fix": "callqueue-keys"
-   },
-   "phone_system_action.access.QUEUE.action.delete": {
-    "fixed_to": "phone_system_action.action.delete",
-    "patcher_fix": "callqueue-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.buy": {
-    "fixed_to": "virtual_numbers.action.buy",
-    "patcher_fix": "didroute-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.update_forwarding": {
-    "fixed_to": "virtual_numbers.action.update_forwarding",
-    "patcher_fix": "didroute-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number": {
-    "fixed_to": "virtual_numbers.action.assign_number",
-    "patcher_fix": "didroute-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding": {
-    "fixed_to": "virtual_numbers.action.set_forwarding",
-    "patcher_fix": "didroute-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding": {
-    "fixed_to": "virtual_numbers.action.remove_forwarding",
-    "patcher_fix": "didroute-keys"
-   },
-   "virtual_numbers.access.VIRTUAL_NUMBER.action.release": {
-    "fixed_to": "virtual_numbers.action.release",
-    "patcher_fix": "didroute-keys"
-   }
-  }
- },
+ "_shape_note": "No key here is unresolvable. Both spellings of the numbers and queue families are real - role_features and custom_roles store <module>.action.<verb>, roles.permission stores only <module>.access.<AREA>.action.<verb> - so the guard tolerates both and the test asserts each key is answerable by one shape or the other.",
  "keys": {
   "account_setting.access.SITE.action.add": [
    "siteRoute.js"
@@ -160,14 +120,25 @@
    "callQueueRoute.js"
   ],
   "phone_system_action.action.add": [
+   "TenantRouter/tenantCallHandling.js",
+   "TenantRouter/tenantDepartment.js",
    "tenantRoute.js"
   ],
   "phone_system_action.action.delete": [
+   "TenantRouter/tenantCallHandling.js",
+   "TenantRouter/tenantDepartment.js",
    "tenantRoute.js"
   ],
   "phone_system_action.action.edit": [
+   "TenantRouter/tenantCallHandling.js",
+   "TenantRouter/tenantCompanySettings.js",
+   "TenantRouter/tenantDepartment.js",
+   "TenantRouter/tenantUserTemplate.js",
    "auditRoute.js",
    "tenantRoute.js"
+  ],
+  "reports.action.call": [
+   "TenantRouter/tenantReportSchedules.js"
   ],
   "reports.action.call_recording_listen": [
    "mediaRoute.js"

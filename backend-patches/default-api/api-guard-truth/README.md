@@ -19,8 +19,9 @@ why enforcement should **not** simply be switched on yet.
 JavaScript on 181 is AHEAD of every committed branch.** `dist/` has been
 hand-patched repeatedly and those changes were never absorbed back into source.
 
-Measured on 181: **44 compiled files carry an `MCM_*` hand-patch marker**, across
-**31 distinct markers**. For this lane's files the drift includes **authentication
+Measured on 181: **52 compiled files carry an `MCM_*` hand-patch marker**, across
+**31 distinct markers** (51 excluding `.candidate`/`.orig`; 39 counting only the
+`/*MCM_…*/` comment form). For this lane's files the drift includes **authentication
 that exists only in the compiled bytes**.
 
 > **A `npm run build` followed by a deploy would silently revert all of it.**
@@ -84,7 +85,7 @@ git log -p FETCH_HEAD
 | Fix name | File | Change |
 |---|---|---|
 | `didw-list` | `dist/routers/didWRoute.js` | `POST /api/didw/list` requires a signed-in caller |
-| `settings-admin` | `dist/routers/TenantRouter/tenantCompanySettings.js` | `POST /api/tenant/user/company-settings/save` requires an administrator |
+| `settings-admin` | `dist/routers/TenantRouter/tenantCompanySettings.js` | `POST /api/tenant/user/company-settings/save` requires an administrator **or** the section's own permission key |
 | `didroute-keys` | `dist/routers/didRoute.js` | 11 Numbers guard keys corrected to the shape the seeded trees store |
 | `callqueue-keys` | `dist/routers/callQueueRoute.js` | Call-queue guard keys corrected (2 live call sites; 3 more in dead commented wiring) |
 
@@ -114,7 +115,7 @@ authentication from that route.** The same is true of
 | File | Before the patch | After the patch |
 |---|---|---|
 | `dist/routers/didWRoute.js` | `a6abd6de3db828d4736b3e1c794bb8f7` | `cf85185886a83799e53abb35bbe64350` |
-| `dist/routers/TenantRouter/tenantCompanySettings.js` | `f4e1d0f0608908409aad6fab15b8f291` | `cc0b09a92f9b652074f2c47cfd4be3f3` |
+| `dist/routers/TenantRouter/tenantCompanySettings.js` | `f4e1d0f0608908409aad6fab15b8f291` | `2536996bfc8965de3e468897d294a20f` |
 | `dist/routers/didRoute.js` | `b6e56b547b736310cc0a9a8dc78c53cf` | `bb4c980d5106644712ba5c4250a8d7ee` |
 | `dist/routers/callQueueRoute.js` | `e409dee03a3ed6bf5bbe3fd772c090f4` | `15865394a855dbfe43b3081d83a0fe78` |
 
@@ -166,7 +167,9 @@ Never change a real customer's role, PIN or password to run a proof.
 ### A. `POST /api/didw/list`
 
 ```bash
-# ATTACK - no token. Must be 401 AFTER the patch (it is 200 before).
+# ATTACK - no token. Must be 401 AFTER the patch.
+# BEFORE the patch it returns 422, not 200: the request reaches the body
+# validator, which is itself the proof that no auth gate fires first.
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api2.mycountrymobile.com/api/didw/list
 
 # CONTROL 1 - a sibling that already required auth. Must still be 401.

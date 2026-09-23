@@ -1,19 +1,20 @@
 {
- "_source": "role_features.permission, MySQL mycountrymobile_db on 181 (104.194.8.181, reliablesite), read-only, 21 September 2026",
- "_counts": "Each role has 17 role_features rows, but 9 of them have permission = NULL. Only the 8 rows below carry a real tree, and they are all distinct. A NULL row is NOT a refusal: selectTree() falls through to the next candidate (the PREDEFINED roles row, then users.permission, then the default-plan tree), none of which is captured here.",
- "_admin": "ADMIN has no role_features row at all: the account owner bypasses the tree by design.",
- "_rows_per_role": {
-  "SUB-ADMIN": 8,
-  "AGENT": 8,
-  "MANAGER": 8
+ "_source": "MySQL mycountrymobile_db on 181 (104.194.8.181, reliablesite), read-only, 21 September 2026.",
+ "_sources": "All three tree sources PermissionTreeService.decide() consults, in its own order: custom_roles.permission (candidate 1), role_features.permission for the company's plan (candidate 2), roles.permission on the PREDEFINED row (candidate 3). users.permission has 0 non-null rows and is not represented.",
+ "_shapes": "role_features and custom_roles store <module>.action.<verb>. roles.permission stores ONLY <module>.access.<AREA>.action.<verb>. Neither shape is universal, which is why the guard tolerates both.",
+ "_counts": {
+  "by_source": {
+   "plan_role_feature": 24,
+   "system_role": 4,
+   "custom_role": 16
+  },
+  "total": 44,
+  "distinct_trees": 25
  },
- "_distinct_trees_per_role": {
-  "SUB-ADMIN": 8,
-  "AGENT": 8,
-  "MANAGER": 8
- },
+ "_role_features_note": "Each of AGENT, MANAGER and SUB-ADMIN has 17 role_features rows but 9 are NULL, so 8 carry a real tree. A NULL row is not a refusal: selectTree falls through to the next candidate. ADMIN has no row.",
  "trees": [
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789abc",
    "permission": {
@@ -323,6 +324,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789abc",
    "permission": {
@@ -632,6 +634,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789abc",
    "permission": {
@@ -941,6 +944,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "b7b0c1d2-e3f4-5678-g9h0-abcdefg01234",
    "permission": {
@@ -1250,6 +1254,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "b7b0c1d2-e3f4-5678-g9h0-abcdefg01234",
    "permission": {
@@ -1559,6 +1564,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "b7b0c1d2-e3f4-5678-g9h0-abcdefg01234",
    "permission": {
@@ -1868,6 +1874,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789xyz",
    "permission": {
@@ -2177,6 +2184,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789xyz",
    "permission": {
@@ -2486,6 +2494,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "a7b0c1d2-e3f4-5678-g9h0-123456789xyz",
    "permission": {
@@ -2795,6 +2804,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "2bb3aba0-c9bb-4659-add6-a2ce8120e853",
    "permission": {
@@ -3095,6 +3105,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "2bb3aba0-c9bb-4659-add6-a2ce8120e853",
    "permission": {
@@ -3395,6 +3406,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "2bb3aba0-c9bb-4659-add6-a2ce8120e853",
    "permission": {
@@ -3695,6 +3707,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "f14e3ce4-abe1-47fc-9b9e-b366759a38bf",
    "permission": {
@@ -4021,6 +4034,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "f14e3ce4-abe1-47fc-9b9e-b366759a38bf",
    "permission": {
@@ -4347,6 +4361,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "f14e3ce4-abe1-47fc-9b9e-b366759a38bf",
    "permission": {
@@ -4673,6 +4688,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "f92e9f56-5a83-4295-8e6d-5f9d752f4b2a",
    "permission": {
@@ -4958,6 +4974,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "f92e9f56-5a83-4295-8e6d-5f9d752f4b2a",
    "permission": {
@@ -5243,6 +5260,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "f92e9f56-5a83-4295-8e6d-5f9d752f4b2a",
    "permission": {
@@ -5528,6 +5546,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "efc1c87a-33a0-462d-ad96-76641c737d8c",
    "permission": {
@@ -5813,6 +5832,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "efc1c87a-33a0-462d-ad96-76641c737d8c",
    "permission": {
@@ -6098,6 +6118,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "efc1c87a-33a0-462d-ad96-76641c737d8c",
    "permission": {
@@ -6383,6 +6404,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "AGENT",
    "plan_uuid": "b45a5c0b-1294-4123-8c13-48649b61733f",
    "permission": {
@@ -6668,6 +6690,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "MANAGER",
    "plan_uuid": "b45a5c0b-1294-4123-8c13-48649b61733f",
    "permission": {
@@ -6953,6 +6976,7 @@
    }
   },
   {
+   "source": "plan_role_feature",
    "role": "SUB-ADMIN",
    "plan_uuid": "b45a5c0b-1294-4123-8c13-48649b61733f",
    "permission": {
@@ -7231,6 +7255,5428 @@
        "RECORDING": true,
        "CONFERENCE": true,
        "TRANSCRIPTION": false
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "system_role",
+   "role": "ADMIN",
+   "permission": {
+    "plan_features": {
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "upload_files": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDIND": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "MULTI_INVITE": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "access": {
+       "PLAN": {
+        "action": {
+         "change_plan": true,
+         "request_plan": true
+        },
+        "IS_SHOW": true
+       },
+       "INVOICE": {
+        "IS_SHOW": true
+       },
+       "PURCHASE": {
+        "IS_SHOW": true
+       },
+       "AUTO_RECHARGE": {
+        "IS_SHOW": true
+       }
+      }
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "access": {
+       "SMS_LOG": {
+        "IS_SHOW": true,
+        "sms_report_permission": {
+         "all": true
+        }
+       },
+       "CALL_LOG": {
+        "action": {
+         "sms": true,
+         "call": true,
+         "call_recording_listen": true
+        },
+        "IS_SHOW": true,
+        "call_report_permission": {
+         "all": true,
+         "team": false,
+         "himself": false
+        }
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "access": {
+       "PHONE": true,
+       "VIDEO": true,
+       "GENERAL": true,
+       "GREETING": true,
+       "NOTIFICATION": true,
+       "AUTO_RECHARGE": true
+      }
+     },
+     "monitoring": {
+      "access": {
+       "ALL_CALLS": true,
+       "CALL_QUEUE": true,
+       "DEPARTMENT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "wishper": true
+      }
+     },
+     "auto_dialer": {
+      "access": {
+       "POWER_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       },
+       "PREDICTIVE_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "integration": {
+      "access": {
+       "CRM": false,
+       "ZOHO": false,
+       "ZAIPER": false,
+       "IS_SHOW": false
+      }
+     },
+     "omni_channel": {
+      "access": {
+       "FACEBOOK": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "WHATSAPP": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "INSTAGRAM": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "calling_rates": {
+      "access": {
+       "INBOUND_RATES": true,
+       "OUTBOUND_RATES": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true,
+         "assign_number": true
+        },
+        "IS_SHOW": true
+       },
+       "PROFILE": {
+        "action": {
+         "edit": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "virtual_numbers": {
+      "access": {
+       "VIRTUAL_NUMBER": {
+        "LOCAL": true,
+        "action": {
+         "buy": true,
+         "assign_number": true,
+         "set_forwarding": true,
+         "remove_forwarding": true,
+         "update_forwarding": true
+        },
+        "IS_SHOW": true,
+        "TOLL_FREE": true
+       }
+      }
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "QUEUE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "DEPARTMENT": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "phone_system_services": {
+      "access": {
+       "IVR": true,
+       "PHONE": true,
+       "QUEUE": true,
+       "CAMPAIGN": true,
+       "AUTODIALER": true,
+       "DEPARTMENT": true
+      }
+     },
+     "advance_call_management": {
+      "access": {
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "CALL_DIALER": true,
+       "TRANSCRIPTION": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "system_role",
+   "role": "AGENT",
+   "permission": {
+    "plan_features": {
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "upload_files": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDIND": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "MULTI_INVITE": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "access": {
+       "PLAN": {
+        "action": {
+         "change_plan": true,
+         "request_plan": true
+        },
+        "IS_SHOW": true
+       },
+       "INVOICE": {
+        "IS_SHOW": true
+       },
+       "PURCHASE": {
+        "IS_SHOW": true
+       },
+       "AUTO_RECHARGE": {
+        "IS_SHOW": true
+       }
+      }
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "access": {
+       "SMS_LOG": {
+        "IS_SHOW": true,
+        "sms_report_permission": {
+         "all": true
+        }
+       },
+       "CALL_LOG": {
+        "action": {
+         "sms": true,
+         "call": true,
+         "call_recording_listen": true
+        },
+        "IS_SHOW": true,
+        "call_report_permission": {
+         "all": false,
+         "team": false,
+         "himself": true
+        }
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "access": {
+       "PHONE": true,
+       "VIDEO": true,
+       "GENERAL": true,
+       "GREETING": true,
+       "NOTIFICATION": true,
+       "AUTO_RECHARGE": true
+      }
+     },
+     "monitoring": {
+      "access": {
+       "ALL_CALLS": true,
+       "CALL_QUEUE": true,
+       "DEPARTMENT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "wishper": true
+      }
+     },
+     "auto_dialer": {
+      "access": {
+       "POWER_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       },
+       "PREDICTIVE_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "integration": {
+      "access": {
+       "CRM": false,
+       "ZOHO": false,
+       "ZAIPER": false,
+       "IS_SHOW": false
+      }
+     },
+     "omni_channel": {
+      "access": {
+       "FACEBOOK": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "WHATSAPP": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "INSTAGRAM": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "calling_rates": {
+      "access": {
+       "INBOUND_RATES": true,
+       "OUTBOUND_RATES": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true,
+         "assign_number": true
+        },
+        "IS_SHOW": true
+       },
+       "PROFILE": {
+        "action": {
+         "edit": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "virtual_numbers": {
+      "access": {
+       "VIRTUAL_NUMBER": {
+        "LOCAL": true,
+        "action": {
+         "buy": true,
+         "assign_number": true,
+         "set_forwarding": true,
+         "remove_forwarding": true,
+         "update_forwarding": true
+        },
+        "IS_SHOW": true,
+        "TOLL_FREE": true
+       }
+      }
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "QUEUE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "DEPARTMENT": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "phone_system_services": {
+      "access": {
+       "IVR": true,
+       "PHONE": true,
+       "QUEUE": true,
+       "CAMPAIGN": true,
+       "AUTODIALER": true,
+       "DEPARTMENT": true
+      }
+     },
+     "advance_call_management": {
+      "access": {
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "CALL_DIALER": true,
+       "TRANSCRIPTION": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "system_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "upload_files": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDIND": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "MULTI_INVITE": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "access": {
+       "PLAN": {
+        "action": {
+         "change_plan": true,
+         "request_plan": true
+        },
+        "IS_SHOW": true
+       },
+       "INVOICE": {
+        "IS_SHOW": true
+       },
+       "PURCHASE": {
+        "IS_SHOW": true
+       },
+       "AUTO_RECHARGE": {
+        "IS_SHOW": true
+       }
+      }
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "access": {
+       "SMS_LOG": {
+        "IS_SHOW": true,
+        "sms_report_permission": {
+         "all": true
+        }
+       },
+       "CALL_LOG": {
+        "action": {
+         "sms": true,
+         "call": true,
+         "call_recording_listen": true
+        },
+        "IS_SHOW": true,
+        "call_report_permission": {
+         "all": false,
+         "team": false,
+         "himself": true
+        }
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "access": {
+       "PHONE": true,
+       "VIDEO": true,
+       "GENERAL": true,
+       "GREETING": true,
+       "NOTIFICATION": true,
+       "AUTO_RECHARGE": true
+      }
+     },
+     "monitoring": {
+      "access": {
+       "ALL_CALLS": true,
+       "CALL_QUEUE": true,
+       "DEPARTMENT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "wishper": true
+      }
+     },
+     "auto_dialer": {
+      "access": {
+       "POWER_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       },
+       "PREDICTIVE_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "integration": {
+      "access": {
+       "CRM": false,
+       "ZOHO": false,
+       "ZAIPER": false,
+       "IS_SHOW": false
+      }
+     },
+     "omni_channel": {
+      "access": {
+       "FACEBOOK": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "WHATSAPP": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "INSTAGRAM": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "calling_rates": {
+      "access": {
+       "INBOUND_RATES": true,
+       "OUTBOUND_RATES": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true,
+         "assign_number": true
+        },
+        "IS_SHOW": true
+       },
+       "PROFILE": {
+        "action": {
+         "edit": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "virtual_numbers": {
+      "access": {
+       "VIRTUAL_NUMBER": {
+        "LOCAL": true,
+        "action": {
+         "buy": true,
+         "assign_number": true,
+         "set_forwarding": true,
+         "remove_forwarding": true,
+         "update_forwarding": true
+        },
+        "IS_SHOW": true,
+        "TOLL_FREE": true
+       }
+      }
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "QUEUE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "DEPARTMENT": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "phone_system_services": {
+      "access": {
+       "IVR": true,
+       "PHONE": true,
+       "QUEUE": true,
+       "CAMPAIGN": true,
+       "AUTODIALER": true,
+       "DEPARTMENT": true
+      }
+     },
+     "advance_call_management": {
+      "access": {
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "CALL_DIALER": true,
+       "TRANSCRIPTION": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "system_role",
+   "role": "SUB-ADMIN",
+   "permission": {
+    "plan_features": {
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "upload_files": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDIND": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "MULTI_INVITE": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "access": {
+       "PLAN": {
+        "action": {
+         "change_plan": true,
+         "request_plan": true
+        },
+        "IS_SHOW": true
+       },
+       "INVOICE": {
+        "IS_SHOW": true
+       },
+       "PURCHASE": {
+        "IS_SHOW": true
+       },
+       "AUTO_RECHARGE": {
+        "IS_SHOW": true
+       }
+      }
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "access": {
+       "SMS_LOG": {
+        "IS_SHOW": true,
+        "sms_report_permission": {
+         "all": true
+        }
+       },
+       "CALL_LOG": {
+        "action": {
+         "sms": true,
+         "call": true,
+         "call_recording_listen": true
+        },
+        "IS_SHOW": true,
+        "call_report_permission": {
+         "all": false,
+         "team": false,
+         "himself": true
+        }
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "access": {
+       "PHONE": true,
+       "VIDEO": true,
+       "GENERAL": true,
+       "GREETING": true,
+       "NOTIFICATION": true,
+       "AUTO_RECHARGE": true
+      }
+     },
+     "monitoring": {
+      "access": {
+       "ALL_CALLS": true,
+       "CALL_QUEUE": true,
+       "DEPARTMENT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "wishper": true
+      }
+     },
+     "auto_dialer": {
+      "access": {
+       "POWER_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       },
+       "PREDICTIVE_DIALER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "pause": true,
+         "delete": true,
+         "summery": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "integration": {
+      "access": {
+       "CRM": false,
+       "ZOHO": false,
+       "ZAIPER": false,
+       "IS_SHOW": false
+      }
+     },
+     "omni_channel": {
+      "access": {
+       "FACEBOOK": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "WHATSAPP": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       },
+       "INSTAGRAM": {
+        "action": {
+         "edit": true,
+         "reply": true,
+         "delete": true,
+         "add_team": true,
+         "reaction": true,
+         "upload_files": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "calling_rates": {
+      "access": {
+       "INBOUND_RATES": true,
+       "OUTBOUND_RATES": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true,
+         "assign_number": true
+        },
+        "IS_SHOW": true
+       },
+       "PROFILE": {
+        "action": {
+         "edit": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "virtual_numbers": {
+      "access": {
+       "VIRTUAL_NUMBER": {
+        "LOCAL": true,
+        "action": {
+         "buy": true,
+         "assign_number": true,
+         "set_forwarding": true,
+         "remove_forwarding": true,
+         "update_forwarding": true
+        },
+        "IS_SHOW": true,
+        "TOLL_FREE": true
+       }
+      }
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "QUEUE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       },
+       "DEPARTMENT": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "delete": true
+        },
+        "IS_SHOW": true
+       }
+      }
+     },
+     "phone_system_services": {
+      "access": {
+       "IVR": true,
+       "PHONE": true,
+       "QUEUE": true,
+       "CAMPAIGN": true,
+       "AUTODIALER": true,
+       "DEPARTMENT": true
+      }
+     },
+     "advance_call_management": {
+      "access": {
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "CALL_DIALER": true,
+       "TRANSCRIPTION": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "SUB-ADMIN",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": false
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": false
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": false,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "lead": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "script": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": true,
+      "disposition": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "SUB-ADMIN",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": false
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "lead": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "script": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": true,
+      "disposition": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "SUB-ADMIN",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "lead": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "script": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": true,
+      "disposition": {
+       "action": {
+        "edit": true,
+        "view": true,
+        "create": true,
+        "delete": false
+       }
+      }
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": false,
+       "VOICE": false
+      },
+      "action": {
+       "agent": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false
+       },
+       "domain": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false
+       },
+       "knowledge_base": {
+        "add": false,
+        "edit": false,
+        "view": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": false
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": false,
+       "TEAM_MESSAGE": false,
+       "UPLOAD_FILES": false,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "reaction": false,
+       "create_note": false,
+       "create_folder": false
+      },
+      "IS_SHOW": false
+     },
+     "video": {
+      "access": {
+       "CHAT": false,
+       "GRID_VIEW": false,
+       "RECORDING": false,
+       "RAISE_HAND": false,
+       "TEAM_INVITE": false,
+       "CONFERENCING": false,
+       "SHARED_VIDEO": false,
+       "TRANSCRIPTION": false,
+       "SCREEN_SHARING": false
+      },
+      "action": {
+       "edit": false,
+       "view": false,
+       "create": false,
+       "delete": false,
+       "invite": false
+      },
+      "IS_SHOW": false
+     },
+     "billing": {
+      "action": {
+       "view": false,
+       "renew_plan": false,
+       "cancel_plan": false,
+       "change_plan": false,
+       "request_plan": false,
+       "invoice_download": false
+      },
+      "IS_SHOW": false
+     },
+     "contact": {
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": false,
+       "PREDICTIVE_DIALER": false,
+       "PROGRESSIVE_DIALER": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "pause": false,
+       "delete": false,
+       "summary": false
+      },
+      "IS_SHOW": false
+     },
+     "messages": {
+      "access": {
+       "FAX": false,
+       "MMS": false,
+       "SMS": false
+      },
+      "action": {
+       "send_fax": false,
+       "send_mms": false,
+       "send_message": false
+      },
+      "IS_SHOW": false
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": false,
+       "ZAPIER": {
+        "mms": false,
+        "sms": false,
+        "google_sheet": false,
+        "google_contact": false
+       },
+       "HUBSPOT": false
+      },
+      "action": {
+       "view": false,
+       "action_performed": false
+      },
+      "IS_SHOW": false
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": false,
+       "FACEBOOK": false,
+       "TELEGRAM": false,
+       "WHATSAPP": false,
+       "INSTAGRAM": false,
+       "upload_files": false
+      },
+      "action": {
+       "edit": false,
+       "send": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "add_team": false,
+       "reaction": false
+      },
+      "IS_SHOW": false
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": false,
+       "duty_lock": false,
+       "duty_others": false,
+       "reports_agents_view": false,
+       "breaks_limits_manage": false,
+       "breaks_reasons_manage": false,
+       "reports_agents_export": false,
+       "campaign_timers_manage": false,
+       "reports_agents_schedule": false
+      },
+      "IS_SHOW": false
+     },
+     "calling_rates": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false
+        }
+       },
+       "USER": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false,
+         "is_call": false,
+         "is_chat": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": false,
+       "view": false,
+       "release": false,
+       "assign_number": false,
+       "set_forwarding": false,
+       "remove_forwarding": false,
+       "update_forwarding": false
+      },
+      "IS_SHOW": false
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": false,
+       "HANGUP": false,
+       "LISTEN": false,
+       "WHISPER": false,
+       "INTERCEPT": false
+      },
+      "action": {
+       "barge": false,
+       "hangup": false,
+       "listen": false,
+       "whisper": false,
+       "intercept": false
+      },
+      "IS_SHOW": false
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": false,
+       "QUEUE": false,
+       "DEPARTMENT": false,
+       "ANNOUNCEMENT": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": false,
+       "REALTIME": false,
+       "TRANSFER": false,
+       "RECORDING": false,
+       "CONFERENCE": false,
+       "TRANSCRIPTION": false
+      },
+      "IS_SHOW": false
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": false
+      },
+      "action": {
+       "agent": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false
+       },
+       "domain": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false
+       },
+       "knowledge_base": {
+        "add": false,
+        "edit": false,
+        "view": true,
+        "delete": false
+       }
+      },
+      "IS_SHOW": false
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": false,
+       "TEAM_MESSAGE": false,
+       "UPLOAD_FILES": false,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "reaction": false,
+       "create_note": false,
+       "create_folder": false
+      },
+      "IS_SHOW": false
+     },
+     "video": {
+      "access": {
+       "CHAT": false,
+       "GRID_VIEW": false,
+       "RECORDING": false,
+       "RAISE_HAND": false,
+       "TEAM_INVITE": false,
+       "CONFERENCING": false,
+       "SHARED_VIDEO": false,
+       "TRANSCRIPTION": false,
+       "SCREEN_SHARING": false
+      },
+      "action": {
+       "edit": false,
+       "view": false,
+       "create": false,
+       "delete": false,
+       "invite": false
+      },
+      "IS_SHOW": false
+     },
+     "billing": {
+      "action": {
+       "view": false,
+       "renew_plan": false,
+       "cancel_plan": false,
+       "change_plan": false,
+       "request_plan": false,
+       "invoice_download": false
+      },
+      "IS_SHOW": false
+     },
+     "contact": {
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": false,
+       "PREDICTIVE_DIALER": false,
+       "PROGRESSIVE_DIALER": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "pause": false,
+       "delete": false,
+       "summary": false
+      },
+      "IS_SHOW": false
+     },
+     "messages": {
+      "access": {
+       "FAX": false,
+       "MMS": false,
+       "SMS": false
+      },
+      "action": {
+       "send_fax": false,
+       "send_mms": false,
+       "send_message": false
+      },
+      "IS_SHOW": false
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": false,
+       "ZAPIER": {
+        "mms": false,
+        "sms": false,
+        "google_sheet": false,
+        "google_contact": false
+       },
+       "HUBSPOT": false
+      },
+      "action": {
+       "view": false,
+       "action_performed": false
+      },
+      "IS_SHOW": false
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": false,
+       "FACEBOOK": false,
+       "TELEGRAM": false,
+       "WHATSAPP": false,
+       "INSTAGRAM": false,
+       "upload_files": false
+      },
+      "action": {
+       "edit": false,
+       "send": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "add_team": false,
+       "reaction": false
+      },
+      "IS_SHOW": false
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": false,
+       "duty_lock": false,
+       "duty_others": false,
+       "reports_agents_view": false,
+       "breaks_limits_manage": false,
+       "breaks_reasons_manage": false,
+       "reports_agents_export": false,
+       "campaign_timers_manage": false,
+       "reports_agents_schedule": false
+      },
+      "IS_SHOW": false
+     },
+     "calling_rates": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false
+        }
+       },
+       "USER": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false,
+         "is_call": false,
+         "is_chat": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": false,
+       "view": false,
+       "release": false,
+       "assign_number": false,
+       "set_forwarding": false,
+       "remove_forwarding": false,
+       "update_forwarding": false
+      },
+      "IS_SHOW": false
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": false,
+       "HANGUP": false,
+       "LISTEN": false,
+       "WHISPER": false,
+       "INTERCEPT": false
+      },
+      "action": {
+       "barge": false,
+       "hangup": false,
+       "listen": false,
+       "whisper": false,
+       "intercept": false
+      },
+      "IS_SHOW": false
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": false,
+       "QUEUE": false,
+       "DEPARTMENT": false,
+       "ANNOUNCEMENT": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": false,
+       "REALTIME": false,
+       "TRANSFER": false,
+       "RECORDING": false,
+       "CONFERENCE": false,
+       "TRANSCRIPTION": false
+      },
+      "IS_SHOW": false
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": false,
+       "TEAM_MESSAGE": false,
+       "UPLOAD_FILES": false,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "reaction": false,
+       "create_note": false,
+       "create_folder": false
+      },
+      "IS_SHOW": false
+     },
+     "video": {
+      "access": {
+       "CHAT": false,
+       "GRID_VIEW": false,
+       "RECORDING": false,
+       "RAISE_HAND": false,
+       "TEAM_INVITE": false,
+       "CONFERENCING": false,
+       "SHARED_VIDEO": false,
+       "TRANSCRIPTION": false,
+       "SCREEN_SHARING": false
+      },
+      "action": {
+       "edit": false,
+       "view": false,
+       "create": false,
+       "delete": false,
+       "invite": false
+      },
+      "IS_SHOW": false
+     },
+     "billing": {
+      "action": {
+       "view": false,
+       "renew_plan": false,
+       "cancel_plan": false,
+       "change_plan": false,
+       "request_plan": false,
+       "invoice_download": false
+      },
+      "IS_SHOW": false
+     },
+     "contact": {
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "reports": {
+      "action": {
+       "sms": false,
+       "call": false,
+       "note": false,
+       "call_recording_listen": false,
+       "sms_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": false
+       },
+       "call_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": false
+       }
+      },
+      "IS_SHOW": false
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": false,
+       "PREDICTIVE_DIALER": false,
+       "PROGRESSIVE_DIALER": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "pause": false,
+       "delete": false,
+       "summary": false
+      },
+      "IS_SHOW": false
+     },
+     "messages": {
+      "access": {
+       "FAX": false,
+       "MMS": false,
+       "SMS": false
+      },
+      "action": {
+       "send_fax": false,
+       "send_mms": false,
+       "send_message": false
+      },
+      "IS_SHOW": false
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "monitoring": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "integration": {
+      "access": {
+       "ZOHO": false,
+       "ZAPIER": {
+        "mms": false,
+        "sms": false,
+        "google_sheet": false,
+        "google_contact": false
+       },
+       "HUBSPOT": false
+      },
+      "action": {
+       "view": false,
+       "action_performed": false
+      },
+      "IS_SHOW": false
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": false,
+       "FACEBOOK": false,
+       "TELEGRAM": false,
+       "WHATSAPP": false,
+       "INSTAGRAM": false,
+       "upload_files": false
+      },
+      "action": {
+       "edit": false,
+       "send": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "add_team": false,
+       "reaction": false
+      },
+      "IS_SHOW": false
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": false,
+       "duty_lock": false,
+       "duty_others": false,
+       "reports_agents_view": false,
+       "breaks_limits_manage": false,
+       "breaks_reasons_manage": false,
+       "reports_agents_export": false,
+       "campaign_timers_manage": false,
+       "reports_agents_schedule": false
+      },
+      "IS_SHOW": false
+     },
+     "calling_rates": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false
+        }
+       },
+       "USER": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false,
+         "is_call": false,
+         "is_chat": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": false,
+       "view": false,
+       "release": false,
+       "assign_number": false,
+       "set_forwarding": false,
+       "remove_forwarding": false,
+       "update_forwarding": false
+      },
+      "IS_SHOW": false
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": false,
+       "HANGUP": false,
+       "LISTEN": false,
+       "WHISPER": false,
+       "INTERCEPT": false
+      },
+      "action": {
+       "barge": false,
+       "hangup": false,
+       "listen": false,
+       "whisper": false,
+       "intercept": false
+      },
+      "IS_SHOW": false
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": false,
+       "REALTIME": false,
+       "TRANSFER": false,
+       "RECORDING": false,
+       "CONFERENCE": false,
+       "TRANSCRIPTION": false
+      },
+      "IS_SHOW": false
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "AGENT",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "view": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true
+       }
+      }
+     },
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true
+      }
+     },
+     "agent_workday": {
+      "action": {
+       "breaks_reasons_manage": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "AGENT",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "view": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true
+       }
+      }
+     },
+     "chat": {
+      "access": {
+       "TEAM_MESSAGE": true
+      }
+     },
+     "agent_workday": {
+      "action": {
+       "breaks_reasons_manage": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": false,
+       "TEAM_MESSAGE": false,
+       "UPLOAD_FILES": false,
+       "DIRECT_MESSAGE": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "reaction": false,
+       "create_note": false,
+       "create_folder": false
+      },
+      "IS_SHOW": false
+     },
+     "video": {
+      "access": {
+       "CHAT": false,
+       "GRID_VIEW": false,
+       "RECORDING": false,
+       "RAISE_HAND": false,
+       "TEAM_INVITE": false,
+       "CONFERENCING": false,
+       "SHARED_VIDEO": false,
+       "TRANSCRIPTION": false,
+       "SCREEN_SHARING": false
+      },
+      "action": {
+       "edit": false,
+       "view": false,
+       "create": false,
+       "delete": false,
+       "invite": false
+      },
+      "IS_SHOW": false
+     },
+     "billing": {
+      "action": {
+       "view": false,
+       "renew_plan": false,
+       "cancel_plan": false,
+       "change_plan": false,
+       "request_plan": false,
+       "invoice_download": false
+      },
+      "IS_SHOW": false
+     },
+     "contact": {
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "delete": false
+      },
+      "IS_SHOW": false
+     },
+     "reports": {
+      "action": {
+       "sms": false,
+       "call": false,
+       "note": false,
+       "call_recording_listen": false,
+       "sms_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": false
+       },
+       "call_report_permission": {
+        "all": false,
+        "team": false,
+        "himself": false
+       }
+      },
+      "IS_SHOW": false
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": false,
+       "PREDICTIVE_DIALER": false,
+       "PROGRESSIVE_DIALER": false
+      },
+      "action": {
+       "add": false,
+       "edit": false,
+       "view": false,
+       "pause": false,
+       "delete": false,
+       "summary": false
+      },
+      "IS_SHOW": false
+     },
+     "messages": {
+      "access": {
+       "FAX": false,
+       "MMS": false,
+       "SMS": false
+      },
+      "action": {
+       "send_fax": false,
+       "send_mms": false,
+       "send_message": false
+      },
+      "IS_SHOW": false
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": false,
+        "edit": false,
+        "view": false,
+        "delete": false,
+        "greeting_report_permission": {
+         "all": false,
+         "himself": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "monitoring": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "integration": {
+      "access": {
+       "ZOHO": false,
+       "ZAPIER": {
+        "mms": false,
+        "sms": false,
+        "google_sheet": false,
+        "google_contact": false
+       },
+       "HUBSPOT": false
+      },
+      "action": {
+       "view": false,
+       "action_performed": false
+      },
+      "IS_SHOW": false
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": false,
+       "FACEBOOK": false,
+       "TELEGRAM": false,
+       "WHATSAPP": false,
+       "INSTAGRAM": false,
+       "upload_files": false
+      },
+      "action": {
+       "edit": false,
+       "send": false,
+       "view": false,
+       "reply": false,
+       "delete": false,
+       "add_team": false,
+       "reaction": false
+      },
+      "IS_SHOW": false
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": false,
+       "duty_lock": false,
+       "duty_others": false,
+       "reports_agents_view": false,
+       "breaks_limits_manage": false,
+       "breaks_reasons_manage": false,
+       "reports_agents_export": false,
+       "campaign_timers_manage": false,
+       "reports_agents_schedule": false
+      },
+      "IS_SHOW": false
+     },
+     "calling_rates": {
+      "action": {
+       "view": false
+      },
+      "IS_SHOW": false
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false
+        }
+       },
+       "USER": {
+        "action": {
+         "add": false,
+         "edit": false,
+         "view": false,
+         "delete": false,
+         "is_call": false,
+         "is_chat": false
+        }
+       }
+      },
+      "IS_SHOW": false
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": false,
+       "view": false,
+       "release": false,
+       "assign_number": false,
+       "set_forwarding": false,
+       "remove_forwarding": false,
+       "update_forwarding": false
+      },
+      "IS_SHOW": false
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": false,
+       "HANGUP": false,
+       "LISTEN": false,
+       "WHISPER": false,
+       "INTERCEPT": false
+      },
+      "action": {
+       "barge": false,
+       "hangup": false,
+       "listen": false,
+       "whisper": false,
+       "intercept": false
+      },
+      "IS_SHOW": false
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": false,
+       "REALTIME": false,
+       "TRANSFER": false,
+       "RECORDING": false,
+       "CONFERENCE": false,
+       "TRANSCRIPTION": false
+      },
+      "IS_SHOW": false
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
+      },
+      "IS_SHOW": true
+     }
+    }
+   }
+  },
+  {
+   "source": "custom_role",
+   "role": "MANAGER",
+   "permission": {
+    "plan_features": {
+     "ai": {
+      "access": {
+       "CHAT": true,
+       "VOICE": true
+      },
+      "action": {
+       "agent": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "domain": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       },
+       "knowledge_base": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "chat": {
+      "access": {
+       "CHAT_VIDEO": true,
+       "TEAM_MESSAGE": true,
+       "UPLOAD_FILES": true,
+       "DIRECT_MESSAGE": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "reaction": true,
+       "create_note": true,
+       "create_folder": true
+      },
+      "IS_SHOW": true
+     },
+     "video": {
+      "access": {
+       "CHAT": true,
+       "GRID_VIEW": true,
+       "RECORDING": true,
+       "RAISE_HAND": true,
+       "TEAM_INVITE": true,
+       "CONFERENCING": true,
+       "SHARED_VIDEO": true,
+       "TRANSCRIPTION": true,
+       "SCREEN_SHARING": true
+      },
+      "action": {
+       "edit": true,
+       "view": true,
+       "create": true,
+       "delete": true,
+       "invite": true
+      },
+      "IS_SHOW": true
+     },
+     "billing": {
+      "action": {
+       "view": true,
+       "renew_plan": true,
+       "cancel_plan": true,
+       "change_plan": true,
+       "request_plan": true,
+       "invoice_download": true
+      },
+      "IS_SHOW": true
+     },
+     "contact": {
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "reports": {
+      "action": {
+       "sms": true,
+       "call": true,
+       "note": true,
+       "call_recording_listen": true,
+       "sms_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       },
+       "call_report_permission": {
+        "all": true,
+        "team": true,
+        "himself": true
+       }
+      },
+      "IS_SHOW": true
+     },
+     "campaign": {
+      "access": {
+       "POWER_DIALER": true,
+       "PREDICTIVE_DIALER": true,
+       "PROGRESSIVE_DIALER": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "pause": true,
+       "delete": true,
+       "summary": true
+      },
+      "IS_SHOW": true
+     },
+     "messages": {
+      "access": {
+       "FAX": true,
+       "MMS": true,
+       "SMS": true
+      },
+      "action": {
+       "send_fax": true,
+       "send_mms": true,
+       "send_message": true
+      },
+      "IS_SHOW": true
+     },
+     "settings": {
+      "action": {
+       "greeting": {
+        "add": true,
+        "edit": true,
+        "view": true,
+        "delete": true,
+        "greeting_report_permission": {
+         "all": true,
+         "himself": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "monitoring": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "integration": {
+      "access": {
+       "ZOHO": true,
+       "ZAPIER": {
+        "mms": true,
+        "sms": true,
+        "google_sheet": true,
+        "google_contact": true
+       },
+       "HUBSPOT": true
+      },
+      "action": {
+       "view": true,
+       "action_performed": true
+      },
+      "IS_SHOW": true
+     },
+     "omni_channel": {
+      "access": {
+       "VIBER": true,
+       "FACEBOOK": true,
+       "TELEGRAM": true,
+       "WHATSAPP": true,
+       "INSTAGRAM": true,
+       "upload_files": true
+      },
+      "action": {
+       "edit": true,
+       "send": true,
+       "view": true,
+       "reply": true,
+       "delete": true,
+       "add_team": true,
+       "reaction": true
+      },
+      "IS_SHOW": true
+     },
+     "agent_workday": {
+      "action": {
+       "duty_own": true,
+       "duty_lock": true,
+       "duty_others": true,
+       "reports_agents_view": true,
+       "breaks_limits_manage": true,
+       "breaks_reasons_manage": true,
+       "reports_agents_export": true,
+       "campaign_timers_manage": true,
+       "reports_agents_schedule": true
+      },
+      "IS_SHOW": true
+     },
+     "calling_rates": {
+      "action": {
+       "view": true
+      },
+      "IS_SHOW": true
+     },
+     "account_setting": {
+      "access": {
+       "SITE": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true
+        }
+       },
+       "USER": {
+        "action": {
+         "add": true,
+         "edit": true,
+         "view": true,
+         "delete": true,
+         "is_call": true,
+         "is_chat": true
+        }
+       }
+      },
+      "IS_SHOW": true
+     },
+     "virtual_numbers": {
+      "action": {
+       "buy": true,
+       "view": true,
+       "release": true,
+       "assign_number": true,
+       "set_forwarding": true,
+       "remove_forwarding": true,
+       "update_forwarding": true
+      },
+      "IS_SHOW": true
+     },
+     "monitoring_features": {
+      "access": {
+       "BARGE": true,
+       "HANGUP": true,
+       "LISTEN": true,
+       "WHISPER": true,
+       "INTERCEPT": true
+      },
+      "action": {
+       "barge": true,
+       "hangup": true,
+       "listen": true,
+       "whisper": true,
+       "intercept": true
+      },
+      "IS_SHOW": true
+     },
+     "phone_system_action": {
+      "access": {
+       "IVR": true,
+       "QUEUE": true,
+       "DEPARTMENT": true,
+       "ANNOUNCEMENT": true
+      },
+      "action": {
+       "add": true,
+       "edit": true,
+       "view": true,
+       "delete": true
+      },
+      "IS_SHOW": true
+     },
+     "advance_call_management": {
+      "access": {
+       "MERGE": true,
+       "REALTIME": true,
+       "TRANSFER": true,
+       "RECORDING": true,
+       "CONFERENCE": true,
+       "TRANSCRIPTION": true
       },
       "IS_SHOW": true
      }

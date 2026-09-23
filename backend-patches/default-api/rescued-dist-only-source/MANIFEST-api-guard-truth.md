@@ -57,12 +57,15 @@ is rescued here rather than left as a question.
 
 Scanning the whole live `dist/` for hand-patch markers:
 
-- **44 compiled files** carry an `MCM_*` marker.
+- **52 compiled files** carry an `MCM_*` marker (51 excluding `.candidate`/`.orig`;
+  39 if only the `/*MCM_…*/` comment form is counted).
+  An earlier draft said 44. That was wrong: I counted a truncated listing rather
+  than the `wc -l`.
 - **31 distinct markers**, e.g. `MCM_AUDIT_TRAIL_V1` (9 files),
   `MCM_PERM_SHADOW_V2` (11), `MCM_TRUST_SECRET_V1` (5),
   `MCM_PERSON_NOTIFY_V1` (7), `MCM_SUPPLIED_BY_V1` (4).
 
-This lane rescued only the 10 files it touches or depends on. **The other ~34
+This lane rescued only the 10 files it touches or depends on. **The other ~42
 are not rescued by anyone yet.** Reproducing the command:
 
 ```

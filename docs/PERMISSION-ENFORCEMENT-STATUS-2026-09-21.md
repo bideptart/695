@@ -15,22 +15,33 @@ There is a lock on most of the admin actions in the API. The lock has two
 settings: **"write it down"** and **"actually stop them"**.
 
 We expected to find the whole system set to "write it down". It is not — the
-system-wide setting is already **"actually stop them"**. But **86 individual
+system-wide setting is already **"actually stop them"**. But **90 individual
 doors were each given their own private note saying "for this door, just write
-it down"**, and that private note beats the system-wide setting. So those 86
+it down"**, and that private note beats the system-wide setting. So those 90
 doors are unlocked inside a locked building.
 
-The change in this lane does **not** lock them. It replaces the 86 private notes
-with **one switch the owner can turn**, still set to "write it down" so nothing
-changes today.
+The change in this lane does **not** lock them. It replaces the private notes on
+four of those corridors with **one switch the owner can turn**, still set to
+"write it down" so nothing changes today.
 
-And there is a worse thing, which is the real reason not to just turn the switch
-on: **13 of those doors are asking for a key that does not exist.** Not "the key
-is not on your keyring" — the lock is asking for a shape of key nobody has ever
-been issued. If the switch were turned on today, every person who is not the
-account owner would be locked out of every Numbers action and both Call-queue
-actions, on every plan. That is a bug in the lock, not a decision about who
-should get in. **It must be fixed before enforcement is turned on.**
+And there is a second problem, which is the real reason not to just turn the
+switch on. **The same permission is written down two different ways in two
+different places.** Most of the lists of who-may-do-what spell it one way; one
+list — the fallback used when a company has no list of its own — spells it the
+other way, and only the other way. Thirteen of the locks were asking in the
+spelling that most lists do not use.
+
+The first attempt at this fixed it by changing the locks to the other spelling.
+**That was wrong, and an independent audit caught it**: it would have fixed the
+common case and broken the fallback case, turning a "yes" into a "no" for anyone
+relying on it. What is built now is a lock that **accepts either spelling** —
+and only when the answer is "that word is not in my list at all", never when the
+answer is "no". Nobody is refused who is not refused today.
+
+Nobody has been locked out either way, because the companies that would have
+been affected have only account owners on them, and owners skip the lock
+entirely. But the reason mattered, because the reason is what the next person
+will rely on.
 
 ---
 
@@ -79,7 +90,7 @@ not misled.
 
 ---
 
-## 3. Why `PERMISSION_ENFORCE=enforce` does not reach 86 routes
+## 3. Why `PERMISSION_ENFORCE=enforce` does not reach 90 routes
 
 The live guard decides the mode on one line
 (`dist/middlewares/PermissionGuard.js:131`):
@@ -89,17 +100,35 @@ const mode = options.mode || mcmPermissionModeStrict(process.env.PERMISSION_ENFO
 ```
 
 **`options.mode` is read first.** Any route that passes its own mode never sees
-the environment variable. 86 routes pass `{ mode: "report" }`, either written
-out in full or through a per-router `const mcmShadow = { mode: "report" }`.
+the environment variable. 90 route x guard pairs pass `{ mode: "report" }`,
+either written out in full, through a per-router `const mcmShadow = { mode:
+"report" }`, or through the `mcmAddOrEdit` wrapper that closes over it.
 
 Measured on the live compiled routers:
 
 | | Count |
 |---|---|
-| `RequirePermission` call sites on mounted routers | **100** |
-| …in **report** mode (never refuse) | **86** |
-| …in **enforce** mode (do refuse) | **14** |
-| distinct hard-coded modes found in the live routers | `report` only — **zero** `enforce` |
+| route x guard rows on mounted routers | **117** |
+| …in **report** mode (never refuse) | **90** |
+| …in **enforce** mode (do refuse) | **27** |
+| mounted router files covered | **21**, including 5 under `TenantRouter/` |
+
+> **Corrected after the audit (defects A-1 and A-4).** The first version of this
+> table said 100 / 86 / 14 and covered no `TenantRouter/*` file at all. It was
+> built by a **line-level grep**, which is wrong: on `userRoute.js:38` the
+> `mode:"report"` on the line belongs to `ScopeListFilter`, a different
+> middleware, while `RequirePermission` is called with **one argument** and
+> therefore follows `PERMISSION_ENFORCE=enforce`. **`POST /api/user/list` — the
+> busiest route on the box — does refuse today**, and the old table told the
+> reader it could not refuse anyone.
+>
+> The table below is now generated from an **argument-level** parse
+> (`live-dist-routes.json`), and `tests/route-guard-table-test.cjs` fails the
+> build if the document drifts from it. The unit is one row per **route x guard**:
+> a guard assigned to a const and reused — `tenantReportSchedules`' `canReport`,
+> which guards all 8 report-schedule routes — contributes one row per route.
+> Counting `RequirePermission` call sites instead gives a smaller number for the
+> same facts.
 
 ---
 
@@ -108,116 +137,140 @@ Measured on the live compiled routers:
 Generated from the live compiled routers on 181. Commented-out blocks are
 excluded; `siteRoute.candidate.js` is excluded because `app.js` does not mount it.
 
+<!-- BEGIN ROUTE-GUARD-TABLE (generated; do not edit by hand) -->
+
+Rows: **117** route x guard pairs — **90** report, **27** enforce — across **21** mounted router files.
+
 | Router | Method | Route | auth | admin | Permission key | Mode today | Refuses today? |
 |---|---|---|---|---|---|---|---|
-| `auditRoute.js` | GET | `/api/audit/timeline` | yes | yes | ``phone_system_action.action.edit`` | enforce | YES |
-| `auditRoute.js` | GET | `/api/audit/log` | yes | yes | ``phone_system_action.action.edit`` | enforce | YES |
-| `callQueueRoute.js` | POST | `/api/call-queue/save` | yes | - | ``phone_system_action.access.QUEUE.action.add or .edit` **[key shape not in any tree]**` | report | no - logs only |
-| `callQueueRoute.js` | DELETE | `/api/call-queue/remove` | yes | - | ``phone_system_action.access.QUEUE.action.delete` **[key shape not in any tree]**` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/list` | yes | - | ``campaign.action.view`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/upsert` | yes | - | ``campaign.action.add or .edit`` | report | no - logs only |
-| `campaignRoute.js` | DELETE | `/api/campaign/delete` | yes | - | ``campaign.action.delete`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/detail` | yes | - | ``campaign.action.view`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/change-state` | yes | - | ``campaign.action.pause`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/analytics` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/call-script/upsert` | yes | - | ``campaign.action.add or .edit`` | report | no - logs only |
-| `campaignRoute.js` | DELETE | `/api/campaign/call-script/delete` | yes | - | ``campaign.action.delete`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/disposition/upsert` | yes | - | ``campaign.action.add or .edit`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/disposition/general-summary` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/disposition/general-single-summary` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/call-script/answers-report` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `campaignRoute.js` | DELETE | `/api/campaign/disposition/delete` | yes | - | ``campaign.action.delete`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/template/campaign/upsert` | yes | - | ``campaign.action.add or .edit`` | report | no - logs only |
-| `campaignRoute.js` | DELETE | `/api/campaign/template/campaign/delete` | yes | - | ``campaign.action.delete`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/compliance/report` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `campaignRoute.js` | POST | `/api/campaign/live/snapshot` | yes | - | ``campaign.action.summary`` | report | no - logs only |
-| `contactRoute.js` | POST | `/api/contact/group/upsert` | yes | - | ``contact.action.edit`` | report | no - logs only |
-| `contactRoute.js` | POST | `/api/contact/group/delete` | yes | - | ``contact.action.delete`` | report | no - logs only |
-| `contactRoute.js` | POST | `/api/contact/bulk/upsert` | yes | - | ``contact.action.add`` | report | no - logs only |
-| `contactRoute.js` | POST | `/api/contact/upsert` | yes | - | ``contact.action.edit or contact.action.add`` | report | no - logs only |
-| `contactRoute.js` | DELETE | `/api/contact/delete` | yes | - | ``contact.action.delete`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/get-token` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/disconnect` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/espocrm/connect` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/odoo/connect` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/msteams/connect` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/msteams/disconnect` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/zoho/get-token` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/pipedrive/get-token` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | GET | `/api/crm/monday/get-token` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `crmRoute.js` | POST | `/api/crm/settings` | yes | - | ``integration.action.action_performed`` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/create-order` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.buy` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | DELETE | `/api/did/delete-did/:did_number` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.release` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/assign-number` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/assign-did/:uuid` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/remove-assign-did` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/remove-forward-call-actions` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/assign-to-ivr` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | GET | `/api/did/release-forwarding/:did_number` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/undo-release/:uuid` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.release` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | POST | `/api/did/call-forwarding` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding` **[key shape not in any tree]**` | report | no - logs only |
-| `didRoute.js` | PATCH | `/api/did/:uuid` | yes | - | ``virtual_numbers.access.VIRTUAL_NUMBER.action.update_forwarding` **[key shape not in any tree]**` | report | no - logs only |
-| `faxRoute.js` | POST | `/api/fax/send` | yes | - | ``messages.action.send_fax`` | report | no - logs only |
-| `faxRoute.js` | POST | `/api/fax/reserve-did-number` | yes | - | ``virtual_numbers.action.buy`` | report | no - logs only |
-| `faxRoute.js` | POST | `/api/fax/buy-did-numbers` | yes | - | ``virtual_numbers.action.buy`` | report | no - logs only |
-| `mediaRoute.js` | GET | `/api/media/:uuid/:type/:file_name` | yes | - | ``reports.action.call_recording_listen`` | enforce | YES |
-| `omniRoute.js` | POST | `/api/omni/connect` | yes | - | ``omni_channel.action.add_team`` | report | no - logs only |
-| `omniRoute.js` | POST | `/api/omni/instagram/messages` | yes | - | ``omni_channel.action.send`` | report | no - logs only |
-| `omniRoute.js` | POST | `/api/omni/system-token/generate` | yes | - | ``omni_channel.action.add_team`` | report | no - logs only |
-| `omniRoute.js` | POST | `/api/omni/system-token/refresh` | yes | - | ``omni_channel.action.add_team`` | report | no - logs only |
-| `omniRoute.js` | POST | `/api/omni/change-status` | yes | - | ``omni_channel.action.edit`` | report | no - logs only |
-| `omniRoute.js` | DELETE | `/api/omni/delete` | yes | - | ``omni_channel.action.delete`` | report | no - logs only |
-| `paymentRoute.js` | POST | `/api/payment/upgrade-trial-plan` | yes | - | ``billing.action.change_plan`` | report | no - logs only |
-| `planRoute.js` | POST | `/api/plan/change/request` | yes | - | ``billing.action.change_plan`` | report | no - logs only |
-| `planRoute.js` | GET | `/api/plan/cancel/request/:uuid` | yes | - | ``billing.action.cancel_plan`` | report | no - logs only |
-| `planRoute.js` | POST | `/api/plan/buy-extra-storage` | yes | - | ``billing.action.change_plan`` | report | no - logs only |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/list` | yes | - | ``${PEOPLE}.view`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/credentials` | yes | yes | ``${PEOPLE}.view`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/add` | yes | yes | ``${PEOPLE}.add`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/bulk-add` | yes | yes | ``${PEOPLE}.add`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/update` | yes | yes | ``${PEOPLE}.edit`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/rotate-secret` | yes | yes | ``${PEOPLE}.edit`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/resync` | yes | yes | ``${PEOPLE}.edit`` | enforce | YES |
-| `sipDeviceRoute.js` | POST | `/api/desk-phones/remove` | yes | yes | ``${PEOPLE}.delete`` | enforce | YES |
-| `siteRoute.js` | POST | `/api/site/upsert/:uuid?` | yes | - | ``account_setting.access.SITE.action.edit or account_setting.access.SITE.action.add`` | report | no - logs only |
-| `siteRoute.js` | DELETE | `/api/site/delete/:uuid` | yes | - | ``account_setting.access.SITE.action.delete`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/catalog` | yes | yes | ``account_setting.access.SITE.action.view`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/effective/user/:uuid` | yes | yes | ``account_setting.access.USER.action.view`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/company` | yes | yes | ``account_setting.access.SITE.action.view`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/propagation` | yes | yes | ``account_setting.access.SITE.action.view`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/save/:site_uuid` | yes | yes | ``account_setting.access.SITE.action.edit`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/bulk/preview` | yes | yes | ``account_setting.access.SITE.action.edit`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/bulk` | yes | yes | ``account_setting.access.SITE.action.edit`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/adoption` | yes | yes | ``account_setting.access.USER.action.view`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/save` | yes | yes | ``account_setting.access.SITE.action.edit`` | report | no - logs only |
-| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/remind` | yes | yes | ``account_setting.access.USER.action.edit`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/sms/send` | yes | - | ``messages.action.send_message`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/sms/send-omni` | yes | - | ``omni_channel.action.send`` | report | no - logs only |
-| `smsV1Route.js` | DELETE | `/api/v1/sms/delete-history` | yes | - | ``messages.action.send_message`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/meeting/save` | yes | - | ``video.action.create`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/meeting/send-invite` | yes | - | ``video.action.invite`` | report | no - logs only |
-| `smsV1Route.js` | DELETE | `/api/v1/meeting/:meetingId` | yes | - | ``video.action.delete`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/meeting/record` | yes | - | ``video.access.RECORDING`` | report | no - logs only |
-| `smsV1Route.js` | POST | `/api/v1/omni/setting/save` | yes | - | ``omni_channel.action.edit`` | report | no - logs only |
-| `tenantRoute.js` | POST | `/api/tenant/greeting/create` | yes | - | ``settings.action.greeting.add`` | report | no - logs only |
-| `tenantRoute.js` | POST | `/api/tenant/greeting/update` | yes | - | ``settings.action.greeting.edit`` | report | no - logs only |
-| `tenantRoute.js` | POST | `/api/tenant/greeting/upload-v2` | yes | - | ``settings.action.greeting.add`` | report | no - logs only |
-| `tenantRoute.js` | POST | `/api/tenant/greeting/voice-upload-base64` | yes | - | ``settings.action.greeting.add`` | report | no - logs only |
-| `tenantRoute.js` | DELETE | `/api/tenant/greeting/delete` | yes | - | ``settings.action.greeting.delete`` | report | no - logs only |
-| `tenantRoute.js` | POST | `/api/tenant/ivr/upsert` | yes | - | ``phone_system_action.action.add or .edit`` | report | no - logs only |
-| `tenantRoute.js` | DELETE | `/api/tenant/ivr/delete` | yes | - | ``phone_system_action.action.delete`` | report | no - logs only |
-| `userRoute.js` | POST | `/api/user/list` | yes | - | ``${PEOPLE}.view`` | report | no - logs only |
-| `userRoute.js` | DELETE | `/api/user/delete/:uuid` | yes | yes | ``${PEOPLE}.delete`` | enforce | YES |
-| `userRoute.js` | POST | `/api/user/add-member` | yes | yes | ``${PEOPLE}.add`` | enforce | YES |
-| `userRoute.js` | POST | `/api/user/update/:uuid?` | yes | - | ``${PEOPLE}.edit`` | enforce | YES |
+| `auditRoute.js` | GET | `/api/audit/log` | yes | yes | `phone_system_action.action.edit` | enforce | YES |
+| `auditRoute.js` | GET | `/api/audit/timeline` | yes | yes | `phone_system_action.action.edit` | enforce | YES |
+| `callQueueRoute.js` | DELETE | `/api/call-queue/remove` | yes | - | `phone_system_action.access.QUEUE.action.delete` *(old shape; tolerated)* | report | no - logs only |
+| `callQueueRoute.js` | POST | `/api/call-queue/save` | yes | - | `phone_system_action.access.QUEUE.action.add/.edit` *(old shape; tolerated)* | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/analytics` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/call-script/answers-report` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | DELETE | `/api/campaign/call-script/delete` | yes | - | `campaign.action.delete` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/call-script/upsert` | yes | - | `campaign.action.add/.edit` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/change-state` | yes | - | `campaign.action.pause` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/compliance/report` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | DELETE | `/api/campaign/delete` | yes | - | `campaign.action.delete` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/detail` | yes | - | `campaign.action.view` | report | no - logs only |
+| `campaignRoute.js` | DELETE | `/api/campaign/disposition/delete` | yes | - | `campaign.action.delete` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/disposition/general-single-summary` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/disposition/general-summary` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/disposition/upsert` | yes | - | `campaign.action.add/.edit` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/list` | yes | - | `campaign.action.view` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/live/snapshot` | yes | - | `campaign.action.summary` | report | no - logs only |
+| `campaignRoute.js` | DELETE | `/api/campaign/template/campaign/delete` | yes | - | `campaign.action.delete` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/template/campaign/upsert` | yes | - | `campaign.action.add/.edit` | report | no - logs only |
+| `campaignRoute.js` | POST | `/api/campaign/upsert` | yes | - | `campaign.action.add/.edit` | report | no - logs only |
+| `contactRoute.js` | POST | `/api/contact/bulk/upsert` | yes | - | `contact.action.add` | report | no - logs only |
+| `contactRoute.js` | DELETE | `/api/contact/delete` | yes | - | `contact.action.delete` | report | no - logs only |
+| `contactRoute.js` | POST | `/api/contact/group/delete` | yes | - | `contact.action.delete` | report | no - logs only |
+| `contactRoute.js` | POST | `/api/contact/group/upsert` | yes | - | `contact.action.edit` | report | no - logs only |
+| `contactRoute.js` | POST | `/api/contact/upsert` | yes | - | `contact.action.edit` / `contact.action.add` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/disconnect` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/espocrm/connect` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/get-token` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | GET | `/api/crm/monday/get-token` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/msteams/connect` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/msteams/disconnect` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/odoo/connect` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/pipedrive/get-token` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/settings` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `crmRoute.js` | POST | `/api/crm/zoho/get-token` | yes | - | `integration.action.action_performed` | report | no - logs only |
+| `didRoute.js` | PATCH | `/api/did/:uuid` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.update_forwarding` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/assign-did/:uuid` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/assign-number` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/assign-to-ivr` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/call-forwarding` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.set_forwarding` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/create-order` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.buy` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | DELETE | `/api/did/delete-did/:did_number` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.release` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | GET | `/api/did/release-forwarding/:did_number` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/remove-assign-did` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.assign_number` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/remove-forward-call-actions` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.remove_forwarding` *(old shape; tolerated)* | report | no - logs only |
+| `didRoute.js` | POST | `/api/did/undo-release/:uuid` | yes | - | `virtual_numbers.access.VIRTUAL_NUMBER.action.release` *(old shape; tolerated)* | report | no - logs only |
+| `faxRoute.js` | POST | `/api/fax/buy-did-numbers` | yes | - | `virtual_numbers.action.buy` | report | no - logs only |
+| `faxRoute.js` | POST | `/api/fax/reserve-did-number` | yes | - | `virtual_numbers.action.buy` | report | no - logs only |
+| `faxRoute.js` | POST | `/api/fax/send` | yes | - | `messages.action.send_fax` | report | no - logs only |
+| `mediaRoute.js` | GET | `/api/media/:uuid/:type/:file_name` | yes | - | `reports.action.call_recording_listen` | enforce | YES |
+| `omniRoute.js` | POST | `/api/omni/change-status` | yes | - | `omni_channel.action.edit` | report | no - logs only |
+| `omniRoute.js` | POST | `/api/omni/connect` | yes | - | `omni_channel.action.add_team` | report | no - logs only |
+| `omniRoute.js` | DELETE | `/api/omni/delete` | yes | - | `omni_channel.action.delete` | report | no - logs only |
+| `omniRoute.js` | POST | `/api/omni/instagram/messages` | yes | - | `omni_channel.action.send` | report | no - logs only |
+| `omniRoute.js` | POST | `/api/omni/system-token/generate` | yes | - | `omni_channel.action.add_team` | report | no - logs only |
+| `omniRoute.js` | POST | `/api/omni/system-token/refresh` | yes | - | `omni_channel.action.add_team` | report | no - logs only |
+| `paymentRoute.js` | ? | `/api/payment?` | **NO** | - | `billing.action.renew_plan` | report | no - logs only |
+| `paymentRoute.js` | POST | `/api/payment/upgrade-trial-plan` | yes | - | `billing.action.change_plan` | report | no - logs only |
+| `planRoute.js` | POST | `/api/plan/buy-extra-storage` | yes | - | `billing.action.change_plan` | report | no - logs only |
+| `planRoute.js` | GET | `/api/plan/cancel/request/:uuid` | yes | - | `billing.action.cancel_plan` | report | no - logs only |
+| `planRoute.js` | POST | `/api/plan/change/request` | yes | - | `billing.action.change_plan` | report | no - logs only |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/add` | yes | yes | `account_setting.access.USER.action.add` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/bulk-add` | yes | yes | `account_setting.access.USER.action.add` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/credentials` | yes | yes | `account_setting.access.USER.action.view` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/list` | yes | - | `account_setting.access.USER.action.view` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/remove` | yes | yes | `account_setting.access.USER.action.delete` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/resync` | yes | yes | `account_setting.access.USER.action.edit` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/rotate-secret` | yes | yes | `account_setting.access.USER.action.edit` | enforce | YES |
+| `sipDeviceRoute.js` | POST | `/api/desk-phones/update` | yes | yes | `account_setting.access.USER.action.edit` | enforce | YES |
+| `siteRoute.js` | DELETE | `/api/site/delete/:uuid` | yes | - | `account_setting.access.SITE.action.delete` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/bulk` | yes | yes | `account_setting.access.SITE.action.edit` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/bulk/preview` | yes | yes | `account_setting.access.SITE.action.edit` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/catalog` | yes | yes | `account_setting.access.SITE.action.view` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/company` | yes | yes | `account_setting.access.SITE.action.view` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/effective/user/:uuid` | yes | yes | `account_setting.access.USER.action.view` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/propagation` | yes | yes | `account_setting.access.SITE.action.view` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/save/:site_uuid` | yes | yes | `account_setting.access.SITE.action.edit` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/adoption` | yes | yes | `account_setting.access.USER.action.view` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/remind` | yes | yes | `account_setting.access.USER.action.edit` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/policy/voicemail-pin/save` | yes | yes | `account_setting.access.SITE.action.edit` | report | no - logs only |
+| `siteRoute.js` | POST | `/api/site/upsert/:uuid?` | yes | - | `account_setting.access.SITE.action.edit` / `account_setting.access.SITE.action.add` | report | no - logs only |
+| `smsV1Route.js` | DELETE | `/api/v1/meeting/:meetingId` | yes | - | `video.action.delete` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/meeting/record` | yes | - | `video.access.RECORDING` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/meeting/save` | yes | - | `video.action.create` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/meeting/send-invite` | yes | - | `video.action.invite` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/omni/setting/save` | yes | - | `omni_channel.action.edit` | report | no - logs only |
+| `smsV1Route.js` | DELETE | `/api/v1/sms/delete-history` | yes | - | `messages.action.send_message` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/sms/send` | yes | - | `messages.action.send_message` | report | no - logs only |
+| `smsV1Route.js` | POST | `/api/v1/sms/send-omni` | yes | - | `omni_channel.action.send` | report | no - logs only |
+| `tenantRoute.js` | POST | `/api/tenant/greeting/create` | yes | - | `settings.action.greeting.add` | report | no - logs only |
+| `tenantRoute.js` | DELETE | `/api/tenant/greeting/delete` | yes | - | `settings.action.greeting.delete` | report | no - logs only |
+| `tenantRoute.js` | POST | `/api/tenant/greeting/update` | yes | - | `settings.action.greeting.edit` | report | no - logs only |
+| `tenantRoute.js` | POST | `/api/tenant/greeting/upload-v2` | yes | - | `settings.action.greeting.add` | report | no - logs only |
+| `tenantRoute.js` | POST | `/api/tenant/greeting/voice-upload-base64` | yes | - | `settings.action.greeting.add` | report | no - logs only |
+| `tenantRoute.js` | DELETE | `/api/tenant/ivr/delete` | yes | - | `phone_system_action.action.delete` | report | no - logs only |
+| `tenantRoute.js` | POST | `/api/tenant/ivr/upsert` | yes | - | `phone_system_action.action.add/.edit` | report | no - logs only |
+| `TenantRouter/tenantCallHandling.js` | DELETE | `/api/tenant/call-handling/template/delete/:uuid` | yes | - | `phone_system_action.action.delete` | report | no - logs only |
+| `TenantRouter/tenantCallHandling.js` | POST | `/api/tenant/call-handling/template/upsert/:uuid?` | yes | - | `phone_system_action.action.add/.edit` | report | no - logs only |
+| `TenantRouter/tenantCompanySettings.js` | POST | `/api/tenant/user/company-settings/save` | yes | - | `phone_system_action.action.edit` | enforce | YES |
+| `TenantRouter/tenantDepartment.js` | DELETE | `/api/tenant/department/delete/:uuid` | yes | - | `phone_system_action.action.delete` | report | no - logs only |
+| `TenantRouter/tenantDepartment.js` | POST | `/api/tenant/department/upsert/:uuid?` | yes | - | `phone_system_action.action.add/.edit` | report | no - logs only |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/create` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/delete` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/get` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/list` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/run-now` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/toggle` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/types` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantReportSchedules.js` | POST | `/api/tenant/report/schedules/update` | yes | - | `reports.action.call` *(shared guard)* | enforce | YES |
+| `TenantRouter/tenantUserTemplate.js` | DELETE | `/api/tenant/user/template/delete/:uuid` | yes | yes | `phone_system_action.action.edit` | enforce | YES |
+| `TenantRouter/tenantUserTemplate.js` | POST | `/api/tenant/user/template/upsert/:uuid?` | yes | yes | `phone_system_action.action.edit` | enforce | YES |
+| `userRoute.js` | POST | `/api/user/add-member` | yes | yes | `account_setting.access.USER.action.add` | enforce | YES |
+| `userRoute.js` | POST | `/api/user/assign-role-bulk-users` | yes | yes | `account_setting.access.USER.action.edit` | enforce | YES |
+| `userRoute.js` | DELETE | `/api/user/delete/:uuid` | yes | yes | `account_setting.access.USER.action.delete` | enforce | YES |
+| `userRoute.js` | POST | `/api/user/list` | yes | - | `account_setting.access.USER.action.view` | enforce | YES |
+| `userRoute.js` | POST | `/api/user/update/:uuid?` | yes | - | `account_setting.access.USER.action.edit` | enforce | YES |
+
+<!-- END ROUTE-GUARD-TABLE -->
 
 ---
 
-## 5. The 13 guards that asked for a key nobody has — now fixed
+## 5. The 13 guards that asked in the minority spelling
 
-This was the finding that gated the decision. **The keys have since been
-corrected** (section 5a); this section records what was wrong and how it was
-proved.
+This was the finding that gated the decision. **The premise stated here was
+partly wrong and was corrected after an independent audit — read section 5a
+before relying on anything below.** This section records what was measured and
+what that measurement did, and did not, establish.
 
 The seeded role trees live in `role_features.permission` (MySQL
 `mycountrymobile_db` on 181): **4 roles** (`ADMIN`, `AGENT`, `MANAGER`,
@@ -235,7 +288,8 @@ The seeded role trees live in `role_features.permission` (MySQL
 > Measured with `SUM(permission IS NULL)`: 9 for each of AGENT, MANAGER and
 > SUB-ADMIN. `ADMIN` has no row at all and passes everything by design.
 
-Two key shapes the routers ask for **do not exist anywhere in those trees**:
+Two key shapes the routers ask for **do not exist in `role_features` or
+`custom_roles`** (they do exist in `roles.permission` — see 5a):
 
 | Router asks for | The tree actually stores | Routes affected |
 |---|---|---|
@@ -243,7 +297,9 @@ Two key shapes the routers ask for **do not exist anywhere in those trees**:
 | `phone_system_action.access.QUEUE.action.*` | `phone_system_action.action.*` — `access.QUEUE` is the **boolean `true`**, not an object | 2 (`callQueueRoute.js`) |
 
 A missing path is a refusal by design ("a missing key is NOT permission"), so
-these 13 refuse **every** non-`ADMIN` caller on **every** plan.
+against **these two sources** the 13 refuse every non-`ADMIN` caller. That is
+not the whole picture: `roles.permission` answers them `true`, which is exactly
+what section 5a corrects.
 
 **Controls that prove this is a key-shape bug and not simply an unticked box:**
 
@@ -280,12 +336,46 @@ are a different guard on `PLAN_ENFORCE` and are not counted here.)
 
 ---
 
-## 5a. The fix: 13 keys corrected to the shape the trees store
+## 5a. The fix: canonical keys in the routers, and a guard that tolerates both shapes
 
-**Decision taken by the coordinator, 21 Sep: the seeded trees are canonical and
-the router key strings are the bug.** Changing data in 82 tenant databases to
-match a typo in code would be the wrong direction, and the website already
-agrees with the trees.
+> **This section was rewritten after an independent audit (defect A-2), and the
+> first version of the fix was wrong in a way that would have refused people.**
+>
+> Section 5 said the old shape was "a shape no tree stores". **That is false.**
+> `roles.permission` — candidate 3 in `PermissionTreeService.js:168`, the tree a
+> company falls back to when its plan has a NULL `role_features` row — stores
+> **both** old shapes and resolves them to `true` for **all four** roles, while
+> storing **neither** new shape. I re-read it myself on 181: for ADMIN, AGENT,
+> MANAGER and SUB-ADMIN alike, `virtual_numbers.access.VIRTUAL_NUMBER.action.buy`
+> and `phone_system_action.access.QUEUE.action.add` are both `true`, and
+> `virtual_numbers` there has the single sub-key `["access"]` — no `action` at all.
+>
+> So a **one-way** key change would have turned a pass into a refusal for any
+> caller whose tree resolves that way. The exposure today is nil (0 companies sit
+> on a plan with a NULL row, and the 6 with no row at all have only ADMIN users,
+> who bypass the tree), but the reason was wrong, and the reason is what the next
+> person relies on.
+
+**Decision taken by the coordinator, 21 Sep, and revised by it after the audit:**
+the seeded trees stay canonical for what the **routers ask for**, but the
+**lookup tolerates both spellings**, because neither spelling is universal in
+the real data.
+
+| Tree source | `<module>.action.<verb>` | `<module>.access.<AREA>.action.<verb>` |
+|---|---|---|
+| `role_features` (24 real rows) | **yes** | no |
+| `custom_roles` (16 rows) | **yes** | no |
+| `roles.permission` (4 rows) | no | **yes, and true** |
+
+So: the routers ask in the tree/website shape, and `RequirePermission` falls back
+to the other shape when — and only when — the first lookup comes back `missing`
+(absent), never when it comes back `false` (ticked off). A ticked-off box is
+still a refusal.
+
+**The data clean-up — adding the new shape to the four predefined
+`roles.permission` rows so the fallback can be retired — belongs to the C1
+migration lane, not here.** Every fallback logs one line naming both shapes and
+the tree source, so that lane can see exactly what is still relying on it.
 
 Both routers built their keys from a single constant, so 13 call sites are
 fixed by two edits.
@@ -346,8 +436,13 @@ An earlier draft of the test validated them and produced a false positive.
 
 ## 6. Blast radius, measured against the real trees
 
-87 report-mode (key, route) pairs on mounted routers, each evaluated against all
-**8 real trees** per role using the same reader as `helpers/permissionTree.js`.
+Each report-mode key evaluated against the real trees using the same reader as
+`helpers/permissionTree.js`.
+
+**A-3, wording corrected.** "8 real trees" is **per role**, not a platform total.
+Across the three non-owner roles there are **24** non-NULL `role_features` rows,
+plus **4** `roles.permission` trees and **16** `custom_roles` trees — **44 trees,
+25 distinct**, all now in `tests/permission-trees-live-fixture.json`.
 
 ### Before the key fix
 

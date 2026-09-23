@@ -1,7 +1,7 @@
 From 531af18890110433fb92a49092f193252d8825bd Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 08:37:36 +0000
-Subject: [PATCH 1/3] API guard truth: one env switch for the shadow guards,
+Subject: [PATCH 1/5] API guard truth: one env switch for the shadow guards,
  auth on didw/list, a narrowed public plan list
 
 Measured on 181 (reliablesite, /var/www/prod/default-api) before anything was
@@ -314,7 +314,7 @@ index 2bfd172..8db8e51 100644
 From 75cdc44869ba35746d2f449a3a4b56e67b80ff0a Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 08:55:50 +0000
-Subject: [PATCH 2/3] PublicPlanFields: lazy-require jsonwebtoken and make the
+Subject: [PATCH 2/5] PublicPlanFields: lazy-require jsonwebtoken and make the
  session check injectable
 
 The plan list is public, so this middleware never refuses - it only decides
@@ -388,7 +388,7 @@ index a8e1cf6..9f8b85e 100644
 From 581dd4cdf68ac11c21a7655f38891ff8efcd591c Mon Sep 17 00:00:00 2001
 From: bideptart <bideptartment8976@gmail.com>
 Date: Mon, 21 Sep 2026 09:18:40 +0000
-Subject: [PATCH 3/3] Guard keys: ask for the path the seeded trees actually
+Subject: [PATCH 3/5] Guard keys: ask for the path the seeded trees actually
  store
 
 The coordinator's decision, 21 Sep: the trees are canonical, the router key
@@ -468,6 +468,313 @@ index 14e36d4..abe4fe9 100644
  const shadow = routeGuardMode("numbers");
  
  const didRoute = express.Router();
+-- 
+2.43.0
+
+
+From 846b7a10febd43bd1e516c5e798a4c1f8fdb4f15 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 10:11:29 +0000
+Subject: [PATCH 4/5] A-2: the guard tolerates both key shapes instead of
+ choosing one
+
+The audit is right and my key change was wrong in the direction that matters.
+
+"A shape no tree stores" is false. roles.permission - candidate 3 in
+PermissionTreeService.decide(), the tree a company falls back to when its plan
+has a NULL role_features row - stores BOTH old shapes and resolves them to true
+for all four roles, and stores NEITHER new shape. I re-read it on 181 rather
+than take it on faith: for ADMIN, AGENT, MANAGER and SUB-ADMIN alike,
+virtual_numbers.access.VIRTUAL_NUMBER.action.buy and
+phone_system_action.access.QUEUE.action.add are both true, and virtual_numbers
+there has the single sub-key ["access"], no action at all.
+
+So a one-way key change turns a pass into a refusal for any caller resolving
+that way. Live exposure is nil today - no company sits on a plan with a NULL
+row, and the six with no row have only ADMIN users, who bypass the tree - but
+the stated reason was wrong and the reason is what the next person relies on.
+
+The routers keep the tree/website spelling as canonical. The lookup gains a
+bridge: when the first answer is "missing" - the path is absent - the guard asks
+again in the other spelling of the same family and takes a yes. When the answer
+is "false", the box is ticked off and it stays a refusal. A ticked-off box is
+never overridden.
+
+Each distinct fallback logs one line naming both shapes and the tree source, so
+the C1 migration lane can see exactly what still depends on it. Adding the new
+shape to the four predefined roles.permission rows is that lane's work, not
+this one's; this is the bridge that makes the change safe in the meantime.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/permissionKeyShape.ts  | 59 ++++++++++++++++++++++++++++++
+ src/middlewares/PermissionGuard.ts | 19 +++++++++-
+ 2 files changed, 77 insertions(+), 1 deletion(-)
+ create mode 100644 src/helpers/permissionKeyShape.ts
+
+diff --git a/src/helpers/permissionKeyShape.ts b/src/helpers/permissionKeyShape.ts
+new file mode 100644
+index 0000000..8075271
+--- /dev/null
++++ b/src/helpers/permissionKeyShape.ts
+@@ -0,0 +1,59 @@
++// Two spellings of the same permission exist in real data, so the lookup tolerates both.
++// The seeded role_features trees, the custom_roles trees and the website all use
++//   <module>.action.<verb>
++// while roles.permission - the fallback for a company whose plan has no role_features row -
++// uses only
++//   <module>.access.<AREA>.action.<verb>
++// Asking for one shape alone refuses somebody, whichever one is chosen.
++// The canonical string in the routers is the <module>.action.<verb> form; this is the bridge.
++// Retiring the old shape is a data change (add the new shape to the four predefined
++// roles.permission rows) and belongs to the C1 migration lane, not to the guard.
++
++export interface ShapeFamily {
++    module: string;
++    area: string;
++}
++
++export const SHAPE_FAMILIES: readonly ShapeFamily[] = [
++    { module: "virtual_numbers", area: "VIRTUAL_NUMBER" },
++    { module: "phone_system_action", area: "QUEUE" },
++];
++
++// The other spelling of the same permission, or null when the key is in neither family.
++export const alternateKeyShape = (key: string, families: readonly ShapeFamily[] = SHAPE_FAMILIES): string | null => {
++    const clean = String(key ?? "").trim();
++    if (!clean) return null;
++    for (const { module, area } of families) {
++        const short = `${module}.action.`;
++        const long = `${module}.access.${area}.action.`;
++        if (clean.startsWith(short)) return long + clean.slice(short.length);
++        if (clean.startsWith(long)) return short + clean.slice(long.length);
++    }
++    return null;
++};
++
++const announced = new Set<string>();
++
++// One line the first time a key is answered by the other shape, so the data fix can be scheduled.
++export const announceShapeFallback = (
++    canonical: string,
++    alternate: string,
++    treeSource: string,
++    log: (message: string) => void = console.warn,
++): boolean => {
++    const token = `${canonical}->${alternate}`;
++    if (announced.has(token)) return false;
++    announced.add(token);
++    log(
++        `permissionGuard: key shape fallback, ${JSON.stringify({
++            asked: canonical,
++            answered_by: alternate,
++            tree_source: treeSource,
++            note: "old shape still in use; retire it by adding the new shape to this tree",
++        })}`,
++    );
++    return true;
++};
++
++// Test seam only.
++export const resetShapeFallbackLog = (): void => announced.clear();
+diff --git a/src/middlewares/PermissionGuard.ts b/src/middlewares/PermissionGuard.ts
+index d335b35..a6b553c 100644
+--- a/src/middlewares/PermissionGuard.ts
++++ b/src/middlewares/PermissionGuard.ts
+@@ -46,6 +46,7 @@ import { IAuth, IRequest } from "@/interfaces/IRequest";
+ import PermissionTreeService from "@/services/PermissionTreeService";
+ import AdminScopeService from "@/services/AdminScopeService";
+ import { applyMode, permissionMode, PermissionMode } from "@/helpers/permissionTree";
++import { alternateKeyShape, announceShapeFallback } from "@/helpers/permissionKeyShape";
+ 
+ export interface RequirePermissionOptions {
+     /**
+@@ -138,10 +139,26 @@ export const RequirePermission = (key: string, options: RequirePermissionOptions
+         const isSelf = !Array.isArray(rawTarget) && targets.length === 1 && targets[0] === String(auth.uuid).trim();
+ 
+         try {
+-            const { decision, context } = await PermissionTreeService.decide(auth, key, {
++            let { decision, context } = await PermissionTreeService.decide(auth, key, {
+                 isSelf,
+                 selfKey: options.selfKey,
+             });
++            /* The key is absent from this tree, not ticked false. The same permission
++               is spelled the other way in roles.permission, so ask again before refusing. */
++            if (!decision.ok && decision.reason === "missing") {
++                const alternate = alternateKeyShape(key);
++                if (alternate) {
++                    const retry = await PermissionTreeService.decide(auth, alternate, {
++                        isSelf,
++                        selfKey: options.selfKey,
++                    });
++                    if (retry.decision.ok) {
++                        announceShapeFallback(key, alternate, retry.context.chosen.source);
++                        decision = retry.decision;
++                        context = retry.context;
++                    }
++                }
++            }
+             const outcome = applyMode(decision, mode, key);
+ 
+             if (!outcome.pass) {
+-- 
+2.43.0
+
+
+From 90ba7331df39dbddc075da60a82532f677e30c66 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Mon, 21 Sep 2026 10:11:29 +0000
+Subject: [PATCH 5/5] A-5: ROUTE_PERMISSION_ENFORCE=enforce now enforces, and
+ anything odd shouts
+
+Setting a variable called ..._ENFORCE to "enforce", restarting, and seeing no
+change was indistinguishable from a broken deploy. "enforce" was not "all", not
+"inherit" and matched no area name, so it fell through to report in silence.
+
+The accepted values are now spelled out and each is tested:
+  (unset) | "" | report      every area reports - today's behaviour, unchanged
+  enforce | all              every area enforces
+  enforce:numbers,sites      only those areas; the prefixed form
+  numbers,sites              the same without the prefix
+  inherit                    defer to PERMISSION_ENFORCE
+
+Anything else still resolves to report - failing open on a typo is the safer
+direction - but parseGuardSwitch now returns the problem and announceGuardSwitch
+logs a WARNING naming the token it did not understand, plus one line at start-up
+saying what each of the four areas actually resolved to.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ src/helpers/routeGuardMode.ts | 103 +++++++++++++++++++++++++++++-----
+ 1 file changed, 88 insertions(+), 15 deletions(-)
+
+diff --git a/src/helpers/routeGuardMode.ts b/src/helpers/routeGuardMode.ts
+index e4fdec3..be7138e 100644
+--- a/src/helpers/routeGuardMode.ts
++++ b/src/helpers/routeGuardMode.ts
+@@ -1,7 +1,14 @@
+ // One switch for the per-operation permission guards that hard-coded { mode: "report" }.
+-// ROUTE_PERMISSION_ENFORCE: unset/"" = every area reports (today's behaviour on 181).
+-// "all" = every area enforces; "numbers,sites" = only those; "inherit" = follow PERMISSION_ENFORCE.
+-// A mode passed at the call site still wins, because RequirePermission reads options.mode first.
++// Accepted values for ROUTE_PERMISSION_ENFORCE, and nothing else:
++//   (unset) | ""        every area reports. Today's behaviour on 181.
++//   report              every area reports, said out loud.
++//   enforce | all       every area enforces.
++//   enforce:numbers,sites   only the named areas enforce; the rest report.
++//   numbers,sites       the same, without the prefix.
++//   inherit             say nothing and let PERMISSION_ENFORCE decide.
++// Anything else reports AND logs a loud warning, because a variable called
++// ..._ENFORCE that silently does nothing is indistinguishable from a broken deploy.
++// A mode passed at the call site still wins: RequirePermission reads options.mode first.
+ 
+ export type GuardMode = "report" | "enforce";
+ 
+@@ -13,21 +20,64 @@ export interface GuardModeOption {
+     mode?: GuardMode;
+ }
+ 
+-const wantedAreas = (env: NodeJS.ProcessEnv): string[] =>
+-    String(env.ROUTE_PERMISSION_ENFORCE ?? "")
+-        .trim()
+-        .toLowerCase()
+-        .split(",")
+-        .map((part) => part.trim())
+-        .filter(Boolean);
++export interface GuardSwitch {
++    /** "report" everywhere, "enforce" everywhere, "inherit", or the named areas. */
++    kind: "report" | "enforce-all" | "inherit" | "areas";
++    areas: GuardArea[];
++    /** Present when the value was not understood; the caller logs it loudly. */
++    problem?: string;
++}
++
++const RESERVED = new Set(["report", "enforce", "all", "inherit"]);
++
++export const parseGuardSwitch = (raw: unknown): GuardSwitch => {
++    const text = String(raw ?? "").trim().toLowerCase();
++    if (!text) return { kind: "report", areas: [] };
++
++    // "enforce:numbers,sites" - the prefixed form
++    const prefixed = text.startsWith("enforce:") ? text.slice("enforce:".length) : null;
++    const body = prefixed === null ? text : prefixed;
++
++    const tokens = body.split(",").map((t) => t.trim()).filter(Boolean);
++    if (!tokens.length) return { kind: "report", areas: [] };
++
++    if (prefixed === null && tokens.length === 1) {
++        const only = tokens[0];
++        if (only === "report") return { kind: "report", areas: [] };
++        if (only === "enforce" || only === "all") return { kind: "enforce-all", areas: [] };
++        if (only === "inherit") return { kind: "inherit", areas: [] };
++    }
++
++    const areas: GuardArea[] = [];
++    const unknown: string[] = [];
++    for (const token of tokens) {
++        if (RESERVED.has(token) && prefixed === null) {
++            unknown.push(token);
++            continue;
++        }
++        if ((GUARD_AREAS as readonly string[]).includes(token)) areas.push(token as GuardArea);
++        else unknown.push(token);
++    }
++
++    if (unknown.length) {
++        return {
++            kind: "areas",
++            areas,
++            problem: `ROUTE_PERMISSION_ENFORCE: not understood: ${unknown.join(", ")}. `
++                + `Accepted: report, enforce, all, inherit, enforce:<areas>, or a comma list of `
++                + `${GUARD_AREAS.join(", ")}. Those parts are being treated as report.`,
++        };
++    }
++    return { kind: "areas", areas };
++};
+ 
+ // "report" | "enforce" | null, where null means "say nothing and let PERMISSION_ENFORCE decide".
+ export const routeGuardModeFor = (area: GuardArea, env: NodeJS.ProcessEnv = process.env): GuardMode | null => {
+-    const wanted = wantedAreas(env);
+-    if (!wanted.length) return "report";
+-    if (wanted.includes("inherit")) return null;
+-    if (wanted.includes("all")) return "enforce";
+-    return wanted.includes(area) ? "enforce" : "report";
++    const parsed = parseGuardSwitch(env.ROUTE_PERMISSION_ENFORCE);
++    if (parsed.kind === "report") return "report";
++    if (parsed.kind === "enforce-all") return "enforce";
++    if (parsed.kind === "inherit") return null;
++    return parsed.areas.includes(area) ? "enforce" : "report";
+ };
+ 
+ // The options object the routers hand to RequirePermission.
+@@ -36,4 +86,27 @@ export const routeGuardMode = (area: GuardArea, env: NodeJS.ProcessEnv = process
+     return mode === null ? {} : { mode };
+ };
+ 
++let announced = false;
++
++// Says once, at start-up, what the switch resolved to - and shouts if it was not understood.
++export const announceGuardSwitch = (
++    env: NodeJS.ProcessEnv = process.env,
++    log: (message: string) => void = console.warn,
++): string => {
++    const parsed = parseGuardSwitch(env.ROUTE_PERMISSION_ENFORCE);
++    const resolved = GUARD_AREAS.map((a) => `${a}=${routeGuardModeFor(a, env) ?? "inherit"}`).join(" ");
++    const line = `routeGuardMode: ROUTE_PERMISSION_ENFORCE=${JSON.stringify(env.ROUTE_PERMISSION_ENFORCE ?? null)} -> ${resolved}`;
++    if (!announced) {
++        announced = true;
++        if (parsed.problem) log(`routeGuardMode: WARNING ${parsed.problem}`);
++        log(line);
++    }
++    return line;
++};
++
++// Test seam only.
++export const resetGuardSwitchAnnounce = (): void => {
++    announced = false;
++};
++
+ export default routeGuardMode;
 -- 
 2.43.0
 
