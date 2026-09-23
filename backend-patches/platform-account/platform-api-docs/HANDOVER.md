@@ -170,6 +170,31 @@ that **serve** a figure out of a fact table stay on `report.view` and
 `dashboard.view`, which is right: reading yesterday's total is not operating the
 collector.
 
+### 5a. PA-GAP-1 (23 Sep): `registry.document.read` closes the compliance-download audit gap
+
+Board item PA-GAP-1: the admin gate's `GET .../sms-compliance/entities/:id/documents/:documentId`
+route (a download of a business's 10DLC registration document) sat behind
+`registry.view`, which is not `auditAsRead`, so the download was never logged
+as a read the way `recording.play` / `report.export.pii` are. `registry.view`
+also names four list routes a review queue polls often, so flagging
+`registry.view` itself would audit-log every poll instead of the one route
+that actually opens a document. Fix: a new key, `registry.document.read`
+(`auditAsRead: true`, not reauth, not two-person — same tier as the list it
+sits beside), held by exactly the roles that hold `registry.view` **except
+`read_only`** (the default for a new hire and for auditors; it should not get
+a document-download key just for inheriting the list-view key). No route in
+this repo changed — the admin gate lives in default-api, not here.
+**New HASH:**
+
+```
+3ca814456b1b49cfa9e1ac501b7349fe7dd77f475a3d000e62c6c85a0f969b8a
+```
+
+**The gate lane's one-line change on re-vendor:** map
+`GET /sms-compliance/entities/:id/documents/:documentId` from `registry.view`
+to `registry.document.read` in the admin route table, alongside copying this
+HASH.
+
 ---
 
 ## 6. Single-instance safety
