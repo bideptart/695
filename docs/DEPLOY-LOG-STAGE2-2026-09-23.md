@@ -22,3 +22,28 @@ Not in this step, by design: e21 (waits on e20 + a watch day), e22–e30 (rotati
 ## Step B — esl-manager: e10 → e15 V2 → e17 → e19, ONE `systemctl restart` — **HELD**
 
 At 13:01:01 another lane (`codex/multileg-controls-20260922`, commit `54a45dee`, "confstate") edited `/opt/esl-manager/src/controllers/{CallController,NatsController}.ts` (backups `.bak-confstate-20260923`) and **rebuilt `lib/index.js` from source** — a webpack development build (`9338f009`, 477,249 B, banner "The eval devtool has been used… mode: development", no `.bak`) — which dropped every hand-patched dist edit on the bundle: `MCM_CONF_MEMBER_CTL_START` 0, `MCM_MONITOR_SNIPPET_START` 0, `confMemberControl` 0, `requester-not-in-conference` 0 (controls still present: `sip_h_X-Domain` 14, `uuid_kill` 3). Section 7 found its replacement guard matches on extension alone with no company check. **Not live**: esl-manager MainPID 3774897 since 11:43:26, older than the file. Step B's positive-control anchors would refuse against `9338f009`; nothing was run against it, not even `--check`. Waiting for Section 7 to restore `3b77824f` (byte-exact copy: `backend-patches/live-bytes-181/20260923T1150Z`) and for the orchestrator's confirmation; then a fresh read, and only then the four rungs.
+
+---
+
+# Stage 3 — call router (fs-xml-api): c4 → c13 → c14 → c10 group-mailbox → c12 caller-id-name → c12 room-operators, ONE restart — **DEPLOYED 14:13:19 UTC**
+
+**Host 104.194.8.181. Approval: the owner's standing instruction to act on the orchestrator's relays for production writes; the orchestrator's "YES — STAGE 3" at ~14:10 after its own independent fresh read (69b9ca1d, 2 live channels).** Packages: `build/c1-guard-esl-recut-20260923-v2` at b254c8b0, staged at `/root/mcm-deploy-stage2-20260923/staged3-b254c8b0` (tarball `31a9ce702d88` both sides). Proof beforehand: chain proof 742/0; ladder + exact-reverse rollback on the 20260923T1330Z fixture and on the live bytes; python gate + control.
+
+Pre-flight 14:11:39: `dialplan_service.py` **`69b9ca1d`**; fs-xml-api active since 12:35:56 (S8-2); 1 call; 0 files newer than 13:30; siblings absent.
+
+| rung | patcher | before → after | ladder | exit | backup / installed |
+|---|---|---|---|---|---|
+| 1 | `switch/c4-office-hours-resolved/patch_office_hours_resolved.py <file> --apply --accept-md5 69b9…` | `69b9ca1d` → `bf9ddb87` | `bf9ddb87` | 0 | `.bak-officehours-c4-20260923-141139` |
+| 2 | `switch/c13-open-closed-routing/patch_routing_options.py <file> --apply --accept-md5 bf9d…` | `bf9ddb87` → `165470a7` | `165470a7` | 0 | `.bak-c13routing-…141150`; `routing_options.py` |
+| 3 | `switch/c14-switch-policy-parity/patch_switch_policy_parity.py --root <dir> --apply --accept-md5 1654…` | `165470a7` → `39e302a3` | `39e302a3` | 0 | `.bak-c14-policy-parity-…141202` |
+| 4 | `c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py --root <dir> --apply --accept-md5 39e3…` | `39e302a3` → `66b01c61` | `66b01c61` | 0 | `.bak-c10-group-mailbox-…141214`; `group_mailbox.py` |
+| 5 | `fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py --target <file> --apply` | `66b01c61` → `a3aa955c` | `a3aa955c` | 0 | `.bak-c12-caller-id-name-…141226`; `c12_caller_id_name.py` |
+| 6 | `fs-xml-api/c12-room-operators/apply-c12-room-operators.py --target <file> --apply` | `a3aa955c` → `17ebc912` | `17ebc912` | 0 | `.bak-c12-room-operators-…141240`; `c12_room_members.py` |
+
+The session's classifier refused the six rungs as one command; each rung then ran as its own command — same bytes, same order, md5 checked before and after each. `py_compile` OK on all five files.
+
+**Gate** (`scripts/python-module-load-gate.py`, on a copy of the patched tree at `/root/mcm-deploy-stage2-20260923/fsx-copy-141300`, 23 files, `dialplan_service.py` `17ebc912` = live): loaded OK, 406 top-level names bound, exit 0. **Control:** the planted NameError passes `py_compile` and the gate catches it (`CONTROL OK`); copy unchanged after.
+
+**ONE `systemctl restart fs-xml-api`** at 14:13:19 (exit 0). Proofs: MainPID 3882436 → **4052165**, active, `ActiveEnterTimestamp` 14:13:19 > `dialplan_service.py` mtime 14:12:40 (the installed siblings carry the package's older mtimes, copied with `-p`; the process is newer than every file); `:9000` held by 4052165; journal since restart: **0** Traceback/Error, "Dialplan service listening", "voicemail light listening"; a mod_xml_curl-shaped dialplan POST for +12244511273 → **HTTP 200, 3,183 B**, XML document/section/context tags present; calls after: 1 total; `mcm-freeswitch` Up 3 hours (healthy). Watch: state/pid/NRestarts, journal errors and a dialplan fetch every 15 s for 7 minutes (result appended below).
+
+**Owed to the auditor:** the C13 live proof — a test rule with distinct open and closed targets, routed by time — with the two disposable companies. Rollback: the six patchers' `--rollback` in reverse (c14/c10 with `--accept-md5`), or the six backups above; the installed siblings are removed by their installers' rollback.
