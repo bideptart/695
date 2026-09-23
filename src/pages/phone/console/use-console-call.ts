@@ -4,6 +4,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { maySkipWrapup } from '@/lib/wrapup-rule';
 import { makeCallQueueAvailable } from '@/services/api';
+import { selectWrapupSessionIds } from '@/lib/console-wrapup-sessions';
 
 /**
  * The five call states the console renders, straight from the artifact's
@@ -57,12 +58,16 @@ export const useConsoleCall = () => {
   const queuedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const ended = Object.values(sessions || {})
-      .filter((s) => isTerminalSession(s) && s.hasAnswered && !queuedRef.current.has(s.id))
-      .sort((a, b) => (a.endedAt || a.startedAt) - (b.endedAt || b.startedAt));
-    if (!ended.length) return;
-    ended.forEach((s) => queuedRef.current.add(s.id));
-    setWrapupIds((current) => [...current, ...ended.map((s) => s.id)]);
+    const eligibleIds = selectWrapupSessionIds(Object.values(sessions || {}));
+    const eligibleSet = new Set(eligibleIds);
+    const fresh = eligibleIds.filter((id) => !queuedRef.current.has(id));
+    fresh.forEach((id) => queuedRef.current.add(id));
+    setWrapupIds((current) => {
+      // A leg may end just before its conference update arrives. Remove that
+      // provisional wrap-up once the update proves the conversation continues.
+      const retained = current.filter((id) => eligibleSet.has(id));
+      return [...retained, ...fresh.filter((id) => !retained.includes(id))];
+    });
   }, [sessions]);
 
   /**

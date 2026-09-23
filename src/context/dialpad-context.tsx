@@ -14,6 +14,7 @@ import {
 } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
+import { conferenceMatchesSession } from '@/lib/conference-association';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
@@ -177,6 +178,7 @@ export type DialpadSession = {
   isSpeakerOn: boolean;
   isRecording: boolean;
   recordingLocked?: boolean;
+  recordingPending?: 'start' | 'stop' | null;
   hasAnswered: boolean;
   /** The agent saved a disposition for this call (wrap-up rules read it). */
   dispositionSaved?: boolean;
@@ -3353,55 +3355,24 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const updateConferenceDataBySipCallIds = useCallback((conferenceData: any) => {
-    const getNormalizedConferenceId = (data: any) =>
-      String(data?.conference_id || data?.conferenceId || data?.confID || data?.confId || '')
-        .trim()
-        .toLowerCase();
-
-    const getNormalizedSipCallIds = (data: any) => {
-      const sipCallIds = Array.isArray(data?.sip_call_ids) ? data.sip_call_ids : [];
-
-      return new Set(
-        [...sipCallIds, data?.sip_call_id, data?.sipCallId, data?.SipCallID, data?.['SipCallID']]
-          .map((sipCallId: unknown) =>
-            String(sipCallId || '')
-              .trim()
-              .toLowerCase(),
-          )
-          .filter(Boolean),
-      );
-    };
-
-    const normalizedConferenceId = getNormalizedConferenceId(conferenceData);
-    const normalizedSipCallIdSet = getNormalizedSipCallIds(conferenceData);
-
-    // Subsequent conference updates can be membership-only payloads. Those do not
-    // always include sip_call_ids, but they do retain the conference identifier.
-    if (!normalizedConferenceId && !normalizedSipCallIdSet.size) return;
-
     setSessions((prev) => {
       let hasChanges = false;
       const nextSessions: Record<string, DialpadSession> = { ...prev };
 
       Object.entries(prev).forEach(([sessionId, currentSession]) => {
-        const currentConferenceId = getNormalizedConferenceId(currentSession.conferenceData);
-        const hasMatchingConferenceId =
-          Boolean(normalizedConferenceId) && normalizedConferenceId === currentConferenceId;
-        const normalizedSessionSipIds = new Set([
-          ...getNormalizedSipCallIds(currentSession.conferenceData),
-          ...getNormalizedSipCallIds(currentSession.liveCallData),
-          getSessionHeaderValue(currentSession, 'x-cid'),
-          getSessionHeaderValue(currentSession, 'call-id'),
-        ]);
-        const hasMatchingSipCallId = [...normalizedSessionSipIds]
-          .map((sessionSipId) =>
-            String(sessionSipId || '')
-              .trim()
-              .toLowerCase(),
-          )
-          .filter(Boolean)
-          .some((sessionSipId) => normalizedSipCallIdSet.has(sessionSipId));
-        if (!hasMatchingConferenceId && !hasMatchingSipCallId) return;
+        const live = currentSession.liveCallData;
+        const matches = conferenceMatchesSession(
+          conferenceData,
+          currentSession.conferenceData,
+          [
+            sessionId,
+            live?.sip_call_id,
+            getSessionHeaderValue(currentSession, 'x-cid'),
+            getSessionHeaderValue(currentSession, 'call-id'),
+          ],
+          [live?.call_uuid, live?.b_leg_uuid, live?.leg_uuid, live?.member_uuid],
+        );
+        if (!matches) return;
 
         hasChanges = true;
         nextSessions[sessionId] = {
@@ -3452,6 +3423,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
               patchSession(sessionId, {
                 isRecording: !!res.recording,
                 recordingLocked: !!res.locked,
+                recordingPending: null,
               });
             }
           })
@@ -3469,17 +3441,19 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       const sessionState = sessions[sessionId];
       if (!session || !sessionState) return;
       if (!isLiveSessionStatus(sessionState.status)) return;
-      if ((sessionState as any).recordingLocked) return;
+      if (sessionState.recordingLocked || sessionState.recordingPending) return;
 
       const shouldStartRecording = !sessionState.isRecording;
+      const action = shouldStartRecording ? 'start' : 'stop';
       // The SIP Call-ID FreeSWITCH stores as sip_call_id, so the server can find
       // this exact live channel. DTMF does not survive this WebRTC path, so the
       // Record button asks the server to toggle recording instead of sending a tone.
       const sipCallId =
         session?._request?.call_id || session?.id || sessionId;
 
-      // Optimistic UI; roll back if the server rejects.
-      patchSession(sessionId, { isRecording: shouldStartRecording });
+      // Show that the request is in progress, but do not claim the switch is
+      // recording until it confirms success.
+      patchSession(sessionId, { recordingPending: action });
 
       try {
         const token = localStorage.getItem(SESSION_NAME) || '';
@@ -3491,27 +3465,33 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           },
           body: JSON.stringify({
             sip_call_id: sipCallId,
-            action: shouldStartRecording ? 'start' : 'stop',
+            action,
           }),
         })
           .then((response) => response.json().catch(() => ({})))
           .then((result: any) => {
-            if (!result?.success) {
-              patchSession(sessionId, { isRecording: !shouldStartRecording });
-              setLastError(
-                result?.message ||
-                  (shouldStartRecording
-                    ? 'Unable to start recording'
-                    : 'Unable to stop recording'),
-              );
+            if (result?.success) {
+              patchSession(sessionId, {
+                isRecording: shouldStartRecording,
+                recordingPending: null,
+              });
+              setLastError(null);
+              return;
             }
+            patchSession(sessionId, { recordingPending: null });
+            setLastError(
+              result?.message ||
+                (shouldStartRecording
+                  ? 'Unable to start recording'
+                  : 'Unable to stop recording'),
+            );
           })
           .catch((error: any) => {
-            patchSession(sessionId, { isRecording: !shouldStartRecording });
+            patchSession(sessionId, { recordingPending: null });
             setLastError(error?.message || 'Unable to toggle recording');
           });
       } catch (error: any) {
-        patchSession(sessionId, { isRecording: !shouldStartRecording });
+        patchSession(sessionId, { recordingPending: null });
         setLastError(error?.message || 'Unable to toggle recording');
       }
     },

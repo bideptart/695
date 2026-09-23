@@ -351,7 +351,22 @@ const LiveCallCards = ({
               >
                 {held ? 'Resume this call' : selected ? 'Put on hold' : 'Switch to this call'}
               </button>}
-              <button type="button" className="danger" onClick={() => dialpad.endCall(leg.id)}>
+              <button
+                type="button"
+                className={leg.isMuted ? 'muted' : ''}
+                disabled={!connected}
+                aria-label={`${leg.isMuted ? 'Unmute' : 'Mute'} ${name}`}
+                aria-pressed={Boolean(leg.isMuted)}
+                onClick={() => leg.isMuted ? dialpad.unmuteCall(leg.id) : dialpad.muteCall(leg.id)}
+              >
+                {leg.isMuted ? 'Unmute' : 'Mute'}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                aria-label={`${connected ? 'Hang up' : leg.direction === 'incoming' ? 'Decline' : 'Cancel'} ${name}`}
+                onClick={() => dialpad.endCall(leg.id)}
+              >
                 {connected ? 'Hang up this call' : leg.direction === 'incoming' ? 'Decline this call' : 'Cancel this call'}
               </button>
             </div>
@@ -1132,6 +1147,7 @@ const StageColumn = ({
           <div className="console-live-bar-label">
             <span className="dot green" />
             <strong>{session?.conferenceData ? 'Conference' : liveSessions.length > 1 ? 'Two calls' : 'Live call'}</strong>
+            {session?.isRecording ? <span className="console-recording-pill">Recording</span> : null}
             <small>{callerName(session)} · {mmss(secs)}</small>
           </div>
           <div className="console-live-bar-actions">
@@ -1145,9 +1161,20 @@ const StageColumn = ({
             </button>
             <button type="button" disabled={!isCallConnected} className={dtmfOpen ? 'on' : ''}
               onClick={() => setDtmfOpen((open) => !open)}>Keypad</button>
-            <button type="button" disabled={!isCallConnected} className={session?.isRecording ? 'on' : ''}
-              onClick={() => session && dialpad.toggleRecordingCall(session.id)}>
-              {session?.isRecording ? 'Stop record' : 'Record'}
+            <button
+              type="button"
+              disabled={!isCallConnected || Boolean(session?.recordingPending) || Boolean(session?.recordingLocked)}
+              className={session?.isRecording ? 'recording' : ''}
+              title={session?.recordingLocked ? 'Recording is required by your company' : undefined}
+              onClick={() => session && dialpad.toggleRecordingCall(session.id)}
+            >
+              {session?.recordingPending === 'start'
+                ? 'Starting…'
+                : session?.recordingPending === 'stop'
+                  ? 'Stopping…'
+                  : session?.isRecording
+                    ? 'Stop recording'
+                    : 'Record'}
             </button>
             {liveSessions.length > 1 && !hasConference ? (
               <button type="button" className="merge"
@@ -1187,6 +1214,7 @@ const StageColumn = ({
         ) : (
           <CallerBlock session={session} state={state} secs={secs} />
         )}
+        {hasConference ? <ConferenceParticipants session={session} /> : null}
         {mergeUnconfirmed ? (
           <div className="card card-pad console-merge-unconfirmed" role="status">
             Conference confirmation has not arrived. Both calls remain visible. Use each call’s own controls to manage or end it.
@@ -1252,11 +1280,6 @@ const StageColumn = ({
               else toast.error(error || 'That call could not be taken.');
             }}
           />
-          {/* Who is on this call. Only appears for a conference, and it sits
-              ABOVE the controls rather than behind More > Members, because
-              during a merged call "who is on this" is the main question. */}
-          <ConferenceParticipants session={session} />
-
           {/* Adding somebody. Rendered on the stage, not inside the titled
               sub-panel below: adding a person to a live call is a primary act
               and it needs to sit beside the call it is changing. */}

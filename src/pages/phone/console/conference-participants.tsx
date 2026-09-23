@@ -7,46 +7,8 @@ import { normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { Ic } from './icons';
 import { initialsOf } from './copilot-adapter';
 
-/**
- * Who is on this call, shown where the call is — not behind a menu.
- *
- * Built 21 September 2026. Dropping a participant already worked: the platform
- * has carried a `remove-call-conf` socket event since conferencing was built,
- * and the members list has always called it. The problem was that the list sat
- * three clicks away behind More > Members, as a sub-panel with a back button,
- * so during a merged call nobody could see who was actually on it. The owner's
- * report was "when calls are merged, both calls should show up and we can drop
- * anyone" — the second half existed, the first half did not.
- *
- * The reference platform's behaviour, which this follows:
- *
- *   - Every participant is a row, with per-participant controls.
- *   - Those controls are mute, hold and disconnect.
- *   - "As long as more than one party remains in the conference, the conference
- *     call persists ... When one party remains, the conference ends." So
- *     dropping down to one person is a real end-of-call, and the row says so
- *     before it happens rather than surprising the agent.
- *   - Their ceiling is 20 participants. Ours is 5 and the server does not know
- *     it — see MAX_CONFERENCE_CONNECTED_MEMBERS in dialpad-merge-list.tsx. The
- *     count is shown here so at least the ceiling is visible while that is true.
- *
- * WHAT IS HONEST AND WHAT IS NOT:
- *
- *   Drop        REAL. Emits `remove-call-conf` with the conference id and the
- *               participant's uniqueId, which is what the existing members list
- *               has always sent.
- *   Mute, Hold  NOT BUILT. There is no per-participant socket event on this
- *               platform — the only mute and hold we have act on your own leg,
- *               not on somebody else's. They are rendered disabled and say so,
- *               rather than being hidden (an admin who cannot see the control
- *               assumes we will never have it) and rather than being wired to
- *               something that looks right and does nothing. When the switch
- *               gains the events, delete the `disabledReason` and wire them.
- */
-
 type ConferenceMember = {
   name?: string;
-  fsServer?: string;
   username?: string;
   number?: string;
   extension?: string;
@@ -57,11 +19,15 @@ type ConferenceMember = {
   start_time?: string | number | null;
   left?: string | null;
   is_owner?: boolean;
+  is_muted?: boolean | string | null;
+  muted?: boolean | string | null;
+  is_held?: boolean | string | null;
+  held?: boolean | string | null;
 };
 
-/* Matches the browser-side ceiling the merge list enforces. Shown rather than
-   silently applied, because a limit nobody can see is a limit that looks like
-   a bug the first time it stops somebody. */
+type MemberAction = 'mute' | 'unmute' | 'hold' | 'unhold' | 'drop';
+type PendingAction = { action: MemberAction; expiresAt: number };
+
 const MAX_CONFERENCE_MEMBERS = 5;
 
 const displayName = (m: ConferenceMember) =>
@@ -75,9 +41,15 @@ const identifierOf = (value: unknown): string => {
   return /^\+?\d+$/.test(v) ? v.replace(/^\+/, '') : v;
 };
 
-/* Timestamps arrive as seconds, milliseconds or an ISO string depending on which
-   leg wrote them. Anything unreadable returns null and the row simply omits the
-   duration rather than showing "NaN". */
+const booleanStateOf = (raw: unknown): boolean | null => {
+  if (typeof raw === 'boolean') return raw;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return null;
+};
+const mutedOf = (member: ConferenceMember) => booleanStateOf(member.is_muted ?? member.muted);
+const heldOf = (member: ConferenceMember) => booleanStateOf(member.is_held ?? member.held);
+
 const toMs = (value: unknown): number | null => {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -103,10 +75,8 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [dropping, setDropping] = useState<Record<string, boolean>>({});
+  const [pending, setPending] = useState<Record<string, PendingAction>>({});
 
-  /* One tick a second so the per-person timers move. Cheap, and it stops on
-     unmount, which matters because this card is mounted for whole calls. */
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
@@ -114,16 +84,13 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
 
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
   const members = useMemo<ConferenceMember[]>(
-    () =>
-      Array.isArray(session?.conferenceData?.conference_members)
-        ? session!.conferenceData.conference_members
-        : [],
+    () => Array.isArray(session?.conferenceData?.conference_members)
+      ? session!.conferenceData.conference_members
+      : [],
     [session?.conferenceData?.conference_members],
   );
   const present = useMemo(() => members.filter((m) => !m?.left), [members]);
 
-  /* Every id this account is known by, because the membership blob names people
-     inconsistently depending on which leg wrote the entry. */
   const myIdentifiers = useMemo(() => {
     const set = new Set<string>();
     [
@@ -143,55 +110,62 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
       .map(identifierOf)
       .filter(Boolean)
       .some((v) => myIdentifiers.has(v));
+  const canManageOthers = present.some((m) => m.is_owner === true && isMe(m));
 
-  if (!session?.conferenceData || !present.length) return null;
-
-  const drop = (m: ConferenceMember) => {
-    const uniqueId = String(m?.uniqueId || '').trim();
-    if (!uniqueId || !socketEventsManager) return;
-    setDropping((prev) => ({ ...prev, [uniqueId]: true }));
-    socketEventsManager.emit('remove-call-conf', {
-      data: {
-        confId: conferenceId,
-        uniqueId,
-        fsServer: m?.fsServer,
-        type: 'remove-call-conf',
-      },
+  // Socket commands are requests. Only a fresh conference update can confirm
+  // their effect; a timeout leaves the button retryable and tells the agent.
+  useEffect(() => {
+    const completed: string[] = [];
+    const expired: string[] = [];
+    Object.entries(pending).forEach(([id, request]) => {
+      const member = members.find((m) => String(m.uniqueId || '').trim() === id);
+      const confirmed = request.action === 'drop'
+        ? !member || Boolean(member.left)
+        : request.action === 'mute' || request.action === 'unmute'
+          ? member && mutedOf(member) === (request.action === 'mute')
+          : member && heldOf(member) === (request.action === 'hold');
+      if (confirmed) completed.push(id);
+      else if (nowMs >= request.expiresAt) expired.push(id);
     });
-    toast.info(`Dropping ${displayName(m)} from the call.`);
-    /* Cleared on a timer rather than on an acknowledgement: the switch removes
-       the leg and the next conference update reflects it, and there is no
-       per-request reply to wait for. Long enough to stop a double press. */
-    window.setTimeout(() => {
-      setDropping((prev) => {
-        const next = { ...prev };
-        delete next[uniqueId];
-        return next;
-      });
-    }, 4000);
+    if (!completed.length && !expired.length) return;
+    if (expired.length) toast.error('The conference did not confirm that action. Check the call and try again.');
+    setPending((current) => {
+      const next = { ...current };
+      [...completed, ...expired].forEach((id) => delete next[id]);
+      return next;
+    });
+  }, [members, nowMs, pending]);
+
+  if (!session?.conferenceData) return null;
+
+  const controlMember = (member: ConferenceMember, action: MemberAction) => {
+    const uniqueId = String(member.uniqueId || '').trim();
+    if (!conferenceId || !uniqueId || !canManageOthers || isMe(member) || !socketEventsManager?.connected || pending[uniqueId]) return;
+    setPending((current) => ({ ...current, [uniqueId]: { action, expiresAt: Date.now() + 10000 } }));
+    socketEventsManager.emit('conf-member-control', {
+      data: { confId: conferenceId, uniqueId, action },
+    });
   };
 
   return (
-    <div className="card card-pad console-participants">
+    <section className="card card-pad console-participants" aria-label="Conference participants">
       <div className="console-participants-head">
-        <span className="sect-title">
-          <Ic n="users" size={13} /> On this call
-        </span>
-        <span className="console-participants-count">
-          {present.length} of {MAX_CONFERENCE_MEMBERS}
-        </span>
+        <span className="sect-title"><Ic n="users" size={13} /> On this call</span>
+        <span className="console-participants-count">{present.length} of {MAX_CONFERENCE_MEMBERS}</span>
       </div>
 
-      {present.map((m, index) => {
-        const uniqueId = String(m?.uniqueId || '').trim();
-        const name = displayName(m);
-        const mine = isMe(m);
-        const joinedMs = toMs(m?.joined ?? m?.joined_at ?? m?.joinedAt ?? m?.start_time);
+      {!present.length ? (
+        <p className="console-participants-note" role="status">Connecting participants…</p>
+      ) : present.map((member, index) => {
+        const uniqueId = String(member.uniqueId || '').trim();
+        const name = displayName(member);
+        const mine = isMe(member);
+        const muted = mutedOf(member);
+        const held = heldOf(member);
+        const activeAction = pending[uniqueId]?.action;
+        const joinedMs = toMs(member.joined ?? member.joined_at ?? member.joinedAt ?? member.start_time);
         const since = elapsed(joinedMs, nowMs);
-        /* Dropping the second-to-last person ends the call for everyone, because
-           a conference with one party in it is not a conference. Said on the
-           button before it is pressed. */
-        const lastTwo = present.length <= 2;
+        const controlsAvailable = Boolean(uniqueId && conferenceId && canManageOthers && socketEventsManager?.connected);
         return (
           <div className="console-participant" key={uniqueId || `${name}-${index}`}>
             <span className="console-participant-av">{initialsOf(name)}</span>
@@ -199,59 +173,58 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
               <span className="console-participant-name">
                 {name}
                 {mine ? <span className="console-participant-tag">You</span> : null}
-                {m?.is_owner ? <span className="console-participant-tag">Host</span> : null}
+                {member.is_owner ? <span className="console-participant-tag">Host</span> : null}
               </span>
               <span className="console-participant-meta">
-                {m?.number || m?.extension ? (
-                  <span className="num">{m.number || m.extension}</span>
-                ) : null}
+                {member.number || member.extension ? <span className="num">{member.number || member.extension}</span> : null}
                 {since ? <span> · {since}</span> : null}
+                {muted === true ? <span> · Muted</span> : null}
+                {held === true ? <span> · On hold</span> : null}
               </span>
             </span>
-            <span className="console-participant-actions">
-              <button
-                type="button"
-                className="console-participant-btn"
-                disabled
-                title="Muting one person on the call is not built yet. Mute on the bar mutes you, not them."
-              >
-                <Ic n="micoff" size={13} />
-              </button>
-              <button
-                type="button"
-                className="console-participant-btn"
-                disabled
-                title="Holding one person on the call is not built yet. Hold on the bar holds your own call."
-              >
-                <Ic n="pause" size={13} />
-              </button>
-              {mine ? null : (
+            {!mine ? (
+              <span className="console-participant-actions">
+                <button
+                  type="button"
+                  className={`console-participant-btn${muted ? ' muted' : ''}`}
+                  disabled={!controlsAvailable || muted === null || Boolean(activeAction)}
+                  aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
+                  aria-pressed={muted === true}
+                  title={!canManageOthers ? 'Only the conference host can control another person' : muted === null ? 'Waiting for mute status from the call service' : `${muted ? 'Unmute' : 'Mute'} ${name}`}
+                  onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
+                >
+                  <Ic n="micoff" size={13} />
+                  {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  className={`console-participant-btn${held ? ' held' : ''}`}
+                  disabled={!controlsAvailable || held === null || Boolean(activeAction)}
+                  aria-label={`${held ? 'Resume' : 'Hold'} ${name}`}
+                  aria-pressed={held === true}
+                  title={!canManageOthers ? 'Only the conference host can control another person' : held === null ? 'Waiting for hold status from the call service' : `${held ? 'Resume' : 'Hold'} ${name}`}
+                  onClick={() => controlMember(member, held ? 'unhold' : 'hold')}
+                >
+                  <Ic n="pause" size={13} />
+                  {activeAction === 'hold' ? 'Holding…' : activeAction === 'unhold' ? 'Resuming…' : held ? 'Resume' : 'Hold'}
+                </button>
                 <button
                   type="button"
                   className="console-participant-btn danger"
-                  disabled={!uniqueId || Boolean(dropping[uniqueId]) || !socketEventsManager}
-                  title={
-                    !uniqueId
-                      ? 'This participant cannot be identified, so they cannot be dropped'
-                      : lastTwo
-                        ? `Drop ${name}. Only one person would be left, so the call ends.`
-                        : `Drop ${name} from the call`
-                  }
-                  onClick={() => drop(m)}
+                  disabled={!controlsAvailable || Boolean(activeAction)}
+                  aria-label={`Hang up ${name}`}
+                  title={!canManageOthers ? 'Only the conference host can hang up another person' : `Hang up ${name} from this call`}
+                  onClick={() => controlMember(member, 'drop')}
                 >
                   <Ic n="hangup" size={13} />
-                  {dropping[uniqueId] ? 'Dropping' : 'Drop'}
+                  {activeAction === 'drop' ? 'Hanging up…' : 'Hang up'}
                 </button>
-              )}
-            </span>
+              </span>
+            ) : null}
           </div>
         );
       })}
-
-      <p className="console-participants-note">
-        Mute and hold for one person are not built yet — they need the switch. Drop works now.
-      </p>
-    </div>
+    </section>
   );
 };
 
