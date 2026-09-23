@@ -237,27 +237,19 @@ one "$PKG/apply-socket-transcript-identity.sh" "$L/socket-api/dist" "src/index.j
     'NatsController_1.NatsController.eslTranscriptEventsRenamed(data);' \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh"
 
-# e19 is NOT exercised as a full lifecycle here any more. CA-Q6 FOLLOW-ON, NOT
-# YET DECIDED: e19's Row 9 (OLD_CONFMEM, "our tenant proof in front of the
-# other lane's member decision") also targets confMemberControl, and on the
-# 20260923-0856 base that function's body has ALREADY been rewritten by
-# section 7's own deploy - so e19's anchors correctly REFUSE the whole spec
-# (anchors_ok refuses all-or-nothing). That refusal is asserted below, in the
-# same style as the guard-key gate further down, instead of faking a lifecycle
-# that cannot currently complete. See the builder's report and
-# docs/DEPLOY-CHAINS-RC2-2026-09-21.md section 3.
-E19ROOT="$WORK/apply-esl-transcript-tenant/root"
-mkdir -p "$E19ROOT"
-cp -a "$LIVE/$LESL/esl-manager/lib/." "$E19ROOT/"
-for p in apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh; do
-    bash "$PKG/$p" --apply --root "$E19ROOT" > "$LOGS/apply-esl-transcript-tenant.0-prereq-$p.log" 2>&1
-    check "prerequisite $p applied (e19 base)" "0" "$?"
-done
-bash "$PKG/apply-esl-transcript-tenant.sh" --apply --root "$E19ROOT" > "$LOGS/apply-esl-transcript-tenant.1-refused.log" 2>&1
-check "e19 esl transcript tenant: REFUSES on today's base (Row 9, not yet decided)" "3" "$?"
-grep -q "static async confMemberControl(e){const d=__mcmConfCtl.decide(" "$LOGS/apply-esl-transcript-tenant.1-refused.log"
-check "  and names the anchor that broke: OLD_CONFMEM" "0" "$?"
-E19_APPLIED="no"
+# e19 is exercised as a full lifecycle again. CA-Q9, 23 Sep 2026, DECIDED:
+# e19's Row 9 (OLD_CONFMEM, "our tenant proof in front of the other lane's
+# member decision") is retired - the same rule CA-Q6 already applied to e15's
+# removeCallToConf edit - because section 7's own confMemberControl gate
+# genuinely refuses on today's bytes. e19 re-cut to prove that gate is present
+# (three positive-control anchors) instead of duplicating it, so it applies
+# cleanly on the SAME 20260923-0856 base e15/e17 already moved to. See the
+# board (CA-Q9) and the edit's own docstring.
+E19_APPLIED="yes"
+
+one "$PKG/apply-esl-transcript-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
+    'static async stopTrans(e){' 'static async stopTransRenamed(e){' \
+    "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
 
 one "$PKG/apply-default-socket-internal-sender.sh" "$L/default-api/dist" "services/SocketApiService.js" \
     'const response = yield breaker.fire(config);' \
@@ -373,10 +365,8 @@ chainpin "$PKG/apply-esl-callctl-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh"
 chainpin "$PKG/apply-socket-transcript-identity.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh"
-# No chainpin for e19: it refuses on the 20260923-0856 base regardless of a
-# third patch (Row 9, see above), so the "CONTROL: the same tree on the pinned
-# base is accepted" half of chainpin() would itself refuse for the wrong
-# reason and prove nothing. Re-add once Row 9 is decided.
+chainpin "$PKG/apply-esl-transcript-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
+    "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
 chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
 # e23's pin is enforced on the replica because the trees converge at e22. e22's
@@ -503,12 +493,10 @@ note "  the transcript loop, the queue cache and the internal HTTP routes -"
 note "  asserted on the COMMANDS ISSUED, with a generative sweep over every"
 note "  payload key and six mutants that must be caught"
 note "==========================================================================="
-if [ "$E19_APPLIED" = "no" ]; then
-    note "  SKIPPED, not counted pass or fail: e19 was refused above (Row 9, CA-Q6"
-    note "  follow-on, not yet decided), so there is no patched bundle for this"
-    note "  script's checks to run against. Its logic is still asserted statically"
-    note "  from the edit source in e19's own docstring and by anchors_ok() itself"
-    note "  above. Re-enable once Row 9 is decided and e19 applies again."
+if [ "$E19_APPLIED" != "yes" ]; then
+    note "  FAIL: e19 was not applied above, so there is no patched bundle to run"
+    note "  these checks against."
+    FAIL=$((FAIL + 1))
 else
     node "$HERE/verify-transcript-tenant.cjs" "$WORK" > "$LOGS/transcript.log" 2>&1
     TRC=$?
