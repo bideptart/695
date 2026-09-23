@@ -284,7 +284,7 @@ test('the AI tab promises chat, never calls or live transcripts', () => {
   const html = render(live, tab('AI'));
   const band = html.slice(html.indexOf('pp-band'));
   const text = band.replace(/<[^>]+>/g, ' ');
-  assert.ok(!/answer(s)? every call|voice and chat agents|live transcripts/i.test(text), text.slice(0, 400));
+  assert.ok(!/answer(s)? every call|voice and chat agents|live transcripts|caller verified/i.test(text), text.slice(0, 400));
   assert.ok(/web chat/i.test(text), 'the band no longer says what the agent does');
 });
 

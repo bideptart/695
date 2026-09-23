@@ -46,7 +46,7 @@ const AgentArtwork = () => (
     </g>
     <circle cx="102" cy="166" r="14" fill="var(--pp-accent)" fillOpacity="0.14" />
     <path d="M95.5 166.5l4.5 4.5 8.5-9" fill="none" stroke="var(--pp-accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-    <text x="126" y="171" className="pp-art-chip">Caller verified</text>
+    <text x="126" y="171" className="pp-art-chip">Customer verified</text>
 
     {/* the times it offered */}
     <g filter="url(#pp-band-shadow)">
