@@ -9,6 +9,7 @@ BUILD="${1:?build dir}"; LIVE="${2:-/home/mycountrymobile-web/dist}"
 T=$(mktemp -d); [ -n "$T" ] && [ -d "$T" ] || { echo "STOPPING: mktemp failed"; exit 2; }
 # The live assets dir accumulates every past deploy (thousands of files), so take
 # only the files that arrived with the current index.html (same deploy, +-10 min).
+# Soft edge: a deploy slower than 10 min, or a stray touch in that window, shifts the set.
 jsfiles() { local ref; ref=$(stat -c %Y "$1/index.html"); find "$1/assets" -name '*.js' -newermt "@$((ref-600))" ! -newermt "@$((ref+600))" -print0; }
 catjs() { jsfiles "$1" | xargs -0 cat 2>/dev/null; }
 routes()  { catjs "$1" | grep -oE 'path:"/[A-Za-z0-9_/:*-]*"' | sort -u; }
