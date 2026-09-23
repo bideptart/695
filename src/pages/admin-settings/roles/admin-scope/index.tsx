@@ -17,11 +17,11 @@
  * nothing is stored for them, so there is no Change button — change the
  * group's members instead.
  *
- * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server enforces the EFFECTIVE scope on every request that acts on a
- * person (remove, edit, change role, restore, suspend, reactivate): a request
- * outside the caller's scope is refused. Lists and reports do not filter by
- * scope yet, so an administrator still sees everybody. The card says exactly that.
+ * The scope is saved on the person's own record through POST /api/person/scope/:uuid.
+ * What the server does with it today - whether reach is derived from the role
+ * when nothing is saved, and whether lists are narrowed - is recorded in
+ * roles/enforcement.ts and the card reads it, so the card never claims more than
+ * the installed server does.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
@@ -38,6 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { SERVER_CHECKS, scopeSentence } from '@/pages/admin-settings/roles/enforcement';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
@@ -276,18 +277,13 @@ const AdminScopePage = () => {
               icon={<ShieldCheck className="h-4 w-4" />}
               description={
                 admins.length
-                  ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                  ? SERVER_CHECKS.scopeReachFromRole
+                    ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                    : 'Every administrator except the account owner, and every supervisor. The rows show the reach each one will have once reach-from-role is installed; until then, anybody without a saved scope reaches the whole company.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
-              status="active"
-              note={
-                <>
-                  Enforced on the server for remove, edit, role change, restore and suspend: a
-                  request outside somebody's scope is refused. Lists and reports do not filter by
-                  scope yet, so an administrator still sees everybody. The account owner always
-                  covers the whole company.
-                </>
-              }
+              status={SERVER_CHECKS.scopeReachFromRole && SERVER_CHECKS.scopeListsFiltered ? 'active' : 'app-only'}
+              note={<>{scopeSentence()}</>}
             >
               {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
                 <SettingRow

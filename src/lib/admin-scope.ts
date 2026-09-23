@@ -155,7 +155,12 @@ export const normaliseScope = (raw: unknown): AdminScope | null => {
   if (!source || !isLevel(source.level)) return null;
   return {
     level: source.level,
-    location_uuids: source.level === 'location' ? cleanList(source.location_uuids) : [],
+    /* `site_uuids` is the same list under the name the server also accepts
+       (a scope of several locations, 15 Sep 2026); either spelling is read. */
+    location_uuids:
+      source.level === 'location'
+        ? cleanList(Array.isArray(source.location_uuids) ? source.location_uuids : source.site_uuids)
+        : [],
     group_uuids: source.level === 'group' ? cleanList(source.group_uuids) : [],
   };
 };
