@@ -54,9 +54,9 @@ default-api `.env` for the cut-over only, then off.
 | # | Host | Command | Rollback |
 |---|---|---|---|
 | D0 | 215 | **Re-anchor first, every time.** 181's admin router is hand-patched between our runs (23 Sep 07:47: `routers/Admin/index.js` became md5 `6f09ce08…`, new SMPP/SMS/RCS routes). Fetch a fresh copy of the live dist (read-only), rebuild the live-route fixture from the real router, give every new route a permission key in `routePermissions.ts`, re-prove the patcher (check / apply / idempotent / rollback) on that copy, refresh the bundle. **If D1 reports an anchor mismatch, stop; do not force.** | n/a |
-| D1 | 181 | `cd backend-patches/platform-account/admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 315af325…/95d5c6b1…/1b62a0ce…; refuses otherwise) | n/a |
+| D1 | 181 | `cd backend-patches/platform-account/admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 6f09ce08…/95d5c6b1…/1b62a0ce… as re-pinned by D0 on 23 Sep (router hand-patched 07:47 that day: 19 inbox/SMPP/SMS/RCS routes, now keyed); refuses otherwise) | n/a |
 | D2 | 181 | `bash deploy.sh --apply` (temp+rename per file, manifest, `.bak-platformgate-<stamp>`) | `bash rollback-platform-admin-gate.sh` (restores from the manifest, verifies md5s) |
-| D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 130 routes`) | rollback + reload |
+| D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 149 routes`) | rollback + reload |
 | D4 | 181 | `bash verify-live.sh` (401 on a customer token, 403 read_only on a mutating route, 404 invented, audit rows present — each with its control) | as above |
 
 ## E — metering (scripts on 181; timers unchanged; PINNED at 58635c6)

@@ -6,9 +6,12 @@ HOST: 104.194.8.181 ("181", hostname reliablesite). 142.93.121.121 is RETIRED an
 must never be targeted. Nothing in this file writes to 181 by itself; deploy.sh
 does that, and only with --apply.
 
-TARGETS, read from 181 on 2026-09-21 and anchored on those exact bytes:
+TARGETS, re-read from 181 on 2026-09-23 (D0 re-anchor; the first two lines below
+are unchanged since 2026-09-21, index.js was re-measured after 181's own
+07:47 UTC 23 Sep hand-patch added /smpp-gateway, /sms-compliance and
+/rcs-compliance -- see docs/ADMIN-ROUTE-PERMISSIONS.md):
 
-  dist/routers/Admin/index.js                    md5 315af325315f69d31e1c37e603dd6a51   3471 bytes
+  dist/routers/Admin/index.js                    md5 6f09ce08fb57976e36f3e2915eafe0f9   4014 bytes
   dist/controllers/Admin/OrganisationController.js  md5 95d5c6b1e4f6147aaf5317a385452097  69909 bytes
   dist/controllers/CronController.js             md5 1b62a0ce82c0f72fe50ab5a6b1a9e497 149380 bytes
 
@@ -73,9 +76,10 @@ import time
 
 MARKER = "MCM_PLATFORM_ADMIN_GATE_V1"
 
-# The live bytes these anchors were measured against, on 181, 2026-09-21.
+# The live bytes these anchors were measured against. index.js re-measured on
+# 181, 2026-09-23 (D0); the other two are unchanged since 2026-09-21.
 EXPECTED_MD5 = {
-    "routers/Admin/index.js": "315af325315f69d31e1c37e603dd6a51",
+    "routers/Admin/index.js": "6f09ce08fb57976e36f3e2915eafe0f9",
     "controllers/Admin/OrganisationController.js": "95d5c6b1e4f6147aaf5317a385452097",
     "controllers/CronController.js": "1b62a0ce82c0f72fe50ab5a6b1a9e497",
 }

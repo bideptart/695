@@ -191,6 +191,35 @@ exports.ROUTE_PERMISSIONS = Object.freeze([
     },
     /* --- messages --- */
     { method: "POST", path: "/sms/list", permission: "sms.view", target: company("company_uuid") },
+    /* --- SMPP gateways (live only; added 23 Sep 07:47 by the "inbox" hand-patch,
+       no source twin in this checkout). Platform-wide SMS carrier/trunk config,
+       proxied straight to inbox-api - same shape as carrier/list, so it carries
+       the existing carrier.* keys rather than a new one. */
+    { method: "POST", path: "/smpp-gateway/list", permission: "carrier.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/smpp-gateway/create", permission: "carrier.edit", target: PLATFORM, liveOnly: true },
+    { method: "PUT", path: "/smpp-gateway/update/:id", permission: "carrier.edit", target: { type: "smpp_gateway", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "DELETE", path: "/smpp-gateway/delete/:id", permission: "carrier.edit", target: { type: "smpp_gateway", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/smpp-gateway/test", permission: "carrier.edit", target: PLATFORM, liveOnly: true },
+    { method: "GET", path: "/smpp-gateway/status", permission: "carrier.view", target: PLATFORM, liveOnly: true },
+    /* --- SMS compliance (live only; same 23 Sep patch). The Super Admin review
+       queue for 10DLC-style entity/sender-ID/template registration - the same
+       act registry.view/registry.edit already name for the 10DLC and
+       STIR/SHAKEN registry, so no new key is needed. */
+    { method: "POST", path: "/sms-compliance/entities/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/entities/:id/approve", permission: "registry.edit", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/entities/:id/reject", permission: "registry.edit", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "GET", path: "/sms-compliance/entities/:id/documents/:documentId", permission: "registry.view", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/senders/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/senders/:id/approve", permission: "registry.edit", target: { type: "sms_sender_id", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/senders/:id/reject", permission: "registry.edit", target: { type: "sms_sender_id", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/templates/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/templates/:id/approve", permission: "registry.edit", target: { type: "sms_template", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/sms-compliance/templates/:id/reject", permission: "registry.edit", target: { type: "sms_template", id: { in: "params", key: "id" } }, liveOnly: true },
+    /* --- RCS compliance (live only; same 23 Sep patch). Same review-queue shape
+       as SMS compliance, one resource kind (senders), same registry.* keys. */
+    { method: "POST", path: "/rcs-compliance/senders/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/rcs-compliance/senders/:id/approve", permission: "registry.edit", target: { type: "rcs_sender", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "POST", path: "/rcs-compliance/senders/:id/reject", permission: "registry.edit", target: { type: "rcs_sender", id: { in: "params", key: "id" } }, liveOnly: true },
     /* --- users inside a company --- */
     {
         method: "POST", path: "/user/add-member/:company_uuid", permission: "company.edit",

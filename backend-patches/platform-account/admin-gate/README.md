@@ -12,12 +12,14 @@ from source would silently revert them, including the security ones. So this
 bundle does not rebuild anything. It makes **three surgical edits** to the
 compiled output, each anchored on text that must appear **exactly once**, and
 adds **one new directory of new files**. If any anchor is missing, doubled, or
-the file has drifted from the bytes measured on 21 September, the patcher aborts
-and writes nothing.
+the file has drifted from the last-measured bytes (21 September for the two
+controller files; 23 September for `routers/Admin/index.js`, re-measured at
+deploy step D0 after 181's own hand-patch — see "D0" below), the patcher
+aborts and writes nothing.
 
 ## What it does
 
-One function goes in front of all 130 `/api/admin` routes. It:
+One function goes in front of all 149 `/api/admin` routes. It:
 
 1. Verifies a platform token signed with `ADMIN_JWT_SECRET`, audience
    `mcm-platform`. Never `JWT_SECRET`. The service **refuses to start** if that
@@ -130,6 +132,74 @@ hashes, and the same rollback, all reproduced. On that same copy, the real
 `routers/Admin/index.js` - required into a real Express `Router()`, not parsed
 - reports **130** mounted routes and `BOOT OK` against the now-130-row registry
 (`tests/platformGate/liveRouter.test.ts` with `PA2_LIVE_DIST` pointed at the copy).
+
+## D0 — re-anchored against 181's live router (23 September)
+
+Deploy step D0. Independently of this lane, 181's `routers/Admin/index.js` was
+hand-patched **07:47 UTC 23 September** (owner instruction, the "inbox"
+feature: three new SMPP/SMS/RCS routers). That moved its md5 and made the
+patcher refuse: `--check` against a fresh copy aborted with `ABORT:
+routers/Admin/index.js is not the build this patch was anchored on`, exactly
+as designed — reproduced first, then fixed.
+
+A fresh copy was read off 181 read-only:
+
+```
+6f09ce08fb57976e36f3e2915eafe0f9  routers/Admin/index.js       (was 315af325…, 3471 -> 4014 bytes)
+95d5c6b1e4f6147aaf5317a385452097  controllers/Admin/OrganisationController.js   (unchanged)
+1b62a0ce82c0f72fe50ab5a6b1a9e497  controllers/CronController.js                (unchanged)
+```
+
+Diffed against the pre-hand-patch backup 181 left beside it
+(`index.js.bak-INBOX_ADMIN_V1-20260923-073424`, md5 `315af325…` — matches the
+previously pinned bytes exactly, read-only): the only change is three new
+`.use()` mounts, `/smpp-gateway`, `/sms-compliance`, `/rcs-compliance`, marked
+`/*INBOX_ADMIN_V1*/`, each behind the existing legacy `AdminMiddleware_1` (not
+this gate). The patcher's own anchor (`exports.default = adminRoute;`) still
+occurs exactly once, unmoved — only the pinned `index.js` md5 needed updating.
+
+The three new routers add **19** routes, none with a source twin in this
+checkout. `build_live_fixture.ts` rebuilt `live-routes.json`/
+`live-routes-raw.json` from the fresh copy's real `Router()`: **149** live
+routes, 0 removed, 19 added — exactly the three new mounts. Each was given one
+existing permission key (`docs/ADMIN-ROUTE-PERMISSIONS.md` has the full
+table and reasoning): `/smpp-gateway/*` (platform-wide SMS gateway config)
+carries `carrier.view`/`carrier.edit`; `/sms-compliance/*` and
+`/rcs-compliance/*` (the Super Admin 10DLC-style sender/template review
+queue) carry `registry.view`/`registry.edit` — the same acts those keys
+already name for the 10DLC/STIR-SHAKEN registry. No new key was needed.
+
+Re-proved end to end on the fresh copy:
+
+- `--check` matched every anchor exactly once (including the unmoved router
+  anchor) and the absent-control passed: `idempotencyKey` 4 times elsewhere
+  in `CronController.js`, 0 inside the auto-recharge handler.
+- `--apply` produced `c131918f94628736f29dd56b0b54f940`,
+  `d07d6126d395a8058e98e030c0cae1c0`, `7ab6cb6cd48111ba51a1388a502a680b`.
+- `node --check` passed on all three patched files, the helper, and all 16
+  module files (module mirror recompiled to match: `carrier.*`/`registry.*`
+  entries for the 19 new routes, same source as `routePermissions.ts`).
+- The boot check against the real `Router()` built from the **patched** copy
+  prints `platformGate: 149 admin routes, all carrying a permission key` and
+  `BOOT OK`, 0 problems (`liveRouter.test.ts`, route count assertion moved to
+  149).
+- A second `--apply` printed ALREADY APPLIED, all three files **byte
+  identical**, no second backup.
+- The rollback restored the three fresh originals (`6f09ce08…`, `95d5c6b1…`,
+  `1b62a0ce…`) exactly.
+- `tests/atomicity.sh`: **14/14**, run against the fresh (never-mutated) copy.
+- `delivery/platform-admin-gate/tests/against-patched-copy.js` against a
+  re-applied copy: **8/8**, including the S2-style sweep of the new route
+  set — `tests/platformGate/gate.test.ts`'s customer-token/read-only/invented-
+  route sweeps read `ROUTE_PERMISSIONS` directly, so they already covered all
+  19 new routes: **86/86** unit tests across `approvals`, `autoRecharge`,
+  `bootCheck`, `gate`, `impersonation`, `registry`, `vendor`, `liveShape`;
+  `integration.mysql.test.ts` skips cleanly without a database (10 skipped,
+  as documented).
+- `tsc --noEmit` clean.
+
+Not deployed. 181 stayed read-only throughout — everything above ran against
+a copy fetched by `rsync`, never against the live host.
 
 ## The order to deploy in, when the owner approves
 

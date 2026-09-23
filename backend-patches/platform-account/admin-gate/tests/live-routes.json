@@ -196,6 +196,21 @@
  },
  {
   "method": "POST",
+  "path": "/company/site-list",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/company/site/delete/:uuid",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/site/upsert/:uuid?",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
   "path": "/company/upsert",
   "file": "companyRoute.js"
  },
@@ -601,6 +616,21 @@
  },
  {
   "method": "POST",
+  "path": "/rcs-compliance/senders/:id/approve",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rcs-compliance/senders/:id/reject",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rcs-compliance/senders/list",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
   "path": "/site/site-list",
   "file": "siteRoute.js"
  },
@@ -613,6 +643,86 @@
   "method": "POST",
   "path": "/site/site/upsert/:uuid?",
   "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/create",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/smpp-gateway/delete/:id",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/list",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/smpp-gateway/status",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/test",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/smpp-gateway/update/:id",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/sms-compliance/entities/:id/documents/:documentId",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/list",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/list",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/list",
+  "file": "smsComplianceRoute.js"
  },
  {
   "method": "POST",
