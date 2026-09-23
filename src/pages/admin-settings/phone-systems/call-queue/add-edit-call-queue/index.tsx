@@ -50,6 +50,9 @@ import { useUser } from '@/hooks/use-user';
 import QueueSettings from './queue-settings';
 import DispositionModal from '@/pages/auto-dialer/dispositions/add-edit-dispositions';
 import { callForwardingOptions } from '@/components/custom/forwarding-actions';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { initialRoutingOptions, readRoutingOptions } from '@/lib/routing-options';
+import { useGetIVR } from '@/hooks/common';
 import '@/components/mcm/mcm-page.css';
 
 interface AddCallQueueProps {
@@ -163,6 +166,15 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   const { settings = {} } = queueDetails || {};
 
+  /* C13: what a queue's open and closed configurations may point at. Menus come
+     from the real list, so "hears a menu" is never a control with nothing
+     behind it. */
+  const { data: queueIvrMenus = [] } = useGetIVR();
+  const queueMenuOptions = (queueIvrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
   const { data: scriptList = [] } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
     /* Published scripts only: a draft is still being written. */
@@ -186,6 +198,20 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const { watch, trigger, setValue, reset, control } = formInstance;
+
+  /* C13: who the two configurations may ring, and where they may send a caller. */
+  const queueOperatorOptions = (watch('members') || [])
+    .map((member: any) => ({
+      label: `${member?.label || member?.name || member?.extension} (${member?.extension || member?.value})`,
+      value: String(member?.extension || member?.value || ''),
+    }))
+    .filter((option: any) => option.value);
+  const queueDestinationOptions = [
+    ...queueOperatorOptions.map((option: any) => ({ ...option, type: 'EXTENSION' })),
+    ...queueMenuOptions,
+    { label: "This queue's voicemail", value: String(watch('extension') || ''), type: 'VOICEMAIL' },
+    { label: 'Hang up', value: 'HANGUP', type: 'HANGUP' },
+  ].filter((option) => option.value);
 
   /* This wizard hydrates through plain `setValue` calls on both the create
      path (a `reset` with no `shouldDirty`) and the edit path (dozens of
@@ -574,6 +600,13 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
        Checked against the live data when this was written: all eight stored keys are
        rebuilt, so today this changes nothing. It is here so the next key added does
        not have to be lost first to be noticed. */
+    /* C13. Written only when the admin has actually configured a side, so the
+       193 queues that have never opened this panel are stored as they are now.
+       It replaces the old closed_hour_action as the source of truth, and the
+       hours dialog no longer offers that field on this screen. */
+    const c13 = readRoutingOptions(watch('routing_options'));
+    if (c13) (settings as any).routing_options = c13;
+
     const storedSettings = (queueInfo as any)?.settings ?? {};
     const rebuiltKeys = new Set(Object.keys(settings));
     Object.keys(storedSettings).forEach((key) => {
@@ -844,6 +877,11 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
     };
 
     setValue('settings', settingsValues);
+    /* C13: the new field if this queue has one, otherwise its existing
+       closed-hours destination read as a closed configuration, so the eight
+       queues that use that field open with their answer already in place. */
+    setValue('routing_options', initialRoutingOptions(
+      (queueInfo as any)?.settings?.routing_options, operational_hours));
 
     /* The edit path's baseline: everything above is synchronous setValue
        calls, so by the next tick the form holds exactly what this queue was
@@ -885,12 +923,25 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
               <AddMembers />
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.SETTINGS} className="mt-0 min-h-0 flex-1">
-              <div className="h-full min-h-0 overflow-y-auto pr-1">
+              <div className="h-full min-h-0 space-y-4 overflow-y-auto pr-1">
                 <CommonSettingPermission
                   isChooseTemplate={false}
-                  customClass="h-full min-h-0"
+                  customClass="min-h-0"
                   data={{ settings }}
                   origin="queue"
+                  closedHoursOwnedElsewhere
+                />
+                {/* C13: the closed-hours behaviour as a thing to set and test. */}
+                <OpenClosedRouting
+                  objectType="contact_centre"
+                  objectId={queueInfo?._id || 'new'}
+                  hours={watch('settings.operational_hours')}
+                  timezone={watch('settings.operational_hours.regional.timezone.value')}
+                  value={watch('routing_options')}
+                  onChange={(next) => setValue('routing_options', next, { shouldDirty: true })}
+                  operatorOptions={queueOperatorOptions}
+                  destinationOptions={queueDestinationOptions}
+                  menuOptions={queueMenuOptions}
                 />
               </div>
             </TabsContent>
