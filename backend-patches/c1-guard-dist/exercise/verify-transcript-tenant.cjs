@@ -637,13 +637,33 @@ const decisionIn = (logs) => {
         }
     }
 
-    console.log("\n=== 16 · the conference-member gate sits in front of the other lane's code ===");
+    console.log("\n=== 16 · the conference-member gate: CA-Q9, no duplicate in front of it ===");
     {
+        /* CA-Q9, 23 Sep 2026, DECIDED: this package does NOT put a tenant proof
+         * in front of confMemberControl any more. Section 7's own gate already
+         * refuses - unconditionally, before any switch command - so a second
+         * gate here would be a second source of truth for one decision, the
+         * same rule CA-Q6 applied to removeCallToConf. What is asserted now is
+         * that section 7's gate is REALLY there and REALLY refuses first, not
+         * that this package duplicates it. */
         const i = T.indexOf("static async confMemberControl(e){");
+        check("confMemberControl was found", true, i !== -1);
+        check("this package does NOT wire a gate into it any more", false,
+            T.slice(i, i + 1400).includes("__mcmCallCtl.decideAct"));
         const body = T.slice(i, i + 1400);
-        const ours = body.indexOf("__mcmCallCtl.decideAct");
-        const theirs = body.indexOf("__mcmConfCtl.decide(");
-        check("our proof runs before theirs", true, ours !== -1 && theirs !== -1 && ours < theirs);
+        const decideAt = body.indexOf("__mcmConfCtl.decide(");
+        check("their decide is called", true, decideAt !== -1);
+        /* Their own refusal - if(!d.ok){...return} - must come BEFORE any
+         * switch command in the same function body. */
+        const refusalAt = body.indexOf("if(!d.ok)");
+        const killAt = body.indexOf('command:"uuid_kill"', decideAt);
+        const confAt = body.indexOf('command:"conference"', decideAt);
+        const firstCommand = [killAt, confAt].filter((n) => n !== -1).sort((a, b) => a - b)[0];
+        check("their gate refuses (if(!d.ok)) BEFORE any switch command", true,
+            refusalAt !== -1 && decideAt !== -1 && refusalAt > decideAt &&
+            (firstCommand === undefined || refusalAt < firstCommand));
+        check("one of their refusal reasons is requester-not-in-conference", true,
+            T.includes("requester-not-in-conference"));
         check("their helper is NOT redeclared by us", 0, (T.match(/const __mcmConfCtl=/g) || []).length - 1);
         check("the fields their decide needs are the ones e16 stamps", true,
             T.includes('String(r.domain||"").trim()') && T.includes("__mcmConfCtl.norm(r.requested_extension)"));

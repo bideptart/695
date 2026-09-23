@@ -737,40 +737,42 @@ last (`node --check` passes at every step):
 | 1 | `c1-guard-dist` e10 — `apply-esl-monitor-reach.sh` | `3b77824f70499e575aaccdf566b028fd` → `80a34e2ba23e1a6b67307ad1b4d9a29b` | **APPLIES** |
 | 2 | `c1-guard-dist` e15 — `apply-esl-hangup-tenant.sh` V2 | `80a34e2ba23e1a6b67307ad1b4d9a29b` → `f3dc9cf212351901e625b9aad8233932` | **APPLIES** |
 | 3 | `c1-guard-dist` e17 — `apply-esl-callctl-tenant.sh` | `f3dc9cf212351901e625b9aad8233932` → `f3c89ff3524e7ea0e2616aa396de7844` | **APPLIES** |
-| 4 | `c1-guard-dist` e19 — `apply-esl-transcript-tenant.sh` | `f3c89ff3524e7ea0e2616aa396de7844` → (unchanged) | **REFUSES, exit 3** |
+| 4 | `c1-guard-dist` e19 — `apply-esl-transcript-tenant.sh` | `f3c89ff3524e7ea0e2616aa396de7844` → `69ce9b99061116dd62e9eb66e8c92fc1` | **APPLIES** |
 
-Rollback runs in exact reverse over hops 1–3 (4 never applied, so nothing to
-roll back for it) and lands back on `3b77824f70499e575aaccdf566b028fd` exactly
-— verified, `find /opt/esl-manager/lib -newermt "2026-09-23 11:50"` on 181
-returns 0 files after the dry runs below, against a positive control of 1 file
-(`index.js`) at a 08:00 cutoff.
+Rollback runs in exact reverse over all four hops and lands back on
+`3b77824f70499e575aaccdf566b028fd` exactly, verified. `find /opt/esl-manager/lib
+-newermt "2026-09-23 11:50"` on 181 returns 0 files after the dry runs below,
+against a positive control of 1 file (`index.js`) at a 08:00 cutoff.
 
-**e19 REFUSES on today's base, and CA-Q6 is NOT the reason.** e19's own Row 9
-(`OLD_CONFMEM`, "our tenant proof in front of the other lane's member
-decision") also targets `confMemberControl`, and the SAME 23 Sep deploy that
-closed CA-Q6 rewrote that function's body — it no longer reads
-`static async confMemberControl(e){const d=__mcmConfCtl.decide(`, the shape
-Row 9's anchor was written against; it now reads
+**CA-Q9, 23 Sep 2026, DECIDED — e19 no longer refuses.** It first refused on
+this same base: e19's own Row 9 (`OLD_CONFMEM`, "our tenant proof in front of
+the other lane's member decision") also targeted `confMemberControl`, and the
+SAME 23 Sep deploy that closed CA-Q6 rewrote that function's body — it no
+longer reads `static async confMemberControl(e){const d=__mcmConfCtl.decide(`,
+the shape Row 9's anchor was written against; it now reads
 `const req=Object.assign({},e,{action:...});const d=__mcmConfCtl.decide(Le(...)
-,req)` and already returns before any switch command when `!d.ok`.
-`anchors_ok()` refuses the whole spec rather than silently skip one edit of
-eight, so this is the ONLY anchor that fails — every other anchor in e19
-(`OLD_START`, `OLD_DOMAIN`, `OLD_STOP`, `OLD_RESTART`, `OLD_QUEUE`, the
-`uuid_audio_stream`/`callcenter_config`/`ws://localhost:5555 mono 16k`/
-`sip_h_X-Domain` counts, the negative controls) matches exactly once on today's
-bytes, measured. Whether Row 9 is still needed now that section 7's own gate
-genuinely refuses is the same class of question CA-Q6 answered for
-`removeCallToConf`, but that decision has NOT been taken for
-`confMemberControl` — flagged for the owner/orchestrator, not decided by this
-lane. Until then e19 does not apply on 181 as it stands.
+,req)` and already returns before any switch command when `!d.ok`, with one of
+its own refusal reasons literally `requester-not-in-conference`. That is the
+SAME situation CA-Q6 already settled for `removeCallToConf` - a second gate in
+front of a gate that already refuses is a second source of truth for one
+decision - so CA-Q9 applies the identical rule: Row 9 is dropped, kept as
+positive-control anchors instead (`static async confMemberControl(e){`,
+`MCM_CONF_MEMBER_CTL_START`, `requester-not-in-conference` — measured at 2
+occurrences, not 1, because e15's own dormant `decideConfRemoval`, kept unused
+per CA-Q6, happens to use the same English reason string once more). Every
+other anchor in e19 (`OLD_START`, `OLD_DOMAIN`, `OLD_STOP`, `OLD_RESTART`,
+`OLD_QUEUE`, the `uuid_audio_stream`/`callcenter_config`/
+`ws://localhost:5555 mono 16k`/`sip_h_X-Domain` counts, the negative controls)
+was already matching exactly once on today's bytes before this decision, and
+still does. `node --check` passes on the result.
 
 The 21/22 Sep bases (`1d1c58dc…`, `0bb599e1…`, `9c308f79…`, etc.) remain in
-each edit's `require_md5` as documented history only. e15's new positive-
-control anchors do not match those bytes — section 7's `removeCallToConf`
-forward postdates them — so in practice e15, e17 and e19 can now only be
-exercised for real against 23 Sep bytes or later; `scripts/prove-deploy-
-chains.sh` §1c and `backend-patches/c1-guard-dist/exercise/run-lifecycle.sh`
-were both re-pointed at a copy of today's read
+each edit's `require_md5` as documented history only. e15's positive-control
+anchors do not match those bytes — section 7's `removeCallToConf` forward
+postdates them — so in practice e10 through e19 can now only be exercised for
+real against 23 Sep bytes or later; `scripts/prove-deploy-chains.sh` §1c and
+`backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` were both re-pointed
+at a copy of today's read
 (`backend-patches/c1-guard-dist/live-bytes/20260923-0856/`) for exactly this
 reason.
 

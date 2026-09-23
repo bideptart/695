@@ -1004,7 +1004,7 @@ fi
 
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
-note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> (e19 REFUSES, see below)."
+note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
 note "  23 Sep 2026: re-staged from live-bytes-181/20260923T1150Z, a dated read"
 note "  of 3b77824f70499e575aaccdf566b028fd (218,207 bytes, mtime 08:56:44), the"
 note "  codex/multileg-controls deploy. The base this run picked for every OTHER"
@@ -1035,23 +1035,16 @@ roll bash "$SAPI/apply-esl-hangup-tenant.sh" --rollback --root "$R/esl-manager/l
 hop "e17 esl callctl tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-callctl-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-callctl-tenant.sh" --rollback --root "$R/esl-manager/lib"
-# e19 REFUSES on today's base, and correctly so: CA-Q6 closed the analogous
-# question for e15's removeCallToConf edit (dropped, 23 Sep), but e19's Row 9
-# (OLD_CONFMEM, "our tenant proof in front of the other lane's member
-# decision") targets confMemberControl too, and today's deploy rewrote that
-# function's body. anchors_ok() refuses the WHOLE spec rather than silently
-# apply seven of eight edits, so this is asserted as a REFUSAL, not a hop, and
-# no rollback is queued for it - it was never applied. See CA-Q6's follow-on in
-# the builder's report and docs/DEPLOY-CHAINS-RC2-2026-09-21.md section 3.
-# The label matches deploy-order.json's exercised_as exactly: this package WAS
-# driven by this run (the patcher ran for real, on real bytes) even though the
-# outcome is a refusal, not a hop, so a synthetic no-movement row is recorded
-# for the completeness check too.
-esl19_before="$(md5 "$R/esl-manager/lib/index.js")"
-refuse "e19 esl transcript tenant" \
-  "esl-manager/lib/index.js" "3" \
+# CA-Q9, 23 Sep 2026, DECIDED: e19 no longer refuses. Row 9 (OLD_CONFMEM, "our
+# tenant proof in front of the other lane's member decision") is retired - the
+# same rule CA-Q6 already applied to e15's removeCallToConf edit - because
+# section 7's own confMemberControl gate genuinely refuses on today's bytes
+# (unconditional return on !d.ok before any switch command, one of its own
+# reasons is "requester-not-in-conference"). e19 re-cut to prove that gate is
+# present instead of duplicating it. See CA-Q9 on the board and the docstring.
+hop "e19 esl transcript tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-transcript-tenant.sh" --apply --root "$R/esl-manager/lib"
-ladder_row "e19 esl transcript tenant" "esl-manager/lib/index.js" "$esl19_before" "$esl19_before"
+roll bash "$SAPI/apply-esl-transcript-tenant.sh" --rollback --root "$R/esl-manager/lib"
 
 head2 "2. tenant-api"
 hop "c2-recordings-scope tenant-api" "tenant-api/dist/routers/api.js" \
