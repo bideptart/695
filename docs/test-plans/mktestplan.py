@@ -2,7 +2,7 @@
 # Builds a shared test-plan page from a JSON case list.
 import json, sys, html
 
-src, out, title, subtitle, eyebrow = sys.argv[1:6]
+src, out, title, subtitle, eyebrow, plan = sys.argv[1:7]
 data = json.load(open(src))
 groups = data["groups"]
 ncase = sum(len(g["cases"]) for g in groups)
@@ -165,55 +165,61 @@ ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
 </div>
 <script>
 const GROUPS = __DATA__;
+const PLAN = '__PLAN__';
+const API = (location.protocol === 'http:' || location.protocol === 'https:') ? '/reports-api' : 'https://unified.mycountrymobile.com/reports-api';
 const CASES = GROUPS.flatMap(g => g.cases.map(c => ({...c, gid: g.id, gname: g.name})));
-const S = { res:{}, shots:{}, filter:'all', q:'', open:new Set(), who:'' };
-let DB=null, UID=null, LOCAL=false, READONLY=false;
+const S = { res:{}, shots:{}, filter:'all', q:'', open:new Set(), who:'', rev:-1, online:false, busy:0 };
 
-/* ---------- storage ---------- */
 const LS = {
   get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 };
-function banner(kind,text){ const el=document.getElementById('sync'); el.className='banner '+kind; el.textContent=text; }
+function banner(kind,text){ const el=document.getElementById('sync'); el.className='banner '+kind; el.innerHTML=text; }
+function online(ok){
+  S.online = ok;
+  if (ok) banner('info','<b>Shared.</b> Every result, note and picture is saved on the server, so everyone who opens this link sees it within a few seconds, on any device. No sign-in needed.');
+  else banner('warn','<b>Not connected.</b> Your changes are not being saved. Check the internet connection; this page keeps trying.');
+}
 
+async function api(path, body){
+  const opt = body ? { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({plan:PLAN, ...body}) } : {};
+  const r = await fetch(API + path, opt);
+  if (r.status === 204) return null;
+  if (!r.ok) { let m=''; try{ m=(await r.json()).error||''; }catch(e){} throw new Error(m || ('http '+r.status)); }
+  return r.json();
+}
+function applyState(v){
+  if (!v) return;
+  S.rev = v.rev; S.res = v.results || {};
+  S.shots = {};
+  Object.entries(v.shots||{}).forEach(([id,m])=>{ (S.shots[m.caseId]=S.shots[m.caseId]||[]).push({id,...m}); });
+  Object.values(S.shots).forEach(a=>a.sort((x,y)=>(x.at||'').localeCompare(y.at||'')));
+  paint();
+}
+async function refresh(){
+  if (S.busy) return;
+  try { const v = await api('/state?plan='+encodeURIComponent(PLAN)+'&rev='+S.rev); if (!S.online) online(true); applyState(v); }
+  catch(e){ if (S.online || S.rev===-1) online(false); }
+}
 async function boot(){
   S.who = LS.get('tester','') || '';
   document.getElementById('tester').value = S.who;
-  try { DB = await claude.use('db'); } catch(e){ DB=null; }
-  if (DB) {
-    DB.collection('results').onSnapshot(snap=>{
-      S.res = {}; snap.docs.forEach(d=>{ S.res[d.id] = d.data(); }); paint();
-    }, e=>{ banner('warn','Shared results stopped updating ('+e.code+'). Reload the page to reconnect.'); });
-    DB.collection('shots').onSnapshot(snap=>{
-      S.shots = {}; snap.docs.forEach(d=>{ const v=d.data(); (S.shots[v.caseId]=S.shots[v.caseId]||[]).push({id:d.id,...v}); });
-      Object.values(S.shots).forEach(a=>a.sort((x,y)=>(x.at||'').localeCompare(y.at||'')));
-      paint();
-    }, e=>{});
-    banner('info','Shared. Every result, note and picture you add here shows up for everyone who opens this link, on any device.');
-  } else {
-    LOCAL = true;
-    S.res = LS.get('res_'+PAGEKEY,{}); S.shots = LS.get('shots_'+PAGEKEY,{});
-    banner('warn','Saving on this device only. Open the shared link on claude.ai for results everyone can see.');
-  }
-  paint();
+  await refresh();
+  setInterval(()=>{ if (!document.hidden) refresh(); }, 3000);
+  document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) refresh(); });
+  window.addEventListener('focus', refresh);
 }
-function saveLocal(){ LS.set('res_'+PAGEKEY,S.res); LS.set('shots_'+PAGEKEY,S.shots); }
-const PAGEKEY = '__KEY__';
 
 async function writeResult(id, patch){
-  const now = new Date().toISOString();
   const cur = S.res[id] || {};
-  const doc = { status: cur.status||'new', note: cur.note||'', ...patch, by: S.who||cur.by||'', at: now };
-  S.res[id] = doc; paint();
-  if (LOCAL) { saveLocal(); return; }
-  try { await DB.doc('results/'+id).set(doc); }
-  catch(e){
-    if (e && e.code==='invalid_argument') { READONLY=true; banner('warn','You can read this plan but not change it. Ask for edit access to record results.'); paint(); }
-    else toast('Could not save ('+(e&&e.code||'error')+'). Try again.');
-  }
+  S.res[id] = { status: cur.status||'new', note: cur.note||'', ...patch, by: S.who||cur.by||'', at: new Date().toISOString() };
+  paint();
+  S.busy++;
+  try { const r = await api('/result', { id, ...patch, by: S.who }); if (r) { S.res[id] = r.result; S.rev = r.rev; } if (!S.online) online(true); paint(); }
+  catch(e){ online(false); toast('Could not save: '+e.message); }
+  finally { S.busy--; }
 }
 
-/* ---------- pictures ---------- */
 function shrink(file, maxPx, quality){
   return new Promise((res,rej)=>{
     const img = new Image(); const url = URL.createObjectURL(file);
@@ -224,46 +230,38 @@ function shrink(file, maxPx, quality){
       c.getContext('2d').drawImage(img,0,0,c.width,c.height);
       URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',quality));
     };
-    img.onerror = ()=>{ URL.revokeObjectURL(url); rej(new Error('bad image')); };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); rej(new Error('that file is not a picture')); };
     img.src = url;
   });
 }
 async function addShots(caseId, files){
   for (const f of files) {
     if (!f.type.startsWith('image/')) { toast('Only pictures can be added.'); continue; }
+    toast('Adding picture…');
     try {
-      let full = await shrink(f, 1400, .72);
-      for (let q=.6; full.length > 190000 && q >= .3; q -= .12) full = await shrink(f, 1100, q);
-      if (full.length > 220000) { toast('That picture is too big even after shrinking.'); continue; }
-      const thumb = await shrink(f, 220, .6);
-      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
-      const meta = { caseId, thumb, name: f.name.slice(0,60), by: S.who||'', at: new Date().toISOString() };
-      if (LOCAL) { (S.shots[caseId]=S.shots[caseId]||[]).push({id,...meta}); LS.set('full_'+id, full); saveLocal(); paint(); continue; }
-      await DB.doc('shotdata/'+id).set({ full });
-      await DB.doc('shots/'+id).set(meta);
-      toast('Picture added.');
-    } catch(e){ toast('Could not add that picture'+(e&&e.code?' ('+e.code+')':'')+'.'); }
+      let full = await shrink(f, 1600, .78);
+      for (let q=.66; full.length > 2600000 && q >= .3; q -= .12) full = await shrink(f, 1200, q);
+      const thumb = await shrink(f, 240, .6);
+      S.busy++;
+      const r = await api('/shot', { caseId, full, thumb, name: f.name.slice(0,60), by: S.who });
+      S.busy--;
+      if (r) { S.rev = -1; await refresh(); toast('Picture added for everyone.'); }
+    } catch(e){ S.busy = Math.max(0,S.busy-1); toast('Could not add that picture: '+e.message); }
   }
 }
 async function delShot(caseId, id){
   if (!confirm('Remove this picture for everyone?')) return;
-  if (LOCAL) { S.shots[caseId]=(S.shots[caseId]||[]).filter(s=>s.id!==id); try{localStorage.removeItem('full_'+id);}catch(e){} saveLocal(); paint(); return; }
-  try { await DB.doc('shots/'+id).delete(); await DB.doc('shotdata/'+id).delete(); }
-  catch(e){ toast('Could not remove it ('+(e&&e.code||'error')+').'); }
+  try { await api('/shot-delete', { id }); S.rev = -1; await refresh(); }
+  catch(e){ toast('Could not remove it: '+e.message); }
 }
-async function openShot(id){
-  let full = null;
-  if (LOCAL) full = LS.get('full_'+id,null);
-  else { try { const d = await DB.doc('shotdata/'+id).get(); full = d.exists ? d.data().full : null; } catch(e){} }
-  if (!full) { toast('That picture could not be opened.'); return; }
+function openShot(id, name){
   const box = document.createElement('div'); box.className='lightbox';
-  box.innerHTML = '<button class="btn close">Close</button><img alt="Test picture">';
-  box.querySelector('img').src = full;
+  box.innerHTML = '<button class="btn close">Close</button><img alt="'+esc(name||'Test picture')+'">';
+  box.querySelector('img').src = API + '/img/' + encodeURIComponent(id);
   box.addEventListener('click', e=>{ if (e.target===box || e.target.classList.contains('close')) box.remove(); });
   document.body.appendChild(box);
 }
 
-/* ---------- painting ---------- */
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const WORD = { pass:'Passed', fail:'Failed', block:'Blocked', new:'Not run' };
 function statusOf(id){ return (S.res[id]&&S.res[id].status) || 'new'; }
@@ -271,10 +269,14 @@ function shown(c){
   const st = statusOf(c.id);
   if (S.filter==='known' ? !c.known : (S.filter!=='all' && st!==S.filter)) return false;
   if (!S.q) return true;
-  const hay = (c.id+' '+c.title+' '+c.where+' '+c.expected+' '+(c.known||'')+' '+c.steps.join(' ')).toLowerCase();
+  const hay = (c.id+' '+c.title+' '+(c.where||'')+' '+c.expected+' '+(c.known||'')+' '+c.steps.join(' ')).toLowerCase();
   return hay.includes(S.q);
 }
 function paint(){
+  const act = document.activeElement;
+  const keep = act && act.matches && act.matches('[data-note]') && act.closest('.case')
+    ? { id: act.closest('.case').dataset.id, v: act.value, s: act.selectionStart } : null;
+
   const counts = { pass:0, fail:0, block:0, new:0 };
   CASES.forEach(c=>counts[statusOf(c.id)]++);
   document.getElementById('k-pass').textContent = counts.pass;
@@ -284,7 +286,6 @@ function paint(){
   const n = CASES.length || 1;
   const bar = document.getElementById('bar').children;
   bar[0].style.width = (counts.pass/n*100)+'%'; bar[1].style.width = (counts.fail/n*100)+'%'; bar[2].style.width = (counts.block/n*100)+'%';
-
   document.getElementById('jump').innerHTML = GROUPS.map(g=>'<a href="#g-'+esc(g.id)+'">'+esc(g.name)+'</a>').join('');
 
   const out = [];
@@ -294,11 +295,11 @@ function paint(){
     out.push('<section class="group" id="g-'+esc(g.id)+'"><div class="ghead"><span class="gid">'+esc(g.id)+'</span><h2>'+esc(g.name)+'</h2><span class="gcount">'+cs.length+' of '+g.cases.length+' shown</span></div>');
     for (const c of cs) {
       const st = statusOf(c.id), r = S.res[c.id]||{}, shots = S.shots[c.id]||[];
-      const open = S.open.has(c.id);
-      out.push('<details class="case s-'+st+'" data-id="'+esc(c.id)+'"'+(open?' open':'')+'>'+
+      out.push('<details class="case s-'+st+'" data-id="'+esc(c.id)+'"'+(S.open.has(c.id)?' open':'')+'>'+
       '<summary class="chead"><span class="cid">'+esc(c.id)+'</span>'+
-      '<span class="ctitle">'+esc(c.title)+'<span class="cwhere">'+esc(c.where)+'</span></span>'+
+      '<span class="ctitle">'+esc(c.title)+(c.where?'<span class="cwhere">'+esc(c.where)+'</span>':'')+'</span>'+
       (c.known?'<span class="pill known">Known issue</span>':'')+
+      (shots.length?'<span class="pill new">'+shots.length+' picture'+(shots.length>1?'s':'')+'</span>':'')+
       '<span class="pill '+st+'">'+WORD[st]+'</span></summary>'+
       '<div class="cbody"><div>'+
       '<div class="lbl">What to do</div><ol class="steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
@@ -309,7 +310,7 @@ function paint(){
       ['pass','fail','block','clear'].map(k=>'<button class="sbtn '+k+'" data-st="'+k+'" aria-pressed="'+(k==='clear'?st==='new':st===k)+'">'+(k==='clear'?'Not run':WORD[k])+'</button>').join('')+
       '</div>'+
       '<div class="lbl">Notes for everyone</div><textarea data-note placeholder="What happened? Numbers, call ids, anything the next person needs.">'+esc(r.note||'')+'</textarea>'+
-      '<div class="shots">'+shots.map(s=>'<figure class="shot" data-shot="'+esc(s.id)+'" title="'+esc(s.name||'picture')+'"><img src="'+esc(s.thumb)+'" alt="'+esc(s.name||'Test picture')+'"><button data-del="'+esc(s.id)+'" title="Remove">×</button></figure>').join('')+
+      '<div class="shots">'+shots.map(s=>'<figure class="shot" data-shot="'+esc(s.id)+'" data-name="'+esc(s.name||'')+'" title="'+esc((s.name||'picture')+(s.by?' · '+s.by:''))+'"><img src="'+API+'/img/'+encodeURIComponent(s.id)+'?size=thumb" alt="'+esc(s.name||'Test picture')+'" loading="lazy"><button data-del="'+esc(s.id)+'" title="Remove">×</button></figure>').join('')+
       '<label class="upload">+ Add picture<input type="file" accept="image/*" multiple data-up></label></div>'+
       (r.at?'<div class="meta">Last change '+esc(fmt(r.at))+(r.by?' by '+esc(r.by):'')+'</div>':'')+
       '</div></div></details>');
@@ -317,20 +318,23 @@ function paint(){
     out.push('</section>');
   }
   document.getElementById('list').innerHTML = out.join('') || '<div class="card hero"><b>Nothing matches.</b><p class="note">Change the filter or clear the search.</p></div>';
+
+  if (keep) {
+    const ta = document.querySelector('.case[data-id="'+keep.id.replace(/"/g,'')+'"] textarea');
+    if (ta) { ta.value = keep.v; ta.focus(); try { ta.setSelectionRange(keep.s, keep.s); } catch(e){} }
+  }
 }
 function fmt(iso){ try { const d=new Date(iso); return d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); } catch(e){ return iso; } }
 let toastT;
 function toast(msg){ let t=document.querySelector('.toast'); if(!t){ t=document.createElement('div'); t.className='toast'; document.body.appendChild(t);} t.textContent=msg; clearTimeout(toastT); toastT=setTimeout(()=>t.remove(),2600); }
 
-/* ---------- events ---------- */
 document.addEventListener('click', e=>{
   const sb = e.target.closest('.sbtn');
-  if (sb) { const id = sb.closest('.case').dataset.id; const k = sb.dataset.st;
-    writeResult(id, { status: k==='clear' ? 'new' : k }); return; }
+  if (sb) { const id = sb.closest('.case').dataset.id; const k = sb.dataset.st; writeResult(id, { status: k==='clear' ? 'new' : k }); return; }
   const del = e.target.closest('[data-del]');
   if (del) { e.preventDefault(); e.stopPropagation(); delShot(del.closest('.case').dataset.id, del.dataset.del); return; }
   const shot = e.target.closest('[data-shot]');
-  if (shot) { openShot(shot.dataset.shot); return; }
+  if (shot) { openShot(shot.dataset.shot, shot.dataset.name); return; }
   const fb = e.target.closest('#filter button');
   if (fb) { S.filter = fb.dataset.f; document.querySelectorAll('#filter button').forEach(b=>b.setAttribute('aria-pressed', b===fb)); paint(); return; }
 });
@@ -352,8 +356,7 @@ document.addEventListener('input', e=>{
   if (e.target.id==='tester') { S.who = e.target.value.trim().slice(0,40); LS.set('tester', S.who); }
 });
 document.getElementById('expand').addEventListener('click', ()=>{
-  const all = document.querySelectorAll('.case');
-  const openAll = S.open.size < all.length;
+  const openAll = S.open.size < CASES.length;
   S.open = new Set(openAll ? CASES.map(c=>c.id) : []);
   document.getElementById('expand').textContent = openAll ? 'Close all' : 'Open all';
   paint();
@@ -365,7 +368,8 @@ document.getElementById('theme').addEventListener('click', ()=>{
   r.setAttribute('data-theme', dark?'dark':'light');
   document.getElementById('theme').textContent = dark?'Light':'Dark';
 });
-document.addEventListener('keydown', e=>{ if (e.key==='Escape') document.querySelector('.lightbox')?.remove(); });
+document.addEventListener('keydown', e=>{ if (e.key==='Escape') { const lb=document.querySelector('.lightbox'); if (lb) lb.remove(); } });
+paint();
 boot();
 </script>
 """
@@ -375,7 +379,7 @@ page = (TPL
         .replace("__SUBTITLE__", html.escape(subtitle))
         .replace("__EYEBROW__", html.escape(eyebrow))
         .replace("__NCASE__", str(ncase))
-        .replace("__KEY__", out.split("/")[-1].replace(".html", ""))
+        .replace("__PLAN__", plan)
         .replace("__DATA__", json.dumps(groups, ensure_ascii=False)))
 open(out, "w").write(page)
 print(out, ncase, "cases in", len(groups), "groups")
