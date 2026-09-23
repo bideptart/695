@@ -1,8 +1,9 @@
 # Nobody could create a call queue — what broke and what fixes it
 
 **Status: DEPLOYED to 104.194.8.181 — part one 11:23 UTC, part two 11:41 UTC.
-Not LIVE VERIFIED until a queue is created through the real website.**
-Merged to `main`. Two faults, found one after the other; part two is below.
+LIVE VERIFIED: the queue `Inbound - delete test` (extension 6279) was created
+through the website at 12:28:04 UTC by an ADMIN account, after both deploys.**
+Merged to `main`. Three faults in a row; parts two and three are below.
 
 ## What you saw
 
@@ -209,3 +210,51 @@ the handler for create and edit; AGENT is still refused.
 **Rollback:** `bash rollback-queue-role-reach.sh --apply` then
 `pm2 reload default-api`. That would lock those 75 accounts out of contact
 centres again.
+
+
+---
+
+# Part three: one extra field on a member killed every queue save
+
+Reported straight after part two, from the Update Call Queue screen:
+
+> "members[0].display_name" is not allowed #queue/upsert
+
+## Why
+
+Every member — and the manager — is checked against one schema in campaign-api
+that lists the fields it knows: extension, name, email, role, user_uuid,
+skills, timeout, tier, rating and a few more. Anything not on that list is
+refused, and refusing one field fails the **whole** queue save, across all six
+tabs. A queue must have at least one member, so this stopped every save on
+every queue that had one.
+
+The website sends the stored roster straight back on each save, so the moment
+the people list started carrying `display_name`, saving died. This is the third
+time this schema has done it: once when the greeting picker gained `uuid`
+(`patch_queue_media_slot_unknown.py`), once when `tier` and `rating` were added,
+and now this. The pattern is not "this field" — it is "the roster round-trips,
+so unlisted keys must be tolerated".
+
+## Who fixed it, and what was left to do
+
+**Another session had already fixed it on the live server** at 13:26:52 UTC on
+23 September and reloaded campaign-api at 13:26:56 (backup beside the file,
+`index.js.bak-20260923-132649`). The running bundle now carries `.unknown(true)`
+on that member schema, so the extra field is ignored instead of fatal. Nothing
+was touched here — one builder per file.
+
+What was missing is that the edit existed **only on the live disk**. campaign-api
+on 181 is a hand-patched bundle, not a git checkout, so a rebuild would have
+brought this failure straight back with no record of why it was ever fixed.
+
+So the edit is now written down as
+`backend-patches/campaign-api/patch_queue_member_unknown.py`, in the shape the
+greeting-slot patcher beside it already uses. Proven both ways:
+
+* run against the bundle **running now**: `ALREADY APPLIED`, nothing written;
+* run against the bundle from **before** the hand-edit: produces md5
+  `371d5569f3a2f71e0668ebe325126a2b` — **byte-identical to what 181 is running**.
+
+So the script is that edit, exactly, and it is safe to run on any campaign-api
+rebuild.
