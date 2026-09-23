@@ -49,6 +49,7 @@ __export(pricing_cards_exports, {
   popularUuid: () => popularUuid,
   priceCadence: () => priceCadence,
   priceView: () => priceView,
+  pricingTabsFor: () => pricingTabsFor,
   productFromSlug: () => productFromSlug,
   productOf: () => productOf,
   rungCollisions: () => rungCollisions,
@@ -353,9 +354,14 @@ var cardColumns = (count, max = 4) => {
   }
   return best;
 };
+var pricingTabsFor = (plans) => {
+  const shown = (plans || []).filter(shownOnPricing);
+  const supportReady = shown.some((plan) => productOf(plan) === "CX");
+  return PRICING_TABS.map((line) => line === "CX" && !supportReady ? "SUPPORT" : line);
+};
 var visibleProducts = (plans) => {
-  const shown = plans.filter(shownOnPricing);
-  return PRICING_TABS.filter((p) => shown.some((plan) => productOf(plan) === p));
+  const shown = (plans || []).filter(shownOnPricing);
+  return pricingTabsFor(plans).filter((p) => shown.some((plan) => productOf(plan) === p));
 };
 var initialProduct = (productParam, planIdParam, plans) => {
   const available = visibleProducts(plans);
@@ -451,6 +457,7 @@ var ctasFor = (plan, cycle, base) => {
   popularUuid,
   priceCadence,
   priceView,
+  pricingTabsFor,
   productFromSlug,
   productOf,
   rungCollisions,

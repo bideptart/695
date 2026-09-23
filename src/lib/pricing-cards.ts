@@ -527,9 +527,20 @@ export const cardColumns = (count: number, max = 4): number => {
 };
 
 /** The tabs to draw: only products that actually have a plan to show. */
+/* The tabs this catalogue can actually fill. Support (CX) takes over from
+   Contact centre only once it has a visible plan of its own: until then the
+   Contact centre ladder keeps the slot, so taking the old line off the page
+   can never leave a new company with nothing to buy. Creating the Support
+   records flips it; no deploy is needed for that. */
+export const pricingTabsFor = (plans: PricingPlan[]): ProductLine[] => {
+  const shown = (plans || []).filter(shownOnPricing);
+  const supportReady = shown.some((plan) => productOf(plan) === 'CX');
+  return PRICING_TABS.map((line) => (line === 'CX' && !supportReady ? 'SUPPORT' : line));
+};
+
 export const visibleProducts = (plans: PricingPlan[]): ProductLine[] => {
-  const shown = plans.filter(shownOnPricing);
-  return PRICING_TABS.filter((p) => shown.some((plan) => productOf(plan) === p));
+  const shown = (plans || []).filter(shownOnPricing);
+  return pricingTabsFor(plans).filter((p) => shown.some((plan) => productOf(plan) === p));
 };
 
 /* Which tab a URL opens.

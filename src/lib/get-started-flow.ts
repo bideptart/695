@@ -1,5 +1,5 @@
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
-import { PRICING_TABS, productOf, type PricingPlan } from '@/lib/pricing-cards';
+import { pricingTabsFor, productOf, type PricingPlan } from '@/lib/pricing-cards';
 /* The get-started flow: the order of the steps, and every decision the screens
  * make that does not need a server.
  *
@@ -136,10 +136,11 @@ export interface PlanRow {
     it. Existing accounts never pass through this flow: their plan is on their
     company record, renews on its own snapshot, and is managed from the
     billing screens, which walk the full PRODUCT_ORDER. */
-export const openToNewAccounts = (plan: PlanRow | null | undefined): boolean =>
-  !!plan && PRICING_TABS.includes(productOf(plan as unknown as PricingPlan));
+export const openToNewAccounts = (plan: PlanRow | null | undefined, plans: PlanRow[] = []): boolean =>
+  !!plan && pricingTabsFor((plans.length ? plans : [plan]) as unknown as PricingPlan[]).includes(productOf(plan as unknown as PricingPlan));
 
-const tabRank = (plan: PlanRow): number => PRICING_TABS.indexOf(productOf(plan as unknown as PricingPlan));
+const tabRank = (plan: PlanRow, plans: PlanRow[]): number =>
+  pricingTabsFor(plans as unknown as PricingPlan[]).indexOf(productOf(plan as unknown as PricingPlan));
 
 /** Whether this plan's trial asks for a card (the admin's switch; default yes). */
 export const trialNeedsCard = (plan: PlanRow | null | undefined): boolean => plan?.trial_requires_card !== 'N';
@@ -238,13 +239,13 @@ export const trialPlanOf = (plans: PlanRow[]): PlanRow | null => plans.find((p) 
     flow can sell - the first with a trial when the link asked for one. */
 export const choosePlan = (plans: PlanRow[], planUuid: string, linkPath: StartPath): PlanRow | null => {
   const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
-  if (hit && openToNewAccounts(hit) && (planSellable(hit) || isFreePlan(hit))) return hit;
+  if (hit && openToNewAccounts(hit, plans) && (planSellable(hit) || isFreePlan(hit))) return hit;
   /* The fallback walks the tabs in the pricing page's order, so a visitor with
      no link lands where the page does - Business phone first - rather than on
      whichever plan the API happened to list first. */
   const buyable = plans
-    .filter((p) => openToNewAccounts(p) && planSellable(p))
-    .sort((a, b) => tabRank(a) - tabRank(b));
+    .filter((p) => openToNewAccounts(p, plans) && planSellable(p))
+    .sort((a, b) => tabRank(a, plans) - tabRank(b, plans));
   return (linkPath === 'trial' ? trialPlanOf(buyable) : null) || buyable[0] || null;
 };
 
@@ -720,7 +721,7 @@ export const planLinkNote = (planIdParam: string, plans: PlanRow[], chosen: Plan
   if (!planIdParam || !plans.length || !chosen) return '';
   const linked = plans.find((p) => p.uuid === planIdParam);
   if (!linked) return `That plan link is out of date, so ${chosen.plan_name || 'the current plan'} is shown instead.`;
-  if (linked.uuid !== chosen.uuid && !openToNewAccounts(linked))
+  if (linked.uuid !== chosen.uuid && !openToNewAccounts(linked, plans))
     return `${linked.plan_name || 'That plan'} is no longer offered to new accounts, so ${chosen.plan_name || 'the current plan'} is shown instead. Companies already on it keep it.`;
   if (linked.uuid !== chosen.uuid)
     return `${linked.plan_name || 'That plan'} is priced on a quote, so ${chosen.plan_name || 'the current plan'} is shown instead. Talk to sales for ${linked.plan_name || 'it'}.`;

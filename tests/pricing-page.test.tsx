@@ -160,14 +160,22 @@ test('every merchandised product line gets a tab that shows its own plans', () =
   }
 });
 
-test('Contact centre has records but no tab, and its plans are on none of them', () => {
+test('with no Support plan yet, Contact centre keeps the slot and nothing goes unsold', () => {
   const html = render(live, tab('BUSINESS'));
-  assert.ok(!html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'a Contact centre tab is being drawn');
-  const cc = live.filter((p) => p.product_line === 'SUPPORT').map((p) => p.plan_name);
-  assert.ok(cc.length, 'the fixture has no SUPPORT plans, so this proves nothing');
-  for (const line of ['BUSINESS', 'SELL', 'AI'] as ProductLine[]) {
-    const names = cardNames(render(live, tab(line)));
-    for (const n of cc) assert.ok(!names.includes(n), `${n} leaked onto the ${line} tab`);
+  assert.ok(live.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no SUPPORT plans, so this proves nothing');
+  assert.ok(!live.some((p) => p.product_line === 'CX'), 'the fixture already has CX plans, so this is the wrong case');
+  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'Contact centre lost its tab before Support had a plan');
+});
+
+test('once Support has a plan, it takes the slot and Contact centre is on no tab', () => {
+  const cc = live.filter((p) => p.product_line === 'SUPPORT');
+  const withSupport = [...live, ...cc.map((p) => ({ ...p, uuid: `cx-${p.uuid}`, plan_name: p.plan_name.replace('Contact centre', 'Support'), product_line: 'CX' }))] as PricingPlan[];
+  const html = render(withSupport, tab('BUSINESS'));
+  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.CX}`), 'no Support tab');
+  assert.ok(!html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'a Contact centre tab is still being drawn');
+  for (const line of ['BUSINESS', 'SELL', 'CX', 'AI'] as ProductLine[]) {
+    const names = cardNames(render(withSupport, tab(line)));
+    for (const p of cc) assert.ok(!names.includes(p.plan_name), `${p.plan_name} leaked onto the ${line} tab`);
   }
 });
 

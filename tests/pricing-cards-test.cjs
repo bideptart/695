@@ -74,16 +74,19 @@ t('the four products keep our words', f.PRODUCT_NAME.BUSINESS === 'Business phon
 t('an unlabelled record is a business phone plan', f.productOf(pro) === 'BUSINESS' && f.productOf({ ...pro, product_line: null }) === 'BUSINESS' && f.productOf({ ...pro, product_line: 'nonsense' }) === 'BUSINESS');
 t('the record\'s product wins', f.productOf(seatPlan) === 'SUPPORT' && f.productOf(poolPlan) === 'AI' && f.productOf({ ...sellPlan, product_line: 'sell' }) === 'SELL');
 t('a slug opens a tab, in either spelling', f.productFromSlug('contact-centre') === 'SUPPORT' && f.productFromSlug('contact-center') === 'SUPPORT' && f.productFromSlug('AI-Agent') === 'AI' && f.productFromSlug('rubbish') === null && f.productFromSlug(null) === null);
-t('only products with a visible plan get a tab', f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,AI'
-  && f.visibleProducts([{ ...seatPlan, product_line: 'CX' }]).join() === 'CX'
-  && f.visibleProducts([seatPlan]).join() === ''
-  && f.visibleProducts([pro, { ...seatPlan, show_on_pricing: 0 }]).join() === 'BUSINESS'
+t('only products with a visible plan get a tab', f.visibleProducts([pro, { ...seatPlan, show_on_pricing: 0 }]).join() === 'BUSINESS'
   && f.visibleProducts([]).join() === '');
+t('until Support has a plan, Contact centre holds its slot, so a new company always has one to buy',
+  f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,SUPPORT,AI' && f.visibleProducts([seatPlan]).join() === 'SUPPORT');
+t('once Support has a plan it takes the slot, and Contact centre leaves the page',
+  f.visibleProducts([pro, seatPlan, poolPlan, { ...seatPlan, uuid: 'cx1', product_line: 'CX' }]).join() === 'BUSINESS,CX,AI'
+  && f.visibleProducts([{ ...seatPlan, product_line: 'CX' }]).join() === 'CX');
+t('a Support plan the admin hid does not take the slot', f.visibleProducts([seatPlan, { ...seatPlan, uuid: 'cx2', product_line: 'CX', show_on_pricing: 0 }]).join() === 'SUPPORT');
 t('plans are grouped by product, rung first', f.orderPlans([quotePlan, poolPlan, seatPlan2, seatPlan, pro]).map((p) => p.uuid).join() === 'p,cc1,cc2,cc9,ai1');
 t('one product at a time, in card order', f.plansForProduct([quotePlan, seatPlan2, seatPlan, pro], 'SUPPORT').map((p) => p.uuid).join() === 'cc1,cc2,cc9');
 t('the tab in the url wins', f.initialProduct('sales-dialer', null, [pro, sellPlan]) === 'SELL');
 t('a planId deep link opens that plan\'s tab', f.initialProduct(null, 'cc1', [pro, seatPlan]) === 'SUPPORT' && f.initialProduct(null, 'nope', [pro, seatPlan]) === 'BUSINESS');
-t('business phone by default, and the first tab there is one when there is no business plan', f.initialProduct(null, null, [pro, seatPlan]) === 'BUSINESS' && f.initialProduct(null, null, [seatPlan, poolPlan]) === 'AI');
+t('business phone by default, and the first tab there is one when there is no business plan', f.initialProduct(null, null, [pro, seatPlan]) === 'BUSINESS' && f.initialProduct(null, null, [seatPlan, poolPlan]) === 'SUPPORT');
 t('a tab asked for but empty falls back', f.initialProduct('ai-agent', null, [pro, seatPlan]) === 'BUSINESS');
 t('the grid is as wide as the plans need, no wider', [1, 2, 3, 4].map((n) => f.cardColumns(n, 4)).join() === '1,2,3,4');
 t('five plans go three and two, not four and one', f.cardColumns(5, 4) === 3 && f.cardColumns(6, 4) === 3 && f.cardColumns(7, 4) === 4 && f.cardColumns(8, 4) === 4 && f.cardColumns(9, 4) === 3);

@@ -117,7 +117,10 @@ t('a trial link without a usable plan lands on the sellable plan with a trial', 
   t('CONTROL: an unlabelled legacy record counts as Business phone, so old plans still sell',
     f.openToNewAccounts({ uuid: 'x', cost: mo(20) }) === true);
   t('only the sign-up flow narrows: Contact centre is still a real, sellable record',
-    f.planSellable(cc) === true && f.openToNewAccounts(cc) === false);
+    f.planSellable(cc) === true && f.openToNewAccounts(cc, all) === false);
+  t('until a Support plan exists, a new company can still buy Contact centre - never nothing',
+    f.openToNewAccounts(cc, [cc, biz, ai]) === true && f.choosePlan([cc, biz, ai], 'cc', 'buy').uuid === 'cc'
+    && f.planLinkNote('cc', [cc, biz, ai], f.choosePlan([cc, biz, ai], 'cc', 'buy'), 'buy') === '');
 }
 t('the note says when the linked plan is on a quote or has no trial', f.planLinkNote('u', [ultimateRow, pro], pro, 'buy').includes('priced on a quote') && f.planLinkNote('p', [ultimateRow, pro], { ...pro, trial_period: 0 }, 'trial').includes('no free trial') && f.planLinkNote('p', [pro], { ...pro, trial_period: 14 }, 'trial') === '');
 t('plan link note only for an unknown plan', f.planLinkNote('nonsense', [pro], pro).includes('out of date') && f.planLinkNote('p', [pro], pro) === '' && f.planLinkNote('', [pro], pro) === '' && f.planLinkNote('x', [], null) === '');
