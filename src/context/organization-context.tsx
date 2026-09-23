@@ -56,6 +56,47 @@ export const OrganizationContext = createContext<OrganizationContextType>({
 /** Domain is taken from the current route (window.location.origin). */
 const getDomain = () => window.location.origin;
 
+/**
+ * The branding answer, remembered between loads.
+ *
+ * This provider holds the WHOLE app behind a full-page loader until
+ * `get-meta-data` returns, and that call was measured at 15.5s on a cold load
+ * — every page, every time, not just the slow-looking ones. What it carries is
+ * branding: colours, logo, title, the publishable Stripe key. None of it
+ * changes between two page loads, so there is no reason to make somebody wait
+ * for it twice.
+ *
+ * So: paint from the last answer straight away, then re-fetch in the
+ * background and update if anything moved. Keyed by origin, because a
+ * different tenant on a different domain must never be painted with this
+ * one's colours.
+ */
+const SITE_INFO_CACHE_PREFIX = 'mcm-site-info:';
+
+const cacheKeyFor = (domain: string) => `${SITE_INFO_CACHE_PREFIX}${domain}`;
+
+const readCachedSiteInfo = (domain: string): MainSiteInfo | null => {
+  try {
+    const raw = localStorage.getItem(cacheKeyFor(domain));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    /* Only trust it if it carries the one field the app blocks on. A partial
+       answer would trade the wait for a broken boot. */
+    return parsed && typeof parsed.stripe_publish_key === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCachedSiteInfo = (domain: string, info: MainSiteInfo | null) => {
+  try {
+    if (info) localStorage.setItem(cacheKeyFor(domain), JSON.stringify(info));
+  } catch {
+    /* Private windows and full quotas both throw. Losing the cache costs a
+       slow load, not a broken one. */
+  }
+};
+
 export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
   const [mainSiteInfo, setMainSiteInfo] = useState<MainSiteInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,16 +127,30 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
     const domain = getDomain().includes('localhost')
       ? 'https://qa.mycountrymobile.com'
       : getDomain();
-    // const domain = "https://mcm.mycountrymobile.com";
-    try {
+
+    /* Paint from the last answer first. With one in hand the app boots now and
+       the request below becomes a background refresh rather than a gate. */
+    const cached = readCachedSiteInfo(domain);
+    if (cached) {
+      setMainSiteInfo(cached);
+      setIsLoading(false);
+    } else {
       setIsLoading(true);
+    }
+
+    try {
       setError(null);
       const res = await getMainSiteInfo({ domain }, { hideToastOnError: true });
       const result = res?.data?.data?.result ?? res?.data?.result ?? res?.data ?? null;
       setMainSiteInfo(result);
+      writeCachedSiteInfo(domain, result);
     } catch (err) {
-      setError(err instanceof Error ? err : new Error('Failed to load organization'));
-      // window.location.replace(NO_ORGANIZATION_PATH);
+      /* A cached answer on screen is worth more than a maintenance page: the
+         branding is already right and every other call has its own error
+         handling. Only surface this when there is nothing to show. */
+      if (!cached) {
+        setError(err instanceof Error ? err : new Error('Failed to load organization'));
+      }
       return;
     } finally {
       setIsLoading(false);

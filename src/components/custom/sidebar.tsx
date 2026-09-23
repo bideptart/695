@@ -211,9 +211,12 @@ const Sidebar = () => {
                 // `viewKey` too, for the URL query it can't read - one look at
                 // `link` tells them apart, and it goes back to a plain path
                 // match, since nothing else shares that path with it.
+                const section = (value: string) =>
+                  `/${(value || '').split('?')[0].split('/').filter(Boolean)[0] || ''}`;
                 const activeLink = viewKey && link.includes('?')
                   ? pathname?.startsWith(link.split('?')[0]) && currentView === viewKey
-                  : pathname?.startsWith(link);
+                  : pathname?.startsWith(link) ||
+                    (!!pathname && section(pathname) === section(link));
                 const isEnabled = enabled !== false;
 
                 return (
@@ -273,20 +276,20 @@ const Sidebar = () => {
                         <small className="mcm-rail-label">{name}</small>
                       </div>
                       {isEnabled && navItem?.name === 'Chat' && totalUnreadCount > 0 && (
-                        <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
+                        <span className="bg-primary absolute text-white font-normal rounded-full top-[2px] right-[2px] px-1 border-white border-2 text-xs min-w-5 min-h-5 flex items-center justify-center ">
                           {totalUnreadCount > 9 ? '9+' : totalUnreadCount}
                         </span>
                       )}
                       {/* {isEnabled && navItem?.name === 'Agent Chat' && aiChatUnreadCount > 0 && (
-                          <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
+                          <span className="bg-primary absolute text-white font-normal rounded-full top-[2px] right-[2px] px-1 border-white border-2 text-xs min-w-5 min-h-5 flex items-center justify-center ">
                             {aiChatUnreadCount > 9 ? '9+' : aiChatUnreadCount} */}
                       {isEnabled && navItem?.name === 'Agent Chat' && pendingAiChatCount > 0 && (
-                        <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
+                        <span className="bg-primary absolute text-white font-normal rounded-full top-[2px] right-[2px] px-1 border-white border-2 text-xs min-w-5 min-h-5 flex items-center justify-center ">
                           {pendingAiChatCount > 9 ? '9+' : pendingAiChatCount}
                         </span>
                       )}
                       {isEnabled && navItem?.name === 'Tasks' && unreadTaskCount > 0 && (
-                        <span className="bg-primary absolute text-white font-normal me-2  rounded-full -top-[2px] left-[20px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
+                        <span className="bg-primary absolute text-white font-normal rounded-full top-[2px] right-[2px] px-1 border-white border-2 text-xs min-w-5 min-h-5 flex items-center justify-center ">
                           {unreadTaskCount > 9 ? '9+' : unreadTaskCount}
                         </span>
                       )}
@@ -300,7 +303,7 @@ const Sidebar = () => {
                         pathname?.startsWith('/video') && (
                           <span
                             aria-hidden="true"
-                            className="bg-emerald-500 absolute rounded-full -top-[1px] left-[22px] h-2.5 w-2.5 border-2 border-white"
+                            className="bg-emerald-500 absolute rounded-full top-[6px] right-[6px] h-2.5 w-2.5 border-2 border-white"
                           />
                         )}
                       {!isEnabled && (

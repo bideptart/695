@@ -26,6 +26,74 @@ is verified only as far as "applies cleanly to the source tree and its logic is
 unit-tested here". Treat the observe-mode rollout in §2 as the safety net that
 substitutes for the verification that could not happen.
 
+## CORRECTION after live inspection (19 Sep 2026, via SSH to 104.194.8.181)
+
+Everything above was written from the TypeScript source tree. With access to the
+running box, two of its assumptions are wrong and must be read first.
+
+**1. There is no `src/` on the server.** `/var/www/prod/default-api` ships
+compiled `dist/` only. So patches `01`, `02`, `03` and `05` — all written against
+source — **cannot be applied there as they stand.** They have to be re-cut
+against the compiled files, the way `fax-coverage-p1` and `signup-v2` do it:
+edit `dist/**/*.js` directly, guard on an md5, back up beside the file. The dist
+is readable `tsc` output, not minified, so this is workable.
+
+**2. `05` is largely redundant, and the real gap is narrower than described.**
+The deployed `PaymentController.js` ALREADY calls
+`sendDidPurchaseFailureSocketNotification` in the failure path — the live code is
+ahead of the source tree we hold. But that function sets:
+
+    email_notification: null,
+    socket_notification: { ... status: "failed" ... }
+
+**Socket only.** The customer is told if and only if they still have the tab
+open — and the checkout closes the modal on "success", so they usually do not.
+That is the whole of the reported bug: the notification exists and cannot reach
+anybody who walked away.
+
+So the remaining backend fix is ONE thing: give that function an
+`email_notification` as well. It is a small dist patch.
+
+**RESOLVED 19 Sep, applied.** The blocker was thought to be a missing mail
+template. It was not: `template: false` with a raw HTML body is supported and is
+already how inbound-SMS, missed-call and voicemail mail is sent
+(`dist/helpers/personNotify.js`, line 248, which builds exactly
+`{ subject, body: html, template: false }`). No new template was needed.
+
+`apply-failure-email.sh` in this directory is the dist patch: md5-guarded on
+`1887f93fc0ddb45b6914d773214bd913`, idempotent (it no-ops if its marker is
+present), backs the file up beside itself, and restores the backup if the result
+fails `node --check`. Applied to 104.194.8.181 at 07:16 UTC on 19 Sep;
+`pm2 restart default-api` done, API verified answering, no errors in the log.
+Status: TESTED + DEPLOYED, **not CONFIRMED** - a real failed purchase has not
+been observed end to end, because forcing one on production was not worth it.
+
+Rollback is printed by the script and is one `cp` plus a restart.
+
+**Superseded note - what the blocker looked like before it was resolved.**
+
+**Blocked on a fact we do not have.** Every `email_notification` in this codebase
+uses `template: true` with a named template (`BUY_DID_NOTIFICATION`,
+`MISSED_CALL_NOTIFICATION`, …) resolved by a remote service
+(`template_folder: 'UCAAS'`). No template table was reachable from the server.
+Inventing a name would send nothing while looking like a fix, so it was not
+done. Needed from whoever owns the mail service: **the template name for a
+failed purchase, or confirmation that `template: false` with a plain body is
+honoured.** With that, this is a ten-line patch.
+
+**3. `fax-coverage-p1` was never applied.** Live
+`dist/controllers/FaxController.js` md5 is `360af3efa638e816da1d7da5618f1477` —
+the PRE-patch hash its own installer guards against. The 31 dead country/type
+combinations are still live server-side. The front end now restricts fax to US
+local (`src/lib/fax-offer.ts`), which sidesteps it, but it is not fixed
+underneath.
+
+**4. Front-end mitigation shipped 19 Sep** (`index-CiRnTv4v.js`): a paid-for
+number appears in Numbers immediately as "Setting up", survives reload, becomes
+"Taking longer than usual" after ten minutes, and removes itself when the real
+number arrives. Status: TESTED + DEPLOYED, **not CONFIRMED** — self-verified,
+which per `docs/WORKING-AGREEMENT.md` does not count.
+
 ## What was found
 
 Reviewed: `default-api/src/controllers/FaxController.ts`, `routers/faxRoute.ts`,

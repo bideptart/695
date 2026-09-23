@@ -50,6 +50,9 @@ export interface CompareColumn {
   tier: string | null;
   priceLine: string;
   popular: boolean;
+  /* A plan sold on a quote. It prints no price, so the head carries the action
+     that replaces one: there is nothing here to buy without talking to us. */
+  quoted: boolean;
 }
 
 export interface CompareTable {
@@ -88,6 +91,7 @@ export const compareColumns = (plans: PricingPlan[], cycle: Cycle, popularUuid: 
     tier: tierBadge(plan),
     priceLine: columnPriceLine(plan, cycle),
     popular: plan.uuid === popularUuid,
+    quoted: billingModelOf(plan) === 'QUOTE',
   }));
 
 /* ---------------------------------------------------------------------------
@@ -110,19 +114,30 @@ const countCell = (v: unknown, unlimitedWord = 'Unlimited'): CompareCell => {
   return n >= UNLIMITED_THRESHOLD ? text(unlimitedWord) : text(n.toLocaleString('en-US'));
 };
 
-const SPEC_ROWS: { key: string; label: string; cell: (p: PricingPlan) => CompareCell }[] = [
+/* An allowance is a number somebody negotiates on a quoted plan. A blank one
+   on a priced plan means the plan does not include it, and a dash says so; a
+   blank one on a quoted plan means nobody has typed a number into a record
+   that is never bought through the checkout, and a dash there would read as
+   "the enterprise plan includes no calling minutes" - the opposite of what is
+   being sold. Those rows say "As agreed" instead, the same words the seat row
+   already uses. The trial rows are not allowances: a quoted plan genuinely has
+   no self-serve trial, so a dash there is the truth and stays. */
+type SpecRow = { key: string; label: string; cell: (p: PricingPlan) => CompareCell; negotiable?: boolean };
+
+const SPEC_ROWS: SpecRow[] = [
   { key: 'seats', label: 'Users on the plan', cell: seatsCell },
   {
     key: 'pool',
     label: 'Conversations included',
+    negotiable: true,
     cell: (p) => {
       const line = poolLine(p);
       return line ? text(line.replace(' a month', '')) : NONE;
     },
   },
-  { key: 'minutes', label: 'Calling minutes a month', cell: (p) => countCell(p.free_calls) },
-  { key: 'texts', label: 'Texts a month', cell: (p) => countCell(p.free_sms) },
-  { key: 'numbers', label: 'Phone numbers included', cell: (p) => countCell(p.did_count) },
+  { key: 'minutes', label: 'Calling minutes a month', negotiable: true, cell: (p) => countCell(p.free_calls) },
+  { key: 'texts', label: 'Texts a month', negotiable: true, cell: (p) => countCell(p.free_sms) },
+  { key: 'numbers', label: 'Phone numbers included', negotiable: true, cell: (p) => countCell(p.did_count) },
   {
     key: 'number-types',
     label: 'Number types you can buy',
@@ -136,6 +151,7 @@ const SPEC_ROWS: { key: string; label: string; cell: (p: PricingPlan) => Compare
   {
     key: 'storage',
     label: 'Recording storage',
+    negotiable: true,
     cell: (p) => {
       const gb = num(p.free_storage);
       return gb === null || gb <= 0 ? NONE : text(`${gb.toLocaleString('en-US')} GB`);
@@ -144,13 +160,14 @@ const SPEC_ROWS: { key: string; label: string; cell: (p: PricingPlan) => Compare
   {
     key: 'credit',
     label: 'Calling credit to start',
+    negotiable: true,
     cell: (p) => {
       const c = num(p.credits);
       return c === null || c <= 0 ? NONE : text(money(c));
     },
   },
-  { key: 'ai-replies', label: 'AI replies included', cell: (p) => countCell(p.ai_message_free_reply) },
-  { key: 'ai-minutes', label: 'AI voice minutes included', cell: (p) => countCell(p.ai_call_free_minutes) },
+  { key: 'ai-replies', label: 'AI replies included', negotiable: true, cell: (p) => countCell(p.ai_message_free_reply) },
+  { key: 'ai-minutes', label: 'AI voice minutes included', negotiable: true, cell: (p) => countCell(p.ai_call_free_minutes) },
   {
     key: 'trial',
     label: 'Free trial',
@@ -336,8 +353,63 @@ export const moduleKeys = (plans: PricingPlan[]): string[] => {
   return [...known, ...rest];
 };
 
+/* ---------------------------------------------------------------------------
+   What a quoted column inherits.
+
+   A quoted plan is the top of its ladder, and the card already sells it as
+   "everything in the plans beside it, without the seat ceiling". Its record,
+   though, is usually left unconfigured: nobody buys it through the checkout,
+   so nobody fills in its feature flags. Read literally, that record prints a
+   column of dashes beside the priced plans - a table saying the enterprise
+   plan can do nothing, which is both the opposite of what is being sold and
+   worse than printing nothing at all.
+
+   So a quoted column inherits the ticks of every priced plan below it on the
+   ladder, and adds whatever its own record switches on. Three things it
+   deliberately cannot do: it never invents a capability no priced plan in the
+   table has (inheritance only ever repeats something we already sell), it
+   never takes a tick away from a record that has one, and it never inherits
+   from a plan above it. A quoted plan whose record IS configured therefore
+   behaves exactly as it does today - the inheritance can only fill blanks.
+
+   Every plan below it, rather than only the dearest one, because the rungs
+   are not always cumulative. The AI ladder sells a voice agent and a chat
+   agent side by side, and neither is a superset of the other; inheriting only
+   from the rung directly beneath would leave the quoted plan at the top of
+   the ladder showing FEWER ticks than a plan costing less than it - which is
+   both wrong and the opposite of the effect this is here to produce. The
+   quoted column has to be the fullest column, as Dialpad's Enterprise is.
+
+   For each column this returns the indices it inherits from - empty when it
+   inherits from nothing, because it is priced or nothing priced sits below
+   it. */
+export const inheritSources = (plans: PricingPlan[]): number[][] => {
+  const out: number[][] = [];
+  const pricedSoFar: number[] = [];
+  plans.forEach((plan, i) => {
+    const quoted = billingModelOf(plan) === 'QUOTE';
+    out.push(quoted ? [...pricedSoFar] : []);
+    if (!quoted) pricedSoFar.push(i);
+  });
+  return out;
+};
+
+/* Fill a quoted column's blanks from the priced columns it inherits from. The
+   sources are always priced columns, which are never rewritten, so the order
+   the cells are visited in cannot matter.
+
+   Exported because the table the page actually draws is built in
+   plan-parity.ts, from its own rows, and a quoted column has to behave the
+   same way whichever set of rows it is answering. Keeping the rule here means
+   there is one of it. */
+export const withInheritedTicks = (cells: CompareCell[], from: number[][]): CompareCell[] =>
+  cells.map((cell, i) =>
+    cell.kind === 'none' && from[i].some((src) => cells[src].kind === 'check') ? CHECK : cell,
+  );
+
 const featureGroups = (plans: PricingPlan[]): CompareGroup[] => {
   const groups: CompareGroup[] = [];
+  const from = inheritSources(plans);
   for (const key of moduleKeys(plans)) {
     const flags: string[] = [];
     for (const p of plans) for (const f of Object.keys(accessOf(p, key))) if (!flags.includes(f)) flags.push(f);
@@ -346,14 +418,17 @@ const featureGroups = (plans: PricingPlan[]): CompareGroup[] => {
       for (const flag of flags) {
         /* A module that is switched off takes its flags off with it, whatever
            the flags themselves still say inside it. */
-        const cells = plans.map((p) =>
-          moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE,
+        const cells = withInheritedTicks(
+          plans.map((p) => (moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE)),
+          from,
         );
+        /* Inheriting can only copy a tick a priced column already has, so this
+           test drops exactly the rows it dropped before. */
         if (cells.some((c) => c.kind === 'check'))
           rows.push({ key: `${key}.${flag}`, label: flagLabel(key, flag), cells });
       }
     } else {
-      const cells = plans.map((p) => (moduleShown(p, key) ? CHECK : NONE));
+      const cells = withInheritedTicks(plans.map((p) => (moduleShown(p, key) ? CHECK : NONE)), from);
       if (cells.some((c) => c.kind === 'check'))
         rows.push({ key: `${key}.included`, label: MODULE_ONLY_ROW[key] || moduleLabel(key), cells });
     }
@@ -365,13 +440,36 @@ const featureGroups = (plans: PricingPlan[]): CompareGroup[] => {
 const specGroup = (plans: PricingPlan[]): CompareGroup | null => {
   const rows: CompareRow[] = [];
   for (const spec of SPEC_ROWS) {
-    const cells = plans.map(spec.cell);
-    if (cells.some((c) => c.kind !== 'none')) rows.push({ key: spec.key, label: spec.label, cells });
+    const raw = plans.map(spec.cell);
+    /* Whether the row exists at all is decided by what the records actually
+       said, before any "As agreed" is written in - so a quoted column can
+       never conjure a row out of nothing. */
+    if (!raw.some((c) => c.kind !== 'none')) continue;
+    /* "As agreed" only replaces a blank, and only on an allowance row of a
+       quoted plan. */
+    const cells = spec.negotiable
+      ? raw.map((c, i) => (c.kind === 'none' && billingModelOf(plans[i]) === 'QUOTE' ? text('As agreed') : c))
+      : raw;
+    rows.push({ key: spec.key, label: spec.label, cells });
   }
   return rows.length ? { key: 'plan', label: "What's included", rows } : null;
 };
 
-/** The whole table for one product's visible plans, already in card order. */
+/** The whole table for one product's visible plans, already in card order.
+
+   NOT what the pricing page draws. The page builds its rows in plan-parity.ts
+   - one named set per product, mirroring the reference comparison - and takes
+   only the column heads and the shared rules (compareColumns, inheritSources,
+   withInheritedTicks, flagOn) from here. This builds every row the records
+   happen to carry, which is a different table and still the one the tests in
+   tests/plan-compare-test.cjs cover.
+
+   Say it plainly because on 19 Sep it was not said: a fix was written into
+   this function while the page rendered from the other one, both merged
+   without a conflict, and the tests went on passing against code nobody could
+   see. Anything about how a column behaves belongs in a shared helper both
+   builders call, and is proved through the rendered page in
+   tests/pricing-page-test.cjs. */
 export const buildCompare = (plans: PricingPlan[], cycle: Cycle, popularUuid: string | null): CompareTable => {
   const columns = compareColumns(plans, cycle, popularUuid);
   const spec = specGroup(plans);

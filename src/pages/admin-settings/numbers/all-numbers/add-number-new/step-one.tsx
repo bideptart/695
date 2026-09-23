@@ -2,7 +2,6 @@ import CustomSelect from '@/components/custom/custom-select';
 import { monthlyPriceLabel, priceNote } from '@/lib/number-price';
 import TableManager from '@/components/custom/table-manager';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useGetSite } from '@/hooks/common';
 import {
   didGroupTypes,
@@ -19,12 +18,11 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { getCompanyDefaultCountryOption } from '@/lib/company-default-country';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { featuresLookUp, featuresObj } from '../constants';
-import { isSellableNumberType, lookupInventory } from '@/lib/did-inventory';
+import { lookupInventory } from '@/lib/did-inventory';
 import NumberPicker from '@/components/numbers/number-picker';
 import { useUser } from '@/hooks/use-user';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useWatch } from 'react-hook-form';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import Flag from '@/components/flag';
 import {
   FAX_COUNTRY_ISO,
@@ -54,7 +52,6 @@ const StepOne = ({
   setStatus,
   setFeatures,
   isFaxNumber,
-  setIsFaxNumber,
   billingDetails,
 }: any) => {
   const {
@@ -580,14 +577,27 @@ const StepOne = ({
     if (seed) setValue('location', seed, { shouldValidate: true });
   }, [companyDefaults, getValues, isFaxNumber, locationOptions, setValue, siteListData]);
 
+  /* This wizard sells LOCAL numbers off our own inventory. Nothing else.
+
+     Toll-free is deliberately not offered here: what the shelf actually holds
+     is local stock, so a toll-free choice leads to an empty list at best and a
+     carrier order we cannot fill at worst.
+
+     Filtered here rather than in `isSellableNumberType`, which looks like the
+     tidier place and is not: that predicate is shared with the sign-up flow
+     (`signup/phone-lines.tsx`, `lib/get-started-flow.ts`) and has its own test.
+     Narrowing it would silently change what a new customer is offered on the
+     way in, which is somebody else's screen and somebody else's decision. */
+  const isLocalNumberType = (item: any): boolean =>
+    String(item?.name ?? item?.label ?? '')
+      .trim()
+      .toLowerCase() === 'local';
+
   const numberTypeOptions = useMemo(
     () =>
-      /* Local only. Toll-free fax used to be offered wherever the country row
-         happened to carry the flag, which put a second choice in front of the
-         customer that we do not sell. */
       (isFaxNumber
         ? offeredFaxTypes(watchLocation)
-        : (numberTypesData || []).filter(isSellableNumberType)
+        : (numberTypesData || []).filter(isLocalNumberType)
       )?.map((item: any) => ({
         label: item?.name,
         value: item?.id,
@@ -668,36 +678,22 @@ const StepOne = ({
               </div>
             </div>
           </div>
-          <div className="flex w-full items-center gap-3">
-            <div className="flex w-full flex-col gap-2">
-              <Label>Fax Number</Label>
-              <RadioGroup
-                className="flex items-center gap-6"
-                value={isFaxNumber ? 'yes' : 'no'}
-                onValueChange={(value) => {
-                  setIsFaxNumber(value === 'yes');
-                  setValue('location', null, { shouldValidate: false });
-                  setValue('numberType', null, { shouldValidate: false });
-                  resetNumberSelectionState();
-                  clearErrors(['location', 'numberType', 'groupId', 'virtualNumbers']);
-                  setStatus(1);
-                }}
-              >
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="yes" id="fax-number-yes" />
-                  <Label className="cursor-pointer" htmlFor="fax-number-yes">
-                    Yes
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="no" id="fax-number-no" />
-                  <Label className="cursor-pointer" htmlFor="fax-number-no">
-                    No
-                  </Label>
-                </div>
-              </RadioGroup>
-            </div>
-          </div>
+          {/* The Fax Yes/No question used to sit here.
+
+              It asked which number, and never asked for whom - so a fax line
+              bought here landed on whoever happened to be signed in, and the
+              person who actually needed it had to be found and assigned by
+              hand afterwards. Fax attaches to a person, so it is now bought
+              from that person's row: People > (person) > Add a fax line.
+
+              The fax branches further down this file are NOT removed. They are
+              reached only when `isFaxNumber` is true, which nothing here can
+              now make it, so they are inert - and leaving them inert is the
+              cheaper, safer state than unpicking forty-two conditionals out of
+              a step that also sells every voice number we have. Restoring the
+              question is this block coming back; branch
+              `backup/fax-radio-in-wizard` carries the last version that had
+              it. */}
 
           {/* Says what answering "Yes" just bought you.
 
