@@ -20,6 +20,25 @@ research and evidence; they no longer carry authoritative status.
 
 ---
 
+## Claims
+
+## Section 7 — Cloud PBX and WebRTC calling — claimed by Claude (Sonnet 5, session "Cloud PBX and Web RTC sec 7" [7a7db7]), 23 Sep 2026
+
+| Item | State | Evidence |
+|---|---|---|
+| Conference roster mute/hold/drop, cross-tenant `removeCallToConf` gate | DEPLOYED | `/opt/esl-manager/lib/index.js`, `removeCallToConf` delegates to `confMemberControl`; service restarted 22 Sep 11:40:52 UTC, same second as the file write |
+| socket-api relay stamping (`conf-member-control` + `remove-call-conf`) | DEPLOYED | `/var/www/prod/socket-api/dist/src/index.js`; process restarted 22 Sep 11:40:55 UTC, same second as the file write |
+| Third transfer rule (`allow_outbound_call_external`) | DEPLOYED | `/opt/fs-xml-api-1.2.5/dialplan_service.py`; `fs-xml-api.service` restarted 22 Sep 10:55:10 UTC, after the 21 Sep 14:02:59 file write |
+| Hold callers when nobody is on duty | DEPLOYED | `/opt/fs-xml-api-1.2.5/queue_media.py`; same restart, after the 20 Sep 02:55:55 file write |
+| Voicemail-to-email hook | DEPLOYED | `/etc/freeswitch/scripts/functions.lua` + `voicemail-email.lua`; same restart |
+| In-call UI (transfer panel, add-a-person, conference roster) | STALE — built and once deployed, since overtaken by other builders' commits, current presence on the live bundle unverified | `build/section-07-incall-on-live-20260921` `a5b33977`; live site now serves a bundle from commit `e0d23977`, several deploys later, not mine |
+| Team-scoped voicemail/recording visibility | NOT MINE TO BUILD — see Q-8 below | `security/voicemail-access-20260921`, folded into `release/customer-account-rc2-20260921` |
+| Campaign number release after use | OPEN, not started | confirmed missing again 23 Sep: 0 matches for `route_number`/`releaseDid`/`unassignNumber` in the live `campaign-api` bundle |
+
+Working files under `backend-patches/tenant-api/running/` and `backend-patches/esl-manager/`, `backend-patches/fs-xml-api/`, `backend-patches/conference-controls/` in this repo. Do not edit `removeCallToConf` in `esl-manager` or the switch-side files above without reading this row first — see Q-8 for the one open question in this area.
+
+---
+
 ## The rules this board enforces
 
 1. A row moves to **CONFIRMED** only on the Auditor's own retest, against the
