@@ -36,6 +36,14 @@ try {
      comparison table calling a row builder that had never received the
      quoted-plan fix: every library test passed and the page was still wrong. */
   run(process.execPath, [join(root, 'tests/pricing-page-test.cjs')]);
+  /* API guard truth: the env mode switch, the narrowed public plan list and the
+     route wiring, each as an allowed/denied pair. Compiles the default-api
+     source twin itself, so it runs from the repo rather than the fixture. */
+  run(process.execPath, [join(root, 'tests/api-guard-truth-test.cjs')]);
+  /* Every permission key a router guard asks for must exist in at least one real
+     seeded role tree. A key that resolves nowhere can never be granted to anyone
+     but the account owner, and locks everyone out the moment enforcement is on. */
+  run(process.execPath, [join(root, 'tests/permission-key-shape-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
