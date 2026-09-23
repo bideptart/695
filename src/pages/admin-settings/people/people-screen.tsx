@@ -56,6 +56,7 @@ import UpdateForwarding from './update-forwarding';
 import RoleChangeModal from './role-change-modal';
 import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
+import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
 import {
   LAST_SEEN_FILTERS,
   LastSeenFilter,
@@ -103,6 +104,7 @@ const PeopleScreen: FC = () => {
   const [multipleAssignUsers, setMultipleAssignUsers] = useState<any[]>([]);
   const [showMultipleAssignModal, setShowMultipleAssignModal] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'remove' | 'signout' | 'suspend'; row: PersonRow } | null>(null);
+  const [addingFaxLine, setAddingFaxLine] = useState<any>(null);
   /* The Add people form (add-users/index.tsx) reports up whether it has
      anything typed - its own Cancel button already asks before discarding,
      but this dialog's X, Escape and outside-click bypass that button
@@ -435,6 +437,10 @@ const PeopleScreen: FC = () => {
                                 <div className={`absolute right-0 z-10 w-56 rounded-md border bg-popover p-1 text-left shadow-md ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
                                   <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'changeRole')}>Change role</button>
                                   {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => openFor(row, 'assignUser')}>Assign a number</button>}
+                                  {/* Fax attaches to a person, so it is bought from their row. Same
+                                      permission as assigning a number: both hand this person a
+                                      number, one of them by buying it first. */}
+                                  {virtualNumbersAccess?.assign_number && <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setAddingFaxLine(row)}>Add a fax line</button>}
                                   <div className="my-1 border-t" />
                                   <button className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</button>
                                   {row.state === 'SUSPENDED'
@@ -487,6 +493,21 @@ const PeopleScreen: FC = () => {
         </Dialog>
       )}
       <RoleChangeModal open={Boolean(drawerState.changeRole)} userData={selectedUser} setOpen={(val) => { setDrawerState((prev: any) => ({ ...prev, changeRole: val })); if (!val) setSelectedUser(null); }} />
+
+      <AddFaxLineDialog
+        open={Boolean(addingFaxLine)}
+        person={
+          addingFaxLine
+            ? {
+                uuid: addingFaxLine.raw?.user_uuid || addingFaxLine.raw?.uuid || addingFaxLine.uuid,
+                first_name: addingFaxLine.raw?.first_name,
+                last_name: addingFaxLine.raw?.last_name,
+                name: addingFaxLine.name,
+              }
+            : null
+        }
+        onClose={() => setAddingFaxLine(null)}
+      />
       <AlertConfirm
         apiLoading={isRemoving || isSuspending || isSigningOut}
         onConfirm={() => { if (!confirm) return; if (confirm.kind === 'remove') doRemove(confirm.row.uuid); else if (confirm.kind === 'suspend') doSuspend(confirm.row.uuid); else doSignOut(confirm.row.uuid); }}
