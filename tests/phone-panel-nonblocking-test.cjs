@@ -31,6 +31,13 @@ assert.match(cards, /dialpad\.unmuteCall\(leg\.id\)[\s\S]*dialpad\.muteCall\(leg
 assert.match(cards, /dialpad\.endCall\(leg\.id\)/, 'each call card owns its hang-up control');
 assert.match(cards, /dialpad\.switchActiveSession\(leg\.id\)[\s\S]*dialpad\.holdCall\(leg\.id\)/, 'each call card can be selected or held independently');
 
+const conferenceSource = readFileSync(join(__dirname, '../src/pages/phone/console/conference-participants.tsx'), 'utf8');
+assert.match(conferenceSource, /const callers = present\.filter\(\(member\) => !isMe\(member\)\)/, 'conference cards exclude the agent and keep every caller');
+assert.match(conferenceSource, /callers\.map\(\(member, index\)/, 'each merged caller receives a separate card');
+assert.match(conferenceSource, /className="console-live-leg"/, 'merged callers use the same call-card layout');
+assert.match(conferenceSource, /controlMember\(member, 'drop'\)/, 'each merged caller has an individual hang-up action');
+assert.doesNotMatch(source, /<CallerBlock session=\{primaryConferenceSession\}/, 'a merged conference no longer collapses into one current-call card');
+
 const transferStart = source.indexOf('const started = dialpad.handleTransfer(type, target);');
 assert.ok(transferStart > transferPanel, 'transfer start result is checked by the stage');
 const transferStartBlock = source.slice(transferStart, transferStart + 300);
@@ -45,4 +52,4 @@ assert.doesNotMatch(bar, /Recording unavailable|Checking recording/, 'transient 
 assert.match(bar, />Transfer<\/button>[\s\S]*className="merge"/, 'transfer and the single top merge control remain available together');
 const adapter = readFileSync(join(__dirname, '../src/pages/phone/console/copilot-adapter.ts'), 'utf8');
 assert.match(adapter, /k: 'Recording'[\s\S]*effectiveRecording \? 'On' : 'Off'/, 'line health uses the effective policy-aware recording state');
-console.log('phone-panel-nonblocking: 25 passed, 0 failed');
+console.log('phone-panel-nonblocking: 30 passed, 0 failed');

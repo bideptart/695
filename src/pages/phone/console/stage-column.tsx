@@ -1321,7 +1321,6 @@ const StageColumn = ({
 
         {hasConference ? (
           <>
-            <CallerBlock session={primaryConferenceSession} state={state} secs={secs} />
             {conferenceSessions.map((conferenceSession) => (
               <ConferenceParticipants key={conferenceSession.id} session={conferenceSession} />
             ))}
