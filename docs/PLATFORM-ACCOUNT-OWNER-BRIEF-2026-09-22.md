@@ -172,6 +172,18 @@ files the shared code still has. So the handover is now a **clean branch**,
 programme's own files. The shared code's own quality gate passes on it. The
 older branch stays on GitHub as the audit trail and must not be merged.
 
+## 23 September, evening — final audit state
+
+**All ten lanes are CONFIRMED on staging, on the clean branch.** Two rows were
+sent back once more during the day (a rollback edge case, a hard-coded path),
+fixed at source, and re-confirmed by the auditor with full reproductions.
+
+One live fact to know: the admin API on 181 was hand-patched again at 07:47
+today (new SMS/SMPP routes). Our gate patcher refuses to run on a file it was
+not proven on, so before its deploy step it must be re-proven against that
+day's live file; that is now step D0 in the deploy commands, and it means the
+gate's route list needs those new routes given permission keys first.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
