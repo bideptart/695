@@ -26,23 +26,32 @@ new timer.
 
 ## B — database (additive only)
 
+**Order corrected by the 23 Sep rehearsal on 215** (`platform-api/docs/REHEARSAL-2026-09-23.md`):
+MySQL 8 refuses a GRANT on a table that does not exist yet, so the grants come AFTER the
+migrations. Real order: B1 → B3 → B4 → B2 → B5 → B6.
+
 | # | Host | Command | Rollback |
 |---|---|---|---|
 | B1 | 181 | `mysqldump mycountrymobile_db > /home/mysql/pre-platform-account-$(date +%F).sql` (nightly dump also exists) | n/a |
-| B2 | 181 | `CREATE DATABASE mcm_control` + the generated user: `mysql < platform-api/scripts/mysql-audit-grants.sql` (74 tables; append-only tables get no UPDATE/DELETE) | `DROP DATABASE mcm_control; DROP USER …` |
-| B3 | 181 | `cd /opt/platform-api && npm run migrate -- status` then `npm run migrate -- up` (28 migrations, `mcm_control` only) | `npm run migrate -- down` (proven up→down→up on staging) |
-| B4 | 181 | `mysql mycountrymobile_db < platform-api/migrations-main/001_companies_service_status.sql` (3 nullable/defaulted columns; every company ACTIVE) | its `.down.sql` |
+| B3 | 181 | `CREATE DATABASE mcm_control;` then `cd /opt/platform-api && npm run migrate -- status` (nothing applied) → `npm run migrate -- up` (28 migrations, 74 tables, `mcm_control` only; rehearsed up → down → up identical) | `npm run migrate -- down` |
+| B4 | 181 | `mysql mycountrymobile_db < platform-api/migrations-main/001_companies_service_status.sql` (3 defaulted columns; every company reads ACTIVE — rehearsed) | the file's own `-- down` block (there is no separate `.down.sql`) |
+| B2 | 181 | the generated service user and grants: `mysql < platform-api/scripts/mysql-audit-grants.sql` (74 tables; `admin_action_audit`, `recording_access_log`, `ledger_entry` get SELECT+INSERT only). Then prove it as that user: INSERT into `admin_action_audit` succeeds, UPDATE and DELETE are refused (control: UPDATE on an ordinary table succeeds) | `DROP USER …` |
 | B5 | 181 | `mysql mycountrymobile_db < call-manager-api/migrations/20260921_01_emergency_numbers.up.sql` (seeded list) | its `.down.sql` |
-| B6 | 181 | metering schemas: `for f in metering/schema/00{1..6}*.sql; do mysql mycountrymobile_db < $f; done` (new tables + nullable `service`, `company_deleted_at` on `usage_meter`, 6,229 rows) | each schema file's `-- down` block, in reverse |
+| B6 | 181 | metering schemas from `58635c6`: `for f in metering/schema/00{1..6}*.sql; do mysql mycountrymobile_db < $f; done` (new tables + nullable `service`, `company_deleted_at` on `usage_meter`, 6,229 rows) | each schema file's `-- down` block, in reverse |
+
+**Open defect from the rehearsal, being fixed before this section runs:** under exactly these
+grants the audit log never wrote a row (`SELECT … FOR UPDATE` needs UPDATE privilege on
+MySQL 8.0.13+; the failure was swallowed and `verify-chain` said "intact" over zero rows).
+Do not run section B/C until the platform-api fix lands and is re-audited.
 
 ## C — the platform service (new process, touches nothing running)
 
 | # | Host | Command | Rollback |
 |---|---|---|---|
 | C1 | 215 | `git clone backend-patches/platform-account/bundles/platform-api-main.bundle /tmp/platform-api && git -C /tmp/platform-api verify` → tarball to 181 | delete |
-| C2 | 181 | `/opt/platform-api`: `npm ci --omit=dev && npm run build`; `.env` from `env.example` with `ADMIN_JWT_SECRET` ≠ `JWT_SECRET` (the service refuses to start otherwise) | `rm -rf /opt/platform-api` |
-| C3 | 181 | `npm run bootstrap -- --link-legacy-admin <admins.uuid>` (first platform_owner; prints nothing secret) | `DELETE FROM mcm_control.admin_user …` |
-| C4 | 181 | `pm2 start dist/src/server.js --name platform-api` on `127.0.0.1:<port>`; `curl 127.0.0.1:<port>/health` | `pm2 delete platform-api` |
+| C2 | 181 | `/opt/platform-api`: `npm ci && npm run build && npm prune --omit=dev` (`tsc` is a devDependency — `--omit=dev` before the build fails, rehearsed); `.env` from `env.example` with `ADMIN_JWT_SECRET` ≠ `JWT_SECRET` (the service refuses to start when equal or unset — rehearsed) | `rm -rf /opt/platform-api` |
+| C3 | 181 | `npm run bootstrap -- --email <owner email> --legacy-admin-uuid <admins.uuid>` (first platform_owner; rehearsed: output contains no secret) | `DELETE FROM mcm_control.admin_user …` |
+| C4 | 181 | `pm2 start dist/src/server.js --name platform-api` on `127.0.0.1:<port>`; `curl 127.0.0.1:<port>/api/platform/v1/health` (bare `/health` is 404 — rehearsed) | `pm2 delete platform-api` |
 | C5 | 181 | nginx: one `location /api/platform/ { proxy_pass http://127.0.0.1:<port>/api/platform/; }` in the api2 server block; `nginx -t && systemctl reload nginx` | remove the block, reload |
 | C6 | 181 | timers: `cp platform-api/deploy/systemd/*.timer *.service /etc/systemd/system/` — **do not enable** | rm |
 
