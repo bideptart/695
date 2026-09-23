@@ -36,6 +36,7 @@ const {
   normaliseQueueScope,
   effectiveQueueScope,
   queuesToAnswerAbout,
+  decideQueueWrite,
   /* the monitoring correction */
   MONITOR_QUEUE_RESOLUTION,
   resolveTargetQueue,
@@ -323,5 +324,96 @@ for (const row of ROUTE_GUARD_PLAN) {
   ok(row.plan.queueFrom && row.plan.queueFrom.startsWith('body.'),
     `6.7 ${row.method} ${row.path} names where the queue comes from`);
 }
+
+/* ---------------------------------------------------------------------- */
+/* 7. Creating a contact centre — the 23 September defect                   */
+/* ---------------------------------------------------------------------- */
+
+/* POST /api/call-queue/save creates a contact centre AND changes one. It was
+   given queueMode "required", which refuses any body naming no queue. A
+   creation cannot name one, so from the moment the guard went live on 181
+   nobody could create a contact centre, the account owner included; editing
+   still worked, which is why it read as a working guard.
+   Every refusal below is paired with the allow of the same shape. */
+
+const adminScope = effectiveQueueScope({ role: 'ADMIN' });
+const attachedScope = effectiveQueueScope({
+  role: 'CONTACT-CENTER-ADMIN',
+  stored: { level: 'queue', queue_uuids: [SALES] },
+});
+
+eq(decideQueueWrite([], adminScope, 'required').status, 422,
+  '7.1 THE DEFECT: on a plain "required" route, naming no queue is 422 for an account owner too');
+eq(decideQueueWrite([], adminScope, 'required').outcome, 'queue-not-named',
+  '7.2 ... and the reason says the queue was not named, not that the role may not');
+
+eq(decideQueueWrite([], adminScope, 'required-or-create').outcome, 'creating',
+  '7.3 FIXED: on the create-or-edit route, naming no queue is a CREATE');
+ok(decideQueueWrite([], adminScope, 'required-or-create').ok,
+  '7.4 ... and an account owner may do it');
+eq(decideQueueWrite([SALES], adminScope, 'required-or-create').outcome, 'named',
+  '7.5 CONTROL: the same route with a uuid is still an edit, decided as before');
+
+eq(decideQueueWrite([], attachedScope, 'required-or-create').status, 403,
+  '7.6 DENIED: somebody attached to particular contact centres may not create a new one');
+eq(decideQueueWrite([], attachedScope, 'required-or-create').outcome, 'create-needs-company-wide',
+  '7.7 ... refused on reach, and it is creating specifically that is refused');
+ok(decideQueueWrite([SALES], attachedScope, 'required-or-create').ok,
+  '7.8 THE PAIR: the same caller editing the contact centre they ARE attached to is allowed');
+eq(decideQueueWrite([SUPPORT], attachedScope, 'required-or-create').outcome, 'not-attached-to-queue',
+  '7.9 ... and a contact centre they are not attached to is still refused');
+
+eq(decideQueueWrite([], attachedScope, 'required-or-create').message,
+  'You can change your own contact centres, but not create a new one.',
+  '7.10 the sentence tells the person what they may do, not just what they may not');
+
+eq(decideQueueWrite([], adminScope, 'required', { routeNamesAPerson: true, isSelf: true }).outcome,
+  'self-action',
+  '7.11 UNCHANGED: changing your own duty names no contact centre and still needs none');
+eq(decideQueueWrite([], adminScope, 'required', { isSelf: true }).status, 422,
+  '7.12 ... but "isSelf" alone is not that exception — a route that names no person is not a self-action');
+
+eq(decideQueueWrite([], adminScope, 'required-or-create').scope, null,
+  '7.13 a company-wide creator is scoped to null — every queue, which is NOT the same as []');
+
+/* ---------------------------------------------------------------------- */
+/* 8. SUB-ADMIN reaches its own company's contact centres                   */
+/* ---------------------------------------------------------------------- */
+
+/* The roles the users table on 181 actually holds are ADMIN (84), MANAGER
+   (4,011), SUB-ADMIN (75) and AGENT (28). SUB-ADMIN was missing from
+   effectiveQueueScope, so it fell through to the fail-closed default and
+   reached NO contact centre - while the live workdayColumnForRole gives it the
+   same column as MANAGER, so it passed the role half first. The result on
+   screen was "That contact centre is not one of yours" about a queue the
+   person administers. Each assertion below is paired with the control that
+   makes it mean something. */
+
+const REAL_ROLES = ['ADMIN', 'MANAGER', 'SUB-ADMIN', 'AGENT'];
+eq(REAL_ROLES.map((role) => effectiveQueueScope({ role }).companyWide),
+  [true, true, true, false],
+  '8.1 the three administrator roles are company-wide for queues; an AGENT is not');
+eq(effectiveQueueScope({ role: 'SUB-ADMIN' }).queue_uuids, null,
+  '8.2 SUB-ADMIN reaches every queue in its own company - null, not []');
+eq(effectiveQueueScope({ role: 'AGENT' }).queue_uuids, [],
+  '8.3 CONTROL: an AGENT still reaches nothing, so 8.2 is not "everybody passes"');
+eq(effectiveQueueScope({ role: 'SUB_ADMIN' }).companyWide, true,
+  '8.4 the underscore spelling normalises to the same role');
+
+/* A stored GROUP scope must not narrow a queue decision, because a queue
+   carries no group. Stated as a test so the widening cannot be undone by
+   accident and called a fix. */
+eq(effectiveQueueScope({ role: 'SUB-ADMIN', stored: { level: 'group', group_uuids: ['g-1'] } }).companyWide,
+  true,
+  '8.5 a stored group scope does not narrow it - a queue carries no group');
+
+const subAdmin = effectiveQueueScope({ role: 'SUB-ADMIN' });
+ok(decideQueueWrite([], subAdmin, 'required-or-create').ok,
+  '8.6 so a SUB-ADMIN may create a contact centre');
+ok(decideQueueWrite([SALES], subAdmin, 'required-or-create').ok,
+  '8.7 ... and may edit one, which is what broke on the live platform first');
+eq(decideQueueWrite([SALES], effectiveQueueScope({ role: 'AGENT' }), 'required-or-create').outcome,
+  'not-attached-to-queue',
+  '8.8 CONTROL: a role with no reach is still refused the same edit');
 
 console.log(`contact-centre QUEUE-LEVEL authorisation (S-3 correction): ${checks} checks passed.`);

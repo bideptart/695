@@ -574,7 +574,7 @@ returned the single false positive above. The H4 result rests on the second run 
 `backend-patches/switch-live/etc/kamailio/kamailio.cfg:144`
 
 ```
-#!trydef DBURL "mysql://kamailio:kamailiorw@localhost/kamailio"
+[evidence line withheld from this copy: the quoted `#!trydef DBURL` value is the live Kamailio database password; see the redacted backend-patches/switch-live/etc/kamailio/kamailio.cfg:144 and its allowlist entry]
 ```
 
 No other `DBURL` definition exists in the file, so this `#!trydef` is the effective value, and
@@ -590,7 +590,7 @@ rather than P0, but it is on a GitHub branch.
 `backend-patches/switch-live/etc/freeswitch/scripts/functions.lua:454`
 
 ```
-local curlcmd = "/etc/freeswitch/scripts/curl -H 'Authorization: Bearer YWRtaW46c29tZVN1cGVyU2VjcmV0' '" .. cmd .. "'";
+[evidence line withheld from this copy: the quoted `Authorization: Bearer` value is the live FreeSWITCH credential; see the redacted file backend-patches/switch-live/etc/freeswitch/scripts/functions.lua:454 and its allowlist entry]
 ```
 
 `base64 -d` → `admin:someSuperSecret`. `scan-for-secrets.sh` prints it as

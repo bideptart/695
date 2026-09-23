@@ -15,38 +15,62 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/admin-scope.ts
 var admin_scope_exports = {};
 __export(admin_scope_exports, {
-  TIERS: () => TIERS,
-  canActOn: () => canActOn,
-  canEditScope: () => canEditScope,
+  GROUP_ADMIN_IDENTITY_REASON: () => GROUP_ADMIN_IDENTITY_REASON,
+  LEVELS: () => LEVELS,
+  OUTSIDE_SCOPE_REASON: () => OUTSIDE_SCOPE_REASON,
+  SUPERVISOR_REACH_REASON: () => SUPERVISOR_REACH_REASON,
+  SUPERVISOR_REASON: () => SUPERVISOR_REASON,
+  blankScope: () => blankScope,
+  canSetScope: () => canSetScope,
   checkScope: () => checkScope,
-  coverageOf: () => coverageOf,
+  companyWide: () => companyWide,
   describeScope: () => describeScope,
+  effectiveScope: () => effectiveScope,
+  effectiveScopeOfRow: () => effectiveScopeOfRow,
+  hasReach: () => hasReach,
+  inReach: () => inReach,
+  isAdminRole: () => isAdminRole,
+  isLevel: () => isLevel,
   isScopeSaveable: () => isScopeSaveable,
+  levelsFor: () => levelsFor,
+  locksFor: () => locksFor,
+  managedGroupUuids: () => managedGroupUuids,
+  memberGroupUuids: () => memberGroupUuids,
   normaliseScope: () => normaliseScope,
-  readScopes: () => readScopes,
-  scopeFor: () => scopeFor
+  reachOf: () => reachOf,
+  scopeSuffix: () => scopeSuffix
 });
 module.exports = __toCommonJS(admin_scope_exports);
-const TIERS = [
+var LEVELS = [
   {
-    tier: "company",
+    level: "company",
     label: "Whole company",
-    description: "Every location, every department and every person. The widest there is."
+    description: "Every location, every group and every person. For a regional or whole-company admin; only the account owner can grant it."
   },
   {
-    tier: "location",
+    level: "location",
     label: "Chosen locations",
-    description: "The people, departments and numbers that belong to the locations you pick. One location for an location manager, several for somebody who covers a region."
+    description: "The people at the locations you pick. One location for a location admin, several for somebody who covers a region. Nothing saved means their own location."
   },
   {
-    tier: "department",
-    label: "Chosen departments",
-    description: "One department or call queue and the people in it. Nothing about the location around it."
+    level: "group",
+    label: "Chosen groups",
+    description: "The members of the groups you pick, wherever those people sit. Nothing saved means the groups they run as manager."
   }
 ];
-const clean = (list) => {
+var levelInfo = (level) => LEVELS.find((item) => item.level === level);
+var levelsFor = (role) => {
+  if (role === "MANAGER") return [levelInfo("location"), levelInfo("company")];
+  if (role === "SUB-ADMIN") return [levelInfo("group")];
+  return [];
+};
+var isAdminRole = (role) => role === "ADMIN" || role === "MANAGER" || role === "SUB-ADMIN";
+var hasReach = (role) => isAdminRole(role) || role === "SUPERVISOR";
+var cleanList = (list) => {
   if (!Array.isArray(list)) return [];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
@@ -58,182 +82,286 @@ const clean = (list) => {
   });
   return out;
 };
-const isTier = (value) => value === "company" || value === "location" || value === "department";
-const normaliseScope = (raw) => {
-  const source = raw && typeof raw === "object" ? raw : {};
-  const tier = isTier(source.tier) ? source.tier : "department";
+var isLevel = (value) => value === "company" || value === "location" || value === "group";
+var normaliseScope = (raw) => {
+  const source = raw && typeof raw === "object" ? raw : null;
+  if (!source || !isLevel(source.level)) return null;
   return {
-    personUuid: typeof source.personUuid === "string" ? source.personUuid.trim() : "",
-    tier,
-    locationUuids: tier === "location" ? clean(source.locationUuids) : [],
-    departmentUuids: tier === "department" ? clean(source.departmentUuids) : []
+    level: source.level,
+    location_uuids: source.level === "location" ? cleanList(source.location_uuids) : [],
+    group_uuids: source.level === "group" ? cleanList(source.group_uuids) : []
   };
 };
-const nameOf = (list, uuid) => list.find((item) => item.uuid === uuid)?.name || "a deleted entry";
-const checkScope = (scope, directory) => {
-  const problems = [];
-  const locations = directory?.locations || [];
-  const departments = directory?.departments || [];
-  if (!scope.personUuid) {
-    problems.push({ field: "person", message: "Choose who this applies to.", blocking: true });
+var companyWide = (scope) => !scope || scope.level === "company";
+var blankScope = () => ({ level: "company", location_uuids: [], group_uuids: [] });
+var scopeOf = (level, uuids = []) => ({
+  level,
+  location_uuids: level === "location" ? uuids : [],
+  group_uuids: level === "group" ? uuids : []
+});
+var effectiveScope = ({
+  role,
+  stored,
+  site_uuid,
+  managed_group_uuids,
+  member_group_uuids
+}) => {
+  if (role === "ADMIN") {
+    return { role, scope: scopeOf("company"), source: "role-default", origin: "owner" };
   }
-  if (scope.tier === "location") {
-    if (scope.locationUuids.length === 0) {
+  if (role === "MANAGER") {
+    if (stored?.level === "company") return { role, scope: stored, source: "stored", origin: "stored" };
+    if (stored?.level === "location" && stored.location_uuids.length > 0) {
+      return { role, scope: stored, source: "stored", origin: "stored" };
+    }
+    if (stored?.level === "group" && stored.group_uuids.length > 0) {
+      return { role, scope: stored, source: "stored", origin: "stored" };
+    }
+    const own = String(site_uuid || "").trim();
+    return own ? { role, scope: scopeOf("location", [own]), source: "role-default", origin: "own-location" } : { role, scope: scopeOf("location"), source: "role-default", origin: "none" };
+  }
+  if (role === "SUB-ADMIN") {
+    if (stored?.level === "group" && stored.group_uuids.length > 0) {
+      return { role, scope: stored, source: "stored", origin: "stored" };
+    }
+    const managed = cleanList(managed_group_uuids);
+    return managed.length > 0 ? { role, scope: scopeOf("group", managed), source: "role-default", origin: "managed-groups" } : { role, scope: scopeOf("group"), source: "role-default", origin: "none" };
+  }
+  if (role === "SUPERVISOR") {
+    const member = cleanList(member_group_uuids);
+    return member.length > 0 ? { role, scope: scopeOf("group", member), source: "role-default", origin: "member-groups" } : { role, scope: scopeOf("group"), source: "role-default", origin: "none" };
+  }
+  return null;
+};
+var originOf = (role, scope, source) => {
+  if (role === "SUPERVISOR") return scope.group_uuids.length > 0 ? "member-groups" : "none";
+  if (source === "stored") return "stored";
+  if (role === "ADMIN") return "owner";
+  if (scope.level === "company") return "stored";
+  if (role === "MANAGER") return scope.location_uuids.length > 0 ? "own-location" : "none";
+  return scope.group_uuids.length > 0 ? "managed-groups" : "none";
+};
+var effectiveScopeOfRow = (row, derive = {}) => {
+  const role = row.system_role;
+  if (!hasReach(role)) return null;
+  const server = row.effective_scope ? normaliseScope(row.effective_scope) : null;
+  const source = row.scope_source === "stored" || row.scope_source === "role-default" ? row.scope_source : null;
+  if (server && source) {
+    return { role, scope: server, source, origin: originOf(role, server, source) };
+  }
+  return effectiveScope({
+    role,
+    stored: row.admin_scope,
+    site_uuid: derive.site_uuid,
+    managed_group_uuids: Array.isArray(row.managed_group_uuids) ? row.managed_group_uuids : derive.managed_group_uuids,
+    member_group_uuids: Array.isArray(row.member_group_uuids) ? row.member_group_uuids : derive.member_group_uuids
+  });
+};
+var parseManager = (raw) => {
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw || "{}") : raw;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+var parseMemberList = (raw) => {
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw || "[]") : raw;
+    return Array.isArray(parsed) ? parsed.filter((item) => Boolean(item) && typeof item === "object") : [];
+  } catch {
+    return [];
+  }
+};
+var entryIsPerson = (entry, person) => {
+  const entryUuid = String(entry.user_uuid || entry.uuid || "").trim();
+  if (entryUuid) return Boolean(person.uuid) && entryUuid === person.uuid;
+  const entryExtension = String(entry.value || entry.extension || "").trim();
+  return Boolean(person.extension) && entryExtension === person.extension;
+};
+var memberGroupUuids = (person, groups) => {
+  const uuid = String(person.uuid || "").trim();
+  const extension = String(person.extension || "").trim();
+  if (!uuid && !extension) return [];
+  return cleanList(
+    (Array.isArray(groups) ? groups : []).filter(
+      (group) => parseMemberList(group?.members).some((member) => entryIsPerson(member, { uuid, extension }))
+    ).map((group) => String(group?.uuid || ""))
+  );
+};
+var managedGroupUuids = (person, groups) => {
+  const uuid = String(person.uuid || "").trim();
+  const extension = String(person.extension || "").trim();
+  if (!uuid && !extension) return [];
+  return cleanList(
+    (Array.isArray(groups) ? groups : []).filter((group) => {
+      const manager = parseManager(group?.manager);
+      if (!manager) return false;
+      const managerUuid = String(manager.user_uuid || "").trim();
+      if (managerUuid) return Boolean(uuid) && managerUuid === uuid;
+      return Boolean(extension) && String(manager.value || "").trim() === extension;
+    }).map((group) => String(group?.uuid || ""))
+  );
+};
+var nameIn = (list, uuid) => list.find((item) => item.uuid === uuid)?.name || "a deleted entry";
+var namesOf = (scope, directory) => {
+  const uuids = scope.level === "location" ? scope.location_uuids : scope.group_uuids;
+  const list = scope.level === "location" ? directory.locations : directory.groups;
+  return uuids.map((uuid) => nameIn(list, uuid));
+};
+var scopeSuffix = (effective, directory) => {
+  if (!effective) return "";
+  if (effective.origin === "owner") return "";
+  if (effective.scope.level === "company") return "whole company";
+  const names = namesOf(effective.scope, directory);
+  if (names.length === 0) return effective.scope.level === "location" ? "no location yet" : "no groups yet";
+  if (names.length <= 2) return names.join(", ");
+  return `${names[0]} +${names.length - 1}`;
+};
+var describeScope = (effective, directory) => {
+  if (!effective) return "Scope does not apply";
+  const { scope, origin } = effective;
+  if (origin === "owner") return "Whole company (account owner)";
+  if (scope.level === "company") return "Whole company (set by the owner)";
+  const names = namesOf(scope, directory);
+  if (origin === "own-location") return `Their location: ${names.join(", ")}`;
+  if (origin === "managed-groups") return `Their groups (as manager): ${names.join(", ")}`;
+  if (origin === "member-groups") return `Their groups: ${names.join(", ")}`;
+  if (effective.role === "SUPERVISOR") return "In no group yet \u2014 reaches nobody";
+  if (origin === "none" || names.length === 0) {
+    return scope.level === "location" ? "No location yet \u2014 reaches nobody" : "Runs no group yet \u2014 reaches nobody";
+  }
+  const what = scope.level === "location" ? "Location" : "Group";
+  return `${names.length === 1 ? what : `${what}s`}: ${names.join(", ")}`;
+};
+var checkScope = (scope, directory) => {
+  const problems = [];
+  if (scope.level === "location") {
+    if (scope.location_uuids.length === 0) {
       problems.push({
         field: "locations",
-        message: "Pick at least one location, or this administrator covers nobody at all.",
+        message: "Pick at least one location, or this admin covers nobody at all.",
         blocking: true
       });
     }
-    const known = new Set(locations.map((item) => item.uuid));
-    scope.locationUuids.filter((uuid) => !known.has(uuid)).forEach((uuid) => {
-      problems.push({
+    const known = new Set(directory.locations.map((item) => item.uuid));
+    scope.location_uuids.filter((uuid) => !known.has(uuid)).forEach(
+      (uuid) => problems.push({
         field: "locations",
-        message: `An location on this list no longer exists (${uuid}). Remove it.`,
+        message: `A location on this list no longer exists (${uuid}). Remove it.`,
         blocking: true
-      });
-    });
-    if (locations.length > 0 && scope.locationUuids.length === locations.length) {
+      })
+    );
+    if (directory.locations.length > 0 && scope.location_uuids.length === directory.locations.length) {
       problems.push({
-        field: "tier",
-        message: 'This covers every location you have, which is the same as the whole company. Use "Whole company" so it stays true when you open the next location.',
+        field: "level",
+        message: 'This covers every location you have, which is the same as the whole company. Choose "Whole company" so it stays true when you open the next location.',
         blocking: false
       });
     }
   }
-  if (scope.tier === "department") {
-    if (scope.departmentUuids.length === 0) {
+  if (scope.level === "group") {
+    if (scope.group_uuids.length === 0) {
       problems.push({
-        field: "departments",
-        message: "Pick at least one department, or this administrator covers nobody at all.",
+        field: "groups",
+        message: "Pick at least one group, or this admin covers nobody at all.",
         blocking: true
       });
     }
-    const known = new Set(departments.map((item) => item.uuid));
-    scope.departmentUuids.filter((uuid) => !known.has(uuid)).forEach((uuid) => {
-      problems.push({
-        field: "departments",
-        message: `A department on this list no longer exists (${uuid}). Remove it.`,
+    const known = new Set(directory.groups.map((item) => item.uuid));
+    scope.group_uuids.filter((uuid) => !known.has(uuid)).forEach(
+      (uuid) => problems.push({
+        field: "groups",
+        message: `A group on this list no longer exists (${uuid}). Remove it.`,
         blocking: true
-      });
-    });
+      })
+    );
   }
   return problems;
 };
-const isScopeSaveable = (problems) => !problems.some((problem) => problem.blocking);
-const canActOn = (scope, target) => {
-  const what = target?.name ? `"${target.name}"` : `this ${target?.kind || "item"}`;
-  if (scope.tier === "company") {
-    return { allowed: true, reason: "Covers the whole company." };
+var isScopeSaveable = (problems) => !problems.some((problem) => problem.blocking);
+var canSetScope = (me, them) => {
+  if (!me.role) {
+    return { allowed: false, reason: "Your role could not be determined." };
   }
-  if (target.kind === "company") {
+  if (me.uuid === them.uuid) {
+    return { allowed: false, reason: "You cannot change your own scope. Ask the account owner." };
+  }
+  if (me.role !== "ADMIN" && me.role !== "MANAGER") {
+    return { allowed: false, reason: "Only the account owner or an account admin can set scopes." };
+  }
+  if (me.role !== "ADMIN" && !companyWide(me.scope)) {
     return {
       allowed: false,
-      reason: "Company-wide settings can only be changed by an administrator over the whole company."
+      reason: "Only an administrator over the whole company can set scopes."
     };
   }
-  if (scope.tier === "location") {
-    const covered2 = new Set(scope.locationUuids);
-    if (target.kind === "location") {
-      return covered2.has(String(target.uuid)) ? { allowed: true, reason: `${what} is one of the locations you manage.` } : { allowed: false, reason: `${what} is not one of the locations you manage.` };
-    }
-    if (!target.locationUuid) {
-      return {
-        allowed: false,
-        reason: `We cannot tell which location ${what} belongs to, so it is left alone. Set an location on it first.`
-      };
-    }
-    return covered2.has(target.locationUuid) ? { allowed: true, reason: `${what} belongs to an location you manage.` } : { allowed: false, reason: `${what} belongs to an location you do not manage.` };
+  if (them.role === "ADMIN") {
+    return { allowed: false, reason: "The account owner always covers the whole company." };
   }
-  const covered = new Set(scope.departmentUuids);
-  if (target.kind === "location") {
-    return {
-      allowed: false,
-      reason: "Location settings are wider than the departments you manage."
-    };
+  if (them.role === "SUPERVISOR") {
+    return { allowed: false, reason: SUPERVISOR_REACH_REASON };
   }
-  if (target.kind === "department") {
-    return covered.has(String(target.uuid)) ? { allowed: true, reason: `${what} is one of the departments you manage.` } : { allowed: false, reason: `${what} is not one of the departments you manage.` };
+  if (them.role === "MANAGER" && me.role !== "ADMIN") {
+    return { allowed: false, reason: "Only the account owner can change an account admin's scope." };
   }
-  const memberships = clean(target.departmentUuids);
-  const shared = memberships.filter((uuid) => covered.has(uuid));
-  if (shared.length > 0) {
-    return { allowed: true, reason: `${what} is in a department you manage.` };
+  if (them.role !== "MANAGER" && them.role !== "SUB-ADMIN") {
+    return { allowed: false, reason: "Scope applies to administrators only." };
   }
-  return {
-    allowed: false,
-    reason: memberships.length ? `${what} is not in any department you manage.` : `${what} is not in a department, so nobody with a department scope can manage them.`
-  };
+  return { allowed: true, reason: "" };
 };
-const coverageOf = (scope, people, directory) => {
+var inReach = (scope, target) => {
+  if (scope.level === "company") return true;
+  if (scope.level === "location") {
+    return Boolean(target.locationUuid) && scope.location_uuids.includes(String(target.locationUuid));
+  }
+  const covered = new Set(scope.group_uuids);
+  return (target.groupUuids || []).some((uuid) => covered.has(uuid));
+};
+var reachOf = (scope, people) => {
   const list = Array.isArray(people) ? people : [];
-  const departments = directory?.departments || [];
-  const locations = directory?.locations || [];
-  if (scope.tier === "company") {
-    return {
-      people: list.length,
-      unplaced: 0,
-      departments: departments.length,
-      locations: locations.length,
-      totalPeople: list.length
-    };
-  }
-  const reached = list.filter(
-    (person) => canActOn(scope, {
-      kind: "person",
-      locationUuid: person.locationUuid ?? null,
-      departmentUuids: person.departmentUuids
-    }).allowed
-  );
-  const unplaced = scope.tier === "location" ? list.filter((person) => !person.locationUuid).length : list.filter((person) => clean(person.departmentUuids).length === 0).length;
-  return {
-    people: reached.length,
-    unplaced,
-    departments: scope.tier === "department" ? scope.departmentUuids.length : departments.filter(
-      (department) => !!department.locationUuid && scope.locationUuids.includes(String(department.locationUuid))
-    ).length,
-    locations: scope.tier === "location" ? scope.locationUuids.length : 0,
-    totalPeople: list.length
-  };
+  if (scope.level === "company") return { people: list.length, unplaced: 0, totalPeople: list.length };
+  const unplaced = scope.level === "location" ? list.filter((person) => !person.locationUuid).length : list.filter((person) => !(person.groupUuids || []).length).length;
+  const reached = list.filter((person) => inReach(scope, person)).length;
+  return { people: reached, unplaced, totalPeople: list.length };
 };
-const describeScope = (scope, directory) => {
-  if (scope.tier === "company") return "The whole company";
-  if (scope.tier === "location") {
-    if (scope.locationUuids.length === 0) return "No locations chosen yet";
-    const names2 = scope.locationUuids.map((uuid) => nameOf(directory?.locations || [], uuid));
-    if (names2.length <= 2) return names2.join(" and ");
-    return `${names2[0]}, ${names2[1]} and ${names2.length - 2} more`;
-  }
-  if (scope.departmentUuids.length === 0) return "No departments chosen yet";
-  const names = scope.departmentUuids.map((uuid) => nameOf(directory?.departments || [], uuid));
-  if (names.length <= 2) return names.join(" and ");
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+var OUTSIDE_SCOPE_REASON = "Outside your scope. A location admin reaches their location; a group admin reaches the groups they run.";
+var GROUP_ADMIN_IDENTITY_REASON = "A group admin changes duty, skills and group membership. Changing who a person is, their role, or removing them needs a location admin or the account owner.";
+var SUPERVISOR_REASON = "A supervisor watches and helps the people in their groups. Changing a person's settings needs a group or location admin.";
+var SUPERVISOR_REACH_REASON = "A supervisor's reach is the groups they belong to.";
+var NO_LOCKS = { edit: null, identity: null };
+var locksFor = (me, target) => {
+  if (!me) return NO_LOCKS;
+  if (me.role === "SUPERVISOR") return { edit: SUPERVISOR_REASON, identity: SUPERVISOR_REASON };
+  if (me.scope.level === "company") return NO_LOCKS;
+  if (!inReach(me.scope, target)) return { edit: OUTSIDE_SCOPE_REASON, identity: OUTSIDE_SCOPE_REASON };
+  if (me.role === "SUB-ADMIN") return { edit: null, identity: GROUP_ADMIN_IDENTITY_REASON };
+  return NO_LOCKS;
 };
-const canEditScope = (editor, subject) => {
-  if (editor.tier !== "company") {
-    return {
-      allowed: false,
-      reason: "Only an administrator over the whole company can decide who administers what."
-    };
-  }
-  if (editor.personUuid && editor.personUuid === subject.personUuid) {
-    return {
-      allowed: false,
-      reason: "You cannot change what you yourself cover. Ask another company administrator."
-    };
-  }
-  return { allowed: true, reason: "Allowed." };
-};
-const readScopes = (raw) => {
-  if (!Array.isArray(raw)) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  raw.forEach((entry) => {
-    const scope = normaliseScope(entry);
-    if (!scope.personUuid || seen.has(scope.personUuid)) return;
-    seen.add(scope.personUuid);
-    out.push(scope);
-  });
-  return out;
-};
-const scopeFor = (scopes, personUuid) => (Array.isArray(scopes) ? scopes : []).find((scope) => scope.personUuid === personUuid) || null;
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  GROUP_ADMIN_IDENTITY_REASON,
+  LEVELS,
+  OUTSIDE_SCOPE_REASON,
+  SUPERVISOR_REACH_REASON,
+  SUPERVISOR_REASON,
+  blankScope,
+  canSetScope,
+  checkScope,
+  companyWide,
+  describeScope,
+  effectiveScope,
+  effectiveScopeOfRow,
+  hasReach,
+  inReach,
+  isAdminRole,
+  isLevel,
+  isScopeSaveable,
+  levelsFor,
+  locksFor,
+  managedGroupUuids,
+  memberGroupUuids,
+  normaliseScope,
+  reachOf,
+  scopeSuffix
+});

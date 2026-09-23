@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/get-started-flow.ts
 var get_started_flow_exports = {};
 __export(get_started_flow_exports, {
   CYCLE_LABELS: () => CYCLE_LABELS,
@@ -61,6 +63,7 @@ __export(get_started_flow_exports, {
   numberListStage: () => numberListStage,
   numberScreenState: () => numberScreenState,
   numberTypeLabel: () => numberTypeLabel,
+  openToNewAccounts: () => openToNewAccounts,
   otpDigits: () => otpDigits,
   otpErrorText: () => otpErrorText,
   otpNext: () => otpNext,
@@ -98,9 +101,49 @@ __export(get_started_flow_exports, {
   withStep: () => withStep
 });
 module.exports = __toCommonJS(get_started_flow_exports);
-const GATE_STEPS = ["identify", "verify"];
-const isGateStep = (step) => GATE_STEPS.includes(step);
-const stepsFor = (path, options = {}) => path === "trial" ? (
+
+// src/lib/billing-money.ts
+var CURRENCY_SYMBOL = "$";
+
+// src/lib/pricing-cards.ts
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
+var PRICING_TABS = ["BUSINESS", "SELL", "CX", "AI"];
+var PRODUCT_SLUG = {
+  BUSINESS: "business-phone",
+  CX: "support",
+  SUPPORT: "contact-centre",
+  SELL: "sell",
+  AI: "ai-agent"
+};
+var SLUG_TO_PRODUCT = (() => {
+  const out = {};
+  for (const p of PRODUCT_ORDER) {
+    out[PRODUCT_SLUG[p]] = p;
+    out[p.toLowerCase()] = p;
+  }
+  out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
+  out["support"] = "CX";
+  out["business_phone"] = "BUSINESS";
+  out["sales_dialer"] = "SELL";
+  out["ai_agent"] = "AI";
+  return out;
+})();
+var productOf = (plan) => {
+  const raw = String(plan.product_line || "").trim().toUpperCase();
+  return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
+};
+var shownOnPricing = (plan) => plan.show_on_pricing === void 0 || plan.show_on_pricing === null || Number(plan.show_on_pricing) === 1 || plan.show_on_pricing === true;
+var pricingTabsFor = (plans) => {
+  const shown = (plans || []).filter(shownOnPricing);
+  const supportReady = shown.some((plan) => productOf(plan) === "CX");
+  return PRICING_TABS.map((line) => line === "CX" && !supportReady ? "SUPPORT" : line);
+};
+
+// src/lib/get-started-flow.ts
+var GATE_STEPS = ["identify", "verify"];
+var isGateStep = (step) => GATE_STEPS.includes(step);
+var stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
      business tools use. The super-admin can switch it off per plan. */
@@ -109,7 +152,7 @@ const stepsFor = (path, options = {}) => path === "trial" ? (
   /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
   ["account", "company", "creating", "number"]
 ) : ["account", "company", "plan", "payment", "creating", "number"];
-const RAIL_LABELS = {
+var RAIL_LABELS = {
   welcome: "Account",
   identify: "Email",
   verify: "Verify",
@@ -124,59 +167,61 @@ const RAIL_LABELS = {
   done: "Number",
   exists: "Account"
 };
-const railIndexFor = (path, step, options = {}) => {
+var railIndexFor = (path, step, options = {}) => {
   const list = stepsFor(path, options);
   if (isGateStep(step) || step === "welcome") return -1;
   if (step === "exists") return list.indexOf("account");
   if (step === "done") return list.length;
   return list.indexOf(step);
 };
-const nextStep = (path, current, options = {}) => {
+var nextStep = (path, current, options = {}) => {
   const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i >= 0 && i < list.length - 1 ? list[i + 1] : null;
 };
-const prevStep = (path, current, options = {}) => {
+var prevStep = (path, current, options = {}) => {
   const list = stepsFor(path, options);
   const i = list.indexOf(current);
   return i > 0 ? list[i - 1] : null;
 };
-const trialNeedsCard = (plan) => plan?.trial_requires_card !== "N";
-const seatPricePerMonth = (plan, cycle) => {
+var openToNewAccounts = (plan, plans = []) => !!plan && pricingTabsFor(plans.length ? plans : [plan]).includes(productOf(plan));
+var tabRank = (plan, plans) => pricingTabsFor(plans).indexOf(productOf(plan));
+var trialNeedsCard = (plan) => plan?.trial_requires_card !== "N";
+var seatPricePerMonth = (plan, cycle) => {
   const row = (plan?.cost || []).find((c) => c.type === cycle);
   if (!row) return 0;
   const months = { MONTHLY: 1, QUARTERLY: 3, SIX_MONTH: 6, YEARLY: 12 }[cycle];
   const price = row.discount_enabled && row.discount_price ? row.discount_price : row.original_price;
   return Math.round((Number(price) || 0) / months * 100) / 100;
 };
-const seatCeiling = (plan) => {
+var seatCeiling = (plan) => {
   const n = Number(plan?.licenses);
   return n > 0 ? n : Number.POSITIVE_INFINITY;
 };
-const clampSeats = (value, plan) => {
+var clampSeats = (value, plan) => {
   const n = Math.floor(Number(value));
   if (!Number.isFinite(n) || n < 1) return 1;
   return Math.min(n, seatCeiling(plan));
 };
-const subtotal = (plan, seats, cycle) => {
+var subtotal = (plan, seats, cycle) => {
   const months = { MONTHLY: 1, QUARTERLY: 3, SIX_MONTH: 6, YEARLY: 12 }[cycle];
   return Math.round(seatPricePerMonth(plan, cycle) * months * seats * 100) / 100;
 };
-const CYCLE_LABELS = {
+var CYCLE_LABELS = {
   MONTHLY: "Monthly",
   QUARTERLY: "Every 3 months",
   SIX_MONTH: "Every 6 months",
   YEARLY: "Annual"
 };
-const CYCLE_TO_DURATION = {
+var CYCLE_TO_DURATION = {
   MONTHLY: 1,
   QUARTERLY: 3,
   SIX_MONTH: 6,
   YEARLY: 12
 };
-const SIGNUP_CYCLES = ["YEARLY", "MONTHLY"];
-const cyclesFor = (plan) => SIGNUP_CYCLES.filter((c) => seatPricePerMonth(plan, c) > 0);
-const priceOf = (plan, cycle) => {
+var SIGNUP_CYCLES = ["YEARLY", "MONTHLY"];
+var cyclesFor = (plan) => SIGNUP_CYCLES.filter((c) => seatPricePerMonth(plan, c) > 0);
+var priceOf = (plan, cycle) => {
   const row = (plan?.cost || []).find((c) => c.type === cycle);
   if (!row) return null;
   const list = Number(row.original_price);
@@ -184,36 +229,36 @@ const priceOf = (plan, cycle) => {
   const charged = row.discount_enabled && Number(row.discount_price) > 0 ? Number(row.discount_price) : list;
   return { list, charged };
 };
-const isFreePlan = (plan) => {
+var isFreePlan = (plan) => {
   const m = priceOf(plan, "MONTHLY");
   const y = priceOf(plan, "YEARLY");
   return !!plan && m !== null && m.list === 0 && (y === null || y.list === 0);
 };
-const planSellable = (plan) => {
+var planSellable = (plan) => {
   const m = priceOf(plan, "MONTHLY");
   if (!m || m.list <= 0) return false;
   const y = priceOf(plan, "YEARLY");
   if (y && y.list > 0 && (y.list < m.list || y.charged > y.list)) return false;
   return true;
 };
-const planHasTrial = (plan) => Number(plan?.trial_period) > 0;
-const trialPlanOf = (plans) => plans.find((p) => planHasTrial(p) && planSellable(p)) || null;
-const choosePlan = (plans, planUuid, linkPath) => {
+var planHasTrial = (plan) => Number(plan?.trial_period) > 0;
+var trialPlanOf = (plans) => plans.find((p) => planHasTrial(p) && planSellable(p)) || null;
+var choosePlan = (plans, planUuid, linkPath) => {
   const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
-  if (hit && (planSellable(hit) || isFreePlan(hit))) return hit;
-  const buyable = plans.filter((p) => planSellable(p));
+  if (hit && openToNewAccounts(hit, plans) && (planSellable(hit) || isFreePlan(hit))) return hit;
+  const buyable = plans.filter((p) => openToNewAccounts(p, plans) && planSellable(p)).sort((a, b) => tabRank(a, plans) - tabRank(b, plans));
   return (linkPath === "trial" ? trialPlanOf(buyable) : null) || buyable[0] || null;
 };
-const effectivePath = (path, plan) => {
+var effectivePath = (path, plan) => {
   if (path === "trial" && plan && !planHasTrial(plan)) path = "buy";
   return path === "buy" && isFreePlan(plan) ? "free" : path;
 };
-const trialEndsOn = (plan, from = /* @__PURE__ */ new Date()) => {
+var trialEndsOn = (plan, from = /* @__PURE__ */ new Date()) => {
   const days = Math.max(0, Math.floor(Number(plan?.trial_period) || 0));
   const d = new Date(from.getTime() + days * 864e5);
   return d.toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
 };
-const existsReason = (message) => {
+var existsReason = (message) => {
   const text = String(message || "").toLowerCase();
   if (!/(already|exist|taken|in use|duplicate)/.test(text)) return null;
   if (text.includes("phone") || text.includes("mobile")) return "phone";
@@ -221,7 +266,7 @@ const existsReason = (message) => {
   if (text.includes("email")) return "email";
   return null;
 };
-const EXISTS_COPY = {
+var EXISTS_COPY = {
   company: {
     title: "This company already uses MCM",
     body: "A company with this name already has an account. Creating a second one would split your team across two companies."
@@ -235,22 +280,22 @@ const EXISTS_COPY = {
     body: "Log in instead, or reset your password if you have forgotten it."
   }
 };
-const PROVISION_MAX_POLLS = 30;
-const provisionState = (status, polls) => {
+var PROVISION_MAX_POLLS = 30;
+var provisionState = (status, polls) => {
   if (status?.workspace_ready) return "ready";
   if (polls >= PROVISION_MAX_POLLS) return "stuck";
   return "working";
 };
-const splitName = (full) => {
+var splitName = (full) => {
   const parts = String(full || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return { first_name: "", last_name: "" };
   return { first_name: parts[0], last_name: parts.slice(1).join(" ") || parts[0] };
 };
-const e164 = (raw) => {
+var e164 = (raw) => {
   const digits = String(raw || "").replace(/\D/g, "");
   return digits ? `+${digits}` : "";
 };
-const passwordProblems = (value) => {
+var passwordProblems = (value) => {
   const text = String(value || "");
   const problems = [];
   if (text.length < 12) problems.push("at least 12 characters");
@@ -258,17 +303,17 @@ const passwordProblems = (value) => {
   if (!/\d/.test(text)) problems.push("a number");
   return problems;
 };
-const identifyCheckPayload = (email) => ({
+var identifyCheckPayload = (email) => ({
   email: String(email || "").trim().toLowerCase()
 });
-const accountCheckPayload = (form, planUuid) => ({
+var accountCheckPayload = (form, planUuid) => ({
   email: form.email.trim().toLowerCase(),
   company_name: form.company_name.trim(),
   plan_uuid: planUuid,
   phone: e164(form.phone),
   timezone: form.timezone
 });
-const signupPayload = (input) => {
+var signupPayload = (input) => {
   const { form } = input;
   return {
     first_name: form.first_name.trim(),
@@ -296,7 +341,7 @@ const signupPayload = (input) => {
     ...input.paymentMethodId ? { payment: { amount: input.isTrial ? "0.00" : String(input.amount ?? 0), payment_method_id: input.paymentMethodId } } : {}
   };
 };
-const numberScreenState = (result, planUuid, didCountries = []) => {
+var numberScreenState = (result, planUuid, didCountries = []) => {
   const auth = result?.auth || {};
   const token = String(result?.token || "");
   return {
@@ -307,10 +352,10 @@ const numberScreenState = (result, planUuid, didCountries = []) => {
     accessToken: token
   };
 };
-const SIGNUP_NUMBER_COUNTRIES = ["US"];
-const SIGNUP_NUMBER_COUNTRY_FALLBACK = { label: "United States", value: "US" };
-const isSignupNumberCountry = (iso) => SIGNUP_NUMBER_COUNTRIES.some((c) => c.toUpperCase() === String(iso || "").trim().toUpperCase());
-const numberCountryOptions = (planCountries, fallbackRows) => {
+var SIGNUP_NUMBER_COUNTRIES = ["US"];
+var SIGNUP_NUMBER_COUNTRY_FALLBACK = { label: "United States", value: "US" };
+var isSignupNumberCountry = (iso) => SIGNUP_NUMBER_COUNTRIES.some((c) => c.toUpperCase() === String(iso || "").trim().toUpperCase());
+var numberCountryOptions = (planCountries, fallbackRows) => {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   const push = (label, value) => {
@@ -325,22 +370,22 @@ const numberCountryOptions = (planCountries, fallbackRows) => {
   (Array.isArray(fallbackRows) ? fallbackRows : []).forEach((c) => push(c?.country_name || c?.name, c?.country_code_iso2 || c?.country_iso || c?.isoCode || c?.iso || c?.code));
   return out.length ? out : [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
 };
-const SIGNUP_NUMBER_TYPE_NAMES = ["local"];
-const isSignupNumberType = (item) => {
+var SIGNUP_NUMBER_TYPE_NAMES = ["local"];
+var isSignupNumberType = (item) => {
   const row = item;
   return SIGNUP_NUMBER_TYPE_NAMES.includes(String(row?.name ?? row?.label ?? "").trim().toLowerCase());
 };
-const numberTypeLabel = (name) => {
+var numberTypeLabel = (name) => {
   const text = String(name || "").trim().toLowerCase();
   if (text.startsWith("toll")) return "Toll-free";
   if (text === "local") return "Local";
   return String(name || "").trim();
 };
-const NUMBER_TYPE_HINT = {
+var NUMBER_TYPE_HINT = {
   Local: "A number with an area code near you.",
   "Toll-free": "Free for callers anywhere in the country."
 };
-const numberListStage = (s) => {
+var numberListStage = (s) => {
   if (!s.typeId) return "choose-type";
   if (s.loading) return "loading";
   if (s.source === "inventory" && s.count > 0) return "stock";
@@ -349,17 +394,17 @@ const numberListStage = (s) => {
   if (!s.groupId) return s.groupCount === 0 ? "none" : "choose-group";
   return s.count > 0 ? "carrier" : "none";
 };
-const PURCHASE_WINDOW_SECONDS = 120;
-const secondsLeft = (deadline, now) => Math.max(0, Math.ceil((deadline - now) / 1e3));
-const countdownLabel = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-const prettyNumber = (raw) => {
+var PURCHASE_WINDOW_SECONDS = 120;
+var secondsLeft = (deadline, now) => Math.max(0, Math.ceil((deadline - now) / 1e3));
+var countdownLabel = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+var prettyNumber = (raw) => {
   const digits = String(raw || "").replace(/\D/g, "");
   if (!digits) return "";
   if (digits.length === 11 && digits.startsWith("1")) return `+1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
   if (digits.length === 10) return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
   return `+${digits}`;
 };
-const buyNumberPayload = (input) => ({
+var buyNumberPayload = (input) => ({
   caller_id: String(input.number),
   did_id: [String(input.didId)],
   uuid: input.userUuid,
@@ -369,21 +414,21 @@ const buyNumberPayload = (input) => ({
   callback_url: `${input.apiBase}/api/didw/callback`,
   features: Array.isArray(input.features) ? input.features : []
 });
-const buyNumberProblems = (input) => {
+var buyNumberProblems = (input) => {
   const problems = [];
   if (!input.didId || !input.number) problems.push("pick a number first");
   if (!input.userUuid) problems.push("the sign-up did not return your user id");
   if (!input.companyUuid) problems.push("the sign-up did not return your company id");
   return problems;
 };
-const emailLooksValid = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || "").trim());
-const identifyProblem = (email) => {
+var emailLooksValid = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || "").trim());
+var identifyProblem = (email) => {
   const text = String(email || "").trim();
   if (!text) return "Your work email is needed: the code and the sign-in details go there.";
   if (!emailLooksValid(text)) return "That does not look like an email address (name@company.com).";
   return "";
 };
-const detailsProblems = (form) => {
+var detailsProblems = (form) => {
   const out = {};
   if (!form.first_name.trim()) out.first_name = "Your first name is needed.";
   if (!form.company_name.trim()) out.company_name = "The company name is needed.";
@@ -391,14 +436,14 @@ const detailsProblems = (form) => {
   else if (e164(form.phone).length < 8) out.phone = "That mobile number is too short.";
   return out;
 };
-const addressProblems = (form) => {
+var addressProblems = (form) => {
   const out = {};
   if (!form.company_address.trim()) out.company_address = "The street address is needed: emergency calls are sent from it.";
   if (!form.company_state) out.company_state = "Choose the state or region.";
   if (!form.company_postal_code.trim()) out.company_postal_code = "The postal code is needed.";
   return out;
 };
-const accountProblems = (form) => {
+var accountProblems = (form) => {
   const out = {};
   const details = detailsProblems(form);
   const email = identifyProblem(form.email);
@@ -408,33 +453,33 @@ const accountProblems = (form) => {
   if (details.phone) out.phone = details.phone;
   return { ...out, ...addressProblems(form) };
 };
-const phonePrefix = (phonecode) => {
+var phonePrefix = (phonecode) => {
   const digits = String(phonecode || "").replace(/\D/g, "");
   return digits ? `+${digits} ` : "";
 };
-const phonePlaceholder = (phonecode) => `${phonePrefix(phonecode) || "+1 "}555 0100`;
-const phoneWithPrefix = (current, oldCode, newCode) => {
+var phonePlaceholder = (phonecode) => `${phonePrefix(phonecode) || "+1 "}555 0100`;
+var phoneWithPrefix = (current, oldCode, newCode) => {
   const text = String(current || "");
   const oldPrefix = phonePrefix(oldCode);
   if (!text.trim() || oldPrefix && text.trim() === oldPrefix.trim()) return phonePrefix(newCode);
   return text;
 };
-const otpErrorText = (message) => {
+var otpErrorText = (message) => {
   const text = String(message || "").toLowerCase();
   if (text.includes("invalid") || text.includes("expired") || text.includes("otp")) return "That code is not right. Check the email or send a new one.";
   return String(message || "That code did not match.");
 };
-const otpDigits = (value) => String(value || "").replace(/\D/g, "").slice(0, 6);
-const otpNext = (prev, next, typed) => {
+var otpDigits = (value) => String(value || "").replace(/\D/g, "").slice(0, 6);
+var otpNext = (prev, next, typed) => {
   const before = otpDigits(prev);
   const raw = String(next || "").replace(/\D/g, "");
   const keys = String(typed || "").replace(/\D/g, "");
   if (before.length >= 6 && raw.length > 6 && keys) return keys.slice(0, 6);
   return otpDigits(next);
 };
-const RESEND_COOLDOWN_SECONDS = 30;
-const money = (value) => `$${(Number(value) || 0).toFixed(2)}`;
-const seatEntry = (typed, plan) => {
+var RESEND_COOLDOWN_SECONDS = 30;
+var money = (value) => `${CURRENCY_SYMBOL}${(Number(value) || 0).toFixed(2)}`;
+var seatEntry = (typed, plan) => {
   const seats = clampSeats(typed, plan);
   const n = Number(typed);
   const ceiling = seatCeiling(plan);
@@ -442,30 +487,32 @@ const seatEntry = (typed, plan) => {
   if (n > ceiling) return { seats, note: `This plan holds up to ${ceiling} seats, so it is set to ${ceiling}.` };
   return { seats, note: "" };
 };
-const pathFromParams = (isTrial) => String(isTrial || "").toLowerCase() === "true" ? "trial" : "buy";
-const planLinkNote = (planIdParam, plans, chosen, linkPath = "buy") => {
+var pathFromParams = (isTrial) => String(isTrial || "").toLowerCase() === "true" ? "trial" : "buy";
+var planLinkNote = (planIdParam, plans, chosen, linkPath = "buy") => {
   if (!planIdParam || !plans.length || !chosen) return "";
   const linked = plans.find((p) => p.uuid === planIdParam);
   if (!linked) return `That plan link is out of date, so ${chosen.plan_name || "the current plan"} is shown instead.`;
+  if (linked.uuid !== chosen.uuid && !openToNewAccounts(linked, plans))
+    return `${linked.plan_name || "That plan"} is no longer offered to new accounts, so ${chosen.plan_name || "the current plan"} is shown instead. Companies already on it keep it.`;
   if (linked.uuid !== chosen.uuid)
     return `${linked.plan_name || "That plan"} is priced on a quote, so ${chosen.plan_name || "the current plan"} is shown instead. Talk to sales for ${linked.plan_name || "it"}.`;
   if (linkPath === "trial" && !planHasTrial(chosen))
     return `${chosen.plan_name || "This plan"} has no free trial, so you can buy it here instead.`;
   return "";
 };
-const trialHeading = (plan) => {
+var trialHeading = (plan) => {
   const days = Number(plan?.trial_period) || 0;
   return days > 0 ? `Start your ${days}-day free trial` : "Start your free trial";
 };
-const trialNoun = (plan) => {
+var trialNoun = (plan) => {
   const days = Number(plan?.trial_period) || 0;
   return days > 0 ? `Your ${days}-day trial` : "Your trial";
 };
-const FLOW_STORAGE_KEY = "gs_flow_v1";
-const FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
-const serializeFlow = (flow) => JSON.stringify({ ...flow, form: { ...flow.form, password: "" }, savedAt: Date.now() });
-const STEPS = ["welcome", "identify", "verify", "account", "company", "team", "plan", "payment", "review", "creating", "number", "done", "exists"];
-const restoreFlow = (raw, now = Date.now()) => {
+var FLOW_STORAGE_KEY = "gs_flow_v1";
+var FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
+var serializeFlow = (flow) => JSON.stringify({ ...flow, form: { ...flow.form, password: "" }, savedAt: Date.now() });
+var STEPS = ["welcome", "identify", "verify", "account", "company", "team", "plan", "payment", "review", "creating", "number", "done", "exists"];
+var restoreFlow = (raw, now = Date.now()) => {
   if (!raw || typeof raw !== "string") return null;
   try {
     const f = JSON.parse(raw);
@@ -476,7 +523,7 @@ const restoreFlow = (raw, now = Date.now()) => {
     return null;
   }
 };
-const safeStep = (target, ctx) => {
+var safeStep = (target, ctx) => {
   if (ctx.token) return target === "done" ? "done" : "creating";
   if (target === "welcome") return "welcome";
   if (isGateStep(target) || target === "exists") return "identify";
@@ -484,39 +531,122 @@ const safeStep = (target, ctx) => {
   if (target === "creating" || target === "number" || target === "done") return "account";
   return target;
 };
-const resumeStep = (saved) => safeStep(saved.step, { verifiedEmail: saved.verifiedEmail, token: saved.result?.token });
-const stepFromParam = (raw) => {
+var resumeStep = (saved) => safeStep(saved.step, { verifiedEmail: saved.verifiedEmail, token: saved.result?.token });
+var stepFromParam = (raw) => {
   const text = String(raw || "");
   return STEPS.includes(text) && text !== "exists" ? text : null;
 };
-const withStep = (search, step) => {
+var withStep = (search, step) => {
   const q = new URLSearchParams(search);
   if (step === "welcome" || step === "exists") q.delete("step");
   else q.set("step", step);
   const text = q.toString();
   return text ? `?${text}` : "";
 };
-const accountServerError = (message) => {
+var accountServerError = (message) => {
   const text = String(message || "").toLowerCase();
   if (/valid (mobile|phone)/.test(text)) return "That does not look like a mobile number. Enter a mobile, not a landline.";
   if (/valid email/.test(text)) return "That does not look like an email address (name@company.com).";
   return String(message || "");
 };
-const companyNameHint = (name, place) => {
+var companyNameHint = (name, place) => {
   const base = String(name || "").trim();
   const word = String(place || "").trim() || "HQ";
   return `Add a word so it is different, for example "${base ? `${base} ${word}` : word}".`;
 };
-const joinNames = (names) => {
+var joinNames = (names) => {
   const list = names.filter(Boolean);
   if (list.length <= 1) return list.join("");
   return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 };
-const numberCountriesLine = (labels) => labels.length ? `This plan includes numbers in ${joinNames(labels)}. Numbers in other countries can be added later under Numbers.` : "";
-const requestErrorText = (input) => {
+var numberCountriesLine = (labels) => labels.length ? `This plan includes numbers in ${joinNames(labels)}. Numbers in other countries can be added later under Numbers.` : "";
+var requestErrorText = (input) => {
   const status = Number(input.status) || 0;
   const message = String(input.message || "").trim();
   if (!status) return "We could not reach the server just now. Check your connection and try again in a moment.";
   if (status >= 500) return `The server could not answer just now (HTTP ${status}). Try again in a moment.`;
   return message || input.fallback;
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  CYCLE_LABELS,
+  CYCLE_TO_DURATION,
+  EXISTS_COPY,
+  FLOW_MAX_AGE_MS,
+  FLOW_STORAGE_KEY,
+  GATE_STEPS,
+  NUMBER_TYPE_HINT,
+  PROVISION_MAX_POLLS,
+  PURCHASE_WINDOW_SECONDS,
+  RAIL_LABELS,
+  RESEND_COOLDOWN_SECONDS,
+  SIGNUP_CYCLES,
+  SIGNUP_NUMBER_COUNTRIES,
+  SIGNUP_NUMBER_COUNTRY_FALLBACK,
+  accountCheckPayload,
+  accountProblems,
+  accountServerError,
+  addressProblems,
+  buyNumberPayload,
+  buyNumberProblems,
+  choosePlan,
+  clampSeats,
+  companyNameHint,
+  countdownLabel,
+  cyclesFor,
+  detailsProblems,
+  e164,
+  effectivePath,
+  emailLooksValid,
+  existsReason,
+  identifyCheckPayload,
+  identifyProblem,
+  isFreePlan,
+  isGateStep,
+  isSignupNumberCountry,
+  isSignupNumberType,
+  joinNames,
+  money,
+  nextStep,
+  numberCountriesLine,
+  numberCountryOptions,
+  numberListStage,
+  numberScreenState,
+  numberTypeLabel,
+  openToNewAccounts,
+  otpDigits,
+  otpErrorText,
+  otpNext,
+  passwordProblems,
+  pathFromParams,
+  phonePlaceholder,
+  phonePrefix,
+  phoneWithPrefix,
+  planHasTrial,
+  planLinkNote,
+  planSellable,
+  prettyNumber,
+  prevStep,
+  provisionState,
+  railIndexFor,
+  requestErrorText,
+  restoreFlow,
+  resumeStep,
+  safeStep,
+  seatCeiling,
+  seatEntry,
+  seatPricePerMonth,
+  secondsLeft,
+  serializeFlow,
+  signupPayload,
+  splitName,
+  stepFromParam,
+  stepsFor,
+  subtotal,
+  trialEndsOn,
+  trialHeading,
+  trialNeedsCard,
+  trialNoun,
+  trialPlanOf,
+  withStep
+});

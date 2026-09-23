@@ -19,6 +19,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/lib/pricing-cards.ts
 var pricing_cards_exports = {};
 __export(pricing_cards_exports, {
+  PRICING_TABS: () => PRICING_TABS,
   PRODUCT_BLURB: () => PRODUCT_BLURB,
   PRODUCT_NAME: () => PRODUCT_NAME,
   PRODUCT_NOTE: () => PRODUCT_NOTE,
@@ -34,6 +35,7 @@ __export(pricing_cards_exports, {
   costFor: () => costFor,
   ctasFor: () => ctasFor,
   describeRungCollision: () => describeRungCollision,
+  enterpriseCard: () => enterpriseCard,
   initialProduct: () => initialProduct,
   maxSavingPct: () => maxSavingPct,
   minSeats: () => minSeats,
@@ -47,6 +49,7 @@ __export(pricing_cards_exports, {
   popularUuid: () => popularUuid,
   priceCadence: () => priceCadence,
   priceView: () => priceView,
+  pricingTabsFor: () => pricingTabsFor,
   productFromSlug: () => productFromSlug,
   productOf: () => productOf,
   rungCollisions: () => rungCollisions,
@@ -58,22 +61,24 @@ __export(pricing_cards_exports, {
   tierBadge: () => tierBadge,
   tierLabel: () => tierLabel,
   trialDays: () => trialDays,
-  visibleProducts: () => visibleProducts
+  visibleProducts: () => visibleProducts,
+  withEnterprise: () => withEnterprise
 });
 module.exports = __toCommonJS(pricing_cards_exports);
-var PRODUCT_ORDER = ["BUSINESS", "CX", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
+var PRICING_TABS = ["BUSINESS", "SELL", "CX", "AI"];
 var PRODUCT_NAME = {
   BUSINESS: "Business phone",
   CX: "Support",
   SUPPORT: "Contact centre",
-  SELL: "Sales dialer",
-  AI: "AI agent"
+  SELL: "Sell",
+  AI: "AI agents"
 };
 var PRODUCT_BLURB = {
   BUSINESS: "Calls, texts and meetings for the whole company, on any device.",
   CX: "A contact centre with real-time AI, for a team whose job is answering customers.",
   SUPPORT: "Queues, routing and live coaching for a team that answers customers.",
-  SELL: "Dial through a list, keep the talking time, log every outcome.",
+  SELL: "Work an outbound list, keep the talking time, and log every outcome.",
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The
@@ -89,7 +94,7 @@ var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
   CX: "support",
   SUPPORT: "contact-centre",
-  SELL: "sales-dialer",
+  SELL: "sell",
   AI: "ai-agent"
 };
 var SLUG_TO_PRODUCT = (() => {
@@ -99,6 +104,7 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
   out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
@@ -323,6 +329,16 @@ var orderPlans = (plans) => {
   });
 };
 var plansForProduct = (plans, product) => orderPlans(plans).filter((p) => productOf(p) === product);
+var enterpriseCard = (product) => ({
+  uuid: `enterprise-${product.toLowerCase()}`,
+  plan_name: "Enterprise",
+  description: "For larger teams that buy on a contract rather than a card.",
+  billing_model: "QUOTE",
+  product_line: product,
+  licenses: null,
+  cost: null
+});
+var withEnterprise = (shown, product) => !shown.length || shown.some((p) => billingModelOf(p) === "QUOTE") ? shown : [...shown, enterpriseCard(product)];
 var cardColumns = (count, max = 4) => {
   const n = Math.max(1, Math.floor(count || 0));
   const cap = Math.max(1, Math.floor(max));
@@ -338,9 +354,14 @@ var cardColumns = (count, max = 4) => {
   }
   return best;
 };
+var pricingTabsFor = (plans) => {
+  const shown = (plans || []).filter(shownOnPricing);
+  const supportReady = shown.some((plan) => productOf(plan) === "CX");
+  return PRICING_TABS.map((line) => line === "CX" && !supportReady ? "SUPPORT" : line);
+};
 var visibleProducts = (plans) => {
-  const shown = plans.filter(shownOnPricing);
-  return PRODUCT_ORDER.filter((p) => shown.some((plan) => productOf(plan) === p));
+  const shown = (plans || []).filter(shownOnPricing);
+  return pricingTabsFor(plans).filter((p) => shown.some((plan) => productOf(plan) === p));
 };
 var initialProduct = (productParam, planIdParam, plans) => {
   const available = visibleProducts(plans);
@@ -406,6 +427,7 @@ var ctasFor = (plan, cycle, base) => {
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  PRICING_TABS,
   PRODUCT_BLURB,
   PRODUCT_NAME,
   PRODUCT_NOTE,
@@ -421,6 +443,7 @@ var ctasFor = (plan, cycle, base) => {
   costFor,
   ctasFor,
   describeRungCollision,
+  enterpriseCard,
   initialProduct,
   maxSavingPct,
   minSeats,
@@ -434,6 +457,7 @@ var ctasFor = (plan, cycle, base) => {
   popularUuid,
   priceCadence,
   priceView,
+  pricingTabsFor,
   productFromSlug,
   productOf,
   rungCollisions,
@@ -445,5 +469,6 @@ var ctasFor = (plan, cycle, base) => {
   tierBadge,
   tierLabel,
   trialDays,
-  visibleProducts
+  visibleProducts,
+  withEnterprise
 });

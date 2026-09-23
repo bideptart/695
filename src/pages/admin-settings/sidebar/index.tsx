@@ -42,10 +42,10 @@ export const adminSettingArr = (
       title: 'Captain',
       type: 'accordion',
       value: 'captain',
-      icon: 'AIChatIcon',
+      icon: 'UserCircleIcon',
       /* Captain carries the entitlement the AI Tools section used to. It
          replaced that section, and the plan module behind it is still
-         `knowledge_base`, which the billing screen bills as "AI tools". Left
+         `knowledge_base`, which the billing screen bills as Captain. Left
          ungated, every plan got the AI feature for free while still being
          charged for it on paper. These are deliberately the same flags the
          removed section used, so nobody who was entitled before loses it. */

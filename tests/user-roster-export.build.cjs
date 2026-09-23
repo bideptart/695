@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/user-roster-export.ts
 var user_roster_export_exports = {};
 __export(user_roster_export_exports, {
   EXPORT_COLUMNS: () => EXPORT_COLUMNS,
@@ -29,7 +31,7 @@ __export(user_roster_export_exports, {
   toExportRow: () => toExportRow
 });
 module.exports = __toCommonJS(user_roster_export_exports);
-const EXPORT_COLUMNS = [
+var EXPORT_COLUMNS = [
   { key: "name", header: "Name" },
   { key: "email", header: "Email" },
   { key: "role", header: "Role" },
@@ -40,15 +42,15 @@ const EXPORT_COLUMNS = [
   { key: "groups", header: "Groups" },
   { key: "addedOn", header: "Added on" }
 ];
-const text = (value) => String(value ?? "").trim();
-const exportDate = (value) => {
+var text = (value) => String(value ?? "").trim();
+var exportDate = (value) => {
   const raw = text(value);
   if (!raw) return "";
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return "";
   return parsed.toISOString().slice(0, 10);
 };
-const numbersOf = (person) => {
+var numbersOf = (person) => {
   const found = [];
   const push = (value) => {
     const number = text(value);
@@ -65,8 +67,8 @@ const numbersOf = (person) => {
   }
   return found;
 };
-const roleOf = (person) => text(person?.custom_role_data?.name) || text(person?.role_data?.name) || text(person?.role);
-const toExportRow = (person, groups = []) => ({
+var roleOf = (person) => text(person?.custom_role_data?.name) || text(person?.role_data?.name) || text(person?.role);
+var toExportRow = (person, groups = []) => ({
   name: [text(person?.first_name), text(person?.last_name)].filter(Boolean).join(" "),
   email: text(person?.email),
   role: roleOf(person),
@@ -77,24 +79,24 @@ const toExportRow = (person, groups = []) => ({
   groups: (Array.isArray(groups) ? groups : []).map(text).filter(Boolean),
   addedOn: exportDate(person?.created_at ?? person?.createdAt)
 });
-const escapeCell = (value) => {
+var escapeCell = (value) => {
   const raw = Array.isArray(value) ? value.map(text).filter(Boolean).join(" ") : text(value);
   const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 };
-const buildRosterCsv = (rows) => {
+var buildRosterCsv = (rows) => {
   const header = EXPORT_COLUMNS.map((column) => escapeCell(column.header)).join(",");
   const body = (Array.isArray(rows) ? rows : []).map(
     (row) => EXPORT_COLUMNS.map((column) => escapeCell(row?.[column.key])).join(",")
   );
   return [header, ...body].join("\r\n");
 };
-const rosterFileName = (companyName, on) => {
+var rosterFileName = (companyName, on) => {
   const slug = text(companyName).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   const day = exportDate(on) || "export";
   return `${slug ? `${slug}-` : ""}people-${day}.csv`;
 };
-const EXPORT_LIMITS = [
+var EXPORT_LIMITS = [
   {
     id: "state",
     label: "Whether somebody has signed in yet",
@@ -112,3 +114,15 @@ const EXPORT_LIMITS = [
   }
 ];
 var user_roster_export_default = buildRosterCsv;
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  EXPORT_COLUMNS,
+  EXPORT_LIMITS,
+  buildRosterCsv,
+  escapeCell,
+  exportDate,
+  numbersOf,
+  roleOf,
+  rosterFileName,
+  toExportRow
+});

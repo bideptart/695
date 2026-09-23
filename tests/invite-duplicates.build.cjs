@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/invite-duplicates.ts
 var invite_duplicates_exports = {};
 __export(invite_duplicates_exports, {
   blocksInvite: () => blocksInvite,
@@ -27,20 +29,20 @@ __export(invite_duplicates_exports, {
   summariseClashes: () => summariseClashes
 });
 module.exports = __toCommonJS(invite_duplicates_exports);
-const normaliseEmail = (value) => String(value ?? "").trim().toLowerCase();
-const normaliseExtension = (value) => String(value ?? "").replace(/\D+/g, "").trim();
-const normalisePhone = (value) => String(value ?? "").replace(/\D+/g, "").trim();
-const nameOfPerson = (person) => {
+var normaliseEmail = (value) => String(value ?? "").trim().toLowerCase();
+var normaliseExtension = (value) => String(value ?? "").replace(/\D+/g, "").trim();
+var normalisePhone = (value) => String(value ?? "").replace(/\D+/g, "").trim();
+var nameOfPerson = (person) => {
   const full = [person?.first_name, person?.last_name].filter(Boolean).join(" ").trim();
   if (full) return full;
   const email = String(person?.email || "").trim();
   return email || "somebody already on the account";
 };
-const placeOf = (person) => {
+var placeOf = (person) => {
   const site = String(person?.site?.name || "").trim();
   return site ? ` at ${site}` : "";
 };
-const findInviteClashes = ({ rows, roster }) => {
+var findInviteClashes = ({ rows, roster }) => {
   const list = Array.isArray(rows) ? rows : [];
   const existing = Array.isArray(roster) ? roster : [];
   if (!list.length) return [];
@@ -125,12 +127,12 @@ const findInviteClashes = ({ rows, roster }) => {
   });
   return found;
 };
-const clashesForRow = (clashes, row) => (Array.isArray(clashes) ? clashes : []).filter((clash) => clash.row === row);
-const clashForField = (clashes, row, field) => (Array.isArray(clashes) ? clashes : []).find(
+var clashesForRow = (clashes, row) => (Array.isArray(clashes) ? clashes : []).filter((clash) => clash.row === row);
+var clashForField = (clashes, row, field) => (Array.isArray(clashes) ? clashes : []).find(
   (clash) => clash.row === row && clash.field === field
 ) || null;
-const blocksInvite = (clashes) => (Array.isArray(clashes) ? clashes : []).some((clash) => clash.blocking);
-const summariseClashes = (clashes) => {
+var blocksInvite = (clashes) => (Array.isArray(clashes) ? clashes : []).some((clash) => clash.blocking);
+var summariseClashes = (clashes) => {
   const list = Array.isArray(clashes) ? clashes : [];
   if (!list.length) return "";
   const alreadyHere = list.filter(
@@ -145,7 +147,7 @@ const summariseClashes = (clashes) => {
   }
   return repeated === 1 ? "One row repeats something from another row. Fix it before adding anybody." : "Some rows repeat something from another row. Fix them before adding anybody.";
 };
-const explainTakenEmail = (email, roster) => {
+var explainTakenEmail = (email, roster) => {
   const wanted = normaliseEmail(email);
   if (!wanted) return "";
   const here = (Array.isArray(roster) ? roster : []).find(
@@ -154,6 +156,16 @@ const explainTakenEmail = (email, roster) => {
   if (here) {
     return `${nameOfPerson(here)} already signs in with ${wanted}${placeOf(here)}. A person belongs to one location, so they cannot be added a second time \u2014 open them on the People page and change their location instead.`;
   }
-  return `${wanted} is already in use, but not by anybody in your company \u2014 the platform checks the address against every organisation it hosts. This person will need a different address here.`;
+  return `${wanted} cannot be used for a new person here. If it is their address, they may already sign in somewhere else; otherwise use a different address.`;
 };
 var invite_duplicates_default = findInviteClashes;
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  blocksInvite,
+  clashForField,
+  clashesForRow,
+  explainTakenEmail,
+  findInviteClashes,
+  nameOfPerson,
+  summariseClashes
+});

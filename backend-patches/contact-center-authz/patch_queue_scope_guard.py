@@ -186,11 +186,19 @@ GUARD_BLOCK = r"""
  * it. Mirrors effectiveQueueScope in the website's src/lib/contact-center-roles.ts,
  * which is the tested half. Keep the two in step.
  *
- *   ADMIN / MANAGER        null -> every queue in their own company.
- *                          MANAGER is company-wide because a queue carries no
+ *   ADMIN / MANAGER /      null -> every queue in their own company.
+ *   SUB-ADMIN              MANAGER is company-wide because a queue carries no
  *                          location, so "the queues in my offices" cannot be
- *                          computed. A STATED GAP, widened visibly rather than
- *                          guessed narrow and wrong.
+ *                          computed. SUB-ADMIN is company-wide for the same
+ *                          reason: its stored scope is a list of GROUPS, and a
+ *                          queue carries no group either. A STATED GAP, widened
+ *                          visibly rather than guessed narrow and wrong.
+ *                          SUB-ADMIN was missing here until 23 Sep 2026, and
+ *                          the live workdayColumnForRole gives it the same
+ *                          column as MANAGER - so it passed the role half and
+ *                          was then refused every contact centre, which read
+ *                          on screen as "that contact centre is not one of
+ *                          yours" on a queue the person administers.
  *   CONTACT-CENTER-ADMIN   the queues on their stored admin_scope. Nothing
  *                          stored -> an EMPTY list. Fail closed.
  *   SUPERVISOR             the queues they BELONG to, never a stored key.
@@ -222,7 +230,7 @@ const mcmNormaliseRole = (value) =>
 
 const mcmEffectiveQueueScope = (role, storedScope, memberQueueUuids) => {
     const key = mcmNormaliseRole(role);
-    if (key === "ADMIN" || key === "SUPER-ADMIN" || key === "MANAGER") {
+    if (key === "ADMIN" || key === "SUPER-ADMIN" || key === "MANAGER" || key === "SUB-ADMIN") {
         return { queue_uuids: null, companyWide: true };
     }
     if (key === "CONTACT-CENTER-ADMIN") {
@@ -378,7 +386,10 @@ QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V2: which contact centre is this a
                 Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []),
                 scope
             );
-            if (options.queueMode === "required") {
+            /* "required-or-create" is "required" plus one named exception. Mirrors
+               decideQueueWrite in the website's src/lib/contact-center-roles.ts,
+               which is the tested half. */
+            if (options.queueMode === "required" || options.queueMode === "required-or-create") {
                 const named = mcmCleanQueueUuids(Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []));
                 /* A write that names no queue is a caller bug, not a permission.
                    Refusing it is what stops a company-wide answer by omission.
@@ -395,11 +406,31 @@ QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V2: which contact centre is this a
                    middleware rather than by reading it. */
                 const mcmRouteNamesAPerson = Boolean(options.target);
                 if (!named.length && !(mcmRouteNamesAPerson && isSelf)) {
-                    return res.status(422).json({
-                        success: false,
-                        message: "Say which contact centre this is about.",
-                        permission: asked_key_for_log,
-                    });
+                    /* THE OTHER exception, added 23 September 2026 after this
+                       refusal made creating a contact centre impossible for
+                       everybody, the account owner included. A creation CANNOT
+                       name a queue - the queue does not exist until the handler
+                       writes it - so on a create-or-edit route "names nothing"
+                       is the create, and it is decided on reach instead:
+                       company-wide may create, queue-scoped may not. Every
+                       other route keeps the 422, because there "names nothing"
+                       still has no honest reading. */
+                    if (options.queueMode === "required-or-create") {
+                        if (!scope.companyWide) {
+                            return res.status(403).json({
+                                success: false,
+                                message: "You can change your own contact centres, but not create a new one.",
+                                permission: asked_key_for_log,
+                            });
+                        }
+                    }
+                    else {
+                        return res.status(422).json({
+                            success: false,
+                            message: "Say which contact centre this is about.",
+                            permission: asked_key_for_log,
+                        });
+                    }
                 }
                 if (named.length && !scope.companyWide && (!answerAbout || !answerAbout.length)) {
                     return res.status(403).json({
@@ -576,7 +607,10 @@ def patch_guard(source: str) -> str:
 
 CALL_QUEUE_PLAN = [
     # --- configuration -----------------------------------------------------
-    ('post("/save"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+    # One route, two actions: a body with `uuid` changes a queue, a body without
+    # one creates it. "required" refuses a body that names nothing, which made
+    # creating a contact centre impossible - see the mode's comment in the guard.
+    ('post("/save"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required-or-create"'),
     ('delete("/remove"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
     ('post("/info"', "queue.view", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
     ('post("/list"', "queue.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),
