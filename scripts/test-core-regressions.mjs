@@ -322,6 +322,18 @@ try {
     //                accepted replica beside it is the control, and one
     //                destroyed backup must refuse the whole rollback.
     'backend-patches/c10-voicemail-access/tests/lifecycle.test.cjs',
+    //   c2 tenant    the c2-recordings-scope tenant half, driven from BOTH
+    //                accepted bases: 018c9bfc, whose call-list block occurs
+    //                twice plain, and c5ed107e, where an office developer put a
+    //                self_only clause in front of one of the two on 22 Sep and
+    //                the single-shape anchor then matched once where the
+    //                patcher wanted two. §4 requires the peer's line back byte
+    //                for byte and the two patched outputs one line apart; §5
+    //                and §6 make the THIRD and then the SECOND target foreign
+    //                and require every other file's md5 to be what it was,
+    //                because this patcher used to install three modules and
+    //                rewrite two files before reading the third.
+    'backend-patches/c2-recordings-scope/tests/lifecycle.test.cjs',
     //   cc-authz     the two default-api patchers and their shared rollback,
     //                against a replica of the dated read of 181. This package
     //                carried NO EXPECTED_MD5 at all, so the two refusals are

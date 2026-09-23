@@ -128,8 +128,11 @@ SPEC = {
     "expected_md5": "93518945669af4363c6c261adae54400",
     "require_md5": [
         "e956767439558fee9f11ee503c572efd",
+        "b78da70864d5be92b318564c0444fe63",
     ],
     "require_md5_notes": {
+        "b78da70864d5be92b318564c0444fe63":
+            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21, e22, e23, e26 and e27 applied",
         "e956767439558fee9f11ee503c572efd":
             "the 21 Sep 14:03 bytes with e09, e14, e16, e18, e21, e22, e23, e26 and e27 applied",
     },

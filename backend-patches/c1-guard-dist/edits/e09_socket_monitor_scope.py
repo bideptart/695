@@ -129,8 +129,14 @@ SPEC = {
         "93518945669af4363c6c261adae54400",
         "a68e821e0cd3fbb1d59f89392cef6abc",
         "22228aaa304a379d0c84e226ac0d05fa",
+        "f5d4d2f16ec7c518ad6079fb29da4174",
+        "fc272eaf055d3ccf4a034d7050950585",
     ],
     "require_md5_notes": {
+        "f5d4d2f16ec7c518ad6079fb29da4174":
+            "181 on 22 Sep 11:40:55, 100,600 bytes, read read-only",
+        "fc272eaf055d3ccf4a034d7050950585":
+            "the SAME bytes with the 259-byte secret redacted - the 22 Sep replica",
         "89a61bd6334946c2bb7cf56c67535df0": "the 15 Sep pinned replica this edit was written against",
         "93518945669af4363c6c261adae54400": "181 on 21 Sep 14:03:35, 100,560 bytes, read read-only",
         # Each redacted replica is named OUTRIGHT beside the live md5 it stands

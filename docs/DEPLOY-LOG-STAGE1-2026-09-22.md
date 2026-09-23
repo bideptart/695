@@ -2440,3 +2440,31 @@ Had this been run on 181 with `--apply`, it would have left tenant-api
 
 The zero is a measurement: the same search one window wider finds the one file
 that really did change today.
+
+---
+
+# tenant-api — rungs 36, 37, 38 APPLIED on disk at 15:46:55 UTC; NOT in the running process
+
+**Host 104.194.8.181. Operator: the main session (the deployer agent was cut off by the account's weekly model limit right after the go).** Tip deployed from: `883b17a1`, staged as `/root/mcm-deploy-stage1-20260922/staged-883b17a1/` (tarball `c60b0414`, 94 files, identical md5 both sides; the three patchers `b23397a8` / `ceec4eda` / `31bd766b` byte-identical to the tip). Chain proof from a fresh clone at `883b17a1`: **728 passed, 0 failed, exit 0**.
+
+Pre-flight re-read at 15:46: `CallListRepository.js c5ed107e`, `TenantAuthMiddleware.js c163590e`, `routers/api.js aeb73dda`, `VoicemailController.js 47e337e9`, `PrivateCallAuth.js 4b26650c`; nothing under tenant-api changed since 12:00; utils targets absent; 20 calls up; tenant-api pid 2136274 / restarts 19.
+
+| rung | patcher | file | before | after | ladder says | node --check |
+|---|---|---|---|---|---|---|
+| 36 | `c2 patch_tenant_api_recording_scope.py --apply` (dry run first: `plain x1, self_only x1`, exit 0, nothing written) | `middlewares/TenantAuthMiddleware.js` | `c163590e` | `c705f617` | `c705f617` | 0 |
+| 36 | " | `repositories/CallListRepository.js` | `c5ed107e` | `553a7345` | `553a7345` | 0 |
+| 36 | " | `routers/api.js` | `aeb73dda` | `edba087d` | `edba087d` | 0 |
+| 36 | " installs | `utils/recordingScope.js`, `utils/tenantRecordingScope.js`, `utils/recordingRowHandler.js` | absent | installed | — | 0 ×3 |
+| 37 | `c10 patch_tenant_api_voicemail_access.py --apply` (dry run: "that same c5ed107e base after c2-recordings-scope - the ORDER position") | `repositories/CallListRepository.js` | `553a7345` | `4b5d7d72` | `4b5d7d72` | 0 |
+| 37 | " | `controllers/VoicemailController.js` | `47e337e9` | `1c0e0a1e` | `1c0e0a1e` | 0 |
+| 38 | `patch_tenant_internal_auth.py --apply` (dry run: "anchor found exactly once") | `middlewares/TenantAuthMiddleware.js` | `c705f617` | `95f00ee7` | `95f00ee7` | 0 |
+
+Backups beside each file: `*.bak-recscope-20260922-154655`, `*.bak-vmscope-20260922-154655`, `TenantAuthMiddleware.js.bak-internalauth-20260922-154655`; manifests `.mcm-recording-scope-manifest.json` and `.mcm-voicemail-access-manifest.json` in dist. The office developer's `self_only` line is present exactly once, byte for byte. **Rung 44 (e25 dual-secret, `PrivateCallAuth.js`) deliberately NOT applied** — deferred with e22–e25 to the owner's rotation day.
+
+**Module-load gate** on a read-only stream of the patched tree (195 files; the four patched md5s on the copy equal 181's): `--service tenant-api` **13 passed / 0 failed, exit 0**; `--control` planted a dead zone in `routers/api.js` (which `node --check` passes) and the gate caught it, `9 of 10`.
+
+## STOPPED before the reload — one line the operator is not permitted to write
+
+The rung-38 gate reads `TENANT_INTERNAL_AUTH`; **unset means ENFORCE** (`patch_tenant_internal_auth.py` line 36, `BUILD-SERVICE-HARDENING-2026-09-20.md` §"ENFORCE (unset)"). `PRIVATE_CALL_SECRET` is in tenant-api's `.env` (name present; loaded by dotenv from `dist/config/database.js`), so the gate would not fail closed on a missing secret — but report-first is the rule, the default-api sender has been live only since 09:36 today, and **RC2 §4 does not list this switch at all** (a gap in the release doc, fixed by this row). `TENANT_INTERNAL_AUTH=report` must be appended to `/var/www/prod/tenant-api/.env` before the reload. The operator's write to that file was refused by the session's permission classifier (remote shell write), as was writing a tarball under `/root`; neither was worked around. **Owner action:** append the line (a backup of `.env` first), then the operator does `show calls count`, ONE `pm2 reload tenant-api`, both reload proofs, and the verify scripts.
+
+**Interim risk, stated plainly:** the patched files are on disk under a process that has not loaded them. If anyone restarts tenant-api before the `.env` line exists (the office developer restarted it at 11:55 today), the internal-auth gate comes up in enforce mode. `VOICEMAIL_SCOPE_ENFORCE` unset means report, so rungs 36–37 carry no such risk.

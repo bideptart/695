@@ -93,7 +93,18 @@ MLWORK="$WORK/module-load"
 # Two dated reads are used, and they are not the same shape. The FILE read is
 # a loose tree laid out as 181's own absolute paths; the CLOSURE read is the
 # whole dist as one tarball. Each is the newest of its kind.
-LIVE="${MCM_LIVE:-$(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort | tail -1)}"
+# A dated read that covers only part of 181 carries a PARTIAL-READ file beside
+# it, and is never chosen as the BASE. Without this rule a two-file read of one
+# service sorts newest, wins the glob, and 59 files simply vanish from the
+# replica - which reads as 59 packages that "are not on this host".
+live_base() {
+  local d
+  for d in $(ls -1d "$BP"/live-bytes-181/*/var 2>/dev/null | sort -r); do
+    [ -f "$(dirname "$d")/PARTIAL-READ" ] && continue
+    printf '%s\n' "$d"; return
+  done
+}
+LIVE="${MCM_LIVE:-$(live_base)}"
 # An empty glob used to make `dirname` yield "." and the run carried on against
 # the repository root, which is how 41 gitignored live files went unnoticed.
 if [ -z "$LIVE" ]; then
@@ -124,6 +135,16 @@ head2() { note ""; note "=======================================================
 check() { # check <what> <expected> <got>
   if [ "$2" = "$3" ]; then printf '    PASS  %-56s %s\n' "$1" "$3"; PASS=$((PASS + 1));
   else printf '    FAIL  %-56s expected %s, got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1)); fi
+}
+# The same discipline as require_md5: a base is named OUTRIGHT, never relaxed.
+# Several dated reads of one file can be in play at once, so a starting check
+# may name more than one - each of them an exact file somebody measured.
+check_any() { # check_any <what> "<md5> [<md5> ...]" <got>
+  local w
+  for w in $2; do
+    if [ "$w" = "$3" ]; then printf '    PASS  %-56s %s\n' "$1" "$3"; PASS=$((PASS + 1)); return; fi
+  done
+  printf '    FAIL  %-56s expected one of [%s], got %s\n' "$1" "$2" "$3"; FAIL=$((FAIL + 1))
 }
 md5() { if [ -f "$1" ]; then md5sum "$1" | cut -d' ' -f1; else echo absent; fi; }
 treeprint() { ( cd "$1" && find . -type f | sort | xargs md5sum 2>/dev/null | md5sum | cut -d' ' -f1 ); }
@@ -196,8 +217,10 @@ check "the named move (app.js, the 22 Sep ai2 CORS edit) is present" "1" "$allow
 
 # Today's dated bytes go over the closure, and must agree where both have a file.
 disagree=0
+lay_over() { # lay_over <dated-read-dir> — the caller decides what a disagreement means
+LAID=0
 while IFS= read -r rel; do
-  src="$LIVE/$rel"
+  src="$1/$rel"
   case "$rel" in
     var/www/prod/default-api/dist/*)       dst="$R/default-api/dist/${rel#var/www/prod/default-api/dist/}" ;;
     var/www/prod/tenant-api/dist/*)        dst="$R/tenant-api/dist/${rel#var/www/prod/tenant-api/dist/}" ;;
@@ -214,10 +237,28 @@ while IFS= read -r rel; do
   fi
   mkdir -p "$(dirname "$dst")"
   cp -p "$src" "$dst"
-done < <(cd "$LIVE" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' -printf '%P\n')
+  LAID=$((LAID + 1))
+done < <(cd "$1" && find . -type f ! -name MD5SUMS ! -name 'READ-FROM-181.txt' ! -name 'PARTIAL-READ' -printf '%P\n')
+}
+lay_over "$LIVE"
 # Named from the reads actually in use, not from the 21 Sep pair that was
 # hard-coded here: the label went on lying the moment a newer read landed.
 check "the $(basename "$LIVE") file read agrees with the $(basename "$(dirname "$CLOSURE")") dist closure" "0" "$disagree"
+
+# A PARTIAL read - one service photographed again after the base read - is laid
+# over the base ON REQUEST, never by default. A file it carries is NEWER than
+# the base's, so `disagree` is reset first: a disagreement here is the point,
+# not a fault. Point it at `<stamp>` (not `<stamp>/var`), the way a deploy-day
+# operator names a read.
+if [ -n "${MCM_LIVE_OVERLAY:-}" ]; then
+  if [ ! -d "$MCM_LIVE_OVERLAY" ]; then
+    note "  REFUSED: MCM_LIVE_OVERLAY=$MCM_LIVE_OVERLAY is not a directory"
+    exit 1
+  fi
+  disagree=0
+  lay_over "$MCM_LIVE_OVERLAY"
+  note "  overlay : $(basename "$MCM_LIVE_OVERLAY")  $LAID file(s) laid over the base, $disagree of them newer bytes"
+fi
 
 # tenant-api's other live files come from the two packages that rescued them.
 for pkg in c2-recordings-scope c10-voicemail-access; do
@@ -288,10 +329,19 @@ check "the replica carries exactly one placeholder" "1" \
   "$(grep -c "$PLACEHOLDER" "$SOCK_REPLICA" 2>/dev/null || echo 0)"
 check "it carries no compiled-in JWT any more" "0" \
   "$(grep -cE 'ey''J[A-Za-z0-9_-]{8,}\.ey''J[A-Za-z0-9_-]{8,}\.' "$SOCK_REPLICA" 2>/dev/null | head -1)"
-check "the byte count is the one recorded for the live file" "100560" \
+# Two dated reads, two byte counts, each recorded against the read it is. The
+# 21 Sep file is 100,560 bytes; the 22 Sep 11:40 rewrite is 100,600.
+check_any "the byte count is one recorded for a live read" "100560 100600" \
   "$(wc -c < "$SOCK_REPLICA" | tr -d ' ')"
-check "the two redacted copies of the same live file are byte-identical" "same" \
-  "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+# Only the SAME read can be byte-identical to the 14:03 copy. A newer read is
+# a different file, and saying so is the point of naming both generations.
+if [ "$(wc -c < "$SOCK_REPLICA" | tr -d ' ')" = "100560" ]; then
+  check "the two redacted copies of the same live file are byte-identical" "same" \
+    "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+else
+  check "a newer read of socket-api is NOT the 14:03 copy" "different" \
+    "$(cmp -s "$SOCK_REPLICA" "$SOCK_1403" && echo same || echo different)"
+fi
 check "the placeholder span is 259 bytes, so the length is unchanged" "259" \
   "$(python3 -c 'import sys
 d=open(sys.argv[1],"rb").read(); i=d.find(b"MCM_REDACTED_INTERNAL_SECRET")
@@ -341,7 +391,7 @@ hop() {
 $label"
   local file="$R/$rel"
   local before; before="$(md5 "$file")"
-  if [ "$want" != "-" ]; then check "$label: starts on the expected bytes" "$want" "$before"; fi
+  if [ "$want" != "-" ]; then check_any "$label: starts on the expected bytes" "$want" "$before"; fi
   local log="$LOGS/$(printf '%s' "$label" | tr ' /()' '____').log"
   "$@" > "$log" 2>&1
   local rc=$?
@@ -865,9 +915,12 @@ roll bash "$BPC1/apply-default-private-call-dual-secret.sh" --rollback --root "$
 head2 "1b. the socket-api ladder, on the dated live copy (redacted replica)"
 SAPI="$BPC1"
 SOCK="$R/socket-api/dist"
-check "the replica starts on the redacted 14:03 bytes" "22228aaa304a379d0c84e226ac0d05fa" \
+# Two dated reads of this file are in play: the 21 Sep 14:03 bytes and the
+# 22 Sep 11:40 bytes another session wrote. Both are named, redacted md5s.
+SOCK_BASES="22228aaa304a379d0c84e226ac0d05fa fc272eaf055d3ccf4a034d7050950585"
+check_any "the replica starts on a read of socket-api we measured" "$SOCK_BASES" \
   "$(md5 "$SOCK/src/index.js")"
-hop "e09 socket monitor scope" "socket-api/dist/src/index.js" "22228aaa304a379d0c84e226ac0d05fa" \
+hop "e09 socket monitor scope" "socket-api/dist/src/index.js" "$SOCK_BASES" \
   bash "$SAPI/apply-socket-monitor-scope.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-monitor-scope.sh" --rollback --root "$SOCK"
 hop "e14 socket hangup identity V2" "socket-api/dist/src/index.js" "-" \
@@ -907,7 +960,10 @@ note "  nothing. A ladder that applies in any order proves nothing about order."
 SOCKX="$WORK/socket-order-control"
 under_work "$SOCKX"
 mkdir -p "$SOCKX/src"
-cp -a "$LIVE/var/www/prod/socket-api/dist/." "$SOCKX/"
+# From the replica's OWN untouched original, not from $LIVE: with an overlay in
+# play $LIVE still holds the base read, and the control would then prove the
+# order against bytes this run never laddered.
+cp -a "$ORIG/socket-api/dist/." "$SOCKX/"
 sockx_before="$(md5 "$SOCKX/src/index.js")"
 bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCKX" > "$LOGS/socket-order-control.log" 2>&1
 check "e21 on an unpatched replica: exit 3" "3" "$?"
@@ -949,7 +1005,8 @@ fi
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
 note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
-hop "e10 esl monitor reach" "esl-manager/lib/index.js" "1d1c58dc0c1da978fae1f559970d5753" \
+hop "e10 esl monitor reach" "esl-manager/lib/index.js" \
+  "1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
 hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \
@@ -974,12 +1031,191 @@ roll python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --r
 hop "internal auth tenant-api requires" "tenant-api/dist/middlewares/TenantAuthMiddleware.js" "-" \
   python3 "$BP/tenant-api/patch_tenant_internal_auth.py" \
     "$T/middlewares/TenantAuthMiddleware.js" --apply
+# This rung had NO rollback registered. It was passing section 6 only because
+# c2's rollback used to overwrite this file from its own backup whatever state
+# it was in - which would have thrown the internal-auth edit away silently on a
+# real host. c2's rollback now refuses a file that is not the one it installed,
+# so the undo this rung always needed is registered here, at its own position.
+rollraw "cp -p \"\$(ls -1t '$T'/middlewares/TenantAuthMiddleware.js.bak-internalauth-* | head -1)\" '$T/middlewares/TenantAuthMiddleware.js'"
 # e25, tenant-api's half of the dual-secret PrivateCallAuth. In the ORDER at
 # step 4 and in no ladder until the completeness check asked for it.
 hop "e25 tenant private-call dual secret" "tenant-api/dist/middlewares/PrivateCallAuth.js" \
   "4b26650cd2f7881d9f2c07474bedf940" \
   bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --apply --root "$T"
 roll bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --rollback --root "$T"
+
+# ---------------------------------------------------------------------------
+# 2b. THE SAME TENANT LADDER, FROM THE SECOND BASE.
+#
+# ADDED 22 September 2026. `LIVE` above is the 07:58 read, so the ladder in
+# section 2 starts from CallListRepository.js `018c9bfc`. That is NOT what 181
+# is on: an office developer put a self-only clause on one of the file's two
+# call-list scope blocks at 11:55:26 and restarted tenant-api, leaving
+# `c5ed107e`. The deployer's 14:29 read is committed under
+# live-bytes-181/20260922T1429Z/ but nests one directory deeper than the glob
+# above reaches, deliberately - laying it over the main replica would move the
+# base every other documented tenant md5 is cut from.
+#
+# So the second base gets its own replica and its own full ladder, applied and
+# then rolled back in exact reverse, with the module-load gate on the fully
+# patched result. Both sets are in DEPLOY-CHAINS §2.2.
+head2 "2b. the tenant-api ladder from the SECOND base (c5ed107e, live since 11:55)"
+TC5="$WORK/tenant-c5ed"
+under_work "$TC5"
+rm -rf "$TC5"
+mkdir -p "$TC5"
+cp -a "$ORIG/tenant-api" "$TC5/"
+T5="$TC5/tenant-api/dist"
+printf '{ "type": "commonjs" }\n' > "$TC5/tenant-api/package.json"
+READ1429="$BP/live-bytes-181/20260922T1429Z/tenant-api/var/www/prod/tenant-api/dist"
+if [ ! -f "$READ1429/repositories/CallListRepository.js" ]; then
+  note "    FAIL  the 14:29 read of 181 is not on this disk: $READ1429"
+  FAIL=$((FAIL + 1))
+else
+for rel in repositories/CallListRepository.js middlewares/TenantAuthMiddleware.js \
+           routers/api.js controllers/VoicemailController.js middlewares/PrivateCallAuth.js; do
+  cp -p "$READ1429/$rel" "$T5/$rel"
+done
+cp -a "$T5" "$TC5/pristine"
+note "  the second base, as read off 181 at 14:29 UTC on 22 September:"
+check "2b: CallListRepository.js starts on the peer's bytes" \
+  "c5ed107eacb8cbc37483487ca08c39cb" "$(md5 "$T5/repositories/CallListRepository.js")"
+check "2b: TenantAuthMiddleware.js starts where the 07:58 read left it" \
+  "c163590ec9ebda5265fe1082d3ba325c" "$(md5 "$T5/middlewares/TenantAuthMiddleware.js")"
+check "2b: routers/api.js starts where the 07:58 read left it" \
+  "aeb73ddae0b79504cbbef0cb0e0af088" "$(md5 "$T5/routers/api.js")"
+# THE CONTROL for the base itself: the two bases differ by the peer's ONE line.
+check "2b: the two bases differ on exactly one line" "1" \
+  "$(diff "$ORIG/tenant-api/dist/repositories/CallListRepository.js" \
+          "$T5/repositories/CallListRepository.js" | grep -c '^>')"
+check "2b: and that line is the peer's self_only clause" "1" \
+  "$(grep -c 'request.self_only === true' "$T5/repositories/CallListRepository.js")"
+
+# A dry run on this base must write nothing either.
+tc5_before="$(treeprint "$T5")"
+python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T5" --check \
+  > "$LOGS/2b-c2-check.log" 2>&1
+check "2b: c2 --check exit 0" "0" "$?"
+check "2b: c2 --check wrote nothing under the replica" "$tc5_before" "$(treeprint "$T5")"
+grep -q "plain x1, self_only x1" "$LOGS/2b-c2-check.log"
+check "2b: and it names BOTH anchor shapes it found" "0" "$?"
+
+# --- rung 1: c2-recordings-scope --------------------------------------------
+python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T5" --apply \
+  > "$LOGS/2b-c2-apply.log" 2>&1
+check "2b: c2 tenant half exit 0" "0" "$?"
+tc5_c2_position="$(md5 "$T5/repositories/CallListRepository.js")"
+check "2b: c2 -> CallListRepository.js" "553a7345796bb2bb8bfd05d8f7615ee3" "$tc5_c2_position"
+check "2b: c2 -> TenantAuthMiddleware.js" "c705f6172fc8ebed4c8f09999d2977ad" \
+  "$(md5 "$T5/middlewares/TenantAuthMiddleware.js")"
+check "2b: c2 -> routers/api.js" "edba087d14e253239ab75f565666dc10" \
+  "$(md5 "$T5/routers/api.js")"
+# The whole point of the re-cut anchor: the peer's line is still there, once.
+check "2b: the peer's self_only line survives c2, exactly once" "1" \
+  "$(grep -c 'request.self_only === true' "$T5/repositories/CallListRepository.js")"
+check "2b: and BOTH call-list blocks were narrowed" "2" \
+  "$(grep -c 'supervisor reaches their contact centres' "$T5/repositories/CallListRepository.js")"
+for f in repositories/CallListRepository.js middlewares/TenantAuthMiddleware.js routers/api.js \
+         utils/recordingScope.js utils/tenantRecordingScope.js utils/recordingRowHandler.js; do
+  node --check "$T5/$f" > "$LOGS/2b-nodecheck.log" 2>&1
+  check "2b: node --check $f" "0" "$?"
+done
+# Idempotence, on this base as on the other.
+tc5_js="$( (cd "$T5" && find . -name '*.js' -type f | sort | xargs md5sum) | md5sum | cut -d' ' -f1)"
+python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T5" --apply \
+  > "$LOGS/2b-c2-reapply.log" 2>&1
+check "2b: a second c2 --apply exits 0" "0" "$?"
+check "2b: and moves no .js byte" "$tc5_js" \
+  "$( (cd "$T5" && find . -name '*.js' -type f | sort | xargs md5sum) | md5sum | cut -d' ' -f1)"
+
+# --- rung 2: c10-voicemail-access -------------------------------------------
+python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --root "$T5" --apply \
+  > "$LOGS/2b-c10-apply.log" 2>&1
+check "2b: c10 tenant half exit 0" "0" "$?"
+check "2b: c10 -> CallListRepository.js" "4b5d7d72e74c049449b3bf2d12de2bad" \
+  "$(md5 "$T5/repositories/CallListRepository.js")"
+check "2b: c10 -> VoicemailController.js" "1c0e0a1e0fe402686f32a404c881148f" \
+  "$(md5 "$T5/controllers/VoicemailController.js")"
+
+# THE ORDER CONTROL, on a SEPARATE copy of the same base. Re-running c2 on the
+# tree above would prove nothing: c2's marker is on the file, so a second run is
+# correctly a no-op. The question is what c2 does to a file c10 reached FIRST,
+# which is the mistake a deployer can actually make. It must refuse, exit 3, and
+# move nothing. A ladder that applies in any order proves nothing about order.
+TC5O="$WORK/tenant-c5ed-order-control"
+under_work "$TC5O"
+rm -rf "$TC5O"
+mkdir -p "$TC5O"
+cp -a "$TC5/pristine" "$TC5O/dist"
+check "2b CONTROL: the copy starts on the peer's bytes" \
+  "c5ed107eacb8cbc37483487ca08c39cb" "$(md5 "$TC5O/dist/repositories/CallListRepository.js")"
+python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --root "$TC5O/dist" --apply \
+  > "$LOGS/2b-order-control-c10.log" 2>&1
+check "2b CONTROL: c10 alone on the base exits 0" "0" "$?"
+tc5_order="$(md5 "$TC5O/dist/repositories/CallListRepository.js")"
+python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$TC5O/dist" --apply \
+  > "$LOGS/2b-order-control.log" 2>&1
+check "2b CONTROL: c2 run AFTER c10 refuses, exit 3" "3" "$?"
+check "2b CONTROL: and it moved no bytes" "$tc5_order" \
+  "$(md5 "$TC5O/dist/repositories/CallListRepository.js")"
+grep -q "018c9bfc" "$LOGS/2b-order-control.log" && grep -q "c5ed107e" "$LOGS/2b-order-control.log"
+check "2b CONTROL: and the refusal prints BOTH accepted bases" "0" "$?"
+# AND THE CONTROL FOR THE CONTROL: c2 in the right order on the same base is
+# accepted. A refusal that refuses everything says nothing about order.
+check "2b CONTROL: c2 FIRST on the same base was accepted (above)" \
+  "553a7345796bb2bb8bfd05d8f7615ee3" "$tc5_c2_position"
+# Nothing under the control copy is left for later sections to trip over.
+check "2b CONTROL: c2 left no marker on the control copy" "0" \
+  "$(grep -c 'MCM_RECORDING_SCOPE_V1' "$TC5O/dist/repositories/CallListRepository.js" || true)"
+
+# --- rung 3: the internal-auth requirer, rung 4: e25 -------------------------
+python3 "$BP/tenant-api/patch_tenant_internal_auth.py" \
+  "$T5/middlewares/TenantAuthMiddleware.js" --apply > "$LOGS/2b-internalauth.log" 2>&1
+check "2b: internal-auth requirer exit 0" "0" "$?"
+check "2b: internal-auth -> TenantAuthMiddleware.js" "95f00ee79fe24c25f2ced1e3cba19257" \
+  "$(md5 "$T5/middlewares/TenantAuthMiddleware.js")"
+bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --apply --root "$T5" \
+  > "$LOGS/2b-e25.log" 2>&1
+check "2b: e25 tenant dual secret exit 0" "0" "$?"
+check "2b: e25 -> PrivateCallAuth.js" "a143462dd85d6823dfdd411ff5e39b65" \
+  "$(md5 "$T5/middlewares/PrivateCallAuth.js")"
+
+# --- the fully patched second-base tree LOADS -------------------------------
+node "$ROOT/scripts/module-load-gate.cjs" "$TC5/tenant-api" --service tenant-api --fully-patched \
+  > "$LOGS/2b-module-load-gate.log" 2>&1
+T5RC=$?
+sed 's/^/  /' "$LOGS/2b-module-load-gate.log" | tail -10
+check "2b: every tenant-api module loads on the fully patched second base" "0" "$T5RC"
+
+# --- every rollback, in EXACT REVERSE ---------------------------------------
+note ""
+note "  2b rollbacks, in exact reverse: e25, internal-auth, c10, c2."
+bash "$BPC1/apply-tenant-private-call-dual-secret.sh" --rollback --root "$T5" \
+  > "$LOGS/2b-rb-e25.log" 2>&1 < /dev/null
+check "2b: e25 rollback exit 0" "0" "$?"
+cp -p "$(ls -1t "$T5"/middlewares/TenantAuthMiddleware.js.bak-internalauth-* | head -1)" \
+  "$T5/middlewares/TenantAuthMiddleware.js"
+check "2b: internal-auth undone from its own backup" "c705f6172fc8ebed4c8f09999d2977ad" \
+  "$(md5 "$T5/middlewares/TenantAuthMiddleware.js")"
+python3 "$BP/c10-voicemail-access/patch_tenant_api_voicemail_access.py" --root "$T5" --rollback \
+  > "$LOGS/2b-rb-c10.log" 2>&1 < /dev/null
+check "2b: c10 rollback exit 0" "0" "$?"
+check "2b: c10 rollback puts CallListRepository.js back on c2's position" \
+  "553a7345796bb2bb8bfd05d8f7615ee3" "$(md5 "$T5/repositories/CallListRepository.js")"
+python3 "$BP/c2-recordings-scope/patch_tenant_api_recording_scope.py" --root "$T5" --rollback \
+  > "$LOGS/2b-rb-c2.log" 2>&1 < /dev/null
+check "2b: c2 rollback exit 0" "0" "$?"
+check "2b: c2 rollback puts the PEER'S OWN BYTES back" \
+  "c5ed107eacb8cbc37483487ca08c39cb" "$(md5 "$T5/repositories/CallListRepository.js")"
+tc5_differ=0
+while IFS= read -r rel; do
+  cmp -s "$TC5/pristine/$rel" "$T5/$rel" || { note "    DIFFERS  $rel"; tc5_differ=$((tc5_differ + 1)); }
+done < <(cd "$TC5/pristine" && find . -type f -printf '%P\n' | sort)
+check "2b: every file of the second base is byte-for-byte back" "0" "$tc5_differ"
+tc5_extra="$( (cd "$T5" && find . -type f ! -name '*.bak-*' ! -name '*.manifest.json' -printf '%P\n' | sort) \
+  | comm -13 <(cd "$TC5/pristine" && find . -type f -printf '%P\n' | sort) - | wc -l)"
+check "2b: no installed file is left behind (backups excepted)" "0" "$tc5_extra"
+fi
 
 head2 "3. crm-integration-api, order independent"
 hop "crm owner scope" "crm-integration-api/dist/src/index.js" \

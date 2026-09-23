@@ -167,6 +167,7 @@ and the replica compared byte-for-byte with the copy it was built from.
 | 36 | `c2-recordings-scope` (tenant-api) | `tenant-api routers/api.js` | `aeb73dda` | `edba087d` |
 | 37 | `c10-voicemail-access` (tenant-api) | `tenant-api repositories/CallListRepository.js` | `a9e890a5` | `cf00986c` |
 | 38 | internal auth — **tenant-api REQUIRES** | `tenant-api middlewares/TenantAuthMiddleware.js` | `c705f617` | `95f00ee7` |
+| 36–38 | **the SAME three rungs from the SECOND tenant base** — see §2.2 | — | — | — |
 | 39 | `crm-integration-api` owner scope | `crm dist/src/index.js` | `7039913a` | `19220599` |
 | 40 | `crm-integration-api` integration health | `crm dist/src/index.js` | `19220599` | `71004832` |
 | 41 | **`person-office-transfer` — step 9b, new in phase 4** | `routers/userRoute.js` | `2d113c9e` (after `account-people-truth`) | `d3813123` |
@@ -626,6 +627,82 @@ default-api siblings and the shared rollback were brought to the standard.
 the claim). Without it every scope reads as nothing — noise in `report` mode,
 and in `enforce` mode **it refuses every supervisor on the platform**.
 `pm2 restart socket-api` after the last hop.
+
+---
+
+## 2.2 · The tenant-api ladder has TWO bases, and both are proven
+
+**Added 22 September 2026, phase 9.** Rows 36–38 above are cut from
+`CallListRepository.js` = `018c9bfc`, which is the 07:58 read and the copy the
+`c10-voicemail-access` package ships. **That is not what 181 is on.** At
+**11:55:26** on 22 September an office developer put a self-only clause on
+**one** of that file's **two** identical call-list scope blocks and tenant-api
+was restarted, leaving **`c5ed107e`**. The deployer's 14:29 read of 181 is
+committed at `backend-patches/live-bytes-181/20260922T1429Z/`.
+
+```
+-   if ((0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
++   if ((request && request.self_only === true) || (0, callHistoryFilter_1...
+```
+
+That one line is **the whole diff** between the two bases, it is kept **byte
+for byte** through every rung, and it is the line `c2-recordings-scope`'s
+`LIST_ANCHOR` used to be. The anchor is now the invariant **tail** inside an
+`if (` whose head is either empty or that clause; the total across both shapes
+must be exactly 2, and each occurrence is rewritten with its own head carried
+through unchanged.
+
+**Both sets are named. No hash is deleted** — a dated read is never rewritten
+to make a gate green, so the older base stays as a documented position.
+
+| # | Step | Live file | base `018c9bfc` | base **`c5ed107e`** |
+|---|---|---|---|---|
+| 36 | `c2-recordings-scope` (tenant-api) | `routers/api.js` | `aeb73dda` → `edba087d` | `aeb73dda` → `edba087d` |
+| 36 | (same run) | `repositories/CallListRepository.js` | `018c9bfc` → `a9e890a5` | **`c5ed107e` → `553a7345`** |
+| 36 | (same run) | `middlewares/TenantAuthMiddleware.js` | `c163590e` → `c705f617` | `c163590e` → `c705f617` |
+| 37 | `c10-voicemail-access` (tenant-api) | `repositories/CallListRepository.js` | `a9e890a5` → `cf00986c` | **`553a7345` → `4b5d7d72`** |
+| 37 | (same run) | `controllers/VoicemailController.js` | `47e337e9` → `1c0e0a1e` | `47e337e9` → `1c0e0a1e` |
+| 38 | internal auth — tenant-api REQUIRES | `middlewares/TenantAuthMiddleware.js` | `c705f617` → `95f00ee7` | `c705f617` → `95f00ee7` |
+| 44 | e25 tenant private-call dual secret | `middlewares/PrivateCallAuth.js` | `4b26650c` → `a143462d` | `4b26650c` → `a143462d` |
+
+**Every value in the right-hand column was MEASURED**, by running the real
+patchers against a replica of the 14:29 read in `§2b` of
+`scripts/prove-deploy-chains.sh`. None was computed by hand. The one the
+deploy log of 22 September recorded as *"cannot be computed at all yet"* —
+c10's starting position on the second base — is `553a7345`, and it could not be
+computed then only because c2 refused on that base.
+
+**§2b also proves, on the second base:** the dry run writes nothing; a second
+`--apply` moves no `.js` byte; `node --check` passes on all six files; the
+peer's line is present **exactly once** after c2 and **both** call-list blocks
+are narrowed; the fully patched tree passes the `tenant-api` module-load gate;
+and every rung rolls back in exact reverse to the peer's own bytes, with the
+replica byte-for-byte identical to the copy it was built from.
+
+**The order control, with its acceptance beside it.** On a separate copy of the
+same base, `c10` first and then `c2` must refuse **exit 3** and move nothing,
+printing both accepted bases. Re-running `c2` on the already-patched tree would
+have proved nothing: its marker is on the file, so a second run is correctly a
+no-op.
+
+**Two defects fixed to get here**, both found by the deployer's 14:29 run:
+
+1. `patch_tenant_api_recording_scope.py` matched one anchor shape, so it refused
+   `c5ed107e` with *"an anchor appears 1 times, wanted 2"*.
+2. It was **not two-phase**. It installed three `utils/` modules and rewrote
+   `TenantAuthMiddleware.js` and `routers/api.js` **before** reading the third
+   file, then closed with *"nothing was changed by the failing step"* — true of
+   the step, false of the tree. On 181 with `--apply` that would have left
+   tenant-api partially patched with no marker on the file that refused. It now
+   follows its sibling: phase one checks every pin and every anchor count and
+   writes nothing, phase two backs up and writes, all or nothing, and rollback
+   is manifest-driven and md5-verified.
+
+`backend-patches/c2-recordings-scope/tests/lifecycle.test.cjs` (163 checks, in
+the core gate) drives both bases end to end and makes the **third** and then the
+**second** target foreign, requiring every other file's md5 to be exactly what
+it was. Run against the patcher as it stood at `3f093a4a` it gives **106 passed,
+59 failed**.
 
 ---
 

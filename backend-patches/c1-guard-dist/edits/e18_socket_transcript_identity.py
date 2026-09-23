@@ -215,8 +215,14 @@ SPEC = {
     "require_md5": [
         "39b897ab3dc21a226755fdecec80594b",
         "9355ece3a312e4564e9ab7a837df6981",
+        "8036a95500ad12882a7a8a429a7dab9b",
+        "93cbaeb393a61aa93b7dae342656f5a4",
     ],
     "require_md5_notes": {
+        "8036a95500ad12882a7a8a429a7dab9b":
+            "the 22 Sep 11:40 live bytes with e09, e14 and e16 applied",
+        "93cbaeb393a61aa93b7dae342656f5a4":
+            "the SAME bytes redacted, with e09, e14 and e16 applied",
         "39b897ab3dc21a226755fdecec80594b": "the 21 Sep 14:03 live bytes with e09, e14 and e16 applied",
         "9355ece3a312e4564e9ab7a837df6981":
             "the SAME bytes with the 259-byte secret redacted - the replica in this repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",

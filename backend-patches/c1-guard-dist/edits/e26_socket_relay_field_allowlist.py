@@ -284,8 +284,11 @@ SPEC = {
     # One md5 only: the live tree and the replica converge at e22.
     "require_md5": [
         "5523f251064f3a65f748634e4b15d7ce",
+        "e7e5f657802c571738131081ab07d0a5",
     ],
     "require_md5_notes": {
+        "e7e5f657802c571738131081ab07d0a5":
+            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21, e22 and e23 applied",
         "5523f251064f3a65f748634e4b15d7ce":
             "the 21 Sep 14:03 bytes with e09, e14, e16, e18, e21, e22 and e23 applied. "
             "The live tree and the redacted replica share this md5 - e22 removes the secret "

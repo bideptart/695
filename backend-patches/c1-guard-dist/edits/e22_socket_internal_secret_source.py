@@ -171,8 +171,14 @@ SPEC = {
     "require_md5": [
         "f3ec02e36b86ea034653b38fb227475f",
         "9d2f6b7f349f9de1bff61915fa44aa1a",
+        "43d6ea0e091b166718b3bf144e348dcf",
+        "0466e8c8be42a2ff7424a6dcddc45802",
     ],
     "require_md5_notes": {
+        "43d6ea0e091b166718b3bf144e348dcf":
+            "the 22 Sep 11:40 live bytes with e09, e14, e16, e18 and e21 applied",
+        "0466e8c8be42a2ff7424a6dcddc45802":
+            "the SAME bytes redacted, with e09, e14, e16, e18 and e21 applied",
         "f3ec02e36b86ea034653b38fb227475f":
             "the 21 Sep 14:03 live bytes with e09, e14, e16, e18 and e21 applied",
         "9d2f6b7f349f9de1bff61915fa44aa1a":
