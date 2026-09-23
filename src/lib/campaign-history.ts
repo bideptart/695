@@ -31,7 +31,7 @@ export type CampaignHistoryEntry = {
   what: string;
   /** The sentence under it; may be empty. */
   detail: string;
-  tone: 'pos' | 'neu' | 'warn' | 'crit' | 'acc';
+  tone: 'pos' | 'neu' | 'warn' | 'neg' | 'acc';
 };
 
 export type CampaignHistoryInput = {
@@ -100,7 +100,7 @@ export const standingStateEntry = (
         (by === 'HOURS'
           ? 'The calling window closed; it starts itself again when the window opens.'
           : 'Nothing is being dialled until somebody starts it again.'),
-      tone: by === 'SYSTEM' ? 'crit' : 'warn',
+      tone: by === 'SYSTEM' ? 'neg' : 'warn',
     };
   }
   if (status === 'COMPLETED') {

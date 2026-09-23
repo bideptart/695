@@ -44,8 +44,8 @@ export const seconds = (value: unknown): number => {
 const SYSTEM_DISPOSITION_TONE: Record<string, string> = {
   ANSWERED: 'pos',
   COMPLETED: 'pos',
-  ABANDONED: 'crit',
-  FAILED: 'crit',
+  ABANDONED: 'neg',
+  FAILED: 'neg',
   NO_ANSWER: 'neu',
   BUSY: 'neu',
   USER_BUSY: 'neu',
@@ -151,7 +151,7 @@ export const CampaignWindowSummary = ({
           </div>
           {history && history.daysOverCap > 0 ? (
             <div className="pc-foot">
-              <span className="tag crit">
+              <span className="tag neg">
                 {history.daysOverCap} day{history.daysOverCap === 1 ? '' : 's'} over the abandon cap
               </span>
             </div>
@@ -380,7 +380,7 @@ export const CampaignLeadTable = ({ campaignId }: { campaignId: string }) => {
                   <tr key={`${row?.contactNumber || index}-${index}`}>
                     <td>
                       <strong>{row?.contactName || 'Unknown'}</strong>
-                      {row?.isDnc ? <span className="tag crit">DNC</span> : null}
+                      {row?.isDnc ? <span className="tag neg">DNC</span> : null}
                     </td>
                     <td className="num">{row?.contactNumber || '—'}</td>
                     <td className="num">{num(row?.totalCallAttempts)}</td>
