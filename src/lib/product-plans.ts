@@ -325,7 +325,7 @@ export const PRODUCTS: Product[] = [
 
   {
     id: 'dialer',
-    name: 'Sales dialer',
+    name: 'Sell',
     summary: 'Outbound campaigns — work a list, keep the talking time, log every outcome.',
     note: 'Every dialer seat includes a Business phone Pro seat and 2,000 connected minutes, pooled across your account. Answering inbound is a Contact centre seat, not a dialer one — the two sit side by side and share the same agents. Preview, progressive and predictive are settings on a campaign rather than plans of their own: a rung decides which pacing you may switch on, and you switch it on campaign by campaign. The seat price is quoted on your volume: tell us your list size and how many agents.',
     includedMinutesPerSeat: 2000,

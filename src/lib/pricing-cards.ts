@@ -17,22 +17,35 @@ export type Cycle = 'MONTHLY' | 'YEARLY';
    written before the columns existed has no product_line, so it falls into
    Business phone, which is where every plan we sell today lives.
    --------------------------------------------------------------------------- */
-/* CX is the Support ladder, priced and packaged to match the reference
-   product tier for tier. SUPPORT is the older Contact centre ladder, which is
-   our own and cheaper. The two are separate lines rather than one renamed
-   because they are sold side by side, and a record that moved between them
-   would change what an existing customer is on. */
+/* Four tabs are sold: Business phone, Sell, Support and AI agents.
+   CX is the Support ladder. SUPPORT is the older Contact centre ladder, which
+   is still a real product line - companies are on those records and renew on
+   them - but it is no longer merchandised, so it stays in the type and out of
+   PRODUCT_ORDER. Keeping it a separate line rather than renaming CX is what
+   stops a record moving between them and changing what a customer is on. */
 export type ProductLine = 'BUSINESS' | 'CX' | 'SUPPORT' | 'SELL' | 'AI';
 export type BillingModel = 'PER_SEAT' | 'POOL' | 'QUOTE';
 
-export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'CX', 'SUPPORT', 'SELL', 'AI'];
+/* Every product line we sell, in order. This is the in-app list: the billing
+   plan comparison and product-plans-live.ts both walk it, so a line dropped
+   here disappears from the screens the customers already on it use. Contact
+   centre stays for exactly that reason. */
+export const PRODUCT_ORDER: ProductLine[] = ['BUSINESS', 'SELL', 'CX', 'SUPPORT', 'AI'];
+
+/* The public pricing page's tab strip, which is a merchandising decision and
+   not the same question as "what do we sell". Four tabs: Business phone,
+   Sell, Support and AI agents. Contact centre is deliberately absent - it is
+   still sold and still renews, but the Support ladder is what the page leads
+   with, and two contact-centre tabs at different prices only confuses a
+   visitor. Taking a line out here changes no record and nothing in-app. */
+export const PRICING_TABS: ProductLine[] = ['BUSINESS', 'SELL', 'CX', 'AI'];
 
 export const PRODUCT_NAME: Record<ProductLine, string> = {
   BUSINESS: 'Business phone',
   CX: 'Support',
   SUPPORT: 'Contact centre',
-  SELL: 'Sales dialer',
-  AI: 'AI agent',
+  SELL: 'Sell',
+  AI: 'AI agents',
 };
 
 /* One plain line under the tab strip, so a visitor who lands on a tab knows
@@ -41,7 +54,7 @@ export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
   CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
-  SELL: 'Dial through a list, keep the talking time, log every outcome.',
+  SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The
@@ -63,7 +76,7 @@ export const PRODUCT_SLUG: Record<ProductLine, string> = {
   BUSINESS: 'business-phone',
   CX: 'support',
   SUPPORT: 'contact-centre',
-  SELL: 'sales-dialer',
+  SELL: 'sell',
   AI: 'ai-agent',
 };
 
@@ -75,6 +88,8 @@ const SLUG_TO_PRODUCT: Record<string, ProductLine> = (() => {
   }
   /* Kind to a link written with the American spelling or a stray underscore. */
   out['contact-center'] = 'SUPPORT';
+  /* The Sell tab was 'sales-dialer' until 23 Sep; old links still land. */
+  out['sales-dialer'] = 'SELL';
   out['support'] = 'CX';
   out['business_phone'] = 'BUSINESS';
   out['sales_dialer'] = 'SELL';
@@ -514,7 +529,7 @@ export const cardColumns = (count: number, max = 4): number => {
 /** The tabs to draw: only products that actually have a plan to show. */
 export const visibleProducts = (plans: PricingPlan[]): ProductLine[] => {
   const shown = plans.filter(shownOnPricing);
-  return PRODUCT_ORDER.filter((p) => shown.some((plan) => productOf(plan) === p));
+  return PRICING_TABS.filter((p) => shown.some((plan) => productOf(plan) === p));
 };
 
 /* Which tab a URL opens.

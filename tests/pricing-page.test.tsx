@@ -144,8 +144,11 @@ test('the tab a visitor lands on with no query string is business phone', () => 
   assert.deepEqual(cardNames(render(ladder)), cardNames(render(ladder, tab('BUSINESS'))));
 });
 
-test('every product line the records carry gets a tab that shows its own plans', () => {
-  const lines: ProductLine[] = ['BUSINESS', 'SUPPORT', 'SELL', 'AI'];
+test('every merchandised product line gets a tab that shows its own plans', () => {
+  /* SUPPORT is absent on purpose: Contact centre is still sold and still
+     renews, but it is no longer one of the four tabs. The test below pins
+     that, so the day it comes back this one fails and says so. */
+  const lines: ProductLine[] = ['BUSINESS', 'SELL', 'AI'];
   for (const line of lines) {
     const html = render(live, tab(line));
     const wanted = live.filter((p) => p.product_line === line).map((p) => p.plan_name);
@@ -154,6 +157,17 @@ test('every product line the records carry gets a tab that shows its own plans',
     assert.deepEqual([...columnNames(html)].sort(), [...wanted].sort(), `${line} columns`);
     /* Every line's tab is offered, not only the one being read. */
     for (const other of lines) assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG[other]}`), `${other} tab`);
+  }
+});
+
+test('Contact centre has records but no tab, and its plans are on none of them', () => {
+  const html = render(live, tab('BUSINESS'));
+  assert.ok(!html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'a Contact centre tab is being drawn');
+  const cc = live.filter((p) => p.product_line === 'SUPPORT').map((p) => p.plan_name);
+  assert.ok(cc.length, 'the fixture has no SUPPORT plans, so this proves nothing');
+  for (const line of ['BUSINESS', 'SELL', 'AI'] as ProductLine[]) {
+    const names = cardNames(render(live, tab(line)));
+    for (const n of cc) assert.ok(!names.includes(n), `${n} leaked onto the ${line} tab`);
   }
 });
 

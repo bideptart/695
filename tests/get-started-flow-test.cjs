@@ -94,6 +94,31 @@ const ultimateRow = { ...brokenRow, trial_period: 0 };
 t('the linked plan wins when the flow can sell it', f.choosePlan([ultimateRow, pro, basicRow], 'p', 'buy').uuid === 'p' && f.choosePlan([ultimateRow, pro, basicRow], 'b', 'buy').uuid === 'b');
 t('a linked plan priced on a quote falls back to the first sellable plan', f.choosePlan([ultimateRow, pro], 'u', 'buy').uuid === 'p' && f.choosePlan([ultimateRow], 'u', 'buy') === null);
 t('a trial link without a usable plan lands on the sellable plan with a trial', f.choosePlan([ultimateRow, { ...pro, uuid: 'p0', trial_period: 0 }, { ...pro, trial_period: 14 }], '', 'trial').uuid === 'p' && f.choosePlan([ultimateRow, { ...pro, uuid: 'p0', trial_period: 0 }], 'nonsense', 'trial').uuid === 'p0');
+/* --- new accounts choose from the four tabs; existing accounts are untouched --- */
+{
+  const mo = (n) => [{ type: 'MONTHLY', original_price: n, discount_enabled: false, discount_price: 0 }];
+  const biz = { uuid: 'biz', plan_name: 'Business phone Pro', product_line: 'BUSINESS', cost: mo(32), trial_period: 14 };
+  const cc = { uuid: 'cc', plan_name: 'Contact centre Advanced', product_line: 'SUPPORT', cost: mo(95), trial_period: 14 };
+  const sup = { uuid: 'sup', plan_name: 'Support Advanced', product_line: 'CX', cost: mo(135) };
+  const sell = { uuid: 'sell', plan_name: 'Sell Advanced', product_line: 'SELL', cost: mo(99) };
+  const ai = { uuid: 'ai', plan_name: 'AI chat agent', product_line: 'AI', cost: mo(25) };
+  const all = [cc, ai, sup, sell, biz];
+  t('a new account can sign up to each of the four tabs by link',
+    ['biz', 'sell', 'sup', 'ai'].every((id) => f.choosePlan(all, id, 'buy').uuid === id));
+  t('a link to Contact centre does not start a new company on it',
+    f.choosePlan(all, 'cc', 'buy').uuid !== 'cc');
+  t('...and says why, and that companies already on it keep it',
+    /no longer offered to new accounts/.test(f.planLinkNote('cc', all, f.choosePlan(all, 'cc', 'buy'), 'buy'))
+    && /already on it keep it/.test(f.planLinkNote('cc', all, f.choosePlan(all, 'cc', 'buy'), 'buy')));
+  t('with no link, a new account lands on Business phone, whatever order the API lists plans in',
+    f.choosePlan(all, '', 'buy').uuid === 'biz' && f.choosePlan([...all].reverse(), '', 'buy').uuid === 'biz');
+  t('a trial link with no plan picks the first trial on the tabs, never Contact centre',
+    f.choosePlan([cc, sup, biz], '', 'trial').uuid === 'biz');
+  t('CONTROL: an unlabelled legacy record counts as Business phone, so old plans still sell',
+    f.openToNewAccounts({ uuid: 'x', cost: mo(20) }) === true);
+  t('only the sign-up flow narrows: Contact centre is still a real, sellable record',
+    f.planSellable(cc) === true && f.openToNewAccounts(cc) === false);
+}
 t('the note says when the linked plan is on a quote or has no trial', f.planLinkNote('u', [ultimateRow, pro], pro, 'buy').includes('priced on a quote') && f.planLinkNote('p', [ultimateRow, pro], { ...pro, trial_period: 0 }, 'trial').includes('no free trial') && f.planLinkNote('p', [pro], { ...pro, trial_period: 14 }, 'trial') === '');
 t('plan link note only for an unknown plan', f.planLinkNote('nonsense', [pro], pro).includes('out of date') && f.planLinkNote('p', [pro], pro) === '' && f.planLinkNote('', [pro], pro) === '' && f.planLinkNote('x', [], null) === '');
 t('trial heading never invents a length', f.trialHeading({ trial_period: 14 }) === 'Start your 14-day free trial' && f.trialHeading({ trial_period: 0 }) === 'Start your free trial' && f.trialHeading(null) === 'Start your free trial');
