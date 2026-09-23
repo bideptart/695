@@ -11,7 +11,7 @@ exports.CARD_BLOCK_MESSAGE = "Card payments are disabled for this account. Conta
 exports.CARD_BLOCK_LIST_FILE = process.env.CARD_BLOCK_LIST_FILE ||
     path.join(__dirname, "..", "..", "config", "card-blocked-companies.json");
 
-const RECHECK_MS = 5000;
+const RECHECK_MS = process.env.CARD_BLOCK_RECHECK_MS !== undefined ? Number(process.env.CARD_BLOCK_RECHECK_MS) : 5000;
 let blocked = new Set();
 let loadedMtime = null;
 let lastStatAt = 0;

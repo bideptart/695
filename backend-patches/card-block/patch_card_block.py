@@ -53,7 +53,6 @@ ROUTES = [
     ("routers/userRoute.js", 'userRoute.post("/buy-license", AuthMiddleware_1.default, ', IN_BODY),
     ("routers/companyAddonRoute.js", 'companyAddonRoute.post("/buy", AuthMiddleware_1.default, ', IN_BODY),
     ("routers/authRoute.js", 'authRoute.post("/purchase-did", AuthMiddleware_1.default, ', IN_BODY),
-    ("routers/Admin/userRoute.js", 'userRoute.post("/add-member/:company_uuid", ', IN_BODY),
 ]
 
 REFUSE_JS = "return { success: false, message: CardBlockGuard_1.CARD_BLOCK_MESSAGE };"
