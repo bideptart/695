@@ -10,6 +10,26 @@ research and evidence; they no longer carry authoritative status.
 
 ---
 
+## Claims — who is working on what
+
+**Add your row before your first edit.** A claim is not a lock; it is how the next
+agent finds you instead of rebuilding your work. Remove your row, or mark it done,
+when you stop. Canonical format adopted from
+`origin/process/claim-protocol-20260923`; evidence for why it exists:
+`docs/WORK-REGISTER-2026-09-23.md`.
+
+| Area | Branch | Session / who | Claimed | State |
+|---|---|---|---|---|
+| Superadmin architecture & build scope | `docs/superadmin-architecture-20260921` | mycountrymobile-web-fc | 21 Sep | in progress |
+| **Section 8 — outbound campaigns, the dialler, the outbound recording notice** | `feat/section8-phase2-settings` | outbound campaign sec 8 [527fe1] | **23 Sep** | in progress |
+
+**The campaign/dialler cluster is 18 branches and it now has an owner — this one.**
+Measured 23 Sep: all 18 full trees are **distinct**, so no two are byte-identical
+end to end. The duplication is one level down — 11 of the 18 share one of only
+**three** identical `backend-patches/campaign-api` subtrees
+(`8b7a73d6e30b` ×4, `5fa5299e1cd5` ×4, `9fbee0e042b5` ×3), which reads as inherited
+history rather than three separate rebuilds of the same thing. Detail below.
+
 ## Owner decisions on record (18 Sep 2026)
 
 | Decision | Answer |
@@ -879,3 +899,29 @@ touched your files excluding `main`, claim your area here **before the first
 edit**, one branch per area pushed on the first commit, and run `merge-tree`
 against the other candidate before opening a pull request. An add/add conflict
 means somebody already built it.
+
+### Campaign/dialler duplication, measured 23 Sep 2026
+
+Asked for by the programme orchestrator. **Read-only: nothing deleted, nothing merged.**
+
+18 branches match campaign/dialler/section-8 by name. Two measurements, because
+they answer different questions:
+
+| Measure | Result |
+|---|---|
+| Distinct **full** tree hashes | **18 of 18** — no two branches are byte-identical end to end |
+| Distinct `backend-patches/campaign-api` subtree hashes | **11 branches collapse into 3** |
+
+The three shared subtrees:
+
+- `8b7a73d6e30b` — `docs/campaign-module-audit-build-20260921`, `docs/section-08-concurrency-dialler-20260921`, `feat/duty-on-campaign-workspace`, `fix/phone-inpage-micro-dialer-20260922`
+- `5fa5299e1cd5` — `integration/dialer-15sep`, `lane/dialer`, `lane/dialer-audit`, `lane/dialer-truth` (these three lanes also share a `docs` subtree, `54f33cb09ba7`)
+- `9fbee0e042b5` — `feat/campaign-skill-routing`, `feat/campaign-truth`, `feat/dialer-web-fixes`
+
+**This does not reproduce the claim that two sessions produced byte-identical
+output.** At whole-tree level nothing is identical. What the numbers support is
+shared *inherited* history in that subtree, which is a different and much cheaper
+problem than three rebuilds. If the register's claim rests on a narrower path than
+`backend-patches/campaign-api`, name the path and I will measure that instead —
+it was measured with `git rev-parse <branch>:<path>`, so it is exact for whatever
+path is chosen.

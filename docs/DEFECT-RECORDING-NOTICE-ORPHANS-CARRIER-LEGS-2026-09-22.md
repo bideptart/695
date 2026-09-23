@@ -492,3 +492,74 @@ eight had *completed* their playback (`playback_samples == playback_last_offset_
 **Those two readings do not obviously agree and I am not reconciling them by
 assertion.** The `::` fix removes the blocking either way; whether it clears all
 40 is a question for the deploy plus one real call, not for this document.
+
+---
+
+# THIRD CORRECTION, 23 Sep 2026 — my "40 of 42" was inflated about 2.4x
+
+**`show channels` does not tell the truth on this box, and I quoted it anyway.**
+`stuck_channel_report.py` in this repo says so in its own opening paragraph — it
+found 20 A-legs of which only 4 passed `uuid_exists` — and I did not apply that to
+my own reading. The orchestrator escalated to the owner on my figure, so this
+correction goes out before the deploy, not after.
+
+Re-measured by putting every uuid through `uuid_exists`:
+
+| | |
+|---|---|
+| Rows in `show channels` | **46** |
+| **Real sessions** (`uuid_exists` true) | **17** |
+| **Orphan rows** (session already gone) | **29** |
+
+Of the 17 real: **14 in `playback` / EARLY**, 2 `bridge` / EARLY, 1 `bridge` / ACTIVE.
+
+**The controls, done properly the second time.** My first attempt used the first
+row's uuid as the positive control; it returned `false`, because that row was
+itself an orphan — so the check proved nothing and I ran it again. With a uuid
+proven real first: `uuid_exists cee1a0a9…` → **true**, invented uuid → **false**.
+Corroborated by a second, independent method: `uuid_dump` on the real one returns
+`Channel-State: CS_EXECUTE, Answer-State: early, current_application: bridge`,
+while `uuid_dump` on an orphan returns **`-ERR No such channel!`**.
+
+`cee1a0a9` is the same channel this repo's detector named on 22 September, then 75
+hours old. It is now four days old and still there — two independent readings,
+days apart, of the same stuck session.
+
+## What this changes, and what it does not
+
+**Changed:** the scale. Fourteen real sessions are stuck in the recording notice,
+not twenty-eight. The oldest real one is 19 September, not 14 September — the 14
+and 16 September entries are all orphan rows.
+
+**Not changed:** the defect, the diagnosis, or the fix. Fourteen real customer
+calls stuck in a four-second announcement is still live harm, and both faults
+(blocking playback, and `export` arming the agent's own leg) are unaltered.
+
+**And the orphans are a second finding, not noise.** 29 of 46 rows are dead
+sessions FreeSWITCH never cleared. Anything that sizes capacity, bills, or shows
+"lines in use" from a raw channel count is reading a number roughly **2.7x too
+high** — which matters directly to the outbound channel ceiling in `D21`, since it
+would count orphans against a company's limit.
+
+## The question the orchestrator asked: does the fix clear the existing ones?
+
+**No. It only stops new ones.** There is already a natural experiment on the box
+that settles it:
+
+> `fs-xml-api` was restarted **2026-09-22 10:55:10**. Real wedged sessions created
+> **19, 20 and 21 September** are still alive on 23 September.
+
+A restart of the dialplan generator has already happened since those sessions
+formed and cleared **none** of them. That is the control, and it is conclusive:
+`dialplan_service.py` decides what a dialplan says at call setup, so a change to
+it cannot reach a session that is already inside a running application.
+
+FreeSWITCH itself has not restarted (uptime 12d 18h), and restarting it *would*
+clear them — by dropping every call on the platform. That is not a fix.
+
+**So clearing the existing 17 needs its own separately-approved step**, and the
+owner should know that going in. `stuck_channel_reaper.py` exists for exactly
+this, is off by default, needs `--reap`, and shares its `classify()` with the
+detector so what is reported and what is acted on cannot drift. **A reaped call
+cannot be restored**, so it needs the owner's explicit yes on its own — not as a
+rider on the deploy approval.
