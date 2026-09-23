@@ -533,6 +533,16 @@ table.g.clist th:nth-child(7){white-space:normal}
 .clist td:nth-child(3){min-width:134px}
 .clist td:nth-child(3) .sub{white-space:nowrap}
 @media (max-width:1340px){.clist td:nth-child(3){min-width:118px}.clist td:nth-child(3) .sub{white-space:normal}}
+.campsw{display:inline-flex}
+.campsw>.btn{gap:8px}
+.campsw .menu{min-width:290px;top:40px}
+.campsw .menu.up{top:auto;bottom:40px}
+.campsw .mi{align-items:flex-start;padding:9px 10px}
+.campsw .mi.on{background:var(--accent-bg);color:var(--accent)}
+.campsw .mi.on svg{color:var(--accent)}
+.mi-sp{width:15px;flex:none}
+.mi-n{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mi-s{font-size:11.5px;font-weight:600;color:var(--ink-3)}
 
 </style>
 </head>
@@ -686,7 +696,7 @@ const ME={duty:'on',br:'',dutyT:7394,brT:0,joined:2,lead:0,previewT:30,waitT:0,t
 const MYCAMPS=[2,1,0,4];
 
 /* ---------- state ---------- */
-const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false,csk:'',csd:'asc',rowmenu:null};
+const S={cbf:'due',role:'admin',scene:'list',step:1,tab:'overview',ltab:'lists',rtab:'summary',ptab:'script',lstat:'all',lmode:'all',ltabs:'campaigns',wsTab:'run',sel:0,live:true,locked:'',wmode:'Predictive',modal:null,pressing:false,csk:'',csd:'asc',rowmenu:null,campmenu:false};
 const ROLES=[['admin','Admin'],['agent','Agent']];
 const SCENES={
  admin:[['list','Campaigns'],['wizard','New campaign'],['board','Live board'],['lists','Lists & DNC'],['rules','Rules & sequences'],['reports','Reports'],['settings','Company settings'],['perms','Who can do what'],['map','Feature map']],
@@ -809,7 +819,7 @@ function aBoard(){
   history:card('The record','<div class="tbl"><table class="g" style="min-width:0"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>'+HIST.filter(h=>h.camp===c.id).map(h=>'<tr><td class="mono">'+h.t+'</td><td>'+h.who+'</td><td>'+h.what+'</td><td>'+h.det+'</td></tr>').join('')+'<tr><td class="mono">21 Sep 17:02</td><td>Admin</td><td>Settings changed (3 fields)</td><td>wrapup_time 60 → 30 · …</td></tr><tr><td class="mono">21 Sep 16:40</td><td>Admin</td><td>Created</td><td>from a copy of “Q2 Renewals”</td></tr></tbody></table></div><div class="note">Today the platform keeps no log of starts, pauses and stops '+GAP+'; this design records them — press Pause or Start and a row appears here.</div>')
  };
  const act=c.mode==='Inbound'?'':c.st==='run'?btn('Pause','toggle-'+S.sel,'','pause'):c.st==='done'?'':btn('Start','toggle-'+S.sel,'primary','play');
- return '<div class="ph"><div><div class="eyebrow"><a href="#" data-go="list">Campaigns</a> › '+c.n+'</div><h1>'+c.n+' '+pill(stCls[c.st],stWord[c.st])+'</h1><p>'+c.mode+' · '+c.q+' · 22 – 30 Sep (Asia/Kolkata) · Now '+now().slice(0,5)+' IST · '+health(c)+'</p></div><div class="acts"><div class="seg">'+CAMPS.map((x,i)=>'<button data-set="sel='+i+'" aria-pressed="'+(S.sel===i)+'" title="'+esc(x.n)+'">'+x.n.split(' ')[0]+'</button>').join('')+'</div>'+act+(c.st!=='done'&&c.mode!=='Inbound'?btn('Stop','stop-'+S.sel,'danger','stop'):'')+btn('Reset results','reset-'+S.sel,'','redial')+btn('Settings','edit-'+S.sel,'','edit')+'</div></div>'+
+ return '<div class="ph"><div><div class="eyebrow"><a href="#" data-go="list">Campaigns</a> › '+c.n+'</div><h1>'+c.n+' '+pill(stCls[c.st],stWord[c.st])+'</h1><p>'+c.mode+' · '+c.q+' · 22 – 30 Sep (Asia/Kolkata) · Now '+now().slice(0,5)+' IST · '+health(c)+'</p></div><div class="acts"><div class="rowmenu campsw"><button class="btn" data-act="campmenu" aria-haspopup="true" aria-expanded="'+(S.campmenu?'true':'false')+'" title="Show a different campaign">'+I('swap')+'Switch campaign'+'</button>'+(S.campmenu?'<div class="menu" role="menu">'+CAMPS.map((x,i)=>'<button class="mi'+(S.sel===i?' on':'')+'" data-set="sel='+i+'">'+(S.sel===i?I('check'):'<span class="mi-sp"></span>')+'<span class="mi-n">'+esc(x.n)+'<span class="mi-s">'+x.mode+' · '+stWord[x.st]+'</span></span></button>').join('')+'</div>':'')+'</div>'+act+(c.st!=='done'&&c.mode!=='Inbound'?btn('Stop','stop-'+S.sel,'danger','stop'):'')+btn('Reset results','reset-'+S.sel,'','redial')+btn('Settings','edit-'+S.sel,'','edit')+'</div></div>'+
  '<div class="kpis">'+kpi('Remaining',fmtN(remaining(c)),'of '+fmtN(c.total))+kpi('Attempted',fmtN(c.att),inflight.length+' in flight now')+kpi('Connected',fmtN(c.con),pct(c.con,c.att)+' % connect','ok')+kpi('No answer',fmtN(c.na),'busy '+c.busy)+kpi('Machine',c.mach,'message left')+kpi('Abandon rate',abr(c)+' %','cap '+(c.cap||3)+' %',abr(c)>(c.cap||3)?'bad':'ok')+kpi('Dialling ahead',c.cpa?c.cpa+'×':'—',(c.lines||0)+' lines')+kpi('Agents',cnt('idle')+' idle of '+ag.length,cnt('call')+' on call · '+cnt('wrap')+' wrapping')+'</div>'+
  '<div class="tabs2">'+tabs.map(t=>'<button data-set="tab='+t[0]+'" aria-pressed="'+(S.tab===t[0])+'">'+t[1]+'</button>').join('')+'</div>'+body[S.tab];
 }
@@ -1100,7 +1110,7 @@ function addHist(camp,what,det){ HIST.unshift({camp:CAMPS[camp].id,t:now().slice
 
 /* ---------- actions ---------- */
 function act(a){
- const [k,arg]=a.split(/-(.+)/); if(k!=='menu') S.rowmenu=null; const i=arg!==undefined&&!isNaN(+arg)?+arg:null;
+ const [k,arg]=a.split(/-(.+)/); if(k!=='menu') S.rowmenu=null; if(k!=='campmenu') S.campmenu=false; const i=arg!==undefined&&!isNaN(+arg)?+arg:null;
  switch(k){
   case 'close': S.modal=null; break;
   case 'toggle': { const c=CAMPS[i]; if(c.st==='run'){ c.st='paused'; addHist(i,'Paused','by '+(S.role==='admin'?'Admin':'supervisor')); toast(c.n+' paused. Settings are unlocked.'); } else { S.modal={k:'preflight',i}; } break; }
@@ -1113,6 +1123,7 @@ function act(a){
   case 'reset': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign before resetting its results.'); else { Object.assign(c,{att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0}); toast('Results reset. Call logs and recordings are kept.'); } break; }
   case 'del': { const c=CAMPS[i]; if(c.st==='run') toast('Pause the campaign first, then delete it.'); else if(i<6) toast('Demo campaigns cannot be deleted — copy one and delete the copy.'); else { CAMPS.splice(i,1); toast('Deleted.'); } break; }
   case 'menu': S.rowmenu=S.rowmenu===i?null:i; break;
+  case 'campmenu': S.campmenu=!S.campmenu; break;
   case 'sort': S.csd=S.csk===arg&&S.csd==='asc'?'desc':'asc'; S.csk=arg; break;
  case 'bulkpause': CAMPS.forEach(c=>{ if(c.st==='run'&&c.mode!=='Inbound') c.st='paused'; }); toast('Every running outbound campaign paused.'); break;
   case 'create': { const nm='New '+S.wmode.toLowerCase()+' campaign '+(CAMPS.length-5); CAMPS.push({id:Date.now(),n:nm,mode:S.wmode,q:'Sales South · 7303',list:'Renewals Sep',total:1850,att:0,con:0,na:0,mach:0,busy:0,ab:0,dnc:0,skip:0,st:'new',prio:3,lines:20,cpa:1.4,cap:3,team:6}); S.scene='list'; S.lstat='all'; S.lmode='all'; S.ltabs='campaigns'; toast('Created “'+nm+'”. Press Start when you are ready.'); break; }
@@ -1189,9 +1200,9 @@ document.addEventListener('click',e=>{
  const close=t.closest('[data-close]'); if(close&&t===close){ S.modal=null; renderModal(); return; }
  const a=t.closest('a'); if(a&&a.getAttribute('href')==='#') e.preventDefault();
  const set=t.closest('[data-set]');
- if(set){ const [k,v]=set.dataset.set.split('='); if(k==='pvscen'){ PV.scenario=v; paintMain(true); return; } if(k==='role'){ S.role=v; S.scene=SCENES[v][0][0]; } else S[k]=(k==='step'||k==='sel')?+v:v; render(); return; }
+ if(set){ S.campmenu=false; const [k,v]=set.dataset.set.split('='); if(k==='pvscen'){ PV.scenario=v; paintMain(true); return; } if(k==='role'){ S.role=v; S.scene=SCENES[v][0][0]; } else S[k]=(k==='step'||k==='sel')?+v:v; render(); return; }
  const g=t.closest('[data-go]');
- if(g&&!t.closest('button[data-act]')){ S.rowmenu=null; const parts=g.dataset.go.split('|'); if(parts.some(p=>p.startsWith('role='))){ S.role=parts.find(p=>p.startsWith('role=')).split('=')[1]; } S.scene=parts[0]; parts.slice(1).forEach(p=>{ const [k,v]=p.split('='); if(k!=='role') S[k]=(k==='step'||k==='sel')?+v:v; }); if(S.scene==='board'&&S.tab==='') S.tab='overview'; if(S.role==='agent'){ const want={preview:2,inbound:4}[S.scene]; if(want!==undefined&&ME.joined!==want){ ME.joined=want; if(want===2) pvGo('fetch'); } if(S.scene==='wait'&&(ME.joined<0||['Preview','Inbound'].includes(CAMPS[ME.joined].mode))) ME.joined=0; if(S.scene==='inbound'){ IN.phase='idle'; IN.t=0; } }
+ if(g&&!t.closest('button[data-act]')){ S.rowmenu=null; S.campmenu=false; const parts=g.dataset.go.split('|'); if(parts.some(p=>p.startsWith('role='))){ S.role=parts.find(p=>p.startsWith('role=')).split('=')[1]; } S.scene=parts[0]; parts.slice(1).forEach(p=>{ const [k,v]=p.split('='); if(k!=='role') S[k]=(k==='step'||k==='sel')?+v:v; }); if(S.scene==='board'&&S.tab==='') S.tab='overview'; if(S.role==='agent'){ const want={preview:2,inbound:4}[S.scene]; if(want!==undefined&&ME.joined!==want){ ME.joined=want; if(want===2) pvGo('fetch'); } if(S.scene==='wait'&&(ME.joined<0||['Preview','Inbound'].includes(CAMPS[ME.joined].mode))) ME.joined=0; if(S.scene==='inbound'){ IN.phase='idle'; IN.t=0; } }
  if(S.scene==='wait') ME.waitT=0; render(); return; }
  const b=t.closest('[data-act]'); if(b&&!b.disabled){ act(b.dataset.act); return; }
  const nav=t.closest('[data-nav]'); if(nav){ const n=nav.dataset.nav; if(n==='Interactions'){ S.scene=S.role==='admin'?'list':'work'; render(); } else if(n==='Settings'){ if(S.role==='admin'){ S.scene='settings'; render(); } else { S.scene='locked'; S.locked='Settings & rules'; render(); } } else toast(n+' is outside the Campaign prototype.'); return; }
@@ -1202,7 +1213,7 @@ document.addEventListener('click',e=>{
  const ch=t.closest('.chip'); if(ch&&!t.closest('.demo')){ ch.parentElement.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===ch)); return; }
  const sb=t.closest('.seg button'); if(sb){ sb.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===sb)); return; }
  const cb=t.closest('input[type=checkbox]'); if(cb){ e.stopPropagation(); return; }
- if(S.rowmenu!==null&&!t.closest('.rowmenu')){ S.rowmenu=null; paintMain(true); }
+ if((S.rowmenu!==null||S.campmenu)&&!t.closest('.rowmenu')){ S.rowmenu=null; S.campmenu=false; paintMain(true); }
  const any=t.closest('.btn,.iconbtn'); if(any&&!any.disabled){ toast((any.title||any.textContent.trim())+' — opens in the product.'); }
 });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&S.modal){ S.modal=null; renderModal(); } if((e.key==='Enter'||e.key===' ')&&e.target.matches('[tabindex="0"]')){ e.preventDefault(); e.target.click(); } });
