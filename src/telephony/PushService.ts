@@ -33,12 +33,30 @@ let cachedVoipToken = '';
    Apple, never through Firebase. A top-level import would therefore crash on
    iOS at startup, reaching for a module that is not in the binary. Required
    lazily, and only on Android. */
-function fcm() {
+let fcmWarned = false;
+function fcm(): any | null {
   if (Platform.OS !== 'android') {
     return null;
   }
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-firebase/messaging').default;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@react-native-firebase/messaging').default;
+  } catch {
+    /* Firebase is not configured in this build — no google-services.json, so
+       the native side is not initialised. That is a legitimate state: Android
+       cannot be woken for a call until the inbound-call push link in
+       backend-link/ is applied anyway, so a test build ships without it.
+
+       Degrading here rather than throwing matters because this runs at module
+       scope from index.js, before React has mounted. An exception here is not
+       a broken feature, it is an app that will not start. The Me screen
+       already tells the person their phone cannot ring. */
+    if (!fcmWarned) {
+      fcmWarned = true;
+      console.warn('Firebase messaging unavailable; this phone cannot be woken for calls.');
+    }
+    return null;
+  }
 }
 
 const readCallPayload = (raw: any): CallPushPayload | null => {
