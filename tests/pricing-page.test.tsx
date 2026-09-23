@@ -280,6 +280,22 @@ test('the AI tab sells on a conversation: no plan cards, no price, and a way to 
   assert.ok(/Talk to sales/.test(html), 'there is no way to talk to sales');
 });
 
+test('every class the AI band uses has a style rule', () => {
+  /* The band once shipped unstyled - its markup came across, its CSS did not,
+     and every render test still passed because they read markup. This reads
+     the stylesheet. */
+  const fs = require('node:fs');
+  const path = require('node:path');
+  /* The runner compiles this file into a temp dir but runs it with cwd at the repo root. */
+  const root = process.cwd();
+  const css = fs.readFileSync(path.join(root, 'src/pages/pricing/pricing.css'), 'utf8');
+  const tsx = fs.readFileSync(path.join(root, 'src/pages/pricing/ai-agent-band.tsx'), 'utf8');
+  const used = [...new Set([...tsx.matchAll(/className="([^"]+)"/g)].flatMap(([, c]) => c.split(/\s+/)).filter((c) => c.startsWith('pp-')))];
+  assert.ok(used.length > 5, 'found too few classes to be reading the band');
+  const missing = used.filter((c) => !new RegExp(`\\.${c.replace(/-/g, '\\-')}(?![\\w-])`).test(css));
+  assert.deepEqual(missing, [], `unstyled: ${missing.join(', ')}`);
+});
+
 test('the AI tab promises chat, never calls or live transcripts', () => {
   const html = render(live, tab('AI'));
   const band = html.slice(html.indexOf('pp-band'));
