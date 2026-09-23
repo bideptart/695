@@ -87,6 +87,8 @@ textarea{resize:vertical;min-height:62px;line-height:1.45}
 .pill.pass{background:var(--ok-bg);color:var(--ok)} .pill.fail{background:var(--bad-bg);color:var(--bad)}
 .pill.block{background:var(--warn-bg);color:var(--warn)}
 .pill.known{background:var(--warn-bg);color:var(--warn)}
+.cbtn{border:1px solid var(--line-strong);background:var(--surface);border-radius:8px;padding:3px 9px;font:inherit;font-size:11.5px;font-weight:700;color:var(--ink-3);cursor:pointer;white-space:nowrap}
+.cbtn:hover{border-color:var(--accent);color:var(--accent)}
 .cbody{padding:0 14px 14px;border-top:1px solid var(--line-2);margin-top:2px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .lbl{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:5px}
 ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
@@ -119,12 +121,13 @@ ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
 .jump a{font-size:12px;font-weight:700;text-decoration:none;background:var(--sunken);color:var(--ink-2);border-radius:99px;padding:5px 11px}
 .jump a:hover{background:var(--accent-bg);color:var(--accent)}
 @media (max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cbody{grid-template-columns:1fr}}
-@media print{.topbar,.toolbar,.upload,.sbtn,.jump,.shot button{display:none!important}.case{break-inside:avoid}.cbody{display:block}}
+@media print{.topbar,.toolbar,.upload,.sbtn,.jump,.shot button,.cbtn{display:none!important}.case{break-inside:avoid}.cbody{display:block}}
 </style>
 <div class="topbar"><div class="in">
  <div class="brand"><span class="dot"></span>__TITLE__</div>
  <span class="grow"></span>
  <div class="who"><label for="tester">Tester</label><input type="text" id="tester" placeholder="Your name"></div>
+ <button class="btn" id="copyall" title="Copy every test case shown">Copy</button>
  <button class="btn" id="print">Print</button>
  <button class="btn" id="theme">Dark</button>
 </div></div>
@@ -298,6 +301,7 @@ function paint(){
       out.push('<details class="case s-'+st+'" data-id="'+esc(c.id)+'"'+(S.open.has(c.id)?' open':'')+'>'+
       '<summary class="chead"><span class="cid">'+esc(c.id)+'</span>'+
       '<span class="ctitle">'+esc(c.title)+(c.where?'<span class="cwhere">'+esc(c.where)+'</span>':'')+'</span>'+
+      '<button class="cbtn" data-copy="'+esc(c.id)+'" title="Copy this test case">Copy</button>'+
       (c.known?'<span class="pill known">Known issue</span>':'')+
       (shots.length?'<span class="pill new">'+shots.length+' picture'+(shots.length>1?'s':'')+'</span>':'')+
       '<span class="pill '+st+'">'+WORD[st]+'</span></summary>'+
@@ -324,11 +328,53 @@ function paint(){
     if (ta) { ta.value = keep.v; ta.focus(); try { ta.setSelectionRange(keep.s, keep.s); } catch(e){} }
   }
 }
+function caseText(c){
+  const r = S.res[c.id] || {}, st = statusOf(c.id), shots = (S.shots[c.id]||[]).length;
+  const L = [c.id + ' — ' + c.title];
+  if (c.where) L.push('Where: ' + c.where);
+  L.push('What to do:');
+  c.steps.forEach((s,i)=>L.push('  ' + (i+1) + '. ' + s));
+  L.push('What should happen: ' + c.expected);
+  if (c.known) L.push('Already known: ' + c.known);
+  L.push('Result: ' + WORD[st] + (r.at ? ' (' + fmt(r.at) + (r.by ? ' by ' + r.by : '') + ')' : ''));
+  if (r.note) L.push('Notes: ' + r.note);
+  if (shots) L.push('Pictures: ' + shots);
+  return L.join('\n');
+}
+function planText(list){
+  const counts = { pass:0, fail:0, block:0, new:0 };
+  CASES.forEach(c=>counts[statusOf(c.id)]++);
+  const head = [document.title, location.href,
+    'Copied ' + new Date().toLocaleString(),
+    'Passed ' + counts.pass + ' · Failed ' + counts.fail + ' · Blocked ' + counts.block + ' · Not run ' + counts.new + ' · ' + CASES.length + ' test cases in total', ''];
+  const body = [];
+  for (const g of GROUPS) {
+    const cs = g.cases.filter(c=>list.includes(c.id));
+    if (!cs.length) continue;
+    body.push('=== ' + g.id + ' ' + g.name + ' ===', '');
+    cs.forEach(c=>{ body.push(caseText(c), ''); });
+  }
+  return head.concat(body).join('\n');
+}
+async function copyText(text, msg){
+  try { await navigator.clipboard.writeText(text); toast(msg); return; } catch(e){}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    toast(msg);
+  } catch(e){ toast('Could not copy. Select the text and press Ctrl and C.'); }
+}
 function fmt(iso){ try { const d=new Date(iso); return d.toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); } catch(e){ return iso; } }
 let toastT;
 function toast(msg){ let t=document.querySelector('.toast'); if(!t){ t=document.createElement('div'); t.className='toast'; document.body.appendChild(t);} t.textContent=msg; clearTimeout(toastT); toastT=setTimeout(()=>t.remove(),2600); }
 
 document.addEventListener('click', e=>{
+  const cp = e.target.closest('[data-copy]');
+  if (cp) { e.preventDefault(); e.stopPropagation();
+    const c = CASES.find(x=>x.id===cp.dataset.copy);
+    if (c) copyText(caseText(c), 'Test case ' + c.id + ' copied.');
+    return; }
   const sb = e.target.closest('.sbtn');
   if (sb) { const id = sb.closest('.case').dataset.id; const k = sb.dataset.st; writeResult(id, { status: k==='clear' ? 'new' : k }); return; }
   const del = e.target.closest('[data-del]');
@@ -360,6 +406,10 @@ document.getElementById('expand').addEventListener('click', ()=>{
   S.open = new Set(openAll ? CASES.map(c=>c.id) : []);
   document.getElementById('expand').textContent = openAll ? 'Close all' : 'Open all';
   paint();
+});
+document.getElementById('copyall').addEventListener('click', ()=>{
+  const shownIds = CASES.filter(shown).map(c=>c.id);
+  copyText(planText(shownIds), shownIds.length + ' test case' + (shownIds.length===1?'':'s') + ' copied.');
 });
 document.getElementById('print').addEventListener('click', ()=>window.print());
 document.getElementById('theme').addEventListener('click', ()=>{
