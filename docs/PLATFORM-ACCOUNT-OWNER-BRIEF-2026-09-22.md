@@ -163,6 +163,15 @@ metering repository this morning, after the confirmed commit — they are
 written out, one host and one rollback per line, none run:
 `backend-patches/platform-account/deploy-steps/DEPLOY-COMMANDS.md`.
 
+## 23 September, later — the branch to hand over
+
+The branch this programme was built on turned out to carry other work from the
+branch it was cut from on 21 September, including one commit that deletes 176
+files the shared code still has. So the handover is now a **clean branch**,
+`build/platform-account-clean-20260923`: the shared code plus only this
+programme's own files. The shared code's own quality gate passes on it. The
+older branch stays on GitHub as the audit trail and must not be merged.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
