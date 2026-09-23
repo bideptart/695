@@ -378,7 +378,10 @@ QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V2: which contact centre is this a
                 Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []),
                 scope
             );
-            if (options.queueMode === "required") {
+            /* "required-or-create" is "required" plus one named exception. Mirrors
+               decideQueueWrite in the website's src/lib/contact-center-roles.ts,
+               which is the tested half. */
+            if (options.queueMode === "required" || options.queueMode === "required-or-create") {
                 const named = mcmCleanQueueUuids(Array.isArray(mcmAskedQueue) ? mcmAskedQueue : (mcmAskedQueue ? [mcmAskedQueue] : []));
                 /* A write that names no queue is a caller bug, not a permission.
                    Refusing it is what stops a company-wide answer by omission.
@@ -395,11 +398,31 @@ QUEUE_BRANCH = r"""        /* MCM_QUEUE_SCOPE_V2: which contact centre is this a
                    middleware rather than by reading it. */
                 const mcmRouteNamesAPerson = Boolean(options.target);
                 if (!named.length && !(mcmRouteNamesAPerson && isSelf)) {
-                    return res.status(422).json({
-                        success: false,
-                        message: "Say which contact centre this is about.",
-                        permission: asked_key_for_log,
-                    });
+                    /* THE OTHER exception, added 23 September 2026 after this
+                       refusal made creating a contact centre impossible for
+                       everybody, the account owner included. A creation CANNOT
+                       name a queue - the queue does not exist until the handler
+                       writes it - so on a create-or-edit route "names nothing"
+                       is the create, and it is decided on reach instead:
+                       company-wide may create, queue-scoped may not. Every
+                       other route keeps the 422, because there "names nothing"
+                       still has no honest reading. */
+                    if (options.queueMode === "required-or-create") {
+                        if (!scope.companyWide) {
+                            return res.status(403).json({
+                                success: false,
+                                message: "You can change your own contact centres, but not create a new one.",
+                                permission: asked_key_for_log,
+                            });
+                        }
+                    }
+                    else {
+                        return res.status(422).json({
+                            success: false,
+                            message: "Say which contact centre this is about.",
+                            permission: asked_key_for_log,
+                        });
+                    }
                 }
                 if (named.length && !scope.companyWide && (!answerAbout || !answerAbout.length)) {
                     return res.status(403).json({
@@ -576,7 +599,10 @@ def patch_guard(source: str) -> str:
 
 CALL_QUEUE_PLAN = [
     # --- configuration -----------------------------------------------------
-    ('post("/save"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
+    # One route, two actions: a body with `uuid` changes a queue, a body without
+    # one creates it. "required" refuses a body that names nothing, which made
+    # creating a contact centre impossible - see the mode's comment in the guard.
+    ('post("/save"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required-or-create"'),
     ('delete("/remove"', "queue.configure", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
     ('post("/info"', "queue.view", 'queue: (req) => (req.body || {}).uuid, queueMode: "required"'),
     ('post("/list"', "queue.view", 'queue: (req) => (req.body || {}).queue_uuids, queueMode: "filter"'),

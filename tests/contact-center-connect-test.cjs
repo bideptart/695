@@ -484,7 +484,7 @@ eq(ROUTE_GUARD_PLAN.length, 32, '9.2 and the plan has exactly as many rows as th
 for (const row of ROUTE_GUARD_PLAN) {
   ok(typeof row.plan.key === 'string' && row.plan.key.length > 0,
     `9.3 ${row.path} names a permission key`);
-  ok(['required', 'filter', 'none'].includes(row.plan.queueMode),
+  ok(['required', 'required-or-create', 'filter', 'none'].includes(row.plan.queueMode),
     `9.4 ${row.path} states how the queue is read`);
   ok(typeof row.because === 'string' && row.because.length > 20,
     `9.5 ${row.path} says why in a sentence a reviewer can disagree with`);
@@ -505,11 +505,25 @@ const WRITES = [
   '/api/call-queue/workforce/timeoff/request',
   '/api/tenant/queue-alerts/save',
 ];
+/* `save` is the one route that legitimately means two things: it creates a
+   contact centre and it changes one. A creation cannot name a queue, so plain
+   `required` refused every creation - nobody could create a contact centre at
+   all. It is the ONLY row allowed to say so, and 9.7b is what keeps that
+   exception from spreading to the rest by copy and paste. */
+const CREATE_OR_EDIT = '/api/call-queue/save';
 for (const path of WRITES) {
   const row = ROUTE_GUARD_PLAN.find((r) => r.path === path);
   ok(row, `9.6 ${path} is in the plan`);
-  eq(row.plan.queueMode, 'required', `9.7 ${path} WRITES, so it must name a queue and be refused without one`);
+  if (path === CREATE_OR_EDIT) {
+    eq(row.plan.queueMode, 'required-or-create',
+      `9.7 ${path} both CREATES and CHANGES, so naming no queue means "create"`);
+  } else {
+    eq(row.plan.queueMode, 'required', `9.7 ${path} WRITES, so it must name a queue and be refused without one`);
+  }
 }
+eq(ROUTE_GUARD_PLAN.filter((r) => r.plan.queueMode === 'required-or-create').map((r) => r.path),
+  [CREATE_OR_EDIT],
+  '9.7b and it is the ONLY route allowed to mean "create" - one exception, not a habit');
 
 /* The four unguarded agent-analytics routes the work order names, each now
    carrying the key its guarded neighbour already carries. */

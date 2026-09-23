@@ -1307,6 +1307,126 @@ export const queuesToAnswerAbout = (
 };
 
 /* ------------------------------------------------------------------------ */
+/* Writing: one route, two actions                                           */
+/* ------------------------------------------------------------------------ */
+
+/** How a WRITE names its contact centre. */
+export type QueueWriteMode =
+  /** The body always names the queue being written to. */
+  | 'required'
+  /** The body names the queue when changing one, and names none when creating one. */
+  | 'required-or-create';
+
+export type QueueWriteOutcome =
+  /** The body named a queue the caller reaches. */
+  | 'named'
+  /** The body named none, and this route is allowed to mean "create". */
+  | 'creating'
+  /** The body named none because the caller is acting on themselves. */
+  | 'self-action'
+  /** The body named none on a route where that cannot mean anything. */
+  | 'queue-not-named'
+  /** The body named a queue outside the caller's reach. */
+  | 'not-attached-to-queue'
+  /** A create, by somebody who only reaches particular contact centres. */
+  | 'create-needs-company-wide';
+
+export interface QueueWriteDecision {
+  ok: boolean;
+  /** The HTTP status the guard should answer with. 200 means "call the handler". */
+  status: 200 | 403 | 422;
+  outcome: QueueWriteOutcome;
+  /** Plain English, for the person who sees the toast. */
+  message?: string;
+  /** What the handler may touch. `null` is every queue; `[]` is none. */
+  scope: string[] | null;
+}
+
+/**
+ * May this write go ahead, and about which contact centres?
+ *
+ * **THE DEFECT THIS EXISTS FOR — 23 September 2026.** `POST /api/call-queue/save`
+ * is one route doing two jobs: it creates a contact centre and it changes one.
+ * It was given `queueMode: "required"`, which answers 422 "Say which contact
+ * centre this is about." to any body naming no queue. A creation cannot name
+ * one — the queue does not exist until the handler writes it — so **no queue
+ * could be created by anybody, including the account owner**, from the moment
+ * the guard went on. Editing was unaffected, which is why it read as working.
+ * Reproduced against the guard file the live process loaded
+ * (`/var/www/prod/default-api/dist/middlewares/WorkdayPermissionGuard.js` on
+ * 104.194.8.181): a create-shaped body answered 422 and an edit-shaped body
+ * reached the handler, the pair being the point.
+ *
+ * The refusal itself was right for every OTHER write. "Names nothing" must not
+ * silently become "every queue in the company" — that is the leak the whole
+ * lane exists to close. So the fix is not to weaken `required`; it is to say
+ * out loud which route can legitimately name nothing, and to decide THAT case
+ * on its own terms:
+ *
+ *   * a caller whose reach is company-wide (ADMIN, and MANAGER by the stated
+ *     gap above) may create — there is no narrower scope to check against,
+ *     because nothing exists yet;
+ *   * a caller who reaches only particular contact centres may NOT create a
+ *     new one. Creating is a company-level act, and letting it through would
+ *     be exactly the "company-wide answer by omission" this guard refuses
+ *     everywhere else. A contact-centre admin still changes the queues they
+ *     are attached to, which is what their role says.
+ *
+ * `scope` is what the handler may touch, and `null` is NOT `[]`: null means
+ * every queue, `[]` means none. A handler that treats them as the same reopens
+ * the gap.
+ */
+export const decideQueueWrite = (
+  asked: unknown,
+  effective: EffectiveQueueScope,
+  mode: QueueWriteMode,
+  options?: { routeNamesAPerson?: boolean; isSelf?: boolean },
+): QueueWriteDecision => {
+  const named = cleanQueueUuids(Array.isArray(asked) ? asked : asked ? [asked] : []);
+  const answerAbout = queuesToAnswerAbout(named, effective);
+
+  if (!named.length) {
+    /* Changing your own duty names no contact centre and must not start
+       needing one. Both halves are required: a route that configures no
+       `target` at all is not a self-action, however it is called. */
+    if (options?.routeNamesAPerson && options?.isSelf) {
+      return { ok: true, status: 200, outcome: 'self-action', scope: answerAbout };
+    }
+    if (mode === 'required-or-create') {
+      if (!effective?.companyWide) {
+        return {
+          ok: false,
+          status: 403,
+          outcome: 'create-needs-company-wide',
+          message: 'You can change your own contact centres, but not create a new one.',
+          scope: answerAbout,
+        };
+      }
+      return { ok: true, status: 200, outcome: 'creating', scope: answerAbout };
+    }
+    return {
+      ok: false,
+      status: 422,
+      outcome: 'queue-not-named',
+      message: 'Say which contact centre this is about.',
+      scope: answerAbout,
+    };
+  }
+
+  if (!effective?.companyWide && (!answerAbout || !answerAbout.length)) {
+    return {
+      ok: false,
+      status: 403,
+      outcome: 'not-attached-to-queue',
+      message: 'That contact centre is not one of yours.',
+      scope: answerAbout,
+    };
+  }
+
+  return { ok: true, status: 200, outcome: 'named', scope: answerAbout };
+};
+
+/* ------------------------------------------------------------------------ */
 /* The guard — extending the one that exists, not writing a second           */
 /* ------------------------------------------------------------------------ */
 
@@ -1336,12 +1456,14 @@ export interface QueueGuardOptions {
   /** Which body field names the contact centre, as a path a patch can emit. */
   queueFrom?: string;
   /**
-   * `required`  the request must name a queue the caller reaches, else 403.
-   * `filter`    the request names none, and the ANSWER is narrowed instead
-   *             (`queuesToAnswerAbout`). A list route, not a write.
-   * `none`      company-level: the queue is not part of the decision.
+   * `required`         the request must name a queue the caller reaches, else 403.
+   * `required-or-create` the same, EXCEPT that naming no queue means the
+   *                    caller is creating one. See `decideQueueWrite`.
+   * `filter`           the request names none, and the ANSWER is narrowed instead
+   *                    (`queuesToAnswerAbout`). A list route, not a write.
+   * `none`             company-level: the queue is not part of the decision.
    */
-  queueMode: 'required' | 'filter' | 'none';
+  queueMode: QueueWriteMode | 'filter' | 'none';
   /** The key that applies when the request names somebody other than the caller. */
   othersKey?: string;
   /** Which body field names the person being acted on. */
@@ -1374,8 +1496,8 @@ export interface RouteGuardPlan extends RouteGuardRow {
 export const ROUTE_GUARD_PLAN: RouteGuardPlan[] = [
   /* --- configuration: create, change, delete a contact centre ----------- */
   { method: 'POST', path: '/api/call-queue/save', guard: 'report-mode', capability: 'queue.configure', queueScoped: false,
-    plan: { key: 'queue.configure', queueFrom: 'body.uuid', queueMode: 'required' },
-    because: 'Editing names a queue. Creating names none, so the guard falls back to the role default and the handler stamps the creator\'s scope; report mode refuses nobody today.' },
+    plan: { key: 'queue.configure', queueFrom: 'body.uuid', queueMode: 'required-or-create' },
+    because: 'One route for two actions. Editing names the queue it edits; creating names none, because the queue does not exist yet. `required` refuses a body that names nothing, so on this route alone it refused every creation - see decideQueueWrite.' },
   { method: 'DELETE', path: '/api/call-queue/remove', guard: 'report-mode', capability: 'queue.configure', queueScoped: false,
     plan: { key: 'queue.configure', queueFrom: 'body.uuid', queueMode: 'required' },
     because: 'Deleting a contact centre always names the one it deletes. There is no reading of this route where a queue is absent.' },
