@@ -97,6 +97,7 @@ Order from `pa3-delivery/DEPLOY-ORDER.md`. Go toolchain for any rebuild-check: `
 
 | # | Host | Command | Rollback |
 |---|---|---|---|
+| G0 | 215 | **Done 23 Sep (TESTED, not CONFIRMED):** build staged at `/home/ucaas/pa-console-build-20260923/dist/` — 19 files, `MANIFEST.sha256`, `BUILD-INFO.txt` (worktree `82a45ac`, `VITE_PLATFORM_API_BASE_URL` set, reference-vendor grep 0 with control 7, 564 tests). Built in a fresh worktree because `/home/ucaas/wt-admin-portal-platform` had been switched to another session's branch. Re-verify `sha256sum -c MANIFEST.sha256` before G2 | n/a |
 | G1 | 215 | `cd /home/ucaas/wt-admin-portal-platform && npx vite build --mode unified` with `VITE_PLATFORM_API_BASE_URL=https://api2.mycountrymobile.com/api/platform/v1` | n/a |
 | G2 | 181 | `cp -a /var/www/admin-unified/dist /var/www/admin-unified/dist.rollback-<stamp>`; `rsync -a --delete dist/ mcm-api-new:/var/www/admin-unified/dist/` | `rsync` the rollback copy back |
 | G3 | browser | a platform_owner signs in (captcha, password, TOTP), opens Staff, Audit log, Invoices, Company 360; a refused route must not sign them out | G2 rollback |
