@@ -19,6 +19,7 @@ next agent finds you instead of rebuilding your work. (Same table as on
 | Area | Branch | Session / who | Claimed | State |
 |---|---|---|---|---|
 | Call charging option A — deduct priced calls from `companies.credits` (extends `charge-ledger.py`; nothing deployed, 181 read-only) | `metering/charge/credits-deduct-20260923` in `bideptart/mcm-backend` (repo `/home/ucaas/UCAAS/mcm-repos/metering`) | voip-engineer subagent, 23 Sep | 23 Sep | CLAIMED — in progress |
+| Block card adding / card payments for the 24 @ucaas.co.in team companies (default-api dist patcher + file-driven list; route, helper, webhook and renewPlanCron guards; nothing deployed, 181 read-only) | `security/block-cards-team-accounts-20260923` | Claude fullstack-engineer, 23 Sep | 2026-09-23 | CLAIMED — build in progress, stops at TESTED; deploy needs owner yes |
 
 ---
 
