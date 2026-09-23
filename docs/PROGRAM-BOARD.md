@@ -10,6 +10,24 @@ research and evidence; they no longer carry authoritative status.
 
 ---
 
+## Claims — who is working on what
+
+**Add your row before your first edit.** A claim is not a lock; it is how the
+next agent finds you instead of rebuilding your work. Remove your row, or mark it
+done, when you stop. Evidence for why this exists:
+`docs/WORK-REGISTER-2026-09-23.md`.
+
+| Area | Branch | Session / who | Claimed | State |
+|---|---|---|---|---|
+| Superadmin architecture & build scope | `docs/superadmin-architecture-20260921` | mycountrymobile-web-fc | 21 Sep | in progress |
+| *(add yours here)* | | | | |
+
+**Unclaimed areas with known collisions** — campaign/dialler, phone & call UI,
+company/roles, and the `release/customer-account-rc2-20260921` branch (13
+worktrees, no named owner). Those need one owner each before more work starts.
+
+---
+
 ## Owner decisions on record (18 Sep 2026)
 
 | Decision | Answer |

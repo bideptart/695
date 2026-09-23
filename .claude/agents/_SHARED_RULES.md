@@ -15,6 +15,47 @@ on 18 September 2026. Read it before you touch anything. In particular:
 These are not suggestions. They come from AGENTS.md and from failures this
 project has already had.
 
+## Before you build — the claim protocol
+
+Measured on 23 September 2026: **111 sessions, 155 worktrees, 13 of them holding
+the same branch, and 1,827 changed files sitting uncommitted on one disk.** Two
+worktrees held byte-identical work. One feature was built twice, three and a half
+hours apart. See `docs/WORK-REGISTER-2026-09-23.md`.
+
+Four steps. About two minutes. Not optional.
+
+**1. Look before you build.**
+
+```
+scripts/before-you-build.sh <the paths you are about to touch>
+```
+
+Fetches both remotes, lists every branch that moved in the last seven days, and
+names every branch that has already touched your files. **If it lists anything,
+read it before you write anything.** That one step would have prevented every
+collision found on 23 September.
+
+**2. Claim the area in writing, before the first edit.** One row in the Claims
+table at the top of `docs/PROGRAM-BOARD.md`. A claim is not a lock — it is how
+the next agent finds you.
+
+**3. One branch per area, pushed on the first commit.** Push before testing, not
+after. If a branch for your area already exists, **work on that branch** instead
+of starting a parallel one.
+
+**4. Before any pull request, prove you are not a duplicate.**
+
+```
+scripts/check-duplicate.sh <your-branch>
+```
+
+Performs a real merge in memory against every recently-moved branch, and writes
+nothing. A conflict means somebody else is in your files. An **add/add** conflict
+means somebody has already built what you built — resolve it with that author
+**before** merging, not after.
+
+---
+
 ## Canon
 - Canonical source: `/home/ucaas/mycountrymobile-web` on server 215 (`134.119.214.215`).
 - Frontend deployed artifacts: `/home/mycountrymobile-web/dist` on 215.
