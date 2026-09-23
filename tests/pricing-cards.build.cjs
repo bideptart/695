@@ -56,6 +56,7 @@ __export(pricing_cards_exports, {
   seatLine: () => seatLine,
   shownOnPricing: () => shownOnPricing,
   showsBillingSwitch: () => showsBillingSwitch,
+  showsPriceList: () => showsPriceList,
   signupBase: () => signupBase,
   signupHref: () => signupHref,
   tierBadge: () => tierBadge,
@@ -354,6 +355,8 @@ var cardColumns = (count, max = 4) => {
   }
   return best;
 };
+var NO_PRICE_LIST = ["AI"];
+var showsPriceList = (product) => !NO_PRICE_LIST.includes(product);
 var pricingTabsFor = (plans) => {
   const shown = (plans || []).filter(shownOnPricing);
   const supportReady = shown.some((plan) => productOf(plan) === "CX");
@@ -464,6 +467,7 @@ var ctasFor = (plan, cycle, base) => {
   seatLine,
   shownOnPricing,
   showsBillingSwitch,
+  showsPriceList,
   signupBase,
   signupHref,
   tierBadge,

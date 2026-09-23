@@ -149,12 +149,19 @@ test('every merchandised product line gets a tab that shows its own plans', () =
      renews, but it is no longer one of the four tabs. The test below pins
      that, so the day it comes back this one fails and says so. */
   const lines: ProductLine[] = ['BUSINESS', 'SELL', 'AI'];
+  /* A priced ladder with no quoted record of its own ends on the synthesised
+     Enterprise rung; the AI tab sells on a quote and shows no price list. */
+  const expected = (line: ProductLine) => {
+    const recs = live.filter((p) => p.product_line === line);
+    const names = recs.map((p) => p.plan_name);
+    if (line === 'AI') return [];
+    return recs.some((p) => p.billing_model === 'QUOTE') ? names : [...names, 'Enterprise'];
+  };
   for (const line of lines) {
     const html = render(live, tab(line));
-    const wanted = live.filter((p) => p.product_line === line).map((p) => p.plan_name);
-    assert.ok(wanted.length, `the fixture has no ${line} plans`);
-    assert.deepEqual([...cardNames(html)].sort(), [...wanted].sort(), `${line} cards`);
-    assert.deepEqual([...columnNames(html)].sort(), [...wanted].sort(), `${line} columns`);
+    assert.ok(live.some((p) => p.product_line === line), `the fixture has no ${line} plans`);
+    assert.deepEqual([...cardNames(html)].sort(), [...expected(line)].sort(), `${line} cards`);
+    assert.deepEqual([...columnNames(html)].sort(), [...expected(line)].sort(), `${line} columns`);
     /* Every line's tab is offered, not only the one being read. */
     for (const other of lines) assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG[other]}`), `${other} tab`);
   }
@@ -181,14 +188,18 @@ test('once Support has a plan, it takes the slot and Contact centre is on no tab
 
 test('a deep link to one plan opens the tab that plan lives in', () => {
   const html = render(live, `?planId=${live.find((p) => p.product_line === 'SELL')!.uuid}`);
-  assert.ok(cardNames(html).every((n) => n.startsWith('Sales dialer')), cardNames(html).join(', '));
+  const names = cardNames(html);
+  assert.equal(names.at(-1), 'Enterprise', 'the ladder should end on its quoted rung');
+  assert.ok(names.slice(0, -1).every((n) => n.startsWith('Sales dialer')), names.join(', '));
 });
 
 test('a plan the admin hid is on no tab', () => {
   const hidden = [standard, pro, { ...enterprise, show_on_pricing: 0 }] as PricingPlan[];
-  assert.deepEqual(cardNames(render(hidden, tab('BUSINESS'))), [
-    'Business phone Standard', 'Business phone Pro',
-  ]);
+  const names = cardNames(render(hidden, tab('BUSINESS')));
+  assert.ok(!names.includes('Business phone Enterprise'), 'the hidden record is still showing');
+  /* The ladder still ends on a quoted rung - the synthesised one - because a
+     priced ladder always does; the admin's hidden record is simply not it. */
+  assert.deepEqual(names, ['Business phone Standard', 'Business phone Pro', 'Enterprise']);
 });
 
 /* --- the quoted column ---------------------------------------------------
@@ -243,11 +254,39 @@ test('the priced columns are the same whether or not a quoted plan is beside the
   assert.equal(withQuote.length, without.length);
   withQuote.forEach((row, i) => {
     assert.equal(row.label, without[i].label);
-    assert.deepEqual(row.cells.slice(0, 2), without[i].cells, `"${row.label}" changed`);
+    assert.deepEqual(row.cells.slice(0, 2), without[i].cells.slice(0, 2), `"${row.label}" changed`);
   });
 });
 
 /* --- the cards still say what the records say ----------------------------- */
+
+/* --- pinned 23 Sep: both of these were live, were dropped by a deploy that
+   should not have touched them, and nothing failed. Now something does. --- */
+
+test('a priced ladder with no quoted record still ends on an Enterprise rung, as a card and a column', () => {
+  const html = render([standard, pro] as PricingPlan[], tab('BUSINESS'));
+  assert.equal(cardNames(html).at(-1), 'Enterprise', cardNames(html).join(', '));
+  assert.equal(columnNames(html).at(-1), 'Enterprise', columnNames(html).join(', '));
+  assert.ok(quotedColumns(html).length >= 1, 'the Enterprise column has no Talk to sales');
+});
+
+test('the AI tab sells on a conversation: no plan cards, no price, and a way to talk to sales', () => {
+  const html = render(live, tab('AI'));
+  const aiNames = live.filter((p) => p.product_line === 'AI').map((p) => p.plan_name);
+  assert.ok(aiNames.length, 'the fixture has no AI plans, so this proves nothing');
+  assert.deepEqual(cardNames(html), [], 'AI plans are being sold as priced cards');
+  assert.deepEqual(columnNames(html), [], 'the AI tab is drawing a comparison table');
+  assert.ok(html.includes('pp-band'), 'the AI band is missing');
+  assert.ok(/Talk to sales/.test(html), 'there is no way to talk to sales');
+});
+
+test('the AI tab promises chat, never calls or live transcripts', () => {
+  const html = render(live, tab('AI'));
+  const band = html.slice(html.indexOf('pp-band'));
+  const text = band.replace(/<[^>]+>/g, ' ');
+  assert.ok(!/answer(s)? every call|voice and chat agents|live transcripts/i.test(text), text.slice(0, 400));
+  assert.ok(/web chat/i.test(text), 'the band no longer says what the agent does');
+});
 
 test('a quoted card asks for a conversation and a priced one sells', () => {
   const html = render(ladder, tab('BUSINESS'));

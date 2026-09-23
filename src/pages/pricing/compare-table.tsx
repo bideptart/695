@@ -22,6 +22,7 @@ import {
   type Cycle,
   type PricingPlan,
   type ProductLine,
+  withEnterprise,
 } from '@/lib/pricing-cards';
 
 const Cell = ({ cell }: { cell: CompareCell }) => {
@@ -53,8 +54,10 @@ const CompareTable = ({
   const navigate = useNavigate();
   const [diffOnly, setDiffOnly] = useState(false);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const shown = plansForProduct(plans || [], product);
-  const table = buildParity(shown, cycle, popularUuid(shown), product);
+  const found = plansForProduct(plans || [], product);
+  /* The quoted rung is a column here too, the way the cards show it. */
+  const shown = withEnterprise(found, product);
+  const table = buildParity(shown, cycle, popularUuid(found), product);
   /* "Only show what differs" hides rows every plan answers the same way. */
   const sections = table.sections
     .map((sec) => ({

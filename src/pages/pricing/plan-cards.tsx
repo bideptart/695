@@ -28,6 +28,8 @@ import {
   priceView,
   seatLine,
   showsBillingSwitch,
+  showsPriceList,
+  withEnterprise,
   tierBadge,
   type Cycle,
   type PricingPlan,
@@ -236,8 +238,13 @@ const PlanCards = ({
   signupBase,
   onCompare,
 }: Props) => {
-  const shown = plansForProduct(plans || [], product);
-  const popular = popularUuid(shown);
+  const priced = showsPriceList(product);
+  const found = plansForProduct(plans || [], product);
+  /* Every priced ladder ends on a quoted rung. withEnterprise adds one only
+     when the admin has not published a QUOTE plan of their own - a real
+     record always wins. It was live until 23 Sep and is back. */
+  const shown = priced ? withEnterprise(found, product) : found;
+  const popular = popularUuid(found);
   /* `pp-grid--solo` caps the width of a one-card category - which is the shape
      a quoted AI line takes. Without it the single column is the whole page and
      a "Let's talk" panel ends up a metre wide. */
@@ -265,9 +272,10 @@ const PlanCards = ({
       )}
       {/* A Monthly / Annual switch above a tab whose only card says "Let's
           talk" changes nothing on the page, so it is not drawn. */}
-      {showsBillingSwitch(shown) && (
-        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(shown)} />
+      {priced && showsBillingSwitch(shown) && (
+        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />
       )}
+      {priced && (
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
@@ -297,12 +305,15 @@ const PlanCards = ({
           </div>
         )}
       </div>
+      )}
+      {priced && (
       <p className="pp-foot">
         Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
         <button type="button" className="pp-link" onClick={onCompare}>
           Compare every feature
         </button>
       </p>
+      )}
     </section>
   );
 };

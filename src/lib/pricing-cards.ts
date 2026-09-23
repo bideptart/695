@@ -532,6 +532,18 @@ export const cardColumns = (count: number, max = 4): number => {
    Contact centre ladder keeps the slot, so taking the old line off the page
    can never leave a new company with nothing to buy. Creating the Support
    records flips it; no deploy is needed for that. */
+/* Tabs that sell on a conversation rather than a price list: no plan cards,
+   no billing switch and no comparison table, just the feature band and a way
+   to talk to sales. The AI agent line is sold on a quote - its note says so -
+   and printing two "Buy now" prices directly under that sentence contradicted
+   it, and put voice on sale at a fixed price while the voice runtime has not
+   carried a call since August. This was live until 23 Sep and was dropped by
+   a deploy that should not have touched it. */
+const NO_PRICE_LIST: ProductLine[] = ['AI'];
+
+/** Does this tab show plan cards and the feature comparison? */
+export const showsPriceList = (product: ProductLine): boolean => !NO_PRICE_LIST.includes(product);
+
 export const pricingTabsFor = (plans: PricingPlan[]): ProductLine[] => {
   const shown = (plans || []).filter(shownOnPricing);
   const supportReady = shown.some((plan) => productOf(plan) === 'CX');
