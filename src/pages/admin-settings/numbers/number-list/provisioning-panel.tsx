@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, X } from 'lucide-react';
-import { allNumbersList } from '@/services/api';
+import { allNumbersList, assignDIDNumber } from '@/services/api';
+import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import {
   forgetPendingPurchase,
@@ -61,6 +62,50 @@ const ProvisioningPanel = () => {
     const next = viewPendingPurchases(liveNumbers);
     setRows(next);
   }, [liveNumbers, tick]);
+
+  /* A line bought from somebody's row was bought FOR them, but could not be
+     assigned at the time - the number did not exist yet. Now it does, so the
+     intention recorded at purchase is carried out before the pending note is
+     dropped. Assignment is attempted once per arrival; if it fails the number
+     is still safely in the inventory, unassigned, and the toast says so rather
+     than leaving somebody to wonder where their fax line went. */
+  const assignedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+    const present = new Set(
+      (liveNumbers || [])
+        .map((row: any) => digits(row?.did_number ?? row?.number ?? row?.phone_number))
+        .filter(Boolean),
+    );
+
+    /* Read from the store with an EMPTY live list on purpose: the normal view
+       drops rows that have arrived, and an arrival is exactly what this needs
+       to see. */
+    const arrived = viewPendingPurchases([]).filter(
+      (row) =>
+        row.assignTo?.uuid &&
+        !assignedRef.current.has(row.didNumber) &&
+        present.has(digits(row.didNumber)),
+    );
+
+    arrived.forEach((row) => {
+      assignedRef.current.add(row.didNumber);
+      assignDIDNumber({ uuid: row.assignTo!.uuid, did_number: row.didNumber })
+        .then(() => {
+          handleAlert({
+            text: `${row.didNumber} is ready and assigned to ${row.assignTo!.name}.`,
+            type: 'success',
+          });
+          invalidateNumberLists(queryClient);
+        })
+        .catch(() => {
+          handleAlert({
+            text: `${row.didNumber} arrived but could not be assigned to ${row.assignTo!.name}. It is in Numbers — assign it there.`,
+            type: 'error',
+          });
+        });
+    });
+  }, [liveNumbers]);
 
   /* A number that turned up is no longer pending, and the table below should
      show it - so drop the note and let the real lists refetch. */
