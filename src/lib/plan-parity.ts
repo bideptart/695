@@ -223,6 +223,7 @@ export const sectionsForProduct = (product?: ProductLine): ParitySection[] =>
    do not have, so it reads as a dash on every plan rather than being hidden. */
 import { compareColumns, flagOn, type CompareCell, type CompareColumn } from './plan-compare';
 import type { Cycle, PricingPlan, ProductLine } from './pricing-cards';
+import { billingModelOf } from './pricing-cards';
 
 export interface ParityResolvedRow { key: string; label: string; cells: CompareCell[] }
 export interface ParityResolvedSection { key: string; title: string; rows: ParityResolvedRow[]; have: number; total: number }
@@ -248,7 +249,9 @@ const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
     rather than reading as a flat dash, which would understate what is on offer. */
 export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
   if (row.always) return { kind: 'check' };
-  if (row.field) return { kind: 'text', text: seatText(plan, row.field) };
+  /* A quoted plan has no fixed ceiling to print, so it says so rather than
+     borrowing a number nobody has agreed. */
+  if (row.field) return { kind: 'text', text: billingModelOf(plan) === 'QUOTE' ? 'Sized with you' : seatText(plan, row.field) };
   if (includedIn(row, plan)) return { kind: 'check' };
   return row.addon ? { kind: 'text', text: 'Add-on' } : { kind: 'none' };
 };

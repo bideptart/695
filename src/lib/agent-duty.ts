@@ -33,26 +33,67 @@ export const DUTY_LABEL: Record<Duty, string> = {
   off_duty: 'Off duty',
 };
 
-/* Same tone words the presence chip uses, so one colour means one thing. */
-export const dutyTone = (duty: AgentDuty | null | undefined): 'good' | 'warn' | 'idle' | 'busy' => {
+/* The reason a duty carries, only as much of it as these words need. The
+   chip and the supervisor's list both hold the company's reason list, so
+   they pass the matching row in; anything that does not have it still gets
+   correct - if slightly blunter - words. */
+export interface DutyReasonWords {
+  name?: string;
+  /* An activity category from lib/break-reasons.ts. `work` categories are
+     not rest: they are named on their own, never as a break. */
+  category?: unknown;
+}
+
+const WORKING_CATEGORIES = new Set(['meeting', 'training', 'off_queue_work']);
+
+/* Is this a reason for working away from the queues rather than resting?
+   Busy, a meeting and training are; Break and Lunch are not. */
+export const isWorkingAway = (reason: DutyReasonWords | null | undefined): boolean =>
+  WORKING_CATEGORIES.has(String(reason?.category ?? ''));
+
+/* Same tone words the presence chip uses, so one colour means one thing.
+   Working away from the queues is its own tone: it is not a rest break and
+   it is not a fault, so it is neither amber nor red. */
+export const dutyTone = (
+  duty: AgentDuty | null | undefined,
+  reason?: DutyReasonWords | null,
+): 'good' | 'warn' | 'idle' | 'busy' | 'work' => {
   if (!duty) return 'idle';
   if (duty.missed_too_many) return 'busy';
   if (duty.duty === 'on_duty') return 'good';
-  if (duty.duty === 'on_break') return 'warn';
+  if (duty.duty === 'on_break') return isWorkingAway(reason) ? 'work' : 'warn';
   return 'idle';
 };
 
-/* "On break · Lunch", "Off duty", "On duty". */
-export const describeDuty = (duty: AgentDuty | null | undefined): string => {
+/* "On break · Lunch", "Busy", "Off duty", "On duty".
+   A reason that is work rather than rest is said on its own: "On break ·
+   Busy" would be two contradictory words for one state. */
+export const describeDuty = (
+  duty: AgentDuty | null | undefined,
+  reason?: DutyReasonWords | null,
+): string => {
   if (!duty) return 'Off duty';
-  if (duty.duty === 'on_break') return duty.reason ? `On break · ${duty.reason}` : 'On break';
+  if (duty.duty === 'on_break') {
+    if (isWorkingAway(reason)) return String(reason?.name || duty.reason || 'Busy');
+    return duty.reason ? `On break · ${duty.reason}` : 'On break';
+  }
   return DUTY_LABEL[duty.duty];
 };
 
-export const describePending = (duty: AgentDuty | null | undefined): string => {
+export const describePending = (
+  duty: AgentDuty | null | undefined,
+  reason?: DutyReasonWords | null,
+): string => {
   const p = duty?.pending;
   if (!p) return '';
-  if (p.duty === 'on_break') return `next: ${p.reason ? `break · ${p.reason}` : 'break'} (after this call)`;
+  if (p.duty === 'on_break') {
+    const words = isWorkingAway(reason)
+      ? String(reason?.name || p.reason || 'busy').toLowerCase()
+      : p.reason
+        ? `break · ${p.reason}`
+        : 'break';
+    return `next: ${words} (after this call)`;
+  }
   return `next: ${DUTY_LABEL[p.duty].toLowerCase()} (after this call)`;
 };
 

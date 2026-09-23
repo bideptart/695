@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, X } from 'lucide-react';
 
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 const EXAMPLES = [
   'Block queries that share or request sensitive personal information (e.g. phone numbers, passwords).',
@@ -15,26 +14,27 @@ const Guardrails = () => {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /* This page used to load every assistant and silently edit whichever came
-     back first, with no way to reach the others — a company with two
-     assistants could only ever change one, and was never told which. It now
-     shares the same selection the other per-assistant pages use, so the
-     choice carries across Documents, FAQs and here. */
-  const { assistants, selectedId, selectAssistant, isLoading } = useSelectedAssistant();
-  const assistantId = selectedId;
+  const [assistantId, setAssistantId] = useState<string>('');
   const [items, setItems] = useState<string[]>([]);
   const [showExamples, setShowExamples] = useState(true);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const current = assistants.find((a) => String(a.id) === String(selectedId)) as
-      | { guardrails?: string[] }
-      | undefined;
-    setItems(current?.guardrails || []);
-  }, [assistants, selectedId]);
+    captainFetch(`${CAPTAIN_API_BASE}/assistants`)
+      .then((r) => r.json())
+      .then((j) => {
+        const first = (j.data || [])[0];
+        if (!first) return;
+        setAssistantId(first.id);
+        setItems(first.guardrails || []);
+      })
+      .catch(() => {})
+      .finally(() => setIsLoading(false));
+  }, []);
 
   useEffect(() => {
     if (adding) inputRef.current?.focus();
@@ -50,7 +50,7 @@ const Guardrails = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ guardrails: next }),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error('Failed to save');
       setItems(next);
     } catch (e: any) {
       setError(e?.message || 'Failed to save');
@@ -96,12 +96,7 @@ const Guardrails = () => {
           <ArrowLeft className="size-4" />
           Back
         </button>
-        <AssistantSwitcher
-          assistants={assistants}
-          selectedId={selectedId}
-          onSelect={selectAssistant}
-          pageTitle="Guardrails"
-        />
+        <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Guardrails</h1>
       </div>
 
       <div className="max-w-3xl">

@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, Do
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 const PER_PAGE = 25;
 
@@ -145,7 +145,7 @@ export default function CaptainSubmissions() {
       }
       const res = await captainFetch(`${CAPTAIN_API_BASE}/template_submissions?${qs.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load activity.'));
+      if (!res.ok) throw new Error(json?.detail || json?.message || 'Failed to load activity.');
       setSubmissions(json.payload || json.data || []);
       setTotalCount(json.meta?.total_count ?? (json.payload || []).length);
     } catch (err) {

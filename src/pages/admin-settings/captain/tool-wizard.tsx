@@ -2,16 +2,13 @@ import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Plus, Trash2, Send, User, BookOpen, UserCheck, RotateCcw,
-  ChevronDown, ChevronUp, Check, CircleDashed, CheckCircle, Server, LayoutPanelTop, LayoutTemplate, Info,
+  ChevronDown, Check, Server, LayoutPanelTop, LayoutTemplate, Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useCustomToolDraft } from '@/hooks/use-custom-tool-draft';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-import { FormattedMessage } from '@/components/captain/FormattedMessage';
 import WidgetSection from './widget/WidgetSection';
 import { draftStore } from './widget/helpers/draft-store';
 import {
@@ -22,7 +19,7 @@ import {
   withSourceWidgetId,
 } from './widget/helpers/templates';
 import type { WidgetConfig } from './widget/helpers/types';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import PlaygroundTemplate, { type PendingTemplate } from './widget/PlaygroundTemplate';
 
 
@@ -89,7 +86,7 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
         body: JSON.stringify({ message: text, history }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Request failed'));
+      if (!res.ok) throw new Error(json?.message);
       const p = json?.data || json;
       setMessages((prev) => [
         ...prev,
@@ -153,9 +150,7 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
               {m.template ? (
                 <PlaygroundTemplate template={m.template} onPostback={(msg) => send(msg)} />
               ) : (
-                <div className={`rounded-2xl px-3.5 py-2.5 text-sm shadow-xs ${m.role === 'user' ? 'rounded-br-sm bg-blue-600 text-white' : 'rounded-bl-sm border border-gray-100 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-[#2b274a] dark:text-gray-100'}`}>
-                  <FormattedMessage content={m.content} isUser={m.role === 'user'} />
-                </div>
+                <div className={`rounded-2xl px-3.5 py-2.5 text-sm shadow-xs ${m.role === 'user' ? 'rounded-br-sm bg-blue-600 text-white' : 'rounded-bl-sm border border-gray-100 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-[#2b274a] dark:text-gray-100'}`}>{m.content}</div>
               )}
               {m.handoff && <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"><UserCheck className="size-3" />Handed off to a human agent</span>}
               {!!m.sources?.length && (
@@ -214,26 +209,44 @@ const StepAccordion = ({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) => (
-  <div className="bg-transparent">
-    <button
-      type="button"
-      disabled={isLocked}
+  <div className="transition-all bg-transparent">
+    <div
+      role="button"
+      tabIndex={isLocked ? -1 : 0}
       onClick={isLocked ? undefined : onToggle}
-      className={`flex w-full items-center justify-between py-4 text-left select-none ${
-        isLocked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+      onKeyDown={(e) => {
+        if (!isLocked && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      className={`flex w-full items-center justify-between py-4 px-1 text-left select-none bg-transparent ${
+        isLocked ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'
       }`}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <div
-          className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-medium ${
+          className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors ${
             isDone
               ? 'bg-teal-600 text-white dark:bg-teal-500'
-              : 'border border-dashed border-gray-400 text-gray-500 dark:border-neutral-600 dark:text-neutral-400'
+              : isOpen
+              ? 'border-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400 font-bold'
+              : 'border border-dashed border-gray-400 text-gray-400 dark:border-neutral-600 dark:text-neutral-500'
           }`}
         >
           {isDone ? <Check className="size-3" /> : number}
         </div>
-        <span className="text-base font-semibold text-gray-900 dark:text-white">{title}</span>
+        <span
+          className={`text-base font-semibold ${
+            isOpen
+              ? 'text-gray-950 dark:text-white'
+              : isLocked
+              ? 'text-gray-400 dark:text-neutral-500'
+              : 'text-gray-700 dark:text-neutral-300'
+          }`}
+        >
+          {title}
+        </span>
       </div>
       {!isLocked && (
         <ChevronDown
@@ -242,9 +255,9 @@ const StepAccordion = ({
           }`}
         />
       )}
-    </button>
+    </div>
     {isOpen && (
-      <div className="mb-6 flex flex-col gap-4 p-6 rounded-xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60">
+      <div className="pb-6 pt-1 px-1 flex flex-col gap-4 bg-transparent">
         {children}
         {footer && <div className="pt-2">{footer}</div>}
       </div>
@@ -313,9 +326,9 @@ const defaultHttpForm = () => ({
 });
 
 const HttpWizard = ({
-  editId, assistants, assistantId, setAssistantId, onSaved, usedSlots = 0, onDirtyChange,
+  editId, assistants, assistantId, setAssistantId, onSaved, usedSlots = 0,
 }: {
-  editId: string | null; assistants: Assistant[]; assistantId: string; setAssistantId: (id: string) => void; onSaved: () => void; usedSlots?: number; onDirtyChange?: (isDirty: boolean) => void;
+  editId: string | null; assistants: Assistant[]; assistantId: string; setAssistantId: (id: string) => void; onSaved: () => void; usedSlots?: number;
 }) => {
   const navigate = useNavigate();
   const [activeStep, setActiveStep] = useState(0);
@@ -706,7 +719,7 @@ const HttpWizard = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
       const json = await res.json();
       if (!savedToolId) setSavedToolId(String(json.data?.id || json.id || ''));
       setDoneSteps((prev) => new Set([...prev, step]));
@@ -730,15 +743,6 @@ const HttpWizard = ({
 
   // Edit mode: the final "Save changes" button is dead until something actually changed.
   const isUnchangedEdit = !!editId && originalSnapshot !== null && payloadKey() === originalSnapshot;
-
-  /* The back arrow lives in the parent that renders this wizard - it cannot
-     see `doneSteps` or the edit diff above, so this is how it finds out
-     there is progress worth confirming before leaving. Create mode has no
-     saved snapshot to diff against, so a completed step stands in for it. */
-  const hasUnsavedProgress = editId ? !isUnchangedEdit : doneSteps.size > 0;
-  useEffect(() => {
-    onDirtyChange?.(hasUnsavedProgress);
-  }, [hasUnsavedProgress]);
 
   return (
     <div className="flex flex-1 min-h-0 gap-8 overflow-hidden">
@@ -1260,13 +1264,8 @@ const HttpWizard = ({
   );
 };
 
-// ── Accordion section for lead/form/button — ported from Chatwoot's
-// CollectLeadsForm.vue / CustomFormForm.vue / CustomButtonForm.vue, which all
-// share this exact pattern: an icon-only status marker (no step number, that's
-// only StepHeader's thing for the Custom action wizard), a plain toggle row
-// with no background change, and — this is the part that actually gives the
-// open section visual weight — its content sits in a bordered, backgrounded
-// card instead of floating loose on the page.
+// ── Dashed-circle accordion (Floatchat style for lead/form/button) ────────────
+
 const DashedSection = ({
   sectionKey, title, children, openSection, onToggle, isDone, footer,
 }: {
@@ -1276,28 +1275,33 @@ const DashedSection = ({
 }) => {
   const isOpen = openSection === sectionKey;
   return (
-    <div className="flex flex-col gap-4">
-      <button
-        type="button"
+    <div className="transition-all bg-transparent">
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onToggle(sectionKey)}
-        className="flex w-full items-center justify-between text-left cursor-pointer select-none"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggle(sectionKey);
+          }
+        }}
+        className="flex w-full items-center justify-between py-4 px-1 text-left cursor-pointer select-none bg-transparent"
       >
-        <span className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {isDone ? (
-            <CheckCircle className="size-5 text-teal-600 dark:text-teal-500" />
+            <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-teal-600 dark:bg-teal-500 text-white"><Check className="size-3" /></div>
           ) : (
-            <CircleDashed className="size-5 text-gray-400 dark:text-neutral-500" />
+            <div className={`flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed transition-colors ${
+              isOpen ? 'border-blue-500 text-blue-500 dark:border-blue-400' : 'border-gray-400 dark:border-neutral-600'
+            }`} />
           )}
-          <span className="text-base font-semibold text-gray-900 dark:text-white">{title}</span>
-        </span>
-        {isOpen ? (
-          <ChevronUp className="size-5 text-gray-400 dark:text-neutral-500" />
-        ) : (
-          <ChevronDown className="size-5 text-gray-400 dark:text-neutral-500" />
-        )}
-      </button>
+          <span className={`text-base font-semibold ${isOpen ? 'text-gray-950 dark:text-white' : 'text-gray-700 dark:text-neutral-300'}`}>{title}</span>
+        </div>
+        <ChevronDown className={`size-4 text-gray-400 dark:text-neutral-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </div>
       {isOpen && (
-        <div className="flex flex-col gap-4 p-6 rounded-xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60">
+        <div className="pb-6 pt-1 px-1 flex flex-col gap-4 bg-transparent">
           {children}
           {footer && <div className="pt-2">{footer}</div>}
         </div>
@@ -1389,26 +1393,6 @@ const ToolWizard = () => {
     const snap = captureSnapshot();
     return (snap as any)[sectionKey] !== initialSnapshot[sectionKey];
   }, [captureSnapshot, initialSnapshot]);
-
-  /* The back arrow and Cancel button below need one answer for "would
-     leaving lose anything", covering both wizard shapes this component
-     renders: the HTTP kind delegates to HttpWizard and reports its own
-     progress up; lead/form/button already track a per-section dirty flag
-     above, aggregated here rather than re-derived. */
-  const [isHttpWizardDirty, setIsHttpWizardDirty] = useState(false);
-  const hasUnsavedProgress =
-    kind === 'http' || kind === 'api_widget' || kind === 'widget'
-      ? isHttpWizardDirty
-      : (currentSections as readonly string[]).some((key) => isDirty(key));
-  const { attemptClose: attemptCloseToolWizard, discardConfirmProps: toolWizardDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: hasUnsavedProgress,
-      onClose: () => navigate(backPath),
-      headerText: isEdit ? 'Discard these changes?' : 'Discard this action?',
-      message: isEdit
-        ? "What you've changed hasn't been saved."
-        : "What you've set up for this action hasn't been saved.",
-    });
 
   const markComplete = useCallback((sectionKey: string) => {
     setCompletedSections((prev) => new Set([...prev, sectionKey]));
@@ -1610,7 +1594,7 @@ const ToolWizard = () => {
     try {
       const url = isEdit ? `${CAPTAIN_API_BASE}/custom-tools/${editId}` : `${CAPTAIN_API_BASE}/custom-tools`;
       const res = await captainFetch(url, { method: isEdit ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
       clearDraftTool();
       navigate(backPath);
     } catch (err: any) { setError(err?.message || 'Failed to save'); }
@@ -1644,7 +1628,7 @@ const ToolWizard = () => {
       <div className="flex h-full w-full flex-col gap-5 overflow-hidden p-6">
         <button
           type="button"
-          onClick={attemptCloseToolWizard}
+          onClick={() => navigate(backPath)}
           className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer"
         >
           <ArrowLeft className="size-4" />
@@ -1654,12 +1638,10 @@ const ToolWizard = () => {
           editId={editId}
           assistants={assistants}
           assistantId={assistantId}
-          onDirtyChange={setIsHttpWizardDirty}
           setAssistantId={setAssistantId}
           usedSlots={usedSlots}
           onSaved={() => navigate(backPath)}
         />
-        <AlertConfirm {...toolWizardDiscardConfirmProps} />
       </div>
     );
   }
@@ -1669,7 +1651,7 @@ const ToolWizard = () => {
     <div className="flex h-full w-full flex-col gap-5 overflow-hidden p-6">
       {/* Header */}
       <div>
-        <button type="button" onClick={attemptCloseToolWizard} className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer">
+        <button type="button" onClick={() => navigate(backPath)} className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer">
           <ArrowLeft className="size-4" />
           {isEdit ? `Edit ${kindLabel}` : kindLabel}
         </button>
@@ -1682,7 +1664,7 @@ const ToolWizard = () => {
 
       <div className="flex flex-1 min-h-0 gap-8 overflow-hidden">
         {/* LEFT — per-kind accordion sections */}
-        <div className="flex w-[46%] shrink-0 flex-col gap-4 overflow-y-auto pl-2 pr-3 py-1 pb-4">
+        <div className="flex w-[46%] shrink-0 flex-col overflow-y-auto pl-2 pr-3 py-1 divide-y divide-gray-200 dark:divide-neutral-800">
 
           {/* ── COLLECT LEADS ─────────────────────────────────────────── */}
           {kind === 'lead' && (<>
@@ -2250,7 +2232,7 @@ const ToolWizard = () => {
 
           {/* Bottom actions */}
           <div className="flex items-center justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={attemptCloseToolWizard}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => navigate(backPath)}>Cancel</Button>
             <Button type="button" variant="primary" disabled={isSaving} onClick={save}>{isSaving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save'}</Button>
           </div>
         </div>
@@ -2362,7 +2344,6 @@ const ToolWizard = () => {
           </div>
         </div>
       </div>
-      <AlertConfirm {...toolWizardDiscardConfirmProps} />
     </div>
   );
 };

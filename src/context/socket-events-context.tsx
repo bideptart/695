@@ -4496,7 +4496,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetDecline(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.MEETING_DECLINE, payload, (response: any) => {
         callback?.(response);
       });
@@ -4512,7 +4513,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetMissed(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.MEETING_MISSED, payload, (response: any) => {
         callback?.(response);
       });
@@ -4565,7 +4567,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleTerminateCall(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.TERMINATE_CALL, payload, (response: any) => {
         callback?.(response);
       });

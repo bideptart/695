@@ -2,12 +2,18 @@ import CommonGreetingNotification from '@/components/common-greetings';
 import { GreetingItem, useGetGreetings } from '@/hooks/common';
 
 const Media = () => {
-  const { greetingList, promptList } = useGetGreetings();
+  const { allGreetings } = useGetGreetings();
+
+  // Every recording in Media Files, the slot's own type first so its stock default still wins.
+  const forSlot = (type: string) => [
+    ...allGreetings.filter((item) => item.type === type),
+    ...allGreetings.filter((item) => item.type !== type),
+  ];
 
   const optionsData: Record<string, GreetingItem[]> = {
-    menu: promptList,
-    welcome: greetingList,
-    invalid: greetingList,
+    menu: forSlot('prompt'),
+    welcome: forSlot('greeting'),
+    invalid: forSlot('greeting'),
   };
 
   const mediaOptionsGreetingNotifications = [

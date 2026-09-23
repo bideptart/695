@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, X } from 'lucide-react';
 
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 const EXAMPLES = [
   'Always respond in a friendly and professional tone.',
@@ -15,24 +14,27 @@ const ResponseGuidelines = () => {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /* Was hard-bound to the first assistant the API returned, with no picker —
-     so a second assistant's guidelines could never be reached or edited. Now
-     shares the selection the other per-assistant Captain pages use. */
-  const { assistants, selectedId, selectAssistant, isLoading } = useSelectedAssistant();
-  const assistantId = selectedId;
+  const [assistantId, setAssistantId] = useState<string>('');
   const [items, setItems] = useState<string[]>([]);
   const [showExamples, setShowExamples] = useState(true);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const current = assistants.find((a) => String(a.id) === String(selectedId)) as
-      | { response_guidelines?: string[] }
-      | undefined;
-    setItems(current?.response_guidelines || []);
-  }, [assistants, selectedId]);
+    captainFetch(`${CAPTAIN_API_BASE}/assistants`)
+      .then((r) => r.json())
+      .then((j) => {
+        const first = (j.data || [])[0];
+        if (!first) return;
+        setAssistantId(first.id);
+        setItems(first.response_guidelines || []);
+      })
+      .catch(() => {})
+      .finally(() => setIsLoading(false));
+  }, []);
 
   useEffect(() => {
     if (adding) inputRef.current?.focus();
@@ -48,7 +50,7 @@ const ResponseGuidelines = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ response_guidelines: next }),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error('Failed to save');
       setItems(next);
     } catch (e: any) {
       setError(e?.message || 'Failed to save');
@@ -94,12 +96,7 @@ const ResponseGuidelines = () => {
           <ArrowLeft className="size-4" />
           Back
         </button>
-        <AssistantSwitcher
-          assistants={assistants}
-          selectedId={selectedId}
-          onSelect={selectAssistant}
-          pageTitle="Response Guidelines"
-        />
+        <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Response Guidelines</h1>
       </div>
 
       <div className="max-w-3xl">

@@ -77,11 +77,19 @@ const UpgradePlanWidget: FC = () => {
     }
   }, [shouldShowPlanWidget, hasAutoOpenedForCurrentCondition]);
 
+  // The bar is `position: fixed`, so it paints over whatever sits at the
+  // bottom of the page. Publish a body class that pages can use to reserve
+  // the 64px it occupies instead of losing content underneath it.
+  useEffect(() => {
+    document.body.classList.toggle('has-plan-banner', Boolean(isShowSlider));
+    return () => document.body.classList.remove('has-plan-banner');
+  }, [isShowSlider]);
+
   return (
     <>
       {isShowSlider && (
         <div
-          className={`w-full left-20 max-w-[calc(100%-80px))] h-16 ${isPaymentPending ? 'bg-[#e17100]' : 'bg-primary'} fixed p-4 text-white flex items-center justify-between bottom-[0rem] transition-all z-50`}
+          className={`left-20 right-0 h-16 ${isPaymentPending ? 'bg-[#e17100]' : 'bg-primary'} fixed p-4 text-white flex items-center justify-between bottom-[0rem] transition-all z-50`}
         >
           <div className="flex items-center gap-2">
             <ClockLine className="w-4 h-4" />

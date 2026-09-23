@@ -1052,6 +1052,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             />
           </div>
 
+          <div className="cmp-segset" role="group" aria-label="Campaign status">
           {STATUS_FILTERS.map(([value, label]) => (
             <button
               key={value}
@@ -1066,12 +1067,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               {label}
             </button>
           ))}
+          </div>
 
-          <span
-            className="cmp-seg-sep"
-            style={{ width: 1, height: 20, background: 'var(--line)', margin: '0 3px' }}
-          />
-
+          <div className="cmp-segset" role="group" aria-label="Dialler mode">
           {MODE_FILTERS.map(([value, label]) => (
             <button
               key={value}
@@ -1082,6 +1080,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
               {label}
             </button>
           ))}
+          </div>
         </div>
 
         <div className="panel-card">

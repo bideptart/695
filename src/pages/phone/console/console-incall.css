@@ -1,0 +1,369 @@
+/* ------------------------------------------------- in-call control bar ----
+   Rebuilt 21 Sep 2026. The bar was eleven equal tiles in a four-column grid,
+   so it wrapped to three ragged rows and re-flowed as controls appeared and
+   disappeared with the call state. It is now six controls in two even rows of
+   three - the same six, in the same places, for the whole call - with
+   everything occasional moved into the More sheet below it.
+
+   In its own file because console-polish.css is owned by root and cannot be
+   written by the build user. Imported after both of the others so it wins. */
+.mcm-console .controls.controls-primary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Two separate calls that cannot hear each other yet. Announced rather than
+   left for the agent to deduce from a greyed-out Merge control. */
+.mcm-console .console-two-call-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+
+/* The More sheet. Rows, each with a sentence, because these are the controls
+   nobody uses often enough to remember from an icon alone. */
+.mcm-console .console-more-sheet {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+.mcm-console .more-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  transition: all 0.12s;
+}
+.mcm-console .more-row:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .more-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mcm-console .more-row-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mcm-console .more-row.on .more-row-ic {
+  background: var(--crit);
+  border-color: var(--crit);
+  color: #fff;
+}
+.mcm-console .more-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.mcm-console .more-row-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.mcm-console .more-row-hint {
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.35;
+}
+
+/* ---------------------------------------------------- conference roster ----
+   Who is on a merged call, shown on the stage rather than behind a menu. Rows,
+   because each person carries a name, a number, how long they have been on and
+   their own actions - none of which fits a tile. */
+.mcm-console .console-participants {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-console .console-participants-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mcm-console .console-participants-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-top: 1px solid var(--line);
+}
+.mcm-console .console-participant:first-of-type {
+  border-top: 0;
+}
+.mcm-console .console-participant-av {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcm-console .console-participant-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.mcm-console .console-participant-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .console-participant-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-meta {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mcm-console .console-participant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 0.12s;
+}
+.mcm-console .console-participant-btn:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+.mcm-console .console-participant-btn.danger:hover:not(:disabled) {
+  border-color: var(--crit);
+  background: var(--crit);
+  color: #fff;
+}
+.mcm-console .console-participant-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-participants-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------ add a participant ----
+   Adding somebody to a live call. A stage card rather than a sub-panel behind a
+   back button, because it changes the call it sits next to. */
+.mcm-console .console-add {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcm-console .console-add-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcm-console .console-add-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+.mcm-console .console-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-top: 1px solid var(--line);
+}
+.mcm-console .console-add-row:first-of-type {
+  border-top: 0;
+}
+.mcm-console .console-add-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.mcm-console .console-add-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.mcm-console .console-add-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+.mcm-console .console-add-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--ink-4);
+}
+.mcm-console .console-add-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.45;
+}
+.mcm-console .console-add-fail {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r);
+  background: var(--crit-wash, rgba(220, 38, 38, 0.08));
+  color: var(--crit);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mcm-console .console-add-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r);
+  background: var(--accent-wash);
+  font-size: 12.5px;
+  color: var(--ink-1);
+}
+
+/* Number entry on the add screen: the idle dialler's own shape - flag, big
+   display, keypad - so the two places you type a number look the same. */
+.mcm-console .console-add-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  padding: 4px 6px;
+}
+.mcm-console .console-add-display {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  text-align: left;
+  padding: 6px 4px;
+}
+.mcm-console .console-add-keypad-toggle.on {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  border-color: var(--accent-edge);
+}
+.mcm-console .console-add-match {
+  margin: -2px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.mcm-console .console-add-keypad .key {
+  height: 46px;
+}
+.mcm-console .console-add-keypad .key:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-dial-actions {
+  display: flex;
+  gap: 8px;
+}
+.mcm-console .console-add-dial-actions .btn {
+  flex: 1;
+  height: 42px;
+}
+/* The one green thing on the screen: the button that dials. */
+.mcm-console .console-add-call {
+  background: var(--ok, #16a34a);
+  border-color: var(--ok, #16a34a);
+  color: #fff;
+  font-weight: 700;
+}
+.mcm-console .console-add-call:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.mcm-console .console-add-call:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-group {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+  padding: 8px 6px 2px;
+}
+.mcm-console .console-add-results {
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* The add screen lent to the overlay dialler. The root rule assumes it owns a
+   whole page; inside the overlay's panel it must not. */
+.mcm-console.mcm-console-embed {
+  background: transparent;
+  height: auto;
+  min-height: 0;
+  overflow: auto;
+}
+.mcm-console.mcm-console-embed .console-add {
+  margin-top: 0;
+}
