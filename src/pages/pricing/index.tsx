@@ -6,13 +6,11 @@ import { Button } from '@/components/ui/button';
 import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
 import CompareTable from './compare-table';
-import AiAgentBand from './ai-agent-band';
 import './pricing.css';
 import {
   initialProduct,
   orderPlans,
   PRODUCT_SLUG,
-  showsPriceList,
   signupBase,
   TALK_TO_SALES_PATH,
   trialDays,
@@ -265,9 +263,7 @@ const Pricing = () => {
             {menuOpen && (
               <div id="pricing-mobile-menu" className="md:hidden border-t border-gray-100 px-4 py-4 flex flex-col gap-3">
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Plans</button>
-                {showsPriceList(product) && (
-                  <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Compare features</button>
-                )}
+                <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Compare features</button>
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => navigate(TALK_TO_SALES_PATH)}>Talk to sales</button>
                 <Button variant={'outline'} className="w-full" onClick={() => navigate('/')}>Login</Button>
                 {trialPlan && (
@@ -313,18 +309,10 @@ const Pricing = () => {
                 signupBase={signupPath()}
                 onCompare={() => compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
               />
-              {product === 'AI' && (
-                <>
-                  <div className="h-4" />
-                  <AiAgentBand />
-                </>
-              )}
               <div className="h-8" />
-              {showsPriceList(product) && (
-                <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
-                  <CompareTable plans={planData} product={product} cycle={cycle} />
-                </div>
-              )}
+              <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
+                <CompareTable plans={planData} product={product} cycle={cycle} />
+              </div>
             </div>
           </div>
         </div>
