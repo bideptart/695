@@ -104,3 +104,24 @@ This runs in the live call path, so:
 
 Point the announcements and the callback thresholds at these figures, and take off the
 "saved, but not in effect yet" labels **in the same change that makes each one real**.
+
+## Conference participant controls (23 Sep 2026)
+
+`patch_conf_member_tenant_guard.py` updates the already deployed
+`MCM_CONF_MEMBER_CTL` block. The previous runtime checked the target member's
+SIP domain. That rejects legitimate PSTN members because their domain is the
+carrier, not the Unified tenant.
+
+The replacement checks that the authenticated requester's extension is a
+member of the conference under the requested tenant domain. Only then may the
+request control another member of that same conference. Apply it to a copied
+bundle first, then run:
+
+```sh
+node tests/conf-member-control-runtime.test.cjs /path/to/copied/index.js
+python3 patch_conf_member_tenant_guard.py --check /path/to/copied/index.js
+```
+
+Before a live restart, back up `/opt/esl-manager/lib/index.js`, apply the patch,
+run the runtime test against the patched live file, and restart only
+`esl-manager`. The patcher is idempotent and refuses an unexpected bundle.
