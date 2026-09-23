@@ -45,16 +45,23 @@ def checks(ns, label):
     """Every assertion. Returns nothing; raises AssertionError on failure."""
     out = ns["recording_actions"]("co-1", direction="outbound")
     ex = exports(out)
-    assert ex == ["execute_on_answer=playback::" + WANT], ex
-    print("  ok   %-9s outbound stock notice exports playback::<path>, non-blocking" % label)
+    assert ex == ["nolocal:execute_on_answer=playback::" + WANT], ex
+    print("  ok   %-9s outbound stock notice: nolocal: + playback:: " % label)
 
     assert not any("playback " + WANT in d for d in ex), ex
-    print("  ok   %-9s the blocking 'playback <path>' form is gone" % label)
+    print("  ok   %-9s the BLOCKING 'playback <path>' form is gone" % label)
+
+    # The agent's own leg must not get a usable hook. switch_channel_execute_on()
+    # matches its variable by PREFIX from the start of the name, so a variable
+    # called "nolocal:execute_on_answer" cannot match "execute_on_answer".
+    assert not any(d.startswith("execute_on_answer=") for d in ex), ex
+    print("  ok   %-9s nothing exports a BARE execute_on_answer, so the agent's" % label)
+    print("       %-9s own leg never plays the notice and never sticks in it" % "")
 
     ns["company_recording_notice"] = lambda c: (True, "custom.wav")
     out = ns["company_recording_notice_actions"]("co-1", "outbound", [])
-    assert exports(out) == ["execute_on_answer=playback::/var/lib/freeswitch/greetings/custom.wav"], out
-    print("  ok   %-9s a company's OWN recorded notice is async too" % label)
+    assert exports(out) == ["nolocal:execute_on_answer=playback::/var/lib/freeswitch/greetings/custom.wav"], out
+    print("  ok   %-9s a company's OWN recorded notice gets both fixes too" % label)
     ns["company_recording_notice"] = lambda c: (True, None)
 
 
@@ -103,7 +110,7 @@ def main(patched, unpatched):
 
     print("\nand the invariants hold on the unpatched file too (they are not the patch)")
     invariants(load(unpatched), "unpatched")
-    print("\n14 behaviour checks passed, plus the control.")
+    print("\n15 behaviour checks passed, plus the control.")
     return 0
 
 

@@ -394,3 +394,101 @@ between 21 and 22 September. It also still needs one real outbound call to confi
 the called party hears the notice — the source says it will, and a real call is
 what makes it LIVE VERIFIED. Status: **CLAIMED**, tests passing, awaiting an
 independent auditor and a real call.
+
+---
+
+# SECOND CORRECTION, 23 September 2026 — it is far worse than eight, and there are TWO defects
+
+Read live from 181 while preparing a real test call. **`show channels` right now:
+40 of 42 live channels are wedged.** Not eight. Ages run from 2d 17h to 8d 20h —
+14 to 21 September — so they have been accumulating the whole time and nothing
+clears them.
+
+| Measure | Value |
+|---|---|
+| Live channels | 42 |
+| Older than one hour | **40** |
+| Sitting in `playback` | **29** |
+| Of those, playing `/etc/freeswitch/sounds/mcm/recording-announcement.wav` | **28** |
+| Sitting in `bridge` | 10 |
+| Destination is India (`91…`) | all but one (one NANP) |
+
+The 28 figure is the finding: **the wedged application is the recording notice
+itself, named in its own `application_data`.** No inference needed.
+
+## Defect two: the notice fires on the AGENT's leg as well
+
+The state breakdown is what exposes it:
+
+| Count | callstate | application | direction | Which leg |
+|---|---|---|---|---|
+| 19 | EARLY | `playback` | outbound | the carrier leg |
+| **10** | **ACTIVE** | **`playback`** | **inbound** | **the agent's own softphone leg** |
+| 10 | EARLY | `bridge` | inbound | the agent's leg, still in bridge |
+
+Those ten `sofia/internal/1000@…` legs are agents' own WebRTC phones, ACTIVE,
+stuck in `playback recording-announcement.wav`. **They should never have played it
+at all.**
+
+The cause is the verb. `export` sets the variable on the current channel *and*
+propagates it, so `execute_on_answer` lands on the A-leg too and fires when the
+agent's own leg answers. The installer's docstring says the notice is armed with
+`execute_on_answer` precisely so it does not "announce to the agent placing the
+call" — and `export` defeats that intent.
+
+So the agent hears the recording notice, and their leg wedges in it. **That
+doubles the exposure and it is a product defect independent of the race.**
+
+### The fix for it, established from source
+
+`export nolocal:execute_on_answer=…`. `switch_channel.c:1323` strips `nolocal:`
+for the exported copy but **sets the variable locally under the prefixed name**:
+
+```c
+if (!strncasecmp(var, "nolocal:", 8)) { var_name = var + 8; local = 0; }
+...
+switch_channel_set_variable_var_check(channel, var, val, var_check);   /* var, prefix intact */
+```
+
+and `switch_channel_execute_on()` matches **from the start of the name**:
+
+```c
+if (!strncasecmp(var, variable_prefix, strlen(variable_prefix))) {
+```
+
+`nolocal:execute_on_answer` does not begin with `execute_on_answer`, so the
+A-leg's hook cannot match it. The carrier leg receives the clean name and fires.
+Both halves proven from the source of the running build.
+
+## What this means for the test call
+
+**The number the owner gave me to dial, `917867869278`, already has six wedged
+legs from their own account** (`sofia/internal/1000@1788249250757…`, caller ID
+`+12135107512`). `917203849278` has four more. They have been testing this exact
+call and every attempt stuck.
+
+So a test call placed **before** the fix is deployed is not a test — it is a
+thirteenth stuck channel. The order has to be: deploy, then call.
+
+## What changed in the patch
+
+`patch_recording_notice_async.py` now makes **two** changes at each site, not one:
+`nolocal:` and `::`. The test gained a check that **nothing exports a bare
+`execute_on_answer`**, which is what protects the agent's leg. 15 checks, plus the
+control that they fail on the unpatched file.
+
+`apply-recording-announcement-and-coverage.sh` had a **third** variant of the bug:
+it used `set`, which is local-only, so in its version the agent would hear the
+notice and the customer never would — a compliance failure, not an annoyance. Now
+`export nolocal:`.
+
+## Still not established
+
+**Why the India legs sit in EARLY rather than answering**, and whether the carrier
+sends 183 with early media where the code expects 200. 19 carrier legs in EARLY
+with a playback running is consistent with the notice being played into early
+media and never completing, but the earlier reading of this document said the
+eight had *completed* their playback (`playback_samples == playback_last_offset_pos`).
+**Those two readings do not obviously agree and I am not reconciling them by
+assertion.** The `::` fix removes the blocking either way; whether it clears all
+40 is a question for the deploy plus one real call, not for this document.

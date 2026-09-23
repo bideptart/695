@@ -27,8 +27,9 @@ The party who must be told is always the **customer**, never the agent.
   ringback. Implemented as a `playback` action in `recording_actions()`.
 - **Outbound:** the customer is the **answered B-leg**. Playing inline would
   announce to the *agent placing the call* and leave the customer untold, so the
-  notice is armed with `execute_on_answer=playback::…` and fires when the far end
-  answers. **The `::` is load-bearing** — it makes the switch queue the playback
+  notice is armed with `export nolocal:execute_on_answer=playback::…` and fires
+  when the far end
+  answers. **Both the `nolocal:` and the `::` are load-bearing** — it makes the switch queue the playback
   as a private event instead of running it inline in the answer hook, where its
   blocking seconds raced the bridge hand-off and wedged eight carrier legs over
   eleven days. See

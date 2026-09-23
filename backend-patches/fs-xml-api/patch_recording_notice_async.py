@@ -116,20 +116,27 @@ MARK = "MCM_RECORDING_NOTICE_ASYNC"
 STOCK_ANCHOR = '''            {"application": "export",
              "data": "execute_on_answer=playback /etc/freeswitch/sounds/mcm/recording-announcement.wav"},
 '''
-STOCK_REPLACEMENT = '''            # MCM_RECORDING_NOTICE_ASYNC: "playback::<path>", not "playback <path>".
-            # The "::" makes the switch queue the app as a private event instead of
-            # running it inline in the answer hook, where its four blocking seconds
-            # raced the bridge hand-off and wedged carrier legs. The B-leg's own
-            # bridge thread dequeues it mid-bridge. See the patch docstring.
+STOCK_REPLACEMENT = '''            # MCM_RECORDING_NOTICE_ASYNC - two changes, both load-bearing:
+            #   nolocal:  the notice must fire on the CARRIER leg only. Plain
+            #             "export" also sets the variable on the agent's own leg,
+            #             so the agent heard the notice too AND their leg stuck in
+            #             the same playback. 10 agent legs were found wedged this
+            #             way. "nolocal:" keeps the prefixed name locally (which
+            #             never matches the answer hook) and exports the clean one.
+            #   ::        makes the switch QUEUE the playback as a private event
+            #             instead of running it inline in the answer hook, where
+            #             its blocking seconds raced the bridge hand-off.
+            # See the patch docstring for the source that establishes both.
             {"application": "export",
-             "data": "execute_on_answer=playback::/etc/freeswitch/sounds/mcm/recording-announcement.wav"},
+             "data": "nolocal:execute_on_answer=playback::/etc/freeswitch/sounds/mcm/recording-announcement.wav"},
 '''
 
 # Site A - the company's own recorded notice, same construction, same defect.
 CUSTOM_ANCHOR = '''                return [{"application": "export", "data": "execute_on_answer=playback %s" % path}]
 '''
-CUSTOM_REPLACEMENT = '''                # MCM_RECORDING_NOTICE_ASYNC: see the stock notice below for why "::".
-                return [{"application": "export", "data": "execute_on_answer=playback::%s" % path}]
+CUSTOM_REPLACEMENT = '''                # MCM_RECORDING_NOTICE_ASYNC: see the stock notice below for why
+                # "nolocal:" and why "::". Both are required.
+                return [{"application": "export", "data": "nolocal:execute_on_answer=playback::%s" % path}]
 '''
 
 # A control: this must still be present and untouched afterwards. The inbound
