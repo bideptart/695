@@ -148,3 +148,163 @@ git log --format='' --name-only <RC>..<branch>        # its OWN files
 ```
 
 Always pair a containment test with a control branch you know is unrelated.
+
+---
+
+# Part 2 — the non-security clusters, worked through
+
+Added 23 September, after the owner asked to set the security branches aside for
+now. Same method, same discipline: every containment test carries a control.
+
+## 7. The browser-phone cluster: seven branches, two decisions
+
+Seven branches dated 21–22 September all touch the same screens. **They are not
+a stack.** Each is a parallel head off one shared point, and none contains
+another (control: an unrelated branch is correctly reported as not contained).
+
+Their own work is small:
+
+| Branch | Own commits | Own files |
+|---|---|---|
+| `fix/phone-in-page-no-popup-20260922` | 8 | 10 |
+| `feature/phone-window-refresh-20260922` | 4 | 8 |
+| `codex/approved-phone-ui` | 3 | 13 |
+| `codex/recent-call-picker-20260922` | 1 | 9 |
+| `codex/phone-owned-hangup-contract-20260922` | 1 | 3 |
+| `codex/phone-window-queue-testplan-20260922` | 1 | 1 |
+| `fix/phone-inpage-micro-dialer-20260922` | 1 | 1 |
+
+**Nineteen commits in total.** Not a large body of work — but spread across seven
+heads by different sessions.
+
+### The pairwise merge matrix
+
+Every pair was merged with `git merge-tree --write-tree`, which performs a real
+merge without touching the working tree. `.` is clean, `X` conflicts.
+
+```
+                                         1   2   3   4   5   6   7
+1. codex/recent-call-picker            -   X   .   .   .   .   .
+2. codex/approved-phone-ui             X   -   X   X   X   X   X
+3. codex/phone-owned-hangup-contract   .   X   -   .   .   .   .
+4. codex/phone-window-queue-testplan   .   X   .   -   .   .   .
+5. fix/phone-inpage-micro-dialer       .   X   .   .   -   .   .
+6. feature/phone-window-refresh        .   X   .   .   .   -   X
+7. fix/phone-in-page-no-popup          .   X   .   .   .   X   -
+```
+
+**Only two conflicts exist in the whole cluster, and they are the whole story.**
+
+### Decision 1 — `codex/approved-phone-ui` conflicts with all six others
+
+It independently **created the same files** the others created — `add/add`
+conflicts, which only happen when two people write the same new file:
+
+- `src/pages/phone/console/add-participant.tsx`
+- `src/pages/phone/console/console-incall.css`
+- `src/pages/phone/console/transfer-panel.tsx`
+
+plus a content conflict in `stage-column.tsx`.
+
+How far apart the two versions are:
+
+| File | `approved-phone-ui` | `recent-call-picker` | Difference |
+|---|---|---|---|
+| `add-participant.tsx` | 641 lines | 405 lines | 301 added / 65 removed |
+| `stage-column.tsx` | 1,382 lines | 1,453 lines | 113 added / 184 removed |
+| `transfer-panel.tsx` | 387 lines | 413 lines | 6 added / 32 removed |
+| `console-incall.css` | 595 lines | 615 lines | 11 added / 31 removed |
+
+Two of the four are nearly the same; two have genuinely diverged.
+`approved-phone-ui` was committed at **08:22** on 22 September, the other at
+**11:52** — three and a half hours apart, same day.
+
+**This is one feature built twice.** Somebody who knows the intent has to pick,
+file by file, on four files. It cannot be automated and it should not be merged
+blind.
+
+### Decision 2 — `phone-window-refresh` × `phone-in-page-no-popup`
+
+The only other conflict, on two files: `src/context/dialpad-context.tsx` and
+`src/lib/calling-window.ts`. These two branches share eight files and have the
+same purpose — keeping the browser phone in the page instead of a popup. **Two
+attempts at the same fix. Pick one.**
+
+### Everything else combines
+
+The remaining five merge cleanly with each other and with either side of
+decision 2.
+
+**So: seven branches, two human decisions, nineteen commits.**
+
+## 8. The 36 stale tips are not all rubbish
+
+I said earlier that most of the 36 would be a "no". That was a guess and it is
+wrong. Reading their subjects, they fall into four groups — and **four of them
+must not be closed.**
+
+### 8.1 Session auto-saves — close (5)
+
+`claude/nostalgic-varahamihira-a7711f`, `claude/portal-random-errors-733bf2`,
+`claude/remove-tollfree-numbers-flows-cc56e7`,
+`claude/sip-trace-india-us-calls-f33ee9` — all literally titled *"WIP saved
+before closing session"* — plus `claude/sip-trace-analysis-5a27e2` (1 file).
+
+### 8.2 The 9–10 September dialler and queue cluster — review as one, then close (18)
+
+`feat/queue-number-pool`, `feat/outbound-dialer-ui`, `feat/outbound-dialer-ui2`,
+`feat/campaign-truth`, `feat/duty-gaps`, `feat/in-queue-callback`,
+`feat/preview-ui-fixes`, `feat/queue-alerts`, `feat/queue-sla-integration`,
+`feat/script-answers-report`, `feat/scripts-p3-p5`,
+`feat/scripts-p6-and-metrics`, `feat/sl-series`, `feat/sl-series-flowout`,
+`feat/campaign-skill-routing`, `feat/dialer-engine-gating`,
+`feat/dialer-web-fixes`, `feat/ring-joined-tab`, plus `test/web-t1-t9` and
+`test/web-t5-t8`.
+
+Mostly 1–7 commits each. Two of them — `feat/sl-series` and
+`feat/scripts-p6-and-metrics` — carry the **same commit subject** as
+`feat/queue-sla-integration`, so there is duplication inside this group too.
+Almost certainly superseded by the later campaign work, but that should be
+checked once for the group rather than argued 18 times.
+
+### 8.3 Two September integrations — open and read (2)
+
+| Branch | Own commits | Own files |
+|---|---|---|
+| `integration/dialer-15sep` | 20 | 283 |
+| `integration/areas-95` | 19 | 237 |
+
+These are substantial and were integration attempts in their own right. Neither
+is inside the release candidate.
+
+### 8.4 **Do not close these four**
+
+| Branch | Why it matters |
+|---|---|
+| `claude/captcha-numbers-deploy` (18 Sep, 3 files) | *"Sign-up: take up to 5 numbers, pick a state, **fix captcha at payment**"* — this is the **A2 launch blocker**, the stale one-use captcha token at the final step of sign-up. Three files. Read it before building that fix from scratch |
+| `deploy/admin-settings-fixes-20260906` (41 files) | *"Admin Settings: 33 fixes across People, Roles, Company, My Account"* — 33 fixes is not something to discard unread |
+| `claude/remove-credit-cards-unified-b9f591` (9 files) | *"Refunds and credits: the half that stops chargebacks happening"* — goes straight to the failed-payment problem |
+| `feature/ucaas-inr-sign` (40 files) | *"ucaas.in build shows the rupee sign instead of the dollar sign"* — **this is India work sitting in the unified repository.** The owner's standing rule is that India work never edits the unified source. This branch needs checking against that rule before anything else happens to it |
+
+## 9. Where Part 2 leaves the count
+
+| | |
+|---|---|
+| Unmerged branches | 227 |
+| Already absorbed into another branch | 137 |
+| Browser-phone cluster | 7 branches → **2 decisions** |
+| Stale tips: auto-saves to close | 5 |
+| Stale tips: 9–10 Sep cluster, review once | 20 |
+| Stale tips: integrations to read | 2 |
+| Stale tips: **must not close** | 4 |
+| Security branches | **set aside at the owner's request** |
+| Remaining live tips not yet grouped | ~38 |
+
+## 10. Still not proven
+
+- No branch has been checked out, built or run. Everything above is containment,
+  merge simulation and commit subjects.
+- **Nothing has been compared against the running system.** On this platform that
+  is the only way to answer "is it already live", and it cannot be answered from
+  git.
+- A commit subject is its author's claim, not evidence.
