@@ -59,13 +59,27 @@ default-api `.env` for the cut-over only, then off.
 | D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 130 routes`) | rollback + reload |
 | D4 | 181 | `bash verify-live.sh` (401 on a customer token, 403 read_only on a mutating route, 404 invented, audit rows present — each with its control) | as above |
 
-## E — metering (scripts on 181; timers unchanged)
+## E — metering (scripts on 181; timers unchanged; PINNED at 58635c6)
+
+**Install from metering commit `58635c6` — the commit the auditor confirmed — and
+nothing above it.** Three later commits (`631ba56`, `0eaea63`, `4163c9c`, "charge-ledger
+option A", another session) were audited separately on 23 Sep as SAFE-IF-PINNED-OFF
+with one finding: their off switch is a default, not a pin (`--apply` or `--mode enforce`
+turns it on; `--reverse-all` and `--enroll all` act without `--apply`; the unset default
+is dry-run, not off; the installer prints "CHARGE_MODE is dry-run" even when a preserved
+settings file says enforce). They are not part of this plan.
+
+**"Charging is pinned off" means all three of:** (1) no charge-ledger timer is installed
+or started; (2) no `company_billing_mode` row exists with `mode='charge'` approved by two
+different people; (3) nobody runs `charge-ledger.py` by hand with `--apply`.
+`CHARGE_MODE=off` on its own is **not** a pin — it stops a timer only.
 
 | # | Host | Command | Rollback |
 |---|---|---|---|
-| E1 | 181 | `cd /opt/metering-install && ./install.sh --check` (diff against `/opt/*.py`, must show only the reviewed changes) | n/a |
-| E2 | 181 | `./install.sh --apply` (compile all, stage, atomic rename; `.bak` beside each; **new timers installed DISABLED; existing two timers untouched**) | `./install.sh --rollback` |
-| E3 | 181 | watch one tick: `journalctl -u usage-meter.service -n 50` — expect the same row counts as before plus attribution rows; **no wallet moves** (mode stays `report`) | E2 rollback |
+| E1 | 181 | `cd /opt/metering-install && ./install.sh --check` (from `58635c6`; diff against `/opt/*.py` must show only the reviewed changes) | n/a |
+| E2 | 181 | `./install.sh --apply` (compile all, stage, atomic rename; `.bak` beside each; **new timers installed DISABLED; existing two timers untouched; no charge-ledger timer at all**) | `./install.sh --rollback` |
+| E3 | 181 | watch one tick: `journalctl -u usage-meter.service -n 50` — same row counts as before plus attribution rows; **no wallet moves** (mode stays `report`) | E2 rollback |
+| E4 | 181 | prove the pin: `systemctl list-timers | grep -c charge` → 0; `SELECT COUNT(*) FROM mcm_control.company_billing_mode WHERE mode='charge'` → 0; `SELECT COUNT(*) FROM usage_meter WHERE mode='charged'` → 0 (control: `WHERE mode='report'` > 0) | n/a |
 
 ## F — the switch (watch-only mode; emergency-first)
 

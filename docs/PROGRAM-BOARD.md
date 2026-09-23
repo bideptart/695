@@ -211,6 +211,24 @@ Auditor since it was opened. Every row above is therefore stated at its
 *reported* state, and Phase 0 row P0-6 exists precisely to fix that for the
 inherited rows. Treat anything without an Evidence cell as OPEN.
 
+## Platform account — PAUSED 23 Sep 2026 (owner's instruction, on budget, relayed by the orchestrator session)
+
+Final state at the pause: all ten lanes CONFIRMED (staging, 215) on
+`build/platform-account-clean-20260923` @ 736990e3; nothing deployed except A1.
+Nothing of the platform-account programme exists only on 215: every bundle tip equals
+its repository tip and both branches match GitHub. Metering commits 631ba56..4163c9c
+(another session, unaudited) exist only on 215 and are outside this programme.
+
+| # | Item | Owner | State | Evidence |
+|---|---|---|---|---|
+| PA-A1 | 43 world-readable `.env.bak*` beside running services on 181 made 0600 | orchestrator session, with the owner's approval | DEPLOYED (not CONFIRMED — no independent auditor yet) | Orchestrator's run and its own re-check (0 readable, 77 backups 0600, 26 live `.env` control, 30 pm2 online). Lead's read-only re-check on `reliablesite` 23 Sep: `step-a1-envbak-perms.sh --check` → 0 readable, control 26 live `.env` files found |
+
+Owner decisions as relayed by the orchestrator on 23 Sep (recorded, not acted on):
+accept B1, B2, B5–B12, C2, A3; B3 deferred; A4 alone in its own window after the switch
+is healthy; the eleven orphan databases dumped and verified before any drop. Still owed
+by the owner: B4 (buy rates), C4 (break-glass holders), A2 (hosting console), C3
+(confirm the disposable company). Step E is pinned at metering 58635c6.
+
 ## Platform account (PA) — claimed by Claude, 21 Sep 2026
 
 Builds `docs/SUPERADMIN-HANDOVER-PACK.md`. Contracts and lane split:

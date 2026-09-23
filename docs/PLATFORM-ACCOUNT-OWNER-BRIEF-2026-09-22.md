@@ -184,6 +184,23 @@ not proven on, so before its deploy step it must be re-proven against that
 day's live file; that is now step D0 in the deploy commands, and it means the
 gate's route list needs those new routes given permission keys first.
 
+## 23 September, night — paused on your instruction
+
+The programme is paused on budget, not cancelled. Everything is pushed; nothing of
+it exists only on one disk. **A1 is done**: the orchestrator ran it with your
+approval and I re-checked read-only — zero readable backup files remain.
+
+Your answers were recorded from the orchestrator's relay: the recommended block
+accepted, B3 deferred, A4 to be done alone after the switch is healthy, the eleven
+leftover databases dumped and verified before any drop. Still owed by you: B4
+(who supplies buy rates), C4 (two break-glass holders), A2 (hosting console
+check), C3 (confirm the disposable company).
+
+One correction to the deploy plan from the charging audit: the metering step now
+installs exactly the confirmed commit, and "charging is off" is spelled out as three
+conditions (no timer, no two-person charge row, nobody running the script with
+`--apply`) — the off setting on its own is not enough.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
