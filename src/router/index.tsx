@@ -178,9 +178,6 @@ const Leads = lazy(() => import('@/pages/leads'));
 const CampaignRecord = lazy(() => import('@/pages/auto-dialer/campaign/campagin-summary'));
 const CampaignCallLogs = lazy(() => import('@/pages/auto-dialer/campaign/campaign-call-logs'));
 const Campaign = lazy(() => import('@/pages/auto-dialer/campaign'));
-const AgentRunningCampign = lazy(
-  () => import('@/pages/auto-dialer/campaign/agent-running-campaign'),
-);
 const CampaignLogs = lazy(() => import('@/pages/auto-dialer/campaign-logs'));
 const CampaignCompliance = lazy(() => import('@/pages/auto-dialer/compliance'));
 const DispositionLogs = lazy(() => import('@/pages/auto-dialer/disposition-logs'));
@@ -2096,10 +2093,13 @@ export const router = createBrowserRouter([
       //     },
       //   ],
       // },
+      /* /running-campaign retired 21 Sep 2026: a second agent console nothing
+         linked to. A bookmark to it lands on the live path instead of a 404. */
       {
         path: 'running-campaign',
-        element: <AgentRunningCampign />,
+        element: <Navigate to="/my-campaigns" replace />,
       },
+
       {
         path: 'my-campaigns',
         element: <MyCampaignListStandalone />,

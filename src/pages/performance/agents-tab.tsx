@@ -126,6 +126,9 @@ export const TodayCell = ({ row }: { row: any }) => {
     <div className="flex flex-col" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
       <span>On duty: {clockText(row.on_duty_s)}</span>
       <span>On calls: ≈{clockText(row.on_call_s)}</span>
+      {/* Wrap-up was measured on every campaign call and shown nowhere until
+          21 Sep 2026. It is half of occupancy, so it earns its own line. */}
+      <span title="After-call work on campaign calls, today so far">Wrap-up: {clockText(row.wrapup_s)}</span>
       {/* Occupancy = time on calls over time on duty. The reference products
           include wrap-up in the numerator; ours holds it only for campaign
           calls, because nothing records when a queue wrap-up started or
