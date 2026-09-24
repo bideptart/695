@@ -256,10 +256,17 @@ one "$PKG/apply-default-socket-internal-sender.sh" "$L/default-api/dist" "servic
     'const response = yield breakerRenamed.fire(config);' \
     ""
 
+# e31 (24 Sep 2026): the in-call audit hop. Inserted between e18 and e21 -
+# e21's own prereqs below now include it.
+one "$PKG/apply-socket-incall-audit.sh" "$L/socket-api/dist" "src/index.js" \
+    'NatsController_1.NatsController.eslPublishConfernceEvents(data);' \
+    'NatsController_1.NatsController.eslPublishConfernceEventsRenamed(data);' \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+
 one "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
     'req === null || req === void 0 ? void 0 : req.hostname;' \
     'req === null || req === void 0 ? void 0 : req.hostnameRenamed;' \
-    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh"
 
 # --------------------------------------------------------------------------
 # The internal-secret pair, two links further on again: e22 deletes the secret
@@ -503,6 +510,19 @@ else
     sed 's/^/  /' "$LOGS/transcript.log"
     check "transcript / queue / internal-route checks all passed" "0" "$TRC"
 fi
+
+note ""
+note "==========================================================================="
+note "  e31 in-call audit: the action-name map lifted from the real patched"
+note "  bytes, and record-control's shape checks and S3a pause-first ordering"
+note "  driven with a stubbed SocketController/NatsController - built fresh"
+note "  from live-bytes/20260921-1403 through the chain up to and including e31,"
+note "  independent of \$WORK above."
+note "==========================================================================="
+node "$HERE/verify-incall-audit.cjs" "$WORK/.incall-audit" > "$LOGS/incall-audit.log" 2>&1
+IAC=$?
+sed 's/^/  /' "$LOGS/incall-audit.log"
+check "in-call audit checks all passed" "0" "$IAC"
 
 note ""
 note "==========================================================================="

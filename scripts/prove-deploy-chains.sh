@@ -24,8 +24,10 @@
 # WHAT IT NOW COVERS. Until RC2 phase 5 this script left the socket-api and
 # esl-manager chains out, because e14/e15 were being revised. They are V2 now
 # and e16-e25 are merged, so both ladders are replayed here:
-#   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e21 -> e22 -> e23
+#   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e31 -> e21 -> e22 -> e23
 #                         -> e26 -> e27 -> e30
+#   e31 (24 Sep 2026) inserts BETWEEN e18 and e21: the in-call audit hop. e21's
+#   require_md5 was re-measured onto e31's output the same day.
 #   §1c  esl-manager  e10 -> e15 V2 -> e17 -> e19
 #   §1d  the two D-R2 log fixes, e28 (chat-api) and e29 (default-api), on the
 #        00:00 22 Sep read. They chain on nothing and are a different service
@@ -932,6 +934,13 @@ roll bash "$SAPI/apply-socket-callctl-identity.sh" --rollback --root "$SOCK"
 hop "e18 socket transcript identity" "socket-api/dist/src/index.js" "-" \
   bash "$SAPI/apply-socket-transcript-identity.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-transcript-identity.sh" --rollback --root "$SOCK"
+# e31, added 24 Sep 2026: audits every loop verb this bundle can act on, plus
+# the new record-control event, before esl-manager is told. Inserted BETWEEN
+# e18 and e21 - e21's require_md5 was re-measured onto e31's own output the
+# same day it landed (see edits/e31_socket_incall_audit.py and e21's docstring).
+hop "e31 socket incall audit" "socket-api/dist/src/index.js" "-" \
+  bash "$SAPI/apply-socket-incall-audit.sh" --apply --root "$SOCK"
+roll bash "$SAPI/apply-socket-incall-audit.sh" --rollback --root "$SOCK"
 hop "e21 socket internal call auth" "socket-api/dist/src/index.js" "-" \
   bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-internal-call-auth.sh" --rollback --root "$SOCK"

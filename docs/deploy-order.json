@@ -325,6 +325,20 @@
     },
     {
       "step": "4",
+      "package": "c1-guard-dist/e31-socket-incall-audit",
+      "service": "socket-api",
+      "rc2_step": "Step 4",
+      "rc2_names": "socket-api",
+      "patcher": "backend-patches/c1-guard-dist/apply-socket-incall-audit.sh",
+      "exercised_as": [
+        "e31 socket incall audit"
+      ],
+      "ladder": [
+        "src/index.js"
+      ]
+    },
+    {
+      "step": "4",
       "package": "c1-guard-dist/e21-socket-internal-call-auth",
       "service": "socket-api",
       "rc2_step": "Step 4",

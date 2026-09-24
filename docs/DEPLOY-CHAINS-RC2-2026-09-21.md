@@ -620,7 +620,7 @@ The socket-api and esl-manager ladders are therefore:
 | Service | Ladder, in deploy order |
 |---|---|
 | default-api | **e20 socket internal sender FIRST** — it mints the identity the others read |
-| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → e21 → e22 → e23 → e26 → e27 → e30 |
+| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → **e31** → e21 → e22 → e23 → e26 → e27 → e30 |
 | `esl-manager/lib/index.js` | e10 → e15 **V2** → e17 → e19 |
 | chat-api, default-api | e28, e29 — the two D-R2 log fixes, BEFORE the rotation |
 | default-api, tenant-api | e24, e25 — dual-secret `PrivateCallAuth`, BEFORE the rotation |
@@ -640,12 +640,19 @@ below); the ladder starts on `22228aaa`, not on the live `93518945`.
 | e14 V2 | `apply-socket-hangup-identity.sh` | `e6dcc452` | `bfaeb7a0` |
 | e16 | `apply-socket-callctl-identity.sh` | `bfaeb7a0` | `9355ece3` |
 | e18 | `apply-socket-transcript-identity.sh` | `9355ece3` | `e2df35f7` |
-| e21 | `apply-socket-internal-call-auth.sh` | `e2df35f7` | `9d2f6b7f` |
-| e22 | `apply-socket-internal-secret-source.sh` | `9d2f6b7f` | `496973a5` |
-| e23 | `apply-socket-transcribe-login.sh` | `496973a5` | `5523f251` |
-| **e26** | `apply-socket-relay-field-allowlist.sh` | `5523f251` | `4035c7bf` |
-| **e27** | `apply-socket-internal-gate-fail-closed.sh` | `4035c7bf` | `e9567674` |
-| **e30** | `apply-socket-transcribe-login-removed.sh` | `e9567674` | `c52078cf` |
+| **e31** | `apply-socket-incall-audit.sh` (24 Sep 2026) | `e2df35f7` | `1b629677` |
+| e21 | `apply-socket-internal-call-auth.sh` | `1b629677` | `6cd81c9e` |
+| e22 | `apply-socket-internal-secret-source.sh` | `6cd81c9e` | `24b366a4` |
+| e23 | `apply-socket-transcribe-login.sh` | `24b366a4` | `0cc86c4b` |
+| **e26** | `apply-socket-relay-field-allowlist.sh` | `0cc86c4b` | `0f9a115c` |
+| **e27** | `apply-socket-internal-gate-fail-closed.sh` | `0f9a115c` | `21d8f6fa` |
+| **e30** | `apply-socket-transcribe-login-removed.sh` | `21d8f6fa` | `d349a295` |
+
+e21 through e30's md5s above moved on 24 Sep 2026 because e31 now sits between
+e18 and e21 — the edits themselves are unchanged, only what precedes them in
+the file. Every `require_md5` was re-measured for real (not derived) and the
+pre-24-Sep values are kept in each edit's `require_md5_notes` as history, not
+as accepted bases. See `backend-patches/c1-guard-dist/edits/e31_socket_incall_audit.py`.
 
 **esl-manager — `lib/index.js`.** This replica carries no secret and is not
 redacted, so these are the live md5s.
