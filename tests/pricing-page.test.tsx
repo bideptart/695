@@ -31,6 +31,7 @@ import { MemoryRouter } from 'react-router-dom';
 import Pricing from '../src/pages/pricing';
 import { PRODUCT_SLUG, type PricingPlan, type ProductLine } from '../src/lib/pricing-cards';
 import liveFixture from './product-plans-live-fixture.json';
+import { PRODUCTS } from '../src/lib/product-plans';
 
 const live = liveFixture as unknown as PricingPlan[];
 
@@ -309,6 +310,61 @@ test('a quoted card asks for a conversation and a priced one sells', () => {
   assert.ok(html.includes("Let&#x27;s talk") || html.includes("Let's talk"));
   assert.ok(html.includes('Buy now'));
   assert.ok(html.includes('Priced on a quote'));
+});
+
+/* --- the four tabs, on the data production has today ----------------------
+   No Sell record and no Support record exist yet; Contact centre does. The
+   page must still show all four tabs, the way the reference names them. */
+
+const today = live.filter((p) => p.product_line !== 'SELL' && p.product_line !== 'CX');
+const tabNames = (html: string): string[] =>
+  [...html.matchAll(/<button[^>]*id="pp-tab-[^"]*"[^>]*>([^<]+)<\/button>/g)].map(([, n]) => n);
+const cardTitles = (html: string): string[] =>
+  [...html.matchAll(/<h2 class="pp-name"[^>]*>([^<]+)<\/h2>/g)].map(([, n]) => n);
+
+test('four tabs, in order: Business phone, Sell, Support, AI agents', () => {
+  assert.ok(today.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no Contact centre plans');
+  assert.ok(!today.some((p) => p.product_line === 'SELL'), 'the fixture still has Sell records');
+  assert.deepEqual(tabNames(render(today)), ['Business phone', 'Sell', 'Support', 'AI agents']);
+});
+
+test('with no Sell record, the Sell tab sells the catalogue rungs on a quote', () => {
+  const html = render(today, '?product=sell');
+  assert.deepEqual(cardNames(html), ['Sell Essentials', 'Sell Advanced', 'Sell Premium']);
+  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a catalogue card offers Buy now');
+  assert.ok((html.match(/Talk to sales/g) || []).length >= 3, 'each rung should offer Talk to sales');
+  assert.deepEqual(columnNames(html), [], 'a catalogue-only line has nothing to compare');
+  assert.ok(/Priced on your volume/.test(html), 'the page does not say how Sell is priced');
+});
+
+test('every Sell bullet is a feature the catalogue marks live, never one still being built', () => {
+  const dialer = PRODUCTS.find((p) => p.id === 'dialer')!;
+  const built = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'build').map((f) => f.label));
+  const live_ = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'live').map((f) => f.label));
+  const html = render(today, '?product=sell');
+  for (const b of built) assert.ok(!html.includes(`>${b}<`), `"${b}" is not built yet but is on a card`);
+  assert.ok(live_.every((f) => html.includes(f)), 'a live Sell feature is missing from the cards');
+});
+
+test('the Support tab is called Support, and sells Contact centre until Support has plans', () => {
+  const html = render(today, '?product=support');
+  const cc = today.filter((p) => p.product_line === 'SUPPORT').map((p) => p.plan_name);
+  const own = cardNames(html).filter((n) => n !== 'Enterprise');
+  assert.deepEqual([...own].sort(), [...cc].sort(), 'the Support tab is not showing the Contact centre plans');
+  const titles = cardTitles(html).filter((t) => t !== 'Enterprise');
+  assert.equal(titles.length, cc.length, `found ${titles.length} card titles, expected ${cc.length}: the reader is broken`);
+  assert.ok(titles.every((t) => t.startsWith('Support ')), titles.join(', '));
+  assert.ok(/Buy now/.test(html), 'the Contact centre plans are real and must stay buyable');
+});
+
+test('old ?product=contact-centre links still land on the Support tab', () => {
+  assert.deepEqual(cardNames(render(today, '?product=contact-centre')), cardNames(render(today, '?product=support')));
+});
+
+test('a real Sell record replaces the catalogue cards entirely', () => {
+  const html = render(live, '?product=sell');
+  assert.ok(live.some((p) => p.product_line === 'SELL'), 'the fixture has no Sell records');
+  assert.ok(!cardNames(html).some((n) => /^Sell (Essentials|Advanced|Premium)$/.test(n)), 'catalogue cards shown beside real records');
 });
 
 test('a page with no plans says so instead of rendering an empty grid', () => {

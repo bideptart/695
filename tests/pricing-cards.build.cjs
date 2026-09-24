@@ -32,6 +32,7 @@ __export(pricing_cards_exports, {
   billingModelOf: () => billingModelOf,
   bullets: () => bullets,
   cardColumns: () => cardColumns,
+  cardTitle: () => cardTitle,
   costFor: () => costFor,
   ctasFor: () => ctasFor,
   describeRungCollision: () => describeRungCollision,
@@ -52,6 +53,8 @@ __export(pricing_cards_exports, {
   pricingTabsFor: () => pricingTabsFor,
   productFromSlug: () => productFromSlug,
   productOf: () => productOf,
+  publicTabName: () => publicTabName,
+  publicTabSlug: () => publicTabSlug,
   rungCollisions: () => rungCollisions,
   seatLine: () => seatLine,
   shownOnPricing: () => shownOnPricing,
@@ -366,9 +369,13 @@ var visibleProducts = (plans) => {
   const shown = (plans || []).filter(shownOnPricing);
   return pricingTabsFor(plans).filter((p) => shown.some((plan) => productOf(plan) === p));
 };
+var publicTabName = (line) => line === "CX" || line === "SUPPORT" ? "Support" : PRODUCT_NAME[line];
+var publicTabSlug = (line) => line === "SUPPORT" ? "support" : PRODUCT_SLUG[line];
+var cardTitle = (plan) => plan.tier ? `${publicTabName(productOf(plan))} ${plan.tier}` : plan.plan_name;
 var initialProduct = (productParam, planIdParam, plans) => {
   const available = visibleProducts(plans);
-  const asked = productFromSlug(productParam);
+  let asked = productFromSlug(productParam);
+  if (asked === "CX" && !available.includes("CX") && available.includes("SUPPORT")) asked = "SUPPORT";
   if (asked && (!available.length || available.includes(asked))) return asked;
   if (planIdParam) {
     const plan = plans.filter(shownOnPricing).find((p) => p.uuid === planIdParam);
@@ -443,6 +450,7 @@ var ctasFor = (plan, cycle, base) => {
   billingModelOf,
   bullets,
   cardColumns,
+  cardTitle,
   costFor,
   ctasFor,
   describeRungCollision,
@@ -463,6 +471,8 @@ var ctasFor = (plan, cycle, base) => {
   pricingTabsFor,
   productFromSlug,
   productOf,
+  publicTabName,
+  publicTabSlug,
   rungCollisions,
   seatLine,
   shownOnPricing,
