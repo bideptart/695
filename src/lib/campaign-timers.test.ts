@@ -6,6 +6,7 @@ import {
   DEFAULT_CAMPAIGN_TIMERS,
   TIMER_RANGES,
   autoAnswerDelayMs,
+  autoAnswerPlan,
   campaignTimerSeed,
   clampTimer,
   isWithinRange,
@@ -200,7 +201,7 @@ test('B2 existing campaign, form not yet holding its values: nothing is written 
   assert.deepEqual(writes, {});
 });
 
-test('predictive auto-answer uses the campaign\'s own "answer after" seconds', () => {
+test('the campaign\'s own "answer after" seconds becomes the auto-answer window', () => {
   assert.equal(autoAnswerDelayMs({ enabled: true, timeout: 8 }), 8000);
   assert.equal(autoAnswerDelayMs({ enabled: true, timeout: '12' }), 12000);
 });
@@ -216,4 +217,72 @@ test('a stored value outside the range is clamped, never refused', () => {
   /* This is on the call path: a bad number must not stop the phone answering. */
   assert.equal(autoAnswerDelayMs({ timeout: 1 }), 2000);
   assert.equal(autoAnswerDelayMs({ timeout: 99 }), 30000);
+});
+
+/* ── auto-answer: the number is the window, never a delay ─────────────────
+ *
+ * Measured on the switch 15 Sep 2026: the browser waited the campaign's
+ * 2 s before picking up, on top of ~1.5 s spent fetching the campaign to
+ * learn auto-answer was on at all - 3.80 s median between the agent's phone
+ * ringing and it answering, every millisecond of it silence for a customer
+ * who had already said hello. */
+
+test('a leg the switch marks for auto-answer is answered with no delay at all', () => {
+  const plan = autoAnswerPlan({ fromHeader: true, autoAnswering: { enabled: true, timeout: 2 } });
+  assert.equal(plan.enabled, true);
+  assert.equal(plan.delayMs, 0);
+  assert.equal(plan.source, 'header');
+});
+
+test('the SIP header is the fast path and beats the campaign in both directions', () => {
+  /* The header is on the INVITE; the campaign needs an HTTP round trip first. */
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: { enabled: false } }).enabled, true);
+  /* An explicit "no" on this one leg is an instruction, not a missing value. */
+  assert.equal(autoAnswerPlan({ fromHeader: false, autoAnswering: { enabled: true } }).enabled, false);
+});
+
+test('with no header the campaign still decides, and still answers at once', () => {
+  const plan = autoAnswerPlan({ autoAnswering: { enabled: true, timeout: 5 } });
+  assert.equal(plan.enabled, true);
+  assert.equal(plan.delayMs, 0);
+  assert.equal(plan.source, 'campaign');
+  assert.equal(plan.windowMs, 5000);
+  assert.equal(autoAnswerPlan({ autoAnswering: { enable: 'true' } }).enabled, true);
+  assert.equal(autoAnswerPlan({ autoAnswering: { enabled: false } }).enabled, false);
+  assert.equal(autoAnswerPlan({}).enabled, false);
+});
+
+test('auto-answer is given up once the leg has rung past the window', () => {
+  /* Picking up on somebody's behalf long after the fact is worse than not
+     picking up: the customer is already gone by the clock that matters and
+     the agent gets a live person with no warning. */
+  const setting = { enabled: true, timeout: 2 };
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: setting, ringingForMs: 1900 }).enabled, true);
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: setting, ringingForMs: 2100 }).enabled, false);
+  /* ...and it still reports which source had said yes, so the console line
+     can say "auto-answer given up" rather than "auto-answer off". */
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: setting, ringingForMs: 2100 }).source, 'header');
+  /* An unknown ring age never blocks the answer. */
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: setting }).enabled, true);
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: setting, ringingForMs: NaN }).enabled, true);
+});
+
+test('the window may come from the switch too, and the header wins', () => {
+  const plan = autoAnswerPlan({
+    fromHeader: true,
+    windowSecondsFromHeader: '9',
+    autoAnswering: { enabled: true, timeout: 2 },
+  });
+  assert.equal(plan.windowMs, 9000);
+  assert.equal(plan.enabled, true);
+  /* A header the switch did not send falls back to the campaign. */
+  assert.equal(
+    autoAnswerPlan({ fromHeader: true, windowSecondsFromHeader: '', autoAnswering: { enabled: true, timeout: 4 } }).windowMs,
+    4000,
+  );
+});
+
+test('the window is clamped on the call path, never refused', () => {
+  assert.equal(autoAnswerPlan({ fromHeader: true, windowSecondsFromHeader: 1 }).windowMs, 2000);
+  assert.equal(autoAnswerPlan({ fromHeader: true, windowSecondsFromHeader: 900 }).windowMs, 30000);
 });
