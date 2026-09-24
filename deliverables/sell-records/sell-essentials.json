@@ -189,12 +189,12 @@
           "PROGRESSIVE_DIALER": false
         },
         "action": {
-          "add": false,
-          "edit": false,
-          "view": false,
-          "pause": false,
-          "delete": false,
-          "summary": false
+          "add": true,
+          "edit": true,
+          "view": true,
+          "pause": true,
+          "delete": true,
+          "summary": true
         },
         "IS_SHOW": true
       },
@@ -356,7 +356,7 @@
     }
   },
   "plan_name": "Sell Essentials",
-  "description": "Work a list at your own pace, with the talking time and every outcome logged.",
+  "description": "Preview dialling for a sales team working a list, with the compliance rules built in.",
   "is_default": 0,
   "is_trial": 1,
   "trial_period": 14,
@@ -388,12 +388,12 @@
   "is_popular": 0,
   "trial_requires_card": "Y",
   "pricing_bullets": [
-    "A Business phone Pro seat included with every dialer seat",
-    "2,000 connected minutes a seat, pooled across your account",
     "Preview campaigns, with preview and wrap-up timers",
-    "Lead lists, groups and imports",
-    "Call scripts and dispositions",
-    "Campaign reports and call logs"
+    "Calling hours, do-not-call, attempt limits and consent rules",
+    "Contact lists, groups and imports",
+    "Call scripts, dispositions and callback scheduling",
+    "Live campaign monitor, reports and call logs",
+    "2,000 calling minutes included per seat"
   ],
   "product_line": "SELL",
   "tier": "Essentials",

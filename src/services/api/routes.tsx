@@ -1954,6 +1954,34 @@ export const routes = {
     METHOD: 'DELETE',
     URL: '/api/omni/delete',
   },
+  WHATSAPP_NUMBERS: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-numbers',
+  },
+  WHATSAPP_TEMPLATE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-templates/list',
+  },
+  WHATSAPP_TEMPLATE_CREATE: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-templates',
+  },
+  WHATSAPP_TEMPLATE_UPDATE: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-templates/update',
+  },
+  WHATSAPP_TEMPLATE_SUBMIT: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-templates/submit',
+  },
+  WHATSAPP_TEMPLATE_SYNC: {
+    METHOD: 'POST',
+    URL: '/api/omni/whatsapp-templates/sync',
+  },
+  WHATSAPP_TEMPLATE_DELETE: {
+    METHOD: 'DELETE',
+    URL: '/api/omni/whatsapp-templates/delete',
+  },
   GET_NUMBERS_COUNT: {
     METHOD: 'GET',
     URL: '/api/did/numbers',
