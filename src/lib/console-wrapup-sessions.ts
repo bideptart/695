@@ -7,6 +7,14 @@ type WrapupSession = {
   conferenceData?: any | null;
 };
 
+/**
+ * SIP and conference events do not arrive atomically. During a merge or warm
+ * transfer the browser leg can end shortly before the replacement conference
+ * leg is attached. Treating that transport gap as a completed conversation
+ * flashes After Call Work over a call that is still running.
+ */
+export const FINAL_DISCONNECT_SETTLE_MS = 1200;
+
 const terminal = (session: WrapupSession) =>
   ['ended', 'failed'].includes(String(session.status || '').toLowerCase());
 const conferenceId = (session: WrapupSession) => String(
@@ -47,4 +55,29 @@ export const selectWrapupSessionIds = (sessions: WrapupSession[]): string[] => {
       (left.endedAt || left.startedAt || 0) - (right.endedAt || right.startedAt || 0),
     )
     .map((session) => session.id);
+};
+
+/**
+ * Return how long the console must wait before it may enter wrap-up.
+ *
+ * `null` means the conversation is still live (including held, ringing,
+ * transferring and conference legs), or there is no answered call to finish.
+ * A short settle period lets a replacement leg arrive after merge/transfer.
+ */
+export const wrapupSettleDelay = (
+  sessions: WrapupSession[],
+  now = Date.now(),
+  settleMs = FINAL_DISCONNECT_SETTLE_MS,
+): number | null => {
+  if (sessions.some((session) => !terminal(session))) return null;
+
+  const eligibleIds = new Set(selectWrapupSessionIds(sessions));
+  if (!eligibleIds.size) return null;
+
+  const latestEnd = sessions.reduce((latest, session) => {
+    if (!eligibleIds.has(session.id)) return latest;
+    return Math.max(latest, Number(session.endedAt || session.startedAt || 0));
+  }, 0);
+
+  return Math.max(0, settleMs - Math.max(0, now - latestEnd));
 };
