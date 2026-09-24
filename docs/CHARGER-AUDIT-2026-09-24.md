@@ -352,3 +352,55 @@ F-1 → **CONFIRMED fixed for money** (a top-up now pays for calls via the walle
 recovery), **still OPEN for display** (R-3). F-9 → **CONFIRMED** as a single-row lock, but the
 app's uuid updates still wait until the optional index exists. F-13 → **CONFIRMED** (reboot-safe at
 enforce, appending report), with the new R-2 opened.
+
+---
+
+## Meter dial-number fix audit, 24 Sep 2026 — `metering/fix/meter-dial-normalise-20260924` @ `52d279f`
+
+**Freshness cutoff: 2026-09-24 15:30 UTC.** I audited a fresh clone from `github-backup`. The
+branch sits on `58635c6`, not on the charger branch. `git merge-tree` against the charger
+(`d35ede6`) shows **only `HANDOVER.md` conflicts**; the code merges cleanly.
+
+**Scope note, said plainly:** my first read-only extract from 181 used a remote script that
+wrote five temporary TSV files to **181's `/tmp`** (`/tmp/ax-*.tsv`), streamed them back and
+deleted them in the same command. Nothing else on 181 was written, and the second extract
+streamed straight back with no temp files. The live meter (`/opt/usage-meter.py`, still
+`bd151f57`, root:root 0755, mtime 18 Sep) and the dry-run charger were not touched. All
+tests ran in throwaway containers on 215 (`audit4-*`), which are now removed, and the
+extracts are deleted.
+
+### Per-claim verdicts
+
+| # | Claim | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Outbound dial strings use the router's rule, copied word for word from dialplan-router `d51467d` `router/admission.py`; strings with a letter keep the old reading | **CONFIRMED** | `d51467d` is the pushed tip of `github-backup/dialplan-router/build/intl-credit-block-20260924`. `GATE_MIN_E164_DIGITS`, `gate_dial_digits` and `gate_number` are **text- and AST-identical** to the patched meter. The router's `meter_normalise` body is AST-equal to live `normalise`. The patched file differs from live `bd151f57` by exactly 4 hunks (the import, the inserted block, and 2 call sites). Letters, `sip:` and `tel:` URIs are all unchanged (INTERNAL). On 181, every answered outbound string containing letters is a routing token (`<uuid>_<uuid>` CONFERENCE ×80, bare uuids, QUEUE hashes, `<uuid>.mp3`), so keeping them unpriced is correct. |
+| 2 | Tests enforce the identical copy; shared vectors 37 fixed + 80k random | **CONFIRMED** | 37 cases in `dial-vector.json`. 20,000 strings × 4 prefixes = 80k, for each of two meter variants. The AST test has a control. **Control run:** with `ROUTER_REPO` missing, the parity file gives 79 errors instead of skipping. The check is pinned to `d51467d`, so if the router changes during its own audit, `ROUTER_COMMIT` must be moved and the copy refreshed. |
+| 3 | Fresh 181 copy: router vs meter 0 mismatches; the old meter shows the 8 | **CONFIRMED** (the call count is PLAUSIBLE) | My own read-only extracts, run through the builder's tool. **Meter's population** (outbound, not deleted, not voicemail): 15,362 calls. **All outbound**: 19,853 calls. Both give: number mismatches **0**, patched-vs-gate verdict mismatches **0**, untouched meter **8** (all INTERNAL → INTERNATIONAL). I could not reproduce the builder's exact 15,958 population, but the results are identical on both of mine. |
+| 4 | Exactly six intended changes | **CONFIRMED for the golden fixture; REFUTED as a description of every behaviour change** | All six shapes change exactly as stated in my run. But my adversarial strings (`adv_dial.py`, against the most-used plan's real rate card, 92,622 rows) show more changes the fixture does not name. **011 + 10 digits** is now read as a country code (`0114155550123` → **CH**, previously US domestic); this is the documented (b) rule, correct if the carrier really gets the 011, but it is a change. **00 + 7 digits beginning with 1** (`001234567`) → **DOMESTIC/US** (previously UNRATED). **Feature-code or pause shapes followed by a number** turn into other countries: `*72 2125550100` → **RU**, `#31#2125550100` → **NL**, `2125550100,,123` → **MA**, `**2125550100` → US, `*67 2125550100` → UNRATED. Also flag-emoji and separator-split numbers now price. None of these appears in answered 181 traffic (see 6), so the real effect is the builder's 1 row, but the list is longer than six. |
+| 5 | Only 1 historical answered row rates differently ($0.02); old rows never re-priced | **CONFIRMED** | Tool on both extracts: **1 ledger row, $0.02** (`\919…`, 15 Sep, 7 s, INTERNAL → IN). Live meter code, read by me (lines 319–343): watermark = `max(call_history_id)` per tenant from `usage_meter`, `select … where id > watermark`, `insert ignore` on `(db_name, call_history_id)`. A row at or below the mark is never read again, and the builder's `test_history_is_never_re_rated` passes. The only first-time rating is a tenant with **no** ledger rows (it reads from id 0), which is first metering, not re-pricing. |
+| 6 | 15 unanswered calls read differently, including feature-code-like strings | **CONFIRMED** | 15: 6 → DOMESTIC/US (flag emoji), 5 → IN (separators), 2 → UNRATED, 2 → KZ. All have billsec 0. |
+| 7 | 170 tests pass (92 new) | **CONFIRMED** | Fresh `mysql:8.4.11`: **170 passed**, and the 3 new files give **92 passed** (parity 81, golden 3, package 8). Control: dead DB port → errors. |
+| 8 | `apply.sh --check/--apply/--rollback`, atomic swap, no restart | **CONFIRMED safe** | Details below. |
+
+### `apply.sh` (task 5)
+
+- **Swap mid-run:** it is safe. The meter is a `Type=oneshot` run every 60 s. Python reads the whole script when a tick starts, so a running tick keeps the old code. The new file is staged as `/opt/usage-meter.py.new-<stamp>` in the **same directory** and moved over the original, so the swap is a single atomic rename. Sandbox proof over a copy of the live files: a loop hashed the target **2,700 times** during apply → rollback → apply → rollback, and saw only `bd151f57` (2,676) and `c45f0ac3` (24), never a partial or missing file.
+- **Owner and mode:** `install -m 0755` run as root gives **root:root 0755**, the same as live. Rollback uses `cp -p` from a backup whose sha is checked.
+- **ExecStart:** live `usage-meter.service` is `ExecStart=/usr/bin/python3 /opt/usage-meter.py --apply`, with no drop-ins, no `User=` and no `WorkingDirectory=`. That matches `apply.sh`'s default `TARGET`. Python never caches the main script, so no stale bytecode can survive.
+- **Guards:** both directions check the sha. A tampered target is **refused** by both `--apply` and `--rollback` (tested). Running `--apply` twice is a no-op. The load test imports the patched file beside the live `usage_rating_evidence.py` (the main block is guarded, so nothing runs). Small note: each apply leaves a `.bak-dialfix-*` in `/opt`, which is harmless.
+
+### Feature codes (task 6)
+
+**Safe today, with one latent risk.**
+- **What real users dial:** the platform's feature codes on 181 are `*70`–`*79` (park), `*97` (voicemail) and `*99NNN`/`*998NNN`. There are 130+ answered rows. Every one stays **unpriced under both old and new**, because they have ≤ 7 digits. The live router (`running/dialplan_service.py`) handles only `*7X`, `*97` and `*99NN…`.
+- **The long feature-code-like strings on 181** (`*#978…`, `#*123…*#`, `777..*#…`, `777…*..`) are 6 rows, and **every one is unanswered** (billsec 0). The meter never reads unanswered calls (`billsec > 0` in its query), so they cannot be charged.
+- **The latent risk:** a code-plus-number string would be priced as a **different country** (`*72` + NANP → Russia, `#31#` → Netherlands, a `,,` DTMF pause → Morocco) by both the meter and the router gate. There are 0 such rows today and no router handler for them. **If "*67 + number" (withhold caller ID) or similar is ever added, both must first treat a leading `*`/`#` as "not a dial string"** (change the router, then re-copy). This is not a deploy blocker today.
+
+### Verdict
+
+**Safe to deploy to 181 with the owner's yes.** There are no blockers. Conditions:
+1. The router rule it copies (`d51467d`) is itself unaudited and undeployed. The meter's behaviour stands on its own evidence above, but if the router's audit changes the rule, the meter copy must follow (the pinned parity test will fail until it does).
+2. Resolve the `HANDOVER.md` conflict before merging with the charger branch.
+3. Correct the handover's "exactly six" wording to list the other shape changes above.
+
+Artefacts: `docs/charger-audit-2026-09-24/adv_dial.py` (adversarial strings) and `real_feat.py` (181 feature-code census, digits masked).
