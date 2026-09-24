@@ -128,7 +128,9 @@ LIVE_HTML_EARLY=$(curl -s --max-time 20 -H "User-Agent: $UA" "$SITE/" 2>/dev/nul
 say "1. is there a build to deploy?"
 if [ ! -f "$BUILD/index.html" ]; then
   die "no $BUILD/index.html.
-  Either run 'npm run build' in the checkout, or name the build explicitly:
+  Either build it -- as root, or it comes out with no API origin:
+      sudo bash scripts/build-as-root.sh
+  -- or name an existing build explicitly:
       $0 --apply /path/to/dist"
 fi
 GATE_CHUNK=$(grep -rl "Send me a code" "$BUILD"/assets/*.js 2>/dev/null | head -1)
@@ -171,7 +173,9 @@ if [ -n "${LIVE_API_HOSTS:-}" ]; then
   VITE_API_BASE_URL comes out empty, every request goes to the page's own origin,
   and the portal answers 405 Method Not Allowed on every API call.
   Rebuild AS ROOT and try again:
-      sudo -i bash -c 'cd $HERE && npm run build'"
+      sudo bash scripts/build-as-root.sh
+  (that wrapper hands dist/ back to you afterwards; a bare root 'npm run build'
+  leaves it root-owned and nobody can build again until root undoes it)"
   fi
 else
   echo "   WARNING: could not read the live bundle's origins - skipping this check"
@@ -417,6 +421,31 @@ if printf '%s  commit=%s (%s)  served=%s  backup=%s  by=%s  result=%s\n' \
 else
   echo "   could not write $WORKLOG - record this by hand:"
   echo "     commit=$COMMIT served=${SERVED:-unknown} backup=$BACKUP"
+fi
+
+say "11. handing the build directory back"
+# A root build leaves $BUILD owned by root:root, and 'ucaas' is not in sudoers.
+# From that moment nobody can run `npm run build` again: vite must empty the
+# output directory before it writes and gets EACCES on rmdir dist/assets. One
+# root build disables the build gate for everybody until somebody with root
+# undoes it. So undo it here, every time.
+#
+# This is a backstop, not the main guard. The damage is done by the BUILD, not
+# by this script, and a build that is never deployed never reaches this line --
+# which is exactly what happened on 19 Sep 2026. Use scripts/build-as-root.sh
+# to build; it hands the directory back itself.
+BUILD_OWNER="${SUDO_USER:-ucaas}"
+BUILD_GROUP="$(id -gn "$BUILD_OWNER" 2>/dev/null || echo "$BUILD_OWNER")"
+if [ -e "$BUILD" ] && [ "$(stat -c '%U' "$BUILD")" != "$BUILD_OWNER" ]; then
+  if chown -R "$BUILD_OWNER:$BUILD_GROUP" "$BUILD"; then
+    echo "   $BUILD -> $(stat -c '%U:%G' "$BUILD")"
+  else
+    echo "   WARNING: could not hand $BUILD back to $BUILD_OWNER."
+    echo "   Until someone runs  chown -R $BUILD_OWNER:$BUILD_GROUP $BUILD"
+    echo "   that account cannot run 'npm run build' at all."
+  fi
+else
+  echo "   $BUILD already belongs to $BUILD_OWNER - nothing to do"
 fi
 
 say "$([ "$FAILED" = 0 ] && echo 'DONE - deployed and proven live' || echo 'FINISHED WITH PROBLEMS')"
