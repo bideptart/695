@@ -338,6 +338,15 @@ const People = () => {
     features?.plan_features?.virtual_numbers?.action?.assign_number,
   );
 
+  /* Adding a fax line BUYS a number as well as assigning one, so it needs both
+     permissions - the Numbers page gates its own "Add number" button on
+     `action.buy` alone. Assign-only was wrong in a way the server will not
+     catch: `/api/fax/buy-did-numbers` is one of the few routes that passes an
+     explicit `mode: "report"` to the permission guard, so it logs the refusal
+     and lets the purchase through. On these two menus the browser is the only
+     gate there is. */
+  const canBuyFaxLine = canAssignCallerId && Boolean(features?.plan_features?.virtual_numbers?.action?.buy);
+
   /* Trial accounts and people without the add permission don't get an invite
      button that would fail. */
   const canInvite = Boolean(userAccess?.add) && user?.company_info?.is_trial !== 'Y';
@@ -1146,7 +1155,7 @@ const People = () => {
                              person's own row. The numbers wizard asks which
                              number and never asks for whom, so a fax line
                              bought there lands on whoever was signed in. */
-                          canAssignCallerId && {
+                          canBuyFaxLine && {
                             key: 'fax-line',
                             label: 'Add a fax line',
                             icon: Printer,
