@@ -283,7 +283,7 @@ one "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js
 # CONVERGE, because the literal is gone from both, so e23's pin is enforced
 # here exactly as it will be on 181.
 
-SOCKET_CHAIN="apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-internal-call-auth.sh"
+SOCKET_CHAIN="apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh apply-socket-internal-call-auth.sh"
 
 one "$PKG/apply-socket-internal-secret-source.sh" "$L/socket-api/dist" "src/index.js" \
     'dotenv_1.default.config();' 'dotenv_1.default.configRenamed();' \
@@ -374,8 +374,10 @@ chainpin "$PKG/apply-socket-transcript-identity.sh" "$L/socket-api/dist" "src/in
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh"
 chainpin "$PKG/apply-esl-transcript-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
-chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
+chainpin "$PKG/apply-socket-incall-audit.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh"
 # e23's pin is enforced on the replica because the trees converge at e22. e22's
 # own pin names the live bytes and is REPORTED here, not enforced, so it is not
 # chainpin-tested against the redacted replica - that would be testing the
