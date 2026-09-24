@@ -126,6 +126,7 @@ reports, where being exact matters more than being simple.
 - **A correction is a claim too, and needs the same control as the claim it replaces.**
 - **Name the source, not just the host.**
 - **When a component logs its own decision, read the log before modelling the code.**
+- **A count without its filter is not a measurement.**
 
 A grep that returns zero proves nothing if it was asking in the wrong vocabulary.
 Three times on 23-24 September a search returned nothing and was read as "not
@@ -204,6 +205,27 @@ Two consequences, both now standing rules:
   concerned thirteen. "Of calls at the thirteen record-everything companies, what
   does the decision log name as the deciding layer" would have settled it in ten
   minutes and could not have been knocked over.
+
+The fourth rule cost an afternoon and produced no error at all, which is what
+makes it worth writing down.
+
+Two sections measured how many tenants have recording switched on. One said 15,
+one said 13. Both were right: 15 have `automatic.enabled = true`, and 13 of those
+also have `value = "all"`. The two extra record incoming or outgoing only. Nobody
+had made a mistake, and the distributions underneath differed too, so it read
+exactly like one party being wrong.
+
+Two careful people disagreeing and both being correct is the most expensive
+disagreement available, because it is indistinguishable from an error until
+somebody states both filters side by side. So a count never travels alone: say
+"13 recording everything" or "15 recording something", never a bare number, and
+when two counts disagree, reconcile the definitions before reconciling the
+figures.
+
+The same day produced the cheaper version of this: a falsification condition that
+named a test but not a population invited a test across all 84 tenants when the
+claim concerned 13, and the wrong answer stood for three hours. Population, filter
+and observation are part of the measurement, not context for it.
 
 ---
 
