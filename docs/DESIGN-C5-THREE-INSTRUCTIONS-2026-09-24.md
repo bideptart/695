@@ -1,10 +1,12 @@
 # DESIGN — C5: default, lock and required value as three separate instructions
 
-> **Governing document: `docs/C5-SPECIFICATION-ADDENDUM-2026-09-24.md`** (the specification session's, 24 Sep;
-> read where it sits on 215 at 12:48:59, 302 lines — it is the governing document whether or not it is reachable on
-> GitHub). This file is a *design against* that specification and is subordinate to it. Where the two disagree,
-> §11 names the disagreement and it goes to the orchestrator; neither document resolves it quietly. Its correction
-> "the company needs a lock — WRONG" (addendum, ⚠ CORRECTION) is the version this design is built to.
+> **The governing specification is `docs/C5-SPECIFICATION-ADDENDUM-2026-09-24.md`. If it is not in this repository,
+> ask before building from this file.** A C5 document you can open is not *the* C5 document; this one is a design
+> against the specification and subordinate to it (read where it sat on 215, 24 Sep 12:48:59, 302 lines, ⚠ CORRECTION
+> version). Where the two disagree, §11 names it and it goes to the orchestrator; neither resolves it quietly.
+> Fallback, stated by the specification's own session: if the addendum stays unreachable long enough that the build
+> must move, build against this design and reconcile the specification afterwards — that is what happens if reading
+> it stops being possible, not licence to skip reading it where it sits.
 
 **Status: DESIGN. No code. Build is gated on CA-B6b being DEPLOYED** (three steps, each its own owner
 approval), because CA-B6b changes `settingsResolver.js` (`ae4ada5e → bfe9d9ac`) and
