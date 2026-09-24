@@ -42,6 +42,9 @@ try {
   run(process.execPath, [join(root, 'tests/phone-wrapup-notes-route-test.cjs')]);
   run(process.execPath, [join(root, 'tests/phone-socket-control-confirmation-test.cjs')]);
   run(process.execPath, [join(root, 'tests/dialpad-control-failures-test.cjs')]);
+  // CA-Q16/CA-B3: AuditLogService.record() report/enforce switch, against the
+  // real patched dist file (backend-patches/default-api/audit-write-failclosed).
+  run(process.execPath, [join(root, 'backend-patches/default-api/audit-write-failclosed/tests/audit-write-failclosed.test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

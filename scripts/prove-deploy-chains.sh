@@ -900,6 +900,73 @@ hop "e24 default private-call dual secret" "default-api/dist/middlewares/Private
 roll bash "$BPC1/apply-default-private-call-dual-secret.sh" --rollback --root "$D"
 
 # ---------------------------------------------------------------------------
+# CA-Q16/CA-B3: AuditLogService.record() stops failing silently. Dedicated,
+# SELF-CONTAINED replica - not chained onto $D - because $D's own chain has a
+# pre-existing, unresolved ordering ambiguity this package did not create and
+# does not fix: "e06 audit-record-rejections" (above, already in this ladder)
+# and "audit-outcome/files" (Step 0.2, marked not_exercised in
+# docs/deploy-order.json - it needs a live DB) BOTH pin the SAME pre-image
+# (3fec0fc696f721ec319a2ce3bcb9ed72) for middlewares/AuditTrail.js, and
+# CA-B1's own default-api incall-audit hop (which this package builds on) was
+# never added to this script either - board row CA-B1 says that half was
+# "confirmed against live-read bytes... tested directly", not through this
+# ladder. Flagged for the Auditor rather than silently resolved here.
+#
+# So: seed a throwaway replica straight from this package's own committed
+# pristine fixtures (byte-identical to live 181, read there via ssh cat/md5sum
+# on 24 Sep 2026 - see the package README's md5 table), run --check, --apply,
+# idempotent re-apply, and --rollback --apply against it, and remove it. None
+# of it touches $R/$D, none of it is added to $ROLLBACK_PLAN, so section 6's
+# byte-for-byte-back accounting (which only knows about $ORIG/$R) is unaffected.
+head2 "1a2. CA-Q16/CA-B3 audit-write-failclosed (dedicated replica, default-api)"
+CAB3PKG="$BP/default-api/audit-write-failclosed"
+CAB3R="$WORK/cab3-replica"
+rm -rf "$CAB3R"
+mkdir -p "$CAB3R/services" "$CAB3R/controllers" "$CAB3R/middlewares"
+cp -r "$CAB3PKG/tests/fixtures/pristine/." "$CAB3R/"
+check_any "CA-B3: replica seeded on the pinned live-181 AuditLogService.js" \
+  "e0afc3c47e04da35de1d0fb1630e51fc" "$(md5 "$CAB3R/services/AuditLogService.js")"
+# dryrun_writes_nothing/hop are hardcoded to $R (the shared replica); this
+# section is deliberately OUTSIDE $R, so their tree snapshot and file lookup
+# are done by hand here against $CAB3R instead, same method (treeprint, md5).
+CAB3_BEFORE="$(treeprint "$CAB3R")"
+python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" \
+  > "$LOGS/cab3_check.log" 2>&1
+check "CA-B3: --check exit 0" "0" "$?"
+check "CA-B3: --check wrote nothing under its replica" "$CAB3_BEFORE" "$(treeprint "$CAB3R")"
+CAB3_PRE="$(md5 "$CAB3R/services/AuditLogService.js")"
+python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --apply \
+  > "$LOGS/cab3_apply.log" 2>&1
+check "CA-B3 audit-write-failclosed: exit 0" "0" "$?"
+CAB3_POST="$(md5 "$CAB3R/services/AuditLogService.js")"
+if [ "$CAB3_PRE" = "$CAB3_POST" ]; then
+  printf '    FAIL  %-56s the file did not move\n' "CA-B3 audit-write-failclosed: changed the bytes"; FAIL=$((FAIL + 1))
+else
+  printf '    PASS  %-56s %s -> %s\n' "CA-B3 audit-write-failclosed: changed the bytes" "$CAB3_PRE" "$CAB3_POST"; PASS=$((PASS + 1))
+fi
+python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --apply \
+  > "$LOGS/cab3_idempotent_reapply.log" 2>&1
+check "CA-B3: idempotent re-apply exit 0" "0" "$?"
+grep -q "ALREADY APPLIED" "$LOGS/cab3_idempotent_reapply.log"
+check "CA-B3: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
+for rel in services/AuditLogService.js controllers/CompanyApplyScopeController.js \
+           controllers/IncallAuditController.js middlewares/AuditTrail.js \
+           services/inviteRevoke.js middlewares/AiRecapScopeGuard.js \
+           middlewares/RecordingScopeGuard.js middlewares/VoicemailScopeGuard.js \
+           services/auditWriteCoverage.js; do
+  node --check "$CAB3R/$rel" > "$LOGS/cab3_nodecheck_$(printf '%s' "$rel" | tr '/' '_').log" 2>&1
+  check "CA-B3: node --check $rel" "0" "$?"
+done
+python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --rollback --apply \
+  > "$LOGS/cab3_rollback.log" 2>&1
+check "CA-B3: rollback exit 0" "0" "$?"
+check "CA-B3: rollback restores the pinned pre-image byte for byte" \
+  "e0afc3c47e04da35de1d0fb1630e51fc" "$(md5 "$CAB3R/services/AuditLogService.js")"
+[ -f "$CAB3R/services/auditWriteCoverage.js" ] && CAB3LEFT=1 || CAB3LEFT=0
+check "CA-B3: rollback removed the installed coverage manifest" "0" "$CAB3LEFT"
+rm -rf "$CAB3R"
+
+# ---------------------------------------------------------------------------
 # The socket-api and esl-manager ladders, replayed against the DATED live
 # copies. Until RC2 phase 5 this script left both out and its header said
 # e14/e15 were "being revised"; they are V2 now, e16-e25 are merged, and both
