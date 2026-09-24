@@ -167,23 +167,28 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e21.
+    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e31 + e21,
+    # since 24 Sep 2026 (e31 inserted between e18 and e21). Re-measured on the
+    # 22 Sep redacted base, the one this repo can reproduce for real; the
+    # other three (21 Sep live/redacted, 22 Sep live) are OLD PINS, kept as
+    # history, not carried forward - see e21's own docstring for why the
+    # 21 Sep live snapshot cannot be re-measured any more.
     "require_md5": [
-        "f3ec02e36b86ea034653b38fb227475f",
-        "9d2f6b7f349f9de1bff61915fa44aa1a",
-        "43d6ea0e091b166718b3bf144e348dcf",
-        "0466e8c8be42a2ff7424a6dcddc45802",
+        "b20f5d79c5ac1c7e2a7718d4f8c88d95",
+        "6cd81c9e3d29ed4dfe649cfcc500adc9",
     ],
     "require_md5_notes": {
-        "43d6ea0e091b166718b3bf144e348dcf":
-            "the 22 Sep 11:40 live bytes with e09, e14, e16, e18 and e21 applied",
-        "0466e8c8be42a2ff7424a6dcddc45802":
-            "the SAME bytes redacted, with e09, e14, e16, e18 and e21 applied",
-        "f3ec02e36b86ea034653b38fb227475f":
-            "the 21 Sep 14:03 live bytes with e09, e14, e16, e18 and e21 applied",
-        "9d2f6b7f349f9de1bff61915fa44aa1a":
-            "the SAME bytes with the 259-byte secret redacted - the replica in this"
-            " repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
+        "b20f5d79c5ac1c7e2a7718d4f8c88d95":
+            "the 22 Sep 11:40 redacted base with e09, e14, e16, e18, e31 and e21 applied -"
+            " measured for real from backend-patches/live-bytes-181/20260922T1412Z/",
+        "6cd81c9e3d29ed4dfe649cfcc500adc9":
+            "the 21 Sep 14:03 redacted base with e09, e14, e16, e18, e31 and e21 applied -"
+            " measured for real from live-bytes/20260921-1403/",
+        # HISTORY ONLY, pre-24-Sep, e31 not yet in the chain. No longer accepted.
+        "43d6ea0e091b166718b3bf144e348dcf": "OLD PIN: 22 Sep 11:40 live, e09+e14+e16+e18+e21, no e31",
+        "0466e8c8be42a2ff7424a6dcddc45802": "OLD PIN: same, redacted, no e31",
+        "f3ec02e36b86ea034653b38fb227475f": "OLD PIN: 21 Sep 14:03 live, e09+e14+e16+e18+e21, no e31",
+        "9d2f6b7f349f9de1bff61915fa44aa1a": "OLD PIN: same, redacted, no e31",
     },
     "anchors": [
         (OLD_HEAD, 1),
@@ -196,10 +201,11 @@ SPEC = {
         ("if (!raw || raw === secret_1.default.PRIVATE_CALL_SECRET) return socket.user;", 1),
         ("if (authToken === secret_1.default.PRIVATE_CALL_SECRET) {", 1),
         ("secret_1.default.PRIVATE_CALL_SECRET", 4),
-        ("PRIVATE_CALL_SECRET", 8),
-        # Nothing supports a second value today. Zero is meaningful because
-        # every row above is positive.
-        ("PRIVATE_CALL_SECRET_NEXT", 0),
+        # 8 pre-e31 + 2 from e31's own reads of PRIVATE_CALL_SECRET / _NEXT.
+        ("PRIVATE_CALL_SECRET", 10),
+        # e31 reads PRIVATE_CALL_SECRET_NEXT once (its own env source, ahead
+        # of this edit which is what TEACHES the config object that name).
+        ("PRIVATE_CALL_SECRET_NEXT", 1),
         ("mcmInternalTokenOk", 0),
         # Positive controls in the same file.
         ("mcmSameSecret", 2),

@@ -202,18 +202,23 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e21 + e22.
-    # After e22 the redacted replica and the real live bytes CONVERGE - the
-    # literal is gone from both - so this one md5 is correct for either tree.
+    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e31 + e21 + e22,
+    # since 24 Sep 2026 (e31 inserted between e18 and e21). Re-measured on the
+    # 22 Sep redacted base, which this repo can reproduce for real; the OLD
+    # PINS below (pre-e31) are kept as history, not carried forward.
     "require_md5": [
-        "496973a51ab1a7519a0ff9a743822eef",
-        "6af0f66936c0e2de4dc81c46cf081617",
+        "cb5f34b22de99cb378926b2cc6d1ea24",
+        "24b366a4fb22e49c4c9fe891807dd58d",
     ],
     "require_md5_notes": {
-        "6af0f66936c0e2de4dc81c46cf081617":
-            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21 and e22 applied. The live tree and the redacted replica share this md5 - e22 takes the secret literal out of one and the placeholder out of the other",
-        "496973a51ab1a7519a0ff9a743822eef":
-            "the 21 Sep 14:03 live bytes with e09, e14, e16, e18, e21 and e22 applied",
+        "cb5f34b22de99cb378926b2cc6d1ea24":
+            "the 22 Sep 11:40 redacted base with e09, e14, e16, e18, e31, e21 and e22 applied -"
+            " measured for real from backend-patches/live-bytes-181/20260922T1412Z/",
+        "24b366a4fb22e49c4c9fe891807dd58d":
+            "the 21 Sep 14:03 redacted base with e09, e14, e16, e18, e31, e21 and e22 applied -"
+            " measured for real from live-bytes/20260921-1403/",
+        "6af0f66936c0e2de4dc81c46cf081617": "OLD PIN, pre-24-Sep: same without e31. No longer accepted",
+        "496973a51ab1a7519a0ff9a743822eef": "OLD PIN, pre-24-Sep: 21 Sep 14:03 live, without e31. No longer accepted",
     },
     "anchors": [
         (OLD_SHARED, 1),
@@ -222,7 +227,8 @@ SPEC = {
         # e22 must already be on the file, and its dual-secret support with it.
         ("MCM_INTERNAL_SECRET_SOURCE_V1", 1),
         ("mcmInternalTokenOk", 3),
-        ("PRIVATE_CALL_SECRET_NEXT", 3),
+        # 3 pre-e31 + 1 from e31's own read of PRIVATE_CALL_SECRET_NEXT.
+        ("PRIVATE_CALL_SECRET_NEXT", 4),
         # The dispatch this edit relies on instead of adding an allowlist.
         ("static connectionTranscribe(socket) {", 1),
         ("return SocketController.connectionTranscribe(socket);", 1),
