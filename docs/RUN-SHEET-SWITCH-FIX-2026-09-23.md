@@ -9,7 +9,10 @@ refuses writes to running production — so you run them and I read the results.
 
 ## Read this first — what it does and does not do
 
-**It stops NEW calls wedging. It will NOT clear the ones already stuck.**
+**It stops NEW calls wedging.** As of 23 Sep 11:42 there are none left to clear —
+the container restart removed them — so the "it will not clear existing ones"
+warning below is now history rather than a live caveat. Keep reading it anyway:
+it is exactly why this fix still matters.
 
 That is not a guess. The proof is already on the box: `fs-xml-api` was restarted on
 **22 Sep at 10:55:10**, and real stuck sessions created on **19, 20 and 21
@@ -50,16 +53,27 @@ which has never wedged, is not touched at all.
 
 ## Step 0 — baseline, so you can prove it worked
 
+**The baseline is now clean, and that makes this much easier to read.** The
+FreeSWITCH container was restarted at **11:42:13 UTC on 23 Sep**, with your
+approval, to recover a dead event socket. That cleared every wedged channel —
+the 14 real ones and the 29 dead rows. Measured at 11:55: **0 rows, 0 real
+sessions, 0 orphans**, against controls that fire (an invented uuid returns
+`false`; `fs_cli` answers with its version).
+
+So you are no longer watching a number stop growing from 17. **You are watching
+it stay at zero.** If wedged sessions reappear after this deploy, the fix did not
+work — which is a far sharper test than the one I wrote this morning.
+
 ```bash
 docker exec mcm-freeswitch fs_cli -x "show channels count"
 ```
-Write the number down. And the one that actually matters, real sessions only:
 
 ```bash
 cd /root/s8-switch && python3 stuck_channel_report.py 2>&1 | tail -20
 ```
-This changes nothing. `show channels` on this box lists dead rows as well as live
-calls — about two thirds of them are dead — so the raw count is not the measure.
+This changes nothing. Note that `show channels` on this box lists dead rows as
+well as live calls, so the raw count is never the measure — at the last reading
+before the restart, 29 of 46 rows were sessions that no longer existed.
 
 ---
 
@@ -149,9 +163,16 @@ roll back immediately; do not investigate first.
 ```bash
 cd /root/s8-switch && python3 stuck_channel_report.py 2>&1 | tail -20
 ```
-Compare with step 0. **The existing stuck calls will still be there — that is
-expected, not a failure.** What proves the fix is that the number **stops growing**
-over the next few hours. New calls should no longer join them.
+Compare with step 0, which is now **zero**. **Any wedged session appearing after
+this deploy means the fix did not work** — there are none left over to confuse the
+picture. Give it a few hours of real traffic before calling it good.
+
+**And the restart is the argument for doing this at all.** A restart clears the
+symptom and touches nothing that causes it: the announcement still runs inline in
+the answer hook and still blocks, and `export` still arms the agent's own leg.
+Without this patch the channels wedge again, and the only remedy is once more to
+drop every live call on the platform. That is what the alternative costs, and it
+has now been paid once.
 
 ---
 
@@ -167,12 +188,12 @@ Either restores the exact bytes running now.
 
 ## Afterwards, separately, and only if you decide to
 
-The 17 calls already stuck stay stuck. `stuck_channel_reaper.py` ends them. It is
-off by default, needs `--reap`, and shares its rules with the report so what is
-shown and what is acted on cannot drift. **A reaped call cannot be restored.** I
-have deliberately not staged it with this deploy, and I would let the fix run for a
-few hours first — if the count stops growing, that confirms the diagnosis before
-anything irreversible happens.
+**Nothing to reap — this decision has gone away.** The 17 stuck calls were cleared
+by the 11:42 container restart, so `stuck_channel_reaper.py` is not needed for
+this batch and **should not be run**. I have deliberately not staged it. It stays
+written for the next time, and if wedged sessions ever build up again it is the
+non-outage remedy — but it ends live calls irreversibly, so it needs its own
+explicit yes on its own day.
 
 ---
 
