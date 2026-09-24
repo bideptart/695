@@ -63,3 +63,25 @@ The session's classifier refused the six rungs as one command; each rung then ra
 | report-mode proof | 0 `caller id … replaced` lines (a replacement would be a failure); 0 `would replace` lines in the first minutes — no outbound user call yet; the positive line needs a call from a company with `allow_hidden=false` or `allow_office_or_group_number=false` (auditor, LIVE VERIFIED step) |
 
 Watch: state/pid/NRestarts, errors, replaced/would counts, dialplan fetch every 15 s for 7 minutes — **result: 07:19–07:26 UTC, no change after the first sample: MainPID 1212020, active, NRestarts 0, errors 0, replaced 0, would-replace 0 (no outbound user call in the window), fetch 200 every sample.** The orchestrator verified independently at 07:20:02 (md5 `a4a70acb…`, marker ×3, backup at the pre-patch md5, pid/port/journal, switch absent with a PATH control). **CA-B2: DEPLOYED, report mode, not LIVE VERIFIED.** Rollback: `--rollback` (refuses if the live file was foreign-edited; `--accept-md5` override) or the backup above, then one restart. **Not LIVE VERIFIED.**
+
+---
+
+# CA-B1 Step 1 — default-api in-call audit route + migration, ONE reload — **DEPLOYED 24 Sep 08:04:00 UTC**
+
+**Host 104.194.8.181. Approval: the orchestrator's relayed "YES — CA-B1 STEP 1" at ~08:01 after its own precondition check.** Package `backend-patches/default-api/incall-audit/` at tip 16d35061 (CONFIRMED: `docs/audits/AUDIT-CA-B1-INCALL-AUDIT-2026-09-24.md`), staged `b1-pkg-16d35061.tgz` md5 `89d7f28b7453` both sides.
+
+| step | result |
+|---|---|
+| fresh read 08:01:43 | `routers/internalRoute.js` `445756d9` (another lane's `bak-INTERNAL_CONTACT_V1-…065208` beside it; pin cut on the post-edit bytes), `services/AuditLogService.js` `7572e417`, `models/CompanyAuditLog.js` `5d84bd30`; install targets absent; pid 1196752 / restarts 237 |
+| `patch_incall_audit.py --check` → `--apply` | exit 0 / 0 → `37751555`, `e0afc3c4`, `9e7f7773`; installed `middlewares/InternalAuditAuth.js` `f2afb628`, `controllers/IncallAuditController.js` `af3a215a`; backups `*.bak-MCM_INCALL_AUDIT_V1-20260924-080143`; `node --check` ×5 |
+| migration `20260924120000-company-audit-logs-incall-columns.js` (`b1e05756`) | pending before: none; copied to `migrations/`; pending = exactly this one; `sequelize db:migrate` 0.066 s; 4 columns with comment `MCM_INCALL_AUDIT_V1`; ledger 1; pending after 0; 1,106 rows intact |
+| gate on a dist-only copy (568 files, md5s identical) | `--service default-api` 142/0; `--control` caught (139 of 140) |
+| ONE `pm2 reload default-api` 08:04:00 | pid 1196752 → **1299153**, restarts 237 → **238**, online; start 08:03:59 > newest edit 08:01:43; `:3000` held; 0 throws; calls 1 before/after |
+| probes `POST /api/internal/audit/incall` | no bearer **401**; wrong bearer **401**; valid + unexpected field **400**; valid + valid row **200 `{audit_id}`**, row present (`call.transfer`, `succeeded`, `actor_extension 0000`, `domain probe.invalid`, `meta {"probe":true}`, `entity_uuid zz-step1-probe-080512`, 08:05:12) — left in the table |
+| switch | `INCALL_AUDIT_FAILCLOSED` absent (report); socket-api untouched (`176612e0`) |
+
+**Operator slip, recorded:** the first valid-bearer probe returned **500** because the probe body carried a 37-character `actor_uuid` (column is `varchar(36)`); the service logged `[AUDIT] failed … Data too long for column 'actor_uuid'` and refused — fail-closed as designed. Retried with 36-character UUIDs → 200.
+
+**Incidental finding (closed, historical):** 41 `[AUDIT] failed to record recordings.play … Data too long for column 'entity_uuid'` lines in the error log, dated ≈22 Sep by neighbouring trust-stamp lines — i.e. between the C9 deploy (09:36) and the `entity_uuid` widening (36→255) later that day. Since the widening, `recordings.play` rows write with 40–52-character ids (max stored 52; last three today 06:16–07:02). C9's record should note the rows lost in that window.
+
+Watch: pid/status/restarts, throws, `call.*` audit failures and the route answering 401, every 15 s for 7 minutes (result appended below). **Step 2 (e31 on socket-api) HELD** for the orchestrator's verification and a separate yes. Rollback: the three backups + remove the two installed files, `sequelize db:migrate:undo --name 20260924120000-company-audit-logs-incall-columns.js` (drops only the four columns it owns), one reload.
