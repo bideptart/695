@@ -372,6 +372,15 @@ test('with no Support record, the Support tab sells the reference ladder at the 
   assert.ok(/The prices shown are the prices you pay/.test(html), 'the page does not say how to buy Support');
 });
 
+test('the Support description promises nothing its own comparison marks as missing', () => {
+  const html = render(today, '?product=support');
+  const blurb = (html.match(/<p class="pp-blurb">([^<]*)<\/p>/) || [])[1] || '';
+  assert.ok(blurb.length > 10, 'could not read the Support description');
+  const gaps = tableRows(html).filter((r) => r.cells.every((c) => c === 'none')).map((r) => r.label);
+  assert.ok(gaps.some((g) => /live assist/i.test(g)), 'the comparison no longer marks live assist as missing');
+  assert.ok(!/real-time|real time|live assist|live coaching/i.test(blurb), `the description promises a missing feature: "${blurb}"`);
+});
+
 test('the Support comparison is read from the flags our Contact centre plans actually carry', () => {
   const html = render(today, '?product=support');
   const cols = columnNames(html).filter((c) => c !== 'Enterprise');

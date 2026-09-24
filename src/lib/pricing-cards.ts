@@ -52,7 +52,7 @@ export const PRODUCT_NAME: Record<ProductLine, string> = {
    what they are looking at before they read four prices. */
 export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
-  CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
+  CX: 'A contact centre for a team whose job is answering customers, with an AI chat agent from Advanced up.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
   SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
   /* Chat only, on purpose. The voice half of this product has not carried a
