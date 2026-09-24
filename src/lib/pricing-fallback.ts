@@ -36,13 +36,13 @@ export const SUPPORT_LADDER: LadderRung[] = [
 ];
 
 /* Sell: $45 / $99 / $155 monthly, $35 / $85 / $130 on the year - under the
-   reference on every rung, with 2,000 calling minutes a user it meters. The
+   reference on every rung, with 2,000 calling minutes a seat it meters. The
    rungs differ by pacing mode only, because that is all the records tell
    apart; every other campaign setting is on every rung. */
 export const SELL_LADDER: LadderRung[] = [
   { tier: 'Essentials', rank: 1, seats: 3, popular: false, salesLed: false, monthly: 45, quarterly: 135, sixMonth: 270, yearList: 540, yearCharged: 420,
     description: "Preview dialling for a sales team working a list, with the compliance rules built in.",
-    bullets: ["Preview campaigns, with preview and wrap-up timers", "Calling hours, do-not-call, attempt limits and consent rules", "Contact lists, groups and imports", "Call scripts, dispositions and callback scheduling", "Live campaign monitor, reports and call logs", "2,000 calling minutes included per user"] },
+    bullets: ["Preview campaigns, with preview and wrap-up timers", "Calling hours, do-not-call, attempt limits and consent rules", "Contact lists, groups and imports", "Call scripts, dispositions and callback scheduling", "Live campaign monitor, reports and call logs", "2,000 calling minutes included per seat"] },
   { tier: 'Advanced', rank: 2, seats: 3, popular: true, salesLed: true, monthly: 99, quarterly: 297, sixMonth: 594, yearList: 1188, yearCharged: 1020,
     description: "Adds progressive dialling, so the next call starts as soon as an agent is free.",
     bullets: ["Everything in Sell Essentials", "Progressive campaigns", "Answering machine detection"] },
