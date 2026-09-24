@@ -293,7 +293,7 @@ should be decided before the owner relies on the numbers.
 | New company after enrol-all | fail | uses the removed `--enroll`. Re-expressed: a new company **is** charged |
 
 My new file `docs/charger-audit-2026-09-24/test_zz_audit_v2.py` has **19 cases, all passing on
-8.4.11 and 8.0, and the first 17 re-run with pymysql 1.0.2**. Cases named `_GAP` assert an open issue.
+8.4.11 and 8.0, and on 8.4.11 with 181's pymysql 1.0.2**. Cases named `_GAP` assert an open issue.
 
 ### Dry-run on a fresh copy of live data
 
