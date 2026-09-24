@@ -1,5 +1,11 @@
 # DESIGN — C5: default, lock and required value as three separate instructions
 
+> **Governing document: `docs/C5-SPECIFICATION-ADDENDUM-2026-09-24.md`** (the specification session's, 24 Sep;
+> read where it sits on 215 at 12:48:59, 302 lines — it is the governing document whether or not it is reachable on
+> GitHub). This file is a *design against* that specification and is subordinate to it. Where the two disagree,
+> §11 names the disagreement and it goes to the orchestrator; neither document resolves it quietly. Its correction
+> "the company needs a lock — WRONG" (addendum, ⚠ CORRECTION) is the version this design is built to.
+
 **Status: DESIGN. No code. Build is gated on CA-B6b being DEPLOYED** (three steps, each its own owner
 approval), because CA-B6b changes `settingsResolver.js` (`ae4ada5e → bfe9d9ac`) and
 `CompanySettingsController.js` (`cfaa558e → af5655ab`), the two files this build touches. Step 1 of
@@ -257,3 +263,19 @@ callers inherit it) **and** route `buyVirtualDid`'s write through `seedNewUserSe
 creation does — that second part is c6b's open item, not C5's, and is reported to its owner rather
 than fixed here. Test, as ruled: assign a number to somebody who genuinely chose → their choice
 survives; control: a person carrying only a stamp is still reachable by a company default afterwards.
+
+## 11 · Where this design and the specification disagree — escalated, not resolved
+
+Read against `C5-SPECIFICATION-ADDENDUM-2026-09-24.md` as it sits on 215 (24 Sep 12:48:59).
+
+| # | Addendum says | This design says | Who decides |
+|---|---|---|---|
+| 1 | **C5.1:** four instructions — Default, Lock-only, Value+lock, **Required value = value + lock + "no exception list may be created"** — and "build them as two fields"; test 5 in C5.4: a required value refuses the creation of an exception, a plain lock permits one | §1: four *states* derived from the two flags that exist (`apply`, `locked`), no new storage; "required" = `apply+locked`. There is no exception-list concept in the resolvers, the router or the screens today, so the addendum's fourth instruction is a **new stored field and a new behaviour**, not a naming | orchestrator → owner: is "required" a new field (data migration on every company/office row, router copy in Section 8's file) or the existing `apply+locked` pair named? |
+| 2 | **C5.2:** clear the rows — **No** ("irreversible, destroys the 3 people who chose unless excluded by hand; afterwards nobody can tell chose from stamped"); mark with provenance — Yes, it fixes the class | §9: for *this key* the clear is fingerprint-gated (the 3 diverge automatically), reversible by re-stamping, needs no resolver or router change because absence already carries the provenance in all three resolvers; nothing reads the stamped prompt ids; the orchestrator moved to "clear over mark" on that evidence. The design keeps **both** options open (3a/3b/clear), ordered seed-fix-first | owner, with the addendum's class argument (provenance for every governed key) and this design's single-key evidence both in front of them |
+| 3 | **C5.2 counts:** record-all tenants `true/true` 3, `true/false` 2, `false/false` 2 …, "7 of **15**" | §0: **13** tenants (`automatic.enabled=true, value="all"`): `true/true` 2, `true/false` 2, lock-only 1, `false/false` 1, no flags 7 | orchestrator: the two queries differ in the tenant condition (15 vs 13) — reconcile against one stated definition before either number reaches the owner |
+| 4 | **C5.4 build:** "wire `settings/phone` and `settings/greetings` to `useCompanyPolicy` the way `settings/general` already does" | the c5-settings-resolver package (CA-C5 CONFIRMED) closed that leak **server-side** (D-1/D-2: the middleware now judges every governed column); the browser hook wiring is a UI-consistency item, not the control | orchestrator: confirm whether the UI wiring is still wanted as part of C5 or is closed by the server fix |
+| 5 | **C5.3 stamp callers:** "NOT one call site" — verified from source on 215 | §10 agrees and adds what each does: `DidController:68` writes no user column; `buyVirtualDid` `:1921` overwrites an existing person's `settings` without company rules, behind a signup token — c6b's `did-buy-virtual`, reported to that owner, not fixed in C5 | no disagreement; recorded so both documents carry the same fact |
+
+**Ordering now fixed regardless of which migration the owner picks (orchestrator ruling):** the stamp
+must stop being rewritten **before** any migration — seed fix first, migration second — and no clear
+before the owner answers the router question (§9).
