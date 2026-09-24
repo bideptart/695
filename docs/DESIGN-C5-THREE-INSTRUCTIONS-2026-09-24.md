@@ -310,3 +310,25 @@ The addendum measured the 15 in four categories (its "3 / 2 / 2 + 7 of 15" folds
 | 5 | Agreed on both sides; recorded so the same fact is not rediscovered. |
 
 Ordering unchanged: the stamp stops being rewritten before any migration; no clear before the owner answers intent-vs-flags. The shared checkout's ownership was repaired by the owner (0 foreign-owned objects, was 1,729); this design was never blocked by it and its pointer line stays as published at `b45ee548`.
+
+### §10 correction (24 Sep, late) — `buyVirtualDid` is a correctness defect in C5's scope, not a security gap
+
+Re-read on 181 by both the orchestrator and this lane (live `DidController.js` md5 `0e895ba5`,
+`middlewares/SignupTokenAuth.js`): the route is `RateLimit → signupPurchaseAuth → buyVirtualDid`.
+`signupPurchaseAuth` accepts only a **verified** two-hour token with `purpose: "signup"` (any other
+token is sent through the ordinary `AuthMiddleware`, which needs a live device session), and then
+**refuses with 403 unless the body's `uuid` and `company_uuid` equal the token's own claims**
+("This number purchase belongs to a different account"). Its header records that the hole one would
+expect — the controller taking `company_uuid`/`uuid` from the body and never reading the token — was
+closed on 11–12 Sep. So a caller can only write their own row in their own company.
+
+The register phrase this design quoted, *"no AuthMiddleware and no CompanyPolicyLock"*, is literally
+true and materially misleading: a purpose-built guard does the authentication job. What remains is
+exactly the settings half: `seedNewUserSettings` / `lockedViolations` / `applyCompanyRules` appear
+**0** times in the live file (control 0), and line 2028 writes a fresh `settings` blob over the
+caller's **existing** row without the company's rules. Blast radius: the two hours between creating
+an account and buying its first number. **It moves from c6b-security into C5's scope** — the reason
+for the split (an authentication question) has gone — and is fixed where ruled: in
+`generateDefaultGeneralSetting`, which this caller inherits; test as in §10. The c6b register entry
+`did-buy-virtual` (verdict "unaudited / OPEN", that phrasing) is that lane's file to correct; this
+note is so the same hole is not hunted twice.
