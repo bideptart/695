@@ -201,6 +201,26 @@ installs exactly the confirmed commit, and "charging is off" is spelled out as t
 conditions (no timer, no two-person charge row, nobody running the script with
 `--apply`) — the off setting on its own is not enough.
 
+## 24 September — where it stands after the deploy rehearsal
+
+The rehearsal of the deploy steps on a throwaway copy found the most important
+defect of the whole programme: under the exact database permissions the deploy
+prescribes, the staff service's audit log wrote nothing, silently, and its own
+checker said "intact" over an empty table. That is fixed: a request whose audit
+row cannot be written is now refused, and the tests run as the real service
+user. An independent auditor reproduced the original failure and the fix
+(PA-1 is confirmed again). The same care was applied to the admin gate, where
+two smaller defects of the same kind were found and fixed (a swallowed audit
+failure; a permission list silently truncated for large roles such as yours).
+
+What is still owed before D1: an independent run of those two gate fixes. The
+only model tier left under the account's budget verified them by reading the
+code, twice, which is not the standard this programme holds; the rows are
+marked CLAIMED, not CONFIRMED, and the orchestrator has been asked whether to
+wait for the 27 September reset or accept the builder's own test runs.
+
+Nothing is deployed beyond A1. Still owed from you: B4, C4, A2, C3.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
