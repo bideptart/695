@@ -221,6 +221,17 @@ wait for the 27 September reset or accept the builder's own test runs.
 
 Nothing is deployed beyond A1. Still owed from you: B4, C4, A2, C3.
 
+## 24 September, evening
+
+A third gate fix is built: the gate now reaches its own control database through
+a restricted login of its own, so its audit records really are append-only,
+not just designed to be. It waits for the same independent audit as the other
+two gate fixes, after the 27 September budget reset. One backup caveat, stated
+plainly: the gate branch's full history has grown too large for GitHub, so
+GitHub holds an exact snapshot of its current code, and the commit-by-commit
+history is on 215 only until it can be pushed to Bitbucket from a machine that
+has the keys.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
