@@ -392,7 +392,7 @@ extracts are deleted.
 ### Feature codes (task 6)
 
 **Safe today, with one latent risk.**
-- **What real users dial:** the platform's feature codes on 181 are `*70`–`*79` (park), `*97` (voicemail) and `*99NNN`/`*998NNN`. There are 130+ answered rows. Every one stays **unpriced under both old and new**, because they have ≤ 7 digits. The live router (`running/dialplan_service.py`) handles only `*7X`, `*97` and `*99NN…`.
+- **What real users dial:** the platform's feature codes on 181 are `*70`–`*79` (park), `*97` (voicemail) and `*99NNN`/`*998NNN`. There are 120 answered rows. Every one stays **unpriced under both old and new**, because they have ≤ 7 digits. The live router (`running/dialplan_service.py`) handles only `*7X`, `*97` and `*99NN…`.
 - **The long feature-code-like strings on 181** (`*#978…`, `#*123…*#`, `777..*#…`, `777…*..`) are 6 rows, and **every one is unanswered** (billsec 0). The meter never reads unanswered calls (`billsec > 0` in its query), so they cannot be charged.
 - **The latent risk:** a code-plus-number string would be priced as a **different country** (`*72` + NANP → Russia, `#31#` → Netherlands, a `,,` DTMF pause → Morocco) by both the meter and the router gate. There are 0 such rows today and no router handler for them. **If "*67 + number" (withhold caller ID) or similar is ever added, both must first treat a leading `*`/`#` as "not a dial string"** (change the router, then re-copy). This is not a deploy blocker today.
 
