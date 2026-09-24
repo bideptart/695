@@ -281,3 +281,28 @@ Read against `C5-SPECIFICATION-ADDENDUM-2026-09-24.md` as it sits on 215 (24 Sep
 **Ordering now fixed regardless of which migration the owner picks (orchestrator ruling):** the stamp
 must stop being rewritten **before** any migration — seed fix first, migration second — and no clear
 before the owner answers the router question (§9).
+
+### §11 rulings (orchestrator, 24 Sep, late) — what the build does with each
+
+| # | Ruling |
+|---|---|
+| 1 | **Derive the four states from the existing pair; no stored field.** Three stored flags already exist for one idea with different readers and nothing enforcing agreement (`apply`/`locked` read by the resolvers, `override` read by the website — 12 agreeing, 0 disagreeing, 19 absent); a fourth stored field before those agree doubles that trap, with a migration on every company and office row and router work in Section 8's lane. The exception-list behaviour ("required value refuses an exception") is a real gap with no concept anywhere on the platform today — **its own item, after the three flags agree**; whether it must exist before launch is a scope question with the owner; addendum test 5 travels with it, not into C5. |
+| 2 | **Clear vs mark: both arguments reach the owner; neither document resolves it.** For the record, not as a decision: for *this key* clear is better on the evidence (no reader of the node, fingerprint-gated, reversible, no resolver/router change); the addendum's class argument (a settings system that cannot tell *set by a person* from *stamped by a template* regenerates the fault for every governed key) answers a different question. Clear solves recording; provenance solves the class and is **boarded separately, above C5, beside the replace-not-merge save** — the same family: writers that do not record what they did. Seed-fix-first stands either way. |
+| 3 | **Counts reconciled — no conflict ever existed.** One query, both populations, always named together: |
+
+| company recording node | `enabled=true` (**15**) | `enabled=true AND value=all` (**13**) |
+|---|---|---|
+| apply + locked | 3 | 2 |
+| apply only | 2 | 2 |
+| lock only | 1 | 1 |
+| neither (explicit) | 2 | 1 |
+| no flag keys | 7 | 7 |
+
+The addendum measured the 15 in four categories (its "3 / 2 / 2 + 7 of 15" folds lock-only into another line); this design measured the 13 in five. **The working set for C5 is the 13** (their instruction is "all"); the two direction-only tenants belong in the same fix, not the headline. *Never a bare count* — now a rule on `main` (`edd769b6`).
+
+| # | Ruling (cont.) |
+|---|---|
+| 4 | **C5.4 hook wiring stays in, relabelled:** wiring `settings/phone` and `settings/greetings` to `useCompanyPolicy` is **interface consistency, not a control** — the control is already closed server-side by the confirmed settings-resolver package (the middleware judges every governed column). Left unlabelled, a future reader would read "open" as "ungoverned". Low priority within C5; gates nothing. |
+| 5 | Agreed on both sides; recorded so the same fact is not rediscovered. |
+
+Ordering unchanged: the stamp stops being rewritten before any migration; no clear before the owner answers intent-vs-flags. The shared checkout's ownership was repaired by the owner (0 foreign-owned objects, was 1,729); this design was never blocked by it and its pointer line stays as published at `b45ee548`.
