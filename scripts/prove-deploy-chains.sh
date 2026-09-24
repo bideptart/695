@@ -967,6 +967,100 @@ check "CA-B3: rollback removed the installed coverage manifest" "0" "$CAB3LEFT"
 rm -rf "$CAB3R"
 
 # ---------------------------------------------------------------------------
+# CA-B6b: the server side CA-B6 was refuted for lacking (docs/audits/
+# AUDIT-CA-B6-SUPERVISION-POLICY-2026-09-24.md item (e)). Two dedicated,
+# SELF-CONTAINED replicas, same reasoning as CA-B3's just above: neither
+# services/settingsResolver.js (default-api) nor controllers/
+# CompanySettingsController.js (tenant-api) is touched by any hop already in
+# $D/$T, so chaining onto the shared replica would add ordering risk this
+# package did not create and does not need - a fresh replica straight from
+# each package's own committed pristine fixture (byte-identical to live 181,
+# read there via ssh cat/md5sum on 24 Sep 2026 - see each package's README)
+# proves the same four properties (--check writes nothing, --apply,
+# idempotent re-apply, --rollback --apply byte-exact) without it.
+head2 "1a3. CA-B6b supervision-policy-defaults (dedicated replica, default-api)"
+CABDPKG="$BP/default-api/supervision-policy-defaults"
+CABDR="$WORK/cab6b-default-api-replica"
+rm -rf "$CABDR"
+mkdir -p "$CABDR/services"
+cp "$CABDPKG/tests/fixtures/pristine/services/settingsResolver.js" "$CABDR/services/"
+check_any "CA-B6b default-api: replica seeded on the pinned live-181 settingsResolver.js" \
+  "ae4ada5ea8782f2efefa68b237213a06" "$(md5 "$CABDR/services/settingsResolver.js")"
+CABD_BEFORE="$(treeprint "$CABDR")"
+python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" \
+  > "$LOGS/cab6b_da_check.log" 2>&1
+check "CA-B6b default-api: --check exit 0" "0" "$?"
+check "CA-B6b default-api: --check wrote nothing under its replica" "$CABD_BEFORE" "$(treeprint "$CABDR")"
+CABD_PRE="$(md5 "$CABDR/services/settingsResolver.js")"
+python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --apply \
+  > "$LOGS/cab6b_da_apply.log" 2>&1
+check "CA-B6b default-api: --apply exit 0" "0" "$?"
+CABD_POST="$(md5 "$CABDR/services/settingsResolver.js")"
+if [ "$CABD_PRE" = "$CABD_POST" ]; then
+  printf '    FAIL  %-56s the file did not move\n' "CA-B6b default-api: changed the bytes"; FAIL=$((FAIL + 1))
+else
+  printf '    PASS  %-56s %s -> %s\n' "CA-B6b default-api: changed the bytes" "$CABD_PRE" "$CABD_POST"; PASS=$((PASS + 1))
+fi
+node --check "$CABDR/services/settingsResolver.js" > "$LOGS/cab6b_da_nodecheck1.log" 2>&1
+check "CA-B6b default-api: node --check settingsResolver.js" "0" "$?"
+node --check "$CABDR/services/supervisionPolicyDefaults.js" > "$LOGS/cab6b_da_nodecheck2.log" 2>&1
+check "CA-B6b default-api: node --check supervisionPolicyDefaults.js" "0" "$?"
+python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --apply \
+  > "$LOGS/cab6b_da_reapply.log" 2>&1
+check "CA-B6b default-api: idempotent re-apply exit 0" "0" "$?"
+grep -q "ALREADY APPLIED" "$LOGS/cab6b_da_reapply.log"
+check "CA-B6b default-api: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
+python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --rollback --apply \
+  > "$LOGS/cab6b_da_rollback.log" 2>&1
+check "CA-B6b default-api: rollback exit 0" "0" "$?"
+check "CA-B6b default-api: rollback restores the pinned pre-image byte for byte" \
+  "ae4ada5ea8782f2efefa68b237213a06" "$(md5 "$CABDR/services/settingsResolver.js")"
+[ -f "$CABDR/services/supervisionPolicyDefaults.js" ] && CABDLEFT=1 || CABDLEFT=0
+check "CA-B6b default-api: rollback removed the installed registry" "0" "$CABDLEFT"
+rm -rf "$CABDR"
+
+head2 "1a4. CA-B6b supervision-policy-save-guard (dedicated replica, tenant-api)"
+CABTPKG="$BP/tenant-api/supervision-policy-save-guard"
+CABTR="$WORK/cab6b-tenant-api-replica"
+rm -rf "$CABTR"
+mkdir -p "$CABTR/controllers"
+cp "$CABTPKG/tests/fixtures/pristine/controllers/CompanySettingsController.js" "$CABTR/controllers/"
+check_any "CA-B6b tenant-api: replica seeded on the pinned live-181 CompanySettingsController.js" \
+  "cfaa558e6bff3ea943f2a7da9a59eea0" "$(md5 "$CABTR/controllers/CompanySettingsController.js")"
+CABT_BEFORE="$(treeprint "$CABTR")"
+python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" \
+  > "$LOGS/cab6b_ta_check.log" 2>&1
+check "CA-B6b tenant-api: --check exit 0" "0" "$?"
+check "CA-B6b tenant-api: --check wrote nothing under its replica" "$CABT_BEFORE" "$(treeprint "$CABTR")"
+CABT_PRE="$(md5 "$CABTR/controllers/CompanySettingsController.js")"
+python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --apply \
+  > "$LOGS/cab6b_ta_apply.log" 2>&1
+check "CA-B6b tenant-api: --apply exit 0" "0" "$?"
+CABT_POST="$(md5 "$CABTR/controllers/CompanySettingsController.js")"
+if [ "$CABT_PRE" = "$CABT_POST" ]; then
+  printf '    FAIL  %-56s the file did not move\n' "CA-B6b tenant-api: changed the bytes"; FAIL=$((FAIL + 1))
+else
+  printf '    PASS  %-56s %s -> %s\n' "CA-B6b tenant-api: changed the bytes" "$CABT_PRE" "$CABT_POST"; PASS=$((PASS + 1))
+fi
+node --check "$CABTR/controllers/CompanySettingsController.js" > "$LOGS/cab6b_ta_nodecheck1.log" 2>&1
+check "CA-B6b tenant-api: node --check CompanySettingsController.js" "0" "$?"
+node --check "$CABTR/helpers/supervisionPolicyEnforcement.js" > "$LOGS/cab6b_ta_nodecheck2.log" 2>&1
+check "CA-B6b tenant-api: node --check supervisionPolicyEnforcement.js" "0" "$?"
+python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --apply \
+  > "$LOGS/cab6b_ta_reapply.log" 2>&1
+check "CA-B6b tenant-api: idempotent re-apply exit 0" "0" "$?"
+grep -q "ALREADY APPLIED" "$LOGS/cab6b_ta_reapply.log"
+check "CA-B6b tenant-api: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
+python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --rollback --apply \
+  > "$LOGS/cab6b_ta_rollback.log" 2>&1
+check "CA-B6b tenant-api: rollback exit 0" "0" "$?"
+check "CA-B6b tenant-api: rollback restores the pinned pre-image byte for byte" \
+  "cfaa558e6bff3ea943f2a7da9a59eea0" "$(md5 "$CABTR/controllers/CompanySettingsController.js")"
+[ -f "$CABTR/helpers/supervisionPolicyEnforcement.js" ] && CABTLEFT=1 || CABTLEFT=0
+check "CA-B6b tenant-api: rollback removed the installed enforcement table" "0" "$CABTLEFT"
+rm -rf "$CABTR"
+
+# ---------------------------------------------------------------------------
 # The socket-api and esl-manager ladders, replayed against the DATED live
 # copies. Until RC2 phase 5 this script left both out and its header said
 # e14/e15 were "being revised"; they are V2 now, e16-e25 are merged, and both
@@ -1434,9 +1528,11 @@ check "the switch rollback restores the pre-patch bytes" "0" "$?"
 python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
 check "both C4/C13 argument orders read the same target" "0" "$?"
 
-# All seven step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2/caller-id-policy),
-# on the newest dated live-bytes-181 read of the router, then rolled back in
-# exact reverse. Rung 7 (caller-id-policy, CA-B2/CA-Q10) added 24 Sep 2026.
+# All eight step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2/caller-id-policy/
+# supervision-policy-defaults), on the newest dated live-bytes-181 read of the
+# router, then rolled back in exact reverse. Rung 7 (caller-id-policy,
+# CA-B2/CA-Q10) added 24 Sep 2026; rung 8 (supervision-policy-defaults, CA-B6b)
+# added the same day.
 note ""
 note "  the router ladder, on the newest dated live read:"
 sed -n '/^base /,/^LADDER RESTORED/p' "$LOGS/switch-chain.log" | sed 's/^/    /'
@@ -1492,8 +1588,10 @@ FB=$(FSXM); python3 "$BP/switch/c14-switch-policy-parity/patch_switch_policy_par
 FB=$(FSXM); python3 "$BP/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c10.log" 2>&1
 python3 "$BP/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12name.log" 2>&1
 python3 "$BP/fs-xml-api/c12-room-operators/apply-c12-room-operators.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12room.log" 2>&1
-FB=$(FSXM); python3 "$BP/switch/caller-id-policy/patch_caller_id_policy.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-cip.log" 2>&1
+FB=$(FSXM); FB=$(FSXM); python3 "$BP/switch/caller-id-policy/patch_caller_id_policy.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-cip.log" 2>&1
 check "  rung 7 (caller-id-policy) applies on the module-load replica" "0" "$?"
+FB=$(FSXM); python3 "$BP/switch/supervision-policy-defaults/patch_switch_supervision_policy_defaults.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-spd.log" 2>&1
+check "  rung 8 (supervision-policy-defaults) applies on the module-load replica" "0" "$?"
 for f in dialplan_service.py routing_options.py group_mailbox.py c12_caller_id_name.py c12_room_members.py; do
   python3 -m py_compile "$FSXG/$f" > "$LOGS/fsxg-pycompile-$f.log" 2>&1
   check "  py_compile: $f" "0" "$?"

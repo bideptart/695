@@ -56,6 +56,16 @@ try {
   // CA-Q16/CA-B3: AuditLogService.record() report/enforce switch, against the
   // real patched dist file (backend-patches/default-api/audit-write-failclosed).
   run(process.execPath, [join(root, 'backend-patches/default-api/audit-write-failclosed/tests/audit-write-failclosed.test.cjs')]);
+  // CA-B6b: the server side CA-B6 was refuted for lacking - three dist
+  // patchers (default-api resolver defaults, tenant-api save guard, the
+  // switch's supervision_policy() helper) plus the mirror test tying all
+  // four language copies of the registry together, plus the cross-language
+  // parity suite extended to the five CA-B6 fields.
+  run(process.execPath, [join(root, 'backend-patches/default-api/supervision-policy-defaults/tests/supervision-policy-defaults.test.cjs')]);
+  run(process.execPath, [join(root, 'backend-patches/tenant-api/supervision-policy-save-guard/tests/supervision-policy-save-guard.test.cjs')]);
+  run(process.execPath, [join(root, 'tests/supervision-policy-defaults-mirror-test.cjs')]);
+  run(process.execPath, [join(root, 'tests/switch-resolver-parity-test.cjs')]);
+  run('python3', [join(root, 'backend-patches/switch/supervision-policy-defaults/test_supervision_policy_defaults.py')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
