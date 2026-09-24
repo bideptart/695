@@ -378,6 +378,15 @@ export const adminSettingArr = (
       enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
+    {
+      key: 'admin-settings.sms_templates',
+      id: 'sms_templates',
+      title: 'SMS Templates',
+      path: '/admin-settings/sms-templates',
+      icon: 'MessageLine',
+      enabled: Boolean(features?.plan_features?.sms?.IS_SHOW),
+      visible: Boolean(features?.plan_features?.sms?.action?.view),
+    },
 
     {
       key: 'admin-settings.calling_rates',

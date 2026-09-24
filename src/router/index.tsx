@@ -168,6 +168,7 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
+const SmsTemplates = lazy(() => import('@/pages/admin-settings/sms-templates'));
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
@@ -1644,6 +1645,18 @@ export const router = createBrowserRouter([
                 guard={{
                   feature: 'omni_channel.IS_SHOW',
                   permission: 'omni_channel.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'sms-templates',
+            element: (
+              <ProtectedRoute
+                element={<SmsTemplates />}
+                guard={{
+                  feature: 'sms.IS_SHOW',
+                  permission: 'sms.action.view',
                 }}
               />
             ),
