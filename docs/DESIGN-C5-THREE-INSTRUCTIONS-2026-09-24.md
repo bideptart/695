@@ -207,6 +207,26 @@ missing that day). Which is right is the owner's: honour the admin's evident int
 choose; it removes the shortcut only if the owner says the flags win, and in that case the fix is in
 P1-9's lane's file (§6) — otherwise nothing on the switch changes.
 
+**The migration and the decision are the same event (orchestrator, 24 Sep evening).** Today the stamped
+node masks the shortcut: with a node present the cascade runs and resolves `off`. The clear is what
+activates the shortcut for the 8 flagless / lock-only / off-off tenants — so **do not clear until the
+owner has answered intent-vs-flags**; if intent wins, eight companies begin recording calls that are
+not recorded today and the screen must stop promising "given to nobody"; if flags win, the shortcut
+goes first (Section 8's file) and the pair ships together. The live file argues both sides in its own
+words: the comment above the shortcut says it exists so a company "that has recording switched on"
+is not turned off by a flagless node (intent, deliberate), while `company_recording_policy`'s own
+docstring twenty lines earlier says "uncertainty means do not" record (flags). The function that
+implements "when in doubt, do not record" is the one the shortcut calls in order to record when in
+doubt. Put to the owner in those terms.
+
+**Clear conditions, final:** content-gated on the exact fingerprint (the 3 genuine choices diverge and
+are untouched); one transaction; removed nodes copied to a backup table first; reversible by
+re-stamping; **and the affected-row count is taken inside the transaction and the whole thing aborts
+if it is not exactly the number measured at approval time (4,169 today)** — a moved number means
+something wrote in between, which is a finding, not a rounding error. On the clear over the mark: the
+orchestrator now agrees — for this key, absence already carries the provenance in all three resolvers,
+and a migration needing no code change beats one needing three.
+
 **Numbers corrected per the orchestrator:** the stamp census is 4,169 / 3 / 3 / 3 by the two enabled
 flags (not a flat 4,172); the settings blob has nine top-level keys. The embedded mp3 ids appear as a
 literal in four places (`CommonHelper`, `didHelper:461`, `DidController:539, :1016`) — carried, not
