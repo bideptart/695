@@ -328,9 +328,21 @@ def do_apply(root):
     return 0
 
 
+def accept_md5_values():
+    # CA-Q13: every --accept-md5 on the command line, so two overrides can be named at once.
+    out, argv = set(), sys.argv[1:]
+    for i, a in enumerate(argv):
+        if a == "--accept-md5" and i + 1 < len(argv):
+            out.add(argv[i + 1].strip().lower())
+        elif a.startswith("--accept-md5="):
+            out.add(a.split("=", 1)[1].strip().lower())
+    return out
+
+
 def do_rollback(root, apply_it):
     problems = []
     plan_edit = {}
+    accepted = accept_md5_values()
     for rel, pre in EXPECTED_PRE.items():
         path = os.path.join(root, rel)
         backups = sorted(glob.glob("%s.bak-%s-*" % (path, MARKER)))
@@ -341,8 +353,28 @@ def do_rollback(root, apply_it):
             problems.append("%s: backup %s is md5 %s, expected the pre-image %s"
                              % (rel, os.path.basename(backup), md5(backup), pre))
             continue
-        if os.path.isfile(path) and MARKER not in open(path, encoding="utf8", errors="replace").read():
-            problems.append("%s does not carry %s - nothing to roll back" % (rel, MARKER))
+        if not os.path.isfile(path):
+            problems.append("%s is missing" % rel)
+            continue
+        live = md5(path)
+        if live == pre:
+            say("OK", "ALREADY ROLLED BACK:", rel, "(live file is the backup). Nothing to do.")
+            continue
+        live_text = open(path, encoding="utf8", errors="replace").read()
+        if MARKER not in live_text:
+            problems.append("%s does not carry %s and is not the backup either (md5 %s) - foreign file"
+                             % (rel, MARKER, live))
+            continue
+        # CA-Q13: the live file must be what THIS patch made from THAT backup, or be named.
+        expected = open(backup, encoding="utf8").read()
+        for old_s, new_s in EDITS[rel]:
+            expected = expected.replace(old_s, new_s, 1)
+        expected_md5 = hashlib.md5(expected.encode("utf8")).hexdigest()
+        if live != expected_md5 and live not in accepted:
+            problems.append("%s: live file is %s, not the %s this patch produced from %s. "
+                             "Something else changed it after --apply; rolling back would destroy that. "
+                             "Read it, then re-run with --accept-md5 %s if understood."
+                             % (rel, live, expected_md5, os.path.basename(backup), live))
             continue
         plan_edit[rel] = backup
     plan_install = []
@@ -384,7 +416,7 @@ def main():
     apply_it = "--apply" in sys.argv
     rollback = "--rollback" in sys.argv
     if not args:
-        raise SystemExit("usage: patch_audit_write_failclosed.py <default-api/dist> [--apply] [--rollback]")
+        raise SystemExit("usage: patch_audit_write_failclosed.py <default-api/dist> [--apply] [--rollback] [--accept-md5 <live md5>]...")
     root = args[0]
     if not os.path.isdir(root):
         raise SystemExit("REFUSED: %s is not a directory" % root)
