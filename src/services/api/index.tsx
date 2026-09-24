@@ -3960,6 +3960,57 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
   });
 };
 
+/* WhatsApp message templates. Meta must approve a template before it can be sent,
+   so these are draft-then-submit rather than save-and-use. */
+export const getWhatsappNumbers = () => {
+  return apiClient({
+    method: routes.WHATSAPP_NUMBERS.METHOD,
+    url: routes.WHATSAPP_NUMBERS.URL,
+  });
+};
+export const getWhatsappTemplateList = (data?: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_LIST.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_LIST.URL,
+    data,
+  });
+};
+export const createWhatsappTemplate = (data: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_CREATE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_CREATE.URL,
+    data,
+  });
+};
+export const updateWhatsappTemplate = (data: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_UPDATE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_UPDATE.URL,
+    data,
+  });
+};
+export const submitWhatsappTemplate = (data: { uuid: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_SUBMIT.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_SUBMIT.URL,
+    data,
+  });
+};
+export const syncWhatsappTemplates = (data: { omni_channel_uuid?: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_SYNC.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_SYNC.URL,
+    data,
+  });
+};
+export const deleteWhatsappTemplate = (data: { uuid: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_DELETE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_DELETE.URL,
+    data,
+  });
+};
+
 export const getNumbersCount = (data?: any) => {
   return apiClient({
     method: routes.GET_NUMBERS_COUNT.METHOD,
