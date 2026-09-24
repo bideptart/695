@@ -211,3 +211,29 @@ P1-9's lane's file (§6) — otherwise nothing on the switch changes.
 flags (not a flat 4,172); the settings blob has nine top-level keys. The embedded mp3 ids appear as a
 literal in four places (`CommonHelper`, `didHelper:461`, `DidController:539, :1016`) — carried, not
 fixed here, not propagated.
+
+## 10 · Addendum — the orchestrator's rulings, and the three callers measured
+
+**Rulings taken (24 Sep, evening):** this adds no lock; the four states are named as a derived
+instruction; the 7 flagless tenants are told and asked, never backfilled ("nobody infers consent on
+this platform"); the destructive `CompanySettingsRepository.save` replace is boarded **separately and
+above C5** as a class defect — not folded in, and the writer is named from history payloads before it
+is fixed; the router half is Section 8's build, sequenced as a pair with the server half; migration
+3a now, 3b as the durable follow-up, with the Zoom cost said on the screen; the stamp's literal moves
+into the CA-B6b registry. §9's "clear instead of mark" remains an option for the owner alongside 3a;
+both need the re-stamp below fixed or they decay.
+
+**The three callers of `generateDefaultGeneralSetting`, read in the live replica (181, 22 Sep bytes):**
+
+| caller | what it does with the result | re-stamps a person? |
+|---|---|---|
+| `UserController` (~1327) | seeds a NEW person, then `seedNewUserSettings` applies company rules over it | creation only |
+| `DidController:68` `getCountryRegionalSettings` | takes only `operational_hours.regional` for a number's regional defaults; writes no user column | **no** |
+| `DidController:1790` → write at `:1921`, `buyVirtualDid` | builds a fresh `settings` and `call_forwarding` and does `User.update({caller_id, settings, call_forwarding})` **on the existing row, without `seedNewUserSettings`** — company rules are not applied; route `POST /api/did/buy-virtual-did` behind a signup token, no AuthMiddleware, no CompanyPolicyLock (the c6b register already lists it as `did-buy-virtual`, verdict **unaudited / OPEN**) | **yes** — and it also discards a genuine choice, today |
+
+So the orchestrator's warning holds and is worse than "the migration decays": the signup purchase
+path overwrites whatever a person had. **Fix in the function** (recording leaves the stamp; both
+callers inherit it) **and** route `buyVirtualDid`'s write through `seedNewUserSettings` like
+creation does — that second part is c6b's open item, not C5's, and is reported to its owner rather
+than fixed here. Test, as ruled: assign a number to somebody who genuinely chose → their choice
+survives; control: a person carrying only a stamp is still reachable by a company default afterwards.
