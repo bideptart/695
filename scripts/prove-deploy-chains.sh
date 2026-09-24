@@ -1358,13 +1358,16 @@ check "the switch rollback restores the pre-patch bytes" "0" "$?"
 python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
 check "both C4/C13 argument orders read the same target" "0" "$?"
 
-# All six step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2), on the newest
-# dated live-bytes-181 read of the router, then rolled back in exact reverse.
+# All seven step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2/caller-id-policy),
+# on the newest dated live-bytes-181 read of the router, then rolled back in
+# exact reverse. Rung 7 (caller-id-policy, CA-B2/CA-Q10) added 24 Sep 2026.
 note ""
 note "  the router ladder, on the newest dated live read:"
 sed -n '/^base /,/^LADDER RESTORED/p' "$LOGS/switch-chain.log" | sed 's/^/    /'
 grep -q "^LADDER c12room exit=0" "$LOGS/switch-chain.log"
-check "the full 6-package ladder reaches hop 5 (c12-room-operators)" "0" "$?"
+check "the full 7-package ladder reaches hop 5 (c12-room-operators)" "0" "$?"
+grep -qE "^LADDER cip +exit=0" "$LOGS/switch-chain.log"
+check "the full 7-package ladder reaches hop 6/rung 7 (caller-id-policy)" "0" "$?"
 grep -q "LADDER py_compile OK on the full-ladder file" "$LOGS/switch-chain.log"
 check "the full-ladder file compiles" "0" "$?"
 grep -q "LADDER RESTORED to base: yes" "$LOGS/switch-chain.log"
@@ -1413,6 +1416,8 @@ FB=$(FSXM); python3 "$BP/switch/c14-switch-policy-parity/patch_switch_policy_par
 FB=$(FSXM); python3 "$BP/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c10.log" 2>&1
 python3 "$BP/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12name.log" 2>&1
 python3 "$BP/fs-xml-api/c12-room-operators/apply-c12-room-operators.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12room.log" 2>&1
+FB=$(FSXM); python3 "$BP/switch/caller-id-policy/patch_caller_id_policy.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-cip.log" 2>&1
+check "  rung 7 (caller-id-policy) applies on the module-load replica" "0" "$?"
 for f in dialplan_service.py routing_options.py group_mailbox.py c12_caller_id_name.py c12_room_members.py; do
   python3 -m py_compile "$FSXG/$f" > "$LOGS/fsxg-pycompile-$f.log" 2>&1
   check "  py_compile: $f" "0" "$?"
