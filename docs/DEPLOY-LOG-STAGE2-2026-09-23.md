@@ -135,3 +135,20 @@ Watch: state/pid/NRestarts, errors, both sockets, gate marker and md5 every 15 s
 
 CA-B4 (CONFIRMED 24 Sep) fixed the rollback of all seven router patchers so a foreign-edited live file is refused rather than overwritten. The fix is in the repo; the staged copies under `/root/mcm-deploy-stage2-20260923/staged*` (and any earlier staging directory on 181) still carry the **old** rollback and will silently overwrite. Same tool, two behaviours, depending on which copy is grabbed. Until the next router deploy refreshes the staged copies, a rollback must be run from a fresh `git clone` of the branch (or a freshly staged tarball whose md5 was compared both sides), not from an existing staging directory. The staged copies were deliberately left in place as the byte-exact record of what was applied.
 
+
+---
+
+# CA-B3 — audit-write fail-closed on default-api — **APPLIED ON DISK 24 Sep 10:06:48, NOT RELOADED: STOPPED AT THE GATE**
+
+**Host 104.194.8.181. Approval: the orchestrator's relayed "YES — CA-B3" at 10:05 after its own check.** Staged copy `stagedb3-8105d035` verified by diff to be byte-identical to the audited tip 102c60eb; patcher `3dbfe191` both sides.
+
+| step | result |
+|---|---|
+| fresh read 10:06:47 | all 8 pins matched (`e0afc3c4 81a0a0ab af3a215a 8decce98 d02136e8 8360bc76 fe44fac9 ecf3d6da`); `services/auditWriteCoverage.js` absent; pid 1336274 / restarts 239; `AUDIT_WRITE_FAILCLOSED` 0 in `.env`; 1 call |
+| `--check` → `--apply` | exit 0 / 0: `AuditLogService.js` → **`f3c3b891`**, `CompanyApplyScopeController.js` → `c5ea1cab`, `IncallAuditController.js` → `4c494382`, `AuditTrail.js` → `1a8df763`, `inviteRevoke.js` → `c182a3d3`, `AiRecapScopeGuard.js` → `205d1439`, `RecordingScopeGuard.js` → `c401cf51`, `VoicemailScopeGuard.js` → `151ad8f7`; installed `auditWriteCoverage.js` `be0dea62`; 8 backups `*.bak-MCM_AUDIT_WRITE_FAILCLOSED_V1-20260924-100648`; `node --check` ×9 OK |
+| **module-load gate on a copy (576 files)** | **141 passed, 1 FAILED** — `routers/omniRoute.js` throws at load: `validators/MetaValidator.js:90 Identifier 'joi_1' has already been declared`; `--control` caught its planted fault (138 of 140), so the gate discriminates |
+| reload | **NOT DONE.** |
+
+**Diagnosis (read-only):** `MetaValidator.js` is not a CA-B3 file. It was written at 10:06:33 — fourteen seconds before this apply — by another lane's `WHATSAPP_TEMPLATES_V1` patch, applied twice today (backups `…-090029`, `…-100633`); the second apply duplicated the `joi` import (lines 7 and 90). The running process started 08:28:43, so the fault is dormant: **any default-api reload now would crash-loop the API** — the 13:04 class — regardless of CA-B3. Ten other dormant edits by other lanes since 08:28 all load clean. Board row **CA-Q22**: restart freeze until the WhatsApp lane removes the duplicate (their backup is the pre-feature original — restoring it would drop their feature). CA-B3 stays applied on disk (report mode, byte-identical outcome until loaded); the orchestrator decides whether it waits or rolls back; rollback is `patch_audit_write_failclosed.py <dist> --rollback --apply` (CA-Q13-safe) then no reload needed.
+
+**Verbatim, for when the reload happens:** the live deploy carries no positive proof of the new behaviour — forcing an audit-write failure on production would be reckless — so the proof is the 29/29 tests and the auditor's real http.Server re-drive; on 181 only the absence of a `would have refused` line is observable (none expected). Listed with the unobserved positives owed to the test call.
