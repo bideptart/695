@@ -13,7 +13,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
-import { useGetGroupList, useGetSite } from '@/hooks/common';
+import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { dialModeAccess, planLineOf } from '@/lib/campaign-dial-tiers';
 import DispositionModal from '../../dispositions/add-edit-dispositions';
 import SettingsAndPermission from './settings-and-permission';
 import { useUser } from '@/hooks/use-user';
@@ -63,8 +65,15 @@ const collectFormErrorMessages = (errorNode: any): string[] => {
 const DialModeOption = ({ option, context }: any) => {
   if (context !== 'menu') return <span className="truncate">{option?.label}</span>;
   return (
-    <div className="flex flex-col gap-0.5 py-0.5">
-      <span className="text-[13px] font-medium text-gray-900">{option?.label}</span>
+    <div className={`flex flex-col gap-0.5 py-0.5${option?.locked ? ' opacity-60' : ''}`}>
+      <span className="flex items-center gap-2 text-[13px] font-medium text-gray-900">
+        {option?.label}
+        {option?.locked && (
+          <span className="rounded-full border border-gray-300 px-1.5 text-[11px] font-normal text-gray-600">
+            {option.locked}
+          </span>
+        )}
+      </span>
       <span className="text-xs font-normal text-gray-500">{option?.description}</span>
     </div>
   );
@@ -82,6 +91,28 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const { data: dataSiteList = [] } = useGetSite();
   const { data: groupList = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const [dialMethod, setDialMethod] = useState<string>();
+  /* Which modes the plan includes (src/lib/campaign-dial-tiers.ts, the rule the API
+     enforces). A new campaign offers a locked mode as a disabled option naming the
+     plan that has it; an existing campaign keeps whatever mode it was created in. */
+  const { companyPlanFeatures } = useCompanyFeatures();
+  const { data: planCatalogue = [] } = useGetPlans(!isEditMode);
+  const planUuid = (user as any)?.company_info?.plan_uuid;
+  const dialAccess = useMemo(
+    () =>
+      dialModeAccess({
+        planLine: planLineOf(planCatalogue, planUuid),
+        campaignFeature: (companyPlanFeatures as Record<string, unknown> | undefined)?.campaign,
+      }),
+    [planCatalogue, planUuid, companyPlanFeatures],
+  );
+  const dialModeOptions = useMemo(
+    () =>
+      CAMPAIGN_TYPE_LIST.map((option) => {
+        const locked = isEditMode ? null : dialAccess.lockedReason(option.value);
+        return locked ? { ...option, isDisabled: true, locked } : option;
+      }),
+    [dialAccess, isEditMode],
+  );
 
   const [schemaContext, setSchemaContext] = useState(null);
   const [modalState, setModalState] = useState<boolean>(false);
@@ -590,11 +621,11 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 isEditMode ? 'Reading the campaign\u2026' : 'Choose how this campaign places calls'
               }
               isDisabled={isEditMode}
-              options={CAMPAIGN_TYPE_LIST}
+              options={dialModeOptions}
               FormatOptionLabel={DialModeOption}
               value={CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod) || null}
               handleChange={(option: any) => {
-                if (!option?.value) return;
+                if (!option?.value || option?.isDisabled) return;
                 setDialMethod(option.value);
                 setValue('dialMethod', option.value);
                 setValue('script', { label: '', value: '' });

@@ -256,8 +256,15 @@ const OpenClosedRouting = (rawProps: OpenClosedRoutingProps) => {
     });
   }, [previewAt, objectZone, props.objectType, props.objectId, props.timezone, props.hours, props.extraHolidays, props.value]);
 
+  /* `shrink-0` for the same reason as the settings block this sits under: on a
+     step that is a fixed-height flex column, a shrinkable panel is squashed and
+     its contents are painted over whatever sits beside it. */
   return (
-    <div className="space-y-4" data-testid="open-closed-routing" data-readonly={props.readOnly ? 'yes' : 'no'}>
+    <div
+      className="shrink-0 space-y-4"
+      data-testid="open-closed-routing"
+      data-readonly={props.readOnly ? 'yes' : 'no'}
+    >
       {props.readOnly ? (
         <div
           className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700"
