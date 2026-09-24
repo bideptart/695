@@ -36,6 +36,10 @@ Every other verb keeps §3 as written: write, then dispatch, **timeout 1500 ms**
 
 **Measured on 181, 24 Sep ~15:40 UTC (load 0.4):** the socket-api→default-api localhost round-trip through the full middleware stack is **p50 1 ms, p90 1 ms, max 1 ms** over 20 requests; a single-row `company_audit_logs` insert from the CLI (including client start-up) is **5 6 6 6 6 ms** over 5 samples (probe rows deleted, 0 left). So the write-then-dispatch cost for the ordinary verbs is single-digit milliseconds today; the 1500 ms timeout is a ceiling for a sick database, not a budget. The exposure statement for the compliance write-up: **under a slow or failed audit path, an ordinary verb waits up to 1.5 s and then follows the mode; a pause never waits — its protection does not depend on the audit path at all, and the audit path's failure is caught at resume.**
 
+**Prevention versus detection, stated for the auditor.** The refusal in step 3 can only reach endings that pass through socket-api: an API resume, an API stop, an API hang-up. A call also ends when the agent's device hangs up, when the far party hangs up, or when the network drops the leg — none of those pass through the relay and none can be refused by it. Those endings are covered by **detection**: the pending-pause retry runs until the call ends and, if the row never confirmed, raises `incall-audit: unreconciled pause` with the call uuid, actor and reason. So: **API-mediated endings — prevented; device, far-party and network endings — detected and alerted, not prevented.** A compliance statement must say both halves.
+
+**`audit_id` is minted by socket-api before the first write attempt and never changes**: every retry of the write carries the same id, the NATS publish to esl-manager carries it, and esl-manager's `record-control-done {audit_id}` therefore correlates with the row even when the row lands after the switch has finished. A late row is a late row, not a second identity.
+
 ## 4 · The audit row (`company_audit_logs`, via default-api's C9 audit-outcome path)
 | column | value |
 |---|---|
