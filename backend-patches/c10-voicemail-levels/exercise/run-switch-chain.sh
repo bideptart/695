@@ -74,12 +74,14 @@ python3 "$C10" --root "$S" > /dev/null 2>&1; echo "foreign --check exit=$? (want
 python3 "$C10" --root "$S" --apply > /dev/null 2>&1; echo "foreign --apply exit=$? (want 3)"
 
 # ---------------------------------------------------------------------------
-# FULL LADDER: all six router packages on a FRESH copy of the same base, then
-# every one of them rolled back in EXACT REVERSE. Section 3 above stops at
-# 3.5 and only proves C10's own rollback; this proves the whole step-6 ORDER
-# lands back on the base md5 it started from, byte for byte.
+# FULL LADDER: all SEVEN router packages on a FRESH copy of the same base,
+# then every one of them rolled back in EXACT REVERSE. Section 3 above stops
+# at 3.5 and only proves C10's own rollback; this proves the whole step-6
+# ORDER, plus rung 7 (caller-id-policy, CA-B2/CA-Q10), lands back on the base
+# md5 it started from, byte for byte.
 C12N="$W/backend-patches/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py"
 C12R="$W/backend-patches/fs-xml-api/c12-room-operators/apply-c12-room-operators.py"
+CIP="$W/backend-patches/switch/caller-id-policy/patch_caller_id_policy.py"
 L="$(mktemp -d)"
 [ -n "${L:-}" ] && [ -d "${L:-}" ] || { echo "REFUSED: mktemp -d produced no directory."; exit 1; }
 trap 'rm -rf "$S" "$SNAP" "$L"' EXIT
@@ -101,12 +103,16 @@ python3 "$C12N" --target "$L/dialplan_service.py" --apply > "$L/c12name.log" 2>&
 M5="$(LM)"; echo "LADDER c12name exit=$?  md5=$M5"
 python3 "$C12R" --target "$L/dialplan_service.py" --apply > "$L/c12room.log" 2>&1
 M6="$(LM)"; echo "LADDER c12room exit=$?  md5=$M6"
+python3 "$CIP" --root "$L" --apply --accept-md5 "$M6" > "$L/cip.log" 2>&1
+M7="$(LM)"; echo "LADDER cip     exit=$?  md5=$M7"
 python3 -c "import py_compile; py_compile.compile('$L/dialplan_service.py', doraise=True); print('LADDER py_compile OK on the full-ladder file')"
 
 echo "--- FULL LADDER rollback, in EXACT REVERSE ---"
 # Each --accept-md5 authorises the BACKUP's md5 (the pre-hop state the
 # rollback restores TO), not the file's current md5 - the same value the
 # forward pass printed for the step before it.
+python3 "$CIP" --root "$L" --rollback --accept-md5 "$M6" > "$L/rb-cip.log" 2>&1
+echo "RB cip      exit=$?  md5=$(LM)"
 python3 "$C12R" --target "$L/dialplan_service.py" --rollback > "$L/rb-c12room.log" 2>&1
 echo "RB c12room  exit=$?  md5=$(LM)"
 python3 "$C12N" --target "$L/dialplan_service.py" --rollback > "$L/rb-c12name.log" 2>&1
