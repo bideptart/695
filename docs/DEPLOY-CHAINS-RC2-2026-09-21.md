@@ -532,19 +532,46 @@ text S8-2 touched overlaps any of the six packages' anchors.
 | **3.5** | `c10-voicemail-levels` group mailbox | `patch_fs_xml_api_group_mailbox.py --root <dir> --apply --accept-md5 39e302a3...` | `39e302a36d06c276309f4bce43464de5` | `66b01c614799065be3bc5e003bb4b804` |
 | 4 | `fs-xml-api/c12-caller-id-name` | `apply-c12-caller-id-name.py --target <file> --apply` | anchor-matched, no pin | `a3aa955c3efbe4cc899db741f6889307` |
 | 5 | `fs-xml-api/c12-room-operators` | `apply-c12-room-operators.py --target <file> --apply` | anchor-matched, no pin | `17ebc9121fc1a6817864fb111f89fbb5` |
+| **6** | **`switch/caller-id-policy`** — CA-B2/CA-Q10, new 24 Sep 2026 | `patch_caller_id_policy.py --root <dir> --apply --accept-md5 17ebc912...` | `17ebc9121fc1a6817864fb111f89fbb5` | `a4a70acb3f78c45e77a3da9b6cf5ab63` |
 
 Hop 3.5 still installs `group_mailbox.py`, md5 `5ba26a208410abab84eed735f340877c`
-(unchanged — it is a fresh file, not derived from the router's bytes).
+(unchanged — it is a fresh file, not derived from the router's bytes). Hop 6
+installs no sibling file; it edits `dialplan_service.py` only.
+
+**Row 5's output is what is live on 181 right now.** CA-D4 (PROGRAM-BOARD)
+records Stage 3 (hops 1–5) deployed 23 Sep 14:13:19 UTC. Read read-only from
+104.194.8.181 again on 24 Sep ~06:41 UTC while building hop 6: md5 still
+`17ebc9121fc1a6817864fb111f89fbb5`, file mtime unchanged at 14:12:40 UTC 23
+Sep, process pid 4052165 started 14:13:18 UTC (18 s after the file — the
+running process serves these bytes). Nothing has moved since Stage 3.
 
 `python3 -m py_compile` passes on the router at every hop, including the final,
 fully-chained file. `scripts/prove-deploy-chains.sh` §5 now runs this base by
 default (`run-switch-chain.sh` picks the **newest** dated
 `live-bytes-181/*/opt/fs-xml-api-1.2.5/dialplan_service.py` on disk, same rule
 the script already uses for the other services; `MCM_SWITCH_LIVE_SRC` overrides
-it), applies all six packages, then **rolls all six back in exact reverse**
-(5 → 4 → 3.5 → 3 → 2 → 1) and asserts the file is back to `69b9ca1d`
+it), applies all seven packages, then **rolls all seven back in exact reverse**
+(6 → 5 → 4 → 3.5 → 3 → 2 → 1) and asserts the file is back to `69b9ca1d`
 byte-for-byte. That run is what `LADDER RESTORED to base: yes` in
 `switch-chain.log` proves.
+
+**No new dated `live-bytes-181/` snapshot was added for the 24 Sep read.**
+`run-switch-chain.sh` picks the *newest* dated copy as its base, and 181's
+current bytes are already the hop-5 OUTPUT (Stage 3 is live) — pointing the
+ladder's base at them would make hops 1–5 permanent no-ops (marker already
+present, nothing to roll back) and silently stop exercising them. The existing
+`20260923T1330Z` (pre-Stage-3) copy stays the base so hops 1–5 keep applying
+and rolling back for real; the 24 Sep read is recorded here as prose evidence
+that 181 has not moved, not as a new snapshot directory.
+
+**Hop 6's own rule for "office/group" and "own":** `company_owns_did` (the
+same ownership test `display_number`'s `R` rule and the campaign caller-ID
+override already use — a `did_numbers` row for this company) is "office/group
+number"; `users.caller_id` — the column `build_user_dialplan` itself reads
+first, before any fallback — is "own". No `users.caller_id` on the person
+means nothing to fall back to, so the office/group check is skipped rather
+than forced; the hidden check needs no own-DID at all, since dropping the
+BLANK rule reveals whatever the number already resolved to.
 
 **A bug found and fixed doing this**: `c14`'s `--rollback` did not accept
 `--accept-md5`, unlike `c4`, `c13` and `c10`'s. Its `KNOWN_GOOD_MD5S` was a
