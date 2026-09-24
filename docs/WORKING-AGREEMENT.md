@@ -125,6 +125,7 @@ reports, where being exact matters more than being simple.
 - **A search across a naming boundary must cross the boundary first.**
 - **A correction is a claim too, and needs the same control as the claim it replaces.**
 - **Name the source, not just the host.**
+- **When a component logs its own decision, read the log before modelling the code.**
 
 A grep that returns zero proves nothing if it was asking in the wrong vocabulary.
 Three times on 23-24 September a search returned nothing and was read as "not
@@ -172,9 +173,37 @@ a glossary. This is evidence hygiene, and the fix is to name the registry, the
 process manager and the file, not only the host.
 
 Three hypotheses were also proposed and killed that afternoon - at 4 of 177, at
-0 of 179, and one that could not be tested from outside the code. None reached the
-owner as fact, because each shipped with the condition that would disprove it.
-That is the standard: propose the falsification with the claim, not after it.
+0 of 179, and one that was wrongly dismissed and later
+confirmed as the actual cause. None reached the owner as fact, because each
+shipped with the condition that would disprove it. That is the standard: propose
+the falsification with the claim, not after it - but see the third rule below for
+what a falsification condition has to contain.
+
+The third rule was the most expensive lesson of 24 September and it belongs to
+the section that paid for it.
+
+`effective_recording_policy()` writes its own verdict to the journal, naming the
+layer that decided and the mode it chose. That emitter had already been quoted in
+a message. Instead of grepping it, the investigation counted 4,176 stored user
+records to model what the switch *would* decide - while the switch had already
+written down 391 times what it *did* decide. One grep replaced an afternoon.
+
+Worse, the model was then refuted by a second party running a test with the wrong
+population, and the refutation was believed for three hours, because a model can
+be knocked over by another model. An observation cannot. The counts were
+reproduced later by both parties within one decision of each other.
+
+Two consequences, both now standing rules:
+
+- Before building a model of what a component decides, check whether it records
+  its decisions. Dialplan policy, permission guards, the in-call gate and the
+  audit hop all do. Read the record first; model only what is not recorded.
+- **A falsification condition must name its population and its observation, not
+  just its test.** "Do armed calls belong to the four locked companies" left the
+  denominator empty and invited a test across all eighty-four when the claim
+  concerned thirteen. "Of calls at the thirteen record-everything companies, what
+  does the decision log name as the deciding layer" would have settled it in ten
+  minutes and could not have been knocked over.
 
 ---
 
