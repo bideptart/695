@@ -25,6 +25,17 @@ socket-api stamps `tenant_proof`, `domain`, `requested_extension`, `requested_by
 
 Only after all four passes does socket-api publish to esl-manager. The switch never sees a pause without a recorded reason.
 
+## 3a · Ordering and latency — the answer for `pause`, measured
+The audit-before-dispatch order in §3 is right for every verb whose lateness is harmless (a transfer 800 ms late is still a transfer). It is wrong for **`pause`**, whose whole value is landing before the next digit. So `pause` is the one verb that is **dispatched first and audited in parallel**:
+
+1. shape + identity checks (§3 steps 1–2) run first — they are local and take microseconds — so a pause without a reason still never reaches the switch;
+2. socket-api generates the `audit_id` itself (UUID v4), publishes the pause to esl-manager **immediately**, and starts the audit write with the same `audit_id` at the same moment;
+3. the fail-closed rule moves to the **other end of the window**: `resume`, `stop` and the call's own hang-up are refused (`audit-unavailable`) while the pause row is not yet confirmed, in enforce mode — recording cannot restart over an unrecorded pause; in report mode they proceed and the failure is logged `would_have_refused`. A pause row that never confirms is retried by the relay until the call ends, then raised as `incall-audit: unreconciled pause` (an alert line, not a silent gap).
+
+Every other verb keeps §3 as written: write, then dispatch, **timeout 1500 ms**, slow-beyond-timeout treated as failed (report: warn + proceed; enforce: refuse).
+
+**Measured on 181, 24 Sep ~15:40 UTC (load 0.4):** the socket-api→default-api localhost round-trip through the full middleware stack is **p50 1 ms, p90 1 ms, max 1 ms** over 20 requests; a single-row `company_audit_logs` insert from the CLI (including client start-up) is **5 6 6 6 6 ms** over 5 samples (probe rows deleted, 0 left). So the write-then-dispatch cost for the ordinary verbs is single-digit milliseconds today; the 1500 ms timeout is a ceiling for a sick database, not a budget. The exposure statement for the compliance write-up: **under a slow or failed audit path, an ordinary verb waits up to 1.5 s and then follows the mode; a pause never waits — its protection does not depend on the audit path at all, and the audit path's failure is caught at resume.**
+
 ## 4 · The audit row (`company_audit_logs`, via default-api's C9 audit-outcome path)
 | column | value |
 |---|---|
