@@ -400,5 +400,6 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 3,
-  "status": "A"
+  "status": "A",
+  "sales_led": 1
 }

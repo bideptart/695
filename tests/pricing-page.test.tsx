@@ -32,7 +32,7 @@ import Pricing from '../src/pages/pricing';
 import { PRODUCT_SLUG, type PricingPlan, type ProductLine } from '../src/lib/pricing-cards';
 import liveFixture from './product-plans-live-fixture.json';
 import { PRODUCTS } from '../src/lib/product-plans';
-import { SUPPORT_LADDER } from '../src/lib/pricing-fallback';
+import { SELL_LADDER, SUPPORT_LADDER } from '../src/lib/pricing-fallback';
 
 const live = liveFixture as unknown as PricingPlan[];
 
@@ -344,22 +344,50 @@ test('four tabs, in order: Business phone, Sell, Support, AI agents', () => {
   assert.deepEqual(tabNames(render(today)), ['Business phone', 'Sell', 'Support', 'AI agents']);
 });
 
-test('with no Sell record, the Sell tab sells the catalogue rungs on a quote', () => {
+test('with no Sell record, the Sell tab prints every rung\'s price and sells through sales', () => {
   const html = render(today, '?product=sell');
-  assert.deepEqual(cardNames(html), ['Sell Essentials', 'Sell Advanced', 'Sell Premium']);
-  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a catalogue card offers Buy now');
+  assert.deepEqual(cardNames(html).filter((n) => n !== 'Enterprise'), ['Sell Essentials', 'Sell Advanced', 'Sell Premium']);
+  for (const price of ['$45', '$99', '$155']) assert.ok(html.includes(price), `${price} is missing`);
+  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a Sell rung offers Buy now with no record to charge it');
   assert.ok((html.match(/Talk to sales/g) || []).length >= 3, 'each rung should offer Talk to sales');
-  assert.deepEqual(columnNames(html), [], 'a catalogue-only line has nothing to compare');
-  assert.ok(/Priced on your volume/.test(html), 'the page does not say how Sell is priced');
+  assert.deepEqual(columnNames(html), [], 'Sell has no dialler rows to compare, so it draws no table');
 });
 
-test('every Sell bullet is a feature the catalogue marks live, never one still being built', () => {
-  const dialer = PRODUCTS.find((p) => p.id === 'dialer')!;
-  const built = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'build').map((f) => f.label));
-  const live_ = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'live').map((f) => f.label));
-  const html = render(today, '?product=sell');
-  for (const b of built) assert.ok(!html.includes(`>${b}<`), `"${b}" is not built yet but is on a card`);
-  assert.ok(live_.every((f) => html.includes(f)), 'a live Sell feature is missing from the cards');
+test('the Sell prices on the page are the ones create-plans.sh will publish', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const rung of SELL_LADDER) {
+    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/sell-records/sell-${rung.tier.toLowerCase()}.json`), 'utf8'));
+    const c = Object.fromEntries(rec.cost.map((r: { type: string }) => [r.type, r]));
+    assert.deepEqual(
+      [rung.monthly, rung.yearList, rung.yearCharged, rung.seats, rung.rank, rung.salesLed ? 1 : 0],
+      [c.MONTHLY.original_price, c.YEARLY.original_price, c.YEARLY.discount_price, rec.min_seats, rec.tier_rank, rec.sales_led],
+      `Sell ${rung.tier}: the page and the record disagree`,
+    );
+    assert.deepEqual(rung.bullets, rec.pricing_bullets, `Sell ${rung.tier}: bullets differ`);
+  }
+});
+
+test('once the records exist, placement is the reference\'s: Essentials self-serve, Advanced and Premium Talk to sales with the price', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const load = (dir: string, pre: string) => ['essentials', 'advanced', 'premium'].map((t, i) => ({
+    ...JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/${dir}/${pre}-${t}.json`), 'utf8')),
+    uuid: `${pre}-${t}-rec`,
+  }));
+  const withRecords = [...today, ...load('cx-records', 'support'), ...load('sell-records', 'sell')] as PricingPlan[];
+  for (const [search, name, prices] of [['?product=sell', 'Sell', ['$45', '$99', '$155']], ['?product=support', 'Support', ['$95', '$135', '$170']]] as const) {
+    const html = render(withRecords, search);
+    const cards = html.split('<article').slice(1);
+    const card = (tier: string) => cards.find((c) => c.includes(`data-plan="${name} ${tier}"`)) || '';
+    assert.ok(card('Essentials'), `${name} Essentials card missing`);
+    assert.ok(/Buy now/.test(card('Essentials')) && /Try free/.test(card('Essentials')), `${name} Essentials should be Buy now + Try free`);
+    for (const tier of ['Advanced', 'Premium']) {
+      assert.ok(/Talk to sales/.test(card(tier)) && !/Buy now/.test(card(tier)), `${name} ${tier} should be Talk to sales`);
+    }
+    for (const p of prices) assert.ok(html.includes(p), `${name}: ${p} is not printed`);
+    assert.ok(!cards.some((c) => /catalogue-/.test(c)), `${name}: ladder cards shown beside real records`);
+  }
 });
 
 test('with no Support record, the Support tab sells the reference ladder at the reference prices, through sales', () => {
