@@ -275,6 +275,31 @@ else
   rm -rf "$CSSTMP"
 fi
 
+say "4b2. does this build still carry the live site's ROUTES and PAGE CHUNKS?"
+# 4b compares stylesheets only. A JS-only regression - a route removed, a page
+# chunk dropped by a bad merge or a build-config change - leaves CSS untouched
+# and sails through 4b. The ancestry check in 4c cannot see it either: a build
+# can be a correct descendant of the live commit and still drop a route. So
+# compare the JS artefacts directly, the same way 4b compares the CSS ones.
+# Built and proven with a control by Section 6, 23 Sep (see
+# docs/FRONTEND-DEPLOY-GATE-4C-2026-09-23.md).
+if [ -x "$HERE/scripts/frontend-live-parity-check.sh" ]; then
+  if bash "$HERE/scripts/frontend-live-parity-check.sh" "$BUILD" 2>&1 | sed 's/^/   /'; then
+    :
+  else
+    PARITY_RC=$?
+    if [ "${MCM_ALLOW_ROUTE_LOSS:-0}" != "1" ]; then
+      die "this build drops routes or page chunks the live site is serving
+  (parity check exit $PARITY_RC). That is a JS-only regression, which 4b's
+  stylesheet comparison cannot see. Build from a tree that has everyone's work.
+  If the removal really is intended, re-run with MCM_ALLOW_ROUTE_LOSS=1."
+    fi
+    echo "   MCM_ALLOW_ROUTE_LOSS=1 - continuing anyway"
+  fi
+else
+  echo "   (scripts/frontend-live-parity-check.sh not present or not executable - skipping)"
+fi
+
 say "4c. does this checkout contain what is live now?"
 # The failure this prevents, observed 19 Sep, twice in one afternoon. Step 4b
 # compares stylesheets, and it passed both times: the work that was lost was
