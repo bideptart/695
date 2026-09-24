@@ -1,0 +1,173 @@
+# DESIGN — C5: default, lock and required value as three separate instructions
+
+**Status: DESIGN. No code. Build is gated on CA-B6b being DEPLOYED** (three steps, each its own owner
+approval), because CA-B6b changes `settingsResolver.js` (`ae4ada5e → bfe9d9ac`) and
+`CompanySettingsController.js` (`cfaa558e → af5655ab`), the two files this build touches. Step 1 of
+the build is to re-read both as deployed. Not before.
+
+Inputs, taken as given and not re-derived: `docs/DEVELOPER-HANDOVER-PACK-2026-09-21.md` §C5,
+`docs/THE-10-SECTION-PLAN.md` C5 row, `docs/AUDIT-C5-2026-09-21.md` + `REAUDIT-C5` (CA-C5
+CONFIRMED), the orchestrator's brief of 24 Sep. Evidence below is from **181** (`ssh mcm-api-new`,
+read-only, 24 Sep) unless marked 215.
+
+## 0 · Where the specification and the code disagree — reported, not resolved
+
+The brief says *"the company has only ever had one instruction available — a default. It needs a
+second: a lock."* The code says otherwise, and the difference changes the build:
+
+| What exists today (181) | Where |
+|---|---|
+| Two flags per company node, `apply` and `locked`, read separately | server `dist/services/settingsResolver.js:ruleFlags` (`ae4ada5e`); browser `src/lib/settings-resolver.ts`; router `dialplan_service.py:_rule_flags` (411) |
+| The legacy single flag `override` (true = apply, false = locked) — the one overloaded flag — already mapped, never read directly | same three readers |
+| The cascade: default yields to a person who chose; a lock freezes; a lock with a value is required | `resolveSetting` (server 490), `resolve_policy_node` (router 2073), 1,741-check parity test between browser and server |
+| The two switches on the screen, "Give this to everyone" and "Lock it", with a footer that names the pair | `company-rules-form.tsx:250-280`, `src/lib/policy-instruction.ts` |
+| CA-C5 CONFIRMED 21 Sep (office tier assumed, 0 rows) | board row CA-C5 |
+
+So **the lock exists, is live, and works**: of the 13 tenants whose company record says *record
+all*, the two that carry `apply + locked` are the two that record (Sk3Group, 18.7 % missing, the
+lowest with volume). The defect is not a missing instruction. It is that three different things
+stop the existing instructions reaching anyone, measured on the same 13 tenants:
+
+| Company recording node on 181 | Tenants | What happens | Why |
+|---|---|---|---|
+| `apply:true, locked:true` (required) | **2** | records | the only instruction that beats a stamped person node |
+| `apply:true, locked:false` (default) | **2** | records nobody who is stamped | **CA-Q26** — 4,172 of 4,198 people carry the seeded node `{"automatic":{"label":"All","value":"all","enabled":false}}`, and every resolver counts a present node as "chose" |
+| `apply:false, locked:true` (lock alone) | **1** | freezes everybody at the stamped *off* | the trap `policy-instruction.ts` already documents |
+| `apply:false, locked:false` explicit | **1** | reaches nobody, as designed | admin never turned the first switch on |
+| **no flag keys at all** | **7** | reaches nobody — `_rule_flags` reads apply=false | **new finding, §4:** a second writer of the same section posts without the flags and the repository REPLACES the JSON |
+
+Commands: `SELECT JSON_KEYS(settings) … FROM <db>.company_settings WHERE section='recording'` on each
+of the 13; `SELECT version, JSON_KEYS(settings), changed_by_name, changed_at FROM
+<db>.company_settings_history`; users: `SELECT JSON_EXTRACT(settings,'$.recording.automatic.enabled'),
+COUNT(*) FROM mycountrymobile_db.users GROUP BY 1` → `false` 4,172 · `true` 3 · absent 23.
+
+**Consequence for the brief:** this design does not add a lock. It (1) names the three instructions
+explicitly where the pair is derived today, (2) teaches all three resolvers to tell *chose* from *was
+stamped*, (3) stops a flag-blind writer from erasing the instruction, and (4) stops the stamp
+regenerating the problem. The precedence rule is untouched.
+
+## 1 · The three instructions, named and distinguished
+
+No new storage. The instruction is **derived** from the two flags that exist, in one function with
+the same name in all three implementations, and returned by the resolver so screens and the
+apply-scope endpoint stop re-deriving it:
+
+| `instruction` | stored as | the level below **chose** a value | the level below chose **nothing** | editable below |
+|---|---|---|---|---|
+| `none` | `apply:false, locked:false` (or no flags) | their value | platform/registry default (CA-B6b's table) | yes |
+| `default` | `apply:true, locked:false` | their value stands | **this value** | yes |
+| `lock` | `apply:false, locked:true` | their value, frozen | registry default, frozen (no value is asserted — §3.2, the audit's D-3 fix) | no |
+| `required` | `apply:true, locked:true` | **this value** | this value | no |
+
+`none` is a real state today (8 of 13 record-all tenants are in it) and the screen must name it —
+*"saved here, given to nobody"* — rather than leaving it as the absence of the other three.
+
+Why not a stored `mode` field: it would be a fourth spelling beside `override`/`apply`/`locked`,
+it would need a data migration of every company and office row in every tenant, and the router's
+copy of the cascade lives in another lane's file. A derived name is parity-testable and reversible.
+
+## 2 · "Chose" versus "was stamped" — the migration question
+
+Today `personHasValue = node !== undefined && node !== null` (server 505; router `user_node is not
+None`). For 4,172 people that is true of a node nobody chose. Three ways out, argued:
+
+**(1) Leave the rows; reach people with the lock.** Makes `default` a dead instruction — every
+company must use `required` to reach anyone, which also takes away the person's own choice, the
+thing P1-9 was built to protect. Workaround. **Rejected.**
+
+**(2) Clear the stamped rows.** Absent already means "unchosen" in all three resolvers, so no rule
+changes. But the stamped node carries more than the preference — the on-demand prompt ids
+(`recording_on`/`recording_Off` `.mp3` uuids) other code reads; screens render it; the bulk-settings
+module notes that each person save regenerates routing (4,172 regenerations); and it cannot be undone
+per person. Workaround with side effects. **Fallback only**, if (3) is refused.
+
+**(3) Mark them as unchosen — recommended.** The precedence rule keeps its word "chose"; we make the
+word true. Two shapes:
+
+* **(3a) by content, now.** `isStampedDefault(node, template)`: a person node is *unchosen* when,
+  with rule-flag keys and prompt-id keys ignored, it is canonical-equal to what the stamp writes —
+  `generateDefaultGeneralSetting` (`CommonHelper.js:1314`, called from `UserController.js` and
+  `DidController.js`) **and** the tenant's `user_template` "Company Default" row (the documentation
+  session found four versions of the stamp, 4,172 byte-identical, so both sources are compared).
+  Then `personChose = personHasValue && !isStampedDefault(node)`. No data write. Works for existing
+  rows the moment it deploys. Reversible by code. **Cost, stated:** a person who deliberately
+  picks exactly the factory value is treated as "use the company setting" — Zoom's semantics, and
+  the outcome is identical unless the company later changes its default, in which case they follow
+  it. Say so on the person's screen: *"Same as your company's setting"* vs *"Set by you"*.
+* **(3b) by provenance, durable.** The stamp writes `_provenance:"template"` into the node; every
+  person-level writer (the c6b governed writers) sets `chosen_at` on save; the resolvers read the
+  marker. Needs a one-time content-gated backfill (only rows byte-identical to the template get the
+  marker — idempotent, reversible, one transaction per tenant) and every writer touched. Honest and
+  permanent; larger blast radius. **Recommended as the follow-up once (3a) is live and proven**, so
+  the platform is not depending on a comparison forever.
+
+Either way: **`international_calling` is `NOT_LOCKABLE` and has no `settings` home; untouched.**
+
+## 3 · The signup default
+
+Under (3a) nothing changes at signup — the stamp stays (it carries the prompt ids) and is simply
+recognised. Under (3b) the stamp writes the provenance marker. What must stop either way is
+**silent divergence**: the stamp is a literal inside a helper, declared nowhere (CA-Q24's shape).
+Move it to the same registry CA-B6b seeds, so `isStampedDefault` and the stamp read one constant
+and a parity test proves the helper still writes it.
+
+## 4 · The flag-blind writer — new, and load-bearing
+
+`CompanySettingsRepository.save` (tenant-api, 181, `4db42cde`) does `UPDATE … SET settings =
+:settings` — **replace**, versioned, history kept. The history proves a second writer:
+`mcm_1787400463485` v2 `[apply, locked, override, automatic, on_demand]` by sushil yadav 09-09 18:25
+→ v3 `[automatic, on_demand]` by the same admin 18:34. Seven tenants have never had flags at all,
+some saved as late as 22 Sep. The phone-rules card writes flags (`writeRuleFlags`,
+`company-settings-card.tsx`); `company-policies.tsx` only mirrors recording (its own comment, line
+60); the flagless writer is to be **identified from the history payloads in build step 2**, not
+guessed here.
+
+Fix shape, both halves: (i) **server** — when an incoming section carries none of the rule-flag
+keys at all, preserve the stored flags and log it; explicit `false` is still honoured (absent ≠
+false: the same distinction as §2, applied at the company level); this lands in the controller
+CA-B6b patches, hence the ordering; (ii) **client** — one writer for a governed section, carrying
+flags, so the second path cannot exist.
+
+**The 7 tenants are not backfilled.** Their admins never gave an instruction; the screen tells them
+(*"saved here, given to nobody"*) and they choose. Guessing `default` for them would record people
+on the strength of our inference.
+
+## 5 · What this must NOT change — the stop conditions
+
+| Must stay | How this design keeps it |
+|---|---|
+| The precedence rule: *apply without lock reaches only people who never chose* | unchanged; only what "chose" means for a stamped node changes |
+| The three tests protecting it (`parity.test.cjs`, `lock-refusal.test.cjs`, `apply-scope.test.cjs`) | run **unchanged**; if any fixture turns out to be stamped-shaped and its expectation flips, **stop and report** — that is a finding, not an edit |
+| `international_calling` | `NOT_LOCKABLE`, no `settings` home; not touched |
+| UI structure | no new screen; the phone-rules card gains the instruction name and a reach preview (the existing apply-scope dry-run gives the count for free); person screens keep the lock wording |
+| Office tier | still assumed (0 rows); no office change |
+| CA-B6b's defaults registry | reused as the platform level, not duplicated |
+
+If the build needs any row above to change, it stops and the disagreement goes to the orchestrator.
+
+## 6 · Cross-lane: the router copy
+
+The router's `resolve_policy_node` and the `MCM_POLICY_PERSON_FALLBACK` branch
+(`effective_recording_policy`, 3739–3775) are P1-9's lane's file. `personChose` must hold there
+too or the parity claim is false and recording stays off on the switch. This design specifies the
+rule; the switch patch is **a separate package for that lane** (the c14 parity package
+`MCM_C14_SWITCH_POLICY_PARITY` is the precedent), with the three-way parity test extended to the
+Python copy. Not built by this lane without the orchestrator assigning it.
+
+## 7 · Build order (after CA-B6b is DEPLOYED) — by dependency, no times
+
+1. Re-read `settingsResolver.js` (`bfe9d9ac`) and `CompanySettingsController.js` (`af5655ab`) as deployed.
+2. Identify the flag-blind writer from history payloads; fix write path (§4 i + ii).
+3. `instruction` derivation + `describeInstruction` in browser and server; parity.
+4. `isStampedDefault` + `personChose` (3a) in browser and server; the stamp constant into the registry (§3); parity.
+5. Router rule handed to P1-9's lane as a package spec (§6).
+6. Screens: instruction wording, `none` named, reach preview; person tag *"Same as your company's setting"*.
+7. Tests, new beside the untouched three: stamped person under `default` → company value · chosen person under `default` → own value · explicit `false` is a choice · stamped person under `lock` → frozen at registry default, source `default` · flagless save preserves flags, explicit false does not · three-way parity.
+8. Proof, real calls: from an `apply`-only record-all tenant (`mcm_1789463620315` / `mcm_1789455782231`) → a recording row; control from a tenant whose company says off → none. **Recording people who did not expect it is the worse failure; this does not ship on a unit test.**
+
+## 8 · Decisions for the owner
+
+1. (3a) now with (3b) to follow — or (3b) directly.
+2. Is "chose exactly the factory value counts as following the company" acceptable (Zoom semantics)?
+3. Server preserves flags when a payload carries none (§4 i)?
+4. The 7 flagless tenants: told and asked, not backfilled (recommended).
