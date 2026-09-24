@@ -126,3 +126,11 @@ fields; `node tests/supervision-policy-defaults-mirror-test.cjs` proves this
 package's `SUPERVISION_POLICY_DEFAULTS` (lifted, not retyped) matches the
 frontend, default-api and tenant-api copies field-for-field, and that the
 `recording` row matches the live literal.
+
+## Why this helper fails SAFE while the transfer rules in the same file fail OPEN (added 24 Sep)
+
+Availability is the right default for a *feature*: an unreadable transfer rule permits the transfer, because a missed call is the worse outcome. Disclosure is the right default for a *legal control*: an unreadable supervision policy yields `announce`, because an unannounced supervisor is the worse outcome. The two directions are opposite in one file on purpose; the next person to notice the inconsistency should not "fix" it toward consistency. The same sentence sits in the code comment beside `supervision_policy()`.
+
+## Deploy disposition (orchestrator, 24 Sep)
+
+Rung 8 is **applied to disk without restarting fs-xml-api** — it installs a helper nothing calls yet, and a call-path restart for dead code is a real cost for no present benefit. The file becomes `6266cfd1…` while the process keeps running `a4a70acb…` until a restart that earns itself (Section 7's tone or the recording consumer); recorded as "on disk, not loaded" with the md5-vs-process-start proof. The next router deploy's fresh read finds it.

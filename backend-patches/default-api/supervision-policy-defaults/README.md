@@ -134,3 +134,7 @@ unchanged, idempotent re-apply, and a byte-exact rollback.
 
 `node tests/supervision-policy-defaults-mirror-test.cjs` (repo-level, ties
 all three-plus-one language copies together — see its own header).
+
+## What CA-B6b changes, in one sentence (24 Sep)
+
+CA-B6 claimed the safe defaults existed server-side and they did not; CA-B6b makes that claim true — `resolveSetting()` returns them when nothing is stored — without yet making it useful, because no consumer reads the values. Deploy order with the tenant-api save guard: default-api first (defaults resolve before anything is refused), tenant-api second; the two are independent (no cross-service call; reads go through default-api, saves through tenant-api), each ONE reload on its own yes.
