@@ -168,3 +168,20 @@ CA-B4 (CONFIRMED 24 Sep) fixed the rollback of all seven router patchers so a fo
 **Verbatim:** the live deploy carries no positive proof of the new behaviour — forcing an audit-write failure on production would be reckless — so the proof is the 29/29 tests and the auditor's real http.Server re-drive; on 181 only the absence of a `would have refused` line is observable (none expected). Listed with the unobserved positives owed to the test call.
 
 Watch: pid/status/restarts, throws, would-refuse lines, the audit route and a WhatsApp route every 15 s for 7 minutes — **result: 10:20–10:27 UTC, one sample at the start and no change after: pid 1574199, online, restarts 240, throws 0, would-refuse lines 0, audit route 401, WhatsApp route 401.** The orchestrator verified independently at 10:21:16 (md5s, uptime 119 s, :3000, 0 errors, switch absent with PATH control, both routes 401 with an invented route → 404 as the control). **CA-B3: DEPLOYED, report mode, not LIVE VERIFIED. CA-Q16 remains OPEN (3/13 refuse, 5/13 alert, 5/13 silent).**
+
+# CA-B1 — correction, 24 Sep ~12:00 UTC: the hop is on the right path and writes nothing (CA-Q25)
+
+**Host 104.194.8.181, read-only.** The orchestrator flagged that in-call verbs had occurred since 08:10 (esl-manager journal: `park-call` 4, `add-call-conf` 7) while `company_audit_logs` had 0 `call.*` rows after the 08:05 probe, and asked whether e31's allowlist matches production's names.
+
+| check | result |
+|---|---|
+| verb names in the live socket-api bundle | `add-call-conf` 3, `park-call` 3, `call-transfer` 5, `call-hangup` 8, `conf-member-control` 4, `remove-call-conf` 5, `record-control` 5; control `zzqq` 0 — the names match e31's action map exactly |
+| did the verbs pass socket-api? | yes — esl-manager's lines carry `tenant_proof` + `requested_by`, which only e16 stamps |
+| did e31 fire? | yes — socket-api **ERROR** log (the earlier search read the OUT log): `{"kind":"incall-audit","decision":"would-refuse","reason":"audit-unavailable","event":"add-call-conf","why":"secret-not-configured"}` 09:32:18, 09:39:43, 09:53:10, plus 2 `park-call` — 5 real verbs, 5 refusals |
+| did default-api receive a POST? | 0 `audit/incall` requests in its log today (the 08:04 probe excepted) |
+| why | `mcmIncallWrite` reads the bearer only from `process.env.PRIVATE_CALL_SECRET` / `_NEXT` (by design, never a literal). socket-api's process environ: `PRIVATE_CALL_SECRET` 0, `_NEXT` 0, `PATH` control 1; `/var/www/prod/socket-api/.env` holds `DB_CONNECTION_STR DB_NAME ENVIRONMENT MAIN_API_URL NOTIFICATION_API_URL PORT SERVER` only. socket-api has always sent the literal compiled into its bundle; README step 35 (env line + restart, "NOT OPTIONAL") is e31's precondition and was not listed as such |
+| effect | CA-B1 has written **no** row on production since 08:10; the "unobserved positive" was unobservable. CA-Q16's 3/13 fail-closed sites are 0/13 in effect. In report mode every verb still proceeded (`audit_id 0`). **`INCALL_AUDIT_FAILCLOSED` must stay unset until step 35 is done** — enforce would refuse every in-call verb |
+
+**Fix (owner-side, one line + one reload):** add `PRIVATE_CALL_SECRET=<the value default-api's .env holds>` to `/var/www/prod/socket-api/.env` (dotenv is loaded there; 7 references), ONE `pm2 reload socket-api`, verify by hash per step 35 (`4ba642f1fd8a9066e8650db4b23436e9`; `d41d8cd9…` = empty), then one real transfer or park must produce a `company_audit_logs` row with `actor_extension` and `domain` — the CA-B1 positive becomes observable. The builder's classifier refuses remote `.env` writes (as with tenant-api's line on 23 Sep); the reload and the proof are the builder's.
+
+**Design note:** the hop failed the way the contract says — refuse, say why, proceed in report mode — which is what made this diagnosable in one read of the error log.

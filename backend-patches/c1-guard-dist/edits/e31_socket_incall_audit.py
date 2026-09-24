@@ -81,6 +81,14 @@ new dependency). NOT independently runtime-verified here - `node --check`
 proves it parses, not that `__webpack_require__("axios")` resolves at
 runtime from this second call site. Flagged, not assumed proven.
 
+PRECONDITION (learned on 181, 24 Sep - CA-Q25): README step 35 must have run
+FIRST - `PRIVATE_CALL_SECRET` in socket-api's environment (.env line + one
+reload). socket-api ships with NO such variable (it sends a compiled-in
+literal), so without step 35 this edit refuses `secret-not-configured` on
+every verb and writes nothing; in report mode that is 0 rows and a
+`would-refuse` line per verb in the ERROR log, in enforce mode it is every
+in-call verb refused. Check by hash, never by printing: see step 35.
+
 THE SECRET. `process.env.PRIVATE_CALL_SECRET` ONLY, per e21/e22's own rule:
 `secret_1.default.PRIVATE_CALL_SECRET` still resolves to the compiled-in
 literal until e22 runs, and e22 runs AFTER this edit in the chain. A second
