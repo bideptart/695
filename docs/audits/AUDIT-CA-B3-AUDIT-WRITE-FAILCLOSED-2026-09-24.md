@@ -1,5 +1,7 @@
 # Audit — CA-B3 (CA-Q16 fix): `AuditLogService.record()` stops failing silently
 
+**Addendum below — CA-B5 fix, re-audited 24 Sep 2026, verdict CONFIRMED-fixed.**
+
 Auditor session, 24 September 2026. Built nothing. Retested `backend-patches/default-api/audit-write-failclosed/`
 (TESTED at `2bdb22c0` on `build/c1-guard-esl-recut-20260923-v2`) from a fresh
 clone, against a fresh, independent read-only pull from 104.194.8.181
@@ -338,3 +340,55 @@ board cell below in the coordinator's own words: **CA-Q16 is not closed by
 this package** — 5 of 13 sites still lose audit rows silently by pre-existing
 design, unaffected by this work, and 5 more can only alert, never refuse.
 Nothing deployed; 181 was read-only throughout this audit.
+
+---
+
+## Addendum — CA-B5 fix, re-audited 24 September 2026
+
+**Scope: one commit only.** `8105d035` on `build/c1-guard-esl-recut-20260923-v2`
+(`backend-patches/default-api/audit-write-failclosed/patch_audit_write_failclosed.py`
+`do_rollback()`, plus a new `tests/test_rollback_contract.py`). Per the
+coordinator's instruction, the rest of the CA-B3 audit above stands
+unchanged on the original report; this addendum covers only the CA-B5
+retest. Pulled with `git pull --rebase` onto the same fresh clone used for
+the main audit — no new clone needed, no re-check of anything outside this
+diff.
+
+**Read the diff first.** `do_rollback()` now, per edited file: if the live
+file's md5 already equals the pinned pre-image, prints `ALREADY ROLLED
+BACK` and skips it (quiet, nothing written); else if the live file does not
+carry `MCM_AUDIT_WRITE_FAILCLOSED_V1` and is not the backup, it is refused
+as a foreign file; else the patcher recomputes, from the *backup's own
+bytes* with this package's `EDITS` applied, the exact md5 its own `--apply`
+would have produced, and refuses (exit 3, phase one, nothing touched) unless
+the live file's current md5 either equals that computed value or is named
+in a new `accept_md5_values()` set (every `--accept-md5 X` / `--accept-md5=X`
+on the command line, collected — so two different overrides can be given in
+one call, matching the multi-value shape CA-B4's `c10` sibling already
+uses). The pre-existing tampered-backup check (backup md5 != `EXPECTED_PRE`)
+runs first, unchanged. `--rollback` without `--apply` stays report-only,
+unchanged.
+
+### Retest, with controls — all against a fresh replica built from my own independently-pulled 181 bytes, not the repo's committed fixtures
+
+| Check | Result |
+|---|---|
+| `--apply`, then hand-append a line to the now-patched `services/AuditLogService.js` (simulating an unrelated hotfix landing after this package's apply), then `--rollback --apply` | **Exit 3.** Refusal: `services/AuditLogService.js: live file is 217925a7…, not the f3c3b891… this patch produced from AuditLogService.js.bak-…. Something else changed it after --apply; rolling back would destroy that. Read it, then re-run with --accept-md5 217925a7… if understood.` **Names the live md5, exactly as specified.** Live file's md5 **and mtime** both confirmed unchanged before/after the refused attempt (compared numerically, not by eye) — nothing was written. |
+| `--rollback --apply --accept-md5 217925a7…` (the live md5 from the refusal) | **Exit 0.** All 8 files rolled back, restored file's md5 (`e0afc3c47e0…`) compared byte-for-byte against the original 181 pull — **identical**. |
+| A second `--rollback --apply` immediately after | **Exit 0**, `ALREADY ROLLED BACK … (live file is the backup). Nothing to do.` for all 8 files. md5 **and mtime** of the target file confirmed unchanged from before this second call — genuinely a no-op, not just a message that says so. |
+| Tampered backup (append a line to the `.bak-` file itself, no foreign edit to the live file), `--rollback --apply` | **Exit 3**, unchanged pre-existing message shape: `backup … is md5 …, expected the pre-image …`. Confirms this check still runs, and still runs *before* the new CA-Q13 check (phase one, nothing touched). |
+| Normal `--apply` → `--rollback --apply` with no foreign edit at all | **Exit 0**, all 8 files byte-identical to the original pull, installed `auditWriteCoverage.js` removed. No regression from the CA-B5 fix. |
+| Extra control (not in the original ask, added for rigor): overwrite the live file with content carrying **no marker at all** (not this patch's output, not the backup) | **Exit 3**, the *other* branch fires: `services/AuditLogService.js does not carry MCM_AUDIT_WRITE_FAILCLOSED_V1 and is not the backup either (md5 …) - foreign file`. Confirms the two refusal paths (foreign-no-marker vs. CA-Q13-marker-but-wrong-content) are genuinely distinct code paths, not one message doing double duty. |
+| `python3 -m py_compile patch_audit_write_failclosed.py` | Clean. |
+| `python3 backend-patches/default-api/audit-write-failclosed/tests/test_rollback_contract.py` (new) | **11 passed, 0 failed.** |
+| `node backend-patches/default-api/audit-write-failclosed/tests/audit-write-failclosed.test.cjs` | **29 passed, 0 failed** — unaffected by the rollback-only change, as expected. |
+| `npm run test:core` | **Exit 0**, includes the 29/29 above. |
+| `bash scripts/prove-deploy-chains.sh <fresh workdir>` | **771 passed, 0 failed, exit 0** — re-run in full after the fix, not assumed unaffected. |
+
+**Verdict: CONFIRMED-fixed.** The gap CA-B5 described — rollback silently
+discarding a foreign edit with exit 0 and no warning — no longer
+reproduces. The fix refuses (exit 3), names the live md5, changes nothing
+on a refusal (md5 and mtime both checked, not just message text), accepts
+an explicit override, and a second rollback is a genuine no-op. No
+regression found in the normal apply/rollback path, the tampered-backup
+path, or any of the suites that were green before this commit.
