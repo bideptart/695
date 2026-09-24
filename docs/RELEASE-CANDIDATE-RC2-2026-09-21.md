@@ -592,7 +592,7 @@ reverse, against a replica of today's live bytes. The numbers are in
 > consult it is not written. **Saying "C13 is done on the switch" today would be
 > false.**
 
-> **Added 24 Sep 2026 (CA-B2):** rung 7 on the same router file — `switch/caller-id-policy`, named in `deploy-order.json` as caller-id-policy (CA-B2/CA-Q10, new 24 Sep 2026): enforces `company_calling_permissions.caller_id.{allow_hidden, allow_office_or_group_number}` at dialplan build, report-first behind `CALLER_ID_POLICY_ENFORCE`, DEPLOYED 24 Sep 07:18:45 (`17ebc912` → `a4a70acb`). Audit: `docs/audits/AUDIT-CA-B2-CALLER-ID-POLICY-2026-09-24.md`.
+> **Added 24 Sep 2026 (CA-B2):** rung 7 on the same router file — the switch/caller-id-policy package, `backend-patches/switch/caller-id-policy/patch_caller_id_policy.py`, named in `deploy-order.json` as caller-id-policy (CA-B2/CA-Q10, new 24 Sep 2026): enforces `company_calling_permissions.caller_id.{allow_hidden, allow_office_or_group_number}` at dialplan build, report-first behind `CALLER_ID_POLICY_ENFORCE`, DEPLOYED 24 Sep 07:18:45 (`17ebc912` → `a4a70acb`). Audit: `docs/audits/AUDIT-CA-B2-CALLER-ID-POLICY-2026-09-24.md`.
 
 ### Step 7 — C5, then C6
 
