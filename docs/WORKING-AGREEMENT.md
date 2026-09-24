@@ -122,6 +122,24 @@ reports, where being exact matters more than being simple.
 - Require independent testing before calling anything confirmed.
 - Ask separately before any production deployment or destructive action.
 - **Report failures honestly instead of marking them done.**
+- **A search across a naming boundary must cross the boundary first.**
+
+A grep that returns zero proves nothing if it was asking in the wrong vocabulary.
+Three times on 23-24 September a search returned nothing and was read as "not
+implemented", when the thing was implemented and, in two cases, enforced:
+
+- The transfer settings screen writes `company_calling_permissions.transfers.allow_external`.
+  Searching for the screen's own variable names found nothing; the switch reads and
+  enforces those flags at `dialplan_service.py:4484` and refuses at 4920-4952.
+- `three_way` appears nowhere, because merge is built on the conference primitive
+  rather than a dedicated FreeSWITCH application. `mergeCall` was there all along.
+- `eavesdrop` was reported present from a grep of a compiled bundle. The match was a
+  bundled dependency's string, not application logic; the service's own source has none.
+
+So before a zero means anything, cross the boundary the name sits on: UI vocabulary to
+storage key, feature name to protocol primitive, source to built artefact. This sits
+beside the older rule that a zero needs a control - a control proves the search works,
+crossing the boundary proves it is asking the right question.
 
 ---
 
