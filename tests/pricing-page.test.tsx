@@ -350,7 +350,66 @@ test('with no Sell record, the Sell tab prints every rung\'s price and sells thr
   for (const price of ['$45', '$99', '$155']) assert.ok(html.includes(price), `${price} is missing`);
   assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a Sell rung offers Buy now with no record to charge it');
   assert.ok((html.match(/Talk to sales/g) || []).length >= 3, 'each rung should offer Talk to sales');
-  assert.deepEqual(columnNames(html), [], 'Sell has no dialler rows to compare, so it draws no table');
+  assert.deepEqual(columnNames(html).filter((n) => n !== 'Enterprise'), ['Sell Essentials', 'Sell Advanced', 'Sell Premium'], 'Sell compares its own three rungs');
+});
+
+test('the Sell comparison is the dialer\'s own rows, and climbs only where the records do', () => {
+  const html = render(today, '?product=sell');
+  const row = (label: string) => {
+    const r = rowNamed(html, label);
+    assert.ok(r, `no "${label}" row on the Sell tab`);
+    return r!.cells.slice(0, 3);
+  };
+  assert.deepEqual(row('Preview campaigns'), ['check', 'check', 'check']);
+  assert.deepEqual(row('Progressive campaigns'), ['none', 'check', 'check']);
+  assert.deepEqual(row('Answering machine detection'), ['none', 'check', 'check']);
+  assert.deepEqual(row('Predictive campaigns'), ['none', 'none', 'check']);
+  assert.deepEqual(row('A minimum number of agents before predictive starts'), ['none', 'none', 'check']);
+  /* Compliance is on every rung, because the campaign screens offer it to every rung. */
+  assert.deepEqual(row('Do-not-call list'), ['check', 'check', 'check']);
+  assert.deepEqual(row('Calling minutes included, per user'), ['2,000', '2,000', '2,000']);
+  /* Still being built: a dash, not a promise. */
+  assert.deepEqual(row('Voicemail drop'), ['none', 'none', 'none']);
+  /* Not a business-phone table wearing a Sell heading. */
+  assert.ok(!rowNamed(html, 'Internet fax') && !rowNamed(html, 'Hold queues'), 'business-phone rows on the Sell tab');
+  assert.ok(!tableRows(html).some((r) => /power dial/i.test(r.label)), 'a row sells a pacing mode no campaign can use');
+});
+
+test('every Sell card promises only what its own column ticks', () => {
+  const html = render(today, '?product=sell');
+  const cards = html.split('<article').slice(1);
+  const ticked = (label: string, col: number) => rowNamed(html, label)?.cells[col] === 'check';
+  const tiers = ['Essentials', 'Advanced', 'Premium'];
+  tiers.forEach((tier, col) => {
+    const card = strip(cards.find((c) => c.includes(`data-plan="Sell ${tier}"`)) || '');
+    assert.ok(card, `Sell ${tier} card missing`);
+    if (/Progressive campaigns/.test(card)) assert.ok(ticked('Progressive campaigns', col), `Sell ${tier} promises progressive`);
+    if (/Predictive campaigns/.test(card)) assert.ok(ticked('Predictive campaigns', col), `Sell ${tier} promises predictive`);
+    if (/Answering machine detection/.test(card)) assert.ok(ticked('Answering machine detection', col), `Sell ${tier} promises AMD`);
+    assert.ok(!/screen capture|blocked list|dedicated onboarding|power dial|pooled/i.test(card), `Sell ${tier} promises something the dialer does not do: ${card.slice(0, 200)}`);
+  });
+});
+
+test('a Sell record turns the campaign screens on for the team, not just the flag', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const t of ['essentials', 'advanced', 'premium']) {
+    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/sell-records/sell-${t}.json`), 'utf8'));
+    const c = rec.features.plan_features.campaign;
+    assert.equal(c.IS_SHOW, true, `sell-${t}: campaign module off`);
+    for (const a of ['view', 'add', 'edit', 'pause', 'summary']) assert.equal(c.action[a], true, `sell-${t}: campaign.action.${a} is off, so the sidebar hides Campaigns`);
+  }
+});
+
+test('the page speaks our words: no retired names, no template copy', () => {
+  const pages = ['', '?product=sell', '?product=support', '?product=ai-agent'].map((q) => strip(render(today, q)));
+  for (const text of pages) {
+    const retired = text.match(/\b(Leads?|Sites?|Departments?|User management)\b/);
+    assert.ok(!retired, `a retired word is on the pricing page: "${retired && retired[0]}"`);
+    for (const t of ['Get a better understanding of your traffic', 'Build strategic funnels', 'Watch demo', 'Contact sales', 'Virtual Phone Numbers', 'International Top-Up', 'Login'])
+      assert.ok(!text.includes(t), `template or off-voice copy on the pricing page: "${t}"`);
+    assert.ok(text.length > 500, 'the page did not render');
+  }
 });
 
 test('the Sell prices on the page are the ones create-plans.sh will publish', () => {

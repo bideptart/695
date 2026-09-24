@@ -103,8 +103,9 @@ console.log('  --- which rows a tab answers with ---');
 t('the AI tab has AI rows of its own', f.sectionsForProduct('AI') === f.AI_PARITY_SECTIONS);
 t('the contact centre keeps its own rows', f.sectionsForProduct('SUPPORT') === f.SUPPORT_PARITY_SECTIONS);
 t('business phone is unchanged, and is still the fallback', f.sectionsForProduct('BUSINESS') === f.PARITY_SECTIONS
-  && f.sectionsForProduct('SELL') === f.PARITY_SECTIONS
   && f.sectionsForProduct(undefined) === f.PARITY_SECTIONS);
+t('Sell answers with the dialer rows, not the business-phone ones', f.sectionsForProduct('SELL') === f.SELL_PARITY_SECTIONS
+  && !f.SELL_PARITY_SECTIONS.flatMap((s) => s.rows.map((r) => r.label)).some((l) => /fax|whiteboard|meeting/i.test(l)));
 const aiLabels = f.AI_PARITY_SECTIONS.flatMap((s) => s.rows.map((r) => r.label.toLowerCase()));
 t('no AI row asks about fax, whiteboards, hold queues or meeting length',
   !aiLabels.some((l) => /fax|whiteboard|hold queue|meeting|hd voice|porting/.test(l)));

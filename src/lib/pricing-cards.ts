@@ -54,7 +54,7 @@ export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
   CX: 'A contact centre for a team whose job is answering customers, with an AI chat agent from Advanced up.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
-  SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
+  SELL: 'Outbound calling campaigns for a sales team, from preview to predictive dialling.',
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The

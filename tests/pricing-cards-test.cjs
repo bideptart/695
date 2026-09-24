@@ -171,7 +171,7 @@ t('the AI blurb no longer says the agent answers calls',
 t('the other three blurbs are untouched',
   f.PRODUCT_BLURB.BUSINESS.startsWith('Calls, texts and meetings')
   && f.PRODUCT_BLURB.SUPPORT.startsWith('Queues, routing')
-  && f.PRODUCT_BLURB.SELL.startsWith('Work an outbound list'));
+  && f.PRODUCT_BLURB.SELL.startsWith('Outbound calling campaigns'));
 t('only the quoted category explains what replaces a price',
   typeof f.PRODUCT_NOTE.AI === 'string' && f.PRODUCT_NOTE.AI.includes('quote')
   && f.PRODUCT_NOTE.BUSINESS === undefined && f.PRODUCT_NOTE.SUPPORT === undefined && f.PRODUCT_NOTE.SELL === undefined);

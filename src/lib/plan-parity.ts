@@ -45,7 +45,7 @@ export const PARITY_SECTIONS: ParitySection[] = [
       { label: 'Visual voicemail', module: 'advance_call_management' },
       { label: 'Extensions', gap: true },
       { label: 'Toll-free number support', module: 'virtual_numbers', addon: 'toll_free' },
-      { label: 'Departments / ring groups', module: 'phone_system_action', access: 'DEPARTMENT' },
+      { label: 'Groups and ring groups', module: 'phone_system_action', access: 'DEPARTMENT' },
       { label: 'Hold queues', module: 'phone_system_action', access: 'QUEUE' },
       { label: 'Custom call routing', module: 'phone_system_action' },
       { label: 'Call forwarding to other devices', module: 'advance_call_management' },
@@ -59,7 +59,7 @@ export const PARITY_SECTIONS: ParitySection[] = [
       { label: 'Contact syncing', module: 'contact' },
       { label: 'Personal working hours', module: 'settings' },
       { label: 'Seat minimums', field: 'min_seats' },
-      { label: 'Sites / offices', gap: true },
+      { label: 'Locations, each with its own address and hours', module: 'account_setting', access: 'SITE' },
     ],
   },
   {
@@ -134,7 +134,7 @@ export const PARITY_SECTIONS: ParitySection[] = [
     key: 'security',
     title: 'Security',
     rows: [
-      { label: 'User management', module: 'account_setting' },
+      { label: 'People management', module: 'account_setting' },
       { label: 'Admin portal', module: 'account_setting' },
       { label: 'Single sign-on (SAML)', always: true },
       { label: 'HIPAA / BAA compliance', gap: true },
@@ -164,7 +164,7 @@ export const SUPPORT_PARITY_SECTIONS: ParitySection[] = [
       { label: 'Automatic call distribution', module: 'phone_system_action', access: 'QUEUE' },
       { label: 'IVR menus', module: 'phone_system_action', access: 'IVR' },
       { label: 'Skills-based routing', module: 'phone_system_action', access: 'QUEUE' },
-      { label: 'Departments', module: 'phone_system_action', access: 'DEPARTMENT' },
+      { label: 'Groups', module: 'phone_system_action', access: 'DEPARTMENT' },
       { label: 'Inbound and outbound on one seat', module: 'advance_call_management' },
       { label: 'Call transfer and merge', module: 'advance_call_management', access: 'TRANSFER' },
       { label: 'Call recording', module: 'advance_call_management', access: 'RECORDING' },
@@ -225,8 +225,8 @@ export const SUPPORT_PARITY_SECTIONS: ParitySection[] = [
       { label: 'HubSpot', module: 'integration', access: 'HUBSPOT' },
       { label: 'Zoho', module: 'integration', access: 'ZOHO' },
       { label: 'Zapier', module: 'integration', access: 'ZAPIER' },
-      { label: 'User management and admin portal', module: 'account_setting' },
-      { label: 'Sites', module: 'account_setting', access: 'SITE' },
+      { label: 'People management and admin settings', module: 'account_setting' },
+      { label: 'Locations', module: 'account_setting', access: 'SITE' },
       { label: 'Single sign-on (SAML)', always: true },
       { label: 'Calling rates and billing', module: 'billing' },
     ],
@@ -335,6 +335,79 @@ export const AI_PARITY_SECTIONS: ParitySection[] = [
   },
 ];
 
+/* The Sell comparison: the outbound dialer, in the reference product's order -
+   pacing, then the lists and rules a campaign runs under, then the call
+   itself, then the floor.
+
+   The tiers are told apart by two flags and nothing else: `campaign.access.
+   PROGRESSIVE_DIALER` from Advanced and `PREDICTIVE_DIALER` at Premium. A row
+   that belongs to a pacing mode reads that mode's flag - answering machine
+   detection only runs on progressive and predictive campaigns, and the
+   abandon-rate target and the agent floor are predictive settings - so those
+   rows climb with the ladder. Every other campaign setting is on every Sell
+   plan, because the campaign screens offer it to every Sell plan, and the
+   table says so rather than inventing a step.
+
+   Two rows are dashes on purpose. Voicemail drop is still being built. Listen,
+   whisper and barge exist in call monitoring, which the Sell records do not
+   switch on. "Power dialing" has no row: no campaign can be created in that
+   mode. */
+export const SELL_PARITY_SECTIONS: ParitySection[] = [
+  {
+    key: 'sell_pacing',
+    title: 'Dialling',
+    rows: [
+      { label: 'Preview campaigns', module: 'campaign' },
+      { label: 'Preview and wrap-up timers', module: 'campaign' },
+      { label: 'Progressive campaigns', module: 'campaign', access: 'PROGRESSIVE_DIALER' },
+      { label: 'Answering machine detection', module: 'campaign', access: 'PROGRESSIVE_DIALER' },
+      { label: 'Predictive campaigns', module: 'campaign', access: 'PREDICTIVE_DIALER' },
+      { label: 'An abandon-rate target that paces predictive', module: 'campaign', access: 'PREDICTIVE_DIALER' },
+      { label: 'A minimum number of agents before predictive starts', module: 'campaign', access: 'PREDICTIVE_DIALER' },
+      { label: 'Voicemail drop', gap: true },
+      { label: 'Calling minutes included, per user', count: 'free_calls' },
+      { label: 'Seat minimum', field: 'min_seats' },
+    ],
+  },
+  {
+    key: 'sell_lists',
+    title: 'Lists and compliance',
+    rows: [
+      { label: 'Contact lists, groups and imports', module: 'campaign' },
+      { label: 'Calling hours by time zone', module: 'campaign' },
+      { label: 'Do-not-call list', module: 'campaign' },
+      { label: 'Attempt limits and retry rules', module: 'campaign' },
+      { label: 'Call only contacts who have consented', module: 'campaign' },
+      { label: 'Caller ID rotation', module: 'campaign' },
+    ],
+  },
+  {
+    key: 'sell_call',
+    title: 'On the call',
+    rows: [
+      { label: 'Call scripts', module: 'campaign' },
+      { label: 'Dispositions', module: 'campaign' },
+      { label: 'Callback scheduling', module: 'campaign' },
+      { label: 'Call recording', module: 'advance_call_management', access: 'RECORDING' },
+      { label: 'Call transfer and merge', module: 'advance_call_management', access: 'TRANSFER' },
+      { label: 'AI call summaries', module: 'advance_call_management', access: 'REALTIME' },
+      { label: 'Call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION', addon: 'ai' },
+    ],
+  },
+  {
+    key: 'sell_floor',
+    title: 'Running the floor',
+    rows: [
+      { label: 'Live campaign monitor', module: 'campaign' },
+      { label: 'Campaign reports and call logs', module: 'campaign' },
+      { label: 'Listen, whisper and barge', module: 'monitoring_features' },
+      { label: 'HubSpot', module: 'integration', access: 'HUBSPOT' },
+      { label: 'Zoho', module: 'integration', access: 'ZOHO' },
+      { label: 'Zapier', module: 'integration', access: 'ZAPIER' },
+    ],
+  },
+];
+
 /* Which rows a tab answers with.
 
    CX (the Support ladder) shares the contact-centre rows for now: the two sell
@@ -348,9 +421,11 @@ export const AI_PARITY_SECTIONS: ParitySection[] = [
 export const sectionsForProduct = (product?: ProductLine): ParitySection[] =>
   product === 'SUPPORT' || product === 'CX'
     ? SUPPORT_PARITY_SECTIONS
-    : product === 'AI'
-      ? AI_PARITY_SECTIONS
-      : PARITY_SECTIONS;
+    : product === 'SELL'
+      ? SELL_PARITY_SECTIONS
+      : product === 'AI'
+        ? AI_PARITY_SECTIONS
+        : PARITY_SECTIONS;
 
 /* Resolving a row against the real records: a row with no module is a gap we
    do not have, so it reads as a dash on every plan rather than being hidden. */
