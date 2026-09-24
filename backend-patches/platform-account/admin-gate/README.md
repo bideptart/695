@@ -335,19 +335,66 @@ container. This is unrelated to the audit-chain fix and was not touched here
 (the integration test seeds a single-permission test role instead, to prove
 the audit fix without tripping over it); flagged separately for a fix.
 
+## Environment variables — gate's own database pool
+
+The gate connects to `mcm_control` **directly**, never through default-api's
+Sequelize connection. This requires five new `.env` entries:
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `PLATFORM_GATE_DB_HOST` | `10.0.0.5` | mcm_control host |
+| `PLATFORM_GATE_DB_PORT` | `3306` | mcm_control port |
+| `PLATFORM_GATE_DB_USER` | `platform_api` | scoped user with append-only grants |
+| `PLATFORM_GATE_DB_PASSWORD` | (secret) | password for that user |
+| `PLATFORM_GATE_DB_NAME` | `mcm_control` | database name |
+
+If any env var is unset or empty, the gate **refuses to start** and prints the
+reason. This is intentional: a gate with auth bypassed is worse than a gate
+that will not start.
+
 ## The order to deploy in, when the owner approves
 
-1. Set `ADMIN_JWT_SECRET` to a key that is **not** `JWT_SECRET`.
-2. Run the migration that creates `auto_recharge_attempts`.
-3. Seed `mcm_control` and at least one `platform_owner` grant. **Without this,
+1. Create the `platform_api` database user on mcm_control:
+   ```bash
+   mysql -h <host> -u root -p < mysql-gate-user.sql
+   # Edit mysql-gate-user.sql first to set the password
+   ```
+   This user holds the same grants as platform-api/scripts/mysql-audit-grants.sql:
+   SELECT+INSERT on admin_action_audit (UPDATE/DELETE revoked), and appropriate
+   read-write grants on identity/grant/approval/impersonation tables.
+
+2. Set the five `PLATFORM_GATE_DB_*` environment variables in `.env`.
+
+3. Set `ADMIN_JWT_SECRET` to a key that is **not** `JWT_SECRET`.
+
+4. Run the migration that creates `auto_recharge_attempts`.
+
+5. Seed `mcm_control` and at least one `platform_owner` grant. **Without this,
    every admin call is refused**, which is why `ADMIN_LEGACY_TOKEN=on` exists:
    it lets the old customer-key tokens through during the deploy window, default
    off, and every use is logged and written to the audit table.
-4. `deploy.sh --apply`, then `node --check`, then `deploy.sh --reload`.
-5. `verify-live.sh`, and then compare the file's mtime to the process start
+
+6. `deploy.sh --apply`, then `node --check`, then `deploy.sh --reload`.
+
+7. `verify-live.sh`, and then compare the file's mtime to the process start
    time. A patch on disk is not a patch in the running process.
 
 Rollback is `rollback-platform-admin-gate.sh` followed by a reload.
+
+## The defect closed by using a separate pool (PA-GAP-2)
+
+The gate now holds its own mysql2 connection pool to `mcm_control`, never
+using default-api's Sequelize connection. This matters because:
+
+- The gate's scoped `platform_api` user has **append-only** grants on
+  `admin_action_audit` (SELECT+INSERT only; UPDATE/DELETE explicitly revoked).
+- Default-api's `mcmuser` connection holds UPDATE/DELETE/DROP/SUPER privileges,
+  which would bypass those append-only grants.
+- By opening its own pool and authenticating as the scoped user, the gate
+  ensures the audit table is tamper-proof, not just tamper-evident.
+- If the gate cannot connect as that user at boot (wrong password, user missing,
+  `PLATFORM_GATE_DB_*` env vars unset), the service **refuses to start** rather
+  than falling back to the mcmuser connection.
 
 ## The one route that answers 202 before anybody has done anything wrong
 
@@ -374,3 +421,7 @@ people. platform-api gives it to `platform_owner` and to nobody else, on
 purpose: handing it to Support L2 would let a support agent delete a customer.
 Widening it is the owner's decision, not a build decision, and there is a test
 that fails the day it moves.
+
+## Bundles are not committed
+
+Since 24 Sep the git bundles of this branch are produced by the frontend repo's backup step (`backend-patches/platform-account/bundles/`) and are no longer committed here: committing a bundle of a branch into that same branch made every refresh grow the history (68 MB by 24 Sep, GitHub GH001). Earlier bundle blobs remain in history and are harmless.
