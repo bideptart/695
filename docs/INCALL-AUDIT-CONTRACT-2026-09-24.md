@@ -17,6 +17,8 @@ Event name `record-control`. Payload:
 
 socket-api stamps `tenant_proof`, `domain`, `requested_extension`, `requested_by` from the verified token (same fields e14 uses), never from the payload.
 
+> **Dependency (24 Sep):** the required `reason_code` on `pause`/`stop` (§2) and the audit row written before resume (§3a) are what make the policy default `recording_pause_allowed = true` (CA-B6b) defensible — an allowed pause is never an *unaudited* gap. If the reason is ever made optional, or the row no longer precedes resume, that default must change to `false`. Both files name each other.
+
 ## 3 · Refusals, in order, at socket-api (before anything reaches esl-manager)
 1. identity not stamped / tenant mismatch → `record-control-refused {code:"identity"}` (the e14 shape);
 2. `action` outside the set, or `reason_code` missing on pause/stop, or `OTHER` without `reason_text` → `record-control-refused {code:"reason-required"}`;

@@ -141,13 +141,13 @@ CA-B6 claimed the safe defaults existed server-side and they did not; CA-B6b mak
 
 ## Each default chosen on its own, not under a blanket label (24 Sep)
 
-"Fail-safe" means *the direction that protects the person the control exists for*, decided per field:
+**Fail-safe means the direction that protects the person the control exists for.** Safety is not one axis ("more complete record" vs "more permissive"); it depends on whose interest the control serves. Four of these serve the person being monitored or recorded; `recording_pause_allowed` serves the customer whose card number would otherwise be captured. Ask *for whom*, and the direction stops being ambiguous. Decided per field:
 
 | field | default | the harm on each side, and which is worse |
 |---|---|---|
 | `barge_announce` | `announce` | silent: a participant is monitored without knowing (legal exposure, unrecoverable) · announce: a supervisor is heard joining (a nuisance). Announce. |
 | `recording_direction` | `both` | one direction: half a conversation is missing from an audited record (unrecoverable) · both: more storage. Both. |
-| `recording_pause_allowed` | `true` | **the exception that needs its own reason:** this control exists for the *customer's* card and personal data — pause is the mechanism that keeps a card number out of the recording (PCI). Denied pause: card data captured into a recording, a customer harm that cannot be undone. Allowed pause: a gap in the recording — but never an *unaudited* gap: CA-B1's contract makes the reason a required field and writes the audit row before the recording may resume, so the gap is documented in the audit trail. The worse outcome is the captured card number; the default is `true`. The completeness of the recording is protected by the audit row, not by refusing the pause. |
+| `recording_pause_allowed` | `true` | **the exception that needs its own reason:** this control exists for the *customer's* card and personal data — pause is the mechanism that keeps a card number out of the recording (PCI). Denied pause: card data captured into a recording, a customer harm that cannot be undone. Allowed pause: a gap in the recording — but never an *unaudited* gap: CA-B1's contract makes the reason a required field and writes the audit row before the recording may resume, so the gap is documented in the audit trail. The worse outcome is the captured card number; the default is `true`. The completeness of the recording is protected by the audit row, not by refusing the pause. **DEPENDENCY: this default is defensible only while `docs/INCALL-AUDIT-CONTRACT-2026-09-24.md` §2–§3 keep `reason_code` REQUIRED on pause and write the row before resume; make the reason optional and this default must become `false`.** |
 | `recording_on_conference` | `continue` | restart/stop: the promotion moment — often where a third party joins — is missing from the record · continue: the new participant must hear the notice (Section 7 replays it). Continue. |
 | `external_transfer_scope` | `company` | office: narrower than what the customer configured company-wide today, silently changing behaviour · company: what is enforced today. Company. |
 
