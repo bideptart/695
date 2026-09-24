@@ -119,6 +119,8 @@ All counts below are occurrences (`grep -o | wc -l`), not `grep -c` lines — a 
 | e17 esl call-control tenant | `apply-esl-callctl-tenant.sh` | `f3dc9cf2` → `f3c89ff3` | `f3c89ff3` | 0 | `…bak-MCM_CALLCTL_TENANT_ESL_V1-…084511`; 4 sites |
 | e19 esl transcript tenant | `apply-esl-transcript-tenant.sh` | `f3c89ff3` → **`69ce9b99`** | `69ce9b99` | 0 | `…bak-MCM_TRANSCRIPT_TENANT_ESL_V1-…084529`; 5 sites |
 
+**An unmeasured write inside the window, disclosed by its author:** at 08:45:08 the orchestrator ran `touch` on `index.js` between rung 2 (e15, 08:44:55) and rung 3 (e17, 08:45:11) — content unchanged (md5 `f3dc9cf2` before and after), mtime moved. Effect on this ladder: none — every rung gates on md5, not mtime; e17's own pre-check read `f3dc9cf2` *after* the touch and its backup (`…084511`) hashes to `f3dc9cf2`, so the content at each apply was exactly the ladder's; the only mtime used as evidence (restart 08:46:15 > file 08:45:29) was written by e19 after the touch. Recorded because a write in another lane's deploy window is the rule it breaks, not because it changed anything.
+
 `node --check` OK after every rung. Our markers on the final file: e10 1, e15 2, e17 7, e19 6. **Section 7's gate after all four rungs:** `confMemberControl` 3, `requester-not-in-conference` 2, `MCM_CONF_MEMBER_CTL_START` 1, `MCM_MONITOR_SNIPPET_START` 1, `removeCallToConf_UNGATED_DO_NOT_CALL` 1, invented control 0 — nothing displaced.
 
 **Gate** on a copy of the bundle (`69ce9b99` = live): `--service esl-manager` loaded without throwing, exit 0; `--control` planted dead zone caught (0 of 1); copy scrubbed.
