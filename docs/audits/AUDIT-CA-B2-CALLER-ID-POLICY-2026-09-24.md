@@ -265,3 +265,82 @@ here was taken from the builder's README or PROGRAM-BOARD claims on trust.
 **Overall: CONFIRMED.** Nothing applied to 181; report mode changes nothing
 until `CALLER_ID_POLICY_ENFORCE=enforce` is set, which remains a deploy-day
 decision for the owner, unchanged by this audit.
+
+---
+
+## Addendum — CA-Q13 fix, retested 24 September 2026
+
+Re-audit of **one commit only**, per the coordinator's request: `55300f17`
+on `build/c1-guard-esl-recut-20260923-v2` — `patch_caller_id_policy.py`'s
+`rollback()` now closes the gap item 7 above recorded (a foreign edit to the
+already-patched *live* file, not the backup, was previously overwritten
+silently). Rest of CA-B2 stands on the report above; this addendum covers
+only the delta.
+
+**What changed** (read from the diff, then exercised, not assumed): after the
+existing backup-md5 check, `rollback()` now (a) exits 0 and writes nothing if
+the live file already equals the backup; (b) recomputes the md5 this patcher
+would itself have produced from that backup — `patched_text(read(newest))`,
+the same function `--apply` uses — and **refuses, exit 3**, naming the live
+md5, if the live file is neither that expected value nor the value named by
+`--accept-md5`; (c) `--accept-md5 <live md5>` is the deliberate override.
+
+### Retest, fresh pull of `55300f17`, my own script (not the builder's test file)
+
+All run from `/tmp/claude-0/.../scratchpad/audit-b2` after `git pull --rebase`,
+against fresh replicas of `backend-patches/switch/caller-id-policy/live/dialplan_service.py`:
+
+1. **Foreign-edit the live file after `--apply`, then `--rollback`:**
+   appended an unrelated comment directly to the already-patched file
+   (exactly the scenario item 7 flagged). Result: `REFUSING: the live file is
+   71f663bb..., not the a4a70acb... this patch produced from that backup` —
+   **exit 3**. Live md5 checked before and after: **unchanged**
+   (`71f663bb...` both times). The refusal message **names the live md5**
+   (`71f663bbf32cc548de84cdbd38f3a91b` appears in stdout). **CONFIRMED —
+   the gap from item 7 is closed.**
+2. **`--accept-md5 <live md5>` as the override:** re-ran `--rollback
+   --accept-md5 71f663bb...` — **exit 0**, restored file md5
+   `17ebc9121fc1a6817864fb111f89fbb5`, **byte-identical** to the backup.
+   **CONFIRMED.**
+3. **Second `--rollback`:** exit 0, "already rolled back... Nothing
+   written." Verified behaviourally, not just by the message text: compared
+   file **mtime** immediately before and after a further `--rollback` call
+   (`stat -c '%Y'`) — identical to the second, confirming no write actually
+   occurred. **CONFIRMED.**
+4. **Original tampered-backup refusal, regression check:** fresh replica,
+   `--apply`, appended a comment to the `.bak-caller-id-policy-*` file
+   itself, ran `--rollback` — still refuses, **exit 3**, same message shape
+   as before this fix. **CONFIRMED, no regression.**
+5. **Normal `--apply` → `--rollback` path, regression check:** fresh
+   replica, no foreign edit anywhere — restores to
+   `17ebc9121fc1a6817864fb111f89fbb5`, **byte-identical**, exit 0.
+   **CONFIRMED, no regression.**
+6. **Full ladder:** reran `run-switch-chain.sh` myself end to end — rung 7
+   still lands on `a4a70acb3f78c45e77a3da9b6cf5ab63`, exact-reverse rollback
+   (which itself calls `caller-id-policy --rollback --accept-md5 <pre-cip
+   md5>` with no foreign edit present) still lands back on base
+   `69b9ca1d...` byte for byte, **`LADDER RESTORED to base: yes`, no files
+   left behind**, script exit 0. The new live-file check does not interfere
+   with the ladder's own forward/rollback pinning because, with no foreign
+   edit, the live md5 always equals what `patched_text` would recompute.
+   **CONFIRMED, no regression.**
+7. **`py_compile`:** standalone `python3 -m py_compile` on a currently
+   rolled-back-and-reapplied replica: exit 0. Also proven inside the ladder
+   run ("`LADDER py_compile OK on the full-ladder file`").
+   **CONFIRMED.**
+8. **Builder's own updated suite, run myself:** `test_patcher_contract.py` →
+   **37 passed, 0 failed**, exit 0 (29 + the new 4c group's 8 checks —
+   matches the commit's "37/0" claim exactly). `test_caller_id_policy.py`
+   unaffected: 35 passed, 0 failed, exit 0.
+
+### Addendum verdict
+
+**CONFIRMED.** CA-Q13 is fixed as claimed. The specific gap this audit
+originally raised in item 7 — a foreign edit to the live, already-patched
+router surviving `--rollback` undetected — no longer exists: it is now
+refused with exit 3, naming the live md5, with a named, deliberate
+`--accept-md5` override, and a verified no-op on a clean second rollback.
+No regression found in the backup-tamper path, the normal rollback path, the
+full ladder, or the test/compile gates. Nothing applied to 181; this remains
+a local-replica retest only, per the same read-only rule as the rest of this
+audit.
