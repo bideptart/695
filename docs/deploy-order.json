@@ -765,6 +765,19 @@
     },
     {
       "step": "6",
+      "package": "switch/caller-id-policy",
+      "service": "fs-xml-api",
+      "rc2_step": "Step 6",
+      "rc2_names": "caller-id-policy (CA-B2/CA-Q10, new 24 Sep 2026)",
+      "patcher": "backend-patches/switch/caller-id-policy/patch_caller_id_policy.py",
+      "exercised_in_log": {
+        "file": "switch-chain.log",
+        "needle": "LADDER cip     exit=0"
+      },
+      "target_is_an_argument": "Takes --root, the fs-xml-api install directory, exactly like C14 and C10."
+    },
+    {
+      "step": "6",
       "package": "default-api/c13-routing-options",
       "service": "default-api",
       "rc2_step": "Step 6",
