@@ -2,7 +2,7 @@
 
 > **The governing specification is item C5 of `docs/SECTION-06-DEVELOPER-SPEC-2026-09-21.md`, sections C5.0 – C5.4.
 > If the copy you are reading has no C5.0, you are reading a superseded version — stop and ask.** As of 24 September
-> those sections exist only in the working tree on 215 (85,049 bytes, C5.0 at line 797) and are **not on GitHub**: the
+> those sections exist only in the working tree on 215 (85,049 bytes; the C5 item begins near line 797, the C5.0 heading is at line 915) and are **not on GitHub**: the
 > same filename on `origin/main` and on this branch is a 68,754-byte, four-days-older copy with no C5.x sections, so a
 > present file is not proof of the right one — the test is the content. The addendum (`C5-SPECIFICATION-ADDENDUM-2026-09-24.md`)
 > was merged into that item on 24 Sep and is now a redirect stub; it stays on disk until the merge is pushed. This file
