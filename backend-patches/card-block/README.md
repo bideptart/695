@@ -3,6 +3,8 @@
 Owner instruction, 23 Sep 2026: the 24 internal `@ucaas.co.in` tester companies
 (converted from trial to paid that day, no cards on file) must never be able
 to add a card, so they can never be charged.
+Owner, 24 Sep 2026: Unified Testing 33 and 44 (made paid that day) join the
+list, so it now holds 26 companies.
 
 Status: **TESTED** on a copy of the live dist on 215. **Not deployed.**
 Deploying needs the owner's separate yes.
@@ -57,16 +59,16 @@ node test/card-block.test.cjs $S/dist                 # 82 passed, 0 failed
 1. On 181, check the host: `hostname -I` must start with `104.194.8.181`. Check no other deploy is in progress.
 2. Copy this folder to `/root/patches/card-block-20260923/` on 181.
 3. Build the list:
-   `L=/var/www/prod/default-api/config/card-blocked-companies.json; python3 build_list.py /root/backups/trial-extend-20260923/uuids.txt --expect 24 --note "team testers, owner 23 Sep" > $L.new && mv $L.new $L && chmod 644 $L`
+   `L=/var/www/prod/default-api/config/card-blocked-companies.json; python3 build_list.py /root/backups/card-block-list-20260924/uuids.txt --expect 26 --note "team testers, owner 23-24 Sep" > $L.new && mv $L.new $L && chmod 644 $L`
 4. Repeat the Test section from 215 against a fresh rsync of the live dist.
 5. `python3 patch_card_block.py` (dry run: 14 files, guard `install`), then `python3 patch_card_block.py --apply`. Write down the stamp.
 6. Load check from the live tree before reloading:
-   `cd /var/www/prod/default-api && node -e 'const g=require("./dist/middlewares/CardBlockGuard");console.log(g.blockedCompanyCount())'` must print `24`.
+   `cd /var/www/prod/default-api && node -e 'const g=require("./dist/middlewares/CardBlockGuard");console.log(g.blockedCompanyCount())'` must print `26`.
 7. `pm2 reload default-api`. Then check that the process start time is newer than the patched files' mtimes, that the restart count is steady after 60 s, and that `pm2 logs default-api --lines 80` shows no load errors.
 8. Live check, with no Stripe call:
    - As one tester, `POST /api/card/add` with `{"payment_method_id":"pm_fake"}` must return 403 with the message above.
    - As a non-listed company, `POST /api/card/add` with `{}` must return the validator error, not the card-block message.
-   - `cards` rows for the 24 must still be 0.
+   - `cards` rows for the 26 must still be 0.
 
 ## Rollback
 
