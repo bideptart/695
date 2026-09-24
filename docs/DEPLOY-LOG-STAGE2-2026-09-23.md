@@ -103,3 +103,26 @@ Watch: pid/status/restarts, throws, `call.*` audit failures and the route answer
 | verb-row proof | no real in-call verb in the first minutes (1-call window): 0 `call.*` rows, 0 `incall-audit` log lines — an **unobserved positive**, not a pass; the auditor's test transfer/park from the disposable company is the proof |
 
 Watch: pid/status/restarts, throws, incall-audit lines, real `call.*` rows every 15 s for 7 minutes — **result: 08:11–08:18 UTC, no change: socket-api pid 1308114, online, restarts 12; default-api 1299153/238; throws 0; incall-audit lines 0; real `call.*` rows 0 (quiet window, 1 call) — the verb-row positive stays owed to the test call.** The orchestrator verified Step 2 independently (live twin `337429be`, backup at `176612e0`, marker 1, prior `MCM_HANGUP_TENANT_V2` marker intact as a control, invented control 0, pid/port, switch absent with PATH control, default-api route answering 401 — the Step 1 → Step 2 dependency proven end to end). Rollback: `apply-socket-incall-audit.sh --rollback` or the backup, one reload; default-api's route may stay (nothing calls it). **CA-B1: DEPLOYED (both halves), report mode, not LIVE VERIFIED.**
+
+---
+
+# Step B — esl-manager: e10 → e15 V2 → e17 → e19, ONE `systemctl restart` — **DEPLOYED 24 Sep 08:46:15 UTC**
+
+**Host 104.194.8.181. Preconditions:** the 23 Sep 13:01 source rebuild (`9338f009`, gate absent) was restored to `3b77824f` at 08:40 on 24 Sep by the orchestrator on the owner's instruction, **file only** — the running process (MainPID 3774897 since 23 Sep 11:43:26) still had the gate in memory, so the exposure closed with no interruption and this restart lands on gated code. My own fresh read at 08:42:03 confirmed md5, size 218,207, the four gate markers and the production webpack banner (not the dev-mode eval banner). Approval: the orchestrator's relayed "YES — EXECUTE STEP B" at ~08:44 after its own check (3b77824f, MainPID untouched, 2 channels, 21 recordings in 15 min). Package: `staged-2b816ee1` on 181, byte-identical to the branch's esl edits (e10 `6e1d4aea`, e15 `72a8a3bd`, e17 `a2c934ea`, e19 `372031f1`) as audited (CA-Q6/CA-Q9 applied; chain proof 746/0+).
+
+All counts below are occurrences (`grep -o | wc -l`), not `grep -c` lines — a minified bundle is one line.
+
+| rung | script | before → after | ladder | exit | backup / markers |
+|---|---|---|---|---|---|
+| e10 esl monitor reach | `apply-esl-monitor-reach.sh` | `3b77824f` → `80a34e2b` | `80a34e2b` | 0 | `index.js.bak-MCM_C2_ESL_MONITOR_REACH_V1-20260924-084439` |
+| e15 V2 esl hang-up tenant | `apply-esl-hangup-tenant.sh` | `80a34e2b` → `f3dc9cf2` | `f3dc9cf2` | 0 | `…bak-MCM_HANGUP_TENANT_ESL_V2-…084455`; 3 edit sites; `requester-not-in-conference` 1 → 2 (e15's dormant `decideConfRemoval` shares the string — measured by the auditor) |
+| e17 esl call-control tenant | `apply-esl-callctl-tenant.sh` | `f3dc9cf2` → `f3c89ff3` | `f3c89ff3` | 0 | `…bak-MCM_CALLCTL_TENANT_ESL_V1-…084511`; 4 sites |
+| e19 esl transcript tenant | `apply-esl-transcript-tenant.sh` | `f3c89ff3` → **`69ce9b99`** | `69ce9b99` | 0 | `…bak-MCM_TRANSCRIPT_TENANT_ESL_V1-…084529`; 5 sites |
+
+`node --check` OK after every rung. Our markers on the final file: e10 1, e15 2, e17 7, e19 6. **Section 7's gate after all four rungs:** `confMemberControl` 3, `requester-not-in-conference` 2, `MCM_CONF_MEMBER_CTL_START` 1, `MCM_MONITOR_SNIPPET_START` 1, `removeCallToConf_UNGATED_DO_NOT_CALL` 1, invented control 0 — nothing displaced.
+
+**Gate** on a copy of the bundle (`69ce9b99` = live): `--service esl-manager` loaded without throwing, exit 0; `--control` planted dead zone caught (0 of 1); copy scrubbed.
+
+**ONE `systemctl restart esl-manager`** at 08:46:15 (exit 0). Proofs: MainPID 3774897 → **1367353**, active, NRestarts 0, `ActiveEnterTimestamp` 08:46:15 > file mtime 08:45:29; the new process holds one socket to `:8021` (ESL) and one to `:4222` (NATS); journal since restart **0** traceback/error/unhandled, 211 lines in the next 30 s (events flowing); calls 1 → 5 total (traffic continuing); switch Up 21 h healthy. `HANGUP_TENANT_ENFORCE` / `MONITOR_QUEUE_ENFORCE`: 0 in the running environment (PATH control 1) — report mode. Gate markers re-read on the live file after the restart: unchanged, md5 `69ce9b99`.
+
+Watch: state/pid/NRestarts, errors, both sockets, gate marker and md5 every 15 s for 7 minutes (result appended below). Rollback: the four scripts' `--rollback` in reverse order (e19 → e17 → e15 → e10; each refuses on a foreign live file), or the four backups, then one restart. **Stage 2 is now DEPLOYED on both services; not LIVE VERIFIED** — the live-call proofs (README §5, two companies, two handsets) are the auditor's.
