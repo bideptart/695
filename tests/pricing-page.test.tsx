@@ -32,6 +32,7 @@ import Pricing from '../src/pages/pricing';
 import { PRODUCT_SLUG, type PricingPlan, type ProductLine } from '../src/lib/pricing-cards';
 import liveFixture from './product-plans-live-fixture.json';
 import { PRODUCTS } from '../src/lib/product-plans';
+import { SUPPORT_LADDER } from '../src/lib/pricing-fallback';
 
 const live = liveFixture as unknown as PricingPlan[];
 
@@ -168,11 +169,26 @@ test('every merchandised product line gets a tab that shows its own plans', () =
   }
 });
 
-test('with no Support plan yet, Contact centre keeps the slot and nothing goes unsold', () => {
+test('the Support prices on the page are the ones create-plans.sh will publish', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const rung of SUPPORT_LADDER) {
+    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/cx-records/support-${rung.tier.toLowerCase()}.json`), 'utf8'));
+    const c = Object.fromEntries(rec.cost.map((r: { type: string }) => [r.type, r]));
+    assert.deepEqual(
+      [rung.monthly, rung.quarterly, rung.sixMonth, rung.yearList, rung.yearCharged, rung.seats, rung.rank],
+      [c.MONTHLY.original_price, c.QUARTERLY.original_price, c.SIX_MONTH.original_price, c.YEARLY.original_price, c.YEARLY.discount_price, rec.min_seats, rec.tier_rank],
+      `Support ${rung.tier}: the page and the record disagree`,
+    );
+    assert.deepEqual(rung.bullets, rec.pricing_bullets, `Support ${rung.tier}: bullets differ`);
+  }
+});
+
+test('Contact centre is on no tab of the public page, with or without Support records', () => {
   const html = render(live, tab('BUSINESS'));
-  assert.ok(live.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no SUPPORT plans, so this proves nothing');
-  assert.ok(!live.some((p) => p.product_line === 'CX'), 'the fixture already has CX plans, so this is the wrong case');
-  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'Contact centre lost its tab before Support had a plan');
+  assert.ok(live.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no Contact centre plans, so this proves nothing');
+  assert.ok(!html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'a Contact centre tab is being drawn');
+  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.CX}`), 'there is no Support tab');
 });
 
 test('once Support has a plan, it takes the slot and Contact centre is on no tab', () => {
@@ -346,15 +362,29 @@ test('every Sell bullet is a feature the catalogue marks live, never one still b
   assert.ok(live_.every((f) => html.includes(f)), 'a live Sell feature is missing from the cards');
 });
 
-test('the Support tab is called Support, and sells Contact centre until Support has plans', () => {
+test('with no Support record, the Support tab sells the reference ladder at the reference prices, through sales', () => {
   const html = render(today, '?product=support');
+  assert.deepEqual(cardNames(html).filter((n) => n !== 'Enterprise'), ['Support Essentials', 'Support Advanced', 'Support Premium']);
   const cc = today.filter((p) => p.product_line === 'SUPPORT').map((p) => p.plan_name);
-  const own = cardNames(html).filter((n) => n !== 'Enterprise');
-  assert.deepEqual([...own].sort(), [...cc].sort(), 'the Support tab is not showing the Contact centre plans');
-  const titles = cardTitles(html).filter((t) => t !== 'Enterprise');
-  assert.equal(titles.length, cc.length, `found ${titles.length} card titles, expected ${cc.length}: the reader is broken`);
-  assert.ok(titles.every((t) => t.startsWith('Support ')), titles.join(', '));
-  assert.ok(/Buy now/.test(html), 'the Contact centre plans are real and must stay buyable');
+  for (const n of cc) assert.ok(!cardNames(html).includes(n), `${n} is on the Support tab`);
+  for (const price of ['$95', '$135', '$170']) assert.ok(html.includes(price), `${price} is missing`);
+  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a Support rung offers Buy now with no record to charge it');
+  assert.ok(/The prices shown are the prices you pay/.test(html), 'the page does not say how to buy Support');
+});
+
+test('the Support comparison is read from the flags our Contact centre plans actually carry', () => {
+  const html = render(today, '?product=support');
+  const cols = columnNames(html).filter((c) => c !== 'Enterprise');
+  assert.deepEqual(cols, ['Support Essentials', 'Support Advanced', 'Support Premium']);
+  const rows = tableRows(html);
+  assert.ok(rows.length > 20, `only ${rows.length} comparison rows`);
+  const ticks = rows.reduce((n, r) => n + r.cells.slice(0, 3).filter((c) => c === 'check').length, 0);
+  assert.ok(ticks > 0, 'no row is ticked, so the flags were not carried across');
+  /* Advanced adds the AI chat agent, Premium the four social channels - the
+     ladder the Contact centre records already encode. */
+  const climbs = (r: { cells: Cell[] }) => r.cells[0] !== 'check' && r.cells[2] === 'check';
+  assert.ok(rows.some(climbs), 'nothing is ticked on Premium that Essentials lacks: the ladder did not carry across');
+  assert.ok(!rows.some((r) => r.cells[0] === 'check' && r.cells[2] === 'none'), 'Premium lacks something Essentials has');
 });
 
 test('old ?product=contact-centre links still land on the Support tab', () => {

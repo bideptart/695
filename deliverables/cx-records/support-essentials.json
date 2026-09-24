@@ -356,7 +356,7 @@
     }
   },
   "plan_name": "Support Essentials",
-  "description": "A contact centre for a team whose job is answering customers, with real-time AI on the roadmap tier above.",
+  "description": "A contact centre for a team whose job is answering customers.",
   "is_default": 0,
   "is_trial": 1,
   "trial_period": 14,
@@ -400,5 +400,6 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 3,
-  "status": "A"
+  "status": "A",
+  "sales_led": 0
 }

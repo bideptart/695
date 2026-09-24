@@ -360,11 +360,7 @@ var cardColumns = (count, max = 4) => {
 };
 var NO_PRICE_LIST = ["AI"];
 var showsPriceList = (product) => !NO_PRICE_LIST.includes(product);
-var pricingTabsFor = (plans) => {
-  const shown = (plans || []).filter(shownOnPricing);
-  const supportReady = shown.some((plan) => productOf(plan) === "CX");
-  return PRICING_TABS.map((line) => line === "CX" && !supportReady ? "SUPPORT" : line);
-};
+var pricingTabsFor = (_plans = []) => [...PRICING_TABS];
 var visibleProducts = (plans) => {
   const shown = (plans || []).filter(shownOnPricing);
   return pricingTabsFor(plans).filter((p) => shown.some((plan) => productOf(plan) === p));
@@ -375,11 +371,15 @@ var cardTitle = (plan) => plan.tier ? `${publicTabName(productOf(plan))} ${plan.
 var initialProduct = (productParam, planIdParam, plans) => {
   const available = visibleProducts(plans);
   let asked = productFromSlug(productParam);
-  if (asked === "CX" && !available.includes("CX") && available.includes("SUPPORT")) asked = "SUPPORT";
+  if (asked === "SUPPORT" && !available.includes("SUPPORT") && available.includes("CX")) asked = "CX";
   if (asked && (!available.length || available.includes(asked))) return asked;
   if (planIdParam) {
     const plan = plans.filter(shownOnPricing).find((p) => p.uuid === planIdParam);
-    if (plan) return productOf(plan);
+    if (plan) {
+      const via = productOf(plan);
+      if (available.includes(via)) return via;
+      if (via === "SUPPORT" && available.includes("CX")) return "CX";
+    }
   }
   if (!available.length || available.includes("BUSINESS")) return "BUSINESS";
   return available[0];
@@ -427,9 +427,11 @@ var rungCollisions = (plans) => {
 var describeRungCollision = (clash) => `${clash.plans.map((p) => `"${p.name}"`).join(" and ")} are both at position ${clash.rank} in the ${PRODUCT_NAME[clash.product]} line. Give one of them a different tier rank.`;
 var signupHref = (base, planUuid, isTrial) => `${base}?planId=${encodeURIComponent(planUuid)}&isTrial=${isTrial ? "true" : "false"}`;
 var TALK_TO_SALES_PATH = "/sign-up?planId=custom&isTrial=false";
+var salesLed = (v) => v === true || v === 1 || v === "1" || String(v).toLowerCase() === "true";
 var ctasFor = (plan, cycle, base) => {
   const view = priceView(plan, cycle);
   if (view.kind === "quote") return { primary: { label: "Talk to sales", href: TALK_TO_SALES_PATH }, trial: null, note: null };
+  if (plan.catalogue_only || salesLed(plan.sales_led)) return { primary: { label: "Talk to sales", href: TALK_TO_SALES_PATH }, trial: null, note: null };
   const days = trialDays(plan);
   const trial = days > 0 ? { label: `Try free for ${days} days`, href: signupHref(base, plan.uuid, true) } : null;
   if (view.kind === "free") return { primary: { label: "Get started", href: signupHref(base, plan.uuid, false) }, trial, note: null };
