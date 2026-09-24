@@ -432,3 +432,7 @@ edit `git diff` shows fixes it, reverted here because auditors build nothing.
 Nothing was deployed. Nothing on 181 was written. `SHOW GRANTS` was the one
 read that went beyond `cat`/`md5sum`, run read-only, once, at the
 coordinator's explicit request, value not reproduced in this file.
+
+## Correction (operator, 24 Sep 08:2x UTC) — the ladder line mixes live and redacted twins
+
+The line "e18 176612e0 → e31 e2df35f7 → e21 1b629677" above presents each rung's **redacted-replica** md5 as though it were the **next** rung's output. Verified from the edit files themselves (e31 accepts `176612e0` and `e2df35f7` as input; e21 accepts `337429be` and `1b629677`; an invented hash appears in neither): e18's output is `e2df35f7` redacted / **`176612e0` live**; e31's output is `1b629677` redacted / **`337429be` live**. On 181 the apply produced `337429be`, the live twin, and the deploy stopped on the mislabelled expectation before the twin was proven by measurement. The audit's verdict is unaffected (the ladder was proven byte-for-byte on the redacted replica); only the summary line's labelling was wrong. `docs/DEPLOY-CHAINS-RC2-2026-09-21.md` §2 and the c1-guard-dist README deploy line now name the live twin at the point of use.
