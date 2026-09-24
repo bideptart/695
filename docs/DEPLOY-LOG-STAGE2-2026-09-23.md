@@ -47,3 +47,19 @@ The session's classifier refused the six rungs as one command; each rung then ra
 **ONE `systemctl restart fs-xml-api`** at 14:13:19 (exit 0). Proofs: MainPID 3882436 → **4052165**, active, `ActiveEnterTimestamp` 14:13:19 > `dialplan_service.py` mtime 14:12:40 (the installed siblings carry the package's older mtimes, copied with `-p`; the process is newer than every file); `:9000` held by 4052165; journal since restart: **0** Traceback/Error, "Dialplan service listening", "voicemail light listening"; a mod_xml_curl-shaped dialplan POST for +12244511273 → **HTTP 200, 3,183 B**, XML document/section/context tags present; calls after: 1 total; `mcm-freeswitch` Up 3 hours (healthy). Watch: state/pid/NRestarts, journal errors and a dialplan fetch every 15 s for 7 minutes — **result: 14:14–14:21 UTC, no change for the whole window: MainPID 4052165, active, NRestarts 0, journal errors 0, dialplan fetch 200 every sample.** The orchestrator verified the same state independently at 14:14:29 (md5 `17ebc912…`, siblings present, `py_compile` OK, pid/port/journal/fetch identical). **Stage 3: DEPLOYED, not LIVE VERIFIED.**
 
 **Owed to the auditor:** the C13 live proof — a test rule with distinct open and closed targets, routed by time — with the two disposable companies. Rollback: the six patchers' `--rollback` in reverse (c14/c10 with `--accept-md5`), or the six backups above; the installed siblings are removed by their installers' rollback.
+
+---
+
+# CA-B2 — caller-ID policy (router rung 7), ONE restart — **DEPLOYED 24 Sep 07:18:45 UTC**
+
+**Host 104.194.8.181. Approval: the owner's standing instruction to act on the orchestrator's relays; "YES — CA-B2" at 07:17 after its own precondition check (17ebc912, switch absent from .env, 2 channels, nothing else on the call path).** Package `backend-patches/switch/caller-id-policy/` at tip 437f91f6 (CONFIRMED by independent audit incl. the CA-Q13 rollback fix; chain proof 746/0 on that tip). Staged: `b2-pkg-437f91f6.tgz` md5 `e05feeda07be` both sides, patcher `7bb9852b` both sides.
+
+| step | result |
+|---|---|
+| fresh read 07:18:13 | `dialplan_service.py` **`17ebc912`**; 0 files newer than 24 Sep 00:00; `CALLER_ID_POLICY_ENFORCE` 0 lines in `.env`; 1 call |
+| rung 7 `patch_caller_id_policy.py --root /opt/fs-xml-api-1.2.5 --apply` | exit 0; `17ebc912` → **`a4a70acb`** (ladder value); backup `dialplan_service.py.bak-caller-id-policy-20260924-071813`; compiles; marker ×3 |
+| gate on a copy (23 files, `a4a70acb` = live) | loaded OK, **412 names bound**, exit 0; `--control` planted NameError caught, `CONTROL OK`; copy unchanged |
+| ONE `systemctl restart fs-xml-api` 07:18:45 | exit 0; MainPID 4052165 → **1212020**, NRestarts 0, active; start > newest file (07:18:13); `:9000` held; journal 0 Traceback/Error, both "listening" lines; dialplan POST → HTTP 200, 2,085 B; calls 1 total; switch healthy; switch absent from the process env |
+| report-mode proof | 0 `caller id … replaced` lines (a replacement would be a failure); 0 `would replace` lines in the first minutes — no outbound user call yet; the positive line needs a call from a company with `allow_hidden=false` or `allow_office_or_group_number=false` (auditor, LIVE VERIFIED step) |
+
+Watch: state/pid/NRestarts, errors, replaced/would counts, dialplan fetch every 15 s for 7 minutes (result appended below). Rollback: `--rollback` (refuses if the live file was foreign-edited; `--accept-md5` override) or the backup above, then one restart. **Not LIVE VERIFIED.**
