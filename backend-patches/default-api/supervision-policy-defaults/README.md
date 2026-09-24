@@ -138,3 +138,17 @@ all three-plus-one language copies together — see its own header).
 ## What CA-B6b changes, in one sentence (24 Sep)
 
 CA-B6 claimed the safe defaults existed server-side and they did not; CA-B6b makes that claim true — `resolveSetting()` returns them when nothing is stored — without yet making it useful, because no consumer reads the values. Deploy order with the tenant-api save guard: default-api first (defaults resolve before anything is refused), tenant-api second; the two are independent (no cross-service call; reads go through default-api, saves through tenant-api), each ONE reload on its own yes.
+
+## Each default chosen on its own, not under a blanket label (24 Sep)
+
+"Fail-safe" means *the direction that protects the person the control exists for*, decided per field:
+
+| field | default | the harm on each side, and which is worse |
+|---|---|---|
+| `barge_announce` | `announce` | silent: a participant is monitored without knowing (legal exposure, unrecoverable) · announce: a supervisor is heard joining (a nuisance). Announce. |
+| `recording_direction` | `both` | one direction: half a conversation is missing from an audited record (unrecoverable) · both: more storage. Both. |
+| `recording_pause_allowed` | `true` | **the exception that needs its own reason:** this control exists for the *customer's* card and personal data — pause is the mechanism that keeps a card number out of the recording (PCI). Denied pause: card data captured into a recording, a customer harm that cannot be undone. Allowed pause: a gap in the recording — but never an *unaudited* gap: CA-B1's contract makes the reason a required field and writes the audit row before the recording may resume, so the gap is documented in the audit trail. The worse outcome is the captured card number; the default is `true`. The completeness of the recording is protected by the audit row, not by refusing the pause. |
+| `recording_on_conference` | `continue` | restart/stop: the promotion moment — often where a third party joins — is missing from the record · continue: the new participant must hear the notice (Section 7 replays it). Continue. |
+| `external_transfer_scope` | `company` | office: narrower than what the customer configured company-wide today, silently changing behaviour · company: what is enforced today. Company. |
+
+The registry module should carry these reasons beside each entry (a `why` string per field); until it does, this table is the record and its absence from the code is a tracked doc-placement item.
