@@ -1,12 +1,16 @@
 # DESIGN — C5: default, lock and required value as three separate instructions
 
-> **The governing specification is `docs/C5-SPECIFICATION-ADDENDUM-2026-09-24.md`. If it is not in this repository,
-> ask before building from this file.** A C5 document you can open is not *the* C5 document; this one is a design
-> against the specification and subordinate to it (read where it sat on 215, 24 Sep 12:48:59, 302 lines, ⚠ CORRECTION
-> version). Where the two disagree, §11 names it and it goes to the orchestrator; neither resolves it quietly.
-> Fallback, stated by the specification's own session: if the addendum stays unreachable long enough that the build
-> must move, build against this design and reconcile the specification afterwards — that is what happens if reading
-> it stops being possible, not licence to skip reading it where it sits.
+> **The governing specification is item C5 of `docs/SECTION-06-DEVELOPER-SPEC-2026-09-21.md`, sections C5.0 – C5.4.
+> If the copy you are reading has no C5.0, you are reading a superseded version — stop and ask.** As of 24 September
+> those sections exist only in the working tree on 215 (85,049 bytes, C5.0 at line 797) and are **not on GitHub**: the
+> same filename on `origin/main` and on this branch is a 68,754-byte, four-days-older copy with no C5.x sections, so a
+> present file is not proof of the right one — the test is the content. The addendum (`C5-SPECIFICATION-ADDENDUM-2026-09-24.md`)
+> was merged into that item on 24 Sep and is now a redirect stub; it stays on disk until the merge is pushed. This file
+> is a *design against* the specification and subordinate to it; where the two disagree, §11 names it and it goes to the
+> orchestrator; neither resolves it quietly. The C5 content is deliberately **not** copied here — that would recreate a
+> rival document. Fallback, stated by the specification's own session: if it stays unreachable long enough that the build
+> must move, build against this design and reconcile afterwards — what happens if reading it where it sits stops being
+> possible, not licence to skip it.
 
 **Status: DESIGN. No code. Build is gated on CA-B6b being DEPLOYED** (three steps, each its own owner
 approval), because CA-B6b changes `settingsResolver.js` (`ae4ada5e → bfe9d9ac`) and
