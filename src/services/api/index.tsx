@@ -4011,6 +4011,36 @@ export const deleteWhatsappTemplate = (data: { uuid: string }) => {
   });
 };
 
+/* SMS templates. No carrier approval, so a saved template is usable at once. */
+export const getSmsTemplateList = (data?: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_LIST.METHOD,
+    url: routes.SMS_TEMPLATE_LIST.URL,
+    data,
+  });
+};
+export const createSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_CREATE.METHOD,
+    url: routes.SMS_TEMPLATE_CREATE.URL,
+    data,
+  });
+};
+export const updateSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_UPDATE.METHOD,
+    url: routes.SMS_TEMPLATE_UPDATE.URL,
+    data,
+  });
+};
+export const deleteSmsTemplate = (data: { id: string }) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_DELETE.METHOD,
+    url: routes.SMS_TEMPLATE_DELETE.URL,
+    data,
+  });
+};
+
 export const getNumbersCount = (data?: any) => {
   return apiClient({
     method: routes.GET_NUMBERS_COUNT.METHOD,

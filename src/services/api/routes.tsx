@@ -1954,6 +1954,22 @@ export const routes = {
     METHOD: 'DELETE',
     URL: '/api/omni/delete',
   },
+  SMS_TEMPLATE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/list',
+  },
+  SMS_TEMPLATE_CREATE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/create',
+  },
+  SMS_TEMPLATE_UPDATE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/update',
+  },
+  SMS_TEMPLATE_DELETE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/delete',
+  },
   WHATSAPP_NUMBERS: {
     METHOD: 'POST',
     URL: '/api/omni/whatsapp-numbers',
