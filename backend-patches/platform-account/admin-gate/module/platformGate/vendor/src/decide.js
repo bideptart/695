@@ -30,7 +30,7 @@ function targetInScope(grant, target, topLevelOnly) {
     if (grant.scopeKind === 'all') {
         if (grant.includesFuture)
             return true;
-        const createdAt = target?.createdAtMs;
+        const createdAt = target === null || target === void 0 ? void 0 : target.createdAtMs;
         if (createdAt === null || createdAt === undefined)
             return true;
         return createdAt <= grant.createdAtMs;

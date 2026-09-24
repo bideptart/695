@@ -1,6 +1,16 @@
 "use strict";
 /* Reads the admin identity out of schema mcm_control through the connection
    default-api already holds. Cache 30s, fail CLOSED on any database error. */
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+var _a;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.IdentityUnavailable = exports.CONTROL_SCHEMA = exports.CACHE_TTL_MS = void 0;
 exports.clearIdentityCache = clearIdentityCache;
@@ -9,7 +19,7 @@ exports.loadApproval = loadApproval;
 exports.consumeApproval = consumeApproval;
 exports.companyOrganisation = companyOrganisation;
 exports.CACHE_TTL_MS = 30000;
-exports.CONTROL_SCHEMA = process.env.MCM_CONTROL_SCHEMA?.trim() || "mcm_control";
+exports.CONTROL_SCHEMA = ((_a = process.env.MCM_CONTROL_SCHEMA) === null || _a === void 0 ? void 0 : _a.trim()) || "mcm_control";
 const cache = new Map();
 function clearIdentityCache() {
     cache.clear();
@@ -23,16 +33,21 @@ SELECT u.uuid AS admin_uuid, u.email, u.status, u.legacy_admin_uuid,
   JOIN ${"${ADMIN_SESSION}"} s ON s.admin_user_uuid = u.uuid
  WHERE u.uuid = ? AND s.uuid = ?
  LIMIT 1`;
+/* One row per (grant, permission key), not GROUP_CONCAT: MySQL's default
+   group_concat_max_len is 1024 bytes, and platform_owner alone (the whole
+   catalogue) concatenates past that and gets silently truncated - found
+   proving the audit-chain fix against the real scoped grant, not by
+   inspection. Aggregated in code by groupGrantRows() below instead, so no
+   server-side string limit can ever drop a key. */
 const GRANT_SQL = `
 SELECT g.uuid, g.admin_user_uuid, g.scope_kind, g.scope_organisations, g.scope_companies,
        g.includes_future, g.granted_at, g.expires_at, g.revoked_at,
        r.role_key, r.is_system,
-       GROUP_CONCAT(rp.permission_key) AS permission_keys
+       rp.permission_key
   FROM ${"${ADMIN_GRANT}"} g
   JOIN ${"${ADMIN_ROLE}"} r ON r.uuid = g.role_uuid
   LEFT JOIN ${"${ADMIN_ROLE_PERMISSION}"} rp ON rp.role_uuid = r.uuid
- WHERE g.admin_user_uuid = ?
- GROUP BY g.uuid, r.uuid`;
+ WHERE g.admin_user_uuid = ?`;
 const APPROVAL_SQL = `
 SELECT uuid, permission_key, requested_by, decided_by, status,
        expires_at, consumed_at
@@ -68,17 +83,45 @@ function uuidList(value) {
             const parsed = JSON.parse(text);
             return Array.isArray(parsed) ? parsed.map(String) : [];
         }
-        catch {
+        catch (_a) {
             return [];
         }
     }
     return text.split(",").map((s) => s.trim()).filter((s) => s !== "");
 }
-async function rows(db, sql, replacements) {
-    const result = await db.query(fill(sql), { replacements, type: "SELECT" });
-    if (Array.isArray(result) && Array.isArray(result[0]))
-        return result[0];
-    return Array.isArray(result) ? result : [];
+function rows(db, sql, replacements) {
+    return __awaiter(this, void 0, void 0, function* () {
+        const result = yield db.query(fill(sql), { replacements, type: "SELECT" });
+        if (Array.isArray(result) && Array.isArray(result[0]))
+            return result[0];
+        return Array.isArray(result) ? result : [];
+    });
+}
+/** Folds GRANT_SQL's one-row-per-permission-key result into one row per grant,
+    with a real array of keys - no string limit, so no key can be dropped. A
+    grant whose role has zero permissions still appears once (the LEFT JOIN's
+    single NULL row), just with an empty array. */
+function groupGrantRows(flat) {
+    const byUuid = new Map();
+    for (const r of flat) {
+        const uuid = String(r.uuid);
+        let g = byUuid.get(uuid);
+        if (!g) {
+            g = {
+                uuid: r.uuid, admin_user_uuid: r.admin_user_uuid, scope_kind: r.scope_kind,
+                scope_organisations: r.scope_organisations, scope_companies: r.scope_companies,
+                includes_future: r.includes_future, granted_at: r.granted_at,
+                expires_at: r.expires_at, revoked_at: r.revoked_at,
+                role_key: r.role_key, is_system: r.is_system,
+                permissionKeys: [],
+            };
+            byUuid.set(uuid, g);
+        }
+        if (r.permission_key !== null && r.permission_key !== undefined) {
+            g.permissionKeys.push(String(r.permission_key));
+        }
+    }
+    return [...byUuid.values()];
 }
 class IdentityUnavailable extends Error {
 }
@@ -88,87 +131,95 @@ exports.IdentityUnavailable = IdentityUnavailable;
  * Returns null when the pair does not resolve; throws IdentityUnavailable when
  * the database could not answer, which the gate turns into a refusal.
  */
-async function loadIdentity(db, adminUuid, sessionUuid, now = Date.now()) {
-    const key = `${adminUuid}|${sessionUuid}`;
-    const hit = cache.get(key);
-    if (hit && now - hit.at < exports.CACHE_TTL_MS)
-        return hit.value;
-    let adminRows;
-    let grantRows;
-    try {
-        adminRows = await rows(db, ADMIN_SQL, [adminUuid, sessionUuid]);
-        grantRows = adminRows.length === 0 ? [] : await rows(db, GRANT_SQL, [adminUuid]);
-    }
-    catch (err) {
-        cache.delete(key);
-        throw new IdentityUnavailable(err?.message ?? "mcm_control is unreadable");
-    }
-    if (adminRows.length === 0) {
-        cache.set(key, { at: now, value: null });
-        return null;
-    }
-    const a = adminRows[0];
-    const revokedAt = ms(a.revoked_at);
-    const expiresAt = ms(a.expires_at);
-    const sessionActive = (revokedAt === null || revokedAt > now) && (expiresAt === null || expiresAt > now);
-    const grants = grantRows.map((g) => {
-        const role = {
-            key: String(g.role_key),
-            isSystem: Number(g.is_system) === 1,
-            permissions: uuidList(g.permission_keys),
+function loadIdentity(db_1, adminUuid_1, sessionUuid_1) {
+    return __awaiter(this, arguments, void 0, function* (db, adminUuid, sessionUuid, now = Date.now()) {
+        var _a, _b;
+        const key = `${adminUuid}|${sessionUuid}`;
+        const hit = cache.get(key);
+        if (hit && now - hit.at < exports.CACHE_TTL_MS)
+            return hit.value;
+        let adminRows;
+        let grantRows;
+        try {
+            adminRows = yield rows(db, ADMIN_SQL, [adminUuid, sessionUuid]);
+            grantRows = adminRows.length === 0 ? [] : yield rows(db, GRANT_SQL, [adminUuid]);
+        }
+        catch (err) {
+            cache.delete(key);
+            throw new IdentityUnavailable((_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : "mcm_control is unreadable");
+        }
+        if (adminRows.length === 0) {
+            cache.set(key, { at: now, value: null });
+            return null;
+        }
+        const a = adminRows[0];
+        const revokedAt = ms(a.revoked_at);
+        const expiresAt = ms(a.expires_at);
+        const sessionActive = (revokedAt === null || revokedAt > now) && (expiresAt === null || expiresAt > now);
+        const grouped = groupGrantRows(grantRows);
+        const grants = grouped.map((g) => {
+            var _a;
+            const role = {
+                key: String(g.role_key),
+                isSystem: Number(g.is_system) === 1,
+                permissions: g.permissionKeys,
+            };
+            return {
+                uuid: String(g.uuid),
+                adminUuid: String(g.admin_user_uuid),
+                role,
+                scopeKind: String(g.scope_kind),
+                organisationUuids: uuidList(g.scope_organisations),
+                companyUuids: uuidList(g.scope_companies),
+                includesFuture: Number(g.includes_future) === 1,
+                createdAtMs: (_a = ms(g.granted_at)) !== null && _a !== void 0 ? _a : 0,
+                expiresAtMs: ms(g.expires_at),
+                revokedAtMs: ms(g.revoked_at),
+            };
+        });
+        const value = {
+            admin: {
+                uuid: String(a.admin_uuid),
+                email: String((_b = a.email) !== null && _b !== void 0 ? _b : ""),
+                status: String(a.status),
+            },
+            grants,
+            reauthAtMs: ms(a.last_reauth_at),
+            sessionActive,
+            legacyAdminUuid: a.legacy_admin_uuid === null || a.legacy_admin_uuid === undefined
+                ? null
+                : String(a.legacy_admin_uuid),
         };
-        return {
-            uuid: String(g.uuid),
-            adminUuid: String(g.admin_user_uuid),
-            role,
-            scopeKind: String(g.scope_kind),
-            organisationUuids: uuidList(g.scope_organisations),
-            companyUuids: uuidList(g.scope_companies),
-            includesFuture: Number(g.includes_future) === 1,
-            createdAtMs: ms(g.granted_at) ?? 0,
-            expiresAtMs: ms(g.expires_at),
-            revokedAtMs: ms(g.revoked_at),
-        };
+        cache.set(key, { at: now, value });
+        return value;
     });
-    const value = {
-        admin: {
-            uuid: String(a.admin_uuid),
-            email: String(a.email ?? ""),
-            status: String(a.status),
-        },
-        grants,
-        reauthAtMs: ms(a.last_reauth_at),
-        sessionActive,
-        legacyAdminUuid: a.legacy_admin_uuid === null || a.legacy_admin_uuid === undefined
-            ? null
-            : String(a.legacy_admin_uuid),
-    };
-    cache.set(key, { at: now, value });
-    return value;
 }
 /** An approval request named by the caller. Never cached: it is single-use. */
-async function loadApproval(db, approvalUuid) {
-    let found;
-    try {
-        found = await rows(db, APPROVAL_SQL, [approvalUuid]);
-    }
-    catch (err) {
-        throw new IdentityUnavailable(err?.message ?? "approval_request is unreadable");
-    }
-    if (found.length === 0)
-        return null;
-    const r = found[0];
-    return {
-        uuid: String(r.uuid),
-        permissionKey: String(r.permission_key),
-        requestedByUuid: String(r.requested_by),
-        approvedByUuid: r.decided_by === null || r.decided_by === undefined
-            ? null
-            : String(r.decided_by),
-        status: String(r.status),
-        expiresAtMs: ms(r.expires_at) ?? 0,
-        consumedAtMs: ms(r.consumed_at),
-    };
+function loadApproval(db, approvalUuid) {
+    return __awaiter(this, void 0, void 0, function* () {
+        var _a, _b;
+        let found;
+        try {
+            found = yield rows(db, APPROVAL_SQL, [approvalUuid]);
+        }
+        catch (err) {
+            throw new IdentityUnavailable((_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : "approval_request is unreadable");
+        }
+        if (found.length === 0)
+            return null;
+        const r = found[0];
+        return {
+            uuid: String(r.uuid),
+            permissionKey: String(r.permission_key),
+            requestedByUuid: String(r.requested_by),
+            approvedByUuid: r.decided_by === null || r.decided_by === undefined
+                ? null
+                : String(r.decided_by),
+            status: String(r.status),
+            expiresAtMs: (_b = ms(r.expires_at)) !== null && _b !== void 0 ? _b : 0,
+            consumedAtMs: ms(r.consumed_at),
+        };
+    });
 }
 /* D-PA2-3. Nothing used to write consumed_at, so one approved approval
    authorised unlimited calls for its whole window, for every two-person key.
@@ -201,28 +252,34 @@ function sqlStamp(ms) {
  * never approved, belongs to somebody else or has expired - all of which are one
  * refusal to the caller. A store that cannot answer also returns false.
  */
-async function consumeApproval(db, approvalUuid, permissionKey, requestedByUuid, now = Date.now()) {
-    try {
-        const result = await db.query(fill(CONSUME_SQL), {
-            replacements: [sqlStamp(now), approvalUuid, permissionKey, requestedByUuid, sqlStamp(now)],
-        });
-        return affectedRows(result) === 1;
-    }
-    catch (err) {
-        console.error("platformGate: could not consume the approval:", err?.message ?? err);
-        return false;
-    }
+function consumeApproval(db_1, approvalUuid_1, permissionKey_1, requestedByUuid_1) {
+    return __awaiter(this, arguments, void 0, function* (db, approvalUuid, permissionKey, requestedByUuid, now = Date.now()) {
+        var _a;
+        try {
+            const result = yield db.query(fill(CONSUME_SQL), {
+                replacements: [sqlStamp(now), approvalUuid, permissionKey, requestedByUuid, sqlStamp(now)],
+            });
+            return affectedRows(result) === 1;
+        }
+        catch (err) {
+            console.error("platformGate: could not consume the approval:", (_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : err);
+            return false;
+        }
+    });
 }
 /** True when this company sits inside the organisation, read from the tenant schema. */
-async function companyOrganisation(db, companyUuid) {
-    try {
-        const found = await rows(db, "SELECT website_uuid FROM `companies` WHERE uuid = ? LIMIT 1", [companyUuid]);
-        if (found.length === 0)
-            return null;
-        const v = found[0].website_uuid;
-        return v === null || v === undefined ? null : String(v);
-    }
-    catch (err) {
-        throw new IdentityUnavailable(err?.message ?? "companies is unreadable");
-    }
+function companyOrganisation(db, companyUuid) {
+    return __awaiter(this, void 0, void 0, function* () {
+        var _a;
+        try {
+            const found = yield rows(db, "SELECT website_uuid FROM `companies` WHERE uuid = ? LIMIT 1", [companyUuid]);
+            if (found.length === 0)
+                return null;
+            const v = found[0].website_uuid;
+            return v === null || v === undefined ? null : String(v);
+        }
+        catch (err) {
+            throw new IdentityUnavailable((_a = err === null || err === void 0 ? void 0 : err.message) !== null && _a !== void 0 ? _a : "companies is unreadable");
+        }
+    });
 }

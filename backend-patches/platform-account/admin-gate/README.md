@@ -31,8 +31,9 @@ One function goes in front of all 149 `/api/admin` routes. It:
    own parameters. The `x-org-id` header is a hint for the log and is never an
    input to the decision.
 4. Asks `decide()` — the one shared function, vendored byte-identically from
-   `platform-api/packages/authz` (recorded hash
-   `9c976750f610a983295ee5f5a4c74715ae369e28a34c234535b5a9fb3641e679`) —
+   `platform-api/packages/authz` at its committed main, commit `cf7fa32`
+   (recorded hash
+   `3ca814456b1b49cfa9e1ac501b7349fe7dd77f475a3d000e62c6c85a0f969b8a`) —
    whether this administrator may do this. The vendored folder mirrors upstream
    exactly, `src/` plus `HASH` plus `hash.js`, so `node
    module/platformGate/vendor/hash.js` re-computes it here and must print the
@@ -41,7 +42,11 @@ One function goes in front of all 149 `/api/admin` routes. It:
    two-person key with no second approver answers **202 pending**, not 200 done.
    One route does this today — see below.
 6. Writes an `admin_action_audit` row for **every** outcome, refusals included,
-   chained with SHA-256 so an edit to the log is detectable.
+   chained with SHA-256 so an edit to the log is detectable. **Fails CLOSED**
+   (23 September): a row that cannot be written answers 500 `AUDIT_UNAVAILABLE`
+   instead of whatever the decision was — allow or refuse alike — never the
+   handler, never the original refusal code. See "The audit write fails
+   closed" below.
 
 It also **refuses to start** if any mounted route carries no permission key, or
 if the registry names a route nobody mounted. That check walks the real Express
@@ -200,6 +205,135 @@ Re-proved end to end on the fresh copy:
 
 Not deployed. 181 stayed read-only throughout — everything above ran against
 a copy fetched by `rsync`, never against the live host.
+
+## registry.document.read — the D0 gap, closed (23 September)
+
+D0 flagged that `GET /sms-compliance/entities/:id/documents/:documentId`
+(a compliance document download) sat behind `registry.view`, which is not
+`auditAsRead`, so the download went unlogged as a read. platform-api closed
+this at commit `cf7fa32` (PA-GAP-1): a dedicated key, `registry.document.read`,
+flagged `auditAsRead`, held by every role that holds `registry.view` except
+`read_only`. New authz hash
+`3ca814456b1b49cfa9e1ac501b7349fe7dd77f475a3d000e62c6c85a0f969b8a`.
+
+Re-vendored from platform-api's **committed main** at `cf7fa32`, never its
+working tree (`git show cf7fa32:packages/authz/...`). Only `permissions.ts`,
+`roles.ts` and `HASH` differ from the previous vendor drop; `decide.ts`,
+`hash-manifest.ts`, `index.ts` and `types.ts` are unchanged. All four
+required equalities hold: vendored-computed, vendored-recorded,
+upstream-computed and upstream-recorded all equal the new hash.
+
+The one route change: `GET /sms-compliance/entities/:id/documents/:documentId`
+moves from `registry.view` to `registry.document.read` in
+`routePermissions.ts`. The registry self-check passes: **149** routes, **0**
+coarse, no unknown or duplicate keys. `docs/ADMIN-ROUTE-PERMISSIONS.md`
+regenerated: the table row, the role-reach table (`read_only` 57 → 56 of 147,
+since it deliberately does not hold the new key), and the keys-in-use count
+(39 → 40).
+
+The gate already honoured `auditAsRead` end to end before this change —
+`gate.ts` reads the flag off the route's permission key and writes it to
+`admin_action_audit.is_read` for every outcome, allow and refuse alike — so
+this was a registry remap and a re-vendor, not a gate code change.
+`tests/platformGate/gate.test.ts` gained one assertion that proves it:
+`read_only` is refused (403) on the document route, `compliance` and
+`platform_owner` are allowed (200), and the allowed audit row carries
+`is_read = 1`.
+
+Re-proved end to end on a **fresh** copy read off 181 on 23 September (after
+the D0 re-vendor, so the same day but a later fetch): the three anchors are
+unmoved (`6f09ce08…`, `95d5c6b1…`, `1b62a0ce…`) — 181 has not moved again.
+`--check` matched every anchor once and the absent-control passed; `--apply`
+produced the same three hashes as D0 (`c131918f…`, `d07d6126…`, `7ab6cb6c…`,
+since none of the three anchored files carry route-permission content); the
+installed `platformGate/vendor/HASH` and `routePermissions.js` show the new
+hash and the new key; a second `--apply` printed ALREADY APPLIED, byte
+identical, no second backup; `against-patched-copy.js` **8/8**; the boot
+check against a real `Router()` built from the **patched** copy prints
+`platformGate: 149 admin routes, all carrying a permission key`, 0 problems;
+the rollback restored the three original hashes exactly; `tests/atomicity.sh`
+**14/14** against a separately-fetched, untouched pristine copy. Full unit
+suite **88/88** (was 86/86; +1 in `gate.test.ts` for the new assertion, +1
+`liveRouter.test.ts` now counted against the fresh copy);
+`integration.mysql.test.ts` skips cleanly without a database (10 skipped).
+`tsc --noEmit` clean.
+
+Not deployed. 181 stayed read-only throughout.
+
+## The audit write fails closed, and the chain is serialised (23 September)
+
+Two more defects in `audit.ts`, closed in the same lane, mirroring the fix
+landing in platform-api's own `src/services/audit.ts`:
+
+**Fails closed.** `writeAudit()` used to catch its own failure, log it, and
+return `null` - "a failed write is loud, but the decision still stands." That
+meant an admin action nobody can prove happened could still go through, and a
+*refusal* whose audit row failed to write came back as an ordinary refusal,
+indistinguishable from "you don't have access." `writeAudit()` now throws
+`AuditUnavailableError` on any failure, and `gate.ts`'s `auditOrFail()` turns
+that into **500 `AUDIT_UNAVAILABLE`** for every path through the gate - the
+legacy-token escape hatch, every `finish()` refusal, and the main allow path
+alike - logged under one `requestId` fixed at the top of the request, before
+`next()` is ever called and before the original status code is ever sent.
+
+**Serialised without a locking read.** The tail-read-then-insert that builds
+the hash chain (`SELECT row_hash ... ORDER BY id DESC LIMIT 1`, then
+`INSERT`) is a read-modify-write with no natural mutual exclusion. The
+obvious fix, `SELECT ... FOR UPDATE`, needs the `UPDATE` privilege MySQL
+8.0.13+ requires for any locking read - and the append-only grant
+(`platform-api/scripts/mysql-audit-grants.sql`: `SELECT, INSERT` only,
+`UPDATE`/`DELETE` explicitly revoked) deliberately does not hold it. This is
+the same defect platform-api's own dress-rehearsal found against its
+identical grant (`src/services/audit.ts`, D-PA-FORUPDATE-1): "the request
+itself still succeeds; verify-chain reports CHAIN INTACT over zero rows."
+
+The fix is a MySQL named lock, `GET_LOCK('<schema>.admin_action_audit',
+5)` / `RELEASE_LOCK(...)`, taken on the **same pinned connection**
+(`db.transaction()`) as the tail-read and the insert - only `SELECT` and
+`INSERT` are needed, matching the grant exactly. One more thing had to be
+true for this to actually work under concurrency, found empirically, not by
+inspection: **the row must be committed before the lock is released.**
+Sequelize's managed `transaction()` only commits *after* the callback
+returns, so releasing the lock as the callback's last statement released it
+one step too early - the very next waiter could acquire the lock and read the
+tail *before* the previous writer's row was durable, producing two rows with
+the same `prev_hash` (a fork). Reproduced reliably with 20 concurrent writers
+against a real MySQL 8 container (every run, not intermittent) and fixed by
+issuing `COMMIT` as a raw statement on the same connection immediately after
+the `INSERT`, before `RELEASE_LOCK` - Sequelize's own commit-after-callback
+still runs afterward and is a harmless no-op.
+
+Proved against a **throwaway MySQL 8 container** (never 181, never
+`ucaas-mysql`), connected as the exact scoped user
+`platform-api/scripts/mysql-audit-grants.sql` creates (`SELECT, INSERT` on
+`admin_action_audit` only, run verbatim, not hand-copied) -
+`tests/platformGate/integration.mysql.audit-privileges.test.ts`:
+- **(a)** a gated request run as that scoped user writes its row, and the
+  chain verifies.
+- **(b)** revoking `INSERT` mid-run answers 500 `AUDIT_UNAVAILABLE` with no
+  partial row and the chain tail unmoved; restoring the grant succeeds again.
+- **(c)** 20 concurrent gated requests through that scoped connection: the
+  chain verifies end to end, every `row_hash` and every `prev_hash` unique -
+  no fork.
+
+Unit-level (`FakeDb`, no database) in `gate.test.ts`: the audit write failing
+on an **allow** answers 500, not 200, and calls the handler on none of it; the
+audit write failing on a **refusal** (`read_only` on `rate.insert`) also
+answers 500, not the original 403, so a broken log can never be mistaken for
+an ordinary refusal; the audit-chain lock timing out fails the same way. All
+three assert **zero** rows were written - no partial state.
+
+**One defect found in passing, not fixed here:** proving this against the
+real scoped user (rather than root, which every earlier proof in this lane
+used) surfaced that `store.ts`'s grant lookup - `GROUP_CONCAT(rp.permission_key)`
+with no `group_concat_max_len` override - silently truncates at MySQL 8's
+default 1024-byte limit. `platform_owner`'s permission list (82 keys as of
+the `registry.document.read` re-vendor) concatenates to exactly 1024 bytes
+and gets cut, dropping `company.view` and others from what the gate thinks
+that admin can do. Confirmed empirically against the same throwaway
+container. This is unrelated to the audit-chain fix and was not touched here
+(the integration test seeds a single-permission test role instead, to prove
+the audit fix without tripping over it); flagged separately for a fix.
 
 ## The order to deploy in, when the owner approves
 

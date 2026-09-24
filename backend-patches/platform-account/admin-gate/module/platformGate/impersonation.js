@@ -7,6 +7,15 @@
    aud mcm-impersonation, jti recorded once in mcm_control.impersonation_session,
    exp no more than 60 seconds out. If PA-1 publishes a different shape, only
    this file changes. */
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -25,6 +34,7 @@ exports.TICKET_MAX_LIFETIME_MS = 60000;
 /** The customer token minted from a ticket. Contract: 30 minutes at most. */
 exports.IMPERSONATION_TOKEN_TTL_SECONDS = 30 * 60;
 function verifyTicket(ticket, secret, now = Date.now()) {
+    var _a, _b, _c;
     let decoded;
     try {
         decoded = jsonwebtoken_1.default.verify(ticket, secret, {
@@ -34,7 +44,7 @@ function verifyTicket(ticket, secret, now = Date.now()) {
         });
     }
     catch (err) {
-        return { ok: false, reason: `TICKET_REJECTED:${err?.name ?? "unknown"}` };
+        return { ok: false, reason: `TICKET_REJECTED:${(_a = err === null || err === void 0 ? void 0 : err.name) !== null && _a !== void 0 ? _a : "unknown"}` };
     }
     if (!decoded || typeof decoded !== "object")
         return { ok: false, reason: "TICKET_NOT_AN_OBJECT" };
@@ -43,8 +53,8 @@ function verifyTicket(ticket, secret, now = Date.now()) {
             return { ok: false, reason: `TICKET_MISSING_${field.toUpperCase()}` };
         }
     }
-    const exp = Number(decoded.exp ?? 0) * 1000;
-    const iat = Number(decoded.iat ?? 0) * 1000;
+    const exp = Number((_b = decoded.exp) !== null && _b !== void 0 ? _b : 0) * 1000;
+    const iat = Number((_c = decoded.iat) !== null && _c !== void 0 ? _c : 0) * 1000;
     if (exp - iat > exports.TICKET_MAX_LIFETIME_MS + 1000)
         return { ok: false, reason: "TICKET_LIFETIME_TOO_LONG" };
     if (exp <= now)
@@ -91,24 +101,26 @@ function stamp(ms) {
     return new Date(ms).toISOString().replace("T", " ").replace("Z", "");
 }
 /** Claims the ticket exactly once. A second attempt refuses. */
-async function redeemTicket(db, ticket, claims, context, now = Date.now()) {
-    const expiresAtMs = now + exports.IMPERSONATION_TOKEN_TTL_SECONDS * 1000;
-    let result;
-    try {
-        result = await db.query(REDEEM_SQL, {
-            replacements: [
-                stamp(now), stamp(now), stamp(expiresAtMs),
-                context.ip, context.userAgent,
-                claims.sid, (0, exports.ticketHash)(ticket), stamp(now),
-            ],
-        });
-    }
-    catch (err) {
-        return { ok: false, reason: "IMPERSONATION_STORE_UNAVAILABLE" };
-    }
-    if (affected(result) !== 1)
-        return { ok: false, reason: "TICKET_ALREADY_USED_OR_UNKNOWN" };
-    return { ok: true, sessionUuid: claims.sid, expiresAtMs };
+function redeemTicket(db_1, ticket_1, claims_1, context_1) {
+    return __awaiter(this, arguments, void 0, function* (db, ticket, claims, context, now = Date.now()) {
+        const expiresAtMs = now + exports.IMPERSONATION_TOKEN_TTL_SECONDS * 1000;
+        let result;
+        try {
+            result = yield db.query(REDEEM_SQL, {
+                replacements: [
+                    stamp(now), stamp(now), stamp(expiresAtMs),
+                    context.ip, context.userAgent,
+                    claims.sid, (0, exports.ticketHash)(ticket), stamp(now),
+                ],
+            });
+        }
+        catch (err) {
+            return { ok: false, reason: "IMPERSONATION_STORE_UNAVAILABLE" };
+        }
+        if (affected(result) !== 1)
+            return { ok: false, reason: "TICKET_ALREADY_USED_OR_UNKNOWN" };
+        return { ok: true, sessionUuid: claims.sid, expiresAtMs };
+    });
 }
 /**
  * The customer token an impersonation produces. It is signed with the customer

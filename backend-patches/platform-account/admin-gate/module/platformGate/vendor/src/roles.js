@@ -34,6 +34,7 @@ const SUPPORT_L2 = [
     'payment.retry',
     'fraud.view',
     'registry.view',
+    'registry.document.read',
 ];
 exports.SYSTEM_ROLES = Object.freeze([
     {
@@ -125,6 +126,7 @@ exports.SYSTEM_ROLES = Object.freeze([
             'provisioning.retry',
             'registry.view',
             'registry.edit',
+            'registry.document.read',
             'support.trace',
             // The nightly collector is network operations' job, not a provisioning one.
             'rollup.view',
@@ -153,6 +155,7 @@ exports.SYSTEM_ROLES = Object.freeze([
             'dsr.erase',
             'registry.view',
             'registry.edit',
+            'registry.document.read',
             'fraud.view',
         ],
         alertsOnUse: false,
@@ -189,7 +192,8 @@ exports.SYSTEM_ROLES = Object.freeze([
 ]);
 const SYSTEM_BY_KEY = new Map(exports.SYSTEM_ROLES.map((r) => [r.key, r]));
 function getSystemRole(key) {
-    return SYSTEM_BY_KEY.get(key) ?? null;
+    var _a;
+    return (_a = SYSTEM_BY_KEY.get(key)) !== null && _a !== void 0 ? _a : null;
 }
 function isSystemRole(key) {
     return SYSTEM_BY_KEY.has(key);

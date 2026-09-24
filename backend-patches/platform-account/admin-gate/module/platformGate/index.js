@@ -46,5 +46,5 @@ function installPlatformGate(adminRouter, db) {
     const stack = adminRouter.stack;
     stack.unshift(stack.pop());
     console.log(`platformGate: ${check.mountedCount} admin routes, all carrying a permission key`);
-    return { ...check, legacyTokenOn: legacy };
+    return Object.assign(Object.assign({}, check), { legacyTokenOn: legacy });
 }

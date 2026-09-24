@@ -12,9 +12,10 @@ const routePermissions_1 = require("./routePermissions");
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 /** Rebuilds a mount prefix from an Express layer's regexp and its param keys. */
 function prefixOfLayer(layer) {
-    if (typeof layer?.path === "string")
+    var _a;
+    if (typeof (layer === null || layer === void 0 ? void 0 : layer.path) === "string")
         return layer.path;
-    const source = layer?.regexp?.source;
+    const source = (_a = layer === null || layer === void 0 ? void 0 : layer.regexp) === null || _a === void 0 ? void 0 : _a.source;
     if (!source)
         return "";
     if (source === "^\\/?(?=\\/|$)" || source === "^\\/?$")
@@ -25,10 +26,11 @@ function prefixOfLayer(layer) {
     body = body.replace(/\\\/\?\$$/, "");
     body = body.replace(/\$$/, "");
     // Express writes a mount parameter as (?:\/([^/]+?)), slash included.
-    const keys = Array.isArray(layer?.keys) ? layer.keys : [];
+    const keys = Array.isArray(layer === null || layer === void 0 ? void 0 : layer.keys) ? layer.keys : [];
     let i = 0;
     body = body.replace(/\(\?:(\\\/)?\(\[\^\\?\/\]\+\?\)\)\??/g, (_whole, slash) => {
-        const name = keys[i]?.name;
+        var _a;
+        const name = (_a = keys[i]) === null || _a === void 0 ? void 0 : _a.name;
         i += 1;
         return `${slash ? "/" : ""}:${name === undefined ? "param" : name}`;
     });
@@ -38,19 +40,20 @@ function prefixOfLayer(layer) {
 }
 /** Every route the router actually answers, as method plus path pattern. */
 function listMountedRoutes(router, prefix = "") {
+    var _a, _b;
     const out = [];
-    const stack = router?.stack ?? [];
+    const stack = (_a = router === null || router === void 0 ? void 0 : router.stack) !== null && _a !== void 0 ? _a : [];
     for (const layer of stack) {
-        if (layer?.route) {
+        if (layer === null || layer === void 0 ? void 0 : layer.route) {
             const path = joinPath(prefix, layer.route.path);
             for (const m of METHODS) {
-                if (layer.route.methods?.[m.toLowerCase()]) {
+                if ((_b = layer.route.methods) === null || _b === void 0 ? void 0 : _b[m.toLowerCase()]) {
                     out.push({ method: m, path });
                 }
             }
             continue;
         }
-        const handle = layer?.handle;
+        const handle = layer === null || layer === void 0 ? void 0 : layer.handle;
         if (handle && typeof handle === "function" && Array.isArray(handle.stack)) {
             out.push(...listMountedRoutes(handle, joinPath(prefix, prefixOfLayer(layer))));
         }

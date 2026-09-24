@@ -19,8 +19,9 @@ class PlatformSecretError extends Error {
 exports.PlatformSecretError = PlatformSecretError;
 /** Refuses to start when the platform secret is missing or reused. Contract 3.1. */
 function assertPlatformSecret(env = process.env) {
-    const admin = (env.ADMIN_JWT_SECRET ?? "").trim();
-    const customer = (env.JWT_SECRET ?? "").trim();
+    var _a, _b;
+    const admin = ((_a = env.ADMIN_JWT_SECRET) !== null && _a !== void 0 ? _a : "").trim();
+    const customer = ((_b = env.JWT_SECRET) !== null && _b !== void 0 ? _b : "").trim();
     if (admin === "") {
         throw new PlatformSecretError("platform gate refuses to start: ADMIN_JWT_SECRET is not set");
     }
@@ -34,6 +35,7 @@ function assertPlatformSecret(env = process.env) {
 }
 /** Verifies a platform token. Anything unexpected is a refusal, never a pass. */
 function verifyPlatformToken(token, secret) {
+    var _a, _b, _c;
     try {
         const decoded = jsonwebtoken_1.default.verify(token, secret, {
             algorithms: ["HS256"],
@@ -52,13 +54,13 @@ function verifyPlatformToken(token, secret) {
                 sub: decoded.sub,
                 sid: decoded.sid,
                 email: typeof decoded.email === "string" ? decoded.email : undefined,
-                iat: Number(decoded.iat ?? 0),
-                exp: Number(decoded.exp ?? 0),
+                iat: Number((_a = decoded.iat) !== null && _a !== void 0 ? _a : 0),
+                exp: Number((_b = decoded.exp) !== null && _b !== void 0 ? _b : 0),
             },
         };
     }
     catch (err) {
-        return { ok: false, reason: `TOKEN_REJECTED:${err?.name ?? "unknown"}` };
+        return { ok: false, reason: `TOKEN_REJECTED:${(_c = err === null || err === void 0 ? void 0 : err.name) !== null && _c !== void 0 ? _c : "unknown"}` };
     }
 }
 /** Reads a bearer token out of the header, without trusting its shape. */
@@ -73,14 +75,15 @@ function bearerFrom(authorization) {
 }
 /** True when the token verifies against the customer key: the S2 probe's control. */
 function looksLikeCustomerToken(token, env = process.env) {
-    const customer = (env.JWT_SECRET ?? "").trim();
+    var _a;
+    const customer = ((_a = env.JWT_SECRET) !== null && _a !== void 0 ? _a : "").trim();
     if (customer === "")
         return false;
     try {
         jsonwebtoken_1.default.verify(token, customer, { algorithms: ["HS256"] });
         return true;
     }
-    catch {
+    catch (_b) {
         return false;
     }
 }

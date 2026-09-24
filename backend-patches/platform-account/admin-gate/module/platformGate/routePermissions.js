@@ -208,7 +208,7 @@ exports.ROUTE_PERMISSIONS = Object.freeze([
     { method: "POST", path: "/sms-compliance/entities/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
     { method: "POST", path: "/sms-compliance/entities/:id/approve", permission: "registry.edit", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
     { method: "POST", path: "/sms-compliance/entities/:id/reject", permission: "registry.edit", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
-    { method: "GET", path: "/sms-compliance/entities/:id/documents/:documentId", permission: "registry.view", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
+    { method: "GET", path: "/sms-compliance/entities/:id/documents/:documentId", permission: "registry.document.read", target: { type: "sms_compliance_entity", id: { in: "params", key: "id" } }, liveOnly: true },
     { method: "POST", path: "/sms-compliance/senders/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
     { method: "POST", path: "/sms-compliance/senders/:id/approve", permission: "registry.edit", target: { type: "sms_sender_id", id: { in: "params", key: "id" } }, liveOnly: true },
     { method: "POST", path: "/sms-compliance/senders/:id/reject", permission: "registry.edit", target: { type: "sms_sender_id", id: { in: "params", key: "id" } }, liveOnly: true },
@@ -231,7 +231,8 @@ exports.ROUTE_PERMISSIONS = Object.freeze([
 const keyOf = (method, path) => `${method.toUpperCase()} ${path}`;
 const BY_KEY = new Map(exports.ROUTE_PERMISSIONS.map((r) => [keyOf(r.method, r.path), r]));
 function lookupRoute(method, path) {
-    return BY_KEY.get(keyOf(method, path)) ?? null;
+    var _a;
+    return (_a = BY_KEY.get(keyOf(method, path))) !== null && _a !== void 0 ? _a : null;
 }
 exports.PUBLIC_ROUTES = Object.freeze(exports.ROUTE_PERMISSIONS.filter((r) => r.isPublic === true));
 exports.COARSE_ROUTES = Object.freeze(exports.ROUTE_PERMISSIONS.filter((r) => typeof r.coarse === "string"));

@@ -10,13 +10,14 @@ exports.requiresReauth = requiresReauth;
 /** Credit above this value needs a second approver (the "L2 bound", contract 3.3). */
 exports.CREDIT_TWO_PERSON_BOUND_MICROS = 50000000;
 function p(key, description, opts = {}) {
+    var _a, _b, _c, _d;
     return {
         key,
         description,
-        reauth: opts.reauth ?? false,
-        twoPerson: opts.twoPerson ?? false,
-        topLevelOnly: opts.topLevelOnly ?? false,
-        auditAsRead: opts.auditAsRead ?? false,
+        reauth: (_a = opts.reauth) !== null && _a !== void 0 ? _a : false,
+        twoPerson: (_b = opts.twoPerson) !== null && _b !== void 0 ? _b : false,
+        topLevelOnly: (_c = opts.topLevelOnly) !== null && _c !== void 0 ? _c : false,
+        auditAsRead: (_d = opts.auditAsRead) !== null && _d !== void 0 ? _d : false,
     };
 }
 exports.PERMISSION_CATALOGUE = Object.freeze([
@@ -112,6 +113,19 @@ exports.PERMISSION_CATALOGUE = Object.freeze([
     p('dsr.erase', 'Request erasure of a data subject', { twoPerson: true, topLevelOnly: true }),
     p('registry.view', 'Read the 10DLC and STIR/SHAKEN registry'),
     p('registry.edit', 'Record or amend a registry entry'),
+    // PA-GAP-1: registry.view also covers four list routes (sms-compliance
+    // entities/senders/templates, rcs-compliance senders) that a review queue
+    // polls often; auditAsRead on registry.view would log every poll. The one
+    // route that actually opens a person's document - the compliance document
+    // download - gets its own key instead, so only that read is logged. Held by
+    // support_l2, network_ops and compliance (they run or support the review
+    // queue), but deliberately NOT by read_only: it is the default for a new
+    // hire and for auditors, and unlike registry.view (a list) this key opens
+    // an identity document (business registration papers), which read_only
+    // should not get just by inheriting registry.view. See roles.ts.
+    p('registry.document.read', 'Download a compliance registry document (e.g. a business registration paper)', {
+        auditAsRead: true,
+    }),
     p('support.trace', 'Trace one call across every source that holds part of it', {
         auditAsRead: true,
     }),
@@ -133,7 +147,8 @@ exports.PERMISSION_CATALOGUE = Object.freeze([
 const BY_KEY = new Map(exports.PERMISSION_CATALOGUE.map((d) => [d.key, d]));
 exports.ALL_PERMISSION_KEYS = Object.freeze(exports.PERMISSION_CATALOGUE.map((d) => d.key));
 function getPermission(key) {
-    return BY_KEY.get(key) ?? null;
+    var _a;
+    return (_a = BY_KEY.get(key)) !== null && _a !== void 0 ? _a : null;
 }
 function isKnownPermission(key) {
     return BY_KEY.has(key);
@@ -148,16 +163,16 @@ function requiresTwoPerson(key, target) {
     if (def.twoPerson !== 'conditional')
         return false;
     if (key === 'credit.issue') {
-        const amount = target?.amountMicros;
+        const amount = target === null || target === void 0 ? void 0 : target.amountMicros;
         if (amount === null || amount === undefined)
             return true; // fail closed
         return amount > exports.CREDIT_TWO_PERSON_BOUND_MICROS;
     }
     if (key === 'admin.grant') {
-        return target?.roleKey === 'platform_owner';
+        return (target === null || target === void 0 ? void 0 : target.roleKey) === 'platform_owner';
     }
     if (key === 'plan.migrate') {
-        const raises = target?.raisesPrice;
+        const raises = target === null || target === void 0 ? void 0 : target.raisesPrice;
         if (raises === null || raises === undefined)
             return true; // fail closed
         return raises;
