@@ -512,8 +512,23 @@ def rollback(router, accept_md5=None):
               % (", ".join(KNOWN_GOOD_MD5S), backup_md5))
         return 3
 
-    if MARKER not in read(router):
-        print("note: the live file does not carry %s - it may already be rolled back." % MARKER)
+    # CA-Q13: the LIVE file must still be what this patcher left behind. A
+    # foreign edit made after --apply is refused, never silently overwritten;
+    # --accept-md5 naming the live md5 is the deliberate override.
+    live_md5 = md5_of(router)
+    if live_md5 == backup_md5:
+        print("already rolled back: the live file is the backup (md5 %s). Nothing written." % live_md5)
+        return 0
+    try:
+        expected_live = hashlib.md5(patched_text(read(newest)).encode("utf-8")).hexdigest()
+    except SystemExit:
+        expected_live = None
+    if live_md5 != expected_live and live_md5 != (accept_md5 or ""):
+        print("REFUSING: the live file is %s, not the %s this patch produced from that backup.\n"
+              "Something else changed it after --apply; rolling back now would destroy that\n"
+              "change. Read the file, then re-run with --accept-md5 %s if the difference is\n"
+              "understood." % (live_md5, expected_live, live_md5))
+        return 3
 
     shutil.copy2(newest, router)
 
