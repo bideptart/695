@@ -1,0 +1,992 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book 1 — CRM Integrations Workbook</title>
+<style>
+  :root{--ink:#14181f;--mut:#5b6472;--line:#dfe3e9;--bg:#fff;--soft:#f6f8fa;
+        --red:#b3261e;--amber:#8a5a00;--green:#1d6b3f;--blue:#1a4f8a;--vio:#5b3b8c;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  .wrap{max-width:1020px;margin:0 auto;padding:40px 24px 120px}
+  h1{font-size:31px;line-height:1.22;margin:0 0 6px;letter-spacing:-.02em}
+  h2{font-size:23px;margin:54px 0 14px;padding-top:18px;border-top:2px solid var(--ink)}
+  h3{font-size:18px;margin:34px 0 10px}
+  h4{font-size:14.5px;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+  p,li{margin:0 0 11px}
+  ul,ol{padding-left:22px;margin:0 0 14px}
+  table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.4px;
+       background:var(--soft);padding:1px 4px;border-radius:3px}
+  pre{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:12px 14px;
+      overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.2px;line-height:1.5}
+  .sub{color:var(--mut);font-size:14px;margin:0 0 4px}
+  .meta{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:22px 0;font-size:13.5px}
+  .meta p{margin:0 0 5px}
+  .callout{border-left:4px solid var(--blue);background:#f2f7fd;padding:12px 16px;margin:18px 0;border-radius:0 5px 5px 0}
+  .warn{border-left-color:var(--red);background:#fdf3f2}
+  .good{border-left-color:var(--green);background:#f1f8f3}
+  .amber{border-left-color:var(--amber);background:#fdf8ee}
+  .vio{border-left-color:var(--vio);background:#f6f3fb}
+  .callout p:last-child,.callout ul:last-child,.callout table:last-child,.callout pre:last-child{margin-bottom:0}
+  .b{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+     padding:2px 6px;border-radius:3px;border:1px solid;white-space:nowrap}
+  .b-red{color:var(--red);border-color:var(--red);background:#fdf3f2}
+  .b-amb{color:var(--amber);border-color:var(--amber);background:#fdf8ee}
+  .b-grn{color:var(--green);border-color:var(--green);background:#f1f8f3}
+  .b-gry{color:var(--mut);border-color:var(--line);background:var(--soft)}
+  .b-vio{color:var(--vio);border-color:var(--vio);background:#f6f3fb}
+  .toc{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:16px 22px;margin:26px 0}
+  .toc ol{margin:0;padding-left:20px}.toc li{margin:3px 0}
+  a{color:var(--blue)}
+  .ev{font-size:12.5px;color:var(--mut);margin:-6px 0 14px}
+  hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+  @media print{body{font-size:10.5pt}.wrap{max-width:none;padding:0}h2{page-break-after:avoid}table{page-break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Book 1 — CRM Integrations</h1>
+<p class="sub"><strong>Developer workbook: what exists, what works, what is broken, what is missing, and how to finish it to enterprise standard</strong></p>
+
+<div class="meta">
+<p><strong>For:</strong> the development company taking CRM integrations for MyCountryMobile</p>
+<p><strong>Target platform:</strong> <code>unified.mycountrymobile.com</code> — the tenant/customer platform</p>
+<p><strong>Written:</strong> 22 September 2026 &middot; <strong>Author:</strong> Claude (lead agent), server 215</p>
+<p><strong>Status:</strong> DRAFT FOR OWNER APPROVAL. Nothing here is CONFIRMED.</p>
+<p><strong>Companion books:</strong> <em>Book 2 — AI</em> (same date). <strong>Read section 1.3 of this book
+before starting</strong>: the agentic-CRM feature is jointly owned and neither company can build it alone.</p>
+<p><strong>Also read:</strong> the handover pack and the build specification (21 September) for the
+deployment reality, the production-readiness gate, and the reporting-side contracts this book depends on.</p>
+<p><strong>No dates or durations</strong>, at the owner's instruction.</p>
+</div>
+
+<div class="callout vio">
+<p><strong>How every flow in this book is marked.</strong> The owner asked specifically for accurate internal
+architecture with no invented flows. So each flow carries one of these:</p>
+<p>
+<span class="b b-grn">VERIFIED</span> every step read in the source on 215 or the running code on 181 &nbsp;·&nbsp;
+<span class="b b-amb">PARTLY VERIFIED</span> the ends were read, one or more middle steps inferred and marked &nbsp;·&nbsp;
+<span class="b b-gry">PROPOSED</span> does not exist yet; this is the design, not a description
+</p>
+<p><strong>Nothing in this book is drawn from memory of how such systems usually work.</strong> Where a step
+was not read, it says so in the step itself.</p>
+</div>
+
+<div class="toc">
+<strong>Contents</strong>
+<ol>
+<li><a href="#s1">The module in one page, and the seam with Book 2</a></li>
+<li><a href="#s2">Inventory and status — what exists, works, partly works, is missing</a></li>
+<li><a href="#s3">The seven flows, function by function</a></li>
+<li><a href="#s4">Defects, with evidence</a></li>
+<li><a href="#s5">Benchmark — what enterprise CRM integration is expected to be</a></li>
+<li><a href="#s6">Target architecture</a></li>
+<li><a href="#s7">Build scope</a></li>
+<li><a href="#s8">What we need from the owner, and what was not verified</a></li>
+</ol>
+</div>
+
+<h2 id="s1">1. The module in one page</h2>
+
+<h3>1.1 What the customer is supposed to get</h3>
+<p>A tenant connects their CRM once. After that, four things are true without anyone leaving the CRM:</p>
+<ol>
+<li><strong>They can call a lead from inside the CRM</strong>, using our phone, from our extension.</li>
+<li><strong>An inbound call shows them who is calling</strong>, pulled from that CRM.</li>
+<li><strong>The call writes itself back</strong> into the CRM against the right contact, with recording and
+notes.</li>
+<li><strong>Their agents and their chatbots can look a customer up in that CRM while they are talking to
+them</strong> — the agentic part.</li>
+</ol>
+
+<h3>1.2 Where the module actually stands</h3>
+<table>
+<tr><th style="width:30%">Capability</th><th style="width:16%">State</th><th>One-line truth</th></tr>
+<tr><td>Connect a CRM (7 providers)</td><td><span class="b b-grn">WORKS</span></td><td>105 routes, OAuth, token refresh, circuit breaker, retry. Genuinely production-shaped</td></tr>
+<tr><td>Call from inside the CRM</td><td><span class="b b-grn">WORKS</span></td><td>Two paths: an embedded widget with per-CRM adapters, and a published browser extension covering 47 CRMs</td></tr>
+<tr><td>Call written back to the CRM</td><td><span class="b b-amb">PARTLY</span></td><td>Five providers have a call-log route; <strong>only HubSpot can attach a recording</strong></td></tr>
+<tr><td>Inbound screen-pop</td><td><span class="b b-amb">PARTLY</span></td><td>A lookup-by-phone route exists for HubSpot only — and <strong>it has no authentication at all</strong></td></tr>
+<tr><td><strong>Agentic CRM lookup</strong></td><td><span class="b b-red">INERT</span></td><td>The machinery is built — a tool-calling loop, a Composio bridge, an integrations model — but <strong>the Composio bridge has no API key, so every call returns "not configured"</strong>, and no first-class "look this caller up" tool exists</td></tr>
+<tr><td>Two-way contact sync</td><td><span class="b b-red">PROMISED, NOT BUILT</span></td><td>The settings screen offers "Contacts 2-Way Sync". Only Monday has a sync route</td></tr>
+<tr><td>Tenant isolation</td><td><span class="b b-red">ONE LAYER</span></td><td>The service verifies no identity; a single firewall rule is the whole boundary</td></tr>
+<tr><td>Token security</td><td><span class="b b-red">PLAINTEXT</span></td><td>Customer OAuth access and refresh tokens are stored unencrypted</td></tr>
+</table>
+
+<div class="callout good">
+<p><strong>The honest summary:</strong> the hard, unglamorous parts — OAuth for seven providers, a circuit
+breaker, a retry policy, an adapter pattern for the dialler widget, an official HubSpot calling integration,
+a 47-CRM browser extension — <strong>are already built and mostly work.</strong> What is missing is the
+platform discipline around them: identity, encryption, a declared capability model, and the agentic layer
+being switched on. <strong>This is a finishing job, not a building job.</strong></p>
+</div>
+
+<h3 id="seam">1.3 The seam with Book 2 — read this before planning anything</h3>
+
+<div class="callout vio">
+<p><strong>The agentic CRM feature belongs to both companies and neither can deliver it alone.</strong></p>
+<table>
+<tr><th>Piece</th><th>Owner</th><th>State today</th></tr>
+<tr><td>The tool-calling loop that lets a model call a tool and use the answer</td><td><strong>Book 2 (AI)</strong></td><td>Built and working — <code>runAgentTurn</code> in <code>unified3-ai-service</code></td></tr>
+<tr><td>The tool execution sandbox (HTTP call, timeout, size cap, SSRF blocklist)</td><td><strong>Book 2 (AI)</strong></td><td>Built and working — <code>executeCustomTool</code></td></tr>
+<tr><td><strong>The CRM tools themselves</strong> — "find this caller", "read their deals", "write a note"</td><td><strong>Book 1 (CRM)</strong></td><td><strong>Do not exist.</strong> This is the gap</td></tr>
+<tr><td>The registry that says which tools an assistant may use</td><td><strong>Book 2 (AI)</strong></td><td>Built — <code>assistantTools</code> join table</td></tr>
+<tr><td>Which CRM an AI agent is attached to</td><td>Shared</td><td><code>crm-options.ts</code> — <strong>and it only knows HubSpot and Monday</strong>, not the seven that are connected</td></tr>
+<tr><td>Permission: may this assistant read this customer's CRM?</td><td><strong>Book 1 (CRM)</strong></td><td>Does not exist. Today a tool is just a URL</td></tr>
+</table>
+<p><strong>The contract between the two books</strong> is defined in section 6.4 of this book and section 6.3
+of Book 2, and the two say the same thing. If they ever disagree, stop and raise it — do not pick one.</p>
+</div>
+
+<h3>1.4 The words this project uses, used exactly</h3>
+<p><strong>Commit / push / pull request / merge / deploy / live-verified are six different things.</strong>
+Only <em>deploy</em> reaches customers. Status words: <span class="b b-gry">OPEN</span>
+<span class="b b-amb">CLAIMED</span> <span class="b b-gry">TESTED</span>
+<span class="b b-grn">CONFIRMED</span> <span class="b b-gry">MERGED</span>
+<span class="b b-gry">DEPLOYED</span> <span class="b b-grn">LIVE VERIFIED</span>.
+<strong>Nobody marks their own work CONFIRMED</strong> — an independent auditor does.
+<strong>Every piece of evidence names the host it came from.</strong>
+<strong>A zero proves nothing until the same check finds a control you know is there.</strong></p>
+
+<h2 id="s2">2. Inventory and status</h2>
+
+<h3>2.1 The components, and where each one lives</h3>
+<table>
+<tr><th>Component</th><th>Location</th><th>Size / shape</th><th>State</th></tr>
+<tr><td><strong><code>crm-integration-api</code></strong></td><td>Source on 215 (<code>mcm-repos</code>), runs on 181 port <strong>3012</strong></td><td>52 TypeScript files, <strong>105 routes</strong>, 7 providers, Mongo, <code>opossum</code> circuit breaker, <code>axios-retry</code></td><td><span class="b b-grn">LIVE</span></td></tr>
+<tr><td><code>default-api</code> CRM layer</td><td>181 port 3000</td><td><code>crmRoute.ts</code> (authenticated), <code>CRMController</code>, <code>CRMApiService</code> with its own breaker</td><td><span class="b b-grn">LIVE</span></td></tr>
+<tr><td><code>espocrm-connector</code></td><td>181 port 3013 (loopback)</td><td>364-line single file</td><td><span class="b b-amb">LIVE, NO SOURCE CONTROL</span></td></tr>
+<tr><td><code>odoo-connector</code></td><td>181 port 3015 (loopback)</td><td>384-line single file</td><td><span class="b b-amb">LIVE, NO SOURCE CONTROL</span></td></tr>
+<tr><td><code>msteams-connector</code></td><td>181 port 3017 (loopback)</td><td>492-line single file</td><td><span class="b b-amb">LIVE, NO SOURCE CONTROL</span></td></tr>
+<tr><td><strong><code>composio-connector</code></strong></td><td>181 port 3016 (loopback)</td><td>366-line single file; proxies to <code>backend.composio.dev/api/v3.1</code>; HubSpot + Salesforce toolkits</td><td><span class="b b-red">RUNNING BUT NOT CONFIGURED</span></td></tr>
+<tr><td>CRM widget (embedded dialler)</td><td>Frontend <code>src/pages/crm-widget/</code></td><td>629 lines: <code>CrmBridge</code> + adapters for HubSpot, Zoho, Teams</td><td><span class="b b-grn">LIVE</span></td></tr>
+<tr><td>HubSpot dialler</td><td>Frontend <code>src/pages/hubspot-dialer/</code></td><td>197 lines, official <code>@hubspot/calling-extensions-sdk</code></td><td><span class="b b-grn">LIVE</span></td></tr>
+<tr><td>Integration screens</td><td><code>src/pages/integration/</code></td><td>CRM list, configuration, general settings</td><td><span class="b b-amb">14 systems named, 7 have a connector</span></td></tr>
+<tr><td>Browser extension</td><td>Published zip on 215</td><td>MV3 v2.4.0, <strong>47 CRMs</strong> in its registry</td><td><span class="b b-red">PUBLISHED, SOURCE MISSING</span></td></tr>
+<tr><td>AI ↔ CRM wiring</td><td><code>crm-options.ts</code>, <code>AiAgentIntegration</code>, <code>aiRoute</code></td><td>Generic tool records; picker knows 2 CRMs</td><td><span class="b b-red">INERT</span></td></tr>
+</table>
+
+<h3>2.2 Provider capability matrix — measured from the 105 routes</h3>
+<table>
+<tr><th>Provider</th><th>Contacts</th><th>Call log</th><th>Recording</th><th>Screen-pop</th><th>Sync</th><th>Widget adapter</th><th>Webhook in</th></tr>
+<tr><td><strong>HubSpot</strong></td><td>create, update, delete, search, multi-search, by-id, info, bulk</td><td>yes (2 routes)</td><td><strong>yes</strong></td><td><strong>yes</strong> (by phone)</td><td>—</td><td><strong>yes</strong> + dedicated dialler</td><td>yes</td></tr>
+<tr><td><strong>Zoho</strong></td><td>create, update, delete</td><td>yes</td><td>—</td><td>—</td><td>—</td><td><strong>yes</strong></td><td>yes + renew</td></tr>
+<tr><td>Salesforce</td><td>create, update, get, list, delete, search</td><td>yes</td><td>—</td><td>—</td><td>polling cron</td><td>—</td><td>yes</td></tr>
+<tr><td>Pipedrive</td><td>create, get, by-id, update, delete, upsert</td><td>yes</td><td>—</td><td>—</td><td>—</td><td>—</td><td>yes</td></tr>
+<tr><td>Monday</td><td>create, update, get, remove</td><td>yes</td><td>—</td><td>—</td><td><strong>yes</strong></td><td>—</td><td>yes (×2 mounts)</td></tr>
+<tr><td>Zendesk</td><td>create, get, by-id, update, delete, upsert</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>yes</td></tr>
+<tr><td>Microsoft / Teams</td><td>via Graph</td><td>—</td><td>—</td><td>—</td><td>—</td><td><strong>yes</strong></td><td>—</td></tr>
+<tr><td>EspoCRM</td><td>create</td><td>yes</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>Odoo</td><td>create</td><td>yes</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+</table>
+<p class="ev">This table is the honest basis for the integration screens. Today those screens name
+<strong>fourteen</strong> systems and hand-maintain a "coming soon" flag. Section 6.2 replaces that with a
+capability the adapter <em>declares</em>, so the screen cannot promise what the provider cannot do.</p>
+
+<h2 id="s3">3. The seven flows, function by function</h2>
+
+<p>Every box below names a real file and a real function. Where a step was not read in the source, the step
+says so rather than guessing.</p>
+
+<h3>3.1 F1 — Connecting a CRM <span class="b b-amb">PARTLY VERIFIED</span></h3>
+
+<pre>BROWSER                     default-api :3000            crm-integration-api :3012        PROVIDER
+   |                              |                              |                            |
+ 1 | GET /api/crm/auth?type=HUBSPOT                              |                            |
+   |----------------------------->|                              |                            |
+   |                    crmRoute.ts: auth middleware             |                            |
+   |                    CRMController.auth()                     |                            |
+   |                      - request.query.type must be a string  |                            |
+   |                        else 422                             |                            |
+   |                      - normalizedType = type.toUpperCase()  |                            |
+   |                      - MUST be in CRMAuthEnum  else 422     |   &lt;-- allow-list. This is
+   |                      - appendIntegrationDetails(...)        |       the standard the rest
+   |                      - crmIdentifier = type.toLowerCase()   |       of the platform should
+   |                              |                              |       be held to
+ 2 |                    CRMApiService.callCRMApi(                |                            |
+   |                      `${crmIdentifier}/auth`, 'GET', data, req)                          |
+   |                      - builds headers FROM THE SESSION USER OBJECT:                      |
+   |                          X-Tenant-company_uuid  = user.company_uuid                      |
+   |                          X-User-uuid            = user.uuid                              |
+   |                          X-User-name / -role_id / -extension / -caller_id / X-Site-uuid  |
+   |                          x-User-Domain          = user.domain                            |
+   |                      - url = http://localhost:${CRM_INTEGRATION_PORT}/api/v1/&lt;endpoint&gt;  |
+   |                      - wrapped in an opossum breaker: 60% error threshold,                |
+   |                        volume 10, 30 s rolling window, 15 s reset                        |
+   |                              |----------------------------->|                            |
+ 3 |                              |                   CRMAuth middleware                      |
+   |                              |                     - reads the three headers             |
+   |                              |                     - 401 only if ABSENT                  |
+   |                              |                     - DOES NOT VERIFY THEM  (defect C-A)  |
+   |                              |                   HubspotController.Auth()                |
+   |                              |                     - builds the provider consent URL     |
+   |&lt;-----------------------------|&lt;-----------------------------|                            |
+ 4 | user consents at the provider ------------------------------------------------------->|  |
+ 5 | provider redirects back with ?code=...                                                 |  |
+   | POST /api/crm/get-token  { type, code }                     |                            |
+   |----------------------------->| same allow-list check        |                            |
+   |                              | callCRMApi(`${crm}/get-token`, 'POST', ...)               |
+   |                              |----------------------------->| exchangeCode -&gt; provider   |
+   |                              |                              |--------------------------->|
+ 6 |                              |                   CrmTokenModel.save():                   |
+   |                              |                     companyId   (required: FALSE  &lt;-- defect)
+   |                              |                     userId      (required: true)          |
+   |                              |                     accessToken  PLAINTEXT   &lt;-- defect C-H
+   |                              |                     refreshToken PLAINTEXT   &lt;-- defect C-H
+   |                              |                     expiredAt, type, tokenInfo, lastSyncedAt
+</pre>
+
+<div class="callout warn">
+<p><strong>Three things this flow shows, all of them findings.</strong></p>
+<ol>
+<li><strong>The good part:</strong> <code>default-api</code> sets the tenant headers from the
+<em>authenticated session</em>, not from anything the browser sent, and it validates the CRM type against an
+enum allow-list before putting it in a URL. A browser therefore cannot inject another tenant through this
+path, and cannot traverse into another connector.</li>
+<li><strong>The bad part:</strong> <code>CRMAuth</code> at step 3 checks only that the headers are
+<em>present</em>. Anything that can reach port 3012 is whoever it says it is. Today only the host firewall
+prevents that.</li>
+<li><strong><code>companyId</code> is <code>required: false</code> on the token.</strong> A CRM connection can
+exist with no company binding at all. That is the storage-level shape of the cross-tenant defect the owner
+already decided against in D-2.</li>
+</ol>
+<p><strong>Six of the seven providers skip <code>CRMAuth</code> on their <code>/auth</code> route entirely</strong>
+— only HubSpot has it. An OAuth start with no session cannot bind the returned token to a company, which is
+how a connection lands on the wrong tenant.</p>
+</div>
+
+<h3>3.2 F2 — Calling from inside the CRM page (embedded widget) <span class="b b-grn">VERIFIED</span></h3>
+
+<pre>HubSpot page                  our iframe /crm-widget            softphone
+     |                              |                               |
+  1  | HubSpot embeds the widget. nginx serves it from an exact-match location with
+     | embeddable headers, and index.html is explicitly never cached.
+     |                              |
+  2  |                    CrmBridge({ crmId })  -- src/pages/crm-widget/crm-bridge.tsx
+     |                      const { makeCall, openDialpad, sessions, activeSessionId,
+     |                              isRegistered } = useDialpad()
+     |                      adapter = createAdapter(crmId)          &lt;-- adapters/index.ts
+     |                      dialRef holds the latest dial fns, so the adapter is
+     |                        created EXACTLY ONCE and never re-subscribes on re-render
+     |                              |
+  3  |                    adapter.connect({ dial, setVisible, ... })
+     |                      HubSpot adapter -> new CallingExtensions(...)   (official SDK)
+     |                      onReady -> cti.initialized({ isLoggedIn: true })
+     |&lt;-----------------------------|
+  4  | agent clicks Call on a contact
+     |----------------------------->| SDK event onDialNumber(data)
+     |                              |   -> host.dial({ number })
+     |                              |        openDialpad('maxi')
+     |                              |        makeCall(number)   ------------------------>|
+  5  |                              |                          session: started / answered / ended
+     |                              |&lt;----------------------------------------------------|
+     |                              | CrmBridge watches sessions[activeSessionId] and
+     |                              | reports each transition ONCE (reportedRef guards
+     |                              | against duplicate events on re-render)
+     |&lt;-----------------------------| adapter.onCallStarted / onCallAnswered / onCallEnded
+  6  | HubSpot creates the engagement ITSELF (outgoingCall with createEngagement: true)
+     | -- so there is deliberately NO server-side call-log write for HubSpot here,
+     |    which is what stops the call being logged twice.
+</pre>
+
+<div class="callout good">
+<p><strong>This is the best-designed part of the module.</strong> One bridge, per-CRM adapters, the host SDK
+where the provider offers one, and an explicit decision about <em>who</em> logs the call so it is not logged
+twice. <strong>Extend this pattern; do not replace it.</strong> Zoho and Teams adapters already follow it.</p>
+<p>The one thing to add: the adapter set (3) is smaller than the connector set (7) and much smaller than the
+extension's registry (47). Section 6.2 makes that difference visible rather than something a customer
+discovers.</p>
+</div>
+
+<h3>3.3 F3 — Calling from any web page (browser extension) <span class="b b-grn">VERIFIED</span></h3>
+
+<pre>ANY WEB PAGE                     extension                        our web app
+     |                               |                                 |
+  1  | content.js + crm-registry.js are injected at document_idle on &lt;all_urls&gt;
+     |   registry: 47 CRMs in three declared tiers -
+     |     "deep-native" (we also have a server connector), "broad CRM coverage",
+     |     "support / helpdesk"
+     |   the registry only SCOPES detection to the content area to cut false
+     |     positives; an unlisted CRM still works via the generic scanner
+  2  | a phone number is detected and decorated
+     |------------------------------>| user clicks
+     |                     background.js (MV3 service worker)
+     |                       MCM_DIAL:
+     |                         n = normalize(number)            // strip to digits and +
+     |                         storage.session.lastDial = { tabId, digits: last10(n), at }
+     |                         origin = storage.sync.dialerOrigin || DEFAULT_ORIGIN
+     |                         openWindow('dialerWindowId',
+     |                            `${origin}/crm-widget?dial=${n}`, 480, 780)
+     |                         -- reuses ONE popup per purpose instead of stacking windows
+     |                               |-------------------------------->| /crm-widget
+  3  |                               |                        CrmBridge dials (as F2 step 4)
+  4  |                               |&lt;--------------------------------| MCM_CALL_ENDED
+     |                     routed back to the tab the call was dialled FROM,
+     |                     but only within CALL_NOTE_MAX_AGE_MS = 4 hours
+     |&lt;------------------------------| offer to add a call note
+</pre>
+
+<p><strong>Also handled:</strong> <code>MCM_SMS</code> opens the inbox composer pre-filled;
+<code>MCM_SAVE_CONTACT</code> opens the add-contact form pre-filled from the CRM page;
+<code>MCM_CRM_DETECTED</code> remembers which CRM the active tab is on. Matching uses the
+<strong>last 10 digits</strong>, so "+91 72638 40884" and "7263840884" are the same person.</p>
+
+<div class="callout warn">
+<p><strong>Two problems with this flow, neither of them in its logic.</strong></p>
+<ul>
+<li><strong>The origin is overridable from <code>chrome.storage.sync</code>.</strong> Anything that can write
+sync storage can point the dialler — and therefore the number being called and the session that answers it —
+at another host.</li>
+<li><strong>The last-10-digit rule is written here, and a different matching rule will be written on the
+server.</strong> Two rules for "is this the same person" produce two different answers. Section 6.3 makes it
+one rule, shared.</li>
+</ul>
+</div>
+
+<h3>3.4 F4 — Inbound screen-pop <span class="b b-amb">PARTLY VERIFIED</span></h3>
+
+<pre>  1  call arrives at the switch  ............................ not read for this book
+  2  the softphone shows the ringing call  .................. not read for this book
+  3  lookup:  GET /api/v1/hubspot/contact/:phonenumber
+                       -> HubspotController.findContactByPhone()
+                          *** NO CRMAuth ON THIS ROUTE ***
+                          every neighbouring HubSpot route has it; this one does not
+  4  the returned contact is shown beside the ringing call  . not read for this book
+</pre>
+
+<div class="callout warn">
+<p><strong>This is the weakest flow in the module and the one with the clearest security defect.</strong></p>
+<ul>
+<li>It exists for <strong>HubSpot only</strong>. Six connected providers have no lookup-by-phone route, so
+six of seven CRMs cannot screen-pop at all.</li>
+<li>The one route that exists is <strong>unauthenticated</strong>. It answers "who owns this phone number"
+to anyone who can reach it — a contact-disclosure and enumeration route.</li>
+<li><strong>The need is real:</strong> the pop has to happen before a session exists, which is presumably why
+the check was dropped. The correct answer is a <strong>signed, short-lived, single-purpose token minted by
+the platform for one ringing call</strong> — not an open route, and not a secret in a query string.</li>
+</ul>
+</div>
+
+<h3>3.5 F5 — Logging the call back to the CRM <span class="b b-amb">PARTLY VERIFIED</span></h3>
+
+<pre>  call ends
+     |
+     |-- HubSpot via the widget:  HubSpot logs it ITSELF (createEngagement: true)   [VERIFIED]
+     |
+     |-- every other path:  POST /api/crm/{provider}/create-call-log               [route VERIFIED,
+     |      -> CRMApiService.callCRMApi -> :3012 -> {Provider}Controller.createCallLog     body NOT read]
+     |         available for: HubSpot, Salesforce, Zoho, Pipedrive, Monday, EspoCRM, Odoo
+     |         NOT available for: Zendesk, Microsoft
+     |
+     |-- recording:  POST /api/v1/hubspot/upload-call-record                       [HubSpot ONLY]
+</pre>
+
+<div class="callout amber">
+<p><strong>What is missing from this flow is not a route — it is the guarantees around it.</strong>
+None of the following was found anywhere in the service: an <strong>idempotency key</strong>, so a retry
+cannot create a second call log; a <strong>queue</strong>, so the write is not attempted on the call path;
+a <strong>dead-letter</strong> with a replay action; or an <strong>audit row</strong> recording who wrote what
+and what the CRM answered. The circuit breaker and the retry policy exist, which is the hard half — the
+bookkeeping half does not.</p>
+<p><strong>And nothing ties the CRM record back to the call record.</strong> There is no shared interaction
+identifier on the write, so "this call in the CRM" and "this call in the report" can never be reconciled, and
+a disputed call log cannot be traced. That is the single most valuable field to add, and it is one field.</p>
+</div>
+
+<h3>3.6 F6 — The agentic CRM lookup <span class="b b-grn">VERIFIED (what exists)</span> <span class="b b-gry">PROPOSED (what is missing)</span></h3>
+
+<p>This is the feature the owner asked about specifically: an agent or a chatbot, mid-conversation, pulling
+the customer's details out of the connected CRM. <strong>Three of the four pieces are built.</strong></p>
+
+<h4>What exists and works — the tool-calling loop</h4>
+<pre>unified3-ai-service  (27 TypeScript files, Groq, Postgres, socket.io)
+
+  runAgentTurn({ assistant, accountId, messages, onToken })      src/services/agentTurn.ts
+    |
+  1 | tools = loadToolsForAssistant(assistant.id, accountId)
+    |    SELECT customTools JOIN assistantTools ON assistantTools.toolId = customTools.id
+    |    -- so a tool is EXPLICITLY assigned to an assistant; it is not ambient
+    |
+  2 | if (!tools.length) -> streamChat(...) and return
+    |    -- the common case pays NO extra latency and NO extra model call. Deliberate.
+    |
+  3 | toolDefs = tools.map(toToolDefinition)   // name, description, JSON-schema params
+    | toolByName = Map(name -> tool)
+    |
+  4 | for (round = 0; round &lt; MAX_TOOL_ROUNDS; round++) {
+    |     { content, toolCalls } = completeChatWithTools(messages, model, temperature, toolDefs)
+    |     if (!toolCalls.length) -> deliver `content` as-is and stop
+    |                               (deliberately NOT a second model call)
+    |     for each toolCall:
+    |         executeCustomTool(tool, args)                      src/services/toolExecutor.ts
+    |            - TIMEOUT_MS = 8000
+    |            - MAX_RESPONSE_CHARS = 4000
+    |            - isBlockedHostname(): localhost, 127./ 10./ 172.16-31./ 192.168./
+    |                                   169.254./ ::1 / fe80:   -&gt; SSRF blocklist
+    |            - NEVER THROWS: a failure becomes { ok:false, content } which is fed
+    |              back to the model, so the bot says "I couldn't reach that"
+    |              instead of the turn dying
+    |         push the result into `messages` and loop
+    | }
+</pre>
+
+<div class="callout good">
+<p><strong>This is real, careful agentic engineering.</strong> Explicit tool assignment, a bounded loop, a
+timeout, a response cap, an SSRF blocklist written with a comment explaining exactly why, and a failure mode
+that degrades into an honest sentence instead of an error. <strong>Book 2 owns this and must not weaken
+it.</strong></p>
+</div>
+
+<h4>What exists but is switched off — the native CRM tool bridge</h4>
+<pre>composio-connector   /var/www/prod/composio-connector/index.js   (366 lines, 127.0.0.1:3016)
+
+  COMPOSIO_CRMS = { hubspot -> toolkit "hubspot",  salesforce -> toolkit "salesforce" }
+  stored CRM type is prefixed:  COMPOSIO_HUBSPOT, COMPOSIO_SALESFORCE
+
+  GET  /api/v1/composio/catalog          -> { configured, catalog[{ key, toolkit, ready }] }
+  POST /api/v1/composio/initiate         -> asks Composio for a connect URL,
+                                            callback_url = unified.../integration?composio_app=...
+  POST /api/v1/composio/finalize         -> stores the connected account as a CrmToken with
+                                            domain `composio:&lt;toolkit&gt;` and
+                                            tokenInfo { provider:"composio", app, toolkit,
+                                                        connectedAccountId }
+  POST /api/v1/composio/create-contact   -> proxied Composio action
+  POST /api/v1/composio/create-call-log  -> proxied Composio action
+
+  *** MEASURED ON 181, 22 Sep: COMPOSIO_API_KEY is NOT SET. ***
+      Neither is COMPOSIO_AUTHCFG_HUBSPOT nor COMPOSIO_AUTHCFG_SALESFORCE.
+      The file's own guard then makes every endpoint answer:
+          503 "Composio is not configured yet (missing COMPOSIO_API_KEY)."
+      Control: the same .env does contain PORT and MONGO settings, so the file is
+      present and readable - the absence of the key is real, not a read failure.
+      The process log shows only startup lines: it has served no real traffic.
+</pre>
+
+<h4>What does not exist — the CRM tools themselves</h4>
+<div class="callout warn">
+<p>There is a tool-calling loop. There is a bridge to a hosted tool catalogue. <strong>There is no tool that
+says "find the caller on this call in this tenant's CRM".</strong> Specifically, none of these exists:</p>
+<ul>
+<li>A CRM tool catalogue the assistant can be given — <em>find_contact, get_contact_history, get_open_deals,
+create_note, create_task, update_contact</em>.</li>
+<li>A <strong>permission layer</strong>. Today a tool is a URL and a JSON schema. Nothing expresses "this
+assistant may read contacts but not write them", or "only for this tenant".</li>
+<li>A <strong>tenant binding on the tool call</strong>. <code>executeCustomTool</code> does an HTTP request
+with model-supplied arguments; the tenant is whatever the configured URL happens to encode.</li>
+<li><strong>Redaction.</strong> CRM records hold personal data; nothing decides what a model may see.</li>
+<li>An <strong>audit row</strong> for "the assistant read this customer's record".</li>
+</ul>
+<p>And the picker that chooses which CRM an AI agent uses — <code>crm-options.ts</code> — recognises
+<strong>only <code>HUBSPOT</code> and <code>MONDAY</code></strong>, filtering on
+<code>is_connected === true</code>. A tenant connected to Zoho or Salesforce cannot attach it to an AI agent
+at all.</p>
+</div>
+
+<h3>3.7 F7 — Inbound changes from the CRM <span class="b b-amb">PARTLY VERIFIED</span></h3>
+<pre>  provider -> POST /api/v1/{provider}/webhook         5 providers: HubSpot, Salesforce,
+                                                      Zoho, Pipedrive, Monday (2 mounts)
+     - no CRMAuth on these, which is correct for a webhook
+     - SIGNATURE VERIFICATION: *** NOT READ. The handlers were not opened. ***
+       They may verify correctly. This is listed as unknown, not as absent.
+     - Zendesk's webhook DOES carry CRMAuth, which a webhook cannot satisfy,
+       so that route is either dead or bypassed. One look will settle it.
+     - POST /api/v1/zoho/renew-webhooks has no auth and changes state.
+       Zoho webhooks expire, so this job must be MONITORED, not merely present.
+
+  Salesforce additionally polls:  src/cron/SalesforcePollingJob.ts   [exists, not read]
+</pre>
+
+<h2 id="s4">4. Defects, with evidence</h2>
+
+<table>
+<tr><th style="width:7%">ID</th><th style="width:22%">Defect</th><th style="width:36%">Evidence, and the control that makes it real</th><th>Effect</th></tr>
+
+<tr><td><strong>C-A</strong></td><td><strong>The integration service authenticates nothing</strong></td>
+<td><code>CRMAuth</code> reads <code>x-tenant-company_uuid</code>, <code>x-user-uuid</code>,
+<code>x-user-domain</code> and returns 401 only if one is <em>absent</em>. No token, no signature, no session
+lookup. <strong>Reachability measured 21 Sep:</strong> the port is filtered from outside (control: 443 and
+3306 open from the same host in the same minute), the firewall has dropped 3,212 packets, nginx has no route
+to it, and <code>default-api</code> sets the headers from the session. <strong>So: a design flaw resting on
+one firewall rule — not an open door</strong></td>
+<td>Remove that rule, expose the box differently, or run code anywhere on 181, and every tenant's CRM is
+readable, writable and disconnectable by setting one header</td></tr>
+
+<tr><td><strong>C-H</strong></td><td><strong>Customer OAuth tokens are stored in plain text</strong></td>
+<td>Searched the whole of <code>crm-integration-api</code> for <code>encrypt</code>, <code>decrypt</code>,
+<code>cipher</code> and <code>crypto.</code> — <strong>zero hits</strong>.
+<strong>Control:</strong> <code>accessToken</code> appears in 12 files, so the search reaches the code that
+handles tokens</td>
+<td>Anyone with read access to MongoDB has live access to every customer's HubSpot, Salesforce and Zoho
+account. This is the finding most likely to fail an enterprise security review</td></tr>
+
+<tr><td><strong>C-I</strong></td><td><strong><code>companyId</code> is optional on a CRM token</strong></td>
+<td><code>CrmTokenModel</code>: <code>companyId: { type: String, required: false }</code> while
+<code>userId</code> is <code>required: true</code></td>
+<td>A connection can exist with no tenant binding. This is the storage-level shape of the cross-tenant defect
+the owner already ruled on in D-2</td></tr>
+
+<tr><td><strong>C-E</strong></td><td><strong>Unauthenticated contact lookup by phone</strong></td>
+<td><code>GET /hubspot/contact/:phonenumber</code> carries no <code>CRMAuth</code>.
+<strong>Control:</strong> every neighbouring HubSpot route does</td>
+<td>Contact disclosure and phone-number enumeration</td></tr>
+
+<tr><td><strong>C-F</strong></td><td><strong>Six of seven OAuth start routes have no session</strong></td>
+<td>Only <code>/hubspot/auth</code> carries <code>CRMAuth</code>. <code>salesforce</code>, <code>monday</code>,
+<code>zoho</code>, <code>pipedrive</code>, <code>zendesk</code>, <code>ms_teams</code> do not. Nor does
+<code>POST /zoho/renew-webhooks</code>, which changes state</td>
+<td>A token cannot be bound to the company that asked for it, which is how a connection lands on the wrong
+tenant</td></tr>
+
+<tr><td><strong>C-J</strong></td><td><strong>The agentic CRM layer is inert</strong></td>
+<td><code>COMPOSIO_API_KEY</code> is not set on 181, nor are the two auth-config variables.
+<strong>Control:</strong> the same <code>.env</code> does carry PORT and MONGO settings, and the process log
+shows startup lines only</td>
+<td>Every Composio endpoint answers 503. The feature is built and switched off</td></tr>
+
+<tr><td><strong>C-K</strong></td><td><strong>AI agents can only be attached to two CRMs</strong></td>
+<td><code>crm-options.ts</code> maps <code>HUBSPOT</code> and <code>MONDAY</code> and nothing else</td>
+<td>A tenant on Zoho or Salesforce cannot use the agentic feature at all, even once C-J is fixed</td></tr>
+
+<tr><td><strong>C-L</strong></td><td><strong>No idempotency, queue, dead-letter or audit on CRM writes</strong></td>
+<td>None found in the service. <strong>Control:</strong> the circuit breaker and retry policy <em>are</em>
+there, so the service is not simply unfinished — this part was not built</td>
+<td>A retry can double-log a call; a failed write is invisible; a disputed write cannot be traced</td></tr>
+
+<tr><td><strong>C-M</strong></td><td><strong>No shared identifier between a call and its CRM record</strong></td>
+<td>No interaction identifier on any call-log route</td>
+<td>The CRM and the reports can never be reconciled</td></tr>
+
+<tr><td><strong>C-C</strong></td><td><strong>Three connectors exist only on the live server</strong></td>
+<td><code>espocrm</code> 364 lines, <code>odoo</code> 384, <code>msteams</code> 492 — each a single
+<code>index.js</code>, none a git repository, <strong>0 matches</strong> in source on 215.
+<strong>Control:</strong> the same search finds <code>crm-integration-api</code> three times</td>
+<td>Live Connect buttons drive code with no history, no review and no backup</td></tr>
+
+<tr><td><strong>C-G</strong></td><td><strong>Extension source is in neither repository</strong></td>
+<td>0 matches for its own registry constant. <strong>Control:</strong> the same search finds it inside the
+published zip. It also asks for <code>&lt;all_urls&gt;</code> and its dialler origin is overridable from
+extension storage</td>
+<td>A security fix cannot reach anyone who already installed it, because a zip has no update channel</td></tr>
+
+<tr><td><strong>C-N</strong></td><td><strong>Fourteen systems named, seven have a connector</strong></td>
+<td><code>integration/constant.ts</code> names 14; the route table supports 7; a hand-maintained
+<code>comingSoon</code> flag is the only thing separating them</td>
+<td>The screen promises what the backend cannot do, and correctness depends on somebody remembering</td></tr>
+
+<tr><td><strong>C-O</strong></td><td><strong>Webhook signature verification is unknown</strong></td>
+<td>The five webhook handlers were <strong>not opened</strong>. Listed as unread, not as absent</td>
+<td>If absent, a forged webhook writes into a customer's CRM. Must be established before anything else is
+decided about it</td></tr>
+</table>
+
+<h2 id="s5">5. Benchmark — what enterprise CRM integration is expected to be</h2>
+
+<p>Anchored where possible on <code>docs/genesys-cloud-reference.md</code>, which was extracted from the
+reference product's own specification rather than from memory. Where a row is a general enterprise
+expectation rather than a verified reference-product behaviour, it says so. <strong>Rival names stay in this
+document and never appear in product text or code comments.</strong></p>
+
+<table>
+<tr><th>Capability</th><th>Expected</th><th>Us today</th></tr>
+<tr><td><strong>Embedded softphone inside the CRM</strong></td><td>Standard</td><td><span class="b b-grn">YES</span> — widget + official HubSpot SDK</td></tr>
+<tr><td><strong>Click-to-call anywhere in the browser</strong></td><td>Standard</td><td><span class="b b-grn">AHEAD</span> — 47 CRMs recognised</td></tr>
+<tr><td>Screen-pop on inbound, matched contact</td><td>Standard</td><td><span class="b b-amb">HubSpot only, unauthenticated</span></td></tr>
+<tr><td>Automatic activity logging</td><td>Standard</td><td><span class="b b-amb">7 providers, no idempotency</span></td></tr>
+<tr><td>Recording and transcript attached to the record</td><td>Standard</td><td><span class="b b-red">HubSpot recording only; no transcript anywhere</span></td></tr>
+<tr><td><strong>A conversation model rich enough to explain itself</strong> — the reference product's <code>Conversation</code> holds many <code>Participant</code>s, each with its media, and its <code>disconnectType</code> distinguishes <code>endpoint.donotdisturb</code>, <code>transfer.noanswer</code>, <code>transfer.notavailable</code>, <code>transfer.forward</code>, <code>transport.failure</code>, <code>spam</code>, <code>peer</code> and more</td><td>Standard at enterprise tier</td><td><span class="b b-red">NO</span> — the reference document's own verdict is that we collapse everything to success/fail, which is why we cannot answer "why did we lose that call" and why a CRM activity cannot carry a real outcome</td></tr>
+<tr><td><strong>Real-time by subscription, not polling</strong> — the reference product uses a websocket channel plus topic subscription</td><td>Standard</td><td><span class="b b-amb">Sockets exist; the CRM lane does not use them</span></td></tr>
+<tr><td><strong>Permission strings of the form <code>domain:entity:action</code>, with <code>self</code> and <code>other</code> as separate permissions</strong> — the reference product has 1,430 of them across 72 domains, and distinguishes e.g. <code>selfEdit</code> from <code>edit</code></td><td>Standard</td><td><span class="b b-red">NO</span> — and this is <em>exactly</em> the model D-2 needs. "See my own CRM connection" and "see anyone's" must be two permissions, not one</td></tr>
+<tr><td><strong>Divisions</strong> — a role is granted per division, so "supervisor" means supervisor <em>of a division</em>; entitlement and permission are one system</td><td>Enterprise tier</td><td><span class="b b-red">NO</span> — the reference document records three stray mentions and no concept</td></tr>
+<tr><td>Bi-directional contact sync with dedupe and conflict rules</td><td>Standard</td><td><span class="b b-red">Promised on screen; only Monday has a route</span></td></tr>
+<tr><td>Custom field mapping per tenant</td><td>Standard</td><td><span class="b b-red">NO</span></td></tr>
+<tr><td>Integration health: connected, last sync, last failure, token expiry</td><td>Standard</td><td><span class="b b-amb">BUILT, NOT MERGED</span> — <code>src/lib/integration-health.ts</code></td></tr>
+<tr><td>Admin visibility and revocation of every connection</td><td>Standard</td><td><span class="b b-red">NO</span></td></tr>
+<tr><td>Sandbox / test mode</td><td>Standard</td><td><span class="b b-red">NO</span></td></tr>
+<tr><td><strong>Agentic CRM access from chat and voice</strong></td><td>The current competitive frontier</td><td><span class="b b-amb">Machinery built, switched off</span></td></tr>
+<tr><td>Marketplace listing in the CRM's own app store</td><td>Standard for a serious integration</td><td><span class="b b-red">NO</span> — and it is how customers actually find these</td></tr>
+</table>
+
+<div class="callout">
+<p><strong>The honest competitive read.</strong> On <em>reach</em> — how many CRMs a user can click-to-call
+from — we are ahead of where a new entrant would be, because of the extension. On <em>depth</em> — what
+happens to the call afterwards, and whether an administrator can govern it — we are behind, and the gap is
+made of exactly three things: <strong>a conversation model with real outcomes, a permission model with
+self-versus-other, and the bookkeeping around writes.</strong> None of the three is a large build. All three
+are currently invisible to anyone looking at a feature list, which is why they have not been built.</p>
+</div>
+
+<h2 id="s6">6. Target architecture</h2>
+
+<h3>6.1 Shape</h3>
+<pre>  CRM page          Extension            Chat / chatbot / AI voice        Zapier / partners
+  (widget iframe)   (47 CRMs)            (Book 2 owns the model)          (public API)
+        |                |                          |                            |
+        |  host SDK      |  MCM_DIAL                |  tool call                 |  OAuth / API key
+        v                v                          v                            v
+  +-------------------------------------------------------------------------------------+
+  |                    default-api  /api/crm/*   (session-authenticated)                 |
+  |                    PUBLIC API /v1/*          (scoped tokens, rate limits)            |
+  +-----------------------------------+-------------------------------------------------+
+                                      |  signed service-to-service token  (fixes C-A)
+                                      v
+  +-------------------------------------------------------------------------------------+
+  |  crm-integration-api    KEEP AND HARDEN - do not rewrite                             |
+  |                                                                                      |
+  |   identity      verifyServiceToken() -> { tenant_uuid, user_uuid, role, scopes }     |
+  |   registry      AdapterRegistry: provider -> adapter, with DECLARED capabilities     |
+  |   tokens        TokenVault: envelope-encrypted at rest, refresh, revoke  (fixes C-H) |
+  |   matching      ContactMatcher: ONE phone rule, shared with the extension (C-3.3)    |
+  |   writes        WriteQueue: idempotency key, backoff, dead-letter, replay  (fixes C-L)|
+  |   audit         every attempt and result -> the interaction event stream             |
+  |   resilience    opossum breaker + axios-retry           (ALREADY THERE - keep)       |
+  |   tools         CrmToolProvider: the agentic tool catalogue  (fixes C-J, the seam)   |
+  +----+--------------------------+--------------------------+-------------------------+
+       |                          |                          |
+       v                          v                          v
+   HubSpot  Zoho  Salesforce   EspoCRM  Odoo  MS Teams    interaction event stream
+   Pipedrive  Monday  Zendesk  (fold the 3 loose          (owned by the reporting
+                                connectors in here)        team - one shared id)
+</pre>
+
+<h3>6.2 The adapter contract — and the thing that keeps the screens honest</h3>
+<pre>interface CrmAdapter {
+  readonly provider: string;
+  readonly capabilities: Capability[];   // DECLARED. The integration screen renders THIS.
+
+  authUrl(ctx, redirectUri): string;      exchangeCode(ctx, code): TokenSet;
+  refresh(ctx, tokens): TokenSet;         revoke(ctx, tokens): void;
+  health(ctx): { connected, lastSyncAt, lastError, tokenExpiresAt };
+
+  findByPhone(ctx, e164): Contact[];      // screen-pop, and the agentic find_contact tool
+  getContact(ctx, externalId): Contact;
+  upsertContact(ctx, contact, idempotencyKey): Contact;
+  searchContacts(ctx, query, cursor): Page&lt;Contact&gt;;
+
+  logCall(ctx, call: CallActivity, idempotencyKey): ExternalRef;
+  attachRecording?(ctx, ref, recording): void;
+  attachTranscript?(ctx, ref, transcript): void;
+
+  verifyWebhook(ctx, headers, rawBody): boolean;   // MANDATORY. Never return true blindly.
+  parseWebhook(ctx, rawBody): CrmEvent[];
+}
+
+type Capability = "contacts.read" | "contacts.write" | "contacts.delete"
+                | "calls.log" | "calls.recording" | "calls.transcript"
+                | "clickToCall" | "screenPop" | "twoWaySync" | "customFields";
+</pre>
+<p><strong>Why <code>capabilities</code> matters more than it looks.</strong> Today fourteen systems are
+named on screen and a human-maintained flag decides which ones look ready. With declared capabilities, the
+screen renders what the adapter says it can do: HubSpot declares <code>calls.recording</code>, Zoho does not,
+so the Zoho screen never offers to attach a recording and <strong>nobody has to remember to hide it.</strong>
+C-N stops being a thing that can recur.</p>
+
+<h3>6.3 The canonical model, and the one matching rule</h3>
+<pre>Contact      { id, externalId, provider, firstName, lastName, company, title,
+               phones:[{ e164, raw, type, primary }], emails:[{ address, type, primary }],
+               ownerExternalId, tags[], custom{}, updatedAt, sourceOfTruth }
+
+CallActivity { interactionId,        // &lt;-- fixes C-M. One id shared with the call record.
+               direction, startedAt, endedAt, talkSeconds, outcome,
+               agent:{ id, name, email }, contactExternalId, dealExternalId?,
+               did, callerNumber, recordingUrl?, transcriptUrl?, notes?, dispositionCode? }
+</pre>
+<table>
+<tr><th>Rule</th><th>Detail</th></tr>
+<tr><td><strong>One phone-matching rule</strong></td><td>Normalise to E.164, fall back to the <strong>last 9 digits</strong>. Written once in <code>ContactMatcher</code> and <strong>shared with the extension</strong>, which today has its own last-10 rule</td></tr>
+<tr><td>Multiple matches</td><td>Return all, ranked by last activity. <strong>Never silently pick one</strong></td></tr>
+<tr><td>No match</td><td>Offer to create. Never create silently on an inbound call</td></tr>
+<tr><td>Source of truth</td><td>Per field, per tenant. Default: the CRM wins for contact identity, we win for call activity</td></tr>
+<tr><td>Outcome</td><td>Carry a <strong>real</strong> disconnect reason, not success/fail — see the benchmark row on the conversation model. It is what makes a CRM activity worth reading</td></tr>
+</table>
+
+<h3 id="s64">6.4 The agentic contract — the seam with Book 2 <span class="b b-gry">PROPOSED</span></h3>
+
+<div class="callout vio">
+<p><strong>This subsection and section 6.3 of Book 2 are the same contract written twice on purpose.</strong>
+Both companies must be able to read their own book and build a half that fits.</p>
+</div>
+
+<pre>WHO OWNS WHAT
+  Book 2 (AI)   the loop, the sandbox, the assistant-to-tool assignment, the redaction filter
+  Book 1 (CRM)  the tool catalogue, the tenant binding, the permission check, the audit row
+
+THE TOOL CATALOGUE  -  crm-integration-api exposes, per connected provider:
+
+  find_contact            { phone? , email?, name? }      -> Contact[]  (ranked, capped at 5)
+  get_contact_summary     { externalId }                  -> profile + last 5 activities
+  get_open_deals          { externalId }                  -> deals with stage and value
+  create_note             { externalId, body }            -> ExternalRef      [WRITE]
+  create_task             { externalId, title, dueAt }    -> ExternalRef      [WRITE]
+  update_contact          { externalId, fields }          -> Contact          [WRITE]
+
+  Each is generated FROM the adapter's declared capabilities, so a provider without
+  contacts.write simply does not offer the three write tools. No hand maintenance.
+
+HOW A CALL IS MADE SAFE  -  four checks, all on OUR side of the seam:
+
+  1 TENANT BINDING     the AI service calls the tool endpoint with the SIGNED SERVICE
+                       TOKEN from 6.1, never a URL that encodes a tenant.
+                       *** The tenant comes from the token, never from the model. ***
+                       A model cannot ask for another tenant because it has no way to say one.
+
+  2 PERMISSION         crm_tool_grant: (tenant, assistant_uuid, provider, tool, mode)
+                       mode = read | write.  Default: READ ONLY.
+                       A write tool requires an explicit grant AND, for a customer-facing
+                       chatbot, a human confirmation step - the bot proposes, the agent commits.
+
+  3 REDACTION          the adapter returns a Contact; a per-tenant field policy decides what
+                       leaves for the model. Default: never send full card numbers, national
+                       identifiers, or free-text note bodies older than N days.
+
+  4 AUDIT              every tool call writes crm.tool_invoked / crm.tool_result into the
+                       interaction event stream: tenant, assistant, tool, args-hash,
+                       matched record, outcome, latency.  "The bot read this customer's
+                       record" must be answerable.
+
+RATE AND COST
+  per tenant per minute, and per conversation. A model in a loop must not become a
+  provider-API bill or a rate-limit ban on the customer's own CRM account.
+
+WHAT THE MODEL NEVER GETS
+  the provider tokens, the tenant id as an argument, a raw URL, or a tool that was not
+  explicitly granted to that assistant.
+</pre>
+
+<div class="callout amber">
+<p><strong>Two routes to the same feature, and the recommendation.</strong></p>
+<p><strong>(a) Native tools</strong> — we implement the six tools above on our own adapters.
+More work; no third-party dependency; works for all seven providers; we own the data path.</p>
+<p><strong>(b) Composio</strong> — the bridge already written, switched on with an API key. Far less work;
+a very large tool catalogue for free; but it is a <strong>hosted third party that would hold customer CRM
+credentials</strong>, and its connector currently covers two providers.</p>
+<p><strong>Recommendation: (a) for the six tools above, on HubSpot and Zoho first; keep (b) as an optional,
+clearly-labelled accelerator for providers we have not built natively.</strong> The deciding argument is not
+effort — it is that route (b) puts a customer's CRM credentials in a third party, and that is a decision for
+the owner and a disclosure to the customer, not an implementation detail. <strong>It is question 3 in
+section 8.</strong></p>
+</div>
+
+<h2 id="s7">7. Build scope</h2>
+<p><span class="b b-red">P0</span> blocks launch or another team &nbsp;
+<span class="b b-amb">P1</span> needed to be credible &nbsp;
+<span class="b b-gry">P2</span> can follow. No durations. Every item names its test <strong>and its
+control</strong> — an item whose control is not also run has not been proven.</p>
+
+<table>
+<tr><th style="width:6%">ID</th><th style="width:9%">Pri</th><th style="width:37%">Build</th><th>Test, and the control</th></tr>
+
+<tr><td><strong>K1</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Recover the unversioned code</strong> — the three loose connectors and the browser extension —
+into version control before changing a line. If no source exists, the deployed artefact <em>is</em> the source:
+commit it and record that fact</td>
+<td>Committed source builds to a byte-identical artefact, or the difference is explained.
+<strong>Control:</strong> a deliberate one-character change produces a different artefact</td></tr>
+
+<tr><td><strong>K2</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Encrypt the token vault</strong> (C-H). Envelope encryption, key in the platform's existing secret
+store, rotation procedure, and a migration that re-encrypts what is already there</td>
+<td>A row read directly from MongoDB is unreadable without the key. <strong>Control:</strong> the application
+still connects, refreshes and revokes normally</td></tr>
+
+<tr><td><strong>K3</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Give the service a real identity</strong> (C-A). Replace <code>CRMAuth</code> with a verified
+signed service token. <strong>Two-step rollout, and the order is not optional:</strong> callers start sending
+it first (behaviour unchanged), then the receiver logs would-be refusals until the count is zero for a full
+day of real traffic, then enforces. Also in this item: make <code>companyId</code> required (C-I), bring the
+six loose <code>/auth</code> routes and <code>renew-webhooks</code> under it (C-F), and settle the webhook
+signature question (C-O)</td>
+<td>A user in company A cannot read, write, modify or disconnect company B's connection on <strong>any</strong>
+of the 105 routes. <strong>Control:</strong> they can still do all four to their own.
+<strong>Second control:</strong> reads and writes are run and reported <em>separately</em> — a locked-down
+read does not mean a locked-down write, and that is exactly how this was missed before</td></tr>
+
+<tr><td><strong>K4</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Fix the screen-pop route</strong> (C-E). A signed, short-lived, single-purpose token minted by the
+platform for one ringing call. Not an open route; not a secret in a query string</td>
+<td>The route refuses with no token, an expired token, or a token for a different call.
+<strong>Control:</strong> a valid token for a genuinely ringing call succeeds</td></tr>
+
+<tr><td><strong>K5</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Bind every service to loopback.</strong> The older services listen on all interfaces and only the
+firewall stops them; the newer ones already bind to <code>127.0.0.1</code>. One line each</td>
+<td>From outside, every application port is closed. <strong>Control:</strong> the application still works
+through the web server, and 443 is still open from the same host in the same minute</td></tr>
+
+<tr><td><strong>K6</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Merge what is already built:</strong> the private-CRM work (41 commits, the D-2 decision) and
+<code>integration-health.ts</code>. Review and merge; do not rewrite</td>
+<td>A colleague cannot see or disconnect another person's integration on the live site.
+<strong>Control:</strong> they can still manage their own</td></tr>
+
+<tr><td><strong>K7</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>The adapter registry with declared capabilities</strong> (6.2), and fold the three loose
+connectors into it. The integration screens render capabilities instead of a hand-kept flag (C-N)</td>
+<td>No integration screen offers an action the adapter has not declared. <strong>Control:</strong> removing a
+capability from an adapter removes exactly that control from the screen, and nothing else</td></tr>
+
+<tr><td><strong>K8</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>The write path with guarantees</strong> (C-L, C-M): idempotency key
+<code>{tenant}:{interactionId}:{operation}</code>, a queue off the call path, backoff, dead-letter with a
+customer-visible replay, an audit row, and <strong><code>interactionId</code> on every write</strong></td>
+<td>A replayed write creates no second call log, and the CRM record carries the same id as the call record.
+<strong>Control:</strong> a first write does create one, and a failed write produces a row marked failed —
+an absent row would make failures invisible</td></tr>
+
+<tr><td><strong>K9</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Prove HubSpot end to end:</strong> connect, refresh, outbound from the CRM, inbound pop, logged
+against the right contact with the right direction and duration, recording attached, disconnect</td>
+<td>A real call appears against the right contact. <strong>Control:</strong> after disconnecting, the same
+call writes <strong>nothing</strong> — checked in HubSpot, not in our logs</td></tr>
+
+<tr><td><strong>K10</strong></td><td><span class="b b-red">P0</span></td>
+<td><strong>Prove Zoho end to end.</strong> Same checklist, plus the datacentre routing and contact dedupe
+restored on 19 September, which are recent changes and need their own test</td>
+<td>A call appears against the right contact in a <strong>European</strong> Zoho account.
+<strong>Control:</strong> the same in a <code>.com</code> account, so a pass is not an accident of one
+datacentre</td></tr>
+
+<tr><td><strong>K11</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>The agentic CRM tool catalogue</strong> (6.4, C-J, C-K): the six tools, generated from declared
+capabilities, with tenant binding from the service token, the <code>crm_tool_grant</code> permission table
+defaulting to read-only, the redaction policy, and the audit rows. <strong>Extend
+<code>crm-options.ts</code> to every connected provider, not two</strong></td>
+<td>A chatbot asked "who is this caller and what are their open deals" answers correctly from the tenant's own
+CRM. <strong>Control one:</strong> the same assistant in another tenant gets that tenant's data, never this
+one's. <strong>Control two:</strong> with the grant removed the tool is not offered to the model at all, and
+the bot says it cannot look that up rather than inventing an answer</td></tr>
+
+<tr><td><strong>K12</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>Screen-pop and logging for the remaining providers</strong> — <code>findByPhone</code> and
+<code>logCall</code> on every adapter that declares the capability</td>
+<td>A Zoho inbound call pops the right contact. <strong>Control:</strong> a provider that does not declare
+<code>screenPop</code> shows no pop and no error</td></tr>
+
+<tr><td><strong>K13</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>Integration health and admin visibility</strong> — connected, last sync, last failure, token
+expiry, dead-letter depth, plus an administrator view of every connection in the tenant with revocation</td>
+<td>Revoking access at the provider shows an error on the health screen within one sync cycle.
+<strong>Control:</strong> a working integration shows healthy in the same view, so the screen is not simply
+red for everyone</td></tr>
+
+<tr><td><strong>K14</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>Secure and publish the extension:</strong> pin the dialler origin to an allow-list, narrow
+<code>&lt;all_urls&gt;</code> towards <code>activeTab</code> plus per-site opt-in, make it a client of the
+public API with no privileged path, share the one matching rule, and publish to the Chrome Web Store so
+updates reach existing installs</td>
+<td>The store build dials from a CRM page. <strong>Control:</strong> signed out it prompts to sign in rather
+than failing silently or dialling anyway; and an attempt to move the origin via extension storage is refused
+or confirmed by the user</td></tr>
+
+<tr><td><strong>K15</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>Adopt <code>domain:entity:action</code> permissions with <code>self</code> and
+<code>other</code> separated</strong>, starting with the CRM lane — <code>integration:connection:selfEdit</code>
+versus <code>integration:connection:edit</code>. This is the reference product's model and it is what D-2
+actually needs</td>
+<td>A colleague cannot see or disconnect another person's connection; an administrator can.
+<strong>Control:</strong> the same user can still manage their own, and the two permissions can be granted
+independently</td></tr>
+
+<tr><td><strong>K16</strong></td><td><span class="b b-amb">P1</span></td>
+<td><strong>Two-way contact sync with dedupe and conflict rules</strong>, for the providers that declare
+<code>twoWaySync</code> — <em>and honestly label it off for those that do not.</em> The settings screen
+already promises it</td>
+<td>A contact edited in the CRM appears here, and the reverse, without duplicating.
+<strong>Control:</strong> the same edit made twice produces one record, not two</td></tr>
+
+<tr><td><strong>K17</strong></td><td><span class="b b-gry">P2</span></td>
+<td>Custom field mapping per tenant; sandbox/test mode; marketplace listings in the CRM app stores</td>
+<td>Per item</td></tr>
+
+<tr><td><strong>K18</strong></td><td><span class="b b-gry">P2</span></td>
+<td>Providers beyond the two proven. <strong>Named so the vendor declines consistently</strong> — the adapter
+registry is what makes them additive rather than another bespoke service</td>
+<td>—</td></tr>
+</table>
+
+<h3>7.1 Order of work</h3>
+<pre>K1  recover the unversioned code      )  start together; neither depends on anything
+K5  bind services to loopback         )
+      |
+K2  encrypt the token vault
+      |
+K3  real service identity  ----  everything below waits on this
+      |
+K6  merge what is already built   ·   K4  fix the screen-pop route
+      |
+K7  adapter registry + declared capabilities
+      |
+K8  write path with guarantees (idempotency, queue, audit, interactionId)
+      |
+K9  HubSpot end to end    ·    K10  Zoho end to end
+      |
+K11 agentic CRM tools   &lt;-- needs Book 2's loop, which already exists
+K12 pop + logging for the rest   ·   K13  health and admin visibility
+K14 extension     ·    K15  self-vs-other permissions    ·    K16  two-way sync
+      |
+K17 · K18   out of version one
+</pre>
+
+<h3>7.2 Definition of done — every item, no exceptions</h3>
+<ol>
+<li>On a <strong>named branch pushed to the remote</strong>.</li>
+<li>Automated tests pass, <strong>including the named control</strong>.</li>
+<li><strong>Security review of the tenant boundary, by someone who did not build it.</strong> Not optional in
+this module.</li>
+<li><strong>An independent auditor, not the builder, retested it</strong>, and recorded the evidence and the
+host it came from.</li>
+<li>Every screen affected is honest, or carries the existing label — and <strong>a label is never removed in
+the same change as the fix</strong>.</li>
+<li>Plain-English handover for the owner.</li>
+<li><strong>The owner's developer deploys.</strong> Not the vendor.</li>
+</ol>
+<p>Every cross-tenant item shows <strong>reads and writes tested separately</strong>. The owner's D-2 note
+exists because that was not done once already.</p>
+
+<h2 id="s8">8. What we need, and what was not verified</h2>
+
+<h3>8.1 Decisions we need from the owner</h3>
+<table>
+<tr><th style="width:5%">#</th><th style="width:38%">Question</th><th>Why it blocks, and the recommendation</th></tr>
+<tr><td>1</td><td><strong>Confirm HubSpot and Zoho as the two for version one</strong></td><td>The evidence supports it — HubSpot has the dialler, the recording upload and the pop; Zoho was maintained on 19 September. Everything else gets an honest capability label</td></tr>
+<tr><td>2</td><td><strong>Which CRM accounts may we test against?</strong></td><td>Sandbox accounts for HubSpot and Zoho are needed. <strong>Writing test call logs into a real CRM is a real-world effect even on a staging platform</strong></td></tr>
+<tr><td>3</td><td><strong>Native agentic tools, or Composio?</strong></td><td>See 6.4. <strong>Recommendation: native for the six tools, Composio as a labelled accelerator.</strong> The deciding factor is that Composio would hold customer CRM credentials in a third party — an owner decision and a customer disclosure, not an implementation detail</td></tr>
+<tr><td>4</td><td><strong>May a chatbot <em>write</em> to a customer's CRM, or only read?</strong></td><td><strong>Recommendation: read by default; writes proposed by the bot and committed by a human.</strong> The design in 6.4 defaults to read-only either way</td></tr>
+<tr><td>5</td><td><strong>Is the extension already on the Chrome Web Store, and may we publish it?</strong></td><td>Publishing is a public act with a review process and a developer account. Also: <strong>does it really need access to every website?</strong> Narrowing is safer and changes its description</td></tr>
+<tr><td>6</td><td><strong>Do we adopt <code>domain:entity:action</code> permissions platform-wide, or only in this lane?</strong></td><td>Only doing it here leaves two permission systems. Doing it platform-wide is bigger than this module and touches other teams</td></tr>
+<tr><td>7</td><td><strong>Who is the independent auditor, and who is the security reviewer?</strong></td><td>Neither can be the vendor and neither can be the builder. Without both, the definition of done in 7.2 cannot be met at all</td></tr>
+</table>
+
+<h3>8.2 What was not verified</h3>
+<ul>
+<li><strong>No CRM was connected and no call was placed for this book.</strong> Everything is read from source
+on 215, from the running code and configuration on 181, or from the published extension package.
+The flows marked VERIFIED are verified <em>as code</em>, not as behaviour.</li>
+<li><strong>The webhook handlers were not opened.</strong> Signature verification may be correct. It is
+listed as unknown, not as absent, and settling it is inside K3.</li>
+<li><strong>Token refresh behaviour and the Salesforce polling job were not read.</strong></li>
+<li><strong>The extension's <code>content.js</code> (22,565 bytes) was not read line by line.</strong> What it
+reads from a page, and what leaves the browser, is unknown and is the first task inside K14.</li>
+<li><strong>The inbound screen-pop path above the lookup route was not read</strong> — how the ringing call
+reaches the lookup, and how the result is rendered, are marked as not read in flow F4 rather than guessed.</li>
+<li><strong>The three loose connectors were sized but not read.</strong> 364, 384 and 492 lines respectively.
+Their behaviour is unknown, which is itself a reason K1 comes first.</li>
+<li><strong>Composio's own API was not exercised</strong>, only our connector's source and configuration.</li>
+<li><strong>Reachability of port 3012 was measured on 21 September</strong>, not today. A firewall rule is one
+change away from being different; <strong>re-run it before relying on it</strong>, with the same control.</li>
+</ul>
+
+<hr>
+<p class="ev"><strong>End of Book 1.</strong> Written 22 September 2026 on server 215.
+Source of truth: <code>docs/WORKBOOK-BOOK1-CRM-2026-09-22.html</code> in
+<code>bideptart/mycountrymobile-web</code>. If this copy and the repository disagree, the repository is right.
+<strong>Read section 1.3 and 6.4 together with Book 2 section 6.3</strong> — they are one contract written
+twice, and if the two ever disagree, stop and raise it rather than choosing one.</p>
+
+</div>
+</body>
+</html>
