@@ -171,3 +171,43 @@ Python copy. Not built by this lane without the orchestrator assigning it.
 2. Is "chose exactly the factory value counts as following the company" acceptable (Zoom semantics)?
 3. Server preserves flags when a payload carries none (§4 i)?
 4. The 7 flagless tenants: told and asked, not backfilled (recommended).
+
+## 9 · Addendum (24 Sep, after the orchestrator's steer) — the build is smaller, and one new disagreement
+
+**The reference exists.** `CompanyPolicyService.seedNewUserSettings` (181 dist) stamps
+`generateDefaultGeneralSetting()` on every new person and then writes company `apply` rules and
+explicit values over it; `transcription` is not in the stamp — it is seeded only by
+`seedTranscriptionDefault` when a company rule applies or the caller chose, which is why 52 people
+carry it and 4,176 carry `recording`. **Make `recording` behave the same way: drop it from the stamp,
+seed it only from a company rule or an explicit choice.** One generator, one call site
+(`UserController` → `seedNewUserSettings`). This replaces §3.
+
+**Clearing the stamped rows is safe, checked:** no service reads the stamped prompt ids from the
+person's node — the router reads on-demand from the *company* section only
+(`company_on_demand_enabled`, 3910), default-api only *writes* the literal (`CommonHelper`,
+`DidController`), esl-manager and socket-api never mention the keys; person-side screens read
+`settings?.recording || {}` (`common-settings/automatic-call-recording`, `settings/general`) and
+tolerate absence. So §2's option (2) is no longer a workaround with side effects: a one-time,
+content-gated `JSON_REMOVE` of the recording node on rows byte-identical to the stamp (the
+fingerprint — 4,169 rows; the 3 genuine choices diverge and are untouched), one transaction, the
+removed nodes saved to a backup table first, reversible by re-stamping. **Then "absent = unchosen"
+holds in all three resolvers with no resolver change and no router change** — §2's `isStampedDefault`
+and the cross-lane router patch (§6) become unnecessary. The build is: §1 naming · §4 flag-blind
+writer · the seed change · the clear · tests · the real-call proof. Still gated on CA-B6b.
+
+**The new disagreement, reported not resolved.** With the person node absent, the router takes its
+pre-P1-9 shortcut: `if user_node is None and site_policy_section(...) is None: return
+company_recording_policy(db_name)` (3763). `company_recording_policy` (3690) **reads only
+`automatic.enabled/value` and never the rule flags.** So after the clear the switch records at all 13
+"record-all" tenants — including the 7 flagless and the 1 lock-only — while the server's cascade says
+`instruction = none` for those 8 and the screen would say "given to nobody". That is a fourth copy of
+the rule that disagrees with the other three; it is also exactly the pre-20-Sep behaviour (11.1 %
+missing that day). Which is right is the owner's: honour the admin's evident intent (they turned
+"record all" on) or honour the flags (they never pressed "Give this to everyone"). The design does not
+choose; it removes the shortcut only if the owner says the flags win, and in that case the fix is in
+P1-9's lane's file (§6) — otherwise nothing on the switch changes.
+
+**Numbers corrected per the orchestrator:** the stamp census is 4,169 / 3 / 3 / 3 by the two enabled
+flags (not a flat 4,172); the settings blob has nine top-level keys. The embedded mp3 ids appear as a
+literal in four places (`CommonHelper`, `didHelper:461`, `DidController:539, :1016`) — carried, not
+fixed here, not propagated.
