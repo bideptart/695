@@ -40,6 +40,18 @@ research and evidence; they no longer carry authoritative status.
 
 **Standing note for whoever eventually writes `att_xfer.lua`:** `attXferXML` in `fs-xml-api/internal/freeswitch/xmlcurl/dialplan/attxfer.go` already accepts an `xferDomain` parameter, threaded all the way from the HTTP handler — and never reads it. The tenant information is present and discarded, not absent. A script written against today's signature would look tenant-aware and not be, the same shape as `confMemberControl` and `__isConferenceOwnerUniqueId` before their fixes. The Go layer must pass `xferDomain` through to the script, and the script must check it, when this gets built.
 
+**Same shape, found by an AST pass (not grep) of `dialplan_service.py`, 24 Sep — a parameter list claiming a scoping the body does not perform:**
+
+| Function | Unused parameter | Verified |
+|---|---|---|
+| `lookup_did(did_number, company_uuid=None)` | `company_uuid` | Confirmed — resolves the DID globally, joins `companies` to discover the owner. Correct today (a DID is globally unique), a trap for a future caller who reasonably assumes passing `company_uuid` scopes the lookup |
+| `_queue_member_ring_actions(queue_id, db_name, company_uuid)` | `db_name` | Confirmed by reading the body directly, not taken from the report as given — the report named only `db_name` with no other parameters, which does not match the real 3-argument signature at the function's current line. Reconciled: `db_name` genuinely is unused; the report's phrasing was just terse, not wrong |
+| `c13_timezone(hours, site_uuid=None, company_uuid=None, db_name=None)` | `company_uuid` | New, found by this pass, not previously reported. `db_name` IS used for the real company-level lookup (`company_operational_hours(db_name)`) — so this function is tenant-aware, just via the parameter that doesn't share the misleading name |
+
+One candidate the same pass raised and dismissed after reading: `log_message(self, fmt, *args): pass` — a deliberate no-op override (silences a base class's request logging), not a tenant-scoping question. Said here so "the pass found 4, not 3" doesn't need re-checking by anyone else.
+
+Ran across the whole file: 195 function definitions, 4 candidates, 1 false positive, 3 real. Same fix as `xferDomain`: delete the unused parameter or make it do what its name promises, before it gets copied into new code that assumes it already works.
+
 Working files under `backend-patches/tenant-api/running/` and `backend-patches/esl-manager/`, `backend-patches/fs-xml-api/`, `backend-patches/conference-controls/`, `backend-patches/conference-controls-20260924/` in this repo. Do not edit `removeCallToConf` in `esl-manager` or the switch-side files above without reading this row first — see Q-8 for the one open question in this area.
 
 ---
