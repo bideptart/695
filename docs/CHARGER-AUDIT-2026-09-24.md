@@ -225,3 +225,130 @@ else. Not investigated.
 | `sendLowBalanceEmailAlertCron` watches `amount`, not `credits` | **CONFIRMED** (reads `["uuid","name","amount"]`) |
 
 Nothing in this audit is marked CONFIRMED on the builder's word alone.
+
+---
+
+## Re-audit, 24 Sep 2026 — head `d35ede6`
+
+**Target:** same branch, now `d35ede6` (`8c04f23` fixes, `d35ede6` handover). I checked the
+sha on `github-backup` and on the 215 working copy, and they match. I audited a fresh
+clone from the remote. **Freshness cutoff: 2026-09-24 14:40 UTC.** Same rules as before:
+181 was read only (`select`, `show`, `sha256sum`, a `mysqldump --single-transaction
+--skip-lock-tables` of three tables). All writes went to throwaway containers on 215
+(`audit2-*`, since removed, along with the data copy). Nothing was installed.
+**Scope drift: none.**
+
+### Headline
+
+**The builder fixed what was asked, and every fix holds under my own retest.**
+Dry-run on live is safe. **Enforce is safe for the charger itself.** What remains
+is outside the charger (the default-api top-up race) plus two monitoring gaps and
+three screen/UI gaps. None of them makes the charger take the wrong amount, but they
+should be decided before the owner relies on the numbers.
+
+### Suite
+
+| Check | Result (host 215) |
+|---|---|
+| Full suite, fresh `mysql:8.4.11` | **131 passed** |
+| Full suite, fresh `mysql:8.0` | **131 passed** |
+| Charger and installer files | **52 passed**: `test_option_a_charging.py` 47 + `test_install_charging.py` 5 |
+| Same 52 with 181's pymysql **1.0.2** | 52 passed |
+| **Control**: the same file against a dead port | 47 errors |
+| My mutations of the new fixes | 8 of 10 caught. **Survived:** M2 (the environment's `CHARGE_MODE=enforce` treated as `--apply`) and M4 (a one-person `enforce` row written into the DB by hand). The code handles both correctly; the builder's suite just doesn't pin them. My `test_v8_*` cases now do. |
+
+### Builder claims 1–11
+
+| # | Claim | Verdict | Evidence |
+|---|---|---|---|
+| 1 | One balance: credits first, then wallet, split recorded, refunds go back to the source | **CONFIRMED** | `test_v4_split_and_refund…`: credits 0.10 + wallet 1.000, call 0.25 → credits 0, wallet 0.850. The ledger carries `credits_micros`/`wallet_micros`/`unpaid_micros`/`priced_micros`. `--reverse --apply` restores exactly 0.10 / 1.000. Mutation M5 (no split): 7 fail. |
+| 2 | Never below zero; shortfall = ledger debt collected later; SMS clamp and plan upgrade can't wipe it | **CONFIRMED** | `test_v4_debt_survives…`: 5 calls on a $0.05 company → balances 0/0, debt 0.95. I replayed the SMS clamp (`greatest(credits,0)`) and a plan-upgrade overwrite (`credits=20`). The next tick printed "collected $0.9500" and left credits at 19.05. A second tick collected nothing more. `min(credits)` and `min(amount)` stayed ≥ 0. Mutation M6 (no recovery): 2 fail. Caveat R-4 below. |
+| 3 | Each row isolated: rolled back, retry count and reason, run continues, parked after 12, `--retry-failed --apply` | **CONFIRMED** | `test_v1_poison…`: the poisoned company is untouched and the healthy company is charged in the same tick, exit 3. `test_v5_…`: 12 ticks exit 3, then parked (`gave_up_at` set). Tick 13 exits **0**. `--status` shows "1 given up". Mutation M1: 2 fail. Caveat R-2. |
+| 4 | Nothing writes without `--apply`; the env file can only switch off; handover no longer sources it | **CONFIRMED** | `--reverse-all` with `CHARGE_MODE=enforce` and no `--apply`: checksums unchanged (control: with `--apply` it refunds). `--enroll`/`--mode` are refused (rc 2). The timer command under a dry-run switch, with and without `CHARGE_MODE=enforce`, leaves all 8 tables' checksums unchanged (control: under the enforce switch they change). HANDOVER has no `set -a`/`. /etc/default` (the grep's control: the same pattern finds the "never source" line). The env example has `CHARGE_MODE=` empty. |
+| 5 | Enforce needs two different people, stamps `charge_from` now, an earlier start is refused | **CONFIRMED** | I ran the real `--switch` command. One name → rc 2. A/A → rc 2. A/B without `--apply` → no row. With `--apply` → `charge_from` = DB now. A call 5 s before is not charged; a call after is. `--apply --from 2026-01-01` → rc 2 "REFUSED". Logged in `charge_switch_log`. A hand-written one-person enforce row runs as DRY RUN (`test_v8`). Caveat R-5. |
+| 6 | All companies charged by default, including new sign-ups; opt-out needs two people | **CONFIRMED** | `test_v1_company_created_after_switch…`: charged. The builder's f6 test plus mutation M9 (one-person opt-out honoured): 1 fails. `--opt-out all` is refused. |
+| 7 | Backup uses `--single-transaction --skip-lock-tables` | **CONFIRMED** | HANDOVER line 124. |
+| 8 | Handover paths fixed | **CONFIRMED** | I ran the HANDOVER's `rsync -aR …` into a sandbox. `schema/004-…`, `schema/007-…`, `schema/optional/` and `systemd/` all land where the next commands look. |
+| 9 | Only one company row is locked; the index is an optional separate migration | **CONFIRMED as worded, but the effect I reported persists until the index exists** | `test_v6`: while the charger holds its lock (by `id`), an update of **another** company **by id** goes straight through. The same update **by uuid** still times out at 2 s, because the app's own unindexed `where uuid=` scans into the locked row. The builder states this as known gap 3. The lock lasts milliseconds per call. `companies.uuid` is unique on 181 (84/84), so `lock_company`'s one-id rule holds. The optional index is `INPLACE, LOCK=NONE` with a 5 s `lock_wait_timeout`. |
+| 10 | Void refunds disabled this release; every run says NOT ACTIVE | **CONFIRMED** | It prints on every tick and in `--status`, both on the throwaway copy of 181 and in `test_v7`. |
+| 11 | Smaller points | **CONFIRMED**, one note | The price is re-read under lock (my stale-scan case now charges 0.50; mutation M7 caught). Re-priced rows are flagged every tick. A company deleted mid-run (hard or soft) → `company_gone`, nothing written (M8 caught). The timer has `[Install] WantedBy=timers.target` and HANDOVER enables it at the enforce step. The installer never calls `enable` (the fake-systemctl log shows only `daemon-reload`). **Double install then rollback:** live-copy hashes are unchanged and the charger files and units are removed, **but the second install's two `.bak-charging-*` files stay in `/opt`**. That is harmless clutter, not the exact pre-state. |
+
+### My old adversarial file: "4 pass, 10 fail — every failure is a fixed defect or a removed flag"
+
+**CONFIRMED, case by case** (`test_zz_audit_adversarial.py` against `d35ede6`):
+
+| Case | Now | Why |
+|---|---|---|
+| DB lock held elsewhere | pass | unchanged, still safe |
+| TZ host / TZ MySQL / `Z` and offset | pass ×3 | unchanged, still safe |
+| Two real timers, same lock dir | fail | uses the removed `--mode` (rc 2). Re-expressed as `test_v1_overlap…`, which **passes**: exactly $2.00 and 200 rows |
+| Re-rated after charge | fail | it is now **flagged** (my old assert recorded "no FLAG") |
+| Re-rated between scan and lock | fail | it now charges the locked 0.50 (the old assert recorded the stale 0.20) |
+| Hard-deleted mid-run | fail | now `company_gone`, nothing written |
+| Soft-deleted mid-run | fail | now `company_gone` |
+| NULL credits | fail | credits stay NULL, never go negative, and the shortfall is ledger debt (re-expressed, passes) |
+| Billings insert fails | fail | the run now continues, exit 3, and the healthy company is charged (re-expressed, passes) |
+| `--reverse-all` env enforce | fail | now stays dry (re-expressed with a control, passes) |
+| `--enroll` env enforce | fail | the flag is removed (rc 2) |
+| New company after enrol-all | fail | uses the removed `--enroll`. Re-expressed: a new company **is** charged |
+
+My new file `docs/charger-audit-2026-09-24/test_zz_audit_v2.py` has **19 cases, all passing on
+8.4.11 and 8.0, and the first 17 re-run with pymysql 1.0.2**. Cases named `_GAP` assert an open issue.
+
+### Dry-run on a fresh copy of live data
+
+The copy was taken at 2026-09-24 14:39:26 UTC with non-locking `mysqldump`. `schema/004` and `007` were applied, and I followed the HANDOVER sequence.
+
+| Step | Result | Checksums of all 8 tables |
+|---|---|---|
+| Timer command, no switch row | `REFUSED: the switch is not set`, rc 2 | unchanged |
+| `--switch dry-run --by auditor --apply` | switch row plus log row | **changed only** `charge_switch` and `charge_switch_log` (the control) |
+| Timer tick under the dry-run switch (from = now) | **WOULD DEBIT 0, $0.0000**, "void refunds: NOT ACTIVE" | unchanged |
+| One-off `--from` now−24 h | **59 calls, $2.5200, 13 companies**, $0 unpaid | unchanged |
+| One-off `--from 2026-08-03` | **1,240 calls, $41.4670, 41 companies**, $0 unpaid | unchanged |
+
+The same SQL on the copy **and on 181** gives 59/$2.52/13 and 1,240/$41.467/41. The builder's
+figures reproduce exactly on 181 for their 14:15 cut: 24 h window **58 / $2.5000 / 13**, and since 3 Aug
+**1,239 / $41.4470**. **CONFIRMED.** Every company is fully covered today (all 73 have credits of $5–$20).
+
+181 state re-checked: none of the 5 new tables exists (the control query finds the 3 old
+ones). `companies` has only `PRIMARY`. `/opt/charge-ledger.py` and the timer are absent. The live
+`/opt/usage-meter.py` and `/opt/cdr-ingest.py` hashes are unchanged (`bd151f57…`, `7c45a7a5…`).
+
+### Remaining findings (all OPEN)
+
+| # | Severity | Finding |
+|---|---|---|
+| R-1 | **HIGH, outside the charger, pre-existing** | Issue (a), **CONFIRMED** in the running code. 181's `PaymentController.js` mtime is 19 Sep 07:16, older than the process start (24 Sep 11:56), so this is the code that runs. Lines 2766–2770: `company.amount = Number(metadata.amount); company.save()`, where `metadata.amount = wallet at checkout start + top-up` (addFundV2, ≈ line 1617). Lines 2816–2818 (auto-recharge): an unlocked read-add-write. **Consequences:** a wallet charge (charger, SMS or fax) made while a checkout is open is undone and the customer keeps it (`test_v4_topup…` replays this). A wallet refund in that window is lost to the customer. And, independent of the charger, **two overlapping top-ups, or an auto-recharge landing during a manual checkout, lose one whole top-up of the customer's own card money**. Fix in default-api: an atomic `amount = amount + X` (Sequelize `increment`) under a row lock, keyed on the payment intent. **Charger exposure today is small**: the wallet is touched only once credits run out, and every company still has credits. The customer-money loss is the real problem, and it needs its own row and owner. |
+| R-2 | MEDIUM (monitoring) | Failures go quiet. The unit has `SuccessExitStatus=3`, so a tick with failing rows counts as **success** to systemd (no failed state, no `OnFailure`). A row parked after 12 tries makes later ticks exit **0**. HANDOVER's "alert on exit 3" has no mechanism behind it. Only `--status` shows parked rows. Needs a check that reads `charge_failure` (or `--status`) and alerts. |
+| R-3 | MEDIUM (UI, owner decision) | The customer can't see debt collection. Debt collection writes **no billings line** (`test_v4_debt_collection…`). A customer sees "…$0.25 unpaid, taken from your next top-up", then a $10 top-up, and then a wallet of $9.80 with no line explaining the $0.20. "Current balance" still shows the wallet only, not credits or debt (builder's known gap 5). The admin list still shows refunds but not charges (known gap 4). |
+| R-4 | LOW | Sub-mill rounding. `split()` rounds the wallet share to 0.001 half-up (like the SMS helper). If credits cover all but <0.0005, **the remainder is neither charged nor recorded as debt** (e.g. `split(0.2345, credits 0.2341, wallet 5)` → wallet 0, unpaid 0; 0.0004 lost). A wallet-only 0.2345 call takes 0.235. At most half a mill per call either way. |
+| R-5 | LOW | Re-running `--switch enforce` (e.g. to change approvers) re-stamps `charge_from`. Calls already metered between the two stamps but not yet ticked are **never charged** (`test_v2_rerunning…`). This is "no back-charging" applied strictly. Document it: switch once, and don't re-run it to fix names. |
+| R-6 | LOW | Double install then rollback leaves two `.bak-charging-*` files in `/opt` (see claim 11). |
+| — | carried over | F-10 stays by design (void refunds off). F-13 dry-run phase: the timer is `start`ed, not enabled, so dry-run reporting stops at a reboot. That is acceptable before enforce. |
+
+### Issue (b): the router's zero-balance block should subtract debt
+
+The router build is `dialplan-router/build/intl-credit-block-20260924` (board claim `7c5f4481`,
+TESTED at `49aae99`, **not audited here**, not deployed). It blocks when
+`credits + amount <= 0`. With this charger, balances never go below zero and debt lives
+in the ledger. So a company in debt at $0 **is** blocked, which is correct. The gap: a top-up
+smaller than the debt lets calls through until the next tick (≤ 5 min) collects it,
+and then the company is blocked again. **Severity: LOW.** The window is 5 minutes. The
+amounts are cents today. And a call-start block is inherently leaky anyway, because a long call
+can overrun any balance and is metered only after it ends. Subtracting debt is still right. If
+the router reads `wallet_transaction` it must fail open when that table is absent. Not a
+blocker for the charger's enforce.
+
+### Re-audit verdict
+
+| Question | Answer |
+|---|---|
+| Deploy in **dry-run** on 181 | **Yes, with the owner's yes.** It creates 5 new tables (`004` + `007`; the only `ALTER` is on the brand-new empty `wallet_transaction`, nothing on existing tables), installs files, writes a switch row, and starts dry-run ticks. Proven to change no balance or billing data. |
+| Switch to **enforce** | **The charger is ready.** Before flipping it, I'd want: **R-1 owned and scheduled** in default-api (customer-money bug, pre-existing); **R-2** an alert on failing or parked rows; **R-3** the owner's decision on how debt collection and the balance appear on the Billing page. None of these makes the charger take a wrong amount. |
+
+Rows moved: F-2, F-3, F-4, F-5, F-6, F-7, F-8, F-10 (now honest), F-11, F-12 → **CONFIRMED fixed**.
+F-1 → **CONFIRMED fixed for money** (a top-up now pays for calls via the wallet and debt
+recovery), **still OPEN for display** (R-3). F-9 → **CONFIRMED** as a single-row lock, but the
+app's uuid updates still wait until the optional index exists. F-13 → **CONFIRMED** (reboot-safe at
+enforce, appending report), with the new R-2 opened.
