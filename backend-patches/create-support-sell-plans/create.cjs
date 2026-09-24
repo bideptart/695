@@ -4,8 +4,8 @@
    "Add plan" button does. Nothing is written with a hand-rolled INSERT.
 
    Run from the API directory with its environment loaded (apply.sh does this):
-     node create.js <dir-with-json> --check    read-only preflight
-     node create.js <dir-with-json> --apply    create, then verify
+     node create.cjs <dir-with-json> --check    read-only preflight
+     node create.cjs <dir-with-json> --apply    create, then verify
 
    Existing companies are untouched: every plan that already exists, and every
    role permission row that already exists, is fingerprinted before and must be
@@ -22,8 +22,10 @@ const FILES = [
   'sell-essentials.json', 'sell-advanced.json', 'sell-premium.json',
 ];
 const API = process.cwd();
-const Plan = require(path.join(API, 'dist/models/Plan')).default;
-const RoleFeature = require(path.join(API, 'dist/models/RoleFeature')).default;
+/* Loaded when the run starts, not at require time, so the self-test below runs
+   anywhere. */
+let Plan;
+let RoleFeature;
 
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
 
@@ -60,6 +62,28 @@ const controller = () => {
   return typeof c.upsert === 'function' ? c : new c();
 };
 
+/* BaseController.sendSuccess answers { success, data: { message, result } } -
+   the plan is data.result, a Sequelize instance here because res.json is ours.
+   The first run read data.uuid, found nothing, and stopped after one plan. */
+const createdUuid = (payload) => {
+  const result = payload && payload.data && payload.data.result;
+  if (!result) return null;
+  return result.uuid || (result.dataValues && result.dataValues.uuid) || (typeof result.get === 'function' && result.get('uuid')) || null;
+};
+if (process.env.CREATE_SELFTEST) {
+  const inst = { dataValues: { uuid: 'u-2' }, get: (k) => (k === 'uuid' ? 'u-3' : undefined) };
+  const cases = [
+    [{ success: true, data: { message: 'Plan created successfully', result: { uuid: 'u-1' } } }, 'u-1'],
+    [{ success: true, data: { message: 'x', result: { dataValues: { uuid: 'u-2' } } } }, 'u-2'],
+    [{ success: true, data: { message: 'x', result: { get: inst.get } } }, 'u-3'],
+    [{ success: true, data: { message: 'x' } }, null],
+    [{ success: true, data: { uuid: 'wrong-place' } }, null],
+  ];
+  const bad = cases.filter(([p, want]) => createdUuid(p) !== want);
+  console.log(bad.length ? `selftest FAILED ${JSON.stringify(bad)}` : `selftest: ${cases.length} response shapes read correctly`);
+  process.exit(bad.length ? 1 : 0);
+}
+
 const call = (ctl, body) => new Promise((resolve) => {
   const res = {
     statusCode: 200,
@@ -71,6 +95,8 @@ const call = (ctl, body) => new Promise((resolve) => {
 });
 
 (async () => {
+  Plan = require(path.join(API, 'dist/models/Plan')).default;
+  RoleFeature = require(path.join(API, 'dist/models/RoleFeature')).default;
   let failed = false;
   const records = FILES.map((f) => ({ f, data: JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')) }));
   const before = await fingerprint();
@@ -120,9 +146,9 @@ const call = (ctl, body) => new Promise((resolve) => {
   for (const { data } of todo) {
     const r = await call(ctl, asPayload(data));
     const ok = r.code < 300 && r.payload && r.payload.success !== false;
-    const uuid = ok && r.payload.data && (r.payload.data.uuid || (r.payload.data.dataValues || {}).uuid);
-    console.log(`   ${data.plan_name}: ${ok ? `created ${uuid}` : `FAILED ${r.code} ${JSON.stringify(r.payload).slice(0, 300)}`}`);
-    if (!ok) { failed = true; break; }
+    const uuid = ok ? createdUuid(r.payload) : null;
+    console.log(`   ${data.plan_name}: ${ok ? `created ${uuid || '(no uuid in the response)'}` : `FAILED ${r.code} ${JSON.stringify(r.payload).slice(0, 300)}`}`);
+    if (!ok || !uuid) { failed = true; break; }
     made.push(uuid);
     const stored = await Plan.findOne({ where: { uuid }, raw: true });
     const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
