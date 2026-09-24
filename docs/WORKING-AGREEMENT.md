@@ -123,6 +123,8 @@ reports, where being exact matters more than being simple.
 - Ask separately before any production deployment or destructive action.
 - **Report failures honestly instead of marking them done.**
 - **A search across a naming boundary must cross the boundary first.**
+- **A correction is a claim too, and needs the same control as the claim it replaces.**
+- **Name the source, not just the host.**
 
 A grep that returns zero proves nothing if it was asking in the wrong vocabulary.
 Three times on 23-24 September a search returned nothing and was read as "not
@@ -140,6 +142,39 @@ So before a zero means anything, cross the boundary the name sits on: UI vocabul
 storage key, feature name to protocol primitive, source to built artefact. This sits
 beside the older rule that a zero needs a control - a control proves the search works,
 crossing the boundary proves it is asking the right question.
+
+A correction arrives wearing the costume of caution, so it gets waved through by
+exactly the people who would have challenged the original. On 24 September four
+wrong claims were made in one afternoon about a single question, by three parties
+who were all being careful:
+
+- A count of verb names in a compiled bundle was reported as zero. The bundle
+  carried all six. The searcher had also read the wrong log.
+- A recording-delivery rate of 28%, then 14%, was reported. The numerator counted
+  voicemail as call recordings; the denominator counted second legs that are
+  deliberately never armed.
+- The correction to that - "arming for recording destroys the record" - was itself
+  wrong. Every destroyed record was armed, but only 11 of 176 armed calls lost
+  anything. Necessary is not sufficient; this is affirming the consequent.
+- The narrower replacement added "on an outbound call", which had not been counted.
+  Measured, the direction field read identically on both populations.
+
+Only the fourth was caught before it reached the owner, and only because the rule
+above had been written an hour earlier. Apply to a correction every test you would
+apply to the thing it corrects.
+
+The second rule is smaller and was learned the same afternoon. One party cited
+`recording-control` as "the service"; another checked systemd, found nothing, and
+concluded it did not exist. It is a pm2 process. On a host running systemd units
+and thirty pm2 processes, "the service" names nothing. This is not a naming
+boundary - that is two systems using different words for one thing, and the fix is
+a glossary. This is evidence hygiene, and the fix is to name the registry, the
+process manager and the file, not only the host.
+
+Three hypotheses were also proposed and killed that afternoon - at 4 of 177, at
+0 of 179, and one that could not be tested from outside the code. None reached the
+owner as fact, because each shipped with the condition that would disprove it.
+That is the standard: propose the falsification with the claim, not after it.
 
 ---
 
