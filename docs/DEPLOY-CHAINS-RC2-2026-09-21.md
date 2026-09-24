@@ -642,8 +642,8 @@ below); the ladder starts on `22228aaa`, not on the live `93518945`.
 | e18 | `apply-socket-transcript-identity.sh` | `9355ece3` | `e2df35f7` |
 
 
-> **Twins, 24 Sep:** every socket-api ladder value has two md5s — the one on the committed **redacted** replica (259-byte placeholder for the internal secret) and the one on the **live** file. e31's output is `e2df35f7` redacted / **`337429be` live** (measured on 181 at 08:08:47 and reproduced locally on the unredacted base); e21's pin set names both. **On deploy day compare against the LIVE twin.**
-| **e31** | `apply-socket-incall-audit.sh` (24 Sep 2026) | `e2df35f7` | `1b629677` |
+> **Twins, 24 Sep:** every socket-api ladder value has two md5s — the one on the committed **redacted** replica (259-byte placeholder for the internal secret), which is what this table prints, and the one on the **live** file. Pairs measured on 181 on 23–24 Sep: e18's output `e2df35f7` redacted = **`176612e0` live**; e31's output `1b629677` redacted = **`337429be` live** (reproduced locally on the unredacted base; e21's pin set names both). **On deploy day compare against the LIVE twin.** (A first version of this note paired the values wrongly; corrected 24 Sep 08:3x.)
+| **e31** | `apply-socket-incall-audit.sh` (24 Sep 2026) | `e2df35f7` | `1b629677` (redacted) / **`337429be` LIVE** |
 | e21 | `apply-socket-internal-call-auth.sh` | `1b629677` | `6cd81c9e` |
 | e22 | `apply-socket-internal-secret-source.sh` | `6cd81c9e` | `24b366a4` |
 | e23 | `apply-socket-transcribe-login.sh` | `24b366a4` | `0cc86c4b` |
