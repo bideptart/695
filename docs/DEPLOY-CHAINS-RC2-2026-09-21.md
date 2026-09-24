@@ -640,6 +640,9 @@ below); the ladder starts on `22228aaa`, not on the live `93518945`.
 | e14 V2 | `apply-socket-hangup-identity.sh` | `e6dcc452` | `bfaeb7a0` |
 | e16 | `apply-socket-callctl-identity.sh` | `bfaeb7a0` | `9355ece3` |
 | e18 | `apply-socket-transcript-identity.sh` | `9355ece3` | `e2df35f7` |
+
+
+> **Twins, 24 Sep:** every socket-api ladder value has two md5s — the one on the committed **redacted** replica (259-byte placeholder for the internal secret) and the one on the **live** file. e31's output is `e2df35f7` redacted / **`337429be` live** (measured on 181 at 08:08:47 and reproduced locally on the unredacted base); e21's pin set names both. **On deploy day compare against the LIVE twin.**
 | **e31** | `apply-socket-incall-audit.sh` (24 Sep 2026) | `e2df35f7` | `1b629677` |
 | e21 | `apply-socket-internal-call-auth.sh` | `1b629677` | `6cd81c9e` |
 | e22 | `apply-socket-internal-secret-source.sh` | `6cd81c9e` | `24b366a4` |

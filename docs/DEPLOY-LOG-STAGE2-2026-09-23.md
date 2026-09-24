@@ -85,3 +85,21 @@ Watch: state/pid/NRestarts, errors, replaced/would counts, dialplan fetch every 
 **Incidental finding (closed, historical):** 41 `[AUDIT] failed to record recordings.play … Data too long for column 'entity_uuid'` lines in the error log, dated ≈22 Sep by neighbouring trust-stamp lines — i.e. between the C9 deploy (09:36) and the `entity_uuid` widening (36→255) later that day. Since the widening, `recordings.play` rows write with 40–52-character ids (max stored 52; last three today 06:16–07:02). C9's record should note the rows lost in that window.
 
 Watch: pid/status/restarts, throws, `call.*` audit failures and the route answering 401, every 15 s for 7 minutes (result appended below). **Step 2 (e31 on socket-api) HELD** for the orchestrator's verification and a separate yes. Rollback: the three backups + remove the two installed files, `sequelize db:migrate:undo --name 20260924120000-company-audit-logs-incall-columns.js` (drops only the four columns it owns), one reload.
+
+---
+
+# CA-B1 Step 2 — e31 in-call audit hop on socket-api, ONE reload — **DEPLOYED 24 Sep 08:10:06 UTC**
+
+**Host 104.194.8.181. Approval: the orchestrator's relayed "YES — EXECUTE STEP 2" after its independent verification of Step 1 (columns 15→19, probe row present with an invented-id control at 0).**
+
+| step | result |
+|---|---|
+| fresh read 08:08:47 | `dist/src/index.js` **`176612e0`**; pid 3945513 / restarts 11; default-api route answering 401; 1 call |
+| `apply-socket-incall-audit.sh --check` → `--apply` | exit 0 / 0; backup `index.js.bak-MCM_INCALL_AUDIT_V1-20260924-080847` (`176612e0`); marker present; `node --check` OK; result **`337429be`** |
+| **STOP — ladder mismatch, resolved** | the ladder line says `e2df35f7`; that is the value on the committed **redacted** replica. Applying e31 locally to the unredacted rehearsal copy of the same base reproduces `337429be`, and e21's pin set already names `337429be` as the live twin. Not a defect; twin note added to DEPLOY-CHAINS §2. Rule: compare against the LIVE twin on deploy day. |
+| gate on a copy of the patched live tree (`337429be` = live) | `--service socket-api` loaded clean, exit 0; `--control` planted dead zone caught (0 of 1); secret-bearing copies scrubbed from 215 afterwards, nothing committed |
+| ONE `pm2 reload socket-api` 08:10:06 | pid 3945513 → **1308114**, restarts 11 → **12**, online; start 08:10:05 > file 08:08:47; `:3003` held; NATS connected; 0 throws; calls 1 before/after |
+| switch | `INCALL_AUDIT_FAILCLOSED` absent from the process environment (PATH control 1) — report mode |
+| verb-row proof | no real in-call verb in the first minutes (1-call window): 0 `call.*` rows, 0 `incall-audit` log lines — an **unobserved positive**, not a pass; the auditor's test transfer/park from the disposable company is the proof |
+
+Watch: pid/status/restarts, throws, incall-audit lines, real `call.*` rows every 15 s for 7 minutes (result appended below). Rollback: `apply-socket-incall-audit.sh --rollback` or the backup, one reload; default-api's route may stay (nothing calls it). **CA-B1: DEPLOYED (both halves), report mode, not LIVE VERIFIED.**
