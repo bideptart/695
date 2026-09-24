@@ -26,6 +26,21 @@ const Plan = require(path.join(API, 'dist/models/Plan')).default;
 const RoleFeature = require(path.join(API, 'dist/models/RoleFeature')).default;
 
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
+
+/* The record files carry countries the way GET /plan/list returns them - full
+   objects. The admin handler takes what the portal's drawer sends: prefixes,
+   which it resolves itself (getCountryDetail). Sending objects fails Joi on
+   did_countries and would throw inside getCountryDetail on the other three. */
+const COUNTRY_FIELDS = ['call_countries', 'sms_countries', 'did_countries', 'fax_countries'];
+const asPayload = (data) => {
+  const body = JSON.parse(JSON.stringify(data));
+  for (const k of COUNTRY_FIELDS) {
+    if (!Array.isArray(body[k])) continue;
+    body[k] = [...new Set(body[k].map((c) => (c && typeof c === 'object' ? String(c.country_prefix) : String(c))))];
+  }
+  return body;
+};
+const iso2Set = (list) => [...new Set((list || []).map((c) => c && (c.country_code_iso2 || c.alpha2code)).filter(Boolean))].sort().join(',');
 const fingerprint = async () => {
   const plans = await Plan.findAll({ raw: true, order: [['uuid', 'ASC']] });
   const roles = await RoleFeature.findAll({ raw: true, attributes: ['plan_uuid', 'role_uuid', 'permission', 'description'], order: [['plan_uuid', 'ASC'], ['role_uuid', 'ASC']] });
@@ -73,17 +88,46 @@ const call = (ctl, body) => new Promise((resolve) => {
     todo.push({ f, data });
   }
   if (failed) { console.log('== STOP: nothing written'); process.exit(1); }
-  if (!APPLY) { console.log(`== --check: ${todo.length} to create, nothing written. Re-run with --apply.`); process.exit(0); }
 
   const ctl = controller();
+  if (!APPLY) {
+    /* The same handler, with its only two writes replaced in this process by a
+       stop: validation, the price checks, the name and rung checks and the
+       country lookup all run for real, and nothing reaches the database. */
+    const DRY = 'DRY_RUN_STOP';
+    let captured = null;
+    const realCreate = Plan.create, realBulk = RoleFeature.bulkCreate;
+    Plan.create = async (d) => { captured = d; throw new Error(DRY); };
+    RoleFeature.bulkCreate = async () => { throw new Error(DRY); };
+    for (const { data } of todo) {
+      captured = null;
+      const r = await call(ctl, asPayload(data));
+      const reached = r.payload && String(r.payload.message || '').includes(DRY);
+      if (!reached) { console.log(`   ${data.plan_name}: REFUSED by the handler - ${JSON.stringify(r.payload).slice(0, 300)}`); failed = true; continue; }
+      const bad = COUNTRY_FIELDS.filter((k) => iso2Set(captured[k]) !== iso2Set(data[k]));
+      if (bad.length) { failed = true; for (const k of bad) console.log(`   ${data.plan_name}: ${k} would resolve to [${iso2Set(captured[k])}], the file says [${iso2Set(data[k])}]`); continue; }
+      console.log(`   ${data.plan_name}: passes the handler's own checks (countries: calls ${iso2Set(captured.call_countries) || '-'}, numbers ${iso2Set(captured.did_countries) || '-'})`);
+    }
+    Plan.create = realCreate; RoleFeature.bulkCreate = realBulk;
+    const after = await fingerprint();
+    const same = after.planHash === before.planHash && after.roleHash === before.roleHash;
+    console.log(`   database unchanged by the check: ${same ? 'yes' : 'NO'}`);
+    console.log(failed || !same ? '== --check FAILED: fix the above before --apply' : `== --check: ${todo.length} to create, all pass, nothing written. Re-run with --apply.`);
+    process.exit(failed || !same ? 1 : 0);
+  }
+
   const made = [];
   for (const { data } of todo) {
-    const r = await call(ctl, JSON.parse(JSON.stringify(data)));
+    const r = await call(ctl, asPayload(data));
     const ok = r.code < 300 && r.payload && r.payload.success !== false;
     const uuid = ok && r.payload.data && (r.payload.data.uuid || (r.payload.data.dataValues || {}).uuid);
     console.log(`   ${data.plan_name}: ${ok ? `created ${uuid}` : `FAILED ${r.code} ${JSON.stringify(r.payload).slice(0, 300)}`}`);
     if (!ok) { failed = true; break; }
     made.push(uuid);
+    const stored = await Plan.findOne({ where: { uuid }, raw: true });
+    const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+    const bad = COUNTRY_FIELDS.filter((k) => iso2Set(parse(stored[k])) !== iso2Set(data[k]));
+    if (bad.length) { console.log(`   ${data.plan_name}: stored countries differ from the file in ${bad.join(', ')}`); failed = true; break; }
   }
 
   const after = await fingerprint();
