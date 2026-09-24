@@ -184,6 +184,27 @@ try:
     refused = run(root, "--rollback")
     eq("4 · a tampered backup is refused with exit 3", refused.returncode, 3)
     eq("4 · and the live file was not touched", md5_of(target), tampered_md5)
+
+    # 4c · CA-Q13: a foreign edit to the LIVE file after --apply is refused.
+    for name in os.listdir(root):
+        if name.startswith("dialplan_service.py.bak-caller-id-policy-"):
+            os.remove(os.path.join(root, name))
+    shutil.copy2(LIVE, target)
+    run(root, "--apply")
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write("\n# another lane's edit\n")
+    foreign_md5 = md5_of(target)
+    refused = run(root, "--rollback")
+    eq("4c · a foreign-edited live file is refused with exit 3", refused.returncode, 3)
+    eq("4c · and the live file was not touched", md5_of(target), foreign_md5)
+    ok("4c · and the refusal names the live md5", foreign_md5 in refused.stdout)
+    override = run(root, "--rollback", "--accept-md5", foreign_md5)
+    eq("4c · --accept-md5 naming the live md5 is the override", override.returncode, 0)
+    eq("4c · and it restores the backup", md5_of(target), live_md5)
+    again = run(root, "--rollback")
+    eq("4c · a second --rollback is a no-op exit 0", again.returncode, 0)
+    eq("4c · and writes nothing", md5_of(target), live_md5)
+    ok("4c · control · the tampered-backup refusal still fires (exit 3 above)", refused.returncode == 3)
 finally:
     shutil.rmtree(root, ignore_errors=True)
 
