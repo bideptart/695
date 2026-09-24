@@ -7,11 +7,12 @@ import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
 import CompareTable from './compare-table';
 import AiAgentBand from './ai-agent-band';
+import { isCatalogueOnly, withCatalogueLines } from '@/lib/pricing-fallback';
 import './pricing.css';
 import {
   initialProduct,
   orderPlans,
-  PRODUCT_SLUG,
+  publicTabSlug,
   showsPriceList,
   signupBase,
   TALK_TO_SALES_PATH,
@@ -52,7 +53,10 @@ const Pricing = () => {
   const [cycle, setCycle] = useState<Cycle>('MONTHLY');
   const [menuOpen, setMenuOpen] = useState(false);
   const compareRef = useRef<HTMLDivElement>(null);
-  const { data: planData, isLoading } = useGetPlans();
+  const { data: planRecords, isLoading } = useGetPlans();
+  /* The records, plus a catalogue line for any of the four tabs that has no
+     purchasable record yet (see pricing-fallback.ts). */
+  const planData = useMemo(() => withCatalogueLines(planRecords as PricingPlan[] | undefined), [planRecords]);
   /* Which product tab is open lives in the query string, so a link can open a
      tab, the back button walks the tabs and a reload lands where it left off.
      Every other parameter is carried through untouched - ?planId= deep links
@@ -69,7 +73,7 @@ const Pricing = () => {
   );
   const openProduct = (next: ProductLine) => {
     const merged = new URLSearchParams(params);
-    merged.set('product', PRODUCT_SLUG[next]);
+    merged.set('product', publicTabSlug(next));
     setParams(merged, { replace: false });
   };
   /* Only the plans the admin shows, in the admin's order: the header's trial
@@ -320,7 +324,8 @@ const Pricing = () => {
                 </>
               )}
               <div className="h-8" />
-              {showsPriceList(product) && (
+              {/* A catalogue-only line has no records to compare, so it has no table. */}
+              {showsPriceList(product) && !isCatalogueOnly(planData, product) && (
                 <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
                   <CompareTable plans={planData} product={product} cycle={cycle} />
                 </div>

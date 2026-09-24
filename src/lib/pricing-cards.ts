@@ -132,6 +132,9 @@ export interface PricingPlan {
   is_popular?: number | boolean | null;
   trial_requires_card?: 'Y' | 'N' | null;
   pricing_bullets?: string[] | null;
+  /* Built from the catalogue for a line with no purchasable record yet: sold
+     on a quote, never with Buy now. See pricing-fallback.ts. */
+  catalogue_only?: boolean;
   /* The product-line columns. Absent on every record written before 15 Sep
      2026, so each one has a defined fallback rather than a crash. */
   product_line?: ProductLine | string | null;
@@ -561,13 +564,30 @@ export const visibleProducts = (plans: PricingPlan[]): ProductLine[] => {
                                  link into one plan still lands on it
    and Business phone otherwise. Falls back to the first tab that exists when
    the page has nothing under Business phone. */
+/* The public page names four tabs the way the reference does: Business phone,
+   Sell, Support, AI agents. The Support slot is filled by the Support (CX)
+   ladder, or by Contact centre until that ladder has a plan - either way the
+   tab is called Support and its link is ?product=support. In-app screens keep
+   PRODUCT_NAME, so a company on Contact centre still sees Contact centre. */
+export const publicTabName = (line: ProductLine): string =>
+  line === 'CX' || line === 'SUPPORT' ? 'Support' : PRODUCT_NAME[line];
+
+export const publicTabSlug = (line: ProductLine): string => (line === 'SUPPORT' ? 'support' : PRODUCT_SLUG[line]);
+
+/** A card's heading on the public page: the tab's name and the rung. A plan
+    with no rung (the synthesised Enterprise card) keeps its own name. */
+export const cardTitle = (plan: PricingPlan): string =>
+  plan.tier ? `${publicTabName(productOf(plan))} ${plan.tier}` : plan.plan_name;
+
 export const initialProduct = (
   productParam: string | null | undefined,
   planIdParam: string | null | undefined,
   plans: PricingPlan[],
 ): ProductLine => {
   const available = visibleProducts(plans);
-  const asked = productFromSlug(productParam);
+  let asked = productFromSlug(productParam);
+  /* ?product=support names the Support slot, whichever line fills it. */
+  if (asked === 'CX' && !available.includes('CX') && available.includes('SUPPORT')) asked = 'SUPPORT';
   if (asked && (!available.length || available.includes(asked))) return asked;
   if (planIdParam) {
     const plan = plans.filter(shownOnPricing).find((p) => p.uuid === planIdParam);

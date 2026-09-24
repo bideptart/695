@@ -12,9 +12,10 @@ import { Check } from '@/assets/icons';
 import Loader from '@/components/custom/loader';
 import {
   PRODUCT_BLURB,
-  PRODUCT_NAME,
   PRODUCT_NOTE,
   PRODUCT_SLUG,
+  cardTitle,
+  publicTabName,
   billingModelOf,
   bullets,
   cardColumns,
@@ -35,6 +36,7 @@ import {
   type PricingPlan,
   type ProductLine,
 } from '@/lib/pricing-cards';
+import { CATALOGUE_NOTE, isCatalogueOnly } from '@/lib/pricing-fallback';
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 
 type Props = {
@@ -106,7 +108,7 @@ const ProductTabs = ({
               else if (e.key === 'End') { e.preventDefault(); jump(products[products.length - 1]); }
             }}
           >
-            {PRODUCT_NAME[p]}
+            {publicTabName(p)}
           </button>
         ))}
       </div>
@@ -188,7 +190,7 @@ const PlanCard = ({
         {popular && <span className="pp-badge">Most popular</span>}
       </div>
       <h2 className="pp-name" id={`pp-plan-${plan.uuid}`}>
-        {plan.plan_name}
+        {cardTitle(plan)}
       </h2>
       <p className="pp-desc">{plan.description || ''}</p>
       <PriceBlock plan={plan} cycle={cycle} />
@@ -239,6 +241,7 @@ const PlanCards = ({
   onCompare,
 }: Props) => {
   const priced = showsPriceList(product);
+  const catalogueOnly = isCatalogueOnly(plans, product);
   const found = plansForProduct(plans || [], product);
   /* Every priced ladder ends on a quoted rung. withEnterprise adds one only
      when the admin has not published a QUOTE plan of their own - a real
@@ -267,7 +270,9 @@ const PlanCards = ({
           <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
           {/* Only the quoted category carries one, and only because it is the
               one tab with no price to read. */}
-          {PRODUCT_NOTE[product] && <p className="pp-productnote">{PRODUCT_NOTE[product]}</p>}
+          {(PRODUCT_NOTE[product] || (catalogueOnly && CATALOGUE_NOTE[product])) && (
+            <p className="pp-productnote">{PRODUCT_NOTE[product] || CATALOGUE_NOTE[product]}</p>
+          )}
         </div>
       )}
       {/* A Monthly / Annual switch above a tab whose only card says "Let's
@@ -306,7 +311,7 @@ const PlanCards = ({
         )}
       </div>
       )}
-      {priced && (
+      {priced && !catalogueOnly && (
       <p className="pp-foot">
         Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
         <button type="button" className="pp-link" onClick={onCompare}>
