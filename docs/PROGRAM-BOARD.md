@@ -24,6 +24,14 @@ next agent finds you instead of rebuilding your work. (Same table as on
 
 ---
 
+## Owner decisions — 25 September 2026 (access control)
+
+| Decision | Answer |
+|---|---|
+| Which roles prototype to take forward | **v2** — access control as six layers (roles, reach, ownership, conditions, company locks, sharing limits). `docs/prototypes/roles-permissions-prototype-v2.html`, live at `/reports/roles-permissions-prototype-v2.html` on 215. v1 is kept for reference only. |
+| May agents create video meetings? | **No.** The Agent role never creates meetings (matches the meetings table in the "MCM Testing" sheet). Office staff hold the built-in **User** role, which does. |
+| Still open | (1) May a Location admin make someone a Supervisor, who can listen in, when they can't listen themselves? (2) Supervisors run their teams' campaigns (Campaigns prototype) or "configure nothing" (Section 6 §4)? |
+
 ## Owner decisions on record (18 Sep 2026)
 
 | Decision | Answer |

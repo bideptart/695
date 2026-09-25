@@ -528,7 +528,7 @@ const MODS=[
    ['join','Join by link or ID'],['invited','See meetings they are invited to'],['ongoing','See meetings running now',{k:'video.action.view',sp:1}],
    ['upcoming','See upcoming meetings'],['past','See past meetings'],
    ['others','See other people\'s meetings',{cond:'within reach',tip:'Team meetings for a supervisor, every meeting for the account owner. Uses this person\'s reach.'}]]),
-  SB('host','Create and schedule','Their own meetings',{base:'create',k:'video.action.create',on:['schedule','invite','edit','cancel','endall']},[
+  SB('host','Create and schedule','Their own meetings. Owner decision, 25 Sep 2026: the Agent role never creates meetings',{dec:'Agents don\'t create meetings — owner, 25 Sep 2026',base:'create',k:'video.action.create',on:['schedule','invite','edit','cancel','endall']},[
    ['create','Start a meeting now',{k:'video.action.create'}],['schedule','Schedule a meeting',{k:'video.action.create',sp:1,req:['video.meet.upcoming'],tip:'Someone who schedules meetings must be able to see them coming up.'}],
    ['invite','Invite people',{k:'video.action.invite'}],['edit','Change own meetings',{k:'video.action.edit'}],['cancel','Cancel own meetings',{req:['video.host.edit']}],
    ['delete','Delete own meetings',{k:'video.action.delete'}],['endall','End own meeting for everyone']]),
@@ -920,6 +920,7 @@ const SCEN=[
  {id:'brk',n:'Put Kamran on break',key:'workday.others.change',t:{kind:'person',person:'KA',cc:'Sales A',loc:'Mumbai'},rel:'supervises'},
  {id:'dl',n:'Download a recording of Danish\'s call',key:'recs.play.download',t:{kind:'recording',person:'DK',cc:'Renewals',loc:'Mumbai'},lock:'recDl'},
  {id:'playown',n:'Play a recording of their own call',key:'phone.rec.listen',t:{kind:'self'},rel:'own'},
+ {id:'meet',n:'Start a video meeting',key:'video.host.create',t:{kind:'self'},dec:'Owner decision, 25 Sep 2026: agents don\'t create meetings. Office staff have the User role, which does.'},
  {id:'mute',n:'Mute someone in Vivek\'s meeting',key:'video.hostctl.mute',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'},rel:'host'},
  {id:'endany',n:'End Vivek\'s meeting for everyone',key:'video.moderate.end',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'}},
  {id:'sharerec',n:'Share their meeting recording with an outside client',key:'video.recs.manage',t:{kind:'self'},share:'recshare'},
@@ -1313,7 +1314,7 @@ function scrEdit(){
    const lk=on?'':lockReason(sk)||(blockedChain(E.set,sk).length?'Needs something you can\'t grant: '+blockedChain(E.set,sk).map(shortLabel).join(', '):'');
    const aOn=s.acts.filter(a=>E.set.has(sk+'.'+a.id)).length;
    h+='<div class="sm'+(on?' on':'')+'"><div class="smh"><button class="sw" role="switch" aria-label="'+esc(s.n)+'" aria-pressed="'+on+'" data-sw="'+sk+'" '+(ro||(lk&&!on)?'disabled':'')+' '+(lk?'data-tip="'+esc(lk)+'"':'')+'></button>'+
-    '<div><span class="nm" data-tip="'+esc(tipFor(sk))+'">'+esc(s.n)+'</span> '+(s.own?'<span class="tag sys">Owner only</span> ':'')+(s.sen?'<span class="tag bad">Sensitive</span> ':'')+(S.tags&&!s.k?'<span class="tag ai">New</span> ':'')+'<div class="ds">'+esc(s.d)+'</div></div>'+
+    '<div><span class="nm" data-tip="'+esc(tipFor(sk))+'">'+esc(s.n)+'</span> '+(s.own?'<span class="tag sys">Owner only</span> ':'')+(s.sen?'<span class="tag bad">Sensitive</span> ':'')+(s.dec?'<span class="tag warn" title="'+esc(s.dec)+'">Owner decision</span> ':'')+(S.tags&&!s.k?'<span class="tag ai">New</span> ':'')+'<div class="ds">'+esc(s.d)+'</div></div>'+
     '<div class="rt"><span class="num" style="font-size:11.5px;color:var(--ink-3)">'+aOn+'/'+s.acts.length+'</span></div></div>';
    if(on){h+='<div class="acts2">';
     s.acts.forEach(a=>{
@@ -1598,7 +1599,7 @@ function rulesDrawer(){
     return '<td class="c'+(x.id===mine?' me':'')+'">'+(has?(sc&&x.reach!=='company'?'<span class="lim">✓ '+short[x.reach]+'</span>':'<span class="yes">✓</span>'):'<span class="no">—</span>')+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>'+
    '<p class="ruleh">Why these seven</p><div class="rules"><ul>'+
    '<li><b>The five stored words stay.</b> ADMIN, MANAGER, SUB-ADMIN, SUPERVISOR and AGENT are what the server checks, so they are never renamed — only their display names change.</li>'+
-   '<li><b>Two new built-in roles.</b> <i>Contact centre admin</i> sets up queues and campaigns without being a location admin. <i>User</i> is office staff who host their own meetings — the meetings table says agents don\'t create meetings, so office staff need their own role.</li>'+
+   '<li><b>Two new built-in roles.</b> <i>Contact centre admin</i> sets up queues and campaigns without being a location admin. <i>User</i> is office staff who host their own meetings. The owner decided on 25 Sep 2026 that agents don\'t create meetings, so office staff need their own role.</li>'+
    '<li><b>A regional admin is a Location admin with several locations,</b> not a separate role.</li>'+
    '<li><b>Listening is kept apart from configuring.</b> A Location admin can change a queue\'s hours but can\'t listen to its calls. Listening comes with Supervisor, Contact centre admin, or a custom role such as Quality reviewer.</li>'+
    '<li><b>Billing and quality are templates, not built-in roles.</b> Start a custom role from "Billing only" or "Quality reviewer".</li></ul></div>';
@@ -1606,7 +1607,7 @@ function rulesDrawer(){
  if(tab==='meet'){
   b+='<p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">The meetings table from the <b>MCM Testing</b> sheet ("Prototyoe" tab), as written. The Video meetings area of the editor is built from it. How the words map:</p>'+
    '<div class="rules"><ul><li><b>"Team"</b> → the person\'s reach (their contact centres).</li><li><b>"Authorized"</b> → only while they host or co-host that meeting — shown as <span class="pc" style="cursor:default;padding:1px 6px"><span class="x cond">as host</span></span>. The Account owner additionally has <i>Moderate any meeting</i>, which is what "Yes" means in the Admin column.</li>'+
-   '<li><b>"Where permitted"</b> → the host or the company allows it at that moment; it is not a role switch.</li><li><b>Admin</b> → Account owner. <b>Supervisor / Manager</b> → Supervisor, Location admin, Group admin, Contact centre admin. <b>Agent</b> → Agent. The sheet has no column for office staff; the new <b>User</b> role hosts their own meetings — a question for you.</li></ul></div>'+
+   '<li><b>"Where permitted"</b> → the host or the company allows it at that moment; it is not a role switch.</li><li><b>Admin</b> → Account owner. <b>Supervisor / Manager</b> → Supervisor, Location admin, Group admin, Contact centre admin. <b>Agent</b> → Agent. The sheet has no column for office staff. <b>Decided by the owner, 25 Sep 2026: agents don\'t create meetings.</b> Office staff hold the <b>User</b> role, which does.</li></ul></div>'+
    '<table class="perm" style="margin-top:12px"><thead><tr><th>Feature / permission</th><th class="c">Admin</th><th class="c">Supervisor / Manager</th><th class="c">Agent</th></tr></thead><tbody>'+
    MEET.map(([g,rs])=>'<tr class="pg"><td colspan="4">'+esc(g)+'</td></tr>'+rs.map(r=>'<tr><td>'+esc(r[0])+'</td>'+r.slice(1).map(v=>'<td class="c">'+(v==='Yes'?'<span class="yes">Yes</span>':v==='No'?'<span class="no">No</span>':'<span class="lim">'+esc(v)+'</span>')+'</td>').join('')+'</tr>').join('')).join('')+'</tbody></table>';
  }
@@ -1851,7 +1852,7 @@ function scrOverview(){
   '<div class="kpi"><b>Company locks</b><div class="v">'+LOCKS.filter(l=>l.lock).length+'</div><div class="s">'+(warns?'<span style="color:var(--warn);font-weight:700">'+warns+' locked with no value</span>':'all locks have a value')+'</div></div>'+
   '<div class="kpi"><b>Refused</b><div class="v">'+refused+'</div><div class="s">attempts logged · <a href="#" data-go="history">see why</a></div></div></div>'+
   '<div class="grid2"><div class="card"><div class="card-h"><h3>Try one request</h3><span class="r">opens Check access</span></div><div style="padding:12px 16px" class="presets">'+
-   ['listen','dl','mute','buy','intl','sharerec'].map(id=>{const s=SCEN.find(x=>x.id===id);return '<button data-v2="try" data-id="'+id+'">'+esc(s.n)+'</button>'}).join('')+'</div></div>'+
+   ['listen','meet','dl','mute','buy','intl','sharerec'].map(id=>{const s=SCEN.find(x=>x.id===id);return '<button data-v2="try" data-id="'+id+'">'+esc(s.n)+'</button>'}).join('')+'</div></div>'+
   '<div class="card"><div class="card-h"><h3>Four rules that never bend</h3></div><div style="padding:10px 16px 14px" class="rules"><ul>'+
    '<li><b>Refused unless allowed.</b> A permission nobody gave is a no.</li><li><b>Nobody gives what they don\'t hold,</b> or reach wider than their own.</li><li><b>Nobody changes their own role,</b> and there is always an Account owner.</li><li><b>The server decides.</b> Hiding a button is never the rule.</li></ul></div></div></div>';
 }
@@ -2017,6 +2018,7 @@ function decide(p,sc,ctx){
  else st.push(['na','Company lock','No company lock touches this action.']);
  if(sc.share){const s=SHARE.find(x=>x.id===sc.share);const ok=s.val.startsWith('Anyone');st.push(ok?['ok','Sharing limit','The company lets owners share with anyone, by a link that ends after 7 days.']:['no','Sharing limit','The company lets owners share recordings only with: '+s.val.toLowerCase()+'. An outside client is past that limit.'])}
  else st.push(['na','Sharing limit','Not a sharing action.']);
+ if(sc.dec&&st[0][0]==='no')st[0][2]+=' '+sc.dec;
  const no=st.find(x=>x[0]==='no');const ask=st.some(x=>x[0]==='ask');
  return {st,res:no?'no':ask?'ask':'ok',first:no,sen:o.sen};
 }
