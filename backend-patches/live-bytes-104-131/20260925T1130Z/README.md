@@ -83,3 +83,19 @@ The 181 reads saved chat-api, tenant-api, crm-integration-api and socket-api (22
 campaign-api is preserved as git tag `archive/rescue/campaign-api-20260921`. The remaining
 services on this host (calendar, contact, media, notification, security, sms, socket-presence,
 video) have no 181 copy in this repo to compare against.
+
+## Applied on this host after the read (2026-09-25, 11:32-11:35Z)
+
+The tarball above is the state **before** these; each patcher also left `*.bak-<marker>-<stamp>`
+beside every file it touched on the host.
+
+| Patch | Files | Result |
+|---|---|---|
+| renewal-honours-snapshot | helpers/CommonHelper.js | renewal charges the purchased price; prerequisite in CronController present |
+| addon-list-accepts-limit | validators/AddonValidator.js, controllers/Admin/AdminAddonController.js | super-admin Add-ons list accepts `limit` |
+| own-plan-bypasses-status | controllers/PlanController.js | anonymous plan list unchanged (13 rows before and after) |
+| support-line-sales-led | models/Plan.js, controllers/Admin/PlansController.js | schema already had CX and sales_led; 24 plan rows identical; plan/list carries sales_led again |
+
+Not applied (anchors refused on this host's different files): sell-dial-tiers, public-write-guard
+(MCM_PERM_SHADOW_V2), the three contact-center-authz queue patches, captcha-legacy-row-hotfix
+(its target, the signup-v2 captcha guard, is absent here).
