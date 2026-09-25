@@ -19,15 +19,24 @@ new_req = old_req + (
     f'const DialTierGuard_1 = require("../helpers/DialTierGuard"); // {TAG}\n'
     f'const mcmDialTier = (0, DialTierGuard_1.dialTierGuard)({{ Plan: require("../models/Plan").default, CampaignApiService: require("../services/CampaignApiService").CampaignApiService }}); // {TAG}\n'
 )
-old_route = 'campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmAddOrEdit("campaign.action", (req) => !!(req.body && (req.body.campaignId || req.body.uuid))), (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n'
-new_route = 'campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmAddOrEdit("campaign.action", (req) => !!(req.body && (req.body.campaignId || req.body.uuid))), mcmDialTier, (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n'
+# The upsert route has two known shapes: 104.194.8.181 put a permission step (mcmAddOrEdit)
+# in front of the controller; 104.131.68.96 (25 Sep) has none. The guard goes in front of the
+# controller either way. Exactly one shape must be present.
+ROUTE_SHAPES = [
+    ('campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmAddOrEdit("campaign.action", (req) => !!(req.body && (req.body.campaignId || req.body.uuid))), (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n',
+     'campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmAddOrEdit("campaign.action", (req) => !!(req.body && (req.body.campaignId || req.body.uuid))), mcmDialTier, (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n'),
+    ('campaignRoute.post("/upsert", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n',
+     'campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmDialTier, (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));\n'),
+]
 
 hp = os.path.join(d, "helpers/DialTierGuard.js")
 src = open(helper_src).read()
 patched = TAG in s
 if not patched:
     assert s.count(old_req) == 1, ("require anchor", s.count(old_req))
-    assert s.count(old_route) == 1, ("upsert route anchor", s.count(old_route))
+    found = [(o, n) for o, n in ROUTE_SHAPES if s.count(o) == 1]
+    assert len(found) == 1, ("upsert route: known shapes found", len(found))
+    old_route, new_route = found[0]
 for dep in ("models/Plan.js", "services/CampaignApiService.js", "middlewares/AuthMiddleware.js"):
     assert os.path.exists(os.path.join(d, dep)), ("missing", dep)
 auth = open(os.path.join(d, "middlewares/AuthMiddleware.js")).read()
