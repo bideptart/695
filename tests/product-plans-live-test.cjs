@@ -188,7 +188,7 @@ t('its lines are the record\'s, through the same reader the public cards use', b
 t('and nothing read off a record ever claims to be coming', basic.features.every((x) => x.readiness === 'live'));
 const unwritten = f.productsFromPlans([plan({ uuid: 'u1', product_line: 'SUPPORT', tier: 'Titanium', rank: 7, monthly: 200, description: 'A rung nobody has written about yet.', free_sms: 500 })])[0].tiers[0];
 t('an unknown rung gets no prose rather than the wrong prose', unwritten.who === 'A rung nobody has written about yet.' && unwritten.builtOn === undefined
-  && unwritten.features.every((x) => x.readiness === 'live') && unwritten.features.some((x) => x.label === '500 texts a month, per user'));
+  && unwritten.features.every((x) => x.readiness === 'live') && unwritten.features.some((x) => x.label === '500 texts a month, per seat'));
 
 console.log('  --- a conversation pool is not a seat ---');
 const pools = f.productsFromPlans([
@@ -198,8 +198,8 @@ const pools = f.productsFromPlans([
 t('the pool size rides on the tier', pools.tiers[0].poolSize === 1000 && pools.tiers[1].poolSize === 5000);
 t('a per-seat tier carries no pool size', standard.poolSize === undefined && tierOf('business-phone', 'Enterprise').poolSize === undefined);
 t('a minimum number of seats means nothing on a pool', pools.tiers[0].minimumSeats === 1);
-t('the price is the pool\'s, and no line on it says "per user"', pools.tiers[0].monthlyPerSeat === 99
-  && pools.tiers[0].features.every((x) => !x.label.includes('per user'))
+t('the price is the pool\'s, and no line on it says "per seat"', pools.tiers[0].monthlyPerSeat === 99
+  && pools.tiers[0].features.every((x) => !x.label.includes('per seat'))
   && pools.tiers[0].features[0].label === '1,000 conversations a month, shared across the company');
 t('with no description of its own it says what it includes', pools.tiers[0].who === '1,000 conversations a month');
 t('a product sold only as pools says so', pools.note.startsWith('Each plan here is a pool of conversations'));

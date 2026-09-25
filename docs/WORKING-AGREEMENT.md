@@ -123,6 +123,10 @@ reports, where being exact matters more than being simple.
 - Ask separately before any production deployment or destructive action.
 - **Report failures honestly instead of marking them done.**
 - **A search across a naming boundary must cross the boundary first.**
+- **A correction is a claim too, and needs the same control as the claim it replaces.**
+- **Name the source, not just the host.**
+- **When a component logs its own decision, read the log before modelling the code.**
+- **A count without its filter is not a measurement.**
 
 A grep that returns zero proves nothing if it was asking in the wrong vocabulary.
 Three times on 23-24 September a search returned nothing and was read as "not
@@ -140,6 +144,88 @@ So before a zero means anything, cross the boundary the name sits on: UI vocabul
 storage key, feature name to protocol primitive, source to built artefact. This sits
 beside the older rule that a zero needs a control - a control proves the search works,
 crossing the boundary proves it is asking the right question.
+
+A correction arrives wearing the costume of caution, so it gets waved through by
+exactly the people who would have challenged the original. On 24 September four
+wrong claims were made in one afternoon about a single question, by three parties
+who were all being careful:
+
+- A count of verb names in a compiled bundle was reported as zero. The bundle
+  carried all six. The searcher had also read the wrong log.
+- A recording-delivery rate of 28%, then 14%, was reported. The numerator counted
+  voicemail as call recordings; the denominator counted second legs that are
+  deliberately never armed.
+- The correction to that - "arming for recording destroys the record" - was itself
+  wrong. Every destroyed record was armed, but only 11 of 176 armed calls lost
+  anything. Necessary is not sufficient; this is affirming the consequent.
+- The narrower replacement added "on an outbound call", which had not been counted.
+  Measured, the direction field read identically on both populations.
+
+Only the fourth was caught before it reached the owner, and only because the rule
+above had been written an hour earlier. Apply to a correction every test you would
+apply to the thing it corrects.
+
+The second rule is smaller and was learned the same afternoon. One party cited
+`recording-control` as "the service"; another checked systemd, found nothing, and
+concluded it did not exist. It is a pm2 process. On a host running systemd units
+and thirty pm2 processes, "the service" names nothing. This is not a naming
+boundary - that is two systems using different words for one thing, and the fix is
+a glossary. This is evidence hygiene, and the fix is to name the registry, the
+process manager and the file, not only the host.
+
+Three hypotheses were also proposed and killed that afternoon - at 4 of 177, at
+0 of 179, and one that was wrongly dismissed and later
+confirmed as the actual cause. None reached the owner as fact, because each
+shipped with the condition that would disprove it. That is the standard: propose
+the falsification with the claim, not after it - but see the third rule below for
+what a falsification condition has to contain.
+
+The third rule was the most expensive lesson of 24 September and it belongs to
+the section that paid for it.
+
+`effective_recording_policy()` writes its own verdict to the journal, naming the
+layer that decided and the mode it chose. That emitter had already been quoted in
+a message. Instead of grepping it, the investigation counted 4,176 stored user
+records to model what the switch *would* decide - while the switch had already
+written down 391 times what it *did* decide. One grep replaced an afternoon.
+
+Worse, the model was then refuted by a second party running a test with the wrong
+population, and the refutation was believed for three hours, because a model can
+be knocked over by another model. An observation cannot. The counts were
+reproduced later by both parties within one decision of each other.
+
+Two consequences, both now standing rules:
+
+- Before building a model of what a component decides, check whether it records
+  its decisions. Dialplan policy, permission guards, the in-call gate and the
+  audit hop all do. Read the record first; model only what is not recorded.
+- **A falsification condition must name its population and its observation, not
+  just its test.** "Do armed calls belong to the four locked companies" left the
+  denominator empty and invited a test across all eighty-four when the claim
+  concerned thirteen. "Of calls at the thirteen record-everything companies, what
+  does the decision log name as the deciding layer" would have settled it in ten
+  minutes and could not have been knocked over.
+
+The fourth rule cost an afternoon and produced no error at all, which is what
+makes it worth writing down.
+
+Two sections measured how many tenants have recording switched on. One said 15,
+one said 13. Both were right: 15 have `automatic.enabled = true`, and 13 of those
+also have `value = "all"`. The two extra record incoming or outgoing only. Nobody
+had made a mistake, and the distributions underneath differed too, so it read
+exactly like one party being wrong.
+
+Two careful people disagreeing and both being correct is the most expensive
+disagreement available, because it is indistinguishable from an error until
+somebody states both filters side by side. So a count never travels alone: say
+"13 recording everything" or "15 recording something", never a bare number, and
+when two counts disagree, reconcile the definitions before reconciling the
+figures.
+
+The same day produced the cheaper version of this: a falsification condition that
+named a test but not a population invited a test across all 84 tenants when the
+claim concerned 13, and the wrong answer stood for three hours. Population, filter
+and observation are part of the measurement, not context for it.
 
 ---
 

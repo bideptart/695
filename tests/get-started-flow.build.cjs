@@ -133,12 +133,7 @@ var productOf = (plan) => {
   const raw = String(plan.product_line || "").trim().toUpperCase();
   return PRODUCT_ORDER.includes(raw) ? raw : "BUSINESS";
 };
-var shownOnPricing = (plan) => plan.show_on_pricing === void 0 || plan.show_on_pricing === null || Number(plan.show_on_pricing) === 1 || plan.show_on_pricing === true;
-var pricingTabsFor = (plans) => {
-  const shown = (plans || []).filter(shownOnPricing);
-  const supportReady = shown.some((plan) => productOf(plan) === "CX");
-  return PRICING_TABS.map((line) => line === "CX" && !supportReady ? "SUPPORT" : line);
-};
+var pricingTabsFor = (_plans = []) => [...PRICING_TABS];
 
 // src/lib/get-started-flow.ts
 var GATE_STEPS = ["identify", "verify"];

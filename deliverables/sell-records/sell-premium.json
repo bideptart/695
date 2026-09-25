@@ -189,12 +189,12 @@
           "PROGRESSIVE_DIALER": true
         },
         "action": {
-          "add": false,
-          "edit": false,
-          "view": false,
-          "pause": false,
-          "delete": false,
-          "summary": false
+          "add": true,
+          "edit": true,
+          "view": true,
+          "pause": true,
+          "delete": true,
+          "summary": true
         },
         "IS_SHOW": true
       },
@@ -356,7 +356,7 @@
     }
   },
   "plan_name": "Sell Premium",
-  "description": "Adds predictive pacing with abandon-rate control, and a live campaign monitor.",
+  "description": "Adds predictive dialling, paced against the abandon rate you set.",
   "is_default": 0,
   "is_trial": 0,
   "trial_period": 0,
@@ -389,11 +389,9 @@
   "trial_requires_card": "N",
   "pricing_bullets": [
     "Everything in Sell Advanced",
-    "Predictive campaigns with abandon-rate control",
-    "A floor predictive will not run below",
-    "Live campaign monitor",
-    "Screen capture",
-    "Dedicated onboarding"
+    "Predictive campaigns",
+    "An abandon-rate target that paces the dialer",
+    "A minimum number of agents before predictive starts"
   ],
   "product_line": "SELL",
   "tier": "Premium",
@@ -401,5 +399,6 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 5,
-  "status": "A"
+  "status": "A",
+  "sales_led": 1
 }
