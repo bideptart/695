@@ -1,5 +1,12 @@
 # Platform map
 
+> **25 Sep 2026: the live backend is `104.131.68.96` (`mcm-backend-new`, hostname Unified-Backend). The owner confirmed this.**
+> It was proven by behaviour at 12:13Z: `api2` serves a route only this host has (`/api/retention/policies` → 401) and not one only 181 had (`/api/audit/timeline` → 404; an invented route → 404 as control).
+> Its nginx serves api2, admin-unified, ucaas2, socket2, meet2, ai2 and status. It runs the 17 API services, fs-xml-api, the mcm-freeswitch container and the `/opt` scripts.
+> 181 (`104.194.8.181`) refused 215's SSH key at 12:12Z.
+> This host is a **different line of development**, not a copy of 181: see `backend-patches/live-bytes-104-131/` and `docs/HOST-CHECK-104-131-ACCESS-CONTROL-2026-09-25.md`.
+> **Rows below that name 181 as the API host are out of date until re-checked.**
+
 ## THIS IS A STAGING PLATFORM. THERE ARE NO REAL CUSTOMERS.
 
 **Stated by the owner, 20 September 2026, and reaffirmed when challenged:**

@@ -106,7 +106,9 @@ Refused unless allowed. Every refusal and every sensitive success writes one aud
 
 | ID | What | Blocks | Owner of the fix |
 |---|---|---|---|
-| **P-0** | **The backend moved to `104.131.68.96` on 25 Sep** (commit `41d8f611`, `live-bytes-104-131/`). That commit lists 38 default-api files that 181 has and the new host lacks, among them the settings hierarchy and central audit. Everything below that says "DEPLOYED on 181" is **unverified on the new host**. Before any item starts: name the live host from `docs/PLATFORM-MAP.md`, and read which of these exist there: C5 resolver, C9 audit outcome, scope guards, `RequirePermission`, `IpAllowlistService`. | **Every item** | Whoever owns the move |
+| **P-0** | **Checked 25 Sep 12:13Z. The live backend is `104.131.68.96`**, proven by behaviour: see `docs/HOST-CHECK-104-131-ACCESS-CONTROL-2026-09-25.md`. It is a different line of development from 181. **Present:** the permission guard, role resolver, `decideRoleChange`, IP allowlist, audit log with outcome column, workday guard and `CompanyPolicyLock`. **Absent:** the scope switch and list filter, every per-record scope guard including monitor scope, the C5 resolver and policy tables, C9's refusal recording, CA-B1 and CA-B3 | Read §3a | Done |
+| **P-6** | **Stage-1 security fixes deployed on 181 are missing on the live host:** D-1 `MCM_SETTINGS_PRIVILEGE_V1` (self-escalation through the settings blob), the company-settings read guard and the logout privilege gate. They go back first, before any item here, with the owner's yes and after checking who else is patching the host | **Every item** | Owner + the lane that owns the move |
+| **P-7** | **Port what AC items extend.** C2 scope guards, C3 switch and list filter, C5 resolver and tables, C9 refusals, CA-B1 and CA-B3 were built against 181's files. On this host their anchors may refuse, as three contact-centre patchers already did. Re-cut each against `backend-patches/live-bytes-104-131/` before it counts as "existing" | AC-4, AC-9, AC-10, AC-11, AC-16 | The builder of each item |
 | **P-1** | CA-Q26 (OPEN, P0): "record all" resolves OFF because 4,172 stamped per-person defaults beat the company rule | AC-16 (a lock screen over a resolver that is wrong today would lie) | Section 6 lane |
 | **P-2** | Owner's yes to run a role migration on 181 (C1 migrations 001–004; so far run in a sandbox only) | AC-5, AC-8 | Owner |
 | **P-3** | CA-B6b deployed (server-side policy defaults; CONFIRMED, not deployed) | AC-16, AC-17 | Section 6 lane + owner |
@@ -114,6 +116,18 @@ Refused unless allowed. Every refusal and every sensitive success writes one aud
 | **P-5** | CA-Q25: socket-api has no `PRIVATE_CALL_SECRET`, so in-call audit rows are 0 | AC-4's coverage of in-call actions | Owner (secret) |
 
 ---
+
+## 3a. What the live host has (read 25 Sep, 12:13Z)
+
+| Item | Builds on | On 104.131.68.96 |
+|---|---|---|
+| AC-1, AC-6 | `RequirePermission`, `PermissionTreeService`, `RoleResolverService`, `decideRoleChange` | present |
+| AC-4 | `AuditLogService`, `company_audit_logs.outcome` | present; C9 refusals, CA-B1 and CA-B3 **absent** |
+| AC-5 | the `roles` table | 4 PREDEFINED rows (ADMIN, AGENT, MANAGER, SUB-ADMIN); 17 custom roles; 69 role features |
+| AC-9, AC-10 | `AdminScopeService`, `RequireInScope` | present; the `ADMIN_SCOPE_ENFORCE` switch, C3 axis and `ScopeListFilter` **absent** |
+| AC-11, AC-19 | the scope guards and queue scope | **absent** (recording, voicemail, AI recap, queue, monitor); `WorkdayPermissionGuard` present |
+| AC-13 | `IpAllowlistService` | present and switched on |
+| AC-16 | the C5 resolver and `company_policies` | **absent**; only `CompanyPolicyLock` is present |
 
 ## 4. The work, in dependency waves
 
