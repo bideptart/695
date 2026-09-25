@@ -9,9 +9,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; CHECK=0; [ "${1:-}" = "--check" ] && CHEC
 R=${MCM_API_HOST:-mcm-backend-new}; D=/var/www/prod/default-api; S=/root/patches-staged/login-flow
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128 Safari/537.36'; ORG=a894b6f1-9b23-48e7-b3be-36297753d991
 post() { curl -s --max-time 20 -X POST "https://api2.mycountrymobile.com$1" -H 'Content-Type: application/json' -H "X-ORG-ID: $ORG" -A "$UA" --data "$2" | head -c 220; echo; }
-# No email in these bodies: the schema answers with every problem and the handler never runs.
-probe_send()   { post /api/send-otp   '{"device_id":"probe","device_token":"probe"}'; }
-probe_verify() { post /api/verify-otp '{"device_id":"probe","remember_device":true}'; }
+# Bodies valid in every other respect, so the only thing the schema could object to is the field
+# under test (this host's validator reports just the first error). example.com is reserved and has
+# no account here: send-otp answers "Email does not exist" before it creates or sends anything.
+probe_send()   { post /api/send-otp   '{"email":"loginflow-probe@example.com","device_id":"probe","device_token":"probe"}'; }
+probe_verify() { post /api/verify-otp '{"email":"loginflow-probe@example.com","otp":"000000","device_id":"probe","remember_device":true}'; }
 echo "== 0. stage"; ssh "$R" "rm -rf $S && mkdir -p $S"; scp -qr "$HERE/patch_login_flow.py" "$HERE/inspect_routes.cjs" "$HERE/files" "$R:$S/"
 echo "== 1. preflight"; ssh "$R" "python3 $S/patch_login_flow.py $D/dist $S/files --check"
 echo "   send-otp now:   $(probe_send)"; echo "   verify-otp now: $(probe_verify)"
