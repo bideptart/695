@@ -30,7 +30,10 @@ next agent finds you instead of rebuilding your work. (Same table as on
 |---|---|
 | Which roles prototype to take forward | **v2** — access control as six layers (roles, reach, ownership, conditions, company locks, sharing limits). `docs/prototypes/roles-permissions-prototype-v2.html`, live at `/reports/roles-permissions-prototype-v2.html` on 215. v1 is kept for reference only. |
 | May agents create video meetings? | **No.** The Agent role never creates meetings (matches the meetings table in the "MCM Testing" sheet). Office staff hold the built-in **User** role, which does. |
-| Still open | (1) May a Location admin make someone a Supervisor, who can listen in, when they can't listen themselves? (2) Supervisors run their teams' campaigns (Campaigns prototype) or "configure nothing" (Section 6 §4)? |
+| Group admin vs Supervisor | **One role.** SUB-ADMIN and SUPERVISOR both point to it; the stored words are not renamed. |
+| How campaigns are run | **The same as queues:** each campaign has one manager, its supervisors and its agents. Supervisors run the queues, groups and campaigns they are manager or supervisor of. |
+| Location admin and Supervisors (read from the reply — to confirm) | Follows the existing role order (Supervisor / Group admin ⊂ Location admin ⊂ Account owner): a Location admin holds everything a Supervisor holds for their locations, and can make Supervisors there. |
+| Build brief | `docs/BUILD-ACCESS-CONTROL-V2-2026-09-25.md` — AC-1 to AC-19, all OPEN |
 
 ## Owner decisions on record (18 Sep 2026)
 

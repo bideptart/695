@@ -436,6 +436,11 @@ code{font-family:var(--mono);font-size:11.5px}
 .pc .x.lockx{background:var(--ink);color:#fff}
 @media (max-width:1320px){.pipe{grid-template-columns:repeat(4,minmax(0,1fr))}.lay::after{display:none}.reachgrid{grid-template-columns:1fr}}
 @media (max-width:760px){.pipe{grid-template-columns:1fr 1fr}.tr{grid-template-columns:30px 1fr}.tr>div:last-child{grid-column:1/-1}.stepsep{display:none}}
+.gchip .chx{border:0;background:none;padding:0;margin-left:2px;display:inline-grid;place-items:center;color:var(--ink-3)}
+.gchip .chx svg.i{width:12px;height:12px}
+.gchip .chx:hover{color:var(--bad)}
+.utbl td{vertical-align:top}
+.utbl .sel{margin:2px 0}
 </style>
 <body>
 <div class="demo" id="demo">
@@ -578,7 +583,7 @@ const MODS=[
   SB('camps','Campaigns','Build and run campaigns',{k:'campaign.action.view',on:['summary']},[
    ['view','See campaigns',{k:'campaign.action.view',cond:'within reach'}],['add','Create',{k:'campaign.action.add'}],['edit','Change',{k:'campaign.action.edit'}],
    ['delete','Delete',{k:'campaign.action.delete'}],['run','Start, pause and resume',{k:'campaign.action.pause'}],['copy','Copy',{req:['campaign.camps.add']}],
-   ['summary','Live board and summary',{k:'campaign.action.summary'}],['move','Move agents between campaigns']]),
+   ['summary','Live board and summary',{k:'campaign.action.summary'}],['members','Add and remove agents and supervisors',{req:['people.list.view'],cond:'campaigns they run'}],['move','Move agents between campaigns']]),
   SB('modes','Dialling modes','Which kinds of campaign they may run',{req:['campaign.camps'],on:['preview','progressive']},[
    ['preview','Preview',{k:'campaign.access.POWER_DIALER',tip:'Stored today as POWER_DIALER.'}],['progressive','Progressive',{k:'campaign.access.PROGRESSIVE_DIALER'}],
    ['predictive','Predictive',{k:'campaign.access.PREDICTIVE_DIALER',kn:'Predictive: calling, switch, skip, break, transcript and lead edits "not proper working". '+T}]]),
@@ -727,14 +732,14 @@ const MODS=[
 ];
 
 /* ---------- presets ---------- */
-const REACH={company:{n:'Whole company',d:'Everyone and everything'},location:{n:'Chosen locations',d:'People and records in those offices'},group:{n:'Chosen groups',d:'Departments (ring groups) they look after'},cc:{n:'Chosen contact centres',d:'Call queues and campaign teams'},own:{n:'Only themselves',d:'Their own calls and records'}};
+const REACH={company:{n:'Whole company',d:'Everyone and everything'},location:{n:'Chosen locations',d:'People and records in those offices'},group:{n:'Chosen groups',d:'Departments (ring groups) they look after'},cc:{n:'Their queues and campaigns',d:'The queues, groups and campaigns they manage or supervise'},own:{n:'Only themselves',d:'Their own calls and records'}};
 const REACH_ORDER=['own','cc','group','location','company'];
 const LOCS=['Mumbai','Pune'];
 const GROUPS=['Front desk','Accounts','Warehouse'];
 const CCS=['Sales A','Renewals','Support','Collections'];
 const PRESET_SPEC={
  owner:['*'],
- locadmin:['phone','chat','video.meet','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own,team',
+ locadmin:['@supervisor','phone','chat','video.meet','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own,team',
   'msgs','inbox.channels','inbox.conv','inbox.connect:view','contacts',
   'campaign.work','campaign.camps:view,summary','campaign.leads:view','campaign.scripts:view','campaign.outcomes:view','campaign.dnc:view',
   'workday.own','workday.others','workday.reports','monitor.boards:view',
@@ -758,7 +763,8 @@ const PRESET_SPEC={
   'msgs.sms','msgs.tpls:view','inbox.channels','inbox.conv','contacts.list:view,add,edit',
   'campaign.work','campaign.camps','campaign.modes','campaign.leads','campaign.scripts','campaign.outcomes','campaign.dnc','campaign.limits:view',
   'workday.own','workday.others','workday.reports:view,export','monitor.boards:view','monitor.tools:listen,whisper,barge',
-  'reports.calls:view,export','reports.sms:view','reports.notes','recs.play:view,play,transcript','people.list:view','phonesys.queues:view'],
+  'reports.calls:view,export','reports.sms:view','reports.notes','recs.play:view,play,transcript','people.list:view',
+  'phonesys.queues:view,edit,members','phonesys.groups:view,edit,members','phonesys.media:view,add','rules.greet:view','rules.hol:view,add,edit','numbers.list:view,fwd'],
  agent:['phone.calls:receive,make,transfer,hold,merge,conference,park','phone.vm','phone.hist:view','phone.rec:record,listen','phone.live',
   'chat.dm','chat.team:create,members','chat.msg:view,send,reply,react,editown,delown,pin,forward','chat.files:upload,download,delown','chat.calls','chat.notes',
   'video.meet:join,invited,ongoing,upcoming,past','video.tools','video.recs:view,play','video.stats:own',
@@ -807,14 +813,13 @@ function presetSet(name,forOwner){
 /* ---------- roles ---------- */
 let ROLES=[
  {id:'owner',key:'ADMIN',n:'Account owner',sys:1,st:'today',reach:'company',d:'Runs the whole account. Everything the company has, including billing. The only role that can make another Account owner.'},
- {id:'locadmin',key:'MANAGER',n:'Location admin',sys:1,st:'today',reach:'location',d:'Runs one or more locations day to day: their people, numbers and call handling. With several locations it is what others call a regional admin.'},
- {id:'groupadmin',key:'SUB-ADMIN',n:'Group admin',sys:1,st:'today',reach:'group',d:'Looks after departments: their members, hours and call handling. Adds nobody to the company.'},
+ {id:'locadmin',key:'MANAGER',n:'Location admin',sys:1,st:'today',reach:'location',d:'Runs one or more locations day to day: their people, numbers and call handling. Holds everything a Supervisor holds, for those locations. With several locations it is a regional admin.'},
  {id:'ccadmin',key:'CC-ADMIN',n:'Contact centre admin',sys:1,st:'new',reach:'cc',d:'Sets up contact centres: queues, agents, campaigns and live monitoring for the contact centres they run.'},
- {id:'supervisor',key:'SUPERVISOR',n:'Supervisor',sys:1,st:'seed',reach:'cc',d:'Watches and helps the people in their contact centres, and runs their campaigns. Changes no phone-system setup.'},
+ {id:'supervisor',key:'SUB-ADMIN · SUPERVISOR',n:'Supervisor / Group admin',sys:1,st:'merged',reach:'cc',d:'One role (owner, 25 Sep 2026). Runs the queues, groups and campaigns they are made manager or supervisor of: members, duty, hours, live help and reports.'},
  {id:'agent',key:'AGENT',n:'Agent',sys:1,st:'today',reach:'own',d:'Answers calls from queues and campaigns, and handles their own phone. Joins meetings but does not create them.'},
  {id:'user',key:'USER',n:'User',sys:1,st:'new',reach:'own',d:'Office staff outside the contact centre: phone, chat, SMS and their own meetings.'},
  {id:'c1',key:'MANAGER',n:'Regional Ops Lead',from:'locadmin',reach:'location',d:'Runs one regional site — supervises agents and handles reporting locally.',by:'Sushil Yadav',upd:'Today 09:12'},
- {id:'c2',key:'SUPERVISOR',n:'Quality reviewer',from:'t_qa',reach:'cc',d:'Listens to calls and reads transcripts for quality checks. Changes nothing.',by:'Sushil Yadav',upd:'Yesterday'},
+ {id:'c2',key:'SUB-ADMIN',n:'Quality reviewer',from:'t_qa',reach:'cc',d:'Listens to calls and reads transcripts for quality checks. Changes nothing.',by:'Sushil Yadav',upd:'Yesterday'},
  {id:'c3',key:'AGENT',n:'Finance',from:'t_billing',reach:'own',d:'Pays the bills and reads invoices. No phone-system or people access.',by:'Sushil Yadav',upd:'20 Sep'}
 ];
 const TEMPLATES=[
@@ -832,7 +837,7 @@ let PEOPLE=[
  {id:'UA',n:'Umar Ansari',ext:1002,loc:'Mumbai',teams:[],role:'locadmin',reach:{lvl:'location',ids:['Mumbai']},seen:'Online'},
  {id:'NS',n:'Neel Sahani',ext:2001,loc:'Pune',teams:[],role:'locadmin',reach:{lvl:'location',ids:['Pune']},seen:'2 h ago'},
  {id:'AD',n:'Anita Desai',ext:1010,loc:'Mumbai',teams:[],role:'c1',reach:{lvl:'location',ids:['Mumbai','Pune']},seen:'Online'},
- {id:'PM',n:'Priya Menon',ext:1003,loc:'Mumbai',teams:['Front desk'],role:'groupadmin',reach:{lvl:'group',ids:['Front desk','Accounts']},seen:'Yesterday'},
+ {id:'PM',n:'Priya Menon',ext:1003,loc:'Mumbai',teams:['Front desk'],role:'supervisor',reach:{lvl:'cc',ids:['Front desk','Accounts']},seen:'Yesterday'},
  {id:'VG',n:'Vivek Gupta',ext:1004,loc:'Mumbai',teams:['Support'],role:'ccadmin',reach:{lvl:'cc',ids:['Support','Sales A']},seen:'Online'},
  {id:'RP',n:'Riya Pandey',ext:1005,loc:'Mumbai',teams:['Sales A','Renewals'],role:'supervisor',reach:{lvl:'cc',ids:['Sales A','Renewals']},seen:'Online'},
  {id:'MR',n:'Manish Ram',ext:2002,loc:'Pune',teams:['Collections'],role:'supervisor',reach:{lvl:'cc',ids:['Collections']},seen:'Online'},
@@ -854,7 +859,7 @@ const PERSONAS={
 const WHY={
  owner:'<strong>Account owner.</strong> Creates and changes roles, gives anyone any role, and holds the few things kept for the owner alone. Built-in roles can\'t be edited — copy one to make your own.',
  locadmin:'<strong>Location admin</strong> for Mumbai. Can see roles but not change them. Can give people in Mumbai any role <em>no higher than their own</em>, and never wider than Mumbai. Can\'t change their own role.',
- supervisor:'<strong>Supervisor</strong> of Sales A and Renewals. Doesn\'t manage roles. Can see their team\'s roles and check what a team member can do — useful when an agent says "I can\'t see it".',
+ supervisor:'<strong>Supervisor / Group admin</strong> of Sales A, Renewals and three campaigns. Doesn\'t change anyone\'s role, but adds and removes agents and supervisors in the queues and campaigns they run, and checks what a team member can do.',
  agent:'<strong>Agent.</strong> Sees only <em>My access</em>: what their role lets them do, and who to ask for more. Every other role screen is refused by the server, not just hidden.'
 };
 let AUDIT=[
@@ -863,7 +868,7 @@ let AUDIT=[
  {id:4,t:'Yesterday 11:05',who:'Sushil Yadav',kind:'create',role:'c2',title:'Created the role "Quality reviewer" from the Quality reviewer template',add:[],rem:[],people:0},
  {id:3,t:'23 Sep 18:22',who:'Sushil Yadav',kind:'reach',title:'Vivek Gupta: reach Support → Support, Sales A',detail:'Role unchanged: Contact centre admin.',people:1},
  {id:2,t:'22 Sep 10:02',who:'Sushil Yadav',kind:'delete',title:'Deleted the role "Temp night shift"',detail:'Its 2 people were moved to Agent first.',people:2},
- {id:1,t:'21 Sep 15:47',who:'Umar Ansari',kind:'refused',title:'Refused: give Anita Desai "Regional Ops Lead"',detail:'The role includes Live monitoring › Listen in, which Location admin does not hold. Nobody can give access they don\'t have.',people:0,sen:1}
+ {id:1,t:'21 Sep 15:47',who:'Umar Ansari',kind:'refused',title:'Refused: give Anita Desai "Regional Ops Lead" for Mumbai and Pune',detail:'Umar\'s reach is Mumbai. Nobody gives reach wider than their own.',people:0,sen:1}
 ];
 
 /* ---------- v2: the layers on top of roles ---------- */
@@ -889,6 +894,7 @@ const OWN=[
  {rec:'Chat messages and files',ic:'chat',theirs:'They sent it.',keys:['chat.msg.editown','chat.msg.delown','chat.files.delown']},
  {rec:'Leads',ic:'megaphone',theirs:'Assigned to them, or on a campaign they work.',keys:['campaign.leads.view']},
  {rec:'Inbox conversations',ic:'inbox',theirs:'Assigned to them, or to a team they are in.',keys:['inbox.conv.view','inbox.conv.reply']},
+ {rec:'Queues, groups and campaigns',ic:'megaphone',theirs:'They are its manager or one of its supervisors. One manager each; supervisors and agents are added on the Reach page.',keys:['campaign.camps.run','campaign.camps.members','phonesys.queues.edit','phonesys.queues.members']},
  {rec:'Agents and live calls',ic:'eye',theirs:'For a supervisor: the agent works in a contact centre they supervise.',keys:['monitor.tools.listen','workday.others.change']}
 ];
 const CC_RULES={'Sales A':{see:'own',del:'none'},'Renewals':{see:'own',del:'none'},'Support':{see:'all',del:'own'},'Collections':{see:'own',del:'none'}};
@@ -921,6 +927,8 @@ const SCEN=[
  {id:'dl',n:'Download a recording of Danish\'s call',key:'recs.play.download',t:{kind:'recording',person:'DK',cc:'Renewals',loc:'Mumbai'},lock:'recDl'},
  {id:'playown',n:'Play a recording of their own call',key:'phone.rec.listen',t:{kind:'self'},rel:'own'},
  {id:'meet',n:'Start a video meeting',key:'video.host.create',t:{kind:'self'},dec:'Owner decision, 25 Sep 2026: agents don\'t create meetings. Office staff have the User role, which does.'},
+ {id:'pausecamp',n:'Pause the Renewals Q4 campaign',key:'campaign.camps.run',t:{kind:'campaign',camp:'Renewals Q4',cc:'Renewals',loc:'Mumbai'},rel:'runs'},
+ {id:'campagent',n:'Add an agent to the Payment reminders campaign',key:'campaign.camps.members',t:{kind:'campaign',camp:'Payment reminders',cc:'Collections',loc:'Pune'},rel:'runs'},
  {id:'mute',n:'Mute someone in Vivek\'s meeting',key:'video.hostctl.mute',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'},rel:'host'},
  {id:'endany',n:'End Vivek\'s meeting for everyone',key:'video.moderate.end',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'}},
  {id:'sharerec',n:'Share their meeting recording with an outside client',key:'video.recs.manage',t:{kind:'self'},share:'recshare'},
@@ -1201,7 +1209,7 @@ function roleUsers(id){return PEOPLE.filter(p=>p.role===id)}
 function roleSummary(r){let areas=0,sen=0;MODS.forEach(m=>{if(modCounts(r.perms,m).on)areas++});r.perms.forEach(k=>{const d=DEF[k];if(d&&d.type==='act'&&d.act.sen)sen++});return {areas,sen}}
 function typeTag(r){
  if(r.id==='owner')return '<span class="tag sys">Built in · owner</span>';
- if(r.sys)return '<span class="tag">Built in</span>'+(S.tags&&r.st==='new'?' <span class="tag ai">New role</span>':'')+(S.tags&&r.st==='seed'?' <span class="tag warn" title="The screens know SUPERVISOR, but the server does not create it for a company yet.">Not seeded yet</span>':'');
+ if(r.sys)return '<span class="tag">Built in</span>'+(S.tags&&r.st==='new'?' <span class="tag ai">New role</span>':'')+(r.st==='merged'?' <span class="tag warn" title="Owner decision, 25 Sep 2026: Group admin and Supervisor are one role. Both stored words stay and point to it.">One role</span>':'');
  const f=roleById(r.from)||{n:(TEMPLATES.find(t=>t[0]===r.from)||[])[1]||'—'};
  return '<span class="tag acc">Custom</span><span class="sm2">from '+esc(f.n)+'</span>';
 }
@@ -1284,7 +1292,7 @@ function scrEdit(){
  if(E.mode!=='edit')h+='<div class="full"><label class="fl">Start from</label><div class="presets">'+
    ROLES.filter(r=>r.sys&&r.id!=='owner').map(r=>'<button data-preset="'+r.id+'" aria-pressed="'+(M.from===r.id)+'">'+esc(r.n)+'</button>').join('')+'</div>'+
    '<div class="presets" style="margin-top:6px">'+TEMPLATES.map(t=>'<button data-preset="'+t[0]+'" aria-pressed="'+(M.from===t[0])+'" title="'+esc(t[2])+'">'+esc(t[1])+'</button>').join('')+'</div><div class="hint">Picking one replaces the switches below. Anything the role needs to work is added for you.</div></div>';
- h+='<div class="full"><label class="fl">Reach — whose records this role covers</label><div class="scopes">'+['own','cc','group','location','company'].map(k=>'<button data-reach="'+k+'" aria-pressed="'+(M.reach===k)+'" '+(ro?'disabled':'')+'><b>'+REACH[k].n+'</b><span>'+REACH[k].d+'</span></button>').join('')+'</div>'+
+ h+='<div class="full"><label class="fl">Reach — whose records this role covers</label><div class="scopes">'+['own','cc','location','company'].map(k=>'<button data-reach="'+k+'" aria-pressed="'+(M.reach===k)+'" '+(ro?'disabled':'')+'><b>'+REACH[k].n+'</b><span>'+REACH[k].d+'</span></button>').join('')+'</div>'+
   '<div class="hint">Which locations, groups or contact centres is chosen <b>per person</b> when you give them the role. "Whole company" is never picked for you — it is always a deliberate choice.</div></div>';
  h+='</div></div>';
  // toolbar
@@ -1370,7 +1378,7 @@ function scrCompare(){
  if(!allowed('compare'))return denied('Comparing roles is for admins','You can still check what you can do.');
  const cols=ROLES.filter(r=>S.cmpCustom||r.sys);
  const mine=PERSONAS[S.persona].role;
- let h='<div class="ph"><div><p class="eyebrow">Admin Hub · People › Roles</p><h1>Compare roles</h1><p>Every role side by side. Click an area to see its sections. The built-in set follows the seven-role model agreed for Section 6, with the stored words kept.</p></div>'+
+ let h='<div class="ph"><div><p class="eyebrow">Admin Hub · People › Roles</p><h1>Compare roles</h1><p>Every role side by side. Click an area to see its sections. Six built-in roles: Group admin and Supervisor are one role (owner, 25 Sep 2026); the stored words are kept.</p></div>'+
   '<div class="act"><button class="btn" data-act="rules">'+I('shield')+'Role rules</button></div></div>'+steps()+
   '<div class="toolbar"><div class="seg"><button data-cmp="custom" aria-pressed="'+S.cmpCustom+'">Include custom roles</button><button data-cmp="diff" aria-pressed="'+S.cmpDiff+'">Only areas that differ</button></div>'+
   '<div class="legend">'+['full','most','some','view','none'].map(l=>'<span class="lv '+l+'">'+LVL[l]+'</span>').join('')+'</div></div>'+
@@ -1409,7 +1417,7 @@ function scrPeople(){
  if(!allowed('people'))return denied('People and roles are managed by admins','You can see what your own role allows.');
  const v=me();const ro=S.persona==='supervisor';
  const vis=PEOPLE.filter(p=>inReachOf(v,p));
- let rows=vis.filter(p=>S.pplRole==='all'||(S.pplRole==='admins'?['owner','locadmin','groupadmin','ccadmin','c1'].includes(p.role):S.pplRole==='cc'?['supervisor','agent','c2'].includes(p.role):['user','c3'].includes(p.role)));
+ let rows=vis.filter(p=>S.pplRole==='all'||(S.pplRole==='admins'?['owner','locadmin','ccadmin','c1'].includes(p.role):S.pplRole==='cc'?['supervisor','agent','c2'].includes(p.role):['user','c3'].includes(p.role)));
  if(S.pplQ)rows=rows.filter(p=>(p.n+' '+p.ext+' '+personRole(p).n).toLowerCase().includes(S.pplQ.toLowerCase()));
  const hidden=PEOPLE.length-vis.length;
  const selN=[...S.sel].filter(id=>rows.some(p=>p.id===id)).length;
@@ -1597,17 +1605,18 @@ function rulesDrawer(){
   b+='<table class="perm"><thead><tr><th>What</th>'+sys.map(r=>'<th class="c'+(r.id===mine?' me':'')+'">'+esc(r.n)+'</th>').join('')+'</tr></thead><tbody>'+
    rows.map(r=>(r[0]?'<tr class="pg"><td colspan="'+(sys.length+1)+'">'+esc(r[0])+'</td></tr>':'')+'<tr><td>'+esc(r[1])+'</td>'+sys.map(x=>{const has=x.perms.has(r[2]);const d=DEF[r[2]];const sc=d&&(d.mod.scoped||(d.act&&d.act.cond==='within reach'));
     return '<td class="c'+(x.id===mine?' me':'')+'">'+(has?(sc&&x.reach!=='company'?'<span class="lim">✓ '+short[x.reach]+'</span>':'<span class="yes">✓</span>'):'<span class="no">—</span>')+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>'+
-   '<p class="ruleh">Why these seven</p><div class="rules"><ul>'+
+   '<p class="ruleh">Why these six</p><div class="rules"><ul>'+
    '<li><b>The five stored words stay.</b> ADMIN, MANAGER, SUB-ADMIN, SUPERVISOR and AGENT are what the server checks, so they are never renamed — only their display names change.</li>'+
+   '<li><b>Group admin and Supervisor are one role</b> (owner, 25 Sep 2026). SUB-ADMIN and SUPERVISOR both point to it. Like a queue, every campaign has one manager, its supervisors and its agents — a supervisor reaches exactly the queues, groups and campaigns they are manager or supervisor of.</li>'+
    '<li><b>Two new built-in roles.</b> <i>Contact centre admin</i> sets up queues and campaigns without being a location admin. <i>User</i> is office staff who host their own meetings. The owner decided on 25 Sep 2026 that agents don\'t create meetings, so office staff need their own role.</li>'+
    '<li><b>A regional admin is a Location admin with several locations,</b> not a separate role.</li>'+
-   '<li><b>Listening is kept apart from configuring.</b> A Location admin can change a queue\'s hours but can\'t listen to its calls. Listening comes with Supervisor, Contact centre admin, or a custom role such as Quality reviewer.</li>'+
+   '<li><b>Each role holds everything the one below it holds:</b> Supervisor / Group admin → Location admin → Account owner — the same order the server already uses. So a Location admin can listen in and run campaigns for their locations, and can make someone a Supervisor.</li>'+
    '<li><b>Billing and quality are templates, not built-in roles.</b> Start a custom role from "Billing only" or "Quality reviewer".</li></ul></div>';
  }
  if(tab==='meet'){
   b+='<p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">The meetings table from the <b>MCM Testing</b> sheet ("Prototyoe" tab), as written. The Video meetings area of the editor is built from it. How the words map:</p>'+
    '<div class="rules"><ul><li><b>"Team"</b> → the person\'s reach (their contact centres).</li><li><b>"Authorized"</b> → only while they host or co-host that meeting — shown as <span class="pc" style="cursor:default;padding:1px 6px"><span class="x cond">as host</span></span>. The Account owner additionally has <i>Moderate any meeting</i>, which is what "Yes" means in the Admin column.</li>'+
-   '<li><b>"Where permitted"</b> → the host or the company allows it at that moment; it is not a role switch.</li><li><b>Admin</b> → Account owner. <b>Supervisor / Manager</b> → Supervisor, Location admin, Group admin, Contact centre admin. <b>Agent</b> → Agent. The sheet has no column for office staff. <b>Decided by the owner, 25 Sep 2026: agents don\'t create meetings.</b> Office staff hold the <b>User</b> role, which does.</li></ul></div>'+
+   '<li><b>"Where permitted"</b> → the host or the company allows it at that moment; it is not a role switch.</li><li><b>Admin</b> → Account owner. <b>Supervisor / Manager</b> → Supervisor / Group admin, Location admin, Contact centre admin. <b>Agent</b> → Agent. The sheet has no column for office staff. <b>Decided by the owner, 25 Sep 2026: agents don\'t create meetings.</b> Office staff hold the <b>User</b> role, which does.</li></ul></div>'+
    '<table class="perm" style="margin-top:12px"><thead><tr><th>Feature / permission</th><th class="c">Admin</th><th class="c">Supervisor / Manager</th><th class="c">Agent</th></tr></thead><tbody>'+
    MEET.map(([g,rs])=>'<tr class="pg"><td colspan="4">'+esc(g)+'</td></tr>'+rs.map(r=>'<tr><td>'+esc(r[0])+'</td>'+r.slice(1).map(v=>'<td class="c">'+(v==='Yes'?'<span class="yes">Yes</span>':v==='No'?'<span class="no">No</span>':'<span class="lim">'+esc(v)+'</span>')+'</td>').join('')+'</tr>').join('')).join('')+'</tbody></table>';
  }
@@ -1628,8 +1637,8 @@ function rulesDrawer(){
   const rows=[['Where roles live','Settings › Admin Hub › People › Roles (owner only). A 900-px dialog with one accordion per plan area.','A full page with an area list on the left, search, and a save bar.'],
    ['What a switch is','The company\'s plan tree plus the Agent workday keys. Only rule: tick "view" first.','The same keys where they exist (hover a switch — "Stored today as"). Some keys are shared today, e.g. one edit key for IVR, queues and groups; the prototype splits them. Turn on <b>Status tags</b> to see which are new.'],
    ['Dependencies','None beyond "view first".','Needed-by and needs, in any area, with a confirm before anything is removed.'],
-   ['Built-in roles','ADMIN, MANAGER, SUB-ADMIN, AGENT seeded; SUPERVISOR known to the screens but not created by the server.','Seven, with Contact centre admin and User added. SUPERVISOR has to be seeded.'],
-   ['Reach','Stored per person (company / location / group).','Chosen per person; contact centres added as a level; an area can be narrower than the role.'],
+   ['Built-in roles','ADMIN, MANAGER, SUB-ADMIN, AGENT seeded; SUPERVISOR known to the screens but not created by the server.','Six. Group admin and Supervisor are one role (SUB-ADMIN and SUPERVISOR both point to it); Contact centre admin and User added.'],
+   ['Reach','Stored per person (company / location / group).','Whole company, chosen locations, or — for supervisors — the queues, groups and campaigns they are manager or supervisor of. An area can be narrower than the role.'],
    ['Server check','Varies by route; some routes check the stored role word.','Every rule checked on the server; a custom role is checked as its parent word only where a route still needs it.'],
    ['History','Successes only.','Successes and refusals, one entry per save, with a way to put a role back.'],
    ['Check access','Not there.','Pick a person, ask a question, see the answer and the menu they get.'],
@@ -1768,7 +1777,7 @@ PEOPLE.find(p=>p.id==='NS').extra=[{role:'supervisor',reach:{lvl:'cc',ids:['Coll
 Object.assign(S,{hubOpen:new Set(),check:'RP',screen:'overview',node:'co',scen:'listen',ctx:{net:'office',fresh:false,duty:true,cohost:false}});
 const grantsOf=p=>[{role:p.role,reach:p.reach},...(p.extra||[])];
 function effPerms(p){const s=new Set();grantsOf(p).forEach(g=>{const r=roleById(g.role);if(r)r.perms.forEach(k=>s.add(k))});return s}
-const gReach=g=>{const r=g.reach;if(!r||r.lvl==='company')return 'whole company';if(r.lvl==='own')return 'only themselves';return r.ids.join(', ')};
+const gReach=g=>{const r=g.reach;if(!r||r.lvl==='company')return 'whole company';if(r.lvl==='own')return 'only themselves';if(r.lvl==='cc')return reachSummary(r.ids);return r.ids.join(', ')};
 const fn=p=>p.n.split(' ')[0];
 const canEditPolicy=()=>S.persona==='owner';
 function lockEff(L,loc){if(L.lock)return L.val;return (loc&&L.loc[loc])||L.val}
@@ -1862,15 +1871,15 @@ function nodeCovers(g,node){
  const r=g.reach;if(!r||r.lvl==='company')return true;
  const [t,v]=node.split(':');if(t==='co')return false;
  if(t==='loc')return r.lvl==='location'&&r.ids.includes(v);
- const loc=t==='cc'?CC_LOC[v]:GRP_LOC[v];
+ const loc=t==='cc'?CC_LOC[v]:t==='camp'?(unitByName(v)||{}).loc:GRP_LOC[v];
  if(r.lvl==='location')return r.ids.includes(loc);
- return (t==='cc'&&r.lvl==='cc'||t==='grp'&&r.lvl==='group')&&r.ids.includes(v);
+ return r.lvl==='cc'&&r.ids.includes(v);
 }
-function nodePeople(node){const [t,v]=node.split(':');if(t==='co')return PEOPLE;if(t==='loc')return PEOPLE.filter(p=>p.loc===v);return PEOPLE.filter(p=>p.teams.includes(v))}
-function nodeName(node){const [t,v]=node.split(':');return t==='co'?'Sushil Company':t==='loc'?v+' (location)':t==='cc'?v+' (contact centre)':v+' (group)'}
+function nodePeople(node){const [t,v]=node.split(':');if(t==='co')return PEOPLE;if(t==='loc')return PEOPLE.filter(p=>p.loc===v);if(t==='camp'){const u=unitByName(v);return PEOPLE.filter(p=>u&&(u.mgr===p.id||u.sup.includes(p.id)||u.ag.includes(p.id)))}return PEOPLE.filter(p=>p.teams.includes(v))}
+function nodeName(node){const [t,v]=node.split(':');return t==='co'?'Sushil Company':t==='loc'?v+' (location)':t==='cc'?v+' (queue)':t==='camp'?v+' (campaign)':v+' (group)'}
 function nodeInMyReach(node){const v=me();const r=v.reach;if(S.persona==='owner')return true;const [t,val]=node.split(':');if(t==='co')return false;
- if(r.lvl==='location'){const loc=t==='loc'?val:t==='cc'?CC_LOC[val]:GRP_LOC[val];return r.ids.includes(loc)}
- if(r.lvl==='cc')return t==='cc'&&r.ids.includes(val);return false}
+ if(r.lvl==='location'){const loc=t==='loc'?val:t==='cc'?CC_LOC[val]:t==='camp'?(unitByName(val)||{}).loc:GRP_LOC[val];return r.ids.includes(loc)}
+ if(r.lvl==='cc')return r.ids.includes(val);return false}
 function scrReach(){
  if(!allowed('people'))return denied('Reach is managed by admins','You can see what your own role lets you do.');
  const v=me();const ro=S.persona==='supervisor';
@@ -1881,11 +1890,14 @@ function scrReach(){
  LOCS.forEach(l=>{tree+=tb('loc:'+l,'l1',I('building')+esc(l),nodePeople('loc:'+l).length);
   const cc=CCS.filter(c=>CC_LOC[c]===l),gr=GROUPS.filter(g=>GRP_LOC[g]===l);
   if(cc.length)tree+='<div class="gl">Contact centres</div>'+cc.map(c=>tb('cc:'+c,'l2',I('headset')+esc(c),nodePeople('cc:'+c).length)).join('');
-  if(gr.length)tree+='<div class="gl">Groups</div>'+gr.map(g=>tb('grp:'+g,'l2',I('users')+esc(g),nodePeople('grp:'+g).length)).join('')});
+  if(gr.length)tree+='<div class="gl">Groups</div>'+gr.map(g=>tb('grp:'+g,'l2',I('users')+esc(g),nodePeople('grp:'+g).length)).join('');
+  const cps=UNITS.filter(u=>u.kind==='campaign'&&u.loc===l);
+  if(cps.length)tree+='<div class="gl">Campaigns</div>'+cps.map(u=>tb('camp:'+u.n,'l2',I('megaphone')+esc(u.n),nodePeople('camp:'+u.n).length)).join('')});
  const cov=[];PEOPLE.forEach(p=>grantsOf(p).forEach(g=>{if(nodeCovers(g,node)||(node==='co'&&g.reach.lvl==='company'))cov.push({p,g})}));
  const covAdmin=cov.filter(x=>x.g.reach.lvl!=='own');
  let h='<div class="ph"><div><p class="eyebrow">Admin Hub · Access control · replaces "Admin scope"</p><h1>Reach</h1><p>A <b>grant</b> is one role, for one reach. A person can hold more than one grant — and each permission only reaches as far as the grant that gave it.</p></div>'+
   '<div class="act"><button class="btn primary" data-act="bulk" '+([...S.sel].length&&!ro?'':'disabled')+'>'+I('swap')+'Change role'+([...S.sel].length?' for '+[...S.sel].length:'')+'</button></div></div>'+steps()+
+  (ro?'<div class="lock info">'+I('info')+'<div><b>You can\'t change anyone\'s role.</b> You can add and remove agents and supervisors in the queues, groups and campaigns you run — in the table at the bottom.</div></div>':'')+
   (hidden?'<div class="lock">'+I('lock')+'<div><b>'+hidden+' people are outside your reach.</b> '+(S.persona==='locadmin'?'They work in Pune.':'They are not in your contact centres.')+' They are greyed out in the map and not listed below.</div></div>':'')+
   (S.tags?'<div class="lock info">'+I('info')+'<div><b>New in v2:</b> more than one grant per person, and contact centres as a reach level. Today each person holds one role with one reach (company, location or group).</div></div>':'')+
   '<div class="reachgrid"><div class="card"><div class="card-h"><h3>The company</h3><span class="r">pick a place</span></div><div class="tree">'+tree+'</div></div>'+
@@ -1902,6 +1914,7 @@ function scrReach(){
     '<button class="ib" data-v2="addgrant" data-id="'+p.id+'" title="'+esc(blk||'Add another grant')+'" aria-label="Add a grant" '+(blk?'disabled':'')+'>'+I('plus')+'</button>'+
     '<button class="ib" data-act="checkp" data-id="'+p.id+'" title="Check what '+esc(fn(p))+' can do" aria-label="Check access">'+I('eye')+'</button></div></td></tr>'}).join('')+
   '</tbody></table></div><div class="foot">'+vis.length+' people'+(S.persona==='owner'?'':' in your reach')+' · '+vis.reduce((a,p)=>a+grantsOf(p).length,0)+' grants</div></div>';
+ h+=unitsSection();
  return h;
 }
 
@@ -1986,12 +1999,12 @@ function covers(g,t,p){
  const tp=t.person?PEOPLE.find(x=>x.id===t.person):null;
  if(r.lvl==='own')return !!tp&&tp.id===p.id;
  if(r.lvl==='location')return r.ids.includes(t.loc||(tp&&tp.loc));
- if(r.lvl==='cc')return (!!t.cc&&r.ids.includes(t.cc))||(!!tp&&tp.teams.some(x=>r.ids.includes(x)));
+ if(r.lvl==='cc')return (!!t.camp&&r.ids.includes(t.camp))||(!t.camp&&!!t.cc&&r.ids.includes(t.cc))||(!!tp&&tp.teams.some(x=>r.ids.includes(x)));
  if(r.lvl==='group')return (!!t.group&&r.ids.includes(t.group))||(!!tp&&tp.teams.some(x=>r.ids.includes(x)));
  return false;
 }
 function tText(t){const tp=t.person?PEOPLE.find(x=>x.id===t.person):null;
- return {call:fn(tp||{n:'the'})+'\'s call in '+t.cc,recording:'a recording from '+t.cc,meeting:fn(tp||{n:'the'})+'\'s meeting',person:(tp?tp.n:'')+' ('+(t.cc||t.group||t.loc)+')',number:t.loc,queue:'the '+t.cc+' queue ('+t.loc+')',report:t.cc,self:'their own records'}[t.kind]}
+ return {call:fn(tp||{n:'the'})+'\'s call in '+t.cc,recording:'a recording from '+t.cc,meeting:fn(tp||{n:'the'})+'\'s meeting',person:(tp?tp.n:'')+' ('+(t.cc||t.group||t.loc)+')',number:t.loc,queue:'the '+t.cc+' queue ('+t.loc+')',report:t.cc,self:'their own records',campaign:'the '+t.camp+' campaign ('+t.loc+')'}[t.kind]}
 function decide(p,sc,ctx){
  const key=sc.key,o=DEF[key].act,eff=effPerms(p),nm=fn(p);const st=[];
  const gs=grantsOf(p).filter(g=>roleById(g.role).perms.has(key));
@@ -2005,6 +2018,10 @@ function decide(p,sc,ctx){
  if(sc.rel==='host'){if(ctx.cohost)st.push(['ok','Ownership','They co-host this meeting.']);else if(eff.has('video.moderate.control'))st.push(['ok','Ownership','Not host — but their role can moderate any meeting in reach.']);else st.push(['no','Ownership','They are not host or co-host of this meeting. Host controls only work in meetings they run.'])}
  else if(sc.rel==='supervises'){const tp=PEOPLE.find(x=>x.id===sc.t.person);
   if(!cg)st.push(['na','Ownership','Not reached.']);else if(cg.reach.lvl==='cc')st.push(['ok','Ownership',nm+' supervises '+sc.t.cc+', where '+fn(tp)+' works.']);else st.push(['ok','Ownership','As '+roleById(cg.role).n+' for '+gReach(cg)+', '+nm+' is over '+fn(tp)+'\'s contact centre.'])}
+ else if(sc.rel==='runs'){const u=unitByName(sc.t.camp||sc.t.cc);
+  if(!cg)st.push(['na','Ownership','Not reached.']);
+  else if(cg.reach.lvl==='cc'){const r=u&&(u.mgr===p.id?'the manager':u.sup.includes(p.id)?'a supervisor':'');st.push(r?['ok','Ownership',nm+' is '+r+' of '+tText(sc.t)+'.']:['no','Ownership',nm+' is not the manager or a supervisor of '+tText(sc.t)+'.'])}
+  else st.push(['ok','Ownership','As '+roleById(cg.role).n+' for '+gReach(cg)+', '+nm+' is over '+tText(sc.t)+'.'])}
  else if(sc.rel==='own')st.push(['ok','Ownership','It is a recording of a call they were on.']);
  else st.push(['na','Ownership','No ownership rule for this action.']);
  const c=[];
@@ -2109,6 +2126,7 @@ function modelDrawer(){
 
 /* ---------- render ---------- */
 function render(){
+ reconcile();
  chrome();
  const main=document.getElementById('main');
  const keep=['edit','conditions','locks','check','people','ownership','sharing'].includes(S.screen)?main.scrollTop:0;
@@ -2137,6 +2155,7 @@ document.addEventListener('click',e=>{
   if(a==='addgrantok'){const m=S.modal,p=PEOPLE.find(x=>x.id===m.ids[0]),r=roleById(m.role);
    if(grantsOf(p).some(g=>g.role===r.id)){toast('bad','Already held',esc(fn(p))+' already has the '+esc(r.n)+' role. Change its reach instead.');return}
    p.extra=(p.extra||[]).concat([{role:r.id,reach:{lvl:r.reach,ids:['location','group','cc'].includes(r.reach)?[...(m.reach||[])]:[]}}]);
+   if(r.reach==='cc')(m.reach||[]).forEach(n=>{const u=unitByName(n);if(u&&u.mgr!==p.id&&!u.sup.includes(p.id))u.sup.push(p.id)});syncReach();
    AUDIT.unshift({id:Date.now(),t:'Just now',who:me().n,kind:'grant',title:p.n+': added '+r.n+' ('+gReach(p.extra[p.extra.length-1])+')',detail:'Their other grants are unchanged.',people:1});
    S.modal=null;render();toast('ok','Grant added','Written to the change history.');return}
   return}
@@ -2159,6 +2178,108 @@ document.addEventListener('change',e=>{
  if(t.dataset.share){const s=SHARE.find(x=>x.id===t.dataset.share);s.val=t.value;logPolicy('Sharing limit: '+s.n.toLowerCase()+' — '+s.val.toLowerCase(),'',1);render();return}
  if(t.dataset.ccr){CC_RULES[t.dataset.ccr][t.dataset.f]=t.value;logPolicy(t.dataset.ccr+': agents '+(t.dataset.f==='see'?'can play recordings of '+(t.value==='all'?'all calls':'their own calls'):'may delete '+(t.value==='own'?'their own calls':'nothing')),'');render();return}
 },true);
+
+
+/* ================= v2 round 2: queues, groups and campaigns each have a manager, supervisors and agents ================= */
+let UNITS=[
+ {id:'q1',kind:'queue',n:'Sales A',loc:'Mumbai',mgr:'UA',sup:['RP'],ag:['KA','AS']},
+ {id:'q2',kind:'queue',n:'Renewals',loc:'Mumbai',mgr:'UA',sup:['RP'],ag:['DK','AS']},
+ {id:'q3',kind:'queue',n:'Support',loc:'Mumbai',mgr:'VG',sup:[],ag:['AA']},
+ {id:'q4',kind:'queue',n:'Collections',loc:'Pune',mgr:'NS',sup:['MR'],ag:['SJ']},
+ {id:'g1',kind:'group',n:'Front desk',loc:'Mumbai',mgr:'UA',sup:['PM'],ag:['RK']},
+ {id:'g2',kind:'group',n:'Accounts',loc:'Mumbai',mgr:'UA',sup:['PM'],ag:['MS']},
+ {id:'g3',kind:'group',n:'Warehouse',loc:'Pune',mgr:'NS',sup:[],ag:['RI']},
+ {id:'c1',kind:'campaign',n:'Renewals Q4',loc:'Mumbai',mode:'Progressive',mgr:'UA',sup:['RP'],ag:['KA','DK','AS']},
+ {id:'c2',kind:'campaign',n:'Win-back September',loc:'Mumbai',mode:'Preview',mgr:'SY',sup:['RP'],ag:['KA']},
+ {id:'c3',kind:'campaign',n:'Card activation',loc:'Mumbai',mode:'Predictive',mgr:'UA',sup:['RP'],ag:['KA','DK']},
+ {id:'c4',kind:'campaign',n:'Support line',loc:'Mumbai',mode:'Inbound',mgr:'VG',sup:[],ag:['AA']},
+ {id:'c5',kind:'campaign',n:'Payment reminders',loc:'Pune',mode:'Predictive',mgr:'NS',sup:['MR'],ag:['SJ']}
+];
+const unitByName=n=>UNITS.find(u=>u.n===n);
+const unitsRunBy=id=>UNITS.filter(u=>u.mgr===id||u.sup.includes(id)).map(u=>u.n);
+const SUPERVISING=['supervisor','ccadmin'];
+const holdsSup=p=>grantsOf(p).some(g=>['supervisor','ccadmin','locadmin','owner'].includes(g.role));
+Object.assign(S,{unitTab:'campaign'});
+/* a supervisor's reach is exactly the queues, groups and campaigns they manage or supervise */
+function syncReach(){
+ PEOPLE.forEach(p=>{
+  if(p.reach&&p.reach.lvl==='cc'&&SUPERVISING.includes(p.role))p.reach.ids=unitsRunBy(p.id);
+  (p.extra||[]).forEach(g=>{if(g.reach.lvl==='cc'&&SUPERVISING.includes(g.role))g.reach.ids=unitsRunBy(p.id)});
+ });
+}
+/* a role change made in the Change-role box names queues and campaigns; turn that into memberships */
+function reconcile(){
+ PEOPLE.forEach(p=>{
+  if(!holdsSup(p))UNITS.forEach(u=>{u.sup=u.sup.filter(x=>x!==p.id)});
+  if(p.reach&&p.reach.lvl==='cc'&&SUPERVISING.includes(p.role)){
+   const want=new Set(p.reach.ids),have=new Set(unitsRunBy(p.id));
+   if([...want].sort().join('|')!==[...have].sort().join('|')){
+    UNITS.forEach(u=>{if(want.has(u.n)&&u.mgr!==p.id&&!u.sup.includes(p.id))u.sup.push(p.id);if(!want.has(u.n)&&u.sup.includes(p.id))u.sup=u.sup.filter(x=>x!==p.id)});
+   }
+  }
+ });
+ syncReach();
+}
+function reachSummary(ids){const us=ids.map(unitByName).filter(Boolean);const q=us.filter(u=>u.kind!=='campaign').map(u=>u.n),c=us.filter(u=>u.kind==='campaign').length;
+ const other=ids.filter(x=>!unitByName(x));const parts=[...q,...other];return (parts.join(', ')+(c?(parts.length?' + ':'')+c+' campaign'+(c>1?'s':''):''))||'nothing yet'}
+function reachText(p){const r=p.reach;if(!r||r.lvl==='company')return 'Whole company';if(r.lvl==='own')return 'Only themselves';if(r.lvl==='cc')return reachSummary(r.ids);return r.ids.join(', ')}
+function reachPhrase(p){const r=p.reach;if(!r||r.lvl==='company')return 'anyone in the company';if(r.lvl==='own')return 'their own records only';
+ if(r.lvl==='cc')return 'the queues and campaigns they run ('+reachSummary(r.ids)+')';const L=r.ids.join(' and ');return r.lvl==='location'?'people in '+L:'the '+L+' group'+(r.ids.length>1?'s':'')}
+function reachOptions(lvl){const v=me(),vr=v.reach;
+ const pool=lvl==='location'?LOCS:lvl==='cc'?UNITS.map(u=>u.n):lvl==='group'?GROUPS:[];
+ if(!vr||vr.lvl==='company')return pool;
+ if(vr.lvl==='location')return pool.filter(x=>lvl==='location'?vr.ids.includes(x):vr.ids.includes((unitByName(x)||{loc:GRP_LOC[x]}).loc));
+ return pool.filter(x=>vr.ids.includes(x));}
+function inReachOf(viewer,target){
+ if(viewer.id===target.id)return true;
+ if(S.persona==='agent')return false;
+ const r=viewer.reach;
+ if(!r||r.lvl==='company')return true;
+ if(r.lvl==='location')return r.ids.includes(target.loc);
+ if(r.lvl==='cc')return UNITS.some(u=>(u.mgr===viewer.id||u.sup.includes(viewer.id))&&(u.ag.includes(target.id)||u.sup.includes(target.id)));
+ if(r.lvl==='group')return target.teams.some(t=>r.ids.includes(t));
+ return false;
+}
+const canManageUnit=u=>S.persona==='owner'||(S.persona==='locadmin'&&me().reach.ids.includes(u.loc));
+const canMembersUnit=u=>canManageUnit(u)||u.mgr===me().id||u.sup.includes(me().id);
+function unitsSection(){
+ const tab=S.unitTab,v=me();
+ const nm=id=>{const p=PEOPLE.find(x=>x.id===id);return p?p.n:id};
+ let list=UNITS.filter(u=>u.kind===tab);
+ if(S.persona==='supervisor')list=list.filter(u=>u.mgr===v.id||u.sup.includes(v.id));
+ else if(S.persona==='locadmin')list=list.filter(u=>v.reach.ids.includes(u.loc));
+ const eligMgr=u=>PEOPLE.filter(p=>['owner','locadmin','supervisor','ccadmin'].includes(p.role)&&(p.role==='owner'||p.reach.lvl==='company'||p.loc===u.loc));
+ const eligSup=u=>PEOPLE.filter(p=>grantsOf(p).some(g=>g.role==='supervisor')&&p.loc===u.loc&&u.mgr!==p.id&&!u.sup.includes(p.id));
+ const eligAg=u=>PEOPLE.filter(p=>(u.kind==='group'||['agent','user','c2'].includes(p.role))&&p.loc===u.loc&&!u.ag.includes(p.id)&&u.mgr!==p.id&&!u.sup.includes(p.id));
+ const chip=(u,f,id,can)=>'<span class="gchip">'+esc(nm(id))+(can?'<button class="chx" data-urm="'+u.id+'|'+f+'|'+id+'" aria-label="Remove '+esc(nm(id))+'">'+I('x')+'</button>':'')+'</span>';
+ const add=(u,f,opts,can)=>can&&opts.length?'<select class="sel" data-uadd="'+u.id+'|'+f+'"><option value="">+ Add…</option>'+opts.map(p=>'<option value="'+p.id+'">'+esc(p.n)+'</option>').join('')+'</select>':'';
+ return '<div class="section-h"><h3>Queues, groups and campaigns — who runs each</h3><span>one manager each; supervisors and agents as many as needed</span></div>'+
+  '<div class="toolbar"><div class="seg">'+[['queue','Queues'],['group','Groups'],['campaign','Campaigns']].map(k=>'<button data-utab="'+k[0]+'" aria-pressed="'+(tab===k[0])+'">'+k[1]+' <span class="num" style="font-size:11px">'+UNITS.filter(u=>u.kind===k[0]).length+'</span></button>').join('')+'</div>'+
+  '<span class="hint" style="margin:0">'+(S.persona==='supervisor'?'Showing the ones you run. You can add and remove supervisors and agents; admins pick the manager.':S.persona==='locadmin'?'Showing Mumbai.':'Supervisors reach exactly what they run here — nothing to type on the grant.')+'</span></div>'+
+  '<div class="card"><div class="tblwrap"><table class="tbl utbl"><thead><tr><th>'+(tab==='campaign'?'Campaign':tab==='queue'?'Queue':'Group')+'</th><th>Manager</th><th>Supervisors / group admins</th><th>'+(tab==='group'?'Members':'Agents')+'</th></tr></thead><tbody>'+
+  list.map(u=>{const cm=canManageUnit(u),cb=canMembersUnit(u);
+   return '<tr><td><b>'+esc(u.n)+'</b><span style="display:block;font-size:12px;color:var(--ink-3)">'+u.loc+(u.mode?' · '+u.mode:'')+'</span></td>'+
+    '<td>'+(cm?'<select class="sel" data-umgr="'+u.id+'">'+eligMgr(u).map(p=>'<option value="'+p.id+'" '+(u.mgr===p.id?'selected':'')+'>'+esc(p.n)+' — '+esc(personRole(p).n)+'</option>').join('')+'</select>':'<span class="gchip"><b>'+esc(nm(u.mgr))+'</b></span>')+'</td>'+
+    '<td>'+u.sup.map(id=>chip(u,'sup',id,cb&&id!==v.id)).join('')+add(u,'sup',eligSup(u),cb)+(u.sup.length?'':'<span style="color:var(--ink-4);font-size:12.5px;margin-right:6px">none</span>')+'</td>'+
+    '<td>'+u.ag.map(id=>chip(u,'ag',id,cb)).join('')+add(u,'ag',eligAg(u),cb)+'</td></tr>'}).join('')+
+  (list.length?'':'<tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:24px">None you run.</td></tr>')+
+  '</tbody></table></div><div class="foot">'+I('info')+'A manager can be an Account owner, Location admin, Supervisor or Contact centre admin. Supervisors must hold the Supervisor / Group admin role. Every change is written to the change history.</div></div>';
+}
+function unitLog(u,title){AUDIT.unshift({id:Date.now()+Math.random(),t:'Just now',who:me().n,kind:'grant',title:u.n+': '+title,detail:'Reach follows automatically: supervisors reach exactly the queues, groups and campaigns they run.',people:1,loc:u.loc})}
+document.addEventListener('click',e=>{
+ const t=e.target;
+ const ut=t.closest('[data-utab]');if(ut){e.stopPropagation();S.unitTab=ut.dataset.utab;render();return}
+ const rm=t.closest('[data-urm]');if(rm){e.stopPropagation();const [uid,f,pid]=rm.dataset.urm.split('|');const u=UNITS.find(x=>x.id===uid);if(!canMembersUnit(u))return;
+  u[f]=u[f].filter(x=>x!==pid);syncReach();unitLog(u,(PEOPLE.find(p=>p.id===pid)||{n:pid}).n+' removed as '+(f==='sup'?'supervisor':'agent'));render();toast('ok','Removed','Their reach changed with it. Written to the change history.');return}
+},true);
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.dataset.umgr){e.stopPropagation();const u=UNITS.find(x=>x.id===t.dataset.umgr);if(!canManageUnit(u))return;const old=u.mgr;u.mgr=t.value;u.sup=u.sup.filter(x=>x!==u.mgr);u.ag=u.ag.filter(x=>x!==u.mgr);syncReach();
+  unitLog(u,'manager '+(PEOPLE.find(p=>p.id===old)||{n:old}).n+' → '+(PEOPLE.find(p=>p.id===u.mgr)||{n:u.mgr}).n);render();toast('ok','Manager changed','Written to the change history.');return}
+ if(t.dataset.uadd){e.stopPropagation();if(!t.value)return;const [uid,f]=t.dataset.uadd.split('|');const u=UNITS.find(x=>x.id===uid);if(!canMembersUnit(u))return;
+  u[f].push(t.value);syncReach();unitLog(u,(PEOPLE.find(p=>p.id===t.value)||{n:t.value}).n+' added as '+(f==='sup'?'supervisor':'agent'));render();toast('ok','Added','Written to the change history.');return}
+},true);
+syncReach();
 render();
 
 </script>
