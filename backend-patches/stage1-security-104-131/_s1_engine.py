@@ -126,10 +126,10 @@ def apply(spec, dist, write_it, accepted):
     for rel in spec.installs:
         if os.path.exists(os.path.join(dist, rel)):
             raise Refused("%s already exists and does not come from this patcher" % rel)
-    for rel, controls in spec.controls.items():
-        for c in controls:
+    for rel, needed in list(spec.controls.items()) + list(spec.requires.items()):
+        for c in needed:
             if c not in texts[rel]:
-                raise Refused("%s: control %r is missing - wrong file?" % (rel, c))
+                raise Refused("%s: %r is missing - wrong file?" % (rel, c))
 
     new = {rel: edited(spec, rel, texts[rel]) for rel in paths}
     for rel, controls in spec.controls.items():
@@ -206,11 +206,11 @@ def rollback(spec, dist, write_it, accepted):
         backups = sorted(glob.glob("%s.bak-%s-*" % (p, spec.marker)))
         live = md5_file(p)
         live_text = read(p)
+        if spec.marker not in live_text:
+            already.append(rel)  # nothing of this patch is on the live file, so there is nothing to undo
+            continue
         if not backups:
-            if spec.marker in live_text:
-                problems.append("%s carries %s but has no backup beside it" % (rel, spec.marker))
-            else:
-                already.append(rel)
+            problems.append("%s carries %s but has no backup beside it" % (rel, spec.marker))
             continue
         b = backups[-1]
         bmd5 = md5_file(b)
@@ -291,7 +291,7 @@ def rollback(spec, dist, write_it, accepted):
 
 class Spec:
     def __init__(self, marker, edits, accept_pre, installs=None, controls=None,
-                 later_markers=None, postcheck=None, expect_post=None):
+                 later_markers=None, postcheck=None, expect_post=None, requires=None):
         self.marker = marker
         self.edits = edits
         self.accept_pre = {k: set(v) for k, v in accept_pre.items()}
@@ -300,6 +300,7 @@ class Spec:
         self.later_markers = later_markers or {}
         self.postcheck = postcheck
         self.expect_post = expect_post or {}
+        self.requires = requires or {}
 
 
 def main(spec, argv):

@@ -65,7 +65,8 @@ SPEC = engine.Spec(
     edits={AUTH: [(ANCHOR_BEFORE + ANCHOR_AFTER, ANCHOR_BEFORE + GATE + ANCHOR_AFTER)]},
     accept_pre={AUTH: [PRE_AUTH]},
     expect_post={AUTH: {PRE_AUTH: POST_AUTH}},
-    controls={AUTH: ["User_1.default", "_super.sendError", "logOutUser"]},
+    controls={AUTH: ["logOutUser", "    logout(req, res) {"]},
+    requires={AUTH: ["User_1.default", "_super.sendError"]},
     later_markers=LATER_MARKERS_READ_ONLY,
 )
 
