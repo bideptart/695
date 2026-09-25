@@ -813,7 +813,7 @@ function presetSet(name,forOwner){
 /* ---------- roles ---------- */
 let ROLES=[
  {id:'owner',key:'ADMIN',n:'Account owner',sys:1,st:'today',reach:'company',d:'Runs the whole account. Everything the company has, including billing. The only role that can make another Account owner.'},
- {id:'locadmin',key:'MANAGER',n:'Location admin',sys:1,st:'today',reach:'location',d:'Runs one or more locations day to day: their people, numbers and call handling. Holds everything a Supervisor holds, for those locations. With several locations it is a regional admin.'},
+ {id:'locadmin',key:'MANAGER',n:'Location admin',sys:1,st:'today',reach:'location',d:'Runs one or more locations day to day: their people, numbers and call handling. Holds everything a Supervisor holds for those locations, and can make Supervisors there (owner, 25 Sep). With several locations it is a regional admin.'},
  {id:'ccadmin',key:'CC-ADMIN',n:'Contact centre admin',sys:1,st:'new',reach:'cc',d:'Sets up contact centres: queues, agents, campaigns and live monitoring for the contact centres they run.'},
  {id:'supervisor',key:'SUB-ADMIN · SUPERVISOR',n:'Supervisor / Group admin',sys:1,st:'merged',reach:'cc',d:'One role (owner, 25 Sep 2026). Runs the queues, groups and campaigns they are made manager or supervisor of: members, duty, hours, live help and reports.'},
  {id:'agent',key:'AGENT',n:'Agent',sys:1,st:'today',reach:'own',d:'Answers calls from queues and campaigns, and handles their own phone. Joins meetings but does not create them.'},
@@ -1610,7 +1610,7 @@ function rulesDrawer(){
    '<li><b>Group admin and Supervisor are one role</b> (owner, 25 Sep 2026). SUB-ADMIN and SUPERVISOR both point to it. Like a queue, every campaign has one manager, its supervisors and its agents — a supervisor reaches exactly the queues, groups and campaigns they are manager or supervisor of.</li>'+
    '<li><b>Two new built-in roles.</b> <i>Contact centre admin</i> sets up queues and campaigns without being a location admin. <i>User</i> is office staff who host their own meetings. The owner decided on 25 Sep 2026 that agents don\'t create meetings, so office staff need their own role.</li>'+
    '<li><b>A regional admin is a Location admin with several locations,</b> not a separate role.</li>'+
-   '<li><b>Each role holds everything the one below it holds:</b> Supervisor / Group admin → Location admin → Account owner — the same order the server already uses. So a Location admin can listen in and run campaigns for their locations, and can make someone a Supervisor.</li>'+
+   '<li><b>Each role holds everything the one below it holds:</b> Supervisor / Group admin → Location admin → Account owner — the same order the server already uses. So a Location admin can listen in and run campaigns for their locations, and can make someone a Supervisor — confirmed by the owner, 25 Sep 2026.</li>'+
    '<li><b>Billing and quality are templates, not built-in roles.</b> Start a custom role from "Billing only" or "Quality reviewer".</li></ul></div>';
  }
  if(tab==='meet'){

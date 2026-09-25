@@ -478,7 +478,7 @@ Each item has an ID, a classification (**Gap** = never existed, **Extends** = bu
 
 | ID | Question | Recommendation |
 |---|---|---|
-| D-1 | May a Location admin make someone a Supervisor? | **Follows from the role order (owner, 25 Sep).** Supervisor / Group admin sits under Location admin, so a Location admin holds everything a Supervisor holds for their locations, including listening in. So they can make Supervisors there. *To confirm with the owner: this is how the reply was read.* |
+| D-1 | May a Location admin make someone a Supervisor? | **Decided (owner, 25 Sep): yes.** Follows the role order: Supervisor / Group admin sits under Location admin, so a Location admin holds everything a Supervisor holds for their locations, including listening in, and can make Supervisors there |
 | D-2 | Do Supervisors run campaigns, or configure nothing? | **Decided (owner, 25 Sep).** Group admin and Supervisor are one role, and campaigns work like queues: a manager, supervisors and agents. Supervisors run the queues, groups and campaigns they are manager or supervisor of (AC-19). Company-wide limits stay with the owner |
 | D-3 | More than one grant per person? | Yes — it avoids making one-off custom roles for people who wear two hats |
 | D-4 | Keep today's company-wide network allowlist as the only option, or add "admin screens only"? | Add it; companies choose |

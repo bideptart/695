@@ -32,7 +32,7 @@ next agent finds you instead of rebuilding your work. (Same table as on
 | May agents create video meetings? | **No.** The Agent role never creates meetings (matches the meetings table in the "MCM Testing" sheet). Office staff hold the built-in **User** role, which does. |
 | Group admin vs Supervisor | **One role.** SUB-ADMIN and SUPERVISOR both point to it; the stored words are not renamed. |
 | How campaigns are run | **The same as queues:** each campaign has one manager, its supervisors and its agents. Supervisors run the queues, groups and campaigns they are manager or supervisor of. |
-| Location admin and Supervisors (read from the reply — to confirm) | Follows the existing role order (Supervisor / Group admin ⊂ Location admin ⊂ Account owner): a Location admin holds everything a Supervisor holds for their locations, and can make Supervisors there. |
+| Location admin and Supervisors | **Confirmed by the owner, 25 Sep:** a Location admin can make Supervisors. Follows the existing role order (Supervisor / Group admin ⊂ Location admin ⊂ Account owner): a Location admin holds everything a Supervisor holds for their locations. |
 | Build brief | `docs/BUILD-ACCESS-CONTROL-V2-2026-09-25.md` — AC-1 to AC-19, all OPEN |
 
 ## Owner decisions on record (18 Sep 2026)
