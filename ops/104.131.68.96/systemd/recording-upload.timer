@@ -1,0 +1,11 @@
+[Unit]
+Description=Sweep for stranded call recordings every 5 minutes
+
+[Timer]
+OnBootSec=300
+OnUnitActiveSec=300
+AccuracySec=30
+Unit=recording-upload.service
+
+[Install]
+WantedBy=timers.target
