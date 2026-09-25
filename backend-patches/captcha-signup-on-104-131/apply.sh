@@ -11,7 +11,8 @@ CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
 R=${MCM_API_HOST:-mcm-backend-new}; D=/var/www/prod/default-api
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128 Safari/537.36'; ORG=a894b6f1-9b23-48e7-b3be-36297753d991
 post() { curl -s --max-time 25 -X POST "https://api2.mycountrymobile.com$1" -H 'Content-Type: application/json' -H "X-ORG-ID: $ORG" -A "$UA" --data "$2" | head -c 140; echo; }
-WEBKEY=$(grep -rlF "challenges.cloudflare.com/turnstile" /home/mycountrymobile-web/dist/assets --include=*.js 2>/dev/null | head -20 | xargs -r grep -hoE '0x4AAAAAAA[A-Za-z0-9_-]{8,40}' | sort -u | head -1)
+WEBKEY=$( { grep -rlF "challenges.cloudflare.com/turnstile" /home/mycountrymobile-web/dist/assets --include=*.js 2>/dev/null || true; } | xargs -r grep -hoE '0x4AAAAAAA[A-Za-z0-9_-]{8,40}' 2>/dev/null | sort -u | sed -n 1p || true)
+[ -n "$WEBKEY" ] || { echo "STOP: could not read the live website's Turnstile site key"; exit 1; }
 echo "== 1. preflight (nothing written)"
 ssh "$R" "cd $D && grep -qE '^CAPTCHA_SIGNUP=' .env && echo '   CAPTCHA_SIGNUP already present in .env' || echo '   CAPTCHA_SIGNUP not set - will add CAPTCHA_SIGNUP=on'"
 ssh "$R" "cd $D && set -a && . ./.env && set +a && timeout 30 node -e '
