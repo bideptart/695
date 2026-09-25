@@ -1,6 +1,6 @@
 # Stage-1 security fixes, re-cut for the new backend 104.131.68.96
 
-**Status: TESTED by the builder, on 215, against a copy of the host's files. NOT DEPLOYED. NOT CONFIRMED.**
+**Status: CONFIRMED on a copy by the Auditor (`docs/AUDIT-STAGE1-SECURITY-104-131-2026-09-25.md`). NOT DEPLOYED.**
 Nothing here has been installed on any host and no service was restarted. Deploying needs the
 owner's explicit yes, given to the session that deploys, and never while another agent is deploying.
 
@@ -36,11 +36,12 @@ pins the md5 it must produce.
 
 ## 2. What 181 actually had — a correction to the brief
 
-Checked in every saved read of 181 (21 Sep 18:06 and 18:30, 22 Sep 07:58, and 13:13 after Stage 1):
+Checked in the saved reads of 181 (21 Sep 18:30, 22 Sep 07:58, and 13:13 after Stage 1; the 21 Sep 18:06
+read does not contain these files, so it shows nothing either way):
 
 - **Logout gate:** present from 21 Sep 18:30 at the latest, so before Stage 1.
 - **D-1:** present only in the 22 Sep 13:13 read, so it went on with Stage 1.
-- **Company-settings read guard:** in **none** of them, and no deploy log names it. Most likely it
+- **Company-settings read guard:** in **none** of the three that contain these files, and no deploy log names it. Most likely it
   was never deployed on 181. `docs/LANE-K-TENANT-ISOLATION-2026-09-20.md` says a
   `CompanySettingsReadGuard` file was in the deployed tree; the reads show only
   `CompanySettingsSectionGuard.js`, a different file. The hole is real on the new host (tenant-api
@@ -128,7 +129,8 @@ bash backend-patches/stage1-security-104-131/prove-on-copy.sh
 2. Copy this directory to the host (for example `/root/patches-staged/stage1-security-104-131`).
 3. Dry-run all three against `/var/www/prod/default-api/dist`. Any REFUSED means the host changed:
    stop and re-read.
-4. Copy the host's `dist` to a scratch directory, apply there, run `scripts/module-load-gate.cjs` on it.
+4. On 215, take a fresh read of the host's `dist` and run `prove-on-copy.sh <that read>` (it runs
+   `scripts/module-load-gate.cjs`, which is not in this package).
 5. Apply on the live `dist` in order, `node --check` the six files, then one `pm2 reload default-api`
    and watch `pm2 logs default-api` for 60 seconds.
 6. Live pairs with disposable users only: the attack must be refused and the control must succeed,
