@@ -14,15 +14,17 @@ Owner's summary: `docs/CHANGE-CARD-STAGE1-SECURITY-104-131-2026-09-25.md`.
 
 ## 1. The read these are cut against
 
-`../live-bytes-104-131/20260925T1222Z-default-api/` — the whole default-api `dist` of 104.131.68.96
-(`mcm-backend-new`, hostname `Unified-Backend`) at 12:22:38Z, 488 files, md5-verified against a list
-computed on the host. It is after the sign-up re-cut (12:07:45Z) and the SMS/RCS admin routes
-(12:20:38Z). Provenance and the secret scan are in its `READ.txt`. The six files the tests load are
+`../live-bytes-104-131/20260925T1315Z-default-api/` — the whole default-api `dist` of 104.131.68.96
+(`mcm-backend-new`, hostname `Unified-Backend`) at 13:15:52Z, 498 files, md5-verified against a list
+computed on the host. It is after the sign-up re-cut (12:07:45Z), the SMS/RCS admin routes (12:20:38Z),
+the company-rules read (12:28:54Z) and login-flow plus signup-sso-proof (13:00Z). The first cut was
+against the 12:22:38Z read beside it; only `AuthController.js` changed between the two, and not in
+`logout()` or `updateUserSetting()`. Provenance and the secret scan are in its `READ.txt`. The six files the tests load are
 copied into `live-bytes/` here, each equal to the host's md5.
 
 | File | md5 on the host | md5 after this package |
 |---|---|---|
-| `controllers/AuthController.js` | `1fad63e29c9ec6082d6680c4c227a625` | `48b45ef1…` after the logout gate, `8e581eca11a2d60b72185f7ce9851392` after D-1 too (`9eee0876…` if D-1 goes on alone) |
+| `controllers/AuthController.js` | `5c928afaa39be6c4b5ed08e7332c43d8` | `5911fbd9148d88793b14e379ba63bf03` after the logout gate, `ef681bbcf4f4c6af07d961993a4ee19e` after D-1 too (`3c84893a9025feddb256a44acfa674e0` if D-1 goes on alone) |
 | `controllers/UserController.js` | `56b9c66779571c9c1b696daf698313b1` | `2c0eee66ebed8f6968eb90fdf41678b5` |
 | `routers/TenantRouter/tenantCompanySettings.js` | `505119ba506810fced05d2ba7d76fcb3` | `b7d2c89734f1efc49e1991a569cb9f8a` |
 | `controllers/Tenant/TenantCompanySettingsController.js` | `ccaf353e8c6968ed7c728629b12fe40f` | `8518f1de5988a45d355d1f1e7b654cc9` |
@@ -97,18 +99,17 @@ bash backend-patches/stage1-security-104-131/prove-on-copy.sh
   writes nothing, idempotence, ORDERING refusal, foreign-file refusal, CA-Q13 refusal and override,
   and rollback back to the read's md5 on every file.
 - `prove-on-copy.sh` — **all steps passed** on a full copy of the 488-file read: md5 check, apply in
-  order, `node --check` on all six touched files, `scripts/module-load-gate.cjs` (114 of 114 modules
-  load; its own control passes; a fault planted in each of the six patched files is caught, which
-  proves the gate loads them), the tests, then rollback in reverse and **every one of the 488 files
-  byte-identical to the read**, nothing added except the five `.bak-MCM_*` backups.
+  order, `node --check` on all six touched files, `scripts/module-load-gate.cjs` (every module loads;
+  its own control passes; a fault planted in each of the six patched files is caught, which proves
+  the gate loads them), the tests, then rollback in reverse and **every file byte-identical to the
+  read**, nothing added except the five `.bak-MCM_*` backups.
 
 ## 6. Not done, not proven
 
 - **No live attack/control pair has been fired**, because nothing is deployed.
-- **The host has moved since the read.** `policyread-named-fields-104-131` (commit `60419b8c`) edits
-  `middlewares/AuthMiddleware.js`, not one of these files. On deploy day, re-read the five target
-  md5s (the patchers refuse by themselves if they differ) and re-run the module-load gate on a fresh
-  copy of the host's `dist`.
+- **Other sessions keep changing this host.** `AuthController.js` changed twice on 25 Sep while this
+  was being prepared (it is shared with the sign-in work). The patchers refuse by themselves if a pin
+  differs; re-read and re-cut, then re-run the module-load gate on a fresh copy, before any install.
 - **D-1 covers the two writers 181's D-1 covered.** One narrower path is left, as it was on 181: add
   member merges the raw request's `settings` for a person into their seed
   (`CompanyPolicyService.seedNewUserSettings`). Validation rejects a `settings` key, so it needs two
