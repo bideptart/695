@@ -441,6 +441,16 @@ code{font-family:var(--mono);font-size:11.5px}
 .gchip .chx:hover{color:var(--bad)}
 .utbl td{vertical-align:top}
 .utbl .sel{margin:2px 0}
+.vdPrev{margin-top:10px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px}
+.vdGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.vdCard{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--surface)}
+.vdCard .vdT{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
+.vdCard .vdD{font-size:11px;color:var(--ink-3);margin-top:2px}
+.vdCard .vdDot{width:8px;height:8px;border-radius:50%;background:var(--line-strong);flex:none}
+.vdCard.on{border-color:#a7e3da;background:var(--ok-bg)}
+.vdCard.on .vdDot{background:var(--ok)}
+.vdCard.off{opacity:.55;border-style:dashed}
+.drafts td{font-size:12.5px}
 </style>
 <body>
 <div class="demo" id="demo">
@@ -490,13 +500,13 @@ const MODS=[
    ['make','Make calls',{k:'account_setting.USER.action.is_call',sp:1}],
    ['intl','Call other countries',{tip:'Today everyone who can call can dial abroad. This is listed as a gap on Default permissions.'}],
    ['transfer','Transfer',{k:'advance_call_management.access.TRANSFER'}],
-   ['hold','Hold'],
+   ['hold','Hold'],['mute','Mute'],
    ['merge','Add and merge',{k:'advance_call_management.access.MERGE',kn:'Add and merge fails from the Interactions tab (works from the pop-up). A 4th caller hears ringing instead of busy. '+T}],
    ['conference','Conference',{k:'advance_call_management.access.CONFERENCE'}],
    ['park','Park a call',{kn:'After entering the Park ID the caller goes to wrap-up while the two agents stay connected. '+T}],
    ['pickup','Pick up a colleague\'s ringing call']]),
   SB('vm','Voicemail','Their own voicemail box',{},[
-   ['view','Listen to own voicemail'],['download','Download'],['delete','Delete'],['forward','Forward to a colleague']]),
+   ['view','Listen to own voicemail'],['read','Mark as read'],['transcribe','Read voicemail as text',{tip:'Uses the company\'s AI settings.'}],['download','Download'],['delete','Delete'],['forward','Forward to a colleague']]),
   SB('hist','Call history','Their own calls',{},[
    ['view','See own calls'],['delete','Remove from own history'],['export','Export own history',{sen:1}]]),
   SB('rec','Recording on a call','Record while they are on a call',{k:'advance_call_management.access.RECORDING'},[
@@ -510,7 +520,7 @@ const MODS=[
  ]},
  {id:'chat',area:'work',n:'Chat',ic:'chat',d:'Direct messages and team chats inside the company',subs:[
   SB('dm','Direct messages','One-to-one conversations',{k:'chat.access.DIRECT_MESSAGE',on:['start']},[
-   ['start','Start a conversation',{k:'chat.access.DIRECT_MESSAGE'}]]),
+   ['start','Start a conversation',{k:'chat.access.DIRECT_MESSAGE'}],['mute','Mute a conversation'],['archive','Archive a conversation']]),
   SB('team','Team chats','Group conversations',{k:'chat.access.TEAM_MESSAGE',on:['create','members']},[
    ['create','Create a team chat',{k:'chat.access.TEAM_MESSAGE'}],['members','Add and remove members',{req:['chat.team.create']}],
    ['rename','Rename and set the topic'],['archive','Archive'],['remove','Delete a team chat',{req:['chat.team.archive'],tip:'Archive first, then delete.'}]]),
@@ -536,7 +546,8 @@ const MODS=[
   SB('host','Create and schedule','Their own meetings. Owner decision, 25 Sep 2026: the Agent role never creates meetings',{dec:'Agents don\'t create meetings — owner, 25 Sep 2026',base:'create',k:'video.action.create',on:['schedule','invite','edit','cancel','endall']},[
    ['create','Start a meeting now',{k:'video.action.create'}],['schedule','Schedule a meeting',{k:'video.action.create',sp:1,req:['video.meet.upcoming'],tip:'Someone who schedules meetings must be able to see them coming up.'}],
    ['invite','Invite people',{k:'video.action.invite'}],['edit','Change own meetings',{k:'video.action.edit'}],['cancel','Cancel own meetings',{req:['video.host.edit']}],
-   ['delete','Delete own meetings',{k:'video.action.delete'}],['endall','End own meeting for everyone']]),
+   ['delete','Delete own meetings',{k:'video.action.delete'}],['endall','End own meeting for everyone'],
+   ['fromcal','Schedule from the calendar',{req:['video.host.schedule']}],['fromchat','Schedule from a chat',{req:['video.host.schedule','chat.msg.view']}]]),
   SB('tools','In-meeting tools','What they can use inside a meeting',{on:['share','chat','qa','react','hand','captions','grid','wb','bg','quality','hide']},[
    ['share','Share screen',{k:'video.access.SCREEN_SHARING'}],['chat','Meeting chat',{k:'video.access.CHAT'}],['qa','Q&A'],['react','Reactions'],
    ['hand','Raise hand',{k:'video.access.RAISE_HAND'}],['captions','Captions'],['grid','Grid view',{k:'video.access.GRID_VIEW'}],['wb','Whiteboard'],
@@ -565,7 +576,7 @@ const MODS=[
  {id:'inbox',area:'work',n:'Social and web inbox',ic:'inbox',d:'WhatsApp, Facebook, Instagram, Telegram, Viber and web chat',subs:[
   SB('channels','Channels they work','Which channels reach their inbox',{on:['whatsapp','facebook','instagram','telegram','viber']},[
    ['whatsapp','WhatsApp',{k:'omni_channel.access.WHATSAPP'}],['facebook','Facebook',{k:'omni_channel.access.FACEBOOK'}],['instagram','Instagram',{k:'omni_channel.access.INSTAGRAM'}],
-   ['telegram','Telegram',{k:'omni_channel.access.TELEGRAM'}],['viber','Viber',{k:'omni_channel.access.VIBER'}],['webchat','Web chat']]),
+   ['telegram','Telegram',{k:'omni_channel.access.TELEGRAM'}],['viber','Viber',{k:'omni_channel.access.VIBER'}],['linkedin','LinkedIn'],['webchat','Web chat']]),
   SB('conv','Conversations','What they can do in the inbox',{any:['inbox.channels'],on:['reply','send','react','attach']},[
    ['view','Read conversations',{k:'omni_channel.action.view'}],['reply','Reply',{k:'omni_channel.action.reply'}],['send','Start a conversation',{k:'omni_channel.action.send'}],
    ['react','React',{k:'omni_channel.action.reaction'}],['attach','Send files',{k:'omni_channel.access.upload_files'}],
@@ -575,7 +586,9 @@ const MODS=[
  {id:'contacts',area:'work',n:'Contacts',ic:'book',d:'The company address book',subs:[
   SB('list','Contacts','People and companies the business talks to',{k:'contact.action.view'},[
    ['view','See contacts',{k:'contact.action.view'}],['add','Add',{k:'contact.action.add'}],['edit','Change',{k:'contact.action.edit'}],
-   ['delete','Delete',{k:'contact.action.delete'}],['import','Import'],['export','Export',{sen:1}]])
+   ['delete','Delete',{k:'contact.action.delete'}],['share','Share a contact'],['import','Import'],['export','Export',{sen:1}]]),
+  SB('groups','Contact groups','Lists of contacts',{req:['contacts.list']},[['view','See groups'],['add','Create'],['edit','Change'],['delete','Delete'],['members','Add and remove contacts']]),
+  SB('sync','Google sync','Keep contacts in step with Google',{req:['contacts.list']},[['view','See the connection'],['sync','Sync now'],['configure','Set it up',{sen:1}],['disconnect','Disconnect',{sen:1}]])
  ]},
  {id:'campaign',area:'cc',n:'Campaigns',ic:'megaphone',scoped:1,d:'Outbound and inbound campaigns — matches the Campaigns prototype',subs:[
   SB('work','Work campaigns','Agents never open a campaign — being on its team and on duty brings the calls',{base:'mine',req:['phone.calls','workday.own']},[
@@ -613,9 +626,12 @@ const MODS=[
    ['export','Export',{k:'agent_workday.action.reports_agents_export',sen:1}],['schedule','Schedule by email',{k:'agent_workday.action.reports_agents_schedule'}]])
  ]},
  {id:'monitor',area:'cc',n:'Live monitoring',ic:'eye',scoped:1,d:'Wallboards and help on live calls',subs:[
-  SB('boards','Wallboards','Live calls, queues and agents',{k:'monitoring.action.view'},[
+  SB('boards','Live wallboard','Live calls and agents',{k:'monitoring.action.view'},[
    ['view','See wallboards',{k:'monitoring.action.view',cond:'within reach',kn:'All calls / extensions / groups / queue tables cut off — need a sideways scroll. '+T}],
-   ['configure','Build and change boards'],['share','Share a board']]),
+   ['configure','Build and change boards'],['export','Export'],['default','Set as default'],['share','Share a board']]),
+  SB('queue','Call queue dashboard','Waiting calls and service level per queue',{req:['phonesys.queues.view']},[['view','See the dashboard',{cond:'within reach'}],['configure','Change it'],['export','Export']]),
+  SB('aiboard','AI wallboard','What AI assistants are doing right now',{req:['ai.assist.view']},[['view','See the wallboard'],['configure','Change it']]),
+  SB('vdash','Video dashboard','Meetings at a glance — the cards follow the Video meetings switches',{req:['video.meet']},[['view','See the dashboard'],['default','Set as default']]),
   SB('tools','Supervisor tools','On live calls within reach',{req:['monitor.boards'],k:'monitoring_features'},[
    ['listen','Listen in',{k:'monitoring_features.access.LISTEN',sen:1}],['whisper','Whisper to the agent',{k:'monitoring_features.access.WHISPER',sen:1}],
    ['barge','Join the call',{k:'monitoring_features.access.BARGE',sen:1}],['takeover','Take over the call',{sen:1,req:['monitor.tools.barge']}],
@@ -644,7 +660,8 @@ const MODS=[
    ['view','See call reports',{k:'reports.action.call',cond:'within reach',tip:'Today reach is stored inside the report key: call_report_permission all / team / himself.'}],
    ['export','Export',{sen:1}],['schedule','Schedule by email']]),
   SB('sms','SMS reports','Messages sent and received',{k:'reports.action.sms'},[['view','See SMS reports',{k:'reports.action.sms',cond:'within reach'}],['export','Export',{sen:1}]]),
-  SB('notes','Call notes','Notes agents wrote on calls',{k:'reports.action.note'},[['view','See call notes',{k:'reports.action.note',cond:'within reach'}]])
+  SB('notes','Call notes','Notes agents wrote on calls',{k:'reports.action.note'},[['view','See call notes',{k:'reports.action.note',cond:'within reach'}]]),
+  SB('kinds','Report types','Which reports they can open',{req:['reports.calls']},[['history','Call history'],['local','Local call list'],['outbound','Outbound calls'],['inbound','Inbound calls'],['voicemail','Voicemail'],['recording','Call recordings'],['volume','Call volume'],['activity','Activity'],['agent','Agent reports'],['smslog','SMS log']])
  ]},
  {id:'recs',area:'insight',n:'Recordings and transcripts',ic:'rec',scoped:1,d:'Other people\'s calls. Kept apart from configuring on purpose',subs:[
   SB('play','Call recordings','Recorded calls of other people',{k:'reports.action.call_recording_listen',on:['play']},[
@@ -660,6 +677,8 @@ const MODS=[
   SB('locs','Locations','Offices and branches',{k:'account_setting.SITE.action.view'},[
    ['view','See locations',{k:'account_setting.SITE.action.view'}],['add','Add',{k:'account_setting.SITE.action.add'}],
    ['edit','Change',{k:'account_setting.SITE.action.edit',kn:'Manage location: the time-zone list is empty and the panel does not scroll. '+T}],['delete','Delete',{k:'account_setting.SITE.action.delete'}]]),
+  SB('regional','Regional settings','Time zone and country of the account',{},[['view','See'],['edit','Change',{own:1,tip:'Account owner only: changing the country changes numbers, rates and compliance.'}]]),
+  SB('domains','Multi-domain','More than one web address for the account',{},[['view','See'],['configure','Set up',{sen:1}]]),
   SB('owner','Account ownership','Kept for the Account owner',{own:1},[['transfer','Transfer ownership',{own:1}],['close','Close the company account',{own:1}]])
  ]},
  {id:'rules',area:'admin',n:'Company rules',ic:'shield',d:'Admin Hub › Company › Company Rules',subs:[
@@ -684,7 +703,7 @@ const MODS=[
  ]},
  {id:'roles',area:'admin',n:'Roles',ic:'key',d:'This screen',subs:[
   SB('roles','Roles','Built-in and custom roles',{},[
-   ['view','See roles and what they allow'],['add','Create custom roles',{sen:1}],['edit','Change custom roles',{sen:1}],['delete','Delete custom roles',{sen:1}]])
+   ['view','See roles and what they allow'],['add','Create custom roles',{sen:1}],['copy','Copy a role',{sen:1,req:['roles.roles.add']}],['edit','Change custom roles',{sen:1}],['delete','Delete custom roles',{sen:1}]])
  ]},
  {id:'numbers',area:'admin',n:'Numbers',ic:'hash',scoped:1,d:'Admin Hub › Numbers',subs:[
   SB('list','Numbers','Company phone numbers',{k:'virtual_numbers.action.view'},[
@@ -692,8 +711,8 @@ const MODS=[
    ['fwd','Set forwarding',{k:'virtual_numbers.action.set_forwarding',tip:'Stored today as three keys: set_, update_ and remove_forwarding.'}],
    ['release','Release a number',{k:'virtual_numbers.action.release',sen:1}]]),
   SB('buy','Buy and port','Costs money',{sen:1,req:['numbers.list']},[
-   ['buy','Buy numbers',{k:'virtual_numbers.action.buy',sen:1,kn:'When adding a number the domain is right but a different country name shows. '+T}],['port','Port numbers in',{sen:1}]]),
-  SB('ids','Identities and emergency addresses','Caller ID names and emergency addresses',{},[['view','See'],['add','Add'],['edit','Change'],['delete','Delete']])
+   ['cancel','Cancel an order'],['buy','Buy numbers',{k:'virtual_numbers.action.buy',sen:1,kn:'When adding a number the domain is right but a different country name shows. '+T}],['port','Port numbers in',{sen:1}]]),
+  SB('ids','Identities and emergency addresses','Caller ID names and emergency addresses',{},[['view','See'],['add','Add'],['edit','Change'],['delete','Delete'],['verify','Verify an emergency address']])
  ]},
  {id:'phonesys',area:'admin',n:'Phone system',ic:'flow',scoped:1,d:'Admin Hub › Phone System',subs:[
   SB('queues','Call queues','Contact centres: queue handling, hours, agents',{k:'phone_system_action.access.QUEUE'},[
@@ -706,10 +725,11 @@ const MODS=[
    ['delete','Delete',{k:'phone_system_action.action.delete',sp:1}],['members','Add and remove members',{req:['people.list.view']}]]),
   SB('ivr','IVR menus','"Press 1 for sales"',{k:'phone_system_action.access.IVR'},[
    ['view','See IVR menus',{k:'phone_system_action.action.view',sp:1}],['add','Create',{k:'phone_system_action.action.add',sp:1,kn:'Adding a message in Media shows a black screen and never reaches Key Press. '+T}],
-   ['edit','Change',{k:'phone_system_action.action.edit',sp:1,req:['phonesys.queues.view','numbers.list.view']}],['delete','Delete',{k:'phone_system_action.action.delete',sp:1}]]),
+   ['edit','Change',{k:'phone_system_action.action.edit',sp:1,req:['phonesys.queues.view','numbers.list.view']}],['delete','Delete',{k:'phone_system_action.action.delete',sp:1}],['copy','Duplicate',{req:['phonesys.ivr.add']}],['assign','Answer a number with it',{req:['numbers.list.view']}]]),
   SB('media','Media files','Announcements and recorded prompts',{k:'phone_system_action.access.ANNOUNCEMENT'},[
    ['view','See media',{k:'phone_system_action.action.view',sp:1}],['add','Upload',{k:'phone_system_action.action.add',sp:1}],
    ['edit','Change',{k:'phone_system_action.action.edit',sp:1,kn:'Announcement audio does not play. '+T}],['delete','Delete',{k:'phone_system_action.action.delete',sp:1}]]),
+  SB('shared','Shared lines','One number answered by several people',{},[['view','See'],['add','Create'],['edit','Change'],['delete','Delete'],['members','Add and remove people',{req:['people.list.view']}]]),
   SB('skills','Skills and coaching teams','',{},[['view','See'],['edit','Change']]),
   SB('devices','Desk phones','',{},[['view','See'],['add','Add'],['edit','Change'],['delete','Delete']])
  ]},
@@ -717,12 +737,14 @@ const MODS=[
   SB('crm','CRM','HubSpot, Zoho',{k:'integration.access.HUBSPOT'},[
    ['view','See connections',{k:'integration.action.view'}],['connect','Connect',{k:'integration.action.action_performed',sp:1}],['disconnect','Disconnect',{k:'integration.action.action_performed',sp:1}]]),
   SB('zap','Zapier','Google Sheets, Google Contacts, SMS',{k:'integration.access.ZAPIER'},[['view','See',{k:'integration.action.view',sp:1}],['connect','Connect',{k:'integration.action.action_performed',sp:1}]]),
-  SB('api','API keys and webhooks','Programs that act for the company',{sen:1},[['view','See keys (hidden)'],['add','Create a key',{sen:1}],['reveal','Reveal a key',{sen:1}],['delete','Delete a key',{sen:1}]])
+  SB('api','API keys and webhooks','Programs that act for the company',{sen:1},[['view','See keys (hidden)'],['add','Create a key',{sen:1}],['reveal','Reveal a key',{sen:1}],['copy','Copy a key',{sen:1,req:['integ.api.reveal']}],['regen','Regenerate a key',{sen:1}],['delete','Delete a key',{sen:1}]]),
+  SB('hooks','Webhooks','Tell other systems when something happens',{},[['view','See webhooks'],['add','Add',{sen:1}],['edit','Change'],['delete','Delete',{sen:1}]])
  ]},
  {id:'billing',area:'admin',n:'Billing',ic:'card',d:'Admin Hub › Billing, Rates, 10DLC',subs:[
   SB('acct','Billing and usage','Summary, usage, invoices',{k:'billing.action.view'},[
-   ['view','See summary and usage',{k:'billing.action.view'}],['invoices','Download invoices',{k:'billing.action.invoice_download'}],
-   ['pay','Payment methods',{sen:1}],['addons','Buy add-ons',{sen:1}]]),
+   ['view','See summary and usage',{k:'billing.action.view'}],['invoices','Download invoices',{k:'billing.action.invoice_download'}],['email','Email invoices'],
+   ['addons','Buy add-ons',{sen:1}]]),
+  SB('pay','Payment methods','Cards and bank details',{req:['billing.acct']},[['view','See (last four digits)'],['add','Add',{sen:1}],['edit','Change',{sen:1}],['delete','Remove',{sen:1}],['default','Set as default',{sen:1}]]),
   SB('plan','Plan','The company\'s plan',{},[
    ['view','See the plan',{k:'billing.action.view',sp:1}],['request','Ask for a plan change',{k:'billing.action.request_plan'}],
    ['change','Change the plan',{k:'billing.action.change_plan',sen:1}],['renew','Renew',{k:'billing.action.renew_plan'}],['cancel','Cancel the plan',{k:'billing.action.cancel_plan',own:1}]]),
@@ -763,13 +785,13 @@ const PRESET_SPEC={
   'msgs.sms','msgs.tpls:view','inbox.channels','inbox.conv','contacts.list:view,add,edit',
   'campaign.work','campaign.camps','campaign.modes','campaign.leads','campaign.scripts','campaign.outcomes','campaign.dnc','campaign.limits:view',
   'workday.own','workday.others','workday.reports:view,export','monitor.boards:view','monitor.tools:listen,whisper,barge',
-  'reports.calls:view,export','reports.sms:view','reports.notes','recs.play:view,play,transcript','people.list:view',
+  'reports.calls:view,export','reports.sms:view','reports.notes','reports.kinds:history,outbound,inbound,volume,activity,agent','monitor.queue:view','recs.play:view,play,transcript','people.list:view',
   'phonesys.queues:view,edit,members','phonesys.groups:view,edit,members','phonesys.media:view,add','rules.greet:view','rules.hol:view,add,edit','numbers.list:view,fwd'],
  agent:['phone.calls:receive,make,transfer,hold,merge,conference,park','phone.vm','phone.hist:view','phone.rec:record,listen','phone.live',
   'chat.dm','chat.team:create,members','chat.msg:view,send,reply,react,editown,delown,pin,forward','chat.files:upload,download,delown','chat.calls','chat.notes',
   'video.meet:join,invited,ongoing,upcoming,past','video.tools','video.recs:view,play','video.stats:own',
   'msgs.sms','msgs.tpls:view','inbox.channels','inbox.conv:view,reply,send,react,attach','contacts.list:view,add,edit',
-  'campaign.work','workday.own','reports.calls:view'],
+  'campaign.work','workday.own','reports.calls:view','reports.kinds:history'],
  user:['phone.calls:receive,make,transfer,hold,merge,conference,park,pickup','phone.vm','phone.hist:view','phone.rec:record,listen,download','phone.live',
   'chat.dm','chat.team:create,members,rename,archive','chat.msg:view,send,reply,react,editown,delown,pin,forward','chat.files:upload,download,delown','chat.calls','chat.notes',
   'video.meet:join,invited,ongoing,upcoming,past','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own',
@@ -778,8 +800,8 @@ const PRESET_SPEC={
  t_people:['people.list','people.roles','roles.roles:view','numbers.list:view,assign'],
  t_reports:['reports','monitor.boards:view','workday.reports','audit.log:view'],
  t_callflow:['phonesys','numbers.list:view,assign,fwd','rules.greet','rules.hol'],
- t_billing:['phone.calls:receive,make','chat.dm','chat.msg:view,send,reply','billing.acct','billing.plan:view,request,renew','billing.rates','billing.compl:view','audit.log:view'],
- t_qa:['phone.calls:receive,make','chat.dm','chat.msg:view,send,reply','recs.play:view,play,transcript,download','reports.calls:view','reports.notes','monitor.boards:view','monitor.tools:listen','video.recs:view,play','audit.log:view'],
+ t_billing:['phone.calls:receive,make','chat.dm','chat.msg:view,send,reply','billing.acct','billing.pay','billing.plan:view,request,renew','billing.rates','billing.compl:view','audit.log:view'],
+ t_qa:['phone.calls:receive,make','chat.dm','chat.msg:view,send,reply','recs.play:view,play,transcript,download','reports.calls:view','reports.kinds:history,recording','reports.notes','monitor.boards:view','monitor.tools:listen','video.recs:view,play','audit.log:view'],
  c1:['@locadmin','monitor.tools:listen,whisper','-billing.acct.invoices','-numbers.buy','-inbox.connect'],
  c2:['@t_qa'],
  c3:['@t_billing']
@@ -876,7 +898,7 @@ const ADMIN_AREAS=['company','rules','people','roles','numbers','phonesys','inte
 const RISKY=['phone.hist.export','phone.rec.download','contacts.list.export','campaign.leads.export','workday.reports.export','monitor.tools.hangup','ai.convs.export',
  'reports.calls.export','reports.sms.export','recs.play.download','recs.play.share','recs.play.delete','recs.retention.edit','audit.log.export','video.recs.download','video.stats.export',
  'people.list.delete','people.roles.assign','people.roles.reach','people.imp.act','roles.roles.add','roles.roles.edit','roles.roles.delete','numbers.buy.buy','numbers.buy.port',
- 'numbers.list.release','integ.api.add','integ.api.reveal','billing.acct.pay','billing.plan.change','billing.plan.cancel','company.owner.transfer','company.owner.close'];
+ 'numbers.list.release','integ.api.add','integ.api.reveal','integ.api.copy','integ.api.regen','billing.pay.add','billing.pay.edit','billing.pay.delete','billing.plan.change','billing.plan.cancel','company.owner.transfer','company.owner.close'];
 const COND={
  net:{on:true,mode:'enforce',n:'Admin screens only from allowed networks',d:'Anyone whose role includes an Administration area can open the admin screens only from these networks. Calls, chat and meetings work from anywhere.',
   nets:[['Mumbai office','203.0.113.0/24'],['Pune office','198.51.100.0/24']],exc:'The Account owner keeps one break-glass way in, from anywhere. Every use is logged and the other admins are told.',seen:4},
@@ -942,7 +964,7 @@ const SCEN=[
 AUDIT.unshift(
  {id:9,t:'Today 10:05',who:'Sushil Yadav',kind:'policy',title:'Company lock: Recording downloads set to Off and locked',detail:'Nobody downloads a recording now, whatever their role. Listening still works.',people:16,sen:1},
  {id:8,t:'Today 09:40',who:'Umar Ansari',kind:'refused',title:'Refused by a condition: open People from outside the allowed networks',detail:'Signed in from a home network. Admin screens open only from the office networks.',people:0,sen:1},
- {id:7,t:'Today 09:30',who:'Sushil Yadav',kind:'policy',title:'Condition on: a fresh one-time code before risky actions',detail:'33 actions on the list. One code covers 10 minutes.',people:16}
+ {id:7,t:'Today 09:30',who:'Sushil Yadav',kind:'policy',title:'Condition on: a fresh one-time code before risky actions',detail:RISKY.length+' actions on the list. One code covers 10 minutes.',people:16}
 );
 /* ---------- catalogue index ---------- */
 const DEF={};            // key -> {type:'sub'|'act', mod, sub, a, def}
@@ -2095,7 +2117,7 @@ function statusTag(o){
 /* ---------- access model drawer ---------- */
 function modelDrawer(){
  const tab=S.modelTab||'layers';
- let b='<div class="seg" style="margin-bottom:14px">'+[['layers','The six layers'],['v1v2','What changed from v1'],['names','Where today\'s screens go']].map(t=>'<button data-mtab="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>').join('')+'</div>';
+ let b='<div class="seg" style="margin-bottom:14px">'+[['layers','The six layers'],['drafts','Your drafts → v2'],['v1v2','What changed from v1'],['names','Where today\'s screens go']].map(t=>'<button data-mtab="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>').join('')+'</div>';
  if(tab==='layers'){
   const rows=[
    ['Role','Roles · RBAC','A role is a named bundle of permissions: built-in roles, plus custom roles copied from them.','Supervisor includes “Listen in”.'],
@@ -2108,12 +2130,13 @@ function modelDrawer(){
    '<p class="ruleh">Why layers, and not one model</p><div class="rules"><ul><li><b>Roles alone</b> can\'t say "only Sales A" — that is what reach adds.</li><li><b>Reach alone</b> can\'t say "only the meeting you host" — that is ownership.</li><li><b>None of those</b> can say "not from home" or "prove it\'s you again" — that is conditions.</li><li><b>Locks</b> let the company say "never", whatever anyone\'s role.</li><li><b>Sharing limits</b> keep owners\' choices inside the company\'s comfort zone.</li><li><b>One decision point</b> checks all six, so the answer — and the reason — is always the same wherever the request comes from.</li></ul></div>'+
    '<p class="ruleh">Not recommended</p><div class="rules"><ul><li><b>Owner-decides-everything (pure DAC)</b> — too loose for company data.</li><li><b>Clearance levels (full MAC)</b> — built for military secrets; overkill for a phone system.</li><li><b>A free-text policy language</b> on day one — too easy to get wrong. The conditions here are fixed templates.</li></ul></div>';
  }
+ if(tab==='drafts')b+=draftsTab();
  if(tab==='v1v2')b+='<div class="rules"><ol>'+
   '<li><b>Access control is one area</b> with a page per layer, instead of Roles plus scattered settings.</li>'+
   '<li><b>Grants, not just roles.</b> A person can hold more than one role; each keeps its own reach. Neel is Location admin for Pune <i>and</i> Supervisor of Collections.</li>'+
   '<li><b>Contact centres are a reach level,</b> next to locations and groups.</li>'+
   '<li><b>Ownership is written down once</b> per kind of record, with per-contact-centre switches for agents.</li>'+
-  '<li><b>Conditions</b> — allowed networks for admin screens, a fresh code before 33 risky actions, duty — each with Report-only before Enforce.</li>'+
+  '<li><b>Conditions</b> — allowed networks for admin screens, a fresh code before '+RISKY.length+' risky actions, duty — each with Report-only before Enforce.</li>'+
   '<li><b>Company locks</b> show value, must-be-on and lock separately, per location, with the "lock with no value" warning.</li>'+
   '<li><b>Sharing limits</b> cap what owners may share.</li>'+
   '<li><b>Check access runs the real decision</b>: pick a person and a request, change where they signed in or whether they just entered a code, and watch which layer says no.</li>'+
@@ -2134,6 +2157,7 @@ function render(){
  main.className='main'+(S.screen==='edit'?' editing':'');
  main.innerHTML=f();
  main.scrollTop=keep;
+ if(S.screen==='edit')editExtras(main);
  if(S.screen==='edit'){const lg=main.querySelector('.legend');if(lg)lg.insertAdjacentHTML('beforeend','<span class="pc"><span class="x fresh">code</span></span>asks for a fresh code<span class="pc"><span class="x lockx">locked off</span></span>off by a company lock');
   const bc=main.querySelector('.ed > div > .card');if(bc)bc.insertAdjacentHTML('afterend','<div class="lock info" style="margin-top:12px">'+I('layers')+'<div><b>A role decides what.</b> Reach, ownership, conditions and company locks are applied on top — try any permission on <a href="#" data-go="check">Check access</a>.</div></div>')}
  const m=S.modal;
@@ -2279,6 +2303,59 @@ document.addEventListener('change',e=>{
  if(t.dataset.uadd){e.stopPropagation();if(!t.value)return;const [uid,f]=t.dataset.uadd.split('|');const u=UNITS.find(x=>x.id===uid);if(!canMembersUnit(u))return;
   u[f].push(t.value);syncReach();unitLog(u,(PEOPLE.find(p=>p.id===t.value)||{n:t.value}).n+' added as '+(f==='sup'?'supervisor':'agent'));render();toast('ok','Added','Written to the change history.');return}
 },true);
+syncReach();
+
+/* the Video dashboard is composed from the Video meetings switches (from the owner's draft) */
+const VD_CARDS=[
+ ['Video dashboard tab','Live monitoring › Video dashboard','monitor.vdash.view'],
+ ['Start instant meeting card','Create and schedule › Start a meeting now','video.host.create'],
+ ['Join a meeting card','Meetings › Join by link or ID','video.meet.join'],
+ ['Schedule meeting card','Create and schedule › Schedule a meeting','video.host.schedule'],
+ ['View recordings card','Meeting recordings › See recordings','video.recs.view'],
+ ['Meeting volume chart','Start a meeting now or Schedule a meeting','video.host.create|video.host.schedule'],
+ ['Ongoing meetings widget','Meetings › See meetings running now','video.meet.ongoing'],
+ ['Upcoming meetings widget','Meetings › See upcoming meetings','video.meet.upcoming'],
+ ['Invited meetings widget','Meetings › See meetings they are invited to','video.meet.invited']];
+function vdPreview(set){
+ const dash=set.has('monitor.vdash.view');
+ return '<div class="vdPrev"><div class="fl" style="margin:0 0 6px">Video dashboard for this role <span style="font-weight:500;color:var(--ink-3)">· each card follows a Video meetings switch</span></div><div class="vdGrid">'+
+  VD_CARDS.map((c,i)=>{const on=(i===0||dash)&&c[2].split('|').some(k=>set.has(k));return '<div class="vdCard'+(on?' on':' off')+'"><div class="vdT"><span class="vdDot"></span>'+esc(c[0])+'</div><div class="vdD">'+esc(c[1])+'</div></div>'}).join('')+
+  '</div>'+(dash?'':'<div class="hint">Turn on <b>Video dashboard</b> above to give this role the tab.</div>')+'</div>';
+}
+function editExtras(main){
+ const E=S.edit;if(!E)return;
+ const mb=main.querySelector('#mod-monitor .mb');
+ if(mb){const note=mb.querySelector('.depnote');const html=vdPreview(E.set);note?note.insertAdjacentHTML('beforebegin',html):mb.insertAdjacentHTML('beforeend',html)}
+}
+/* where every area of the owner's two drafts lives in v2 */
+function draftsTab(){
+ const rows=[
+  ['AI','Chat · Voice · Agent · Knowledge base · Domain · Bot sessions · Receptionist · Settings','AI and Captain — Assistants, Documents and FAQs, Website widgets (= Domain), AI conversations (= Bot sessions), AI receptionists (= Voice), AI settings, plus Scenarios and Playground','Covered'],
+  ['Phone','Softphone · Voicemail · Call history · Call recording','Phone — Calls (incl. mute), Voicemail (incl. read as text, mark as read), Call history, Recording on a call, Live transcript. Other people\'s recordings → Recordings and transcripts','Covered'],
+  ['Chat','Direct message · Team chat · Files · Chat video call · Notes','Chat — all of it, incl. "delete anyone\'s message" as a logged moderation power and no "edit anyone\'s message"','Covered'],
+  ['Omni channel','WhatsApp · Facebook · Instagram · LinkedIn · Telegram · Web chat','Social and web inbox — the same channels plus Viber (in today\'s product); Connect channels is its own section','Covered'],
+  ['Video','Instant · Join · Schedule · Invited · Meetings list · Past · Recordings','Video meetings — rebuilt from the meetings table in the MCM Testing sheet; your scheduling entry points (calendar, chat) kept; agents don\'t create meetings (your decision)','Changed on purpose'],
+  ['Billing','Plans · Invoices · Payment methods · Purchase','Billing — Billing and usage (invoices, email, add-ons), Payment methods, Plan (cancel = owner only)','Covered'],
+  ['Contact','Contacts · Groups · Import / Export · Google sync','Contacts — Contacts (incl. share, import, export), Contact groups, Google sync','Covered'],
+  ['Reports','10 report types · View · Filter · Export · Schedule','Reports — Call, SMS and note reports, plus Report types for your 10 kinds','Covered'],
+  ['Campaign','Campaign list · Leads · Scripts · Dispositions · Statistics · DNC','Campaigns — plus Work campaigns, dialling modes and company limits; every campaign has a manager, supervisors and agents (your decision)','Covered'],
+  ['Messages','SMS · MMS · Fax · Templates','SMS and fax','Covered'],
+  ['Settings','General · Regional · Notifications · Security · Templates','Split by owner: General and Regional → Company and locations (Regional = owner only, as in your draft); Notifications → Company rules › Alerts; Security → People › Sign-in security and Conditions; Templates → SMS and fax','Moved'],
+  ['Integration','CRM · Zapier · App credentials · Webhooks','Integrations — CRM, Zapier, API keys (reveal, copy, regenerate), Webhooks','Covered'],
+  ['Calling rates','Rate details','Billing › SMS and calling rates (read-only for every company)','Moved'],
+  ['Account setting','Sites · Users · Roles · Departments · Multi-domain · Ownership','Company and locations (sites, regional, multi-domain, ownership) · People · Roles (incl. copy) · Departments → Phone system › Groups','Moved'],
+  ['Virtual numbers','All · Identities & E911 · In use · Unused · Purchase','Numbers — Numbers, Buy and port (incl. cancel an order), Identities and emergency addresses (incl. verify)','Covered'],
+  ['Monitoring','Live wallboard · AI wallboard · Call queue dashboard · Video dashboard','Live monitoring — the four dashboards, and the Video dashboard preview from your draft','Covered'],
+  ['Monitoring features','Barge · Hangup · Listen · Whisper','Live monitoring › Supervisor tools — plus Take over','Covered'],
+  ['Phone system action','IVR · Queue · Department · Announcement · Shared line','Phone system — Call queues, Groups (= Department), IVR menus (incl. duplicate, answer a number), Media files (= Announcement), Shared lines, Skills, Desk phones','Covered'],
+  ['Advance call management','Merge · Realtime · Transfer · Recording · Conference · Transcription','Phone › Calls (transfer, merge, conference), Recording on a call, Live transcript and help (realtime, transcription)','Moved'],
+  ['How the draft behaves','Data scope · mandatory View · auto-raise · cascade confirm · preview on save · guardrails G1 G2 G3 G8','Reach · "needed" tag · "Also turned on" toast · "Turning off … affects" · "Before you save" · no escalation, owner-only, no self-change, Regional = owner. One change: a switch the signed-in admin may not grant shows locked, with the reason','Covered']];
+ const tag=v=>v==='Covered'?'<span class="tag ok">Covered</span>':v==='Moved'?'<span class="tag acc">Moved</span>':'<span class="tag warn">Changed on purpose</span>';
+ return '<p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">Every area of your newer "Add New Role" draft (19 areas, the same as the older one plus the Video dashboard and the access model), and where it lives in v2.</p>'+
+  '<table class="perm drafts"><thead><tr><th>In your draft</th><th>What it held</th><th>In v2</th><th></th></tr></thead><tbody>'+
+  rows.map(r=>'<tr><td><b>'+esc(r[0])+'</b></td><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')+'</tbody></table>';
+}
+
 syncReach();
 render();
 
