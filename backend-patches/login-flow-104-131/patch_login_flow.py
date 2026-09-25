@@ -72,10 +72,14 @@ EDITS = {
    'const RateLimit_1 = require("../middlewares/RateLimit");\n'
    'const CompanyPolicyLock_1 = require("../middlewares/CompanyPolicyLock"); // login-flow-104-131\n'
    'const VoicemailPinPolicy_1 = require("../middlewares/VoicemailPinPolicy"); // login-flow-104-131\n'),
+  # The handlers are destructured from an INSTANCE (`= new AuthController_1.default()`); the module
+  # exports the class, so AuthController_1.default.googleLogin would be undefined. As on the old host,
+  # googleLogin joins the destructured names and the route uses it.
+  ('const { ssoStart, ssoCallback,', 'const { googleLogin /* login-flow-104-131 */, ssoStart, ssoCallback,'),
   ('authRoute.post("/purchase-did", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(purchaseDid));\n',
    'authRoute.post("/purchase-did", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(purchaseDid));\n'
    '/* login-flow-104-131: Google sign-in, rate limited as on the old host. */\n'
-   'authRoute.post("/auth/google", RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(AuthController_1.default.googleLogin));\n'),
+   'authRoute.post("/auth/google", RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(googleLogin));\n'),
   ('authRoute.post("/update-user-setting", (0, validator_1.validate)(AuthValidator_1.updateUserSettingValidation), AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(updateUserSetting));\n',
    '/* login-flow-104-131: the company-policy lock and the voicemail-PIN policy guard this route again, as on the old host. */\n'
    'authRoute.post("/update-user-setting", (0, validator_1.validate)(AuthValidator_1.updateUserSettingValidation), AuthMiddleware_1.default, CompanyPolicyLock_1.CompanyPolicyLock, VoicemailPinPolicy_1.VoicemailPinPolicy, (0, responseHelper_1.catchErrors)(updateUserSetting));\n'),
