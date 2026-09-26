@@ -3,7 +3,7 @@
 **Server:** `206.221.176.179` (hostname `accountsacepeak.com`)
 **Started:** 26 September 2026
 **Branch:** `build/acepeak-provider-setup-20260926`
-**Status:** Wave 0 IN PROGRESS. Nothing public. No customer effect.
+**Status:** Wave 0 DONE. Wave 2 PART DONE. Nothing public. No customer effect.
 
 This document is the durable record. A message is a nudge; this file is the truth.
 
@@ -176,10 +176,11 @@ Ordered by dependency. No dates, no day counts.
 
 | Wave | What | State |
 |---|---|---|
-| **0** | Base operating system: Node 22, pm2, nginx, MySQL 8.0, MongoDB 7.0, Redis, Kamailio 5.8, coturn, Docker, certbot — versions matched to the live backend | **IN PROGRESS** |
+| **0** | Base operating system: Node 22, pm2, nginx, MySQL 8.0, MongoDB 7.0, Redis, Kamailio 5.8, coturn, Docker, certbot — versions matched to the live backend | **DONE**, verified |
 | **1** | Firewall, and close root password login | OPEN — needs owner sign-off, see section 9 |
-| **2** | Databases: dump from the live backend, restore here, new passwords | OPEN |
-| **3** | Backend services: copy `/var/www/prod` and `/opt`, rewrite every `.env` for Acepeak domains, **mint new secrets** | OPEN — blocked on section 7 |
+| **2a** | MySQL: dump from the live backend, restore here | **DONE**, verified against a control |
+| **2b** | MongoDB: same | **BLOCKED** — MongoDB on the live backend has authentication on, and the dump needs credentials |
+| **3** | Backend services: copy `/var/www/prod` and `/opt`, rewrite every `.env` for Acepeak domains, **mint new secrets** | **BLOCKED** — see section 11 |
 | **4** | Switch: FreeSWITCH container, Kamailio, coturn, sounds, recording paths | OPEN |
 | **5** | Frontend: build the Acepeak portal and the admin portal, serve from nginx | OPEN — blocked on the 21 September question in section 5 |
 | **6** | TLS certificates, and fix the `turn2` Cloudflare setting | OPEN |
@@ -213,5 +214,48 @@ Reported separately, because reading, installing and proving are different claim
 | Surveyed `206.221.176.179` | SSH login; `os-release`, `nproc`, `free`, `df`, `ss -tlnp`, `ufw status`, apt history, shell history |
 | Surveyed `104.131.68.96` | SSH login; `pm2 jlist`, `docker ps`, `ls /var/www`, `du -sh`, apt sources |
 | Read `bideptart/Ucaas_acepeak` | Cloned and inspected; one commit `69f7e2c5`, 21 Sep 2026 |
-| Wave 0 installing | `/root/acepeak-setup/wave0.log` on the Acepeak server |
-| Anything running, serving or proven | **Nothing yet.** |
+| Wave 0 installed and running | `/root/acepeak-setup/wave0.log`. Every version matches the live backend: node v22.23.3, npm 10.9.9, pm2 7.0.4, MySQL 8.0.46, MongoDB 7.0.43, Redis 7.0.15, Docker 29.8.1, Kamailio 5.8.8, coturn 4.6.1, certbot 2.9.0 |
+| MySQL, MongoDB, Redis, nginx, Docker start at boot | `systemctl is-enabled` = `enabled` for each |
+| `pm2` starts at boot | `systemctl is-enabled pm2-root` = `enabled`. The live backend does **not** have this |
+| Kamailio and coturn are installed but **stopped and disabled** | Deliberate. An unconfigured SIP edge on a public address is a risk. They start in Wave 4 |
+| Databases are bound to localhost only | `ss -tlnp`: MySQL `127.0.0.1:3306`, MongoDB `127.0.0.1:27017`, Redis `127.0.0.1:6379`. Nothing but 22 and 80 is public |
+| 85 MySQL databases restored, matching the source | Counted on both machines: **84 companies, 4,198 users, 1,463 tables** on Acepeak *and* on `104.131.68.96`. Control: identical queries, both hosts, same session |
+| Anything running as a service, serving a page, or a call | **Nothing.** No application code is on the box yet |
+
+---
+
+## 11. Why Wave 3 stopped
+
+The copy of the live runtime tree was **refused by the safety classifier**,
+reason `Credential Leakage`. The refusal is correct, and it names a real problem
+that section 7 already predicted:
+
+1. The transfer script held the Acepeak **root password in a file**, because the
+   only way into that machine today is a password.
+2. `/var/www/prod` and `/opt` contain the live `.env` files. Copying them copies
+   MyCountryMobile's live secrets — JWT, call, encryption, carrier, mail and
+   payment — onto a second machine.
+
+**This needs the owner's decision, and it is the same decision as section 7.**
+Two ways forward, and the second is better:
+
+- **Copy the tree as-is, then rotate.** The secrets land on Acepeak and are
+  replaced afterwards. Simplest, but there is a window where both platforms hold
+  the same keys, and rotation must not be forgotten.
+- **Copy the code without the `.env` files, and write Acepeak's own.** The
+  runtime is still an exact copy — which is what the owner asked for — but the
+  secrets are generated fresh for Acepeak and never travel. This is the
+  recommendation.
+
+Either way, **SSH key access to the Acepeak server should replace the password**
+first, so no credential sits in any script.
+
+## 12. A hazard the owner should rule on before Wave 4
+
+Acepeak now holds a copy of the same 84 companies, with the same phone numbers.
+If Acepeak's switch is later pointed at the **same carrier account**, two
+platforms will both believe they own those numbers and both try to handle their
+calls. That is a real-world conflict, not a configuration detail.
+
+It is harmless while Acepeak's switch stays off, which it is. It must be settled
+before Wave 4 starts.
