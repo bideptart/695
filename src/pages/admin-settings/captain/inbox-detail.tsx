@@ -13,6 +13,7 @@ import { getUserList } from '@/services/api';
 import TimezoneCombobox from './timezone-combobox';
 import RichTextField from './rich-text-field';
 import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 
 export type InboxSummary = {
@@ -364,8 +365,7 @@ const InboxDetail = ({ inboxId, assistants, onBack }: { inboxId: string; assista
 
   useEffect(() => {
     load();
-    getUserList({ page: 1, limit: 500 }).then((teamRes: any) => {
-      const rows = teamRes?.data?.data?.result?.rows || [];
+    fetchAllPages(getUserList, {}, { maxPages: PEOPLE_MAX_PAGES }).then((rows: any[]) => {
       setTeamMembers(rows.map((p: any) => ({
         uuid: p.uuid,
         name: `${p.first_name || ''} ${p.last_name || ''}`.trim() || p.email || 'Unknown',

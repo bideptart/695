@@ -11,6 +11,14 @@
  * which is the ordinary way these APIs signal the end.
  */
 
+/**
+ * People lists need a higher bound than the default. The largest company on the
+ * platform has just over 4,000 users, which is 21 pages - past the 25-page
+ * default with almost no headroom, and silently truncated beyond it. The walk
+ * still stops at the first short page, so this only raises the safety ceiling.
+ */
+export const PEOPLE_MAX_PAGES = 60;
+
 const PAGE_SIZE = 200;
 const MAX_PAGES = 25; // 5,000 rows — far beyond any of these screens' needs
 

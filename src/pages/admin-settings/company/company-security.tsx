@@ -50,6 +50,7 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 /**
  * Company security
@@ -430,9 +431,9 @@ const CompanySecurity = () => {
      described. Read-only use of the existing roster endpoint. */
   const { data: roster = [], isLoading: isRosterLoading } = useQuery({
     queryKey: ['companySecurityRoster'],
-    queryFn: () => getUserList({ page: 1, limit: 500 }),
-    select: (response: any): RosterPerson[] =>
-      ((response?.data?.data?.result?.rows || []) as any[])
+    queryFn: () => fetchAllPages(getUserList, {}, { maxPages: PEOPLE_MAX_PAGES }),
+    select: (rows: any): RosterPerson[] =>
+      ((rows || []) as any[])
         .map(toRosterPerson)
         .filter((person): person is RosterPerson => person !== null),
   });
