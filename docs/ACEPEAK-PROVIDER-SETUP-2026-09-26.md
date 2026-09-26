@@ -731,3 +731,71 @@ two known things stand in the way:
 - The captcha key is empty, and captcha keys are tied to a domain.
 
 **Nothing here is a claim that a person can log in.**
+
+---
+
+## 25. The maintenance screen — 26 September, 16:50 UTC
+
+The portal loaded but showed **System Maintenance**. The code's own comment
+predicts this exactly: the org request fails, so the app renders that screen.
+
+`curl` worked perfectly. **A browser did not.** The difference is CORS, which
+`curl` ignores.
+
+### Found by comparing against the real production API
+
+| | `access-control-allow-origin` |
+|---|---|
+| `https://api2.mycountrymobile.com` (real production) | **present** |
+| `104.131.68.96` direct — the machine Acepeak was cloned from | **absent** |
+| Acepeak | **absent** |
+
+So the machine Acepeak was copied from does not behave like the public
+production API. That is worth knowing on its own.
+
+### Two wrong turns, both caught
+
+**First**, the hard-coded `allowedOrigins` list in `dist/app.js` looked like the
+answer — it already had `qa.acepeak.com` and `portal.acepeak.com` but not
+`ucaas.acepeak.com`. Patched, restarted, still nothing.
+
+**Then the project's own rule caught a false result:** the file was modified at
+`16:43:22` and the process had started at `16:43:21` — **one second older**, so
+the patch was not in the running process at all. Restarted properly, process
+newer than the file, and it *still* did not work. Without that check the
+conclusion would have been "the patch did not help", which was not yet known.
+
+**Second**, the reason it could never have worked:
+
+```
+// app.use(cors(corsOptions));
+```
+
+**The CORS middleware is commented out.** There is no `cors` import in the file
+at all, so uncommenting it would crash on start. And `215`'s source has it
+commented out too, at `src/app.ts:106` — this is deliberate and long-standing in
+this code line, not damage.
+
+**That list is an inert control: nothing reads it.** The patch was therefore
+reverted rather than left in place looking like a fix.
+
+### The fix, and it is in nginx
+
+Production's header set (`X-ORG-ID`, `Range`) is an nginx block, not an Express
+one. Acepeak now does the same, in `scripts/acepeak/nginx-acepeak.conf`, with an
+origin map — credentials are allowed, so the origin must be echoed back
+specifically; `*` is rejected by browsers when credentials are in play.
+
+Verified with a negative control:
+
+| Origin | Result |
+|---|---|
+| `https://ucaas.acepeak.com` | allowed, headers present |
+| preflight `OPTIONS` | **204** with the full header set |
+| `https://evil.example.com` | **refused — no allow-origin header** |
+
+### Left for the owner
+
+The application's inert list still names six of the other provider's origins.
+If that middleware is ever switched on, those become live permissions. The nginx
+map deliberately names Acepeak's origins only.
