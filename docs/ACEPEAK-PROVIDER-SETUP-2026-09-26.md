@@ -649,3 +649,85 @@ the other provider's data.
 | Anything proven through a browser or a phone call | **NOTHING** |
 
 Status is **CLAIMED** by the builder. Not CONFIRMED — that is the Auditor's word.
+
+---
+
+## 24. The portal is live — 26 September, 16:25 UTC
+
+`https://ucaas.acepeak.com` served the default nginx page because nginx was
+installed but no site was configured. It now serves the Acepeak portal.
+
+| Check | Result |
+|---|---|
+| `https://ucaas.acepeak.com` | **200**, the Acepeak app, through Cloudflare |
+| `https://api2.acepeak.com/Organisations` | 301 — same signature as the live backend |
+| Org metadata for Acepeak's own domain | **success** |
+| Branding images load from Acepeak's own server | 200, 2,599 b and 1,247 b |
+
+### What was built
+
+The portal was built from `/home/ucaas/Ucaas_acepeak` with a new `.env`. The
+repository was already Acepeak-aware — `vite.config.ts` defaults its tenant
+origin to `https://ucaas.acepeak.com` and its dev proxy to
+`https://api2.acepeak.com`. `VITE_API_BASE_URL` is the setting everything hangs
+off; the comment in that file records what happens when it is undefined — axios
+gets no base URL, the org request fails and the app shows a maintenance screen.
+
+**Third-party keys were left empty on purpose** — Stripe, PayPal, HubSpot,
+WhatsApp and Turnstile. They belong to accounts the owner has to supply, and the
+captcha key is tied to a domain. Section 12.
+
+nginx now serves four names on port 80, with Cloudflare's address ranges
+configured so visitor addresses are real rather than Cloudflare's, and
+`/.well-known/acme-challenge/` left open for certificates:
+
+| Name | Serves |
+|---|---|
+| `ucaas.acepeak.com` | the portal |
+| `admin-ucaas2.acepeak.com` | the admin portal |
+| `api2.acepeak.com` | default-api on 3000 |
+| `socket2.acepeak.com` | socket-api on 3003, with websocket upgrade |
+
+### The last thing in the way, and how it was found
+
+The portal loaded but had nothing to brand itself with. At startup it POSTs
+`/api/admin/organisation/get-meta-data` with `{domain}`.
+
+Every guess returned an error — and **the same error came back from the live
+backend**, so the guesses were wrong rather than Acepeak being broken. Working
+through it against that control: the endpoint is a POST, and it wants a **full
+URL**, not a host name. `https://unified.mycountrymobile.com` returned data on
+the live machine.
+
+Then the real fault showed clearly:
+
+```
+https://ucaas.acepeak.com            -> "Website settings not found."
+https://unified.mycountrymobile.com  -> success
+```
+
+`website_settings` holds **one row**, and it was still MyCountryMobile's:
+`mycountrymobile.com` / `unified.mycountrymobile.com` /
+`https://api2.mycountrymobile.com`.
+
+That row now names Acepeak. Backed up first to
+`/root/acepeak-setup/website_settings.backup-*.sql`, and the control flipped
+cleanly — Acepeak's domain resolves, the old one no longer does.
+
+### Still MyCountryMobile's branding
+
+The record returns `fav_title: "MCM"` and MyCountryMobile's logo images. The
+portal loads and works, but **it looks like MyCountryMobile.** Replacing the
+title, colours and logos is an owner task through the admin screens, not
+something to guess at in the database.
+
+### Logging in is NOT yet proven
+
+The page loads and can reach the API. Signing in has **not** been tested, and
+two known things stand in the way:
+
+- Every user must enter a login code sent by e-mail, and Acepeak's mail settings
+  are still MyCountryMobile's — section 12.
+- The captcha key is empty, and captcha keys are tied to a domain.
+
+**Nothing here is a claim that a person can log in.**
