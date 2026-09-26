@@ -127,3 +127,16 @@ fields refused 400 with `{code:"not-enforced", field}`, `recording` (a
 `"live"` field) and an unknown section (`operational_hours`) both saving
 exactly as today, a non-admin still refused 403 (unaffected by this patch),
 idempotent re-apply, and a byte-exact rollback.
+
+## 26 Sep 2026 — re-cut for 104.131.68.96, NOT AUTHORIZED
+
+`patch_supervision_policy_save_guard.recut-104131-20260926.py` is this patcher re-pinned to the new
+host's `CompanySettingsController.js` (`1b993259` → `5dcfd456`, helper `c9d58047`); the original above
+keeps its `cfaa558e` pin for the 181 file. Diff between the two bases: 69 lines, all the
+desk-phone `admin_password` redaction plus one require path, none inside `save()`; the anchor still
+occurs once. The re-cut **refuses (exit 3) unless CA-B6b step 1's marker
+`MCM_SUPERVISION_POLICY_DEFAULTS_V1` is present in `/var/www/prod/default-api/dist/services/settingsResolver.js`**
+— i.e. until the CA-C5 resolver (item 3 of the 26 Sep restoration order) and step 1 are on the host —
+so a patcher that fits the new md5 still cannot run ahead of its predecessors. Proven on a scratch
+copy only: predecessor absent → refused; present without marker → refused; with marker → dry-run,
+apply to `5dcfd456` (parses), re-apply idempotent, rollback byte-exact to `1b993259`. Applied nowhere.
