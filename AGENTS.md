@@ -22,5 +22,6 @@
 - Preserve existing work, including other active agents' changes. Inspect Git status and relevant deployment configuration before editing or publishing.
 - Run appropriate tests. Report source edits, builds, deployments, and observed public behavior separately.
 - Website: `https://unified.mycountrymobile.com`. Its current API is `https://api2.mycountrymobile.com`.
-- Verified 2026-09-16: frontend deployed artifacts are `/home/mycountrymobile-web/dist` on 215. API runtime is `/var/www/prod/default-api` on `104.194.8.181`. Older references to `142.93.121.121` are stale; reverify before deployment.
+- Updated 2026-09-26: frontend deployed artifacts are `/home/mycountrymobile-web/dist` on 215. The backend/telephony host is `104.131.68.96` (`Unified-Backend`) and is reached as `root` through server 215. Identify the active PM2 service and working directory before making backend changes.
+- Retired host `104.194.8.181` is no longer controlled by the user. Never connect to it, inspect it, deploy to it, or treat it as a Unified target. Older references to `142.93.121.121` are also stale.
 - Never overwrite live files from old source mirrors or old patch bundles. Check current hashes, keep backups, and deploy only reviewed changes.

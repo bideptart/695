@@ -60,3 +60,4 @@ dist.addons-bak*/
 # Local Claude settings, same reasoning as .claude/settings.json above:
 # live-managed and accumulates local command text.
 .claude/settings.local.json
+.worktrees/
