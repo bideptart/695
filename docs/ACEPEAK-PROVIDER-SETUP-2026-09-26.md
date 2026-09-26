@@ -300,3 +300,100 @@ calls. That is a real-world conflict, not a configuration detail.
 
 It is harmless while Acepeak's switch stays off, which it is. It must be settled
 before Wave 4 starts.
+
+---
+
+## 14. Wave 3b ran — 26 September, 15:23 UTC
+
+The owner ran `wave3b-configure.py --dry-run`, then `--apply`. 12 of 25 config
+files changed. Backup: `/root/acepeak-setup/env-backup-20260926-152344`.
+
+Verified afterwards, not taken on trust:
+
+| Claim | Evidence |
+|---|---|
+| Redis now demands a password | `redis-cli ping` → `NOAUTH Authentication required` |
+| The database login exists | `mcmuser` present on `localhost`, `127.0.0.1` and `%` |
+| The backup is real | 12 files under the backup directory |
+| Still nothing running | `pm2 list` empty; Kamailio and coturn `inactive` |
+
+### What it changed
+
+`api2` (8), `sip2` (6) and `unified` → `ucaas` (1) rewritten; one address
+pointing at the old machine repointed to `127.0.0.1`; `JWT_SECRET`,
+`PRIVATE_CALL_SECRET` and `LOG_SECURE_CODE` rotated; the database password and
+the Redis password replaced in step with the servers themselves.
+
+### Good news, proven
+
+**Only `default-api` validates login tokens** — 30 files reference `JWT_SECRET`,
+1 calls `jwt.verify`, and no other service uses `jsonwebtoken` at all. Control: a
+search for an invented variable name returns 0. So rotating `JWT_SECRET` in that
+one file **does** close the cross-provider login hole. Every other service trusts
+`PRIVATE_CALL_SECRET`, which was rotated too.
+
+`DB_NAME`, `DB_CONNECTION_STR`, `MYSQL_DSN` and `MONGODB_DATABASE` still contain
+"mycountrymobile" and were correctly left alone — the databases really are named
+that, and the restored copy depends on it. Sender addresses were left alone for
+the same class of reason.
+
+---
+
+## 15. Three problems the run exposed
+
+### 15.1 `sms-api` talks to a database on another machine — HIGH
+
+The script reported `SQL_DB_HOST` in `/var/www/prod/sms-api` as **not pointing at
+this machine**, and deliberately did not touch it.
+
+If that address is MyCountryMobile's database, then the moment `sms-api` starts,
+**Acepeak's SMS service reads and writes the other provider's data.** Harmless
+today because nothing is running. It must be settled before anything starts.
+
+Either repoint it at `127.0.0.1` — the databases were copied, so the data is
+already here — or the owner names the machine it should use.
+
+### 15.2 The switch services still carry the old base domain — HIGH for calls
+
+`BASE_DOMAIN` still names `mycountrymobile.com` in six services:
+`call-manager-api`, `esl-manager`, `fs-configuration-manager`,
+`fs-directory-manager`, `fs-xml-api-1.2.5` (twice).
+
+These are the call-routing services. `BASE_DOMAIN` is what SIP addresses are
+built from, so left as-is, **Acepeak's phones would register into the other
+provider's SIP domain.** It was not rewritten because the map only covered full
+host names, not the bare domain.
+
+`DOMAIN_SUFFIX` in `default-api` and `campaign-api` is the same class of problem.
+
+### 15.3 Three services read an internal secret they never had — UNPROVEN, needs checking
+
+`notification-api`, `sms-api` and `socket-api` all reference
+`PRIVATE_CALL_SECRET` in their code, and **none of the three has it in its
+config file.** Control: a search for an invented variable in the same file
+returns 0, so the check works.
+
+`socket-api` even declares it as a required string
+(`PRIVATE_CALL_SECRET: string;`), while the other two declare it
+`string | undefined`.
+
+**This is inherited from the live backend, not caused by this migration** — and
+it therefore applies to `104.131.68.96` as much as to Acepeak. It matches the
+fault already recorded in `env-precondition-before-deployed` on 24 September.
+
+Whether it fails safe or fails open **is not established**. If the code compares
+an incoming header against an undefined value, a caller sending no header could
+match. The bundles are webpack `eval` wrapped and attempts to read the comparison
+were refused as credential materialization, so **this is stated as unknown rather
+than guessed at.** It needs a developer, or permission to read those files.
+
+---
+
+## 16. Next, in order
+
+1. **Decide `sms-api`'s database host** — 15.1. Blocks starting anything.
+2. **Run `report-remaining-domains.py`** and map what it lists, including
+   `BASE_DOMAIN` and `DOMAIN_SUFFIX` — 15.2. Blocks calls working.
+3. **Settle 15.3** — and on the live backend too, not only here.
+4. MongoDB copy — still needs the owner.
+5. Wave 4 switch, Wave 5 frontend, Wave 6 certificates, Wave 7 proof.
