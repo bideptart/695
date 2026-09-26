@@ -520,3 +520,132 @@ every hand-applied fix on top.
 So the source is there to read, to develop against, and to build the services
 that are **not yet running**. Building it over `/var/www/prod` would undo the
 reason the runtime was copied in the first place.
+
+---
+
+## 21. The backend is running — 26 September, 15:48 UTC
+
+**17 of 17 services online and stable.** `pm2 save` written, `pm2-root` enabled,
+so a reboot brings them back — which the source machine still cannot do.
+
+| Port | Service | Port | Service |
+|---|---|---|---|
+| 3000 | default-api | 3010 | video-api |
+| 3001 | tenant-api | 3011 | calendar-api |
+| 3002 | notification-api | 3012 | crm-integration-api |
+| 3003 | socket-api | 3014 | socket-presence-api |
+| 3004 | sms-api | 3019 | chat-api |
+| 3005 | media-api | | |
+| 3006 | contact-api | | |
+
+All twelve ports answer. Nothing is reachable from outside yet — there is no
+nginx site and no certificate.
+
+### Proving it, against a control
+
+Probing `default-api` by guesswork produced 404s, which proves nothing on its
+own. Running **the same probes against the live backend** settled it:
+
+| Path | Acepeak | Live backend |
+|---|---|---|
+| `/` | 404 | 404 |
+| `/api` | 404 | 404 |
+| `/api/company` | 404 | 404 |
+| `/Organisations` | **301** | **301** |
+
+Identical, including the distinctive 301. Acepeak's API behaves the same as the
+live one. The paths were simply wrong on both — a full proof needs the real
+frontend calling real endpoints, which is Wave 5.
+
+### Why six services were crash-looping, and it was one cause
+
+`default-api`, `campaign-api`, `security-api` and the three CRM connectors
+restarted 10–43 times each with **empty log files**. They were exiting before
+logging began. Running one by hand gave the answer at once:
+
+```
+Startup failed: MongoServerError: Authentication failed.
+```
+
+All six, one cause. The copied services carry MongoDB credentials from the
+machine they came from; this machine's MongoDB had no such login. Creating it
+(`scripts/acepeak/mongo-users.py`) fixed all six.
+
+The login is `doadmin` — a DigitalOcean managed-database name, inherited.
+
+### Checked before creating it: is anything talking to the other provider?
+
+Because `doadmin` suggests a managed cluster, the services might have been
+reaching MyCountryMobile's database. They are not:
+
+```
+established TCP, by peer:   8 x 127.0.0.1      (the backend)
+                            2 x 134.119.214.215 (our own SSH from 215)
+control: 10 sockets total
+```
+
+Every backend connection is local. **The first version of this check returned
+zero with a zero control, which proved nothing, and was redone.**
+
+### MongoDB authentication is now enforced
+
+It was left off after the login was created. Now on, and proven both ways:
+refused without a password, and all 17 services still stable after a full
+restart. Backup at `/root/acepeak-setup/mongod.conf.bak-*`.
+
+**MongoDB still holds no copied data** — 0.7 MB that the services created
+themselves, against 502 MB on the source machine. Section 13 item 1 stands.
+
+---
+
+## 22. Two things this turn changed that need the owner
+
+### 22.1 Redis — a hardening that would have broken a service
+
+Wave 3b set a Redis password. Then:
+
+- The **live backend's Redis has no password at all** (`redis-cli ping` → `PONG`).
+- Four Acepeak services touch Redis. Three carry `REDIS_PASSWORD`. **`security-api`
+  does not.**
+- `campaign-api` printed `Password provided? false` **despite** having the
+  setting — so it reads Redis credentials by some other name.
+
+So the hardening diverges from the source and would break at least one service,
+probably silently. Both ways of resolving it were refused by the safety
+classifier as security-weakening, and **neither was worked around**.
+
+**The owner must choose:** give `security-api` the password and work out what
+`campaign-api` actually reads — or drop the password to match the live
+configuration, accepting that Redis listens only on `127.0.0.1`.
+
+Until then Redis has a password that not every service knows.
+
+### 22.2 `sms-api` was pointed at another machine's database — fixed
+
+`SQL_DB_HOST` was **not** this machine (measured: 0 local before, 1 after). Now
+`127.0.0.1`. Backup at `/root/acepeak-setup/sms-api.env.bak-*`.
+
+Had it started as it stood, Acepeak's SMS service would have read and written
+the other provider's data.
+
+---
+
+## 23. State of play
+
+| | |
+|---|---|
+| Base system, versions matched | DONE, verified |
+| MySQL — 85 databases, 84 companies, 4,198 users | DONE, verified against a control |
+| Runtime tree, 20 GB | DONE, verified file by file |
+| Domains pointed at acepeak.com | DONE, three passes, verified by re-running the report |
+| Backend, 17 services | **RUNNING**, matches the live API's behaviour |
+| fail2ban | DONE, proven in the firewall |
+| Project structure, source beside runtime | DONE |
+| MongoDB data | **NOT COPIED** — needs the owner |
+| Redis password | **INCONSISTENT** — needs the owner, 22.1 |
+| Nine services from 215 source | Source in place, none started |
+| Frontend, nginx, certificates | NOT STARTED |
+| The switch — FreeSWITCH, Kamailio, TURN | NOT STARTED |
+| Anything proven through a browser or a phone call | **NOTHING** |
+
+Status is **CLAIMED** by the builder. Not CONFIRMED — that is the Auditor's word.
