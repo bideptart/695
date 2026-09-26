@@ -17,7 +17,7 @@ any id. Evidence: `docs/audits/CALL-CONTROL-PATH-104131-2026-09-26.md`, board CA
 | company | caller's `users.company_uuid` (pymysql, `DB_*` from the `.env` the file already reads `JWT_SECRET` from) == channel `company_uuid` | allow |
 | cross-tenant | both known, different (or caller has no row) | refuse |
 | channel-tenant-unknown | channel has neither `company_uuid` nor `user_uuid` | **refuse — chosen deliberately**: "uncertainty means do not" (the file's own rule); report mode measures how big this class is before anyone enforces |
-| caller-company-lookup-failed | DB unreachable | unresolved → 503 in enforce, proceed in report |
+| caller-company-lookup-failed | DB unreachable **and** the call is not the caller's own | unresolved → 503 in enforce, proceed in report. **The own-call rule is decided first and never touches the database** — an agent recording their own call is allowed with the DB down, in both modes; only the company rule becomes unavailable (default-api on this host has been crash-looping on lost DB connections since boot, so this is the observed state, not a hypothetical) |
 
 All three actions (`start`, `stop`, `status`) are gated. **`RECORDING_CONTROL_TENANT_GATE` unset =
 report**: one JSON line per decision on stderr (pm2 `recording-control` error log) naming decision,

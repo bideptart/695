@@ -142,6 +142,9 @@ def main():
     st, body = post(port, token("B1"), {"sip_call_id": CALL_A, "action": "start"})
     d = log.last()
     check("DB down: would-unresolved / caller-company-lookup-failed, request still proceeds", st == 200 and d["decision"] == "would-unresolved", d)
+    st, body = post(port, token("A1"), {"sip_call_id": CALL_A, "action": "start"})
+    d = log.last()
+    check("DB down: OWN call still allow / own-call (no DB on that rule)", st == 200 and d["decision"] == "allow" and d["rule"] == "own-call", d)
     FAIL_LOOKUP["on"] = False
     st, body = post(port, "", {"sip_call_id": CALL_A, "action": "start"})
     check("no token still 401 (unchanged)", st == 401, (st, body))
@@ -166,6 +169,10 @@ def main():
     FAIL_LOOKUP["on"] = True
     st, body = post(port, token("A2"), {"sip_call_id": CALL_A, "action": "start"})
     check("DB down in enforce: 503 tenant-unresolved (fail-safe, said plainly)", st == 503 and body.get("code") == "tenant-unresolved", (st, body))
+    st, body = post(port, token("A1"), {"sip_call_id": CALL_A, "action": "start"})
+    check("DB down in enforce: OWN call still 200 — own-call never touches the DB", st == 200, (st, body))
+    st, body = post(port, token("B1"), {"sip_call_id": CALL_A, "action": "start"})
+    check("DB down in enforce: cross-tenant is 503, not 200", st == 503, (st, body))
     FAIL_LOOKUP["on"] = False
     srv.shutdown(); os.environ.pop("RECORDING_CONTROL_TENANT_GATE")
 
