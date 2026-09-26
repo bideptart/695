@@ -397,3 +397,126 @@ than guessed at.** It needs a developer, or permission to read those files.
 3. **Settle 15.3** — and on the live backend too, not only here.
 4. MongoDB copy — still needs the owner.
 5. Wave 4 switch, Wave 5 frontend, Wave 6 certificates, Wave 7 proof.
+
+---
+
+## 17. fail2ban — 26 September, 15:29 UTC
+
+**The machine was already being attacked.** `journalctl` showed **4,185 failed
+SSH password attempts in six hours**, against a box with root password login
+enabled.
+
+fail2ban installed, two jails (`sshd`, and `recidive` for repeat offenders,
+8 weeks). Allowlisted so nobody working on this can be locked out: `127.0.0.1`,
+`134.119.214.215` (215), `172.93.110.188` and `45.58.123.5` (the administrators'
+addresses).
+
+Proven, not taken from the status text — it banned two addresses within 26
+seconds and the firewall rules are really there:
+
+```
+-A INPUT -p tcp -m multiport --dports 22 -j f2b-sshd
+-A f2b-sshd -s 77.239.124.39/32 -j REJECT
+-A f2b-sshd -s 46.29.234.42/32  -j REJECT
+```
+
+Control: a search for our own address in that chain returns 0.
+
+**This reduces the noise. It does not fix the cause.** Root password login on a
+public address is still the underlying exposure — section 9, item 6.
+
+---
+
+## 18. Wave 3c — the domain names Wave 3b's map missed
+
+Wave 3b only knew full host names. The report script found what was left and
+Wave 3c finished it:
+
+| From | To | Where |
+|---|---|---|
+| `mycountrymobile.com` (bare) | `acepeak.com` | `BASE_DOMAIN` in 5 call-routing services, `DOMAIN_SUFFIX` in default-api and campaign-api, `GOOGLE_SSO_ALLOWED_DOMAINS` |
+| `api.mycountrymobile.com` | `api2.acepeak.com` | default-api `API_URL`, security-api CORS, sms-api `WEBHOOK_URL` |
+| `ai.mycountrymobile.com` | `ai2.acepeak.com` | chat-api, default-api, sms-api |
+| `ucaas.mycountrymobile.com` | `ucaas.acepeak.com` | default-api `WEBSITE_URL`, crm-integration-api `REDIRECT_URL` |
+| `admin-ucaas.mycountrymobile.com` | `admin-ucaas2.acepeak.com` | security-api CORS |
+| `api-qa.mycountrymobile.com` | `api2.acepeak.com` | default-api `DEV_API_URL` |
+
+**`GOOGLE_SSO_ALLOWED_DOMAINS` changed too.** That controls who may sign in with
+Google. Left as it was, **MyCountryMobile staff addresses could sign into
+Acepeak.** It now allows `acepeak.com`. If Acepeak's own administrators use
+addresses at the old domain, they will lose Google sign-in until this is
+widened. Reversible from the backup.
+
+### `DOMAIN_SUFFIX` took three passes, and the reason is worth keeping
+
+It did not change on the first two attempts. The cause was the guard that
+protects e-mail addresses: the value is a SIP-style suffix beginning with `@`,
+so "don't touch anything after an @" refused to touch the one thing that had to
+change. Suffix variables are now exempt from that guard.
+
+**A rule written to prevent one class of damage silently prevented a necessary
+change.** It was only caught because the report was re-run after each pass
+instead of trusting "applied OK".
+
+### Still pointing at the old provider, on purpose
+
+| Setting | Why it was left | Needs |
+|---|---|---|
+| `INBOX_API_URL` (default-api) | There is **no inbox service on this machine**. It is not among the 18 copied. Left as-is, Acepeak's inbox features call MyCountryMobile's server | Owner: give Acepeak its own, or switch the feature off |
+| `SMS_SERVICE_API_URL` (sms-api) | An outside SMS supplier, not one of our hosts | Owner — part of section 12 |
+| `SMTP_FROM_UCASS`, `SMTP_USERNAME_UCASS` | Sender identities. Changing one stops mail leaving until the new address is verified | Owner — part of section 12 |
+
+---
+
+## 19. Same project structure as the unified application
+
+Requested by the owner, 26 September. Acepeak now carries source beside runtime,
+the way 215 and the live backend do between them:
+
+| Path | What | Size |
+|---|---|---|
+| `/home/ucaas/UCAAS/mcm-repos` | Backend source, **34 repositories** from 215 | 1.4 GB |
+| `/home/ucaas/Ucaas_acepeak` | The Acepeak frontend repository | 79 MB |
+| `/var/www/prod` | Backend runtime, 18 services | 7.2 GB |
+| `/var/www/web-portal`, `/var/www/admin-unified` | Built frontends | 78 MB |
+| `/opt/...` | Switch and call-routing services | 13 GB |
+
+`node_modules` was left behind — `npm install` rebuilds it — and **every `.env`
+was excluded, so no live secret travelled with the source.** Verified: 0 `.env`
+files under `mcm-repos` on Acepeak.
+
+The Acepeak frontend repository is **private**; 215 has stored credentials and
+the new machine does not, so it was fetched through 215. It is 1 commit — a
+squashed snapshot, confirming section 5.
+
+### What is on 215 but not yet running on Acepeak
+
+`asr-manager`, `dialplan-router`, `directory-manager`, `fs-callcenter`,
+`fs-configuration-api`, `metering`, `platform-api`, `sip-user-data-api`,
+`video-recorder-portal`. Source is now present for all of them; none is running.
+
+### What is running on Acepeak with no source anywhere
+
+`composio-connector`, `espocrm-connector`, `odoo-connector`, `recorder-portal`.
+These exist **only as deployed code** — matching `one-disk-code-inventory`.
+
+---
+
+## 20. Before anyone builds from that source — measured, not remembered
+
+Checked first-hand on Acepeak, 26 September:
+
+| Check | Result |
+|---|---|
+| Is `default-api` a git checkout? | **No.** Nor are `tenant-api`, `campaign-api`, `socket-api`. All hand-deployed |
+| TypeScript source in the running `default-api` | **0 files** |
+| Compiled JavaScript in the running `default-api` | **478 files** |
+| TypeScript source in 215's `default-api` | **466 files** |
+
+**478 compiled against 466 source.** Rebuilding `default-api` from 215's source
+does not reproduce what is running — it produces *less* of it, and it discards
+every hand-applied fix on top.
+
+So the source is there to read, to develop against, and to build the services
+that are **not yet running**. Building it over `/var/www/prod` would undo the
+reason the runtime was copied in the first place.
