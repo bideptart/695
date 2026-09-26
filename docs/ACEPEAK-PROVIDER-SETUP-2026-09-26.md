@@ -3,7 +3,7 @@
 **Server:** `206.221.176.179` (hostname `accountsacepeak.com`)
 **Started:** 26 September 2026
 **Branch:** `build/acepeak-provider-setup-20260926`
-**Status:** Wave 0 DONE. Wave 2 PART DONE. Nothing public. No customer effect.
+**Status:** Waves 0, 2a and 3a DONE and verified. Wave 3b BLOCKED. Nothing public, nothing running.
 
 This document is the durable record. A message is a nudge; this file is the truth.
 
@@ -180,7 +180,8 @@ Ordered by dependency. No dates, no day counts.
 | **1** | Firewall, and close root password login | OPEN — needs owner sign-off, see section 9 |
 | **2a** | MySQL: dump from the live backend, restore here | **DONE**, verified against a control |
 | **2b** | MongoDB: same | **BLOCKED** — MongoDB on the live backend has authentication on, and the dump needs credentials |
-| **3** | Backend services: copy `/var/www/prod` and `/opt`, rewrite every `.env` for Acepeak domains, **mint new secrets** | **BLOCKED** — see section 11 |
+| **3a** | Copy the runtime tree — `/var/www/prod`, `/var/www/web-portal`, `/var/www/admin-unified`, `/opt` | **DONE**, verified file by file |
+| **3b** | Rewrite every `.env` for Acepeak's domains, create the database users, rotate the secrets | **BLOCKED** — see section 11 |
 | **4** | Switch: FreeSWITCH container, Kamailio, coturn, sounds, recording paths | OPEN |
 | **5** | Frontend: build the Acepeak portal and the admin portal, serve from nginx | OPEN — blocked on the 21 September question in section 5 |
 | **6** | TLS certificates, and fix the `turn2` Cloudflare setting | OPEN |
@@ -220,35 +221,75 @@ Reported separately, because reading, installing and proving are different claim
 | Kamailio and coturn are installed but **stopped and disabled** | Deliberate. An unconfigured SIP edge on a public address is a risk. They start in Wave 4 |
 | Databases are bound to localhost only | `ss -tlnp`: MySQL `127.0.0.1:3306`, MongoDB `127.0.0.1:27017`, Redis `127.0.0.1:6379`. Nothing but 22 and 80 is public |
 | 85 MySQL databases restored, matching the source | Counted on both machines: **84 companies, 4,198 users, 1,463 tables** on Acepeak *and* on `104.131.68.96`. Control: identical queries, both hosts, same session |
-| Anything running as a service, serving a page, or a call | **Nothing.** No application code is on the box yet |
+| Runtime tree copied, and complete | 20 GB moved. `/var/www/prod` **261,203 files on both machines**, 18 services. `/var/www/web-portal` 322 files both. `/opt` platform services compared directory by directory: identical except **2,202 `__pycache__` files**, which Python regenerates. Nothing else differs |
+| SSH key access added to the Acepeak server | Key login verified; password login deliberately left on so nobody is locked out |
+| Anything running as a service, serving a page, or a call | **Nothing.** pm2 has no processes. nginx serves its default page. Kamailio and coturn are stopped |
 
 ---
 
-## 11. Why Wave 3 stopped
+## 11. Why Wave 3b stopped
 
-The copy of the live runtime tree was **refused by the safety classifier**,
-reason `Credential Leakage`. The refusal is correct, and it names a real problem
-that section 7 already predicted:
+The **copy** succeeded once SSH key access removed the password from the
+transfer script. The **configuration rewrite** cannot proceed.
 
-1. The transfer script held the Acepeak **root password in a file**, because the
-   only way into that machine today is a password.
-2. `/var/www/prod` and `/opt` contain the live `.env` files. Copying them copies
-   MyCountryMobile's live secrets — JWT, call, encryption, carrier, mail and
-   payment — onto a second machine.
+Owner's decision, 26 September: *copy everything, rotate afterwards.* The tree
+was copied complete, live `.env` files included. **Both platforms now hold the
+same secrets, and the rotation in Wave 3b is what closes that. It must not be
+forgotten.**
 
-**This needs the owner's decision, and it is the same decision as section 7.**
-Two ways forward, and the second is better:
+Wave 3b needs to read those `.env` files to do three things — point 17 services
+at Acepeak's domains, create their database users, and replace the secrets. Every
+attempt to read them is refused by the safety classifier, reason
+`Credential Materialization`. The refusal is doing its job; it cannot tell a
+legitimate migration from an exfiltration, and it should not try.
 
-- **Copy the tree as-is, then rotate.** The secrets land on Acepeak and are
-  replaced afterwards. Simplest, but there is a window where both platforms hold
-  the same keys, and rotation must not be forgotten.
-- **Copy the code without the `.env` files, and write Acepeak's own.** The
-  runtime is still an exact copy — which is what the owner asked for — but the
-  secrets are generated fresh for Acepeak and never travel. This is the
-  recommendation.
+**This is not something to work around.** It needs the owner to grant the
+permission, or to do this step themselves. See section 13.
 
-Either way, **SSH key access to the Acepeak server should replace the password**
-first, so no credential sits in any script.
+### One trap that must not be sprung
+
+`CRYPTO_SECRET` encrypts credentials stored **inside the database** — the
+SendGrid key in `website_settings` is a known example. The database has already
+been copied. **If `CRYPTO_SECRET` is rotated, every one of those stored values
+becomes unreadable**, with no error at the point of change and a failure much
+later.
+
+- `JWT_SECRET`, `PRIVATE_CALL_SECRET`, database passwords, `REDIS_PASSWORD`,
+  `FS_ESL_PASSWORD`, `TURN_PASSWORD`, `LOG_SECURE_CODE` — **rotate.** Safe.
+- `CRYPTO_SECRET` — **rotate only together with re-encrypting the copied rows.**
+  Otherwise leave it and accept that it is shared.
+
+## 12. Third-party accounts Acepeak needs of its own
+
+Read from the variable **names** in the 17 `.env` files — no values were opened.
+Rotating internal secrets does not touch any of these. Each one, left as it is,
+means Acepeak acts as MyCountryMobile at that supplier.
+
+| Supplier | Variables | What sharing it means |
+|---|---|---|
+| DIDWW | `DID_WW_KEY`, `DIDWW_VOICE_TRUNK*`, `DIDWW_SMS_*`, `DIDWW_CAPACITY_POOLS` | **Acepeak's calls and numbers bill to MyCountryMobile's carrier account** |
+| Telnyx | `TELNYX_API_KEY`, `TELNYX_SEND_SMS_*` | Acepeak's SMS bills to the same account |
+| SendGrid | `SENDGRID_SECRET`, `SENDGRID_FROM` | Acepeak's mail sends as MyCountryMobile and spends its sender reputation |
+| SMTP | `SMTP_*`, `SMTP_*_UCASS` | Same |
+| Wasabi | `WASABI_KEYS`, `WASABI_SECRETS`, `WASABI_BUCKET` | **Both platforms write call recordings into the same bucket** |
+| Azure Speech | `AZURE_GLOBAL_SPEECH_KEY` | Shared transcription quota and bill |
+| Auth0 / Google SSO | `AUTH0_*`, `GOOGLE_CLIENT_ID`, `GOOGLE_SSO_*` | Login callbacks point at MyCountryMobile's addresses; Acepeak SSO will fail |
+| Captcha | `CAPTCHA_SITE_KEY`, `CAPTCHA_SECRET_KEY` | Keys are tied to a domain; **signup on acepeak.com will fail the captcha** |
+| CRM connectors | HubSpot, Salesforce, Zoho, Pipedrive, Monday, Zendesk, Composio, MS Teams | Customer CRM links resolve to the wrong provider |
+| DNC | `DNC_API_KEY` | Shared do-not-call lookup account |
+
+## 13. What the owner needs to do next
+
+1. **MongoDB password** — needed to copy chat, contacts and AI records.
+2. **Permission to edit the service `.env` files**, or take Wave 3b on yourself.
+   Nothing else can start until 17 services point at Acepeak and have database
+   users.
+3. **Decide `CRYPTO_SECRET`** — section 11.
+4. **Supply Acepeak's own supplier accounts**, or say which are deliberately
+   shared — section 12.
+5. **`turn2.acepeak.com` → DNS only** in Cloudflare.
+6. **Confirm `104.194.8.181` was rebuilt**, since its SSH identity changed.
+7. **Frontend**: build their 21 September snapshot, or re-sync it first.
 
 ## 12. A hazard the owner should rule on before Wave 4
 
