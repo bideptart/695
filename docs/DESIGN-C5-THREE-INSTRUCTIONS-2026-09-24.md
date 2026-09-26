@@ -332,3 +332,38 @@ for the split (an authentication question) has gone — and is fixed where ruled
 `generateDefaultGeneralSetting`, which this caller inherits; test as in §10. The c6b register entry
 `did-buy-virtual` (verdict "unaudited / OPEN", that phrasing) is that lane's file to correct; this
 note is so the same hole is not hunted twice.
+
+## 12 · 26 Sep — the host changed; what that does to this design
+
+Production now runs on **104.131.68.96** (`Unified-Backend`, boot 25 Sep 07:45:32); 181 is unreachable
+/ re-keyed. Every md5 pin in this design and in CA-B6b was measured on 181 and is **void**.
+
+**CA-C5 on the new host is PARTIAL — not "closed server-side" (§11 ruling 4, which is withdrawn as a
+claim) and not "absent" (this lane's first reading, also withdrawn).** Files, measured with a control:
+`middlewares/CompanyPolicyLock.js` PRESENT (`a9a8e1d5`, 5,486 B, referenced by 8 files);
+`services/settingsResolver.js` ABSENT; `services/policyRegistry.js` ABSENT; control
+`services/AuditLogService.js` present. Whether the middleware still judges every governed column with
+its resolver absent is a **behavioural question nobody has tested** — completeness is **unproven**.
+Neither claim goes into this design until it is tested on the host.
+
+**The router ladder is absent in full** (c4, c13, c14, c10, c12×2, CA-B2); only P1-9's
+`MCM_POLICY_PERSON_FALLBACK` survived (1; `CALLER_ID_POLICY_ENFORCE` 0; control 2). The patchers refuse
+in a chain (rung 8 → rung 7 absent → rung 6 absent); **that chain is the control that stops a half-ladder
+switch, and "never apply rung 8 alone" is a standing rule.** So the recording arming gap (CA-Q26) is live
+on this host without the policy work that shipped beside it.
+
+**CA-B6b re-derived.** Step 1 has no file to patch until CA-C5's resolver is restored. Step 3 waits on
+the ladder. **Step 2 is a re-pin only**, proven on a scratch copy of the new host's file, nothing applied
+anywhere: `CompanySettingsController.js` `cfaa558e` → `1b993259` is 69 changed lines, all the
+desk-phone `admin_password` redaction (`redactSettings`/`redactRow`/`redactFolded`, list/get/history/
+policy) and a `require` path — **none inside `save()`**; the single anchor
+`const { section, settings, version } = request.body || {};` occurs once. With `EXPECTED_PRE` swapped to
+`1b993259940009c4baad87c1cce9bbfa`: dry-run WOULD EDIT + WOULD INSTALL; apply → **`5dcfd456`**, helper
+`c9d58047`, `node --check` passes; re-apply idempotent (same md5); rollback byte-exact to `1b993259`,
+helper removed. The pin is sent to the orchestrator; it is applied by nobody until the host is declared
+the target and the restoration order (Step B → CA-B3 → CA-C5 → ladder → CA-B1) has reached it.
+
+**C5 build gate, restated:** CA-C5 restored on 104.131 → CA-B6b re-cut and deployed there → C5. Design
+continues. Git: `origin/main` is `7769d7c9` after a rewind; 50 commits exist only on
+`rescue/main-rewound-20260926` and 2 only on `main` (the c12-transplant work), so trunk recovery is a
+**merge, not a reset** — the owner's. Never push to `main`; `ls-remote` after every push.
