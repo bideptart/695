@@ -21,6 +21,7 @@ next agent finds you instead of rebuilding your work. (Same table as on
 | Call charging option A — deduct priced calls from `companies.credits` (extends `charge-ledger.py`; nothing deployed, 181 read-only) | `metering/charge/credits-deduct-20260923` in `bideptart/mcm-backend` (repo `/home/ucaas/UCAAS/mcm-repos/metering`) | voip-engineer subagent, 23 Sep | 23 Sep | **TESTED** (builder) at `4163c9c` — 103 tests on 215 (mysql 8.4.11 + 8.0); dry run reconciles ($7.73 team / $34.9415 platform since 3 Aug). NOT deployed; 181 untouched. Needs the Auditor; deploy needs the owner's yes. Steps: `HANDOVER.md` "Option A" |
 | Block card adding / card payments for the 24 @ucaas.co.in team companies (default-api dist patcher + file-driven list; route, helper, webhook and renewPlanCron guards; nothing deployed, 181 read-only) | `security/block-cards-team-accounts-20260923` | Claude fullstack-engineer, 23 Sep | 2026-09-23 | TESTED (builder, 215, on a copy of live 181 dist; not CONFIRMED, not deployed) — `688713b3`: gate 138/0, 82/0 tests, rollback byte-identical; deploy needs owner yes |
 
+| Acepeak provider platform — full unified stack on a new server `206.221.176.179`, cloned from the live backend `104.131.68.96` | `build/acepeak-provider-setup-20260926` | Claude, 26 Sep | 2026-09-26 | **OPEN** — Wave 0 (base OS packages) installing. Nothing public, nothing serving. Plan and open questions: `docs/ACEPEAK-PROVIDER-SETUP-2026-09-26.md` |
 ---
 
 ## Owner decisions on record (18 Sep 2026)
