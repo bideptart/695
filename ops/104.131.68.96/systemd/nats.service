@@ -1,0 +1,12 @@
+[Unit]
+Description=NATS message bus (campaign-api depends on it)
+After=network.target
+
+[Service]
+# localhost only: every client is on this machine, nothing should reach it from outside
+ExecStart=/usr/local/bin/nats-server -a 127.0.0.1 -p 4222 -m 8222
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
