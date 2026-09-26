@@ -1,0 +1,31 @@
+export interface IContactActivityAttributes {
+    _id?: string;
+    domain?: string;
+    campaignDetail?: [object];
+    campaignNumberId?: string;
+    campaignType?: string;
+    type?: string;
+    value?: string;
+    name?: string;
+    phone?: string;
+    direction?: "Inbound" | "Outbound";
+    didNumber?: string;
+    didName?: string;
+    time?: Date;
+    status?: string;
+    duration?: number;
+    isVoicemail?: boolean;
+    recordfile?: string;
+    accountcode?: string;
+    extension?: string;
+    sipcallID?: string;
+    callID?: string;
+    contactType?: string;
+    source?: string;
+    contactId?: string;
+    category?: string;
+    callInitiatorOrReceivers?: string[];
+    members?: string[];
+    createdAt: Date;
+    updatedAt: Date;
+}

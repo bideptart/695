@@ -1,0 +1,54 @@
+{
+  "speaker": [
+    {
+      "id": 6300000,
+      "speaker": "Test User2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "f5c9174b-f039-402f-b857-2ff7eec5aaf7",
+        "uniqueId": "f5c9174b-f039-402f-b857-2ff7eec5aaf7",
+        "userName": "Test User2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788781062052,
+        "number": "6031",
+        "extension": "6031",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T11:37:44.375Z",
+      "end_time": "2026-09-07T11:37:44.375Z",
+      "text": "hello",
+      "sipCallId": "bmuijs1u24cmtothgmn9",
+      "callId": "f5c9174b-f039-402f-b857-2ff7eec5aaf7",
+      "calledUniqueId": "86f595c6-e399-4f4c-81b2-4837d33420a5",
+      "user": "6031",
+      "webuser": "6031",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Test User2\":1}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

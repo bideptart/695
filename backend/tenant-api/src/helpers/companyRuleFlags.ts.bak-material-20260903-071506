@@ -1,0 +1,327 @@
+/* The company's rules, read the way the website reads them.
+ *
+ * This is a straight port of two files from the web portal:
+ *
+ *   src/lib/company-policy.ts      (POLICY_FIELDS - which settings a company may govern,
+ *                                   and where the flag sits in the stored record)
+ *   src/lib/company-rule-flags.ts  (readRuleFlags - what a rule's flags mean, including
+ *                                   how a record that only carries the old `override`
+ *                                   flag is to be understood)
+ *
+ * It must stay faithful to them: the website decides what an admin sees and what a
+ * person's phone gets, and this file decides what the server will refuse. If the two
+ * ever disagree, an admin will be shown a lock the server does not hold, or the
+ * server will refuse a change the screen said was allowed.
+ *
+ * THE MODEL, IN ONE PARAGRAPH
+ *
+ * Each governed setting carries two independent booleans on its node in the company
+ * record: `apply` ("put this company value onto the person") and `locked` ("the
+ * person may not change it themselves"). Older records carry only `override`, which
+ * used to mean both things at once; it is read back as apply = override,
+ * locked = !override, which reproduces exactly what the product did before the flags
+ * were split. Nothing here writes to a database, so every function is testable on its
+ * own with plain objects.
+ *
+ * IDENTICAL COPIES
+ *
+ * The same file is kept in tenant-api and default-api (both under src/helpers/). It
+ * has no imports on purpose so it can be copied byte for byte; the patch bundle's
+ * apply script checks the two copies match.
+ */
+
+/* The settings a company rule can be set on, and where the flag sits in the stored
+   record. Keys are the names callers use; paths are what the company page writes.
+   Anything absent from this map is not governed. Verbatim from company-policy.ts. */
+export const POLICY_FIELDS = {
+    voicemail: "voicemail_pin.override",
+    recording: "recording.override",
+    transcription: "transcription.override",
+    ai_call_monitoring: "ai_call_monitoring.override",
+    display_number: "display_number.override",
+    business_hours: "operational_hours.override",
+    regional: "operational_hours.regional.override",
+    role: "role.override",
+} as const;
+
+export type PolicyField = keyof typeof POLICY_FIELDS;
+
+const LEGACY_FLAG_KEY = "override";
+const APPLY_KEY = "apply";
+const LOCKED_KEY = "locked";
+
+/* The three flag keys never describe a person; they describe the rule. They are
+   dropped whenever a company node is copied onto a person or compared for a lock. */
+export const RULE_FLAG_KEYS: readonly string[] = [APPLY_KEY, LOCKED_KEY, LEGACY_FLAG_KEY];
+
+export interface RuleFlags {
+    /* Put the company's value for this setting onto the person. */
+    apply: boolean;
+    /* The person may not change this setting on their own phone. */
+    locked: boolean;
+}
+
+export interface RuleFlagsRead extends RuleFlags {
+    /* True when the record carries only the old `override` flag, so both values above
+       were inferred rather than read. */
+    isLegacy: boolean;
+}
+
+/* Either a POLICY_FIELDS key ('recording') or a path into the settings object, with or
+   without the trailing flag ('recording', 'recording.override'). */
+export type RuleFieldRef = PolicyField | string;
+
+export const readPath = (source: any, path: string): any =>
+    path.split(".").reduce((value, key) => (value == null ? value : value[key]), source);
+
+/* Clones only the nodes along the path, so the caller's object is never touched and
+   everything off the path stays shared. A non-object on the way down is replaced with
+   an object: there is nowhere else to hang the rest of the path. */
+export const setPath = (source: any, path: string, value: any): any => {
+    const [head, ...rest] = path.split(".");
+    const base: any = Array.isArray(source)
+        ? [...source]
+        : source && typeof source === "object"
+            ? { ...source }
+            : {};
+    base[head] = rest.length ? setPath(source?.[head], rest.join("."), value) : value;
+    return base;
+};
+
+const stripLegacyFlag = (path: string): string =>
+    path.endsWith(`.${LEGACY_FLAG_KEY}`) ? path.slice(0, -(LEGACY_FLAG_KEY.length + 1)) : path;
+
+/* POLICY_FIELDS points at the flag; the flags live on the node that holds it, so the
+   node path is that with the trailing `.override` taken off. */
+export const RULE_NODE_PATHS = Object.fromEntries(
+    Object.entries(POLICY_FIELDS).map(([field, path]) => [field, stripLegacyFlag(path)]),
+) as Record<PolicyField, string>;
+
+export const RULE_FIELDS = Object.keys(POLICY_FIELDS) as PolicyField[];
+
+/* `hasOwnProperty` rather than `in`: a caller passing a raw path of "constructor" or
+   "toString" would otherwise match Object.prototype and read the wrong node. */
+export const ruleNodePath = (field: RuleFieldRef): string =>
+    Object.prototype.hasOwnProperty.call(RULE_NODE_PATHS, field)
+        ? RULE_NODE_PATHS[field as PolicyField]
+        : stripLegacyFlag(field);
+
+/* What an old record means: `override: true` copied the value and left the control
+   enabled; false or absent copied nothing and disabled the control. */
+const legacyFlags = (override: boolean): RuleFlags => ({ apply: override, locked: !override });
+
+/* What a new record writes back into the old flag: `apply` is the half that changes
+   data, so `apply` is the half `override` carries. See the website file for the full
+   reasoning; it is not repeated here because the server never writes this flag. */
+export const legacyOverrideFor = ({ apply }: RuleFlags): boolean => apply;
+
+/* A settings object of null/undefined means no company record was found at all, which
+   the website treats as "the company governs nothing" - everything editable, nothing
+   copied. That is skip+open. */
+export const readRuleFlags = (settings: any, field: RuleFieldRef): RuleFlagsRead => {
+    if (settings == null) return { apply: false, locked: false, isLegacy: false };
+
+    const nodePath = ruleNodePath(field);
+    const node = readPath(settings, nodePath);
+
+    /* `node` can be a bare boolean: `transcription` and `ai_call_monitoring` were plain
+       booleans before they grew flags and both shapes are still in the data. Indexing a
+       boolean is undefined rather than an error, so it falls through to the legacy read. */
+    const apply = node?.[APPLY_KEY];
+    const locked = node?.[LOCKED_KEY];
+    const explicitApply = typeof apply === "boolean" ? apply : null;
+    const explicitLocked = typeof locked === "boolean" ? locked : null;
+
+    const fallback = legacyFlags(node?.[LEGACY_FLAG_KEY] === true);
+
+    return {
+        apply: explicitApply ?? fallback.apply,
+        locked: explicitLocked ?? fallback.locked,
+        isLegacy: explicitApply === null && explicitLocked === null,
+    };
+};
+
+/* Returns a new settings object; the input is never mutated. Both new flags and a
+   consistent `override` are written together. Kept for parity with the website;
+   the server does not currently call it. */
+export const writeRuleFlags = (
+    settings: any,
+    field: RuleFieldRef,
+    { apply, locked }: RuleFlags,
+): any => {
+    const nodePath = ruleNodePath(field);
+    const current = readPath(settings, nodePath);
+
+    const node: any =
+        current && typeof current === "object" && !Array.isArray(current)
+            ? { ...current }
+            : current == null
+                ? {}
+                : { enabled: current };
+
+    node[APPLY_KEY] = apply;
+    node[LOCKED_KEY] = locked;
+    node[LEGACY_FLAG_KEY] = legacyOverrideFor({ apply, locked });
+
+    return setPath(settings, nodePath, node);
+};
+
+/* One line of plain English per combination. */
+export const describeRuleFlags = ({ apply, locked }: RuleFlags): string => {
+    if (apply && locked) return "Everyone gets the company setting and cannot change it.";
+    if (apply) return "Everyone starts with the company setting and may change it.";
+    if (locked) return "The company setting is not applied, and people cannot change theirs.";
+    return "The company has no rule here. People keep and may change their own setting.";
+};
+
+/* ---------------------------------------------------------------------------------
+ * Server-side use of the flags: seeding a person, and refusing a change.
+ * ------------------------------------------------------------------------------- */
+
+/* Which rules SEED a value onto a person, and in what order.
+ *
+ * This mirrors `seSettingsData` in the website's people/update-forwarding screen,
+ * which is the one place the product copies company values onto a person today. Two
+ * things about that list are deliberate and must be kept:
+ *
+ *   - `role` is never seeded. A person's role comes from `role_uuid`, and the user
+ *     update path reads `settings.role.label` back into the `users.role` column, so
+ *     copying the company's placeholder role node onto a person would silently
+ *     change what they are allowed to do. `role` is still honoured as a LOCK.
+ *   - `regional` comes before `business_hours`. `regional` sits inside
+ *     `operational_hours`, so when both apply the whole-hours copy lands second and
+ *     carries the regional block with it, exactly as the screen does it.
+ */
+export const APPLY_FIELDS: readonly PolicyField[] = [
+    "regional",
+    "display_number",
+    "business_hours",
+    "voicemail",
+    "recording",
+    "transcription",
+    "ai_call_monitoring",
+];
+
+/* Rules whose company node is `{ enabled, ...flags }` but whose value on a person is
+   the bare boolean. The website writes `settings.transcription = company.transcription
+   .enabled || false`; a person's record has never held the object shape. */
+const BARE_BOOLEAN_FIELDS: readonly PolicyField[] = ["transcription", "ai_call_monitoring"];
+
+const isPlainObject = (value: any): boolean =>
+    !!value && typeof value === "object" && !Array.isArray(value);
+
+/* A company node with the rule flags taken off, recursively, so a copied
+   `operational_hours` does not carry `regional.override` down onto the person. */
+export const stripRuleFlags = (value: any): any => {
+    if (Array.isArray(value)) return value.map(stripRuleFlags);
+    if (!isPlainObject(value)) return value;
+    const out: any = {};
+    Object.keys(value).forEach((key) => {
+        if (RULE_FLAG_KEYS.indexOf(key) !== -1) return;
+        out[key] = stripRuleFlags(value[key]);
+    });
+    return out;
+};
+
+/* The value a person receives for one rule, in the shape the person's record uses.
+   `undefined` when the company has no node there, so a caller can tell "nothing to
+   copy" from "copy a falsy value". */
+export const companyValueForRule = (companySettings: any, field: PolicyField): any => {
+    const node = readPath(companySettings, ruleNodePath(field));
+    if (node === undefined) return undefined;
+    if (BARE_BOOLEAN_FIELDS.indexOf(field) !== -1) {
+        if (typeof node === "boolean") return node;
+        return isPlainObject(node) ? node.enabled === true : false;
+    }
+    return stripRuleFlags(node);
+};
+
+export interface ApplyResult {
+    settings: any;
+    /* The rules that put a value on the person, in the order they were applied. */
+    applied: PolicyField[];
+}
+
+/**
+ * Seed a person's settings from the company's rules.
+ *
+ * `base` is the generated default record. Every APPLY_FIELDS rule with `apply` on
+ * writes the company value over it. `explicit` is whatever the caller actually sent
+ * for the person; anything present there wins over both, because an admin filling in
+ * a new person on purpose is not something the company default should undo. Nothing
+ * passed in is mutated.
+ */
+export const applyCompanyRules = (
+    companySettings: any,
+    base: any,
+    explicit?: any,
+): ApplyResult => {
+    let settings: any = isPlainObject(base) ? { ...base } : {};
+    const applied: PolicyField[] = [];
+
+    if (companySettings != null) {
+        APPLY_FIELDS.forEach((field) => {
+            if (!readRuleFlags(companySettings, field).apply) return;
+            const value = companyValueForRule(companySettings, field);
+            if (value === undefined) return;
+            settings = setPath(settings, ruleNodePath(field), value);
+            applied.push(field);
+        });
+    }
+
+    if (isPlainObject(explicit)) {
+        RULE_FIELDS.forEach((field) => {
+            const path = ruleNodePath(field);
+            const value = readPath(explicit, path);
+            if (value !== undefined) settings = setPath(settings, path, value);
+        });
+    }
+
+    return { settings, applied };
+};
+
+/* Key order must not count as a change: the browser and the server serialise objects
+   in whatever order they were built. */
+const canonical = (value: any): string => {
+    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+    if (isPlainObject(value)) {
+        return `{${Object.keys(value)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+            .join(",")}}`;
+    }
+    return JSON.stringify(value === undefined ? null : value);
+};
+
+const sameValue = (left: any, right: any): boolean =>
+    canonical(stripRuleFlags(left)) === canonical(stripRuleFlags(right));
+
+/**
+ * The locked rules an incoming settings object would change.
+ *
+ * Compares the incoming value against the stored value at each locked rule's node.
+ * A rule whose node the incoming object does not carry at all is not a change -
+ * the update path only touches what it is sent. A locked rule where the person had
+ * nothing stored and now sends something IS a change: the company said hands off.
+ *
+ * Returns the offending rule names; empty means the update may go ahead.
+ */
+export const lockedFieldViolations = (
+    companySettings: any,
+    storedSettings: any,
+    incomingSettings: any,
+): PolicyField[] => {
+    if (companySettings == null || !isPlainObject(incomingSettings)) return [];
+
+    const violations: PolicyField[] = [];
+    RULE_FIELDS.forEach((field) => {
+        if (!readRuleFlags(companySettings, field).locked) return;
+        const path = ruleNodePath(field);
+        const incoming = readPath(incomingSettings, path);
+        if (incoming === undefined) return;
+        const stored = readPath(storedSettings, path);
+        if (!sameValue(stored, incoming)) violations.push(field);
+    });
+
+    return violations;
+};

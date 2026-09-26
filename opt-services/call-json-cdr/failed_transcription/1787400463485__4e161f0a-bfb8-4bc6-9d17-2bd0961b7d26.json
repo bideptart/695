@@ -1,0 +1,11 @@
+{
+  "type": "transcript",
+  "sipcallID": "hrv7f5b4d527qao3f61m",
+  "uuid": "4e161f0a-bfb8-4bc6-9d17-2bd0961b7d26",
+  "transcriptedFile": "be7196f7-0a69-47f3-ab53-4a1cbb7f549a_transcript.json",
+  "accountcode": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+  "callback": "http://127.0.0.1:9004/v1/api/upload-update-asr",
+  "mediaUrl": "https://api2.mycountrymobile.com/api/media",
+  "domain": "1787400463485.mycountrymobile.com",
+  "dbName": "1787400463485"
+}

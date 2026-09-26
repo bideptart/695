@@ -1,0 +1,82 @@
+{
+  "speaker": [
+    {
+      "id": 1100000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+        "uniqueId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+        "userName": "Unknown Contact",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788526635536,
+        "number": "+12568081009",
+        "extension": "+12568081009",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-04T12:57:19.426Z",
+      "end_time": "2026-09-04T12:57:19.426Z",
+      "text": "tara loopalma inclusion calculator",
+      "sipCallId": "hbvbgtkrv276osc4bldl",
+      "callId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+      "calledUniqueId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+      "user": "1000",
+      "webuser": "7770112568081009",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 28700000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+        "uniqueId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+        "userName": "Unknown Contact",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788526635536,
+        "number": "+12568081009",
+        "extension": "+12568081009",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-04T12:57:21.821Z",
+      "end_time": "2026-09-04T12:57:21.821Z",
+      "text": "not about verify remembering",
+      "sipCallId": "hbvbgtkrv276osc4bldl",
+      "callId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+      "calledUniqueId": "0b32eb00-c4d0-4200-b874-bc5c433f8580",
+      "user": "1000",
+      "webuser": "7770112568081009",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Unknown Contact\":8}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

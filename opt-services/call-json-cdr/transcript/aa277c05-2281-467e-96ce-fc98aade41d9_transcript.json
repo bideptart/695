@@ -1,0 +1,54 @@
+{
+  "speaker": [
+    {
+      "id": 73700000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "aa277c05-2281-467e-96ce-fc98aade41d9",
+        "uniqueId": "aa277c05-2281-467e-96ce-fc98aade41d9",
+        "userName": "Unknown Contact",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789040675734,
+        "number": "+15155814131",
+        "extension": "+15155814131",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T11:44:45.934Z",
+      "end_time": "2026-09-10T11:44:45.934Z",
+      "text": "hello how can i help you",
+      "sipCallId": "qjrds00nprl9vmil9m2r",
+      "callId": "aa277c05-2281-467e-96ce-fc98aade41d9",
+      "calledUniqueId": "aa277c05-2281-467e-96ce-fc98aade41d9",
+      "user": "1000",
+      "webuser": "7770115155814131",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Unknown Contact\":6}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

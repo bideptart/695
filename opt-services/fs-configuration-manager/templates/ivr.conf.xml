@@ -1,0 +1,31 @@
+<document type="freeswitch/xml">
+    <section name="configuration" description="FreeSWITCH Configuration">
+        <configuration name="ivr.conf" description="IVR Menus">
+            <menus>
+                <menu
+                    name="{{ .Uuid }}"
+                    greet-long="{{ .Setting.Media.Menu.Value }}"
+                    greet-short="{{ .Setting.Media.Menu.Value }}"
+                    invalid-sound="{{ .Setting.Media.Invalid.Value }}"
+                    exit-sound="voicemail/vm-goodbye.wav"
+                    timeout="{{ .Timeout }}"
+                    inter-digit-timeout="{{ .InterDigitTimeout }}"
+                    max-failures="{{ .MaxFailures }}"
+                    max-timeouts="{{ .MaxTimeouts }}"
+                    digit-len="{{ .DigitLen }}"
+                    exec-on-max-failures="{{ .MaxFailureExec }}"
+                    exec-on-max-timeouts="{{ .MaxTimeoutExec }}">
+
+                    {{- range .IVRMenuOptions }}
+                    <entry action="{{ .Action }}" digits="{{ .Digits }}" param="{{ .Param }}" />
+                    {{- end }}
+
+                    <entry action="menu-exec-app" digits="/^([1-9][0-9][0-9][0-9])$/" param="execute_extension export:ivr_digit_pressed=E,transfer:'$1 XML extension' inline"/>
+
+                    <entry action="menu-top" digits="*" />
+                    <entry action="menu-back" digits="#" />
+                </menu>
+            </menus>
+        </configuration>
+    </section>
+</document>

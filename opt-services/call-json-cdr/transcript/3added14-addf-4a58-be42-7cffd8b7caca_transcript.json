@@ -1,0 +1,54 @@
+{
+  "speaker": [
+    {
+      "id": 32700000,
+      "speaker": "sushil yadav",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "e8c3252f-1e45-4a69-bd5f-f2441cacd02f",
+        "uniqueId": "e8c3252f-1e45-4a69-bd5f-f2441cacd02f",
+        "userName": "sushil yadav",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788614635267,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-05T13:24:56.195Z",
+      "end_time": "2026-09-05T13:24:56.195Z",
+      "text": "stop",
+      "sipCallId": "svapqrh16pviv3q3839p",
+      "callId": "e8c3252f-1e45-4a69-bd5f-f2441cacd02f",
+      "calledUniqueId": "3added14-addf-4a58-be42-7cffd8b7caca",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"sushil yadav\":1}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

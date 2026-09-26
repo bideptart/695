@@ -1,0 +1,41 @@
+version: "3.5"
+
+services:
+  redis:
+    image: redis/redis-stack-server:latest
+    container_name: mcm-livekit-redis
+    restart: unless-stopped
+    env_file:
+      - /opt/mcm-livekit/secrets/.env
+    network_mode: host
+    command:
+      - sh
+      - -c
+      - exec redis-stack-server --port 6389 --save 60 1 --appendonly yes --requirepass "$${REDIS_PASSWORD}"
+    volumes:
+      - /opt/mcm-livekit/data/redis:/data
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: mcm-livekit-server
+    restart: unless-stopped
+    network_mode: host
+    command: ["--config", "/etc/livekit.yaml"]
+    depends_on:
+      - redis
+    volumes:
+      - /opt/mcm-livekit/configs/livekit.yaml:/etc/livekit.yaml:ro
+
+  livekit-sip:
+    image: livekit/sip:latest
+    container_name: mcm-livekit-sip
+    restart: unless-stopped
+    network_mode: host
+    command: ["--config", "/etc/livekit-sip.yaml"]
+    depends_on:
+      - redis
+      - livekit
+    volumes:
+      - /opt/mcm-livekit/configs/livekit-sip.yaml:/etc/livekit-sip.yaml:ro
+
+

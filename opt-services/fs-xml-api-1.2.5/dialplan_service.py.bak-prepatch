@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""FreeSWITCH Dialplan Service - handles xml_curl dialplan lookups against MySQL."""
+
+import os
+import re
+import json
+import datetime
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import parse_qs
+import pymysql
+import pymysql.cursors
+
+LISTEN_ADDR = os.environ.get("HTTP_LISTEN_ADDR", "localhost:9000")
+BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "mycountrymobile.com")
+MYSQL_DSN = os.environ.get("MYSQL_DSN", "")
+DATABASE_PREFIX = os.environ.get("DATABASE_PREFIX", "mcm_")
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
+SERVER_IP = os.environ.get("SERVER_IP", "142.93.121.121")
+
+NOT_FOUND_TPL = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="freeswitch/xml">
+  <section name="result">
+    <result status="not found" />
+  </section>
+</document>"""
+
+def log(level, msg, **kwargs):
+    if level == "debug" and LOG_LEVEL != "debug":
+        return
+    ts = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    entry = {"level": level, "@timestamp": ts, "msg": msg}
+    entry.update(kwargs)
+    print(json.dumps(entry), flush=True)
+
+
+def parse_dsn(dsn):
+    m = re.match(r'^(\w+):(.+)@tcp\(([^)]+)\)/([^?]+)(\?.*)?$', dsn)
+    if not m:
+        raise ValueError(f"Cannot parse DSN: {dsn}")
+    host_port = m.group(3)
+    host, port = host_port.rsplit(":", 1) if ":" in host_port else (host_port, "3306")
+    params = m.group(5) or ""
+    use_ssl = "tls" in params
+    return {
+        "user": m.group(1),
+        "password": m.group(2),
+        "host": host,
+        "port": int(port),
+        "database": m.group(4),
+        "use_ssl": use_ssl,
+    }
+
+
+DB_CONFIG = None
+_db_conn = None
+
+def get_db():
+    global DB_CONFIG, _db_conn
+    if DB_CONFIG is None:
+        DB_CONFIG = parse_dsn(MYSQL_DSN)
+    if _db_conn is not None:
+        try:
+            _db_conn.ping(reconnect=True)
+            return _db_conn
+        except Exception:
+            _db_conn = None
+    kwargs = {
+        "host": DB_CONFIG["host"],
+        "port": DB_CONFIG["port"],
+        "user": DB_CONFIG["user"],
+        "password": DB_CONFIG["password"],
+        "database": DB_CONFIG["database"],
+        "connect_timeout": 5,
+        "cursorclass": pymysql.cursors.DictCursor,
+    }
+    if DB_CONFIG["use_ssl"]:
+        import ssl as _ssl
+        ctx = _ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = _ssl.CERT_NONE
+        kwargs["ssl"] = ctx
+    _db_conn = pymysql.connect(**kwargs)
+    return _db_conn
+
+
+def domain_to_dbname(domain):
+    domain_part = domain.replace(f".{BASE_DOMAIN}", "")
+    return f"{DATABASE_PREFIX}{domain_part}"
+
+
+def strip_suffix(username):
+    return re.sub(r'_(web|mobile|pstn)$', '', username)
+
+
+def lookup_user(domain, username):
+    username = strip_suffix(username)
+    db_name = domain_to_dbname(domain)
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT u.uuid, u.extension, u.first_name, u.last_name,
+                       u.caller_id, u.company_uuid, u.site_uuid,
+                       CONCAT(u.first_name, ' ', u.last_name) AS name
+                FROM users u
+                JOIN companies c ON c.uuid = u.company_uuid
+                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE'
+                LIMIT 1
+            """, (db_name, username))
+            row = cur.fetchone()
+        return row
+    except Exception as e:
+        log("error", f"user lookup error: {e}")
+        return None
+
+
+def lookup_user_by_extension(domain, extension):
+    db_name = domain_to_dbname(domain)
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT u.uuid, u.extension, u.first_name, u.last_name,
+                       u.caller_id, u.company_uuid, u.site_uuid,
+                       CONCAT(u.first_name, ' ', u.last_name) AS name
+                FROM users u
+                JOIN companies c ON c.uuid = u.company_uuid
+                WHERE c.db_name = %s AND u.extension = %s AND u.status = 'ACTIVE'
+                LIMIT 1
+            """, (db_name, extension))
+            row = cur.fetchone()
+        return row
+    except Exception as e:
+        log("error", f"user by extension lookup error: {e}")
+        return None
+
+
+def lookup_did(did_number, company_uuid=None):
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            did_clean = re.sub(r'^\+', '', did_number)
+            cur.execute("""
+                SELECT d.*, c.db_name
+                FROM did_numbers d
+                JOIN companies c ON c.uuid = d.company_uuid
+                WHERE (d.did_number = %s OR d.did_number = %s) AND d.status = 'A'
+                LIMIT 1
+            """, (did_number, f"+{did_clean}"))
+            row = cur.fetchone()
+        return row
+    except Exception as e:
+        log("error", f"DID lookup error: {e}")
+        return None
+
+
+def get_caller_did(company_uuid):
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT did_number FROM did_numbers
+                WHERE company_uuid = %s AND status = 'A'
+                ORDER BY id LIMIT 1
+            """, (company_uuid,))
+            row = cur.fetchone()
+        return row["did_number"] if row else None
+    except Exception as e:
+        log("error", f"caller DID lookup error: {e}")
+        return None
+
+
+_cached_provider = None
+_provider_cache_time = 0
+
+def get_outbound_provider():
+    global _cached_provider, _provider_cache_time
+    import time
+    now = time.time()
+    if _cached_provider and (now - _provider_cache_time) < 300:
+        return _cached_provider
+    try:
+        conn = get_db()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT uuid, name, host_ip_outbound, add_prefix, remove_prefix
+                FROM providers
+                WHERE status = 'A' AND type = 'CALL' AND host_ip_outbound IS NOT NULL
+                ORDER BY providerID LIMIT 1
+            """)
+            row = cur.fetchone()
+        if row:
+            log("info", "outbound provider", name=row["name"], ip=row["host_ip_outbound"],
+                add=row.get("add_prefix", ""), remove=row.get("remove_prefix", ""))
+            _cached_provider = row
+            _provider_cache_time = now
+        return row
+    except Exception as e:
+        log("error", f"provider lookup error: {e}")
+        return _cached_provider
+
+
+def format_outbound_number(dest, provider):
+    number = re.sub(r'^\+', '', dest)
+    remove_prefix = provider.get("remove_prefix") or ""
+    if remove_prefix and number.startswith(remove_prefix):
+        number = number[len(remove_prefix):]
+    add_prefix = provider.get("add_prefix") or ""
+    return f"{add_prefix}{number}"
+
+
+def build_internal_xml(context, extension_name, actions):
+    action_xml = ""
+    for act in actions:
+        app = act.get("application", "")
+        data = act.get("data", "")
+        action_xml += f'      <action application="{app}" data="{data}" />\n'
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="freeswitch/xml">
+  <section name="dialplan">
+    <context name="{context}">
+      <extension name="{extension_name}">
+        <condition field="destination_number" expression="^(.*)$">
+{action_xml}        </condition>
+      </extension>
+    </context>
+  </section>
+</document>"""
+
+
+def build_user_dialplan(params, user, domain):
+    dest = params.get("Hunt-Destination-Number", params.get("Caller-Destination-Number", ""))
+    context = params.get("Caller-Context", params.get("Hunt-Context", "default"))
+    caller_ext = user["extension"]
+    caller_name = user.get("name", caller_ext)
+    caller_id = user.get("caller_id") or get_caller_did(user["company_uuid"]) or caller_ext
+    company_uuid = user["company_uuid"]
+    user_uuid = user["uuid"]
+
+    dest_clean = strip_suffix(dest)
+    is_extension = re.match(r'^\d{3,5}$', dest_clean)
+
+    if is_extension:
+        dest_user = lookup_user_by_extension(domain, dest_clean)
+        if dest_user:
+            log("info", "internal call", src=caller_ext, dst=dest_clean, domain=domain)
+            actions = [
+                {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+                {"application": "set", "data": f"company_uuid={company_uuid}"},
+                {"application": "set", "data": f"user_uuid={user_uuid}"},
+                {"application": "set", "data": f"call_dialed=Y"},
+                {"application": "set", "data": f"local_call_flag=Y"},
+                {"application": "set", "data": f"effective_caller_id_name={caller_name}"},
+                {"application": "set", "data": f"effective_caller_id_number={caller_ext}"},
+                {"application": "set", "data": "call_timeout=30"},
+                {"application": "set", "data": "continue_on_fail=true"},
+                {"application": "bridge", "data": f"user/{dest_clean}_web@{domain},user/{dest_clean}@{domain}"},
+            ]
+            return build_internal_xml(context, f"user-{dest_clean}", actions)
+
+    provider = get_outbound_provider()
+    if not provider:
+        log("error", "no outbound provider found")
+        return NOT_FOUND_TPL
+
+    provider_ip = provider["host_ip_outbound"]
+    formatted_dest = format_outbound_number(dest, provider)
+
+    log("info", "outbound call", src=caller_ext, dst=dest, domain=domain,
+        caller_id=caller_id, provider=provider["name"],
+        formatted=formatted_dest, provider_ip=provider_ip)
+
+    actions = [
+        {"application": "export", "data": f"sip_h_X-Domain={domain}"},
+        {"application": "set", "data": f"company_uuid={company_uuid}"},
+        {"application": "set", "data": f"user_uuid={user_uuid}"},
+        {"application": "set", "data": f"call_dialed=Y"},
+        {"application": "set", "data": f"effective_caller_id_name={caller_name}"},
+        {"application": "set", "data": f"effective_caller_id_number={caller_id}"},
+        {"application": "export", "data": f"sip_h_X-Billable=Y"},
+        {"application": "export", "data": f"sip_h_X-Billing-Owner-UUID={company_uuid}"},
+        {"application": "export", "data": f"sip_h_X-Outbound=Y"},
+        {"application": "export", "data": f"sip_h_X-Outbound-Row-Owner={company_uuid}"},
+        {"application": "set", "data": f"provider_uuid={provider['uuid']}"},
+        {"application": "set", "data": "call_timeout=60"},
+        {"application": "set", "data": "continue_on_fail=true"},
+        {"application": "set", "data": "hangup_after_bridge=true"},
+        {"application": "bridge", "data": f"{{sip_h_X-Outbound=Y,absolute_codec_string='PCMU,PCMA',sip_route_uri=sip:127.0.0.1:5060,sip_from_uri=sip:{caller_id}@{SERVER_IP}}}sofia/internal/{formatted_dest}@{provider_ip}"},
+    ]
+    return build_internal_xml(context, f"outbound-{dest}", actions)
+
+
+def build_inbound_dialplan(params, did_row, domain):
+    dest = params.get("Caller-Destination-Number", params.get("Hunt-Destination-Number", ""))
+    forward_actions = did_row.get("forward_call_actions")
+    if isinstance(forward_actions, str):
+        try:
+            forward_actions = json.loads(forward_actions)
+        except Exception:
+            forward_actions = {}
+
+    if not forward_actions:
+        log("warn", "no forward_call_actions for DID", did=dest)
+        return NOT_FOUND_TPL
+
+    call_handling = forward_actions.get("call_handling", {})
+    biz_hours = call_handling.get("business_hours", {})
+    route_type = biz_hours.get("type", "")
+    route_value = biz_hours.get("value", "")
+
+    company_uuid = did_row.get("company_uuid", "")
+    db_name = did_row.get("db_name", "")
+
+    if not domain:
+        if db_name and db_name.startswith(DATABASE_PREFIX):
+            domain_part = db_name[len(DATABASE_PREFIX):]
+            domain = f"{domain_part}.{BASE_DOMAIN}"
+
+    log("info", "inbound call", did=dest, route_type=route_type, route_value=route_value, domain=domain)
+
+    if route_type == "EXTENSION":
+        target_ext = route_value
+        actions = [
+            {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+            {"application": "set", "data": f"company_uuid={company_uuid}"},
+            {"application": "set", "data": f"sip_h_X-Billing-Owner-UUID={company_uuid}"},
+            {"application": "set", "data": "call_timeout=30"},
+            {"application": "set", "data": "continue_on_fail=true"},
+            {"application": "set", "data": "hangup_after_bridge=true"},
+            {"application": "bridge", "data": f"user/{target_ext}_web@{domain},user/{target_ext}@{domain}"},
+        ]
+        return build_internal_xml("public", f"inbound-{dest}", actions)
+
+    if route_type == "VOICEMAIL":
+        target_ext = route_value
+        actions = [
+            {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+            {"application": "answer", "data": ""},
+            {"application": "voicemail", "data": f"default {domain} {target_ext}"},
+        ]
+        return build_internal_xml("public", f"voicemail-{dest}", actions)
+
+    log("warn", "unhandled route type", route_type=route_type, did=dest)
+    return NOT_FOUND_TPL
+
+
+def extract_domain(params):
+    for key in (
+        "variable_sip_h_X-Domain",
+        "variable_domain_name",
+        "variable_domain",
+        "variable_sip_auth_realm",
+    ):
+        val = params.get(key, "").strip()
+        if val and BASE_DOMAIN in val:
+            return val
+    from_user = params.get("variable_sip_from_host", "")
+    if from_user and BASE_DOMAIN in from_user:
+        return from_user
+    return ""
+
+
+def extract_username(params):
+    for key in ("variable_user_name", "Caller-Username", "variable_sip_from_user"):
+        val = params.get(key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+class DialplanHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length).decode("utf-8")
+        params = {k: v[0] for k, v in parse_qs(body).items()}
+
+        log("debug", "dialplan request", path=self.path,
+            params={k: v for k, v in sorted(params.items()) if not k.startswith("variable_rtp")})
+
+        context = params.get("Caller-Context", params.get("variable_user_context", ""))
+        dest = params.get("Hunt-Destination-Number",
+                   params.get("Caller-Destination-Number", ""))
+        username = extract_username(params)
+        domain = extract_domain(params)
+        cid_number = params.get("Hunt-Caller-ID-Number",
+                        params.get("Caller-Caller-ID-Number", ""))
+
+        log("info", "dialplan lookup", context=context, domain=domain,
+            user=strip_suffix(username), dest=dest, cid=cid_number)
+
+        response = NOT_FOUND_TPL
+
+        if context in ("internal", "default") and domain and username:
+            user = lookup_user(domain, username)
+            if user:
+                response = build_user_dialplan(params, user, domain)
+            else:
+                log("warn", "user not found for dialplan", user=username, domain=domain)
+        elif context == "public" or (not context and dest):
+            did_row = lookup_did(dest)
+            if did_row:
+                response = build_inbound_dialplan(params, did_row, domain)
+            else:
+                log("debug", "DID not found", dest=dest)
+
+        body_bytes = response.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/xml")
+        self.send_header("Content-Length", str(len(body_bytes)))
+        self.end_headers()
+        self.wfile.write(body_bytes)
+
+    def do_GET(self):
+        if "/liveness" in self.path or "/health" in self.path:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"OK")
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def main():
+    if not MYSQL_DSN:
+        log("fatal", "MYSQL_DSN environment variable is required")
+        return
+
+    host, port = LISTEN_ADDR.rsplit(":", 1)
+    host = host if host and host != "localhost" else "127.0.0.1"
+    port = int(port)
+
+    try:
+        conn = get_db()
+        conn.ping()
+        log("info", "MySQL connection verified OK")
+    except Exception as e:
+        log("error", f"MySQL connection failed: {e}")
+
+    server = HTTPServer((host, port), DialplanHandler)
+    log("info", f"Dialplan service listening on {host}:{port}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

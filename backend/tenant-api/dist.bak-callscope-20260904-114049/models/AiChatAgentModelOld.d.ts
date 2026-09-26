@@ -1,0 +1,33 @@
+import { Model, Sequelize } from "sequelize";
+import { AiChatAgentAttributes, AiChatAgentInterfaceAttributes } from "./modelInterfaces/AiChatAgentInterface";
+export declare class AiChatAgent extends Model<AiChatAgentAttributes, AiChatAgentInterfaceAttributes> implements AiChatAgentAttributes {
+    id: number;
+    uuid: string;
+    company_uuid: string | null;
+    agent_uuid: string | null;
+    did_uuid: string | null;
+    agentName: string | null;
+    agentType: string | null;
+    firstMessage: string | null;
+    systemPrompt: string | null;
+    widgetHeaderColor: string | null;
+    widgetBubbleBackground: string | null;
+    widgetBubbleTextColor: string | null;
+    widgetIconColor: string | null;
+    widgetSendButtonColor: string | null;
+    widgetLoaderColor: string | null;
+    language: string;
+    useMessageExactly: boolean;
+    additionalSystemPrompt: string | null;
+    agentVoice: string | null;
+    temperature: string | null;
+    detailsToCollect: object | null;
+    agentAudioRecording: boolean;
+    agentTranscript: boolean;
+    idleReminder: number | null;
+    max_duration: string | null;
+    ingestionIds: object | null;
+    readonly created_at: Date;
+    readonly updated_at: Date;
+}
+export declare const initAiChatAgentModel: (sequelize: Sequelize) => typeof AiChatAgent;

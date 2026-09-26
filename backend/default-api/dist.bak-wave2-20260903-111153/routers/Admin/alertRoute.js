@@ -1,0 +1,23 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const AlertController_1 = __importDefault(require("../../controllers/Admin/AlertController"));
+const responseHelper_1 = require("../../helpers/responseHelper");
+const AdminMiddleware_1 = __importDefault(require("../../middlewares/AdminMiddleware"));
+const validator_1 = require("../../middlewares/validator");
+const AlertValidator_1 = require("../../validators/AlertValidator");
+const express_1 = __importDefault(require("express"));
+const alertRoute = express_1.default.Router();
+const Main = new AlertController_1.default();
+alertRoute.get("/recipients", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.recipients));
+alertRoute.put("/recipients", AdminMiddleware_1.default, (0, validator_1.validate)(AlertValidator_1.alertRecipientsUpdate), (0, responseHelper_1.catchErrors)(Main.saveRecipients));
+alertRoute.get("/rules", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.rules));
+alertRoute.put("/rules", AdminMiddleware_1.default, (0, validator_1.validate)(AlertValidator_1.alertRulesUpdate), (0, responseHelper_1.catchErrors)(Main.saveRules));
+alertRoute.post("/list", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.list));
+alertRoute.get("/:uuid", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.detail));
+alertRoute.post("/:uuid/acknowledge", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.acknowledge));
+alertRoute.post("/:uuid/resolve", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.resolve));
+alertRoute.post("/:uuid/release-block", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.releaseBlock));
+exports.default = alertRoute;

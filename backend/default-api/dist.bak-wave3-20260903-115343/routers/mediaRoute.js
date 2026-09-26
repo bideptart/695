@@ -1,0 +1,48 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
+const responseHelper_1 = require("../helpers/responseHelper");
+const MediaController_1 = require("../controllers/Media/MediaController");
+const PrivateCallAuth_1 = require("../middlewares/PrivateCallAuth");
+const AuthMiddleware_1 = __importDefault(require("../middlewares/AuthMiddleware"));
+const PermissionGuard_1 = require("../middlewares/PermissionGuard");
+const mediaRoute = express_1.default.Router();
+const { getUploadSignedUrl, getUploadSignedUrlProsody, getMediaFile, getDirectMediaFile, getDefaultMediaFile, deleteFile, getBucketSize, } = new MediaController_1.MediaController();
+mediaRoute.post("/upload/url", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
+mediaRoute.post("/direct/upload/url", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
+mediaRoute.post("/upload/url/prosody", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrlProsody));
+/* Playing a call recording needs the "call recording listen" box in the
+   caller's role tree - the same key every call-log page gates the play
+   button on. Other media types are not the tree's business. */
+mediaRoute.get("/:uuid/:type/:file_name", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)("reports.action.call_recording_listen", {
+    when: (req) => { var _a, _b; return String((_b = (_a = req.params) === null || _a === void 0 ? void 0 : _a.type) !== null && _b !== void 0 ? _b : "").trim().toLowerCase() === "recording"; },
+}), (0, responseHelper_1.catchErrors)(getMediaFile));
+// Media served with NO login at all. This route exists so an outside party can
+// fetch a file, and only two kinds of file genuinely need that:
+//   fax             - the URL is handed to the fax carrier, which has no token
+//   video_recording - meeting links are opened by people with no account here
+// Every other type used to be fetchable by anyone who knew a company uuid and a
+// file name, call recordings included. Those now need a signed-in caller and the
+// authenticated route above.
+const DIRECT_PUBLIC_TYPES = new Set(["fax", "video_recording"]);
+const directTypeGuard = (request, response, next) => {
+    var _a, _b;
+    const type = String((_b = (_a = request === null || request === void 0 ? void 0 : request.params) === null || _a === void 0 ? void 0 : _a.type) !== null && _b !== void 0 ? _b : "");
+    if (DIRECT_PUBLIC_TYPES.has(type)) {
+        return next();
+    }
+    return response.status(401).json({
+        success: false,
+        error: { message: "Authentication required", service: "MEDIA" },
+    });
+};
+mediaRoute.get("/direct/:uuid/:type/:file_name", directTypeGuard, (0, responseHelper_1.catchErrors)(getDirectMediaFile));
+mediaRoute.get("/default/:type/:file_name", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getDefaultMediaFile));
+mediaRoute.delete("/delete", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(deleteFile));
+mediaRoute.post(`/get-bucket-size`, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getBucketSize));
+// mediaRoute.post("/url", catchErrors(preAssignedUrlWasabi));
+// mediaRoute.get("/url/:uuid/:type/:filename", catchErrors(download));
+exports.default = mediaRoute;

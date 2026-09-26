@@ -1,0 +1,110 @@
+{
+  "speaker": [
+    {
+      "id": 22300000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+        "uniqueId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+        "userName": "Unknown Contact",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789042761313,
+        "number": "+15155814131",
+        "extension": "+15155814131",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:19:26.407Z",
+      "end_time": "2026-09-10T12:19:26.407Z",
+      "text": "hello how can i help you",
+      "sipCallId": "1g70tp11qo3k90cs3mmd",
+      "callId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+      "calledUniqueId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+      "user": "1000",
+      "webuser": "7770115155814131",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 207100000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+        "uniqueId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+        "userName": "Unknown Contact",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789042761313,
+        "number": "+15155814131",
+        "extension": "+15155814131",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:19:44.903Z",
+      "end_time": "2026-09-10T12:19:44.903Z",
+      "text": "hello how can i help you",
+      "sipCallId": "1g70tp11qo3k90cs3mmd",
+      "callId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+      "calledUniqueId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+      "user": "1000",
+      "webuser": "7770115155814131",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 258100000,
+      "speaker": "sushil yadav",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "76c1002f-a727-4153-bbcb-6405615c7cd3",
+        "uniqueId": "76c1002f-a727-4153-bbcb-6405615c7cd3",
+        "userName": "sushil yadav",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789042761313,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:19:48.455Z",
+      "end_time": "2026-09-10T12:19:48.455Z",
+      "text": "hello",
+      "sipCallId": "1g70tp11qo3k90cs3mmd",
+      "callId": "76c1002f-a727-4153-bbcb-6405615c7cd3",
+      "calledUniqueId": "034b0134-1b14-44f2-a0bb-cdc649a50590",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Unknown Contact\":12,\"sushil yadav\":1}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

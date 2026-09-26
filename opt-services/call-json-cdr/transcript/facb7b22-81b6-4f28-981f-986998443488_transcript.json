@@ -1,0 +1,54 @@
+{
+  "speaker": [
+    {
+      "id": 7600000,
+      "speaker": "Test User1",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "a1f9f639-804b-49f9-ab64-a50c120dfc8c",
+        "uniqueId": "a1f9f639-804b-49f9-ab64-a50c120dfc8c",
+        "userName": "Test User1",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789020882385,
+        "number": "5541",
+        "extension": "5541",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T06:14:45.720Z",
+      "end_time": "2026-09-10T06:14:45.720Z",
+      "text": "chattanooga 10,000",
+      "sipCallId": "ko6u7m7vevn449775mka",
+      "callId": "a1f9f639-804b-49f9-ab64-a50c120dfc8c",
+      "calledUniqueId": "facb7b22-81b6-4f28-981f-986998443488",
+      "user": "5541",
+      "webuser": "5541",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Test User1\":2}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

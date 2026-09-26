@@ -1,0 +1,11 @@
+import Joi from "joi";
+export declare const paginationSchema: Joi.ObjectSchema<any>;
+export declare const updateLeadValidation: Joi.ObjectSchema<any>;
+export declare const deleteLeadValidation: Joi.ObjectSchema<any>;
+export declare const leadListValidation: Joi.ObjectSchema<any>;
+export declare const memberLeadListValidation: Joi.ObjectSchema<any>;
+export declare const leadGroupUpsertValidation: Joi.ObjectSchema<any>;
+export declare const leadGroupListValidation: Joi.ObjectSchema<any>;
+export declare const leadGroupGlobalSearchValidation: Joi.ObjectSchema<any>;
+export declare const leadGroupByIdValidation: Joi.ObjectSchema<any>;
+export declare const leadGroupDeleteValidation: Joi.ObjectSchema<any>;

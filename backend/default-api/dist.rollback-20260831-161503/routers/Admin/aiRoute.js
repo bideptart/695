@@ -1,0 +1,22 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
+const responseHelper_1 = require("../../helpers/responseHelper");
+const AdminMiddleware_1 = __importDefault(require("../../middlewares/AdminMiddleware"));
+const AiController_1 = __importDefault(require("../../controllers/Admin/AiController"));
+const validator_1 = require("../../middlewares/validator");
+const AdminAiValidator_1 = require("../../validators/AdminAiValidator");
+const aiRoute = express_1.default.Router();
+const Main = new AiController_1.default();
+aiRoute.post("/active-agents-list", (0, validator_1.validate)(AdminAiValidator_1.activeAgentsListValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.getActiveAgents));
+aiRoute.post("/company-usages", AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.getAiUsages));
+aiRoute.post("/update-welcome-greeting", (0, validator_1.validate)(AdminAiValidator_1.updateWelcomeGreetingValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateWelcomeGreeting));
+aiRoute.post("/update-voice-prompt", (0, validator_1.validate)(AdminAiValidator_1.updateVoicePromptValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateVoicePrompt));
+aiRoute.post("/update-chat-prompt", (0, validator_1.validate)(AdminAiValidator_1.updateChatPromptValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateChatPrompt));
+aiRoute.post("/voice-list", (0, validator_1.validate)(AdminAiValidator_1.aiVoiceListValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.aiVoiceList));
+aiRoute.post("/voice-preview", (0, validator_1.validate)(AdminAiValidator_1.aiVoicePreviewValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.aiVoicePreview));
+aiRoute.post("/voice-enabled", (0, validator_1.validate)(AdminAiValidator_1.aiVoiceEnabledValidation), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.aiVoiceEnabled));
+exports.default = aiRoute;

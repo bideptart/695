@@ -1,0 +1,54 @@
+{
+  "speaker": [
+    {
+      "id": 179500000,
+      "speaker": "Umar Ansari",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "e8e21eea-77db-48ef-b781-f2658c4a1717",
+        "uniqueId": "e8e21eea-77db-48ef-b781-f2658c4a1717",
+        "userName": "Umar Ansari",
+        "domain": "1785312032037.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788596794909,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-05T08:26:54.205Z",
+      "end_time": "2026-09-05T08:26:54.205Z",
+      "text": "excuse me",
+      "sipCallId": "t6unq8pkc0ufmdt7b6u3",
+      "callId": "e8e21eea-77db-48ef-b781-f2658c4a1717",
+      "calledUniqueId": "d4aa71f1-b8ac-464d-a0ac-e9bf0d2cba7b",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785312032037.mycountrymobile.com",
+      "company_uuid": "a5bd159a-cdfd-42fc-9a8b-6b04a1ba8ff5",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": false
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Umar Ansari\":2}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

@@ -1,0 +1,211 @@
+<configuration name="sofia.conf" description="sofia Endpoint">
+
+  <global_settings>
+    <param name="log-level" value="0"/>
+    <!-- <param name="auto-restart" value="false"/> -->
+    <param name="capture-server" value="udp:127.0.0.1:9060;hep=3;capture_id=3001" />
+    <param name="debug-presence" value="0"/>
+  </global_settings>
+  <profiles>
+    <profile name="internal">
+      <aliases>
+      </aliases>
+      <gateways>
+          <gateway name="127.0.0.1">
+            <param name="proxy" value="127.0.0.1"/>
+            <param name="register" value="false"/>
+            <param name="username" value="sipmedia"/>
+            <param name="extension-in-contact" value="true"/>
+            <param name="ping" value="20"/>
+          </gateway>
+      </gateways>
+
+      <domains>
+        <domain name="all" alias="true" parse="false"/>
+      </domains>
+
+      <settings>
+        <param name="sip-capture" value="yes"/>
+        <param name="sip-trace" value="no"/>
+        <param name="sip-ip" value="127.0.0.1"/>
+        <param name="rtp-ip" value="142.93.121.121"/>
+        <param name="ext-sip-ip" value="127.0.0.1"/>
+        <param name="ext-rtp-ip" value="142.93.121.121"/>
+        <param name="local-network-acl" value=""/>
+        <param name="sip-port" value="5066"/>
+        <param name="session-timeout" value="600"/>
+        <param name="context" value="internal"/>
+        <param name="inbound-codec-prefs" value="$${global_codec_prefs}"/>
+        <param name="outbound-codec-prefs" value="$${global_codec_prefs}"/>
+        <param name="enable-timer" value="true"/>
+        <param name="debug" value="0"/>
+        <param name="log-auth-failures" value="false"/>
+        <param name="liberal-dtmf" value="true"/>
+        <param name="pass-rfc2833" value="true"/>
+        <param name="rfc2833-pt" value="101"/>
+        <param name="dtmf-type" value="rfc2833"/>
+        <param name="dtmf-duration" value="2000"/>
+        <param name="dialplan" value="XML"/>
+        <param name="rtp-timer-name" value="soft"/>
+        <param name="rtcp-audio-interval-msec" value="5000"/>
+        <param name="hold-music" value="$${hold_music}"/>
+        <param name="apply-candidate-acl" value="wan.auto"/>
+        <!-- <param name="apply-candidate-acl" value="0.0.0.0/0"/> -->
+        <param name="apply-nat-acl" value="nat.auto"/>
+        <param name="apply-inbound-acl" value="sipcore"/>
+        <param name="minimum-session-expires" value="90"/>
+        <!-- P-*-Identity family of headers -->
+        <param name="caller-id-type" value="pid"/>
+        <param name="manage-presence" value="true"/>
+        <param name="send-display-update" value="false"/>
+        <param name="inbound-codec-negotiation" value="generous"/>
+        <param name="inbound-zrtp-passthru" value="true"/>
+        <param name="nonce-ttl" value="60"/>
+        <param name="auth-calls" value="true"/>
+        <param name="inbound-reg-force-matching-username" value="true"/>
+        <param name="auth-all-packets" value="false"/>
+        <param name="challenge-realm" value="auto_from"/>
+      </settings>
+    </profile>
+
+    <profile name="inbound">
+      <aliases>
+      </aliases>
+      <gateways>
+      </gateways>
+
+      <domains>
+        <domain name="all" alias="true" parse="false"/>
+      </domains>
+
+      <settings>
+        <param name="sip-capture" value="yes"/>
+        <param name="sip-trace" value="no"/>
+        <param name="sip-ip" value="127.0.0.1"/>
+        <param name="rtp-ip" value="142.93.121.121"/>
+        <param name="ext-sip-ip" value="127.0.0.1"/>
+        <param name="ext-rtp-ip" value="142.93.121.121"/>
+        <param name="local-network-acl" value=""/>
+        <param name="sip-port" value="4066"/>
+        <param name="session-timeout" value="600"/>
+        <param name="context" value="public"/>
+        <param name="inbound-codec-prefs" value="$${global_codec_prefs}"/>
+        <param name="outbound-codec-prefs" value="$${global_codec_prefs}"/>
+        <param name="enable-timer" value="true"/>
+        <param name="debug" value="0"/>
+        <param name="log-auth-failures" value="false"/>
+        <param name="liberal-dtmf" value="true"/>
+        <param name="pass-rfc2833" value="true"/>
+        <param name="rfc2833-pt" value="101"/>
+        <param name="dtmf-type" value="rfc2833"/>
+        <param name="dtmf-duration" value="2000"/>
+        <param name="dialplan" value="XML"/>
+        <param name="rtp-timer-name" value="soft"/>
+        <param name="rtcp-audio-interval-msec" value="5000"/>
+        <param name="hold-music" value="$${hold_music}"/>
+        <param name="apply-candidate-acl" value="wan.auto"/>
+        <param name="apply-nat-acl" value="nat.auto"/>
+        <param name="apply-inbound-acl" value="sipcore"/>
+        <!-- <param name="minimum-session-expires" value="90"/> -->
+        <!-- P-*-Identity family of headers -->
+        <param name="caller-id-type" value="pid"/>
+        <param name="manage-presence" value="false"/>
+        <param name="send-display-update" value="false"/>
+        <param name="inbound-codec-negotiation" value="generous"/>
+        <param name="inbound-zrtp-passthru" value="true"/>
+        <param name="nonce-ttl" value="60"/>
+        <param name="auth-calls" value="true"/>
+        <param name="inbound-reg-force-matching-username" value="true"/>
+        <param name="auth-all-packets" value="false"/>
+        <param name="challenge-realm" value="auto_from"/>
+      </settings>
+    </profile>
+
+    <!-- ===================================================================
+         profile "external-carrier" - added 2026-09-07
+
+         Purpose: stop outbound trunk legs sharing the "internal" profile with
+         browser endpoints, so carrier codec/DTMF/timer policy is independent of
+         WebRTC policy.
+
+         Deliberately NOT public-facing. Kamailio is the SIP edge on 0.0.0.0:5060;
+         FreeSWITCH stays on loopback. No STUN, no TURN, no autonat, no candidate
+         ACL - this profile never meets a browser or a NAT.
+         =================================================================== -->
+    <profile name="external-carrier">
+      <aliases>
+      </aliases>
+      <gateways>
+        <!-- No gateway needed. Carrier is addressed by IP in the dialstring and
+             routed via sip_route_uri=sip:127.0.0.1:5060 through Kamailio, which
+             is where trunk selection and auth-by-source-IP already live.
+             NOTE: ping / ping-max belong HERE on a gateway, never on a profile. -->
+      </gateways>
+
+      <domains>
+        <domain name="all" alias="false" parse="false"/>
+      </domains>
+
+      <settings>
+        <!-- Loopback only. Kamailio fronts this; nothing external reaches it. -->
+        <param name="sip-ip"      value="127.0.0.1"/>
+        <param name="sip-port"    value="5080"/>
+        <param name="ext-sip-ip"  value="127.0.0.1"/>
+
+        <!-- Media still anchors on the public interface: FreeSWITCH is the B2BUA
+             doing WebRTC<->SIP transcoding, so RTP must be publicly reachable. -->
+        <param name="rtp-ip"      value="142.93.121.121"/>
+        <param name="ext-rtp-ip"  value="142.93.121.121"/>
+
+        <param name="context"     value="carrier-outbound"/>
+        <param name="dialplan"    value="XML"/>
+
+        <!-- Carrier codec policy, pinned here instead of inheriting the global.
+             PCMA first: it is what 46 Labs asked for and what today's working US
+             calls negotiate on the wire. G729 last for bandwidth-constrained
+             routes. OPUS deliberately absent - never offer it to a SIP trunk. -->
+        <param name="inbound-codec-prefs"  value="PCMA,PCMU,G729"/>
+        <param name="outbound-codec-prefs" value="PCMA,PCMU,G729"/>
+        <param name="inbound-codec-negotiation" value="generous"/>
+
+        <!-- Legacy international IVRs: accept in-band and RFC2833 both ways. -->
+        <param name="liberal-dtmf"   value="true"/>
+        <param name="pass-rfc2833"   value="true"/>
+        <param name="rfc2833-pt"     value="101"/>
+        <param name="dtmf-type"      value="rfc2833"/>
+        <param name="dtmf-duration"  value="2000"/>
+
+        <!-- Trunk side is plain RTP. No DTLS, no SRTP, no ICE, no rtcp-mux.
+             rtcp-mux is NOT a valid profile param in 1.10.12 - it is suppressed
+             per-leg by the rtcp_mux=false channel variable already set in
+             dialplan_service.py carrier_leg(). Nothing to declare here. -->
+        <param name="rtp-timer-name" value="soft"/>
+        <param name="rtcp-audio-interval-msec" value="5000"/>
+
+        <!-- Session timers: keep the 600s/90s pair the other profiles use so a
+             half-open trunk leg is torn down rather than billed forever. -->
+        <param name="enable-timer" value="true"/>
+        <param name="session-timeout" value="600"/>
+        <param name="minimum-session-expires" value="90"/>
+
+        <!-- Only Kamailio on loopback may present calls here. The carrier
+             authenticates us by source IP at the Kamailio edge, so no digest
+             auth on this profile - but the ACL must be tight because of it.
+             "sipcore" = default deny, allow 127.0.0.1/32 (acl.conf.xml line 3).
+             Reused deliberately: it is the ACL both existing profiles already run. -->
+        <param name="auth-calls" value="false"/>
+        <param name="apply-inbound-acl" value="sipcore"/>
+
+        <param name="manage-presence" value="false"/>
+        <param name="send-display-update" value="false"/>
+        <param name="caller-id-type" value="pid"/>
+        <param name="sip-capture" value="yes"/>
+        <param name="sip-trace" value="no"/>
+        <param name="debug" value="0"/>
+        <param name="log-auth-failures" value="false"/>
+      </settings>
+    </profile>
+
+  </profiles>
+
+</configuration>

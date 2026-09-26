@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<include>
+  <context name="public">
+    <!--
+      Static fallback. FreeSWITCH only lands here when the dialplan router
+      (fs-xml-api on :9000) answered "not found" for this number: an unknown
+      DID, a scanner call to the bare IP, or a DID whose routing is missing.
+      The previous version called /etc/freeswitch/scripts/inbound.lua, which
+      does not exist, so every such call died 0.7 s after being answered.
+      Now: log it, tell the caller, and hang up cleanly.
+    -->
+    <extension name="public">
+      <condition field="destination_number" expression="^(.*)$">
+        <action application="set" data="domain=${sip_h_X-Domain}"/>
+        <action application="set" data="session_in_hangup_hook=true"/>
+        <action application="log" data="WARNING no dialplan for ${destination_number} from ${caller_id_number}: router returned not found"/>
+        <action application="answer"/>
+        <action application="sleep" data="500"/>
+        <action application="playback" data="/etc/freeswitch/sounds/en/us/callie/ivr/8000/ivr-call_cannot_be_completed_as_dialed.wav"/>
+        <action application="hangup" data="UNALLOCATED_NUMBER"/>
+      </condition>
+    </extension>
+  </context>
+</include>

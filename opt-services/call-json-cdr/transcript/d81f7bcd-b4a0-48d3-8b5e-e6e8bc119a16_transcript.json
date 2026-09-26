@@ -1,0 +1,82 @@
+{
+  "speaker": [
+    {
+      "id": 52400000,
+      "speaker": "T1 - Anup Singh",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+        "uniqueId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+        "userName": "T1 - Anup Singh",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789020797153,
+        "number": "+918291620334",
+        "extension": "+918291620334",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T06:13:24.433Z",
+      "end_time": "2026-09-10T06:13:24.433Z",
+      "text": "menu",
+      "sipCallId": "ko6u7v7n42ehp9ftak50",
+      "callId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+      "calledUniqueId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+      "user": "5541",
+      "webuser": "77701918291620334",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 111400000,
+      "speaker": "T1 - Anup Singh",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+        "uniqueId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+        "userName": "T1 - Anup Singh",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789020797153,
+        "number": "+918291620334",
+        "extension": "+918291620334",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T06:13:30.725Z",
+      "end_time": "2026-09-10T06:13:30.725Z",
+      "text": "hello",
+      "sipCallId": "ko6u7v7n42ehp9ftak50",
+      "callId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+      "calledUniqueId": "d81f7bcd-b4a0-48d3-8b5e-e6e8bc119a16",
+      "user": "5541",
+      "webuser": "77701918291620334",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"T1 - Anup Singh\":2}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

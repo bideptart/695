@@ -1,0 +1,138 @@
+{
+  "speaker": [
+    {
+      "id": 62100000,
+      "speaker": "T4 - adnan",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "uniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "userName": "T4 - adnan",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788936234416,
+        "number": "+917738651080",
+        "extension": "+917738651080",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:44:02.596Z",
+      "end_time": "2026-09-09T06:44:02.596Z",
+      "text": "hello hello",
+      "sipCallId": "9kp6oeqihg13tddtt3sv",
+      "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "calledUniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "user": "7242",
+      "webuser": "77701917738651080",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 94700000,
+      "speaker": "T4 - adnan",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "uniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "userName": "T4 - adnan",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788936234416,
+        "number": "+917738651080",
+        "extension": "+917738651080",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:44:05.795Z",
+      "end_time": "2026-09-09T06:44:05.795Z",
+      "text": "can you hear me",
+      "sipCallId": "9kp6oeqihg13tddtt3sv",
+      "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "calledUniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "user": "7242",
+      "webuser": "77701917738651080",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 166400000,
+      "speaker": "Neel Sahani",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d9de943d-46c6-4a3c-865d-184a114ed832",
+        "uniqueId": "d9de943d-46c6-4a3c-865d-184a114ed832",
+        "userName": "Neel Sahani",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788936234416,
+        "number": "7242",
+        "extension": "7242",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:44:13.264Z",
+      "end_time": "2026-09-09T06:44:13.264Z",
+      "text": "yes i can hear you",
+      "sipCallId": "9kp6oeqihg13tddtt3sv",
+      "callId": "d9de943d-46c6-4a3c-865d-184a114ed832",
+      "calledUniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "user": "7242",
+      "webuser": "7242",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 292500000,
+      "speaker": "T4 - adnan",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "uniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+        "userName": "T4 - adnan",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788936234416,
+        "number": "+917738651080",
+        "extension": "+917738651080",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:44:25.900Z",
+      "end_time": "2026-09-09T06:44:25.900Z",
+      "text": "thank you",
+      "sipCallId": "9kp6oeqihg13tddtt3sv",
+      "callId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "calledUniqueId": "b7dc0118-bdbd-42b9-9795-a0681584f88a",
+      "user": "7242",
+      "webuser": "77701917738651080",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"T4 - adnan\":8,\"Neel Sahani\":5}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

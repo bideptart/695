@@ -1,0 +1,2372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chat with ...</title>
+    <style>
+      :root {
+        --ai360-theme: #171717;
+        --ai360-accent: #ff6b00;
+        --ai360-chat-icon: #171717;
+        --ai360-button: #171717;
+        --ai360-send-button: #171717;
+        --ai360-loader: #171717;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #171717;
+        background: transparent;
+      }
+
+      body {
+        overflow: hidden;
+      }
+
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+
+      .widget {
+        position: relative;
+        display: flex;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid rgba(17, 24, 39, 0.1);
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 18px 50px rgba(15, 23, 42, 0.14);
+      }
+
+      .widget.loading .header,
+      .widget.loading .view {
+        visibility: hidden;
+      }
+
+      .initialLoader {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: #fff;
+      }
+
+      .widget.loading .initialLoader {
+        display: flex;
+      }
+
+      .initialLoaderDots {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .header {
+        display: flex;
+        flex: 0 0 auto;
+        min-height: 56px;
+        flex-direction: column;
+        background: var(--ai360-theme);
+        color: #fff;
+        transition: min-height 160ms ease;
+      }
+
+      .header.list {
+        min-height: 220px;
+      }
+
+      .topbar {
+        display: flex;
+        min-height: 54px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 18px;
+      }
+
+      .topbarActions {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .topbarTitle {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .iconButton {
+        display: inline-flex;
+        width: 32px;
+        height: 32px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: #fff;
+        cursor: pointer;
+        font-size: 25px;
+        line-height: 1;
+      }
+
+      .iconButton[hidden] {
+        display: none;
+      }
+
+      .iconButton:hover {
+        background: rgba(255, 255, 255, 0.15);
+      }
+
+      .endChatButton {
+        display: inline-flex;
+        height: 30px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid rgba(255, 255, 255, 0.38);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        cursor: pointer;
+        padding: 0 11px;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .endChatButton[hidden] {
+        display: none;
+      }
+
+      .endChatButton:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      .hero {
+        display: none;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0 20px 34px;
+        text-align: center;
+      }
+
+      .header.list .hero {
+        display: flex;
+      }
+
+      .botBadge {
+        display: inline-flex;
+        width: 60px;
+        height: 60px;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 16px;
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 14px 26px rgba(0, 0, 0, 0.12);
+      }
+
+      .botBadge svg {
+        width: 30px;
+        height: 30px;
+        color: var(--ai360-theme);
+      }
+
+      .welcomeTitle {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.2;
+      }
+
+      .welcomeSub {
+        margin-top: 7px;
+        opacity: 0.82;
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .welcomeSub strong {
+        opacity: 1;
+        font-weight: 800;
+      }
+
+      .view {
+        display: none;
+        min-height: 0;
+      }
+
+      .view.active {
+        display: flex;
+      }
+
+      .listView {
+        flex: 1;
+        flex-direction: column;
+        padding: 33px 20px 17px;
+        background: #fff;
+      }
+
+      .sectionTitle {
+        margin: 0 0 10px;
+        color: var(--ai360-accent);
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      .conversationList {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        flex-direction: column;
+        gap: 9px;
+        overflow: auto;
+        padding: 0 1px 14px;
+      }
+
+      .conversationRow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        border: 1px solid rgba(17, 24, 39, 0.09);
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09);
+        cursor: pointer;
+        padding: 10px;
+        text-align: left;
+      }
+
+      .conversationRow:hover {
+        background: #fafafa;
+      }
+
+      .conversationRow.running {
+        border-color: rgba(34, 197, 94, 0.3);
+      }
+
+      .avatar {
+        display: inline-flex;
+        width: 40px;
+        height: 40px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        background: var(--ai360-chat-icon);
+        color: #fff;
+        font-size: 18px;
+        font-weight: 800;
+      }
+
+      .conversationMeta {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .conversationTop {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+
+      .conversationName,
+      .conversationPreview,
+      .conversationTime {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .conversationName {
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      .conversationTime {
+        max-width: 105px;
+        color: var(--ai360-accent);
+        font-size: 10px;
+      }
+
+      .conversationPreview {
+        color: var(--ai360-accent);
+        font-size: 12px;
+      }
+
+      .conversationStatus {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        border-radius: 999px;
+        background: rgba(34, 197, 94, 0.12);
+        color: #047857;
+        padding: 2px 7px;
+        font-size: 10px;
+        font-weight: 800;
+      }
+
+      .conversationEnd {
+        flex: 0 0 auto;
+        border: 1px solid rgba(239, 68, 68, 0.24);
+        border-radius: 999px;
+        background: rgba(239, 68, 68, 0.08);
+        color: #dc2626;
+        cursor: pointer;
+        padding: 6px 9px;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .emptyState {
+        display: flex;
+        flex: 1;
+        min-height: 260px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+
+      .emptyIcon {
+        display: inline-flex;
+        width: 50px;
+        height: 50px;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 14px;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--ai360-accent);
+        box-shadow: 0 3px 14px rgba(15, 23, 42, 0.1);
+      }
+
+      .emptyIcon svg {
+        width: 22px;
+        height: 22px;
+      }
+
+      .emptyTitle {
+        color: var(--ai360-accent);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .emptySub {
+        margin-top: 8px;
+        color: rgba(17, 24, 39, 0.66);
+        font-size: 11px;
+      }
+
+      .newConversation {
+        display: inline-flex;
+        width: 100%;
+        min-height: 54px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--ai360-send-button, var(--ai360-button));
+        color: #fff;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 800;
+        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.15);
+      }
+
+      .newConversation svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .chatView {
+        position: relative;
+        flex: 1;
+        flex-direction: column;
+        background: #fff;
+      }
+
+      .messages {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px 14px;
+        background: #fff;
+      }
+
+      .msg {
+        margin: 0 0 11px;
+        max-width: 88%;
+        border-radius: 14px;
+        padding: 10px 12px;
+        white-space: pre-wrap;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      .msgLabel {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 1;
+        opacity: 0.74;
+      }
+
+      .msgText {
+        display: block;
+        white-space: normal;
+      }
+
+      .msgText p {
+        margin: 0;
+      }
+
+      .msgText p + p {
+        margin-top: 8px;
+      }
+
+      .msgText ul,
+      .msgText ol {
+        margin: 6px 0;
+        padding-left: 18px;
+      }
+
+      .msgText li {
+        margin: 2px 0;
+      }
+
+      .msgText strong {
+        font-weight: 800;
+      }
+
+      .msgText em {
+        font-style: italic;
+      }
+
+      .msgText code {
+        border-radius: 4px;
+        background: rgba(17, 24, 39, 0.08);
+        padding: 1px 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        font-size: 0.92em;
+      }
+
+      .msg.user .msgText code {
+        background: rgba(255, 255, 255, 0.18);
+      }
+
+      .msgText a {
+        color: inherit;
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+
+      .msg.agent {
+        margin-right: auto;
+        border: 1px solid rgba(17, 24, 39, 0.08);
+        background: #f8f8f8;
+        color: #171717;
+      }
+
+      .msg.user {
+        margin-left: auto;
+        background: var(--ai360-send-button, var(--ai360-button));
+        color: #fff;
+      }
+
+      .msg.system {
+        max-width: 100%;
+        margin-right: auto;
+        margin-left: auto;
+        border: 1px solid rgba(17, 24, 39, 0.08);
+        background: #fff;
+        color: rgba(17, 24, 39, 0.62);
+        font-size: 12px;
+        text-align: center;
+      }
+
+      .msg.loading {
+        min-width: 54px;
+      }
+
+      .msg.loading .msgText {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .loaderDot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--ai360-loader);
+        animation: ai360Pulse 900ms ease-in-out infinite;
+      }
+
+      .loaderDot:nth-child(2) {
+        animation-delay: 120ms;
+      }
+
+      .loaderDot:nth-child(3) {
+        animation-delay: 240ms;
+      }
+
+      @keyframes ai360Pulse {
+        0%,
+        80%,
+        100% {
+          opacity: 0.35;
+          transform: translateY(0);
+        }
+        40% {
+          opacity: 1;
+          transform: translateY(-2px);
+        }
+      }
+
+      .composer {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 9px;
+        align-items: center;
+        padding: 10px 12px;
+        border-top: 1px solid rgba(17, 24, 39, 0.1);
+        background: #fff;
+      }
+
+      .input,
+      .field,
+      .select {
+        width: 100%;
+        min-width: 0;
+        border: 1px solid rgba(17, 24, 39, 0.16);
+        border-radius: 10px;
+        background: #fff;
+        color: #171717;
+        font-size: 14px;
+        outline: none;
+      }
+
+      .input {
+        height: 42px;
+        padding: 0 12px;
+      }
+
+      .field,
+      .select {
+        height: 42px;
+        margin-top: 6px;
+        padding: 0 11px;
+      }
+
+      .input:focus,
+      .field:focus,
+      .select:focus {
+        border-color: var(--ai360-accent);
+        box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.14);
+      }
+
+      .send,
+      .primary {
+        border: 0;
+        background: var(--ai360-send-button, var(--ai360-button));
+        color: #fff;
+        cursor: pointer;
+        font-weight: 800;
+      }
+
+      .send {
+        display: inline-flex;
+        width: 42px;
+        height: 42px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+      }
+
+      .send svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      .primary {
+        height: 42px;
+        padding: 0 15px;
+        border-radius: 999px;
+      }
+
+      .secondary {
+        height: 42px;
+        padding: 0 15px;
+        border: 1px solid rgba(17, 24, 39, 0.16);
+        border-radius: 999px;
+        background: #fff;
+        color: #171717;
+        cursor: pointer;
+        font-weight: 700;
+      }
+
+      button:disabled,
+      input:disabled,
+      select:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
+
+      .formOverlay {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        display: none;
+        align-items: stretch;
+        justify-content: stretch;
+        padding: 0;
+        background: #fff;
+      }
+
+      .formOverlay.open {
+        display: flex;
+      }
+
+      .formCard {
+        position: relative;
+        display: flex;
+        width: 100%;
+        height: 100%;
+        max-height: none;
+        min-height: 0;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: 0;
+        background: #fff;
+        box-shadow: none;
+      }
+
+      .formHead {
+        flex: 0 0 auto;
+        padding: 24px 24px 12px;
+        border-bottom: 0;
+      }
+
+      .formTitle {
+        padding-right: 0;
+        color: #2f3137;
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.25;
+      }
+
+      .formDescription {
+        margin-top: 7px;
+        font-size: 13px;
+        color: rgba(17, 24, 39, 0.56);
+      }
+
+      .formClose {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        color: #171717;
+      }
+
+      .formClose:hover {
+        background: rgba(17, 24, 39, 0.06);
+      }
+
+      .fields {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 24px 18px;
+      }
+
+      .label {
+        display: block;
+        margin-bottom: 18px;
+        color: var(--ai360-accent);
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      .required {
+        color: var(--ai360-accent);
+      }
+
+      .consentRow {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        margin: 2px 0 18px;
+        color: #3f4654;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .consentRow input {
+        width: 16px;
+        height: 16px;
+        margin-top: 1px;
+        accent-color: var(--ai360-accent);
+      }
+
+      .formActions {
+        display: flex;
+        flex: 0 0 auto;
+        justify-content: stretch;
+        gap: 8px;
+        padding: 18px 24px 26px;
+        border-top: 0;
+        background: #fff;
+        box-shadow: 0 -18px 34px rgba(255, 255, 255, 0.92);
+      }
+
+      .formCard .field,
+      .formCard .select {
+        height: 46px;
+        margin-top: 8px;
+        border: 0;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.1);
+        color: #242731;
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .formCard .field {
+        padding: 0 15px;
+      }
+
+      .formCard .select {
+        padding: 0 12px;
+      }
+
+      .formCard .primary {
+        width: 100%;
+        height: 52px;
+        border-radius: 999px;
+        font-size: 14px;
+        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.14);
+      }
+
+      .formCard .secondary {
+        flex: 1;
+        height: 52px;
+      }
+
+      .phoneField {
+        display: flex;
+        height: 46px;
+        margin-top: 8px;
+        overflow: hidden;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.1);
+      }
+
+      .phoneShell {
+        position: relative;
+      }
+
+      .phonePrefix {
+        appearance: none;
+        -webkit-appearance: none;
+        display: inline-flex;
+        width: 74px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        border: 0;
+        border-right: 1px solid rgba(17, 24, 39, 0.12);
+        color: #242731;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        background: #fff;
+        outline: none;
+      }
+
+      .phoneField:focus-within {
+        box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.14), 0 2px 10px rgba(15, 23, 42, 0.1);
+      }
+
+      .phonePrefix:focus,
+      .phonePrefix:focus-visible,
+      .phonePrefix:active {
+        border: 0;
+        border-right: 1px solid rgba(17, 24, 39, 0.12);
+        outline: none;
+        box-shadow: none;
+      }
+
+      @font-face {
+        font-family: "Twemoji Country Flags";
+        src: url("./TwemojiCountryFlags.woff2") format("woff2");
+        unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E0063, U+E0065, U+E0067, U+E006C, U+E006E, U+E0073-E0074, U+E0077, U+E007F;
+        font-display: swap;
+      }
+
+      .countryFlag {
+        display: inline-flex;
+        width: 18px;
+        align-items: center;
+        justify-content: center;
+        font-family: "Twemoji Country Flags", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      .countryIso {
+        display: inline-flex;
+        min-width: 18px;
+        align-items: center;
+        justify-content: center;
+        color: #242731;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0;
+        line-height: 1;
+      }
+
+      .phoneField .field {
+        height: 100%;
+        margin-top: 0;
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .countryMenu {
+        position: absolute;
+        top: 54px;
+        left: 0;
+        z-index: 10;
+        display: none;
+        width: 100%;
+        max-height: 220px;
+        overflow: auto;
+        border: 1px solid rgba(17, 24, 39, 0.08);
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+        padding: 6px;
+      }
+
+      .countryMenu.open {
+        display: block;
+      }
+
+      .countryOption {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: #242731;
+        cursor: pointer;
+        padding: 9px 10px;
+        text-align: left;
+      }
+
+      .countryOption:hover,
+      .countryOption.selected {
+        background: rgba(255, 107, 0, 0.08);
+      }
+
+      .countryName {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .countryDial {
+        flex: 0 0 auto;
+        color: rgba(36, 39, 49, 0.62);
+        font-size: 12px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="widget loading" id="widgetRoot">
+      <div class="initialLoader" id="initialLoader" aria-label="Loading chat agent">
+        <div class="initialLoaderDots" aria-hidden="true">
+          <span class="loaderDot"></span>
+          <span class="loaderDot"></span>
+          <span class="loaderDot"></span>
+        </div>
+      </div>
+      <header class="header list" id="widgetHeader">
+        <div class="topbar">
+          <button class="iconButton" id="backButton" type="button" aria-label="Back" hidden>&lsaquo;</button>
+          <div class="topbarTitle" id="chatTitle"></div>
+          <div class="topbarActions">
+            <button class="endChatButton" id="endChatButton" type="button" hidden>End chat</button>
+            <button class="iconButton" id="closeWidget" type="button" aria-label="Close">&times;</button>
+          </div>
+        </div>
+        <div class="hero">
+          <div class="botBadge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 5V2.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <rect x="6.25" y="7" width="11.5" height="9.5" rx="2.4" fill="currentColor" opacity="0.25" />
+              <path d="M8.5 10.5h.01M15.5 10.5h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M9.8 14h4.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path d="M4.25 10v3.5M19.75 10v3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h1 class="welcomeTitle">Hi, welcome👋</h1>
+          <div class="welcomeSub">Chat with <strong id="heroAgentName">...</strong></div>
+        </div>
+      </header>
+
+      <section class="view listView active" id="listView">
+        <h2 class="sectionTitle" id="conversationSectionTitle">Your conversations</h2>
+        <div class="conversationList" id="conversationList"></div>
+        <button class="newConversation" id="newConversation" type="button">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H10l-5 4v-12.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+          New conversation
+        </button>
+      </section>
+
+      <section class="view chatView" id="chatView">
+        <section class="messages" id="messages"></section>
+        <form class="composer" id="composer">
+          <input class="input" id="chatInput" autocomplete="off" placeholder="Type here..." disabled />
+          <button class="send" id="sendButton" type="submit" aria-label="Send" disabled>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m5 12 14-7-4 14-3-6-7-1Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </form>
+        <div class="formOverlay" id="formOverlay"></div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var widgetKey = params.get("key") || "";
+        var parentOrigin = params.get("parentOrigin") || document.referrer || "";
+        var chatWsUrl = params.get("chatWsUrl") || "";
+        var sessionUrl = params.get("sessionUrl") || "/api/embed/session";
+        var recentStorageKey = "ai360_embed_recent_" + widgetKey;
+        var collectedDataStorageKey = "ai360_embed_collected_data_" + widgetKey;
+        var widgetRoot = document.getElementById("widgetRoot");
+        var header = document.getElementById("widgetHeader");
+        var listView = document.getElementById("listView");
+        var chatView = document.getElementById("chatView");
+        var conversationSectionTitle = document.getElementById("conversationSectionTitle");
+        var conversationList = document.getElementById("conversationList");
+        var heroAgentName = document.getElementById("heroAgentName");
+        var chatTitle = document.getElementById("chatTitle");
+        var backButton = document.getElementById("backButton");
+        var endChatButton = document.getElementById("endChatButton");
+        var closeWidgetButton = document.getElementById("closeWidget");
+        var newConversationButton = document.getElementById("newConversation");
+        var messages = document.getElementById("messages");
+        var composer = document.getElementById("composer");
+        var input = document.getElementById("chatInput");
+        var sendButton = document.getElementById("sendButton");
+        var formOverlay = document.getElementById("formOverlay");
+        var socket = null;
+        var sessionPayload = null;
+        var sessionPromise = null;
+        var currentAgent = {
+          name: "",
+          themeColor: "#171717",
+          bubbleBackground: "#e9e9e9",
+          bubbleTextColor: "#171717",
+          chatIconColor: "#171717",
+          sendButtonColor: "#171717",
+          loaderColor: "#171717"
+        };
+        var currentSessionId = "";
+        var currentMessages = [];
+        var recentConversations = loadRecentConversations();
+        var activeForm = null;
+        var activeCountryMenuCloseHandler = null;
+        var activeAssistant = {};
+        var chatEnded = false;
+        var visitorName = "";
+        var inactiveClosedText = "This chat is closed due to inactivity.";
+        var FALLBACK_COUNTRY_OPTIONS = [
+          { name: "United States", flag: "🇺🇸", isoCode: "us", dialCode: "+1" },
+          { name: "Canada", flag: "🇨🇦", isoCode: "ca", dialCode: "+1" },
+          { name: "India", flag: "🇮🇳", isoCode: "in", dialCode: "+91" },
+          { name: "United Kingdom", flag: "🇬🇧", isoCode: "gb", dialCode: "+44" },
+          { name: "Australia", flag: "🇦🇺", isoCode: "au", dialCode: "+61" }
+        ];
+        var COUNTRY_OPTIONS = FALLBACK_COUNTRY_OPTIONS.slice();
+
+        function setInitialLoading(loading) {
+          widgetRoot.classList.toggle("loading", Boolean(loading));
+        }
+
+        function normalizedDialCode(value) {
+          var digits = String(value || "").replace(/[^\d]/g, "");
+          return digits ? "+" + digits : "";
+        }
+
+        function flagFromIsoCode(value) {
+          var isoCode = String(value || "").trim().toUpperCase();
+          if (!/^[A-Z]{2}$/.test(isoCode)) return "";
+          return String.fromCodePoint(isoCode.charCodeAt(0) + 127397, isoCode.charCodeAt(1) + 127397);
+        }
+
+        function normalizeCountryRecord(country) {
+          if (!country) return null;
+          var dialCode = normalizedDialCode(country.dialCode || country.phonecode);
+          if (!country.name || !dialCode) return null;
+          var isoCode = String(country.isoCode || "").toLowerCase();
+          return {
+            name: country.name,
+            flag: country.flag || flagFromIsoCode(isoCode),
+            isoCode: isoCode,
+            dialCode: dialCode,
+            timezones: normalizeCountryTimezones(country.timezones)
+          };
+        }
+
+        function normalizeCountryTimezones(timezones) {
+          return (Array.isArray(timezones) ? timezones : [])
+            .map(function (timezone) {
+              var zoneName = String(timezone && timezone.zoneName ? timezone.zoneName : "").trim();
+              if (!zoneName) return null;
+              return {
+                zoneName: zoneName,
+                gmtOffsetName: String(timezone.gmtOffsetName || "").trim(),
+                abbreviation: String(timezone.abbreviation || "").trim()
+              };
+            })
+            .filter(Boolean);
+        }
+
+        function phonePrefixHtml(country) {
+          var flag = country.flag || flagFromIsoCode(country.isoCode);
+          var isoCode = String(country.isoCode || "").toUpperCase();
+          return (
+            '<span class="countryFlag">' +
+            escapeHtml(flag) +
+            '</span><span class="countryIso">' +
+            escapeHtml(isoCode) +
+            "</span><span>⌄</span>"
+          );
+        }
+
+        function sortCountries(countries) {
+          return countries.sort(function (left, right) {
+            if (left.isoCode === "us") return -1;
+            if (right.isoCode === "us") return 1;
+            return left.name.localeCompare(right.name);
+          });
+        }
+
+        function timezoneLabel(timezone) {
+          var details = [timezone.gmtOffsetName, timezone.abbreviation].filter(Boolean).join(" ");
+          return timezone.zoneName + (details ? " (" + details + ")" : "");
+        }
+
+        function loadCountryOptions() {
+          fetch("/embed/countries.json")
+            .then(function (response) {
+              if (!response.ok) throw new Error("countries_failed");
+              return response.json();
+            })
+            .then(function (countries) {
+              var normalized = (Array.isArray(countries) ? countries : [])
+                .map(normalizeCountryRecord)
+                .filter(Boolean);
+              if (normalized.length) COUNTRY_OPTIONS = sortCountries(normalized);
+            })
+            .catch(function () {
+              COUNTRY_OPTIONS = FALLBACK_COUNTRY_OPTIONS.slice();
+            });
+        }
+
+        function iconMessage() {
+          return '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H10l-5 4v-12.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>';
+        }
+
+        function loadRecentConversations() {
+          try {
+            var saved = sessionStorage.getItem(recentStorageKey);
+            var parsed = saved ? JSON.parse(saved) : [];
+            if (!Array.isArray(parsed)) return [];
+            return parsed
+              .map(function (conversation) {
+                conversation.messages = Array.isArray(conversation.messages)
+                  ? conversation.messages.filter(isConversationMessage)
+                  : [];
+                return conversation;
+              })
+              .filter(function (conversation) {
+                return conversation.messages.length > 0;
+              });
+          } catch (error) {
+            return [];
+          }
+        }
+
+        function isConversationMessage(message) {
+          return Boolean(
+            message &&
+            (message.role === "user" || message.role === "agent" || message.role === "system") &&
+            String(message.text || "").trim()
+          );
+        }
+
+        function displayLabelForRole(role, label) {
+          var cleanLabel = String(label || "").trim();
+          if (cleanLabel) return cleanLabel;
+          if (role === "user") return visitorName ? visitorName + " (You)" : "You";
+          if (role === "agent") return "Agent";
+          return "";
+        }
+
+        function updateStoredUserLabels() {
+          currentMessages.forEach(function (message) {
+            if (message.role === "user" && visitorName) message.label = visitorName + " (You)";
+          });
+          messages.querySelectorAll(".msg.user .msgLabel").forEach(function (label) {
+            label.textContent = visitorName ? visitorName + " (You)" : "You";
+          });
+          saveCurrentConversation();
+        }
+
+        function escapeHtml(value) {
+          return String(value || "").replace(/[&<>"']/g, function (char) {
+            return {
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;"
+            }[char];
+          });
+        }
+
+        function escapeAttribute(value) {
+          return escapeHtml(value).replace(/`/g, "&#96;");
+        }
+
+        function sanitizeMarkdownUrl(value) {
+          var clean = String(value || "").trim();
+          return /^(https?:|mailto:|tel:)/i.test(clean) ? clean : "";
+        }
+
+        function renderInlineMarkdown(value) {
+          var text = escapeHtml(value);
+          text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_match, label, url) {
+            var safeUrl = sanitizeMarkdownUrl(url);
+            if (!safeUrl) return label;
+            return (
+              '<a href="' +
+              escapeAttribute(safeUrl) +
+              '" target="_blank" rel="noopener noreferrer">' +
+              label +
+              "</a>"
+            );
+          });
+          text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+          text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+          text = text.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+          text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+          text = text.replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>");
+          return text;
+        }
+
+        function renderMarkdown(value) {
+          var lines = String(value || "").replace(/\r\n/g, "\n").split("\n");
+          var html = [];
+          var listType = "";
+
+          function closeList() {
+            if (!listType) return;
+            html.push("</" + listType + ">");
+            listType = "";
+          }
+
+          function openList(type) {
+            if (listType === type) return;
+            closeList();
+            listType = type;
+            html.push("<" + type + ">");
+          }
+
+          lines.forEach(function (rawLine) {
+            var line = String(rawLine || "");
+            var trimmed = line.trim();
+            var unordered = trimmed.match(/^[-*]\s+(.+)$/);
+            var ordered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+
+            if (!trimmed) {
+              closeList();
+              html.push("<br>");
+              return;
+            }
+
+            if (unordered) {
+              openList("ul");
+              html.push("<li>" + renderInlineMarkdown(unordered[1]) + "</li>");
+              return;
+            }
+
+            if (ordered) {
+              openList("ol");
+              html.push("<li>" + renderInlineMarkdown(ordered[1]) + "</li>");
+              return;
+            }
+
+            closeList();
+            html.push("<p>" + renderInlineMarkdown(line) + "</p>");
+          });
+
+          closeList();
+          return html.join("");
+        }
+
+        function persistRecentConversations() {
+          try {
+            sessionStorage.setItem(recentStorageKey, JSON.stringify(recentConversations.slice(0, 20)));
+          } catch (error) {
+            // Ignore storage failures.
+          }
+        }
+
+        function loadStoredCollectedData() {
+          try {
+            var saved = sessionStorage.getItem(collectedDataStorageKey);
+            var parsed = saved ? JSON.parse(saved) : {};
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+          } catch (error) {
+            return {};
+          }
+        }
+
+        function persistCollectedData(values, consentAccepted) {
+          if (!values || typeof values !== "object") return;
+          var stored = loadStoredCollectedData();
+          Object.keys(values).forEach(function (key) {
+            var cleanKey = String(key || "").trim();
+            var cleanValue = String(values[key] || "").trim();
+            if (cleanKey && cleanValue) stored[cleanKey] = cleanValue;
+          });
+          stored.consentAccepted = Boolean(consentAccepted);
+          try {
+            sessionStorage.setItem(collectedDataStorageKey, JSON.stringify(stored));
+          } catch (error) {
+            // Ignore storage failures.
+          }
+        }
+
+        function formRequiredFieldsFilled(form) {
+          return (form.fields || []).every(function (field) {
+            if (!field.required) return true;
+            return String(field.value || "").trim();
+          });
+        }
+
+        function applyStoredCollectedData(form) {
+          if (!form || (form.type !== "data_collection" && form.type !== "callback")) return form;
+          var stored = loadStoredCollectedData();
+          if (!Object.keys(stored).length) return form;
+          var merged = Object.assign({}, form);
+          merged.fields = (form.fields || []).map(function (field) {
+            var nextField = Object.assign({}, field);
+            if (!String(nextField.value || "").trim() && stored[nextField.key]) {
+              nextField.value = stored[nextField.key];
+            }
+            return nextField;
+          });
+          if (merged.consent && merged.consent.enabled && stored.consentAccepted === true) {
+            merged.consent = Object.assign({}, merged.consent, { checked: true });
+          }
+          return merged;
+        }
+
+        function valuesFromFormFields(form) {
+          var values = {};
+          (form.fields || []).forEach(function (field) {
+            values[field.key] = String(field.value || "").trim();
+          });
+          return values;
+        }
+
+        function timeMinutes(value) {
+          var match = String(value || "").match(/^(\d{1,2}):(\d{2})/);
+          if (!match) return null;
+          var hour = Number(match[1]);
+          var minute = Number(match[2]);
+          if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+          return hour * 60 + minute;
+        }
+
+        function currentPartsInTimezone(timezone) {
+          try {
+            var parts = new Intl.DateTimeFormat("en-US", {
+              timeZone: timezone,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false
+            }).formatToParts(new Date());
+            var values = {};
+            parts.forEach(function (part) {
+              values[part.type] = part.value;
+            });
+            return {
+              dateKey: values.year + "-" + values.month + "-" + values.day,
+              minutes: Number(values.hour) * 60 + Number(values.minute)
+            };
+          } catch (error) {
+            return null;
+          }
+        }
+
+        function isPastCallbackDateTime(values) {
+          var dateKey = String(values.date || "").trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+          var timezone = String(values.timezone || "").trim();
+          var current = currentPartsInTimezone(timezone);
+          if (!current) return false;
+          if (dateKey < current.dateKey) return true;
+          if (dateKey > current.dateKey) return false;
+          var selectedMinutes = timeMinutes(values.time);
+          return selectedMinutes !== null && selectedMinutes <= current.minutes;
+        }
+
+        function showInactiveClosedMessage() {
+          chatEnded = true;
+          clearForm();
+          addMessage("system", inactiveClosedText, "", false);
+          setComposerEnabled(false);
+          syncConversationControls();
+          saveCurrentConversation();
+        }
+
+        function sendFormSubmit(form, values, consentAccepted) {
+          if (!socket || socket.readyState !== WebSocket.OPEN || chatEnded) {
+            showInactiveClosedMessage();
+            return false;
+          }
+          if (form.type === "data_collection") {
+            persistCollectedData(values, consentAccepted);
+          }
+          if (form.type === "data_collection" && values.name) {
+            visitorName = values.name;
+            updateStoredUserLabels();
+          }
+          socket.send(
+            JSON.stringify({
+              type: form.type === "callback" ? "callback_submit" : "data_collection_submit",
+              formId: form.id,
+              startConversation: form.startConversation === true,
+              consentAccepted: Boolean(consentAccepted),
+              values: values
+            })
+          );
+          return true;
+        }
+
+        function formatAgo(timestamp) {
+          var time = Number(timestamp || 0);
+          if (!time) return "";
+          var seconds = Math.max(1, Math.floor((Date.now() - time) / 1000));
+          if (seconds < 10) return "a few seconds ago";
+          if (seconds < 60) return seconds + " seconds ago";
+          var minutes = Math.floor(seconds / 60);
+          if (minutes < 60) return minutes + (minutes === 1 ? " minute ago" : " minutes ago");
+          var hours = Math.floor(minutes / 60);
+          if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+          var days = Math.floor(hours / 24);
+          return days + (days === 1 ? " day ago" : " days ago");
+        }
+
+        function hasRunningConversation() {
+          return Boolean(currentSessionId && !chatEnded && socket && socket.readyState !== WebSocket.CLOSED);
+        }
+
+        function syncConversationControls() {
+          var running = hasRunningConversation();
+          var available = !sessionPayload || sessionPayload.available !== false;
+          endChatButton.hidden = header.classList.contains("list") || !running;
+          newConversationButton.hidden = running;
+          newConversationButton.disabled = running || !available;
+        }
+
+        function latestCurrentPreview() {
+          var rows = currentMessages.filter(isConversationMessage);
+          var last = rows[rows.length - 1];
+          return last && last.text ? last.text : "Conversation is running";
+        }
+
+        function openRunningConversation() {
+          if (!hasRunningConversation()) return;
+          setView("chat");
+          setComposerEnabled(socket && socket.readyState === WebSocket.OPEN);
+        }
+
+        function renderRunningConversationRow() {
+          var row = document.createElement("button");
+          row.type = "button";
+          row.className = "conversationRow running";
+
+          var avatar = document.createElement("div");
+          avatar.className = "avatar";
+          avatar.textContent = (currentAgent.name || "A").charAt(0).toUpperCase();
+
+          var meta = document.createElement("div");
+          meta.className = "conversationMeta";
+
+          var top = document.createElement("div");
+          top.className = "conversationTop";
+
+          var name = document.createElement("div");
+          name.className = "conversationName";
+          name.textContent = currentAgent.name || "...";
+
+          var status = document.createElement("div");
+          status.className = "conversationStatus";
+          status.textContent = "Running";
+
+          var preview = document.createElement("div");
+          preview.className = "conversationPreview";
+          preview.textContent = latestCurrentPreview();
+
+          var end = document.createElement("button");
+          end.type = "button";
+          end.className = "conversationEnd";
+          end.textContent = "End chat";
+          end.addEventListener("click", function (event) {
+            event.stopPropagation();
+            endCurrentChat();
+          });
+
+          top.appendChild(name);
+          top.appendChild(status);
+          meta.appendChild(top);
+          meta.appendChild(preview);
+          row.appendChild(avatar);
+          row.appendChild(meta);
+          row.appendChild(end);
+          row.addEventListener("click", openRunningConversation);
+          return row;
+        }
+
+        function renderRecentConversations() {
+          conversationSectionTitle.hidden = false;
+          conversationList.innerHTML = "";
+          var running = hasRunningConversation();
+          if (running) {
+            conversationList.appendChild(renderRunningConversationRow());
+          }
+          if (!recentConversations.length && !running) {
+            var empty = document.createElement("div");
+            empty.className = "emptyState";
+            empty.innerHTML =
+              '<div class="emptyIcon">' +
+              iconMessage() +
+              '</div><div class="emptyTitle">No recent conversations</div><div class="emptySub">Start a new one below</div>';
+            conversationList.appendChild(empty);
+            return;
+          }
+
+          recentConversations.forEach(function (conversation) {
+            if (running && conversation.sessionId === currentSessionId) return;
+            var row = document.createElement("button");
+            row.type = "button";
+            row.className = "conversationRow";
+            row.disabled = running;
+
+            var avatar = document.createElement("div");
+            avatar.className = "avatar";
+            avatar.textContent = (conversation.agentName || "A").charAt(0).toUpperCase();
+
+            var meta = document.createElement("div");
+            meta.className = "conversationMeta";
+
+            var top = document.createElement("div");
+            top.className = "conversationTop";
+
+            var name = document.createElement("div");
+            name.className = "conversationName";
+            name.textContent = conversation.agentName || currentAgent.name || "...";
+
+            var time = document.createElement("div");
+            time.className = "conversationTime";
+            time.textContent = formatAgo(conversation.timestamp);
+
+            var preview = document.createElement("div");
+            preview.className = "conversationPreview";
+            preview.textContent = conversation.lastMessage || "";
+
+            top.appendChild(name);
+            top.appendChild(time);
+            meta.appendChild(top);
+            meta.appendChild(preview);
+            row.appendChild(avatar);
+            row.appendChild(meta);
+
+            row.addEventListener("click", function () {
+              if (hasRunningConversation()) return;
+              openStoredConversation(conversation);
+            });
+
+            conversationList.appendChild(row);
+          });
+          syncConversationControls();
+        }
+
+        function saveCurrentConversation() {
+          var conversationMessages = currentMessages.filter(isConversationMessage);
+          if (!currentSessionId || !conversationMessages.length) return;
+          var last = conversationMessages[conversationMessages.length - 1];
+          if (!last) return;
+          var lastTimestamp = Date.parse(last.timestamp || "");
+
+          var existingIndex = recentConversations.findIndex(function (item) {
+            return item.sessionId === currentSessionId;
+          });
+          var item = {
+            sessionId: currentSessionId,
+            agentName: currentAgent.name || "...",
+            visitorName: visitorName,
+            lastMessage: last.text,
+            timestamp: lastTimestamp || Date.now(),
+            messages: conversationMessages.slice(0, 80),
+            isEnded: chatEnded
+          };
+
+          if (existingIndex >= 0) {
+            recentConversations[existingIndex] = item;
+          } else {
+            recentConversations.unshift(item);
+          }
+
+          recentConversations = recentConversations
+            .sort(function (a, b) {
+              return Number(b.timestamp || 0) - Number(a.timestamp || 0);
+            })
+            .slice(0, 20);
+          persistRecentConversations();
+          renderRecentConversations();
+        }
+
+        function setAgent(payload) {
+          if (!payload || !payload.agent) return;
+          currentAgent = {
+            name: payload.agent.name || "",
+            themeColor: payload.agent.themeColor || "#171717",
+            bubbleBackground: payload.agent.bubbleBackground || "#e9e9e9",
+            bubbleTextColor: payload.agent.bubbleTextColor || "#171717",
+            chatIconColor: payload.agent.chatIconColor || "#171717",
+            sendButtonColor: payload.agent.sendButtonColor || "#171717",
+            loaderColor: payload.agent.loaderColor || "#171717"
+          };
+          heroAgentName.textContent = currentAgent.name || "...";
+          closeWidgetButton.hidden = payload.hideCloseButton === true;
+          if (!header.classList.contains("list")) {
+            chatTitle.textContent = "Chat with " + (currentAgent.name || "...");
+          }
+          if (currentAgent.themeColor) {
+            document.documentElement.style.setProperty("--ai360-theme", currentAgent.themeColor);
+          }
+          document.documentElement.style.setProperty("--ai360-chat-icon", currentAgent.chatIconColor);
+          document.documentElement.style.setProperty("--ai360-send-button", currentAgent.sendButtonColor);
+          document.documentElement.style.setProperty("--ai360-loader", currentAgent.loaderColor);
+          renderRecentConversations();
+          syncConversationControls();
+        }
+
+        function configureSession(force) {
+          if (force) {
+            sessionPromise = null;
+            sessionPayload = null;
+          }
+          if (sessionPromise) return sessionPromise;
+          if (!widgetKey) {
+            showListError("Widget is not configured.");
+            setInitialLoading(false);
+            notifyAvailability(false, null);
+            return Promise.reject(new Error("missing_widget_key"));
+          }
+
+          setInitialLoading(true);
+          newConversationButton.disabled = true;
+          sessionPromise = fetch(sessionUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ widgetKey: widgetKey, parentOrigin: parentOrigin })
+          })
+            .then(function (response) {
+              return response.json().catch(function () {
+                return {};
+              }).then(function (payload) {
+                if (!response.ok) {
+                  var error = new Error("session_failed");
+                  error.payload = payload;
+                  throw error;
+                }
+                return payload;
+              });
+            })
+            .then(function (payload) {
+              sessionPayload = payload;
+              setAgent(payload);
+              if (payload.available === false) {
+                newConversationButton.disabled = true;
+                showListError("The AI chat widget is either inactive or not authorized.", { hideTitle: true });
+                setInitialLoading(false);
+                notifyAvailability(false, payload);
+                return payload;
+              }
+              newConversationButton.disabled = false;
+              syncConversationControls();
+              setInitialLoading(false);
+              notifyAvailability(true, payload);
+              return payload;
+            })
+            .catch(function (error) {
+              newConversationButton.disabled = true;
+              if (error && error.payload && error.payload.available === false) {
+                showListError("The AI chat widget is either inactive or not authorized.", { hideTitle: true });
+                setInitialLoading(false);
+                notifyAvailability(false, error.payload);
+                throw error;
+              }
+              showListError("There is some technical issue. Please try again.");
+              setInitialLoading(false);
+              notifyAvailability(false, error && error.payload ? error.payload : null);
+              throw error;
+            });
+          return sessionPromise;
+        }
+
+        function showListError(text, options) {
+          conversationSectionTitle.hidden = Boolean(options && options.hideTitle);
+          conversationList.innerHTML = "";
+          var empty = document.createElement("div");
+          empty.className = "emptyState";
+          empty.innerHTML = '<div class="emptyIcon">' + iconMessage() + '</div>';
+          var title = document.createElement("div");
+          title.className = "emptyTitle";
+          title.textContent = text;
+          empty.appendChild(title);
+          conversationList.appendChild(empty);
+        }
+
+        function notifyAvailability(available, payload) {
+          window.parent.postMessage(
+            {
+              type: "ai360:availability",
+              available: Boolean(available),
+              agent: payload && payload.agent ? currentAgent : null
+            },
+            "*"
+          );
+        }
+
+        function setView(view) {
+          var isList = view === "list";
+          header.className = "header " + (isList ? "list" : "chat");
+          listView.className = "view listView" + (isList ? " active" : "");
+          chatView.className = "view chatView" + (isList ? "" : " active");
+          backButton.hidden = isList;
+          chatTitle.textContent = isList ? "" : "Chat with " + (currentAgent.name || "...");
+          syncConversationControls();
+          if (isList) renderRecentConversations();
+        }
+
+        function setComposerEnabled(enabled) {
+          var active = Boolean(enabled && !activeForm && !chatEnded);
+          input.disabled = !active;
+          sendButton.disabled = !active;
+        }
+
+        function closeSocket(markEnded) {
+          if (markEnded) chatEnded = true;
+          try {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: "end" }));
+              socket.close();
+            }
+          } catch (error) {
+            // Ignore close failures.
+          }
+          socket = null;
+          setComposerEnabled(false);
+          saveCurrentConversation();
+          syncConversationControls();
+        }
+
+        function closeWidget() {
+          saveCurrentConversation();
+          window.parent.postMessage({ type: "ai360:close" }, "*");
+        }
+
+        function endCurrentChat() {
+          clearForm();
+          closeSocket(true);
+          setView("list");
+          syncConversationControls();
+          renderRecentConversations();
+        }
+
+        function backToList() {
+          if (activeForm && activeForm.startConversation === true) {
+            clearForm();
+            closeSocket(true);
+            setView("list");
+            syncConversationControls();
+            renderRecentConversations();
+            return;
+          }
+          saveCurrentConversation();
+          setView("list");
+        }
+
+        closeWidgetButton.addEventListener("click", closeWidget);
+        endChatButton.addEventListener("click", endCurrentChat);
+        backButton.addEventListener("click", backToList);
+
+        function renderStoredMessages(rows) {
+          messages.innerHTML = "";
+          (rows || []).forEach(function (row) {
+            addMessage(row.role, row.text, "", false, row.label || "");
+          });
+        }
+
+        function openStoredConversation(conversation) {
+          if (hasRunningConversation() && conversation.sessionId !== currentSessionId) return;
+          closeSocket(false);
+          currentSessionId = conversation.sessionId || "";
+          currentMessages = Array.isArray(conversation.messages) ? conversation.messages.slice() : [];
+          visitorName = conversation.visitorName || "";
+          chatEnded = true;
+          setView("chat");
+          renderStoredMessages(currentMessages);
+          addMessage("system", "This is a previous conversation. Start a new conversation to continue.", "", false);
+          setComposerEnabled(false);
+        }
+
+        function startNewConversation() {
+          if (hasRunningConversation()) return;
+          configureSession(true)
+            .then(function () {
+              if (!sessionPayload || sessionPayload.available === false || !sessionPayload.token) return;
+              clearForm();
+              closeSocket(false);
+              currentSessionId = "local-" + Date.now().toString(36);
+              currentMessages = [];
+              visitorName = "";
+              activeAssistant = {};
+              chatEnded = false;
+              messages.innerHTML = "";
+              setView("chat");
+              setComposerEnabled(false);
+              connect(sessionPayload.token, sessionPayload.websocketPath || "/api/embed/chat/ws");
+            })
+            .catch(function () {
+              // The list already shows a friendly error.
+            });
+        }
+
+        newConversationButton.addEventListener("click", startNewConversation);
+
+        function addMessage(role, text, id, track, label) {
+          var clean = String(text || "").trim();
+          if (!clean && !id) return null;
+          var item = document.createElement("div");
+          item.className = "msg " + role;
+          if (role === "agent" || role === "user") {
+            var roleLabel = document.createElement("span");
+            roleLabel.className = "msgLabel";
+            roleLabel.textContent = displayLabelForRole(role, label);
+            item.appendChild(roleLabel);
+          }
+          var textEl = document.createElement("div");
+          textEl.className = "msgText";
+          if (!clean && id && role === "agent") {
+            item.className += " loading";
+            textEl.innerHTML = '<span class="loaderDot"></span><span class="loaderDot"></span><span class="loaderDot"></span>';
+          } else {
+            textEl.innerHTML = renderMarkdown(clean);
+          }
+          item.appendChild(textEl);
+          if (id) item.dataset.id = id;
+          messages.appendChild(item);
+          messages.scrollTop = messages.scrollHeight;
+
+          if (track !== false) {
+            currentMessages.push({ role: role, text: clean, timestamp: new Date().toISOString(), id: id || "", label: displayLabelForRole(role, label) });
+            saveCurrentConversation();
+          }
+
+          return item;
+        }
+
+        function updateTrackedAssistant(id, text) {
+          var target = activeAssistant[id];
+          if (!target) return;
+          target.text = text;
+          target.element.classList.remove("loading");
+          var textEl = target.element.querySelector(".msgText");
+          if (textEl) {
+            textEl.innerHTML = renderMarkdown(text);
+          } else {
+            target.element.textContent = text;
+          }
+          if (typeof target.index === "number" && currentMessages[target.index]) {
+            currentMessages[target.index].text = text;
+          }
+          messages.scrollTop = messages.scrollHeight;
+          saveCurrentConversation();
+        }
+
+        function clearForm() {
+          if (activeCountryMenuCloseHandler) {
+            document.removeEventListener("click", activeCountryMenuCloseHandler);
+            activeCountryMenuCloseHandler = null;
+          }
+          activeForm = null;
+          formOverlay.className = "formOverlay";
+          formOverlay.innerHTML = "";
+          setComposerEnabled(socket && socket.readyState === WebSocket.OPEN);
+        }
+
+        function renderForm(form) {
+          if (activeCountryMenuCloseHandler) {
+            document.removeEventListener("click", activeCountryMenuCloseHandler);
+            activeCountryMenuCloseHandler = null;
+          }
+          form = applyStoredCollectedData(form);
+          if (form.type === "data_collection" && form.startConversation === true && formRequiredFieldsFilled(form)) {
+            sendFormSubmit(form, valuesFromFormFields(form), form.consent && form.consent.checked === true);
+            return;
+          }
+          activeForm = form;
+          setComposerEnabled(false);
+          formOverlay.className = "formOverlay open";
+          var phoneSelections = {};
+          var timezoneControls = [];
+
+          function closeCountryMenus(except) {
+            card.querySelectorAll(".countryMenu.open").forEach(function (menu) {
+              if (menu !== except) menu.classList.remove("open");
+            });
+          }
+
+          function selectedPhoneCountry() {
+            var phoneKeys = Object.keys(phoneSelections);
+            return phoneKeys.length ? phoneSelections[phoneKeys[0]] : COUNTRY_OPTIONS[0];
+          }
+
+          function fillTimezoneSelect(control, country) {
+            var select = control.element;
+            var currentValue = String(select.value || control.initialValue || "").trim();
+            var timezones = country && Array.isArray(country.timezones) ? country.timezones : [];
+            var selectedValue = "";
+
+            select.innerHTML = "";
+            timezones.forEach(function (timezone) {
+              var option = document.createElement("option");
+              option.value = timezone.zoneName;
+              option.textContent = timezoneLabel(timezone);
+              select.appendChild(option);
+              if (timezone.zoneName === currentValue) selectedValue = currentValue;
+            });
+
+            if (!selectedValue && timezones.length) selectedValue = timezones[0].zoneName;
+            if (!selectedValue && currentValue) {
+              var current = document.createElement("option");
+              current.value = currentValue;
+              current.textContent = currentValue;
+              select.appendChild(current);
+              selectedValue = currentValue;
+            }
+            select.value = selectedValue;
+          }
+
+          function updateTimezoneControls(country) {
+            timezoneControls.forEach(function (control) {
+              fillTimezoneSelect(control, country);
+            });
+          }
+
+          function localPhoneDigits(value, dialCode) {
+            var digits = String(value || "").replace(/\D/g, "");
+            var dialDigits = String(dialCode || "").replace(/\D/g, "");
+            return dialDigits && digits.startsWith(dialDigits) ? digits.slice(dialDigits.length) : digits;
+          }
+
+          var card = document.createElement("form");
+          card.className = "formCard";
+          activeCountryMenuCloseHandler = function (event) {
+            if (
+              event.target &&
+              event.target.closest &&
+              (event.target.closest(".phonePrefix") || event.target.closest(".countryMenu"))
+            ) {
+              return;
+            }
+            closeCountryMenus();
+          };
+          document.addEventListener("click", activeCountryMenuCloseHandler);
+
+          var head = document.createElement("div");
+          head.className = "formHead";
+          var title = document.createElement("div");
+          title.className = "formTitle";
+          title.textContent = form.startConversation ? "Please provide your details" : form.title || "Details";
+          head.appendChild(title);
+          if (form.description && !form.startConversation) {
+            var desc = document.createElement("div");
+            desc.className = "formDescription";
+            desc.textContent = form.description;
+            head.appendChild(desc);
+          }
+          var fields = document.createElement("div");
+          fields.className = "fields";
+          (form.fields || []).forEach(function (field) {
+            var label = document.createElement("label");
+            label.className = "label";
+            label.textContent = field.label || field.key || "Field";
+            if (field.required) {
+              var required = document.createElement("span");
+              required.className = "required";
+              required.textContent = " *";
+              label.appendChild(required);
+            }
+
+            var inputEl;
+            var initialValue = field.value == null ? "" : String(field.value).trim();
+            var isTimezoneField = form.type === "callback" && field.key === "timezone";
+            if (isTimezoneField) {
+              inputEl = document.createElement("select");
+              inputEl.className = "select";
+              timezoneControls.push({ element: inputEl, initialValue: initialValue });
+            } else if (field.type === "select") {
+              inputEl = document.createElement("select");
+              inputEl.className = "select";
+              var empty = document.createElement("option");
+              empty.value = "";
+              empty.textContent = "Select";
+              inputEl.appendChild(empty);
+              (field.options || []).forEach(function (option) {
+                var item = document.createElement("option");
+                item.value = option;
+                item.textContent = option;
+                inputEl.appendChild(item);
+              });
+            } else {
+              inputEl = document.createElement("input");
+              inputEl.className = "field";
+              inputEl.type = field.type || "text";
+              inputEl.placeholder = field.placeholder || field.label || "";
+            }
+            inputEl.name = field.key || "";
+            inputEl.id =
+              "mcm-chat-form-" +
+              String(form.id || "form").replace(/[^a-zA-Z0-9_-]/g, "-") +
+              "-" +
+              String(field.key || "field").replace(/[^a-zA-Z0-9_-]/g, "-");
+            label.htmlFor = inputEl.id;
+            inputEl.required = Boolean(field.required);
+            if (field.min) inputEl.min = field.min;
+            if (field.max) inputEl.max = field.max;
+            if (form.type === "callback" && ["date", "time", "timezone"].indexOf(field.key) !== -1) {
+              inputEl.addEventListener("input", function () {
+                inputEl.setCustomValidity("");
+              });
+              inputEl.addEventListener("change", function () {
+                inputEl.setCustomValidity("");
+              });
+            }
+            if (field.type === "tel") {
+              var defaultCountry = COUNTRY_OPTIONS[0];
+              function countryFromDialDigits(digits) {
+                return COUNTRY_OPTIONS.slice()
+                  .sort(function (left, right) {
+                    return right.dialCode.length - left.dialCode.length;
+                  })
+                  .find(function (country) {
+                    var dialDigits = country.dialCode.replace(/\D/g, "");
+                    return dialDigits && digits.indexOf(dialDigits) === 0;
+                  }) || null;
+              }
+
+              function typedCountryFromPhone(value) {
+                var compact = String(value || "").replace(/\s/g, "");
+                var digits = String(value || "").replace(/\D/g, "");
+                if (compact.charAt(0) !== "+") return countryFromDialDigits(digits);
+                return COUNTRY_OPTIONS.slice()
+                  .sort(function (left, right) {
+                    return right.dialCode.length - left.dialCode.length;
+                  })
+                  .find(function (country) {
+                    var dialCode = country.dialCode.replace(/\s/g, "");
+                    return compact.indexOf(dialCode) === 0;
+                  }) || null;
+              }
+
+              function phoneValueForCountry(value, country, previousCountry) {
+                var localDigits = previousCountry ? localPhoneDigits(value, previousCountry.dialCode) : String(value || "").replace(/\D/g, "");
+                var dialDigits = country.dialCode.replace(/\D/g, "");
+                if (localDigits.indexOf(dialDigits) === 0) localDigits = localDigits.slice(dialDigits.length);
+                return country.dialCode + (localDigits ? " " + localDigits : " ");
+              }
+
+              var initialCountry =
+                typedCountryFromPhone(initialValue) || defaultCountry;
+              phoneSelections[field.key] = initialCountry;
+              inputEl.dataset.dialCode = initialCountry.dialCode;
+              inputEl.value = initialValue || initialCountry.dialCode + " ";
+
+              function setPhoneCountry(country) {
+                phoneSelections[field.key] = country;
+                inputEl.dataset.dialCode = country.dialCode;
+                prefix.innerHTML = phonePrefixHtml(country);
+                countryMenu.querySelectorAll(".countryOption").forEach(function (item) {
+                  item.classList.toggle("selected", item.dataset.dialCode === country.dialCode && item.dataset.name === country.name);
+                });
+                updateTimezoneControls(country);
+              }
+
+              var phoneShell = document.createElement("div");
+              phoneShell.className = "phoneShell";
+              var phoneWrap = document.createElement("div");
+              phoneWrap.className = "phoneField";
+              var prefix = document.createElement("button");
+              prefix.type = "button";
+              prefix.className = "phonePrefix";
+              prefix.setAttribute("aria-label", "Select country code");
+              prefix.innerHTML = phonePrefixHtml(initialCountry);
+              var countryMenu = document.createElement("div");
+              countryMenu.className = "countryMenu";
+              COUNTRY_OPTIONS.forEach(function (country) {
+                var option = document.createElement("button");
+                option.type = "button";
+                option.className = country.dialCode === initialCountry.dialCode && country.name === initialCountry.name ? "countryOption selected" : "countryOption";
+                option.dataset.dialCode = country.dialCode;
+                option.dataset.name = country.name;
+                option.innerHTML =
+                  '<span class="countryName">' +
+                  '<span class="countryFlag">' +
+                  (country.flag || flagFromIsoCode(country.isoCode)) +
+                  "</span>" +
+                  " " +
+                  country.name +
+                  '</span><span class="countryDial">' +
+                  country.dialCode +
+                  "</span>";
+                option.addEventListener("click", function () {
+                  var previousCountry = phoneSelections[field.key] || defaultCountry;
+                  var localDigits = localPhoneDigits(inputEl.value, previousCountry.dialCode);
+                  setPhoneCountry(country);
+                  inputEl.value = country.dialCode + (localDigits ? " " + localDigits : " ");
+                  inputEl.setCustomValidity("");
+                  countryMenu.classList.remove("open");
+                  inputEl.focus();
+                });
+                countryMenu.appendChild(option);
+              });
+              prefix.addEventListener("click", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                var willOpen = !countryMenu.classList.contains("open");
+                closeCountryMenus(countryMenu);
+                countryMenu.classList.toggle("open", willOpen);
+              });
+              inputEl.addEventListener("input", function () {
+                inputEl.setCustomValidity("");
+                var currentCountry = phoneSelections[field.key] || defaultCountry;
+                var typedCountry = typedCountryFromPhone(inputEl.value);
+                if (typedCountry && (typedCountry.dialCode !== currentCountry.dialCode || typedCountry.name !== currentCountry.name)) {
+                  setPhoneCountry(typedCountry);
+                  inputEl.value = phoneValueForCountry(inputEl.value, typedCountry, currentCountry);
+                }
+              });
+              inputEl.addEventListener("focus", function () {
+                if (!inputEl.value.trim()) inputEl.value = (phoneSelections[field.key] || defaultCountry).dialCode + " ";
+              });
+              phoneWrap.appendChild(prefix);
+              phoneWrap.appendChild(inputEl);
+              phoneShell.appendChild(phoneWrap);
+              phoneShell.appendChild(countryMenu);
+              label.appendChild(phoneShell);
+            } else {
+              if (initialValue && !isTimezoneField) inputEl.value = initialValue;
+              label.appendChild(inputEl);
+            }
+            fields.appendChild(label);
+          });
+
+          updateTimezoneControls(selectedPhoneCountry());
+
+          if (form.consent && form.consent.enabled) {
+            var consentLabel = document.createElement("label");
+            consentLabel.className = "consentRow";
+            var consentInput = document.createElement("input");
+            consentInput.type = "checkbox";
+            consentInput.name = "consentAccepted";
+            consentInput.checked = form.consent.checked === true;
+            var consentText = document.createElement("span");
+            consentText.textContent = form.consent.label || "I agree to save my details for follow-up.";
+            consentLabel.appendChild(consentInput);
+            consentLabel.appendChild(consentText);
+            fields.appendChild(consentLabel);
+          }
+
+          var actions = document.createElement("div");
+          actions.className = "formActions";
+          if (!form.hideCancel) {
+            var cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.className = "secondary";
+            cancel.textContent = "Cancel";
+            cancel.addEventListener("click", function () {
+              clearForm();
+              if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "form_cancel", formId: form.id, formType: form.type }));
+              }
+            });
+            actions.appendChild(cancel);
+          }
+          var submit = document.createElement("button");
+          submit.type = "submit";
+          submit.className = "primary";
+          submit.textContent = form.submitLabel || "Submit";
+          actions.appendChild(submit);
+
+          card.appendChild(head);
+          card.appendChild(fields);
+          card.appendChild(actions);
+          formOverlay.replaceChildren(card);
+
+          function submitForm() {
+            var values = {};
+            var invalidElement = null;
+            (form.fields || []).forEach(function (field) {
+              if (invalidElement) return;
+              var element = card.querySelector('[name="' + CSS.escape(field.key || "") + '"]');
+              var value = element ? element.value.trim() : "";
+              if (field.type === "tel") {
+                var selected = phoneSelections[field.key] || COUNTRY_OPTIONS[0];
+                if (field.required && localPhoneDigits(value, selected.dialCode).length < 5) {
+                  element.setCustomValidity("Enter phone number");
+                  invalidElement = element;
+                  return;
+                }
+                values[field.key] = value;
+              } else {
+                values[field.key] = value;
+              }
+            });
+            if (invalidElement) {
+              invalidElement.reportValidity();
+              return false;
+            }
+            if (form.type === "callback" && isPastCallbackDateTime(values)) {
+              var timeElement = card.querySelector('[name="time"]');
+              if (timeElement) {
+                timeElement.setCustomValidity("Choose a future callback time.");
+                timeElement.reportValidity();
+              }
+              return false;
+            }
+            var consentElement = card.querySelector('[name="consentAccepted"]');
+            var consentAccepted = Boolean(consentElement && consentElement.checked);
+            submit.disabled = true;
+            submit.textContent = form.startConversation ? "Starting..." : "Saving...";
+            if (sendFormSubmit(form, values, consentAccepted)) return true;
+            submit.disabled = false;
+            submit.textContent = form.submitLabel || "Submit";
+            return false;
+          }
+
+          card.addEventListener("submit", function (event) {
+            event.preventDefault();
+            submitForm();
+          });
+
+        }
+
+        function shouldHideSystemMessage(text) {
+          var clean = String(text || "").trim();
+          return clean === "Connected to MCM chat agent." || clean === "Loading agent configuration...";
+        }
+
+        function handleMessage(event) {
+          var message;
+          try {
+            message = JSON.parse(event.data);
+          } catch (error) {
+            return;
+          }
+
+          if (message.type === "session") {
+            currentSessionId = message.sessionId || currentSessionId;
+            chatEnded = false;
+            setComposerEnabled(true);
+            saveCurrentConversation();
+            syncConversationControls();
+            return;
+          }
+
+          if (message.type === "assistant_message") {
+            addMessage("agent", message.text || "");
+            return;
+          }
+
+          if (message.type === "system_message") {
+            if (shouldHideSystemMessage(message.text)) return;
+            addMessage("system", message.text || "", "", false);
+            return;
+          }
+
+          if (message.type === "assistant_start" && message.id) {
+            var element = addMessage("agent", "", message.id);
+            activeAssistant[message.id] = {
+              element: element,
+              index: currentMessages.length - 1,
+              text: ""
+            };
+            return;
+          }
+
+          if (message.type === "assistant_delta" && message.id) {
+            var target = activeAssistant[message.id];
+            if (!target) {
+              var fallback = addMessage("agent", "", message.id);
+              target = activeAssistant[message.id] = {
+                element: fallback,
+                index: currentMessages.length - 1,
+                text: ""
+              };
+            }
+            updateTrackedAssistant(message.id, (target.text || "") + (message.text || ""));
+            return;
+          }
+
+          if (message.type === "assistant_done" && message.id) {
+            if (message.text) updateTrackedAssistant(message.id, message.text);
+            delete activeAssistant[message.id];
+            setComposerEnabled(true);
+            return;
+          }
+
+          if ((message.type === "data_collection_form" || message.type === "callback_form") && message.form) {
+            renderForm(message.form);
+            return;
+          }
+
+          if (message.type === "form_saved" || message.type === "form_canceled") {
+            clearForm();
+            return;
+          }
+
+          if (message.type === "handoff") {
+            if (message.text) addMessage("system", message.text || "");
+            setComposerEnabled(true);
+            return;
+          }
+
+          if (message.type === "handoff_message") {
+            addMessage("agent", message.text || "", "", true, message.senderName || "");
+            setComposerEnabled(true);
+            return;
+          }
+
+          if (message.type === "error") {
+            addMessage("system", "There is some technical issue. Please try again.", "", false);
+          }
+        }
+
+        function connect(token, websocketPath) {
+          var protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+          var baseUrl = chatWsUrl || protocol + "//" + window.location.host + websocketPath;
+          var separator = baseUrl.indexOf("?") >= 0 ? "&" : "?";
+          socket = new WebSocket(baseUrl + separator + "token=" + encodeURIComponent(token));
+          var activeSocket = socket;
+          socket.onopen = function () {
+            chatEnded = false;
+            setComposerEnabled(true);
+            syncConversationControls();
+            renderRecentConversations();
+          };
+          socket.onmessage = handleMessage;
+          socket.onerror = function () {
+            addMessage("system", "There is some technical issue. Please try again.", "", false);
+          };
+          socket.onclose = function () {
+            if (socket === activeSocket && !chatEnded) chatEnded = true;
+            setComposerEnabled(false);
+            saveCurrentConversation();
+            syncConversationControls();
+            renderRecentConversations();
+          };
+        }
+
+        composer.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var text = input.value.trim();
+          if (!text || !socket || socket.readyState !== WebSocket.OPEN || activeForm || chatEnded) return;
+          input.value = "";
+          addMessage("user", text, "", true, visitorName ? visitorName + " (You)" : "You");
+          socket.send(JSON.stringify({ type: "message", text: text, sentAt: new Date().toISOString() }));
+        });
+
+        renderRecentConversations();
+        loadCountryOptions();
+        configureSession().catch(function () {
+          // Friendly error already shown in the list.
+        });
+      })();
+    </script>
+  </body>
+</html>

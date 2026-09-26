@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MCM Call</title>
+    <style>
+      :root {
+        --ai360-theme: #171717;
+        --ai360-loader: #171717;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+        color: #171717;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      .widget {
+        position: relative;
+        display: flex;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid rgba(17, 24, 39, 0.1);
+        border-radius: 28px;
+        background: #fff;
+        box-shadow: 0 22px 70px rgba(0, 0, 0, 0.28);
+      }
+
+      #introView,
+      #callView {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+      }
+
+      .introHeader {
+        position: relative;
+        flex: 0 0 auto;
+        background: var(--ai360-theme);
+        padding: 36px 24px 34px;
+        color: #fff;
+        text-align: center;
+      }
+
+      .introHeader > .close {
+        position: absolute;
+        top: 16px;
+        right: 16px;
+      }
+
+      .topbar {
+        display: flex;
+        height: 56px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--ai360-theme);
+        padding: 0 20px;
+        color: #fff;
+      }
+
+      .topbarTitle {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 18px;
+        font-weight: 800;
+      }
+
+      .topbarControls {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .close {
+        display: inline-flex;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: #fff;
+        cursor: pointer;
+      }
+
+      .close:hover {
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      .introIcon {
+        display: flex;
+        width: 64px;
+        height: 64px;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 12px;
+        border-radius: 16px;
+        background: #fff;
+        color: #171717;
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.14);
+      }
+
+      .introTitle {
+        font-size: 24px;
+        font-weight: 850;
+        line-height: 1.15;
+      }
+
+      .introSub {
+        margin-top: 8px;
+        color: rgba(255, 255, 255, 0.72);
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .introBody {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        background: #f7f8fb;
+        padding: 24px 28px;
+      }
+
+      .micBadge {
+        display: flex;
+        width: 80px;
+        height: 80px;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 28px;
+        border-radius: 999px;
+        background: #fff;
+        color: #d1d5db;
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
+      }
+
+      .introText {
+        max-width: 300px;
+        margin: 0 auto;
+        color: rgba(23, 23, 23, 0.56);
+        font-size: 16px;
+        font-weight: 750;
+        line-height: 1.5;
+        text-align: center;
+      }
+
+      .introText strong {
+        color: rgba(23, 23, 23, 0.76);
+      }
+
+      .start {
+        display: inline-flex;
+        width: 100%;
+        height: 48px;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: auto;
+        border: 0;
+        border-radius: 999px;
+        background: #171717;
+        color: #fff;
+        cursor: pointer;
+        font-size: 16px;
+        font-weight: 850;
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
+      }
+
+      .start:disabled {
+        cursor: default;
+        opacity: 0.65;
+      }
+
+      .center {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+      }
+
+      .loader {
+        width: 54px;
+        height: 54px;
+        margin-top: 32px;
+        animation: spin 900ms linear infinite;
+        border: 8px solid rgba(17, 17, 17, 0.04);
+        border-top-color: var(--ai360-loader);
+        border-radius: 999px;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .muted {
+        color: rgba(23, 23, 23, 0.48);
+        font-size: 15px;
+        font-weight: 650;
+      }
+
+      .liveBody {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 12px;
+        overflow: hidden;
+        padding: 18px;
+      }
+
+      .chatPanel {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid rgba(17, 24, 39, 0.09);
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+        padding: 12px;
+      }
+
+      .chatHead {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 14px;
+        font-weight: 850;
+      }
+
+      .chatHead span:last-child {
+        overflow: hidden;
+        color: rgba(23, 23, 23, 0.45);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .messages {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 8px;
+        overflow: auto;
+        margin-top: 10px;
+        border: 1px solid rgba(17, 24, 39, 0.08);
+        border-radius: 12px;
+        background: rgba(17, 17, 17, 0.02);
+        padding: 8px;
+      }
+
+      .msg {
+        max-width: 88%;
+        border: 1px solid rgba(17, 24, 39, 0.08);
+        border-radius: 10px;
+        padding: 8px 10px;
+        color: #171717;
+        font-size: 12px;
+        line-height: 1.35;
+        white-space: pre-wrap;
+      }
+
+      .msg .label {
+        display: block;
+        margin-bottom: 4px;
+        color: rgba(23, 23, 23, 0.42);
+        font-size: 10px;
+        font-weight: 850;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+
+      .msg.user {
+        align-self: flex-end;
+        background: rgba(63, 101, 45, 0.1);
+      }
+
+      .msg.agent {
+        align-self: flex-start;
+        background: rgba(17, 17, 17, 0.05);
+      }
+
+      .msg.system,
+      .msg.transcript {
+        align-self: center;
+        max-width: 100%;
+        background: #fff;
+        color: rgba(23, 23, 23, 0.58);
+      }
+
+      .callFooter {
+        flex: 0 0 auto;
+        text-align: center;
+      }
+
+      .liveTitle {
+        color: rgba(23, 23, 23, 0.6);
+        font-size: 14px;
+        font-weight: 750;
+      }
+
+      .status {
+        margin-top: 3px;
+        color: rgba(23, 23, 23, 0.42);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .hangup {
+        position: relative;
+        display: inline-flex;
+        width: 80px;
+        height: 80px;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 999px;
+        background: #ef4444;
+        color: #fff;
+        cursor: pointer;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+        transition: transform 200ms ease;
+      }
+
+      .hangup:active {
+        transform: scale(0.95);
+      }
+
+      .endCallPulse {
+        position: relative;
+        display: inline-flex;
+        margin-top: 14px;
+      }
+
+      .endCallPulse::before {
+        position: absolute;
+        inset: -16px;
+        animation: endCallPing 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+        border-radius: 999px;
+        background: #ef4444;
+        content: "";
+        opacity: 0.25;
+      }
+
+      @keyframes endCallPing {
+        75%,
+        100% {
+          transform: scale(1.7);
+          opacity: 0;
+        }
+      }
+
+      .errorTitle {
+        max-width: 280px;
+        color: rgba(23, 23, 23, 0.72);
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.35;
+      }
+
+      .errorClose {
+        position: absolute;
+        top: 16px;
+        right: 16px;
+        color: #171717;
+      }
+
+      .errorClose:hover {
+        background: rgba(17, 17, 17, 0.08);
+      }
+
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="widget">
+      <section id="introView">
+        <div class="introHeader">
+          <button class="close" id="closeIntro" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <div class="introIcon" id="introPhoneIcon"></div>
+          <div class="introTitle">Prefer to Talk? 👋</div>
+          <div class="introSub">Click here to call our AI assistant</div>
+        </div>
+        <div class="introBody">
+          <div class="micBadge" id="introMicIcon"></div>
+          <p class="introText">Our AI agent <strong id="introAgentName">Agent</strong> is ready to assist you over a voice call.</p>
+          <button class="start" id="startCall" type="button">
+            <span id="startPhoneIcon"></span>
+            Start conversation
+          </button>
+        </div>
+      </section>
+
+      <section id="callView" class="hidden">
+        <div class="topbar">
+          <div class="topbarTitle" id="callTitle">Talk to Agent</div>
+          <div class="topbarControls">
+            <button class="close" id="minimizeCall" type="button" aria-label="Minimize">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+                <path d="M6 12h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button class="close" id="closeCall" type="button" aria-label="Close and end call">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="liveBody" id="liveBody">
+          <div class="center" id="connectingPanel">
+            <div class="muted">Connecting to Agent...</div>
+            <div class="loader"></div>
+            <div class="status" id="connectingStatus">Please wait...</div>
+          </div>
+          <section class="chatPanel hidden" id="chatPanel">
+            <div class="chatHead">
+              <span>Transcript</span>
+              <span>Voice is live</span>
+            </div>
+            <div class="messages" id="messages"></div>
+          </section>
+          <div class="callFooter hidden" id="callFooter">
+            <div class="liveTitle">Call is live</div>
+            <div class="status" id="callStatus">Connected.</div>
+            <div class="endCallPulse">
+              <button class="hangup" id="hangup" type="button" aria-label="End call">
+                <svg viewBox="0 0 24 24" width="32" height="32" fill="none" aria-hidden="true">
+                  <path d="M8 13.4783L8 12.8618C8 12.8618 8 11.3964 12 11.3964C16 11.3964 16 12.8618 16 12.8618V13.2501C16 14.2065 16.7227 15.0193 17.7004 15.1626L19.7004 15.4557C20.9105 15.633 22 14.7268 22 13.5431V11.4184C22 10.8314 21.8162 10.2543 21.3703 9.85613C20.2296 8.83744 17.4208 7.00012 12 7.00012C6.25141 7.00012 3.44027 9.58281 2.44083 10.789C2.1247 11.1706 2 11.6526 2 12.1416L2 14.0645C2 15.3625 3.29561 16.2921 4.57997 15.9157L6.57997 15.3296C7.42329 15.0824 8 14.3306 8 13.4783Z" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="center hidden" id="errorView">
+        <button class="close errorClose" id="closeError" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+        <div class="errorTitle" id="errorText">There is some technical issue. Please try again.</div>
+      </section>
+      <div id="audioSink" class="hidden"></div>
+    </main>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var widgetKey = params.get("key") || "";
+        var parentOrigin = params.get("parentOrigin") || document.referrer || "";
+        var LIVEKIT_CLIENT_URL = "/embed/vendor/livekit/livekit-client.esm.mjs";
+        var CALL_CHAT_TOPIC = "captek.chat";
+        var TECHNICAL_ERROR = "There is some technical issue. Please try again.";
+        var INACTIVE_ERROR = "The AI call widget is either inactive or not authorized.";
+        var textDecoder = new TextDecoder();
+        var livekitModulePromise = null;
+        var room = null;
+        var micTrack = null;
+        var callRequestId = 0;
+        var currentAgent = { name: "Agent", themeColor: "#171717", loaderColor: "#171717" };
+        var activeMessageIds = {};
+
+        var introView = document.getElementById("introView");
+        var callView = document.getElementById("callView");
+        var errorView = document.getElementById("errorView");
+        var errorText = document.getElementById("errorText");
+        var introAgentName = document.getElementById("introAgentName");
+        var callTitle = document.getElementById("callTitle");
+        var startCallButton = document.getElementById("startCall");
+        var connectingPanel = document.getElementById("connectingPanel");
+        var connectingStatus = document.getElementById("connectingStatus");
+        var chatPanel = document.getElementById("chatPanel");
+        var callFooter = document.getElementById("callFooter");
+        var callStatus = document.getElementById("callStatus");
+        var messages = document.getElementById("messages");
+        var audioSink = document.getElementById("audioSink");
+        var closeIntroButton = document.getElementById("closeIntro");
+        var closeCallButton = document.getElementById("closeCall");
+        var closeErrorButton = document.getElementById("closeError");
+
+        function setCloseButtonsHidden(hidden) {
+          closeIntroButton.hidden = Boolean(hidden);
+          closeCallButton.hidden = Boolean(hidden);
+          closeErrorButton.hidden = Boolean(hidden);
+        }
+
+        function phoneIcon(size) {
+          return (
+            '<svg width="' + size + '" height="' + size + '" viewBox="0 0 40 40" fill="none" aria-hidden="true"><g>' +
+            '<path d="M31.1423 23.2713L29.2041 22.1896C27.455 21.2135 25.1604 21.6053 23.6229 23.1428C23.6229 23.1429 21.758 25.0076 18.3768 21.6265C14.9961 18.2458 16.8599 16.3809 16.8605 16.3803C18.3979 14.8428 18.7898 12.5483 17.8136 10.7992L16.7319 8.86093C15.2579 6.21971 11.5539 5.90779 9.23228 8.22937C7.83728 9.62437 6.75181 11.3333 6.68019 13.2225C6.55963 16.4027 7.36448 21.8035 12.7821 27.2211C18.1997 32.6388 23.6006 33.4436 26.7808 33.3231C28.6699 33.2514 30.3789 32.166 31.7739 30.771C34.0955 28.4494 33.7835 24.7454 31.1423 23.2713Z" fill="currentColor"/>' +
+            '<path d="M36.8643 17.9002C37.5458 17.7899 38.0081 17.1456 37.8978 16.4642C37.8897 16.422 37.8643 16.2863 37.8485 16.2151C37.8168 16.0729 37.7681 15.8745 37.696 15.6272C37.552 15.1326 37.3146 14.4416 36.9344 13.6122C36.1731 11.9517 34.8415 9.74205 32.5485 7.44905C30.2555 5.15605 28.0458 3.82437 26.3853 3.06312C25.5559 2.68289 24.8649 2.44555 24.3703 2.30148C24.123 2.22943 23.9246 2.18067 23.7824 2.149C23.7113 2.13316 23.6542 2.12159 23.612 2.11352L23.56 2.10393C22.8785 1.9936 22.2076 2.45168 22.0973 3.13317C21.9873 3.8127 22.4473 4.45287 23.1256 4.56591C23.1438 4.56939 23.1928 4.57894 23.2389 4.58922C23.3312 4.60978 23.4776 4.64535 23.6712 4.70174C24.0584 4.81452 24.634 5.01041 25.3434 5.33567C26.7606 5.98539 28.7176 7.15372 30.7807 9.21682C32.8438 11.2799 34.0121 13.2369 34.6618 14.6541C34.9871 15.3635 35.183 15.9391 35.2958 16.3263C35.3522 16.5199 35.408 16.7632 35.4286 16.8555C35.5416 17.5338 36.1848 18.0102 36.8643 17.9002Z" fill="currentColor"/>' +
+            '<path fill-rule="evenodd" clip-rule="evenodd" d="M31.1152 17.5231C31.779 17.3335 32.1634 16.6416 31.9737 15.9778L30.7718 16.3212L31.9737 15.9778L31.9707 15.9673L31.9566 15.9214C31.9485 15.8963 31.9381 15.8649 31.9248 15.8275C31.8982 15.7526 31.8604 15.6537 31.8084 15.5323C31.7044 15.2895 31.5437 14.9578 31.3025 14.5502C30.8197 13.7345 30.0177 12.6208 28.7094 11.3125C27.4012 10.0043 26.2875 9.20229 25.4717 8.71949C25.0642 8.4783 24.7324 8.3176 24.4896 8.21354C24.3683 8.16154 24.2694 8.12376 24.1945 8.0972C24.1571 8.08393 24.1257 8.07346 24.1006 8.06542L24.0676 8.05515L24.0547 8.05129L24.0442 8.04824C23.3804 7.85859 22.6885 8.24295 22.4989 8.90675C22.3108 9.5649 22.6871 10.2507 23.3405 10.4471L23.3585 10.4533C23.3835 10.4622 23.4328 10.4805 23.5048 10.5114C23.6487 10.5731 23.8841 10.6849 24.1984 10.8709C24.8263 11.2425 25.7751 11.9137 26.9417 13.0803C28.1083 14.2469 28.7794 15.1956 29.1511 15.8236C29.3371 16.1379 29.4489 16.3733 29.5106 16.5171C29.5414 16.5892 29.5598 16.6385 29.5687 16.6635L29.5749 16.6815C29.7713 17.3349 30.4571 17.7112 31.1152 17.5231Z" fill="currentColor"/>' +
+            "</g></svg>"
+          );
+        }
+
+        function micIcon() {
+          return '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M4 9C4.41421 9 4.75 9.33579 4.75 9.75V10.75C4.75 14.7541 7.99594 18 12 18C16.0041 18 19.25 14.7541 19.25 10.75V9.75C19.25 9.33579 19.5858 9 20 9C20.4142 9 20.75 9.33579 20.75 9.75V10.75C20.75 15.3298 17.2314 19.0879 12.75 19.4683V21.75C12.75 22.1642 12.4142 22.5 12 22.5C11.5858 22.5 11.25 22.1642 11.25 21.75V19.4683C6.7686 19.0879 3.25 15.3298 3.25 10.75V9.75C3.25 9.33579 3.58579 9 4 9Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C8.82436 2 6.25 4.57436 6.25 7.75V10.75C6.25 13.9256 8.82436 16.5 12 16.5C15.1756 16.5 17.75 13.9256 17.75 10.75V7.75C17.75 4.57436 15.1756 2 12 2ZM14 11.5C14.4142 11.5 14.75 11.1642 14.75 10.75C14.75 10.3358 14.4142 10 14 10H10C9.58579 10 9.25 10.3358 9.25 10.75C9.25 11.1642 9.58579 11.5 10 11.5H14ZM13.75 7.75C13.75 8.16421 13.4142 8.5 13 8.5H11C10.5858 8.5 10.25 8.16421 10.25 7.75C10.25 7.33579 10.5858 7 11 7H13C13.4142 7 13.75 7.33579 13.75 7.75Z" fill="currentColor"/></svg>';
+        }
+
+        function setView(view) {
+          introView.classList.toggle("hidden", view !== "intro");
+          callView.classList.toggle("hidden", view !== "call");
+          errorView.classList.toggle("hidden", view !== "error");
+        }
+
+        function setAgent(payload) {
+          if (!payload || !payload.agent) return;
+          currentAgent = {
+            name: payload.agent.name || "Agent",
+            themeColor: payload.agent.themeColor || "#171717",
+            loaderColor: payload.agent.loaderColor || "#171717"
+          };
+          introAgentName.textContent = currentAgent.name;
+          setCloseButtonsHidden(payload.hideCloseButton === true);
+          callTitle.textContent = "Talk to " + currentAgent.name;
+          document.documentElement.style.setProperty("--ai360-theme", currentAgent.themeColor);
+          document.documentElement.style.setProperty("--ai360-loader", currentAgent.loaderColor);
+        }
+
+        function notifyAvailability(available, payload) {
+          window.parent.postMessage(
+            {
+              type: "ai360:availability",
+              available: Boolean(available),
+              agent: payload && payload.agent ? payload.agent : null
+            },
+            "*"
+          );
+        }
+
+        function notifyCallState(active) {
+          window.parent.postMessage({ type: "ai360:call-state", active: Boolean(active) }, "*");
+        }
+
+        function showError(text) {
+          errorText.textContent = text || TECHNICAL_ERROR;
+          setView("error");
+        }
+
+        function configureSession(startCall) {
+          if (!widgetKey) {
+            showError("Widget is not configured.");
+            notifyAvailability(false, null);
+            return Promise.reject(new Error("missing_widget_key"));
+          }
+
+          return fetch("/api/embed/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ widgetKey: widgetKey, parentOrigin: parentOrigin, mode: "call", startCall: startCall === true })
+          })
+            .then(function (response) {
+              return response.json().catch(function () {
+                return {};
+              }).then(function (payload) {
+                if (!response.ok) {
+                  var error = new Error(payload.error === "Widget is not available." ? INACTIVE_ERROR : payload.error || "session_failed");
+                  error.payload = payload;
+                  throw error;
+                }
+                return payload;
+              });
+            })
+            .then(function (payload) {
+              setAgent(payload);
+              if (payload.available === false) {
+                notifyAvailability(false, payload);
+                showError(INACTIVE_ERROR);
+                if (startCall) {
+                  var unavailableError = new Error(INACTIVE_ERROR);
+                  unavailableError.payload = payload;
+                  throw unavailableError;
+                }
+                return payload;
+              }
+              notifyAvailability(true, payload);
+              return payload;
+            })
+            .catch(function (error) {
+              notifyAvailability(false, error && error.payload ? error.payload : null);
+              showError(error && error.message && error.message !== "session_failed" ? error.message : TECHNICAL_ERROR);
+              throw error;
+            });
+        }
+
+        function loadLiveKitClient() {
+          if (!livekitModulePromise) {
+            livekitModulePromise = import(LIVEKIT_CLIENT_URL);
+          }
+          return livekitModulePromise;
+        }
+
+        function labelForRole(role) {
+          if (role === "user") return "You";
+          if (role === "agent") return "Agent";
+          if (role === "transcript") return "Transcript";
+          return "System";
+        }
+
+        function addMessage(role, text, id, pending) {
+          var clean = String(text || "").trim();
+          if (!clean) return null;
+          var existing = id ? activeMessageIds[id] : null;
+          if (existing) {
+            existing.querySelector(".body").textContent = clean + (pending ? "|" : "");
+            messages.scrollTop = messages.scrollHeight;
+            return existing;
+          }
+
+          var item = document.createElement("div");
+          item.className = "msg " + role;
+          item.innerHTML = '<span class="label">' + labelForRole(role) + '</span><span class="body"></span>';
+          item.querySelector(".body").textContent = clean + (pending ? "|" : "");
+          if (id) activeMessageIds[id] = item;
+          messages.appendChild(item);
+          messages.scrollTop = messages.scrollHeight;
+          return item;
+        }
+
+        function attachRemoteAudio(track) {
+          if (!track || track.kind !== "audio") return;
+          var element = track.attach();
+          element.autoplay = true;
+          audioSink.appendChild(element);
+        }
+
+        function handleCallData(payload, participant, topic) {
+          if (topic !== CALL_CHAT_TOPIC) return;
+          var message;
+          try {
+            message = JSON.parse(textDecoder.decode(payload));
+          } catch (error) {
+            return;
+          }
+          if (message.type === "assistant_status") {
+            addMessage("system", message.message || "Agent is responding...");
+            return;
+          }
+          if (message.type === "assistant_message") {
+            addMessage("agent", message.text || "");
+            return;
+          }
+          if (message.type === "user_message" && room && participant && participant.identity !== room.localParticipant.identity) {
+            addMessage("user", message.text || "");
+          }
+        }
+
+        function transcriptionSourceId(segment, participant) {
+          return segment.id || ((participant && participant.identity) || "participant") + "-active-transcription";
+        }
+
+        function handleTranscription(segments, participant) {
+          var kind = String((participant && participant.kind) || "");
+          var identity = String((participant && participant.identity) || "");
+          var isAgent = kind === "agent" || identity.indexOf("agent-") === 0;
+          (segments || []).forEach(function (segment) {
+            var text = segment.text || segment.finalText || "";
+            if (!text) return;
+            addMessage(isAgent ? "agent" : "transcript", text, transcriptionSourceId(segment, participant), segment.final === false);
+          });
+        }
+
+        function setLiveUi(connected, status) {
+          connectingPanel.classList.toggle("hidden", connected);
+          chatPanel.classList.toggle("hidden", !connected);
+          callFooter.classList.toggle("hidden", !connected);
+          callStatus.textContent = status || (connected ? "Connected." : "Please wait...");
+          connectingStatus.textContent = status || "Please wait...";
+        }
+
+        function resetCallState() {
+          activeMessageIds = {};
+          messages.innerHTML = "";
+          startCallButton.disabled = false;
+          setLiveUi(false, "Please wait...");
+          setView("intro");
+          notifyCallState(false);
+        }
+
+        function hideFrame() {
+          window.parent.postMessage({ type: "ai360:close" }, "*");
+        }
+
+        function stopCall(closeFrame, resetState, cancelPending) {
+          if (cancelPending !== false) callRequestId += 1;
+          var activeRoom = room;
+          try {
+            if (micTrack && activeRoom && activeRoom.localParticipant && activeRoom.localParticipant.unpublishTrack) {
+              activeRoom.localParticipant.unpublishTrack(micTrack);
+            }
+            if (micTrack && micTrack.stop) micTrack.stop();
+          } catch (error) {
+            // Ignore cleanup failures.
+          }
+          try {
+            if (activeRoom) activeRoom.disconnect();
+          } catch (error) {
+            // Ignore disconnect failures.
+          }
+          room = null;
+          micTrack = null;
+          audioSink.replaceChildren();
+          if (resetState) resetCallState();
+          if (closeFrame) hideFrame();
+        }
+
+        function callCancelled() {
+          return new Error("call_cancelled");
+        }
+
+        function ensureCurrentCall(requestId, callRoom) {
+          if (requestId !== callRequestId || room !== callRoom) {
+            throw callCancelled();
+          }
+        }
+
+        function startCall() {
+          startCallButton.disabled = true;
+          stopCall(false, false, false);
+          var requestId = ++callRequestId;
+          notifyCallState(true);
+          setView("call");
+          setLiveUi(false, "Please wait...");
+          messages.innerHTML = "";
+          activeMessageIds = {};
+
+          Promise.all([configureSession(true), loadLiveKitClient()])
+            .then(function (results) {
+              if (requestId !== callRequestId) throw callCancelled();
+              var payload = results[0];
+              var livekit = results[1];
+              var call = payload.call || {};
+              if (payload.available === false) throw new Error(INACTIVE_ERROR);
+              if (!call.url || !call.token) throw new Error(TECHNICAL_ERROR);
+
+              var Room = livekit.Room;
+              var RoomEvent = livekit.RoomEvent;
+              var createLocalAudioTrack = livekit.createLocalAudioTrack;
+              var callRoom = new Room({ adaptiveStream: true, dynacast: true });
+              room = callRoom;
+
+              callRoom.on(RoomEvent.TrackSubscribed, attachRemoteAudio);
+              callRoom.on(RoomEvent.TrackUnsubscribed, function (track) {
+                track.detach().forEach(function (element) {
+                  element.remove();
+                });
+              });
+              callRoom.on(RoomEvent.DataReceived, handleCallData);
+              callRoom.on(RoomEvent.TranscriptionReceived, handleTranscription);
+              callRoom.on(RoomEvent.ChatMessage, function (message, participant) {
+                if (participant && room && participant.identity === room.localParticipant.identity) return;
+                addMessage(participant && participant.kind === "agent" ? "agent" : "user", message.message || "");
+              });
+              callRoom.on(RoomEvent.ParticipantConnected, function (participant) {
+                if (room !== callRoom) return;
+                setLiveUi(true, ((participant && (participant.name || participant.identity)) || "Participant") + " joined.");
+              });
+              callRoom.on(RoomEvent.Disconnected, function () {
+                if (room !== callRoom) return;
+                callRequestId += 1;
+                room = null;
+                micTrack = null;
+                audioSink.replaceChildren();
+                resetCallState();
+              });
+
+              return callRoom.connect(call.url, call.token, { autoSubscribe: true }).then(function () {
+                ensureCurrentCall(requestId, callRoom);
+                addMessage("system", "Connected. Voice is live.");
+                setLiveUi(false, "Microphone permission requested...");
+                return createLocalAudioTrack({
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true
+                });
+              }).then(function (track) {
+                if (requestId !== callRequestId || room !== callRoom) {
+                  if (track && track.stop) track.stop();
+                  throw callCancelled();
+                }
+                micTrack = track;
+                return callRoom.localParticipant.publishTrack(track);
+              }).then(function () {
+                ensureCurrentCall(requestId, callRoom);
+              });
+            })
+            .then(function () {
+              setLiveUi(true, "Connected. Speak to test the agent.");
+            })
+            .catch(function (error) {
+              if (error && error.message === "call_cancelled") return;
+              stopCall(false, true);
+              showError(error && error.message === INACTIVE_ERROR ? INACTIVE_ERROR : TECHNICAL_ERROR);
+            })
+            .finally(function () {
+              startCallButton.disabled = false;
+            });
+        }
+
+        document.getElementById("introPhoneIcon").innerHTML = phoneIcon(40);
+        document.getElementById("startPhoneIcon").innerHTML = phoneIcon(20);
+        document.getElementById("introMicIcon").innerHTML = micIcon();
+        closeIntroButton.addEventListener("click", function () {
+          stopCall(true, true);
+        });
+        document.getElementById("minimizeCall").addEventListener("click", function () {
+          hideFrame();
+        });
+        closeCallButton.addEventListener("click", function () {
+          stopCall(true, true);
+        });
+        closeErrorButton.addEventListener("click", function () {
+          stopCall(true, true);
+        });
+        document.getElementById("hangup").addEventListener("click", function () {
+          stopCall(false, true);
+        });
+        startCallButton.addEventListener("click", startCall);
+
+        window.addEventListener("message", function (event) {
+          if (!event.data || event.data.type !== "ai360:end-call") return;
+          stopCall(false, true);
+        });
+
+        configureSession(false).then(function (payload) {
+          if (payload && payload.available !== false) setView("intro");
+        }).catch(function () {
+          // The error view is already visible.
+        });
+      })();
+    </script>
+  </body>
+</html>

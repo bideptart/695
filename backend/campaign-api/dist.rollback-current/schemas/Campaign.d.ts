@@ -1,0 +1,15 @@
+import Joi from "joi";
+export declare const paginationSchema: Joi.ObjectSchema<any>;
+export declare const campaignListValidation: Joi.ObjectSchema<any>;
+export declare const campaignGlobalSearchValidation: Joi.ObjectSchema<any>;
+export declare const upsertCampaignValidation: Joi.ObjectSchema<any>;
+export declare const deleteCampaignValidation: Joi.ObjectSchema<any>;
+export declare const campaignDetailByIdValidation: Joi.ObjectSchema<any>;
+export declare const changeStateValidation: Joi.ObjectSchema<any>;
+export declare const randomLeadValidation: Joi.ObjectSchema<any>;
+export declare const memberCampaignListValidation: Joi.ObjectSchema<any>;
+export declare const memberCampaignLeadListValidation: Joi.ObjectSchema<any>;
+export declare const validateAssignedLeadValidation: Joi.ObjectSchema<any>;
+export declare const activeCampaignListValidation: Joi.ObjectSchema<any>;
+export declare const retryCallLogListValidation: Joi.ObjectSchema<any>;
+export declare const contactActivityNoteSave: Joi.ObjectSchema<any>;

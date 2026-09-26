@@ -1,0 +1,138 @@
+{
+  "speaker": [
+    {
+      "id": 22000000,
+      "speaker": "Neel Sahani",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "uniqueId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "userName": "Neel Sahani",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788936098766,
+        "number": "7242",
+        "extension": "7242",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:41:42.777Z",
+      "end_time": "2026-09-09T06:41:42.777Z",
+      "text": "calendar",
+      "sipCallId": "9kp6o6kobaklgp57t7me",
+      "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+      "calledUniqueId": "7f674e42-81e9-4252-9565-9bd66b48de99",
+      "user": "7242",
+      "webuser": "7242",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 116400000,
+      "speaker": "Neel Sahani",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "uniqueId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "userName": "Neel Sahani",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788936098766,
+        "number": "7242",
+        "extension": "7242",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:41:54.177Z",
+      "end_time": "2026-09-09T06:41:54.177Z",
+      "text": "hello",
+      "sipCallId": "9kp6o6kobaklgp57t7me",
+      "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+      "calledUniqueId": "7f674e42-81e9-4252-9565-9bd66b48de99",
+      "user": "7242",
+      "webuser": "7242",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 113600000,
+      "speaker": "Neel Sahani",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "uniqueId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "userName": "Neel Sahani",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788936098766,
+        "number": "7242",
+        "extension": "7242",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:41:54.478Z",
+      "end_time": "2026-09-09T06:41:54.478Z",
+      "text": "hello hello hello",
+      "sipCallId": "9kp6o6kobaklgp57t7me",
+      "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+      "calledUniqueId": "7f674e42-81e9-4252-9565-9bd66b48de99",
+      "user": "7242",
+      "webuser": "7242",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 62800000,
+      "speaker": "Neel Sahani",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "uniqueId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+        "userName": "Neel Sahani",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788936098766,
+        "number": "7242",
+        "extension": "7242",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-09T06:41:55.179Z",
+      "end_time": "2026-09-09T06:41:55.179Z",
+      "text": "hello hello hello hello",
+      "sipCallId": "9kp6o6kobaklgp57t7me",
+      "callId": "d715788f-5e71-43ec-bd15-bcddcff3df40",
+      "calledUniqueId": "7f674e42-81e9-4252-9565-9bd66b48de99",
+      "user": "7242",
+      "webuser": "7242",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Neel Sahani\":9}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

@@ -1,0 +1,138 @@
+{
+  "speaker": [
+    {
+      "id": 4300000,
+      "speaker": "Test User2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "da1c7993-0802-4f5e-a0e5-9927b282b6b5",
+        "uniqueId": "da1c7993-0802-4f5e-a0e5-9927b282b6b5",
+        "userName": "Test User2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789044139685,
+        "number": "6031",
+        "extension": "6031",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:42:24.827Z",
+      "end_time": "2026-09-10T12:42:24.827Z",
+      "text": "hello hello babu",
+      "sipCallId": "pabp67glitrk1sq95qub",
+      "callId": "da1c7993-0802-4f5e-a0e5-9927b282b6b5",
+      "calledUniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "user": "6031",
+      "webuser": "6031",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 5100000,
+      "speaker": "T5 - samarth More",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "uniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "userName": "T5 - samarth More",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789044139685,
+        "number": "+919819597946",
+        "extension": "+919819597946",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:42:22.683Z",
+      "end_time": "2026-09-10T12:42:22.683Z",
+      "text": "electronic",
+      "sipCallId": "pabp67glitrk1sq95qub",
+      "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "calledUniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "user": "6031",
+      "webuser": "77701919819597946",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 50000000,
+      "speaker": "T5 - samarth More",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "uniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "userName": "T5 - samarth More",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789044139685,
+        "number": "+919819597946",
+        "extension": "+919819597946",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:42:26.789Z",
+      "end_time": "2026-09-10T12:42:26.789Z",
+      "text": "OK",
+      "sipCallId": "pabp67glitrk1sq95qub",
+      "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "calledUniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "user": "6031",
+      "webuser": "77701919819597946",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 48800000,
+      "speaker": "T5 - samarth More",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "uniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+        "userName": "T5 - samarth More",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1789044139685,
+        "number": "+919819597946",
+        "extension": "+919819597946",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T12:42:28.203Z",
+      "end_time": "2026-09-10T12:42:28.203Z",
+      "text": "OK televise telecom",
+      "sipCallId": "pabp67glitrk1sq95qub",
+      "callId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "calledUniqueId": "cebc6e9c-49ae-4d94-b194-5bf773c9b8ed",
+      "user": "6031",
+      "webuser": "77701919819597946",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Test User2\":3,\"T5 - samarth More\":5}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

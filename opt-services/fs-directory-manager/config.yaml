@@ -1,0 +1,8 @@
+mysql_dsn: "mcmuser:hOTdsu3fRtyNiS5MuLUBsgZsax8Honfp@tcp(127.0.0.1:3306)/mycountrymobile_db"
+base_domain: "mycountrymobile.com"
+http_listen_addr: "localhost:9001"
+templates_directory: "/opt/fs-directory-manager/templates"
+log_level: "debug"
+mongodb_database: "mycountrymobile_db"
+mongodb_uri: "mongodb://doadmin:90X253xWY6p47TCv@127.0.0.1:27017/?authSource=admin"
+nats_url: "127.0.0.1:4222"

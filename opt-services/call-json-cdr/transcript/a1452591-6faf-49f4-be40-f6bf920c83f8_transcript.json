@@ -1,0 +1,110 @@
+{
+  "speaker": [
+    {
+      "id": 181700000,
+      "speaker": "Saurabh Powar",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "uniqueId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "userName": "Saurabh Powar",
+        "domain": "1785223442786.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788786185792,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T13:03:37.495Z",
+      "end_time": "2026-09-07T13:03:37.495Z",
+      "text": "hello",
+      "sipCallId": "tckvlj4kmc3t80puadeu",
+      "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+      "calledUniqueId": "a1452591-6faf-49f4-be40-f6bf920c83f8",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785223442786.mycountrymobile.com",
+      "company_uuid": "d1718d40-d53f-40c9-b0a1-dc4e8c220ea8",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 341300000,
+      "speaker": "Saurabh Powar",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "uniqueId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "userName": "Saurabh Powar",
+        "domain": "1785223442786.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788786185792,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T13:03:53.378Z",
+      "end_time": "2026-09-07T13:03:53.378Z",
+      "text": "i",
+      "sipCallId": "tckvlj4kmc3t80puadeu",
+      "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+      "calledUniqueId": "a1452591-6faf-49f4-be40-f6bf920c83f8",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785223442786.mycountrymobile.com",
+      "company_uuid": "d1718d40-d53f-40c9-b0a1-dc4e8c220ea8",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 339300000,
+      "speaker": "Saurabh Powar",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "uniqueId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+        "userName": "Saurabh Powar",
+        "domain": "1785223442786.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788786185792,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T13:03:56.882Z",
+      "end_time": "2026-09-07T13:03:56.882Z",
+      "text": "i'm still unable to hear travelers from platform",
+      "sipCallId": "tckvlj4kmc3t80puadeu",
+      "callId": "fd014eb1-1c2a-4699-95f4-a2eba6cd0d37",
+      "calledUniqueId": "a1452591-6faf-49f4-be40-f6bf920c83f8",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785223442786.mycountrymobile.com",
+      "company_uuid": "d1718d40-d53f-40c9-b0a1-dc4e8c220ea8",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Saurabh Powar\":10}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

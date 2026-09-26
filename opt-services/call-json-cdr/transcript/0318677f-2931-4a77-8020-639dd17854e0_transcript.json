@@ -1,0 +1,82 @@
+{
+  "speaker": [
+    {
+      "id": 27500000,
+      "speaker": "Johnny Doe",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+        "uniqueId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+        "userName": "Johnny Doe",
+        "domain": "1785763754765.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789039762638,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T11:29:28.685Z",
+      "end_time": "2026-09-10T11:29:28.685Z",
+      "text": "the connector",
+      "sipCallId": "cu4d7blsu3ssfba39kl0",
+      "callId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+      "calledUniqueId": "0318677f-2931-4a77-8020-639dd17854e0",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785763754765.mycountrymobile.com",
+      "company_uuid": "1cd65ae8-e662-4412-938f-8c49ae63686b",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 25900000,
+      "speaker": "Johnny Doe",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+        "uniqueId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+        "userName": "Johnny Doe",
+        "domain": "1785763754765.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789039762638,
+        "number": "1000",
+        "extension": "1000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T11:29:27.483Z",
+      "end_time": "2026-09-10T11:29:27.483Z",
+      "text": "connector",
+      "sipCallId": "cu4d7blsu3ssfba39kl0",
+      "callId": "ac5c8bee-137d-4a21-b10f-b4b5e432492d",
+      "calledUniqueId": "0318677f-2931-4a77-8020-639dd17854e0",
+      "user": "1000",
+      "webuser": "1000",
+      "domain": "1785763754765.mycountrymobile.com",
+      "company_uuid": "1cd65ae8-e662-4412-938f-8c49ae63686b",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Johnny Doe\":3}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

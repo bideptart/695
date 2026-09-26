@@ -1,0 +1,11 @@
+api_key: "mcm_livekit_c0fa5153"
+api_secret: "zW5CsoNrMVW559bNUL5ZSedE2QuaKMFA5fQ26vsryT0h65Th"
+ws_url: "ws://127.0.0.1:7880"
+redis:
+  address: "127.0.0.1:6389"
+  password: "2fde4a8aabf55a535c55c60c468447dfe40e5fe28e1b59bcba7afb2a6cfa9543"
+sip_port: 6060
+rtp_port: 10000-20000
+use_external_ip: true
+logging:
+  level: info

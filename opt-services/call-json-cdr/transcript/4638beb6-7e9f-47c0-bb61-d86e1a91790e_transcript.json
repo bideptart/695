@@ -1,0 +1,110 @@
+{
+  "speaker": [
+    {
+      "id": 439000000,
+      "speaker": "Umar Ansari2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "uniqueId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "userName": "Umar Ansari2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789019275817,
+        "number": "5806",
+        "extension": "5806",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T05:48:42.714Z",
+      "end_time": "2026-09-10T05:48:42.714Z",
+      "text": "play jazz in a unified",
+      "sipCallId": "5e5vr1da87k0nluuhk09",
+      "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+      "calledUniqueId": "4638beb6-7e9f-47c0-bb61-d86e1a91790e",
+      "user": "5806",
+      "webuser": "5806",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 1553400000,
+      "speaker": "Umar Ansari2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "uniqueId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "userName": "Umar Ansari2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789019275817,
+        "number": "5806",
+        "extension": "5806",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T05:50:36.316Z",
+      "end_time": "2026-09-10T05:50:36.316Z",
+      "text": "database",
+      "sipCallId": "5e5vr1da87k0nluuhk09",
+      "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+      "calledUniqueId": "4638beb6-7e9f-47c0-bb61-d86e1a91790e",
+      "user": "5806",
+      "webuser": "5806",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 2036800000,
+      "speaker": "Umar Ansari2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "uniqueId": "47726258-d51e-4145-bce0-395d997bdb3a",
+        "userName": "Umar Ansari2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1789019275817,
+        "number": "5806",
+        "extension": "5806",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-10T05:51:22.506Z",
+      "end_time": "2026-09-10T05:51:22.506Z",
+      "text": "sense but they're doing that",
+      "sipCallId": "5e5vr1da87k0nluuhk09",
+      "callId": "47726258-d51e-4145-bce0-395d997bdb3a",
+      "calledUniqueId": "4638beb6-7e9f-47c0-bb61-d86e1a91790e",
+      "user": "5806",
+      "webuser": "5806",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Umar Ansari2\":11}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

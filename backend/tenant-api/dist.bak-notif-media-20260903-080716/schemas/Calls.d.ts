@@ -1,0 +1,12 @@
+import Joi from "joi";
+export declare const callList: Joi.ObjectSchema<any>;
+export declare const callRecordingSeen: Joi.ObjectSchema<any>;
+export declare const callVolume: Joi.ObjectSchema<any>;
+export declare const callQueueList: Joi.ObjectSchema<any>;
+export declare const callQueue: Joi.ObjectSchema<any>;
+export declare const inboundCalls: Joi.ObjectSchema<any>;
+export declare const reportAgents: Joi.ObjectSchema<any>;
+export declare const callGraph: Joi.ObjectSchema<any>;
+export declare const callScreenshotLog: Joi.ObjectSchema<any>;
+export declare const contactSearchNotes: Joi.ObjectSchema<any>;
+export declare const contactActivityNoteSave: Joi.ObjectSchema<any>;

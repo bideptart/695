@@ -1,0 +1,166 @@
+import getSequelizeInstance from "@/config/database";
+import { IvrFilesDeleteRequest, IvrFilesListRequest, IvrFilesRequest, UpdateIvrFilesRequest } from "@/interfaces/requests/IvrFilesRequest";
+import Greeting, { initGreetingModel } from "@/models/GreetingModel";
+import { HttpException } from "@/exceptions/HttpException";
+import { Op } from "sequelize";
+
+export class IvrFilesRepository {
+    static createGreeting = async (
+        tenantDbName: string,
+        tenantUserUuid: string,
+        greetingData: IvrFilesRequest,
+    ): Promise<Greeting | null> => {
+        const sequelizeInstance = getSequelizeInstance(tenantDbName);
+        const transaction = await sequelizeInstance.transaction();
+
+        // Initialize the Model with appropriate Sequelize Instance
+        const Greeting = initGreetingModel(sequelizeInstance);
+
+        try {
+            const newRingGroup = await Greeting.create(
+                {
+                    user_uuid: tenantUserUuid,
+                    name: greetingData.name,
+                    filename: greetingData.filename,
+                    duration: greetingData.duration,
+                    size: greetingData.size,
+                    type: greetingData?.type ? greetingData?.type : "greeting",
+                    is_default: (greetingData?.is_default ?? false)
+                },
+                { transaction },
+            );
+
+            // Commit the transaction
+            await transaction.commit();
+
+            return newRingGroup;
+        } catch (error) {
+            // Rollback the transaction in case of any errors
+            await transaction.rollback();
+            console.error("Error creating Greeting: ", error);
+            return null;
+        }
+    };
+
+    static updateGreeting = async (
+        tenantDbName: string,
+        tenantUserUuid: string,
+        greetingData: UpdateIvrFilesRequest,
+    ): Promise<Greeting | null | boolean> => {
+        const sequelizeInstance = getSequelizeInstance(tenantDbName);
+        const transaction = await sequelizeInstance.transaction();
+
+        // Initialize the Model with appropriate Sequelize Instance
+        const Greeting = initGreetingModel(sequelizeInstance);
+
+        try {
+            const checkGreetingExist = await Greeting.findOne({
+                where: {
+                    uuid: greetingData?.greeting_uuid
+                }
+            });
+
+            if (!checkGreetingExist) throw new HttpException(422, `Greeting does not exist`);
+
+            await Greeting.update(
+                {
+                    name: greetingData?.name
+                },
+                {
+                    where: {
+                        uuid: greetingData?.greeting_uuid
+                    }
+                }
+            )
+
+            // Commit the transaction
+            await transaction.commit();
+
+            return true;
+        } catch (error) {
+            // Rollback the transaction in case of any errors
+            await transaction.rollback();
+            throw new HttpException(422, error.message);
+        }
+    };
+
+    static greetingList = async (
+        tenantDbName: string,
+        tenantUserUuid: string,
+        greetingData: IvrFilesListRequest,
+    ): Promise<any | null> => {
+        const page = greetingData.page || 1;
+        const limit = greetingData.limit || 10;
+        const sort = greetingData?.sort
+            ? greetingData?.sort
+            : { key: "created_at", desc: true };
+        const sortBy = sort?.key || "created_at";
+        const sortOrder = sort?.desc ? "DESC" : "ASC";
+        const type = greetingData?.type ?? "all";
+        const search = greetingData?.search ?? null;
+
+        const where = {} as any;
+
+        if (type != "all") {
+            where.type = type;
+        }
+
+        if (search) {
+            where.name = { [Op.like]: `%${search}%` };
+        }
+
+        const sequelizeInstance = getSequelizeInstance(tenantDbName);
+
+        // Initialize the Model with appropriate Sequelize Instance
+        const Greeting = initGreetingModel(sequelizeInstance);
+
+        const { count, rows: greetings } = await Greeting.findAndCountAll({
+            distinct: true,
+            attributes: ["uuid", "user_uuid", "name", "filename", "duration", "size", "is_default", "type", "created_at",],
+            where,
+            limit,
+            offset: (page - 1) * limit,
+            order: [[sortBy, sortOrder]],
+        });
+
+        const totalPages = Math.ceil(count / limit);
+
+        return {
+            limit,
+            currentPage: page,
+            totalItems: count,
+            totalPages,
+            rows: greetings,
+        };
+    };
+
+    static deleteGreeting = async (
+        tenantDbName: string,
+        tenantUserUuid: string,
+        greetingData: IvrFilesDeleteRequest,
+    ): Promise<any> => {
+        const sequelizeInstance = getSequelizeInstance(tenantDbName);
+        const transaction = await sequelizeInstance.transaction();
+
+        // Initialize the Model with appropriate Sequelize Instance
+        const Greeting = initGreetingModel(sequelizeInstance);
+
+        try {
+            const deleteGreeting = await Greeting.destroy({
+                where: {
+                    uuid: greetingData?.uuid,
+                },
+            });
+
+            if (deleteGreeting > 0) {
+                await transaction.commit();
+                return deleteGreeting;
+            } else {
+                throw new HttpException(422, `No record found with the given UUID`);
+            }
+        } catch (error) {
+            await transaction.rollback();
+            throw new HttpException(422, `${error?.message}`);
+        }
+    };
+}

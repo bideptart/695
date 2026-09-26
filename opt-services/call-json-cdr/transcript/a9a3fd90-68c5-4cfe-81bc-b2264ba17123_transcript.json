@@ -1,0 +1,82 @@
+{
+  "speaker": [
+    {
+      "id": 1500000,
+      "speaker": "Unknown Contact",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "a9a3fd90-68c5-4cfe-81bc-b2264ba17123",
+        "uniqueId": "a9a3fd90-68c5-4cfe-81bc-b2264ba17123",
+        "userName": "Unknown Contact",
+        "domain": "1787995543843.mycountrymobile.com",
+        "role": "Customer",
+        "joinedAt": 1788506788735,
+        "number": "8284",
+        "extension": "8284",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-04T07:26:33.533Z",
+      "end_time": "2026-09-04T07:26:33.533Z",
+      "text": "hello OK bye OK bye",
+      "sipCallId": "g6vf84s3kr8gonpenc2q",
+      "callId": "a9a3fd90-68c5-4cfe-81bc-b2264ba17123",
+      "calledUniqueId": "a9a3fd90-68c5-4cfe-81bc-b2264ba17123",
+      "user": "2000",
+      "webuser": "9mp2ibvu",
+      "domain": "1787995543843.mycountrymobile.com",
+      "company_uuid": "e63b3249-f060-4984-aa9c-1fb1096cc088",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": false
+    },
+    {
+      "id": 17500000,
+      "speaker": "User two",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "c6024d2b-c882-4508-ba3a-8e3557b489fc",
+        "uniqueId": "c6024d2b-c882-4508-ba3a-8e3557b489fc",
+        "userName": "User two",
+        "domain": "1787995543843.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788506788735,
+        "number": "2000",
+        "extension": "2000",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-04T07:26:33.473Z",
+      "end_time": "2026-09-04T07:26:33.473Z",
+      "text": "OK but OK bye",
+      "sipCallId": "g6vf84s3kr8gonpenc2q",
+      "callId": "c6024d2b-c882-4508-ba3a-8e3557b489fc",
+      "calledUniqueId": "a9a3fd90-68c5-4cfe-81bc-b2264ba17123",
+      "user": "2000",
+      "webuser": "2000",
+      "domain": "1787995543843.mycountrymobile.com",
+      "company_uuid": "e63b3249-f060-4984-aa9c-1fb1096cc088",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": false
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Unknown Contact\":5,\"User two\":4}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

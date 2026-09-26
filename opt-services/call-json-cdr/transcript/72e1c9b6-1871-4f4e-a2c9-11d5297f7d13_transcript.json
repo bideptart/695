@@ -1,0 +1,82 @@
+{
+  "speaker": [
+    {
+      "id": 30700000,
+      "speaker": "Umar Ansari2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+        "uniqueId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+        "userName": "Umar Ansari2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788768705500,
+        "number": "5806",
+        "extension": "5806",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T08:11:50.029Z",
+      "end_time": "2026-09-07T08:11:50.029Z",
+      "text": "hello",
+      "sipCallId": "b0rnu41bd1ahm9p0ltmk",
+      "callId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+      "calledUniqueId": "72e1c9b6-1871-4f4e-a2c9-11d5297f7d13",
+      "user": "5806",
+      "webuser": "5806",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    },
+    {
+      "id": 109500000,
+      "speaker": "Umar Ansari2",
+      "speakerIndex": null,
+      "speakerDetails": {
+        "callId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+        "uniqueId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+        "userName": "Umar Ansari2",
+        "domain": "1787400463485.mycountrymobile.com",
+        "role": "Agent",
+        "joinedAt": 1788768705500,
+        "number": "5806",
+        "extension": "5806",
+        "source": "call-metadata"
+      },
+      "start_time": "2026-09-07T08:11:58.727Z",
+      "end_time": "2026-09-07T08:11:58.727Z",
+      "text": "hello hello",
+      "sipCallId": "b0rnu41bd1ahm9p0ltmk",
+      "callId": "99249b6c-e12a-4cbc-8445-512369eb26c1",
+      "calledUniqueId": "72e1c9b6-1871-4f4e-a2c9-11d5297f7d13",
+      "user": "5806",
+      "webuser": "5806",
+      "domain": "1787400463485.mycountrymobile.com",
+      "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+      "accountcode": "",
+      "sentimentMonitoringEnabled": true
+    }
+  ],
+  "speaker_word": "{\"speaker_word\":{\"Umar Ansari2\":3}}",
+  "summary": "Not enough data!",
+  "sentiment": "Not enough data!",
+  "sentiment_score": 0,
+  "sentiment_scores": {
+    "positive": 0,
+    "neutral": 0,
+    "negative": 0
+  },
+  "language": {
+    "name": "",
+    "code": "",
+    "confidence": 0
+  },
+  "csat": {
+    "score": null,
+    "label": "",
+    "reason": ""
+  },
+  "keywords": "",
+  "intent": "unknown",
+  "intent_confidence": 0
+}

@@ -1,0 +1,23 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
+const responseHelper_1 = require("../helpers/responseHelper");
+const MediaController_1 = require("../controllers/Media/MediaController");
+const PrivateCallAuth_1 = require("../middlewares/PrivateCallAuth");
+const AuthMiddleware_1 = __importDefault(require("../middlewares/AuthMiddleware"));
+const mediaRoute = express_1.default.Router();
+const { getUploadSignedUrl, getUploadSignedUrlProsody, getMediaFile, getDirectMediaFile, getDefaultMediaFile, deleteFile, getBucketSize, } = new MediaController_1.MediaController();
+mediaRoute.post("/upload/url", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
+mediaRoute.post("/direct/upload/url", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
+mediaRoute.post("/upload/url/prosody", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrlProsody));
+mediaRoute.get("/:uuid/:type/:file_name", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getMediaFile));
+mediaRoute.get("/direct/:uuid/:type/:file_name", (0, responseHelper_1.catchErrors)(getDirectMediaFile));
+mediaRoute.get("/default/:type/:file_name", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getDefaultMediaFile));
+mediaRoute.delete("/delete", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(deleteFile));
+mediaRoute.post(`/get-bucket-size`, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getBucketSize));
+// mediaRoute.post("/url", catchErrors(preAssignedUrlWasabi));
+// mediaRoute.get("/url/:uuid/:type/:filename", catchErrors(download));
+exports.default = mediaRoute;

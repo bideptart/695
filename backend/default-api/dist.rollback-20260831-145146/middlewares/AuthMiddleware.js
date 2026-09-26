@@ -1,0 +1,166 @@
+"use strict";
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+var _a;
+Object.defineProperty(exports, "__esModule", { value: true });
+const dotenv_1 = __importDefault(require("dotenv"));
+const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const Company_1 = __importDefault(require("../models/Company"));
+const DeviceSecurityModel_1 = __importDefault(require("../models/DeviceSecurityModel"));
+const User_1 = __importDefault(require("../models/User"));
+dotenv_1.default.config();
+const PLAN_RENEW_SCOPE = "PLAN_RENEW";
+const DEFAULT_MAX_CONCURRENT_LOGINS = 3;
+const MAX_CONCURRENT_LOGINS = Math.max(1, Number.parseInt(String((_a = process.env.MAX_CONCURRENT_LOGINS) !== null && _a !== void 0 ? _a : DEFAULT_MAX_CONCURRENT_LOGINS), 10) || DEFAULT_MAX_CONCURRENT_LOGINS);
+const LOGIN_LIMIT_EXCEEDED_MESSAGE = `Your session has been logged out because this account reached the ${MAX_CONCURRENT_LOGINS} active login limit.`;
+const PLAN_RENEW_ALLOWED_ROUTES = new Set([
+    "GET:/api/user/info",
+    "POST:/api/user/current-plan-detail",
+    "POST:/api/card/list",
+    "POST:/api/payment/plan-renew",
+    "POST:/api/payment/upgrade-trial-plan",
+]);
+const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    try {
+        const jwtSecret = process.env.JWT_SECRET;
+        const authHeader = req.headers.authorization;
+        if (!authHeader) {
+            return res.status(401).json({ message: "Authorization header missing" });
+        }
+        const parts = authHeader.split(" ");
+        if (parts.length !== 2 || parts[0] !== "Bearer") {
+            return res.status(401).json({ message: "Invalid token format" });
+        }
+        const token = parts[1];
+        let decoded;
+        try {
+            decoded = jsonwebtoken_1.default.verify(token, jwtSecret);
+        }
+        catch (err) {
+            return res.status(401).json({ message: `Unauthorized: ${err.message}` });
+        }
+        // ✅ CHECK: skip device check for guest
+        const isGuest = ["guest", "aiBot"].includes(decoded === null || decoded === void 0 ? void 0 : decoded.type);
+        if (!isGuest) {
+            const decodedUserUuid = String((_a = decoded === null || decoded === void 0 ? void 0 : decoded.uuid) !== null && _a !== void 0 ? _a : "").trim();
+            if (!decodedUserUuid) {
+                return res.status(401).json({ message: `Your session has been logged out. Please log in again.` });
+            }
+            const activeSessions = yield DeviceSecurityModel_1.default.findAll({
+                where: { user_uuid: decodedUserUuid },
+                attributes: ["uuid", "user_uuid", "token", "created_at"],
+                include: [
+                    {
+                        model: User_1.default,
+                        as: "user_detail",
+                        required: false,
+                        attributes: {
+                            exclude: ["auto_recharge_setting", "low_balance_settings"],
+                        },
+                        include: [
+                            {
+                                model: Company_1.default,
+                                as: "company",
+                                attributes: [
+                                    "amount",
+                                    "stripe_token",
+                                    "plan_uuid",
+                                    "db_name",
+                                    "website_uuid",
+                                    "plan_status",
+                                ],
+                                required: false,
+                            },
+                        ],
+                    },
+                ],
+                order: [["created_at", "DESC"]],
+                limit: MAX_CONCURRENT_LOGINS,
+            });
+            const deviceTokenExist = activeSessions.find((session) => { var _a; return String((_a = session === null || session === void 0 ? void 0 : session.token) !== null && _a !== void 0 ? _a : "").trim() === token; });
+            if (!deviceTokenExist) {
+                const storedSession = yield DeviceSecurityModel_1.default.findOne({
+                    where: { token },
+                    attributes: ["user_uuid"],
+                });
+                const storedSessionUserUuid = String((_b = storedSession === null || storedSession === void 0 ? void 0 : storedSession.user_uuid) !== null && _b !== void 0 ? _b : "").trim();
+                if (!storedSession || !storedSessionUserUuid || storedSessionUserUuid !== decodedUserUuid) {
+                    return res.status(401).json({ message: `Your session has been logged out. Please log in again.` });
+                }
+                return res.status(401).json({ message: LOGIN_LIMIT_EXCEEDED_MESSAGE });
+            }
+            // continue with your existing logic
+            const { access_scope } = decoded;
+            const sessionUserUuid = String((_c = deviceTokenExist === null || deviceTokenExist === void 0 ? void 0 : deviceTokenExist.user_uuid) !== null && _c !== void 0 ? _c : "").trim();
+            const user = deviceTokenExist === null || deviceTokenExist === void 0 ? void 0 : deviceTokenExist.user_detail;
+            if (!sessionUserUuid ||
+                sessionUserUuid !== decodedUserUuid ||
+                !user ||
+                !user.role ||
+                !user.company) {
+                return res.status(401).json({ message: "Un-authenticate or deleted User" });
+            }
+            // (rest of your logic unchanged...)
+            if (access_scope === PLAN_RENEW_SCOPE) {
+                const routePath = (req.originalUrl || "").split("?")[0];
+                const routeKey = `${req.method.toUpperCase()}:${routePath}`;
+                const isCompanyPlanInactive = ((_d = user === null || user === void 0 ? void 0 : user.company) === null || _d === void 0 ? void 0 : _d.plan_status) === "EXPIRED";
+                if ((user === null || user === void 0 ? void 0 : user.role) !== "ADMIN" || !isCompanyPlanInactive) {
+                    return res.status(403).json({ message: "Your account is currently restricted. Please try again later." });
+                }
+                if (!PLAN_RENEW_ALLOWED_ROUTES.has(routeKey)) {
+                    return res.status(403).json({ message: "This endpoint is not available for plan renewal token." });
+                }
+            }
+            else if ((user === null || user === void 0 ? void 0 : user.status) !== "ACTIVE") {
+                return res.status(403).json({ message: "Your account is currently restricted and cannot perform this action." });
+            }
+            else if (((_e = user === null || user === void 0 ? void 0 : user.company) === null || _e === void 0 ? void 0 : _e.plan_status) !== "ACTIVE") {
+                yield DeviceSecurityModel_1.default.destroy({
+                    where: { user_uuid: sessionUserUuid },
+                });
+                return res.status(401).json({
+                    message: "Your session has been logged out because your company plan is no longer active.",
+                });
+            }
+            let response = Object.assign(Object.assign({}, user.toJSON()), ((_g = (_f = user.toJSON()) === null || _f === void 0 ? void 0 : _f.company) !== null && _g !== void 0 ? _g : {}));
+            const domain = response === null || response === void 0 ? void 0 : response.company.db_name.replace("mcm_", "").concat((_h = process.env.DOMAIN_SUFFIX) !== null && _h !== void 0 ? _h : "").replace("@", ".");
+            response.domain = domain;
+            response.token = token;
+            response.access_scope = access_scope;
+            response.current_device_uuid = deviceTokenExist.uuid;
+            delete response["company"];
+            req.auth = response;
+            // req.auth = {
+            //     ...user.toJSON(),
+            //     token,
+            //     access_scope
+            // };
+        }
+        else {
+            const nameParts = ((decoded === null || decoded === void 0 ? void 0 : decoded.name) || "").trim().split(/\s+/).filter(Boolean);
+            const first_name = nameParts[0] || "Guest User";
+            const last_name = nameParts.slice(1).join(" ") || "";
+            req.auth = Object.assign(Object.assign({}, decoded), { first_name,
+                last_name,
+                token });
+        }
+        next();
+    }
+    catch (err) {
+        console.error("🚀 Unauthorized ~ auth ~ err:", err);
+        return res.status(401).json({ message: `Unauthorized: ${err === null || err === void 0 ? void 0 : err.message}` });
+    }
+});
+exports.default = auth;
