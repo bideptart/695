@@ -48,6 +48,8 @@ else:
         print("    app.js: could not find a require anchor - REFUSING"); sys.exit(1)
     s = s.replace(req_anchor, 'const c12mount_1 = require("./lib/c12/mount");\n' + req_anchor, 1)
     s = s.replace(site_anchor, site_anchor + '    (0, c12mount_1.mountC12)(app);\n', 1)
+    bak = app + ".bak-c12-" + __import__("time").strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(app, bak); print("    backed up app.js -> " + os.path.basename(bak))
     io.open(app, "w", encoding="utf-8", newline="").write(s)
     print("    app.js: added the require and mountC12(app) beside /api/site")
 
