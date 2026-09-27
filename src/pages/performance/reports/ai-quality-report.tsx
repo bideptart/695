@@ -9,6 +9,7 @@ import PerfStatCard from '../stat-card';
 type Range = { from: string; to: string };
 type QualityRow = {
   call_uuid: string;
+  agent_uuid?: string;
   occurred_at?: string;
   agent_name?: string;
   contact?: string;
@@ -28,25 +29,25 @@ const percent = (value: unknown) => Number.isFinite(Number(value)) ? `${Math.rou
 const score = (value: unknown) => Number.isFinite(Number(value)) ? `${Number(value).toFixed(1)} / 4` : '—';
 
 const columnsFor = (reportId: string): { head: string[]; cells: (row: QualityRow) => (string | number)[] } => {
-  const common = (row: QualityRow) => [row.occurred_at || '—', row.agent_name || 'Unassigned', row.contact || 'Unknown'];
+  const common = (row: QualityRow) => [row.occurred_at || '—', row.call_uuid || '—', row.agent_name || 'Unassigned'];
   if (reportId === 'ai-sentiment-csat') return {
-    head: ['Interaction', 'Agent', 'Contact', 'Sentiment', 'Predicted CSAT', 'Confidence'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Sentiment', 'Predicted CSAT', 'Confidence'],
     cells: (row) => [...common(row), row.sentiment || '—', score(row.predicted_csat), percent((row.confidence || 0) * 100)],
   };
   if (reportId === 'ai-escalation-risk') return {
-    head: ['Interaction', 'Agent', 'Contact', 'Escalation needed', 'Issue resolved', 'Confidence'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Escalation needed', 'Issue resolved', 'Confidence'],
     cells: (row) => [...common(row), yesNo(row.escalation_needed), yesNo(row.issue_resolved), percent((row.confidence || 0) * 100)],
   };
   if (reportId === 'ai-policy-consistency') return {
-    head: ['Interaction', 'Agent', 'Contact', 'Policy followed', 'Factually consistent', 'Confidence'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Evidenced policy followed', 'Factually consistent', 'Confidence'],
     cells: (row) => [...common(row), yesNo(row.policy_adherence), yesNo(row.factual_consistency), percent((row.confidence || 0) * 100)],
   };
   if (reportId === 'ai-interaction-tags') return {
-    head: ['Interaction', 'Agent', 'Contact', 'AI tags', 'Sentiment', 'Confidence'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'AI tags', 'Sentiment', 'Confidence'],
     cells: (row) => [...common(row), (row.tags || []).join(', ') || '—', row.sentiment || '—', percent((row.confidence || 0) * 100)],
   };
   return {
-    head: ['Interaction', 'Agent', 'Contact', 'Resolved', 'Policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Resolved', 'Evidenced policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT'],
     cells: (row) => [...common(row), yesNo(row.issue_resolved), yesNo(row.policy_adherence), yesNo(row.factual_consistency), yesNo(row.escalation_needed), row.sentiment || '—', score(row.predicted_csat)],
   };
 };
@@ -73,7 +74,7 @@ const AiQualityReport = ({ selectedRange, reportId }: { selectedRange: Range; re
     <div className="grid4">
       <PerfStatCard label="Evaluated interactions" value={String(summary.evaluated || rows.length)} />
       <PerfStatCard label="Resolved" value={percent(summary.issue_resolved_pct)} />
-      <PerfStatCard label="Policy followed" value={percent(summary.policy_adherence_pct)} />
+      <PerfStatCard label="Evidenced policy followed" value={percent(summary.policy_adherence_pct)} />
       <PerfStatCard label="Predicted CSAT" value={score(summary.avg_predicted_csat)} />
     </div>
     <div className="panel-card">

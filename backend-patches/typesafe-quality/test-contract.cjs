@@ -5,6 +5,8 @@ const route = fs.readFileSync(__dirname + '/backend/aiRoute.patch', 'utf8');
 assert(service.includes('WHERE company_uuid = ?'), 'report query must be tenant scoped');
 assert(service.includes('Authorization: `Bearer ${key}`'), 'TypeSafe bearer authentication missing');
 assert(!service.includes('transcript TEXT'), 'quality table must not store transcripts');
+assert(service.includes('agent_uuid') && service.includes('agent_name'), 'evaluation must retain authenticated agent identity');
 assert(route.includes('req.auth?.company_uuid'), 'company must come from authenticated session');
+assert(route.includes('agentUuid: String(authData.uuid'), 'agent identity must come from authenticated session');
 assert(route.includes('process.env.TYPESAFE_API_KEY'), 'optional evaluator gate missing');
 console.log('TypeSafe quality contract checks passed');

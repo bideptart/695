@@ -7,6 +7,8 @@ const TIMEOUT_MS = 25000;
 
 export type QualityEvaluation = {
     call_uuid: string;
+    agent_uuid: string | null;
+    agent_name: string | null;
     issue_resolved: boolean | null;
     policy_adherence: boolean | null;
     factual_consistency: boolean | null;
@@ -22,6 +24,8 @@ const ensureTable = async () => sequelize.query(`CREATE TABLE IF NOT EXISTS ai_q
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
  company_uuid VARCHAR(36) NOT NULL,
  call_uuid VARCHAR(64) NOT NULL,
+ agent_uuid VARCHAR(36) NULL,
+ agent_name VARCHAR(160) NULL,
  issue_resolved TINYINT(1) NULL,
  policy_adherence TINYINT(1) NULL,
  factual_consistency TINYINT(1) NULL,
@@ -50,6 +54,8 @@ const confidence = (answer: any): number | null => {
 export const evaluateCallQuality = async (input: {
     companyUuid: string;
     callUuid: string;
+    agentUuid?: string | null;
+    agentName?: string | null;
     transcript: string;
     tags?: string[];
 }): Promise<QualityEvaluation> => {
@@ -81,6 +87,8 @@ export const evaluateCallQuality = async (input: {
     const confidenceValues = ["customer_sentiment", "predicted_csat"].map((k) => confidence(answers[k])).filter((v): v is number => v !== null);
     const result: QualityEvaluation = {
         call_uuid: input.callUuid,
+        agent_uuid: String(input.agentUuid || "").trim() || null,
+        agent_name: String(input.agentName || "").trim() || null,
         issue_resolved: noul(answers.issue_resolved),
         policy_adherence: noul(answers.policy_adherence),
         factual_consistency: noul(answers.factual_consistency),
@@ -94,10 +102,10 @@ export const evaluateCallQuality = async (input: {
 
     await ensureTable();
     await sequelize.query(`INSERT INTO ai_quality_evaluations
-      (company_uuid, call_uuid, issue_resolved, policy_adherence, factual_consistency, escalation_needed, sentiment, predicted_csat, tags, confidence, provider_model)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE issue_resolved=VALUES(issue_resolved), policy_adherence=VALUES(policy_adherence), factual_consistency=VALUES(factual_consistency), escalation_needed=VALUES(escalation_needed), sentiment=VALUES(sentiment), predicted_csat=VALUES(predicted_csat), tags=VALUES(tags), confidence=VALUES(confidence), provider_model=VALUES(provider_model), evaluated_at=CURRENT_TIMESTAMP`, {
-        replacements: [input.companyUuid, input.callUuid, result.issue_resolved, result.policy_adherence, result.factual_consistency, result.escalation_needed, result.sentiment, result.predicted_csat, JSON.stringify(result.tags), result.confidence, String(response?.data?.model || TYPESAFE_MODEL)],
+      (company_uuid, call_uuid, agent_uuid, agent_name, issue_resolved, policy_adherence, factual_consistency, escalation_needed, sentiment, predicted_csat, tags, confidence, provider_model)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE agent_uuid=VALUES(agent_uuid), agent_name=VALUES(agent_name), issue_resolved=VALUES(issue_resolved), policy_adherence=VALUES(policy_adherence), factual_consistency=VALUES(factual_consistency), escalation_needed=VALUES(escalation_needed), sentiment=VALUES(sentiment), predicted_csat=VALUES(predicted_csat), tags=VALUES(tags), confidence=VALUES(confidence), provider_model=VALUES(provider_model), evaluated_at=CURRENT_TIMESTAMP`, {
+        replacements: [input.companyUuid, input.callUuid, result.agent_uuid, result.agent_name, result.issue_resolved, result.policy_adherence, result.factual_consistency, result.escalation_needed, result.sentiment, result.predicted_csat, JSON.stringify(result.tags), result.confidence, String(response?.data?.model || TYPESAFE_MODEL)],
     });
     return result;
 };
@@ -107,13 +115,14 @@ export const getQualityReport = async (companyUuid: string, from: string, to: st
     if (!companyUuid) throw new Error("Missing company.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Choose a valid date range.");
     await ensureTable();
-    const [dbRows]: any = await sequelize.query(`SELECT call_uuid, issue_resolved, policy_adherence, factual_consistency, escalation_needed, sentiment, predicted_csat, tags, confidence, evaluated_at
+    const [dbRows]: any = await sequelize.query(`SELECT call_uuid, agent_uuid, agent_name, issue_resolved, policy_adherence, factual_consistency, escalation_needed, sentiment, predicted_csat, tags, confidence, evaluated_at
       FROM ai_quality_evaluations WHERE company_uuid = ? AND evaluated_at >= ? AND evaluated_at < DATE_ADD(?, INTERVAL 1 DAY)
       ORDER BY evaluated_at DESC LIMIT 2000`, { replacements: [companyUuid, from, to] });
     const rows = (dbRows || []).map((row: any) => ({
         call_uuid: row.call_uuid,
         occurred_at: row.evaluated_at ? new Date(row.evaluated_at).toISOString() : null,
-        agent_name: null,
+        agent_uuid: row.agent_uuid || null,
+        agent_name: row.agent_name || null,
         contact: null,
         issue_resolved: row.issue_resolved == null ? null : Boolean(row.issue_resolved),
         policy_adherence: row.policy_adherence == null ? null : Boolean(row.policy_adherence),

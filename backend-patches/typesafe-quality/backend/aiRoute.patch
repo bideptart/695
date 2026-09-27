@@ -11,7 +11,7 @@
  
  const aiRoute = express.Router();
  const {
-@@ -487,7 +489,27 @@
+@@ -487,7 +489,29 @@
                  transcriptFile: req.body?.transcript_file,
                  force: Boolean(req.body?.force),
              });
@@ -27,6 +27,8 @@
 +                    if (transcript) quality = await evaluateCallQuality({
 +                        companyUuid,
 +                        callUuid: String(req.body?.call_uuid || "").trim(),
++                        agentUuid: String(authData.uuid || "").trim(),
++                        agentName: [authData.first_name, authData.last_name].map((value: any) => String(value || "").trim()).filter(Boolean).join(" "),
 +                        transcript,
 +                        tags: [result.intent, ...(result.keywords || [])],
 +                    });
