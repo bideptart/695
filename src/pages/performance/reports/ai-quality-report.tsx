@@ -1,0 +1,96 @@
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Download, ShieldCheck, Sparkles } from 'lucide-react';
+import Loader from '@/components/custom/loader';
+import { downloadCsv } from '@/lib/csv-download';
+import { getAiQualityReport } from '@/services/api';
+import PerfStatCard from '../stat-card';
+
+type Range = { from: string; to: string };
+type QualityRow = {
+  call_uuid: string;
+  occurred_at?: string;
+  agent_name?: string;
+  contact?: string;
+  issue_resolved?: boolean | null;
+  policy_adherence?: boolean | null;
+  factual_consistency?: boolean | null;
+  escalation_needed?: boolean | null;
+  sentiment?: string;
+  predicted_csat?: number | null;
+  tags?: string[];
+  confidence?: number | null;
+};
+
+const unwrap = (response: any) => response?.data?.data?.result ?? response?.data?.result ?? {};
+const yesNo = (value: boolean | null | undefined) => value == null ? '—' : value ? 'Yes' : 'No';
+const percent = (value: unknown) => Number.isFinite(Number(value)) ? `${Math.round(Number(value))}%` : '—';
+const score = (value: unknown) => Number.isFinite(Number(value)) ? `${Number(value).toFixed(1)} / 4` : '—';
+
+const columnsFor = (reportId: string): { head: string[]; cells: (row: QualityRow) => (string | number)[] } => {
+  const common = (row: QualityRow) => [row.occurred_at || '—', row.agent_name || 'Unassigned', row.contact || 'Unknown'];
+  if (reportId === 'ai-sentiment-csat') return {
+    head: ['Interaction', 'Agent', 'Contact', 'Sentiment', 'Predicted CSAT', 'Confidence'],
+    cells: (row) => [...common(row), row.sentiment || '—', score(row.predicted_csat), percent((row.confidence || 0) * 100)],
+  };
+  if (reportId === 'ai-escalation-risk') return {
+    head: ['Interaction', 'Agent', 'Contact', 'Escalation needed', 'Issue resolved', 'Confidence'],
+    cells: (row) => [...common(row), yesNo(row.escalation_needed), yesNo(row.issue_resolved), percent((row.confidence || 0) * 100)],
+  };
+  if (reportId === 'ai-policy-consistency') return {
+    head: ['Interaction', 'Agent', 'Contact', 'Policy followed', 'Factually consistent', 'Confidence'],
+    cells: (row) => [...common(row), yesNo(row.policy_adherence), yesNo(row.factual_consistency), percent((row.confidence || 0) * 100)],
+  };
+  if (reportId === 'ai-interaction-tags') return {
+    head: ['Interaction', 'Agent', 'Contact', 'AI tags', 'Sentiment', 'Confidence'],
+    cells: (row) => [...common(row), (row.tags || []).join(', ') || '—', row.sentiment || '—', percent((row.confidence || 0) * 100)],
+  };
+  return {
+    head: ['Interaction', 'Agent', 'Contact', 'Resolved', 'Policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT'],
+    cells: (row) => [...common(row), yesNo(row.issue_resolved), yesNo(row.policy_adherence), yesNo(row.factual_consistency), yesNo(row.escalation_needed), row.sentiment || '—', score(row.predicted_csat)],
+  };
+};
+
+const AiQualityReport = ({ selectedRange, reportId }: { selectedRange: Range; reportId: string }) => {
+  const query = useQuery({
+    queryKey: ['aiQualityReport', selectedRange],
+    queryFn: () => getAiQualityReport({ date_from: selectedRange.from, date_to: selectedRange.to }),
+    select: unwrap,
+  });
+  const rows: QualityRow[] = Array.isArray(query.data?.rows) ? query.data.rows : [];
+  const summary = query.data?.summary || {};
+  const table = useMemo(() => columnsFor(reportId), [reportId]);
+  const csvRows = useMemo(() => rows.map(table.cells), [rows, table]);
+
+  if (query.isPending) return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Loader variant="blue" size="md" /></div>;
+  if (query.isError) return (
+    <div className="panel-card"><div className="pc-body" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', color: 'var(--crit)' }}>
+      <AlertTriangle size={18} /><div><strong>AI Quality data could not be loaded.</strong><div style={{ marginTop: 4, color: 'var(--ink-3)' }}>The reporting service may not be configured yet. No scores have been invented.</div></div>
+    </div></div>
+  );
+
+  return <>
+    <div className="grid4">
+      <PerfStatCard label="Evaluated interactions" value={String(summary.evaluated || rows.length)} />
+      <PerfStatCard label="Resolved" value={percent(summary.issue_resolved_pct)} />
+      <PerfStatCard label="Policy followed" value={percent(summary.policy_adherence_pct)} />
+      <PerfStatCard label="Predicted CSAT" value={score(summary.avg_predicted_csat)} />
+    </div>
+    <div className="panel-card">
+      <div className="pc-head"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Sparkles size={16} />AI Quality</h3>
+        <button type="button" className="btn ghost sm" disabled={!rows.length} onClick={() => downloadCsv(`${reportId}_${selectedRange.from}_${selectedRange.to}`, table.head, csvRows)}><Download size={14} />Export CSV</button>
+      </div>
+      <div className="pc-body tight">
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '10px 0', padding: '9px 12px', border: '1px solid var(--accent-edge)', borderRadius: 'var(--r)', background: 'var(--accent-wash)', color: 'var(--accent-ink)', fontSize: 11.5 }}>
+          <ShieldCheck size={14} /><span>Scores are generated from stored interaction evidence. Low-confidence results remain visible for supervisor review and are never treated as confirmed facts.</span>
+        </div>
+        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', minWidth: 'max-content', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <thead><tr style={{ borderBottom: '1px solid var(--line)' }}>{table.head.map((heading) => <th key={heading} style={{ padding: '8px 12px', textAlign: 'left', fontSize: 10, textTransform: 'uppercase', letterSpacing: '.09em', color: 'var(--ink-4)' }}>{heading}</th>)}</tr></thead>
+          <tbody>{rows.length ? csvRows.map((row, i) => <tr key={rows[i]?.call_uuid || i} style={{ borderBottom: '1px solid var(--line-2)' }}>{row.map((cell, j) => <td key={j} style={{ padding: '8px 12px', whiteSpace: 'nowrap', fontWeight: j === 0 ? 700 : 500, color: j === 0 ? 'var(--ink)' : 'var(--ink-2)' }}>{cell}</td>)}</tr>) : <tr><td colSpan={table.head.length} style={{ padding: 32, textAlign: 'center', color: 'var(--ink-4)' }}>No evaluated interactions in this range</td></tr>}</tbody>
+        </table></div>
+      </div>
+    </div>
+  </>;
+};
+
+export default AiQualityReport;

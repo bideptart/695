@@ -3594,6 +3594,15 @@ export const updateCallRecap = (data: {
   });
 };
 
+export const getAiQualityReport = (data: { date_from: string; date_to: string }) => {
+  return apiClient({
+    method: routes.AI_QUALITY_REPORT.METHOD,
+    url: routes.AI_QUALITY_REPORT.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const getUploadPdfUrl = (data?: object) => {
   return apiClient({
     baseURL: getAIPortalBaseURL(),
