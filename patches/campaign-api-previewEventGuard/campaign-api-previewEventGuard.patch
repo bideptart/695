@@ -1,0 +1,16 @@
+diff --git a/src/services/previewEventGuard.ts b/src/services/previewEventGuard.ts
+index 52c895e..853f6f9 100644
+--- a/src/services/previewEventGuard.ts
++++ b/src/services/previewEventGuard.ts
+@@ -66,9 +66,9 @@ export const validatePreviewEvent = (req: any, nowMs: number = Date.now()): Vali
+     if (!isObjectId(campaignId)) return { ok: false, message: "campaignId is not a campaign id" };
+ 
+     const contact = shortText(detail?.contact_id, "contact_id");
+-    if (!contact.ok) return contact;
++    if (!contact.ok) return { ok: false, message: contact.message };
+     const number = shortText(detail?.campaign_number_id, "campaign_number_id");
+-    if (!number.ok) return number;
++    if (!number.ok) return { ok: false, message: number.message };
+     if (number.text && !isObjectId(number.text)) return { ok: false, message: "campaign_number_id is not a lead id" };
+ 
+     const rawSeconds = Number(detail?.seconds ?? req?.seconds);
