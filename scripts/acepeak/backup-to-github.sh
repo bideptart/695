@@ -21,6 +21,26 @@ if git ls-files --error-unmatch .env >/dev/null 2>&1; then
   exit 1
 fi
 
+# 0. Refresh backend/ from the working source tree, so the repository follows
+#    what is actually on the machine rather than a one-off snapshot.
+#    Secrets and build output are excluded here, not left to .gitignore.
+SRC=/home/ucaas/UCAAS/mcm-repos
+if [ -d "$SRC" ]; then
+  rsync -a --delete \
+    --exclude ".git/" --exclude "node_modules/" \
+    --exclude ".env" --exclude ".env.*" --exclude "*.env" \
+    --exclude "*.pem" --exclude "*.key" --exclude "id_rsa*" --exclude "id_ed25519*" \
+    --exclude "*credential*.json" --exclude "*service-account*.json" \
+    --exclude "*.log" --exclude "*.zip" --exclude "*.bundle" \
+    "$SRC/" "$REPO/backend/" 2>>"$LOG"
+  # A .git FILE is a worktree pointer and survives the directory exclude.
+  find "$REPO/backend" -name ".git" -exec rm -rf {} + 2>/dev/null
+  # Lock files pin exact dependency versions; each service's own .gitignore
+  # drops them, and losing them makes a rebuild unreproducible.
+  find "$REPO/backend" -name "package-lock.json" -not -path "*/node_modules/*" \
+    -print0 2>/dev/null | xargs -0 -r git -C "$REPO" add -f 2>/dev/null
+fi
+
 # 1. Commit anything new.
 if [ -n "$(git status --porcelain)" ]; then
   COUNT=$(git status --porcelain | wc -l)
