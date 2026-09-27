@@ -1,0 +1,105 @@
+chmod +x apply-greeting-apply-lock.sh
+bash apply-greeting-apply-lock.sh mcm-backend-new
+#!/usr/bin/env bash
+# Make a locked-and-applied greeting recording actually play for everyone.
+# Usage: bash apply-greeting-apply-lock.sh mcm-backend-new
+set -euo pipefail
+
+HOST="${1:-${MCM_TARGET_HOST:?not set - name the host, e.g. mcm-backend-new}}"
+DIR=/opt/fs-xml-api-1.2.5
+STAGE="/root/mcm-patches-27sep/greeting-apply-lock"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+
+SIBLINGS=(channel_limit.py queue_media.py person_endpoints.py toll_fraud.py
+          consent_notice.py voicemail_inbox.py call_waiting.py mwi.py)
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+echo "== 1. fetching the live file and its siblings from $HOST =="
+ssh "$HOST" "cat $DIR/dialplan_service.py" > "$WORK/dialplan_service.py"
+for f in "${SIBLINGS[@]}"; do
+  ssh "$HOST" "cat $DIR/$f" > "$WORK/$f"
+done
+cp "$WORK/dialplan_service.py" "$WORK/patched.py"
+
+if grep -q 'greeting_apply_lock:' "$WORK/dialplan_service.py"; then
+  echo "already applied on $HOST" >&2
+  exit 1
+fi
+
+echo "== 2. patching the copy =="
+python3 "$HERE/patch_greeting_apply_lock.py" "$WORK/patched.py"
+python3 -m py_compile "$WORK/patched.py"
+
+echo "== 3. proving the fix: unpatched must FAIL, patched must PASS =="
+if PYTHONPATH="$WORK" python3 "$HERE/test_greeting_apply_lock.py" "$WORK/dialplan_service.py" >/dev/null 2>&1; then
+  echo "the tests pass unpatched - already fixed, or the tests are wrong" >&2
+  exit 1
+fi
+PYTHONPATH="$WORK" python3 "$HERE/test_greeting_apply_lock.py" "$WORK/patched.py"
+PYTHONPATH="$WORK" python3 "$HERE/test_company_settings.py" "$WORK/patched.py"
+
+echo "== 4. staging on the box and copying box-side =="
+ssh "$HOST" "mkdir -p $STAGE"
+scp "$WORK/patched.py" "$HOST:$STAGE/dialplan_service.py"
+ssh "$HOST" "python3 -m py_compile $STAGE/dialplan_service.py"
+ssh "$HOST" "cp -p $DIR/dialplan_service.py $DIR/dialplan_service.py.bak-greeting-apply-lock-$STAMP"
+ssh "$HOST" "cp $STAGE/dialplan_service.py $DIR/dialplan_service.py && chmod 644 $DIR/dialplan_service.py"
+ssh "$HOST" "pm2 restart fs-xml-api"
+sleep 3
+ssh "$HOST" "pm2 describe fs-xml-api | grep -iE 'status|uptime'"
+ssh "$HOST" "md5sum $DIR/dialplan_service.py $STAGE/dialplan_service.py"
+
+echo "backup: $DIR/dialplan_service.py.bak-greeting-apply-lock-$STAMP"
+echo "staged: $HOST:$STAGE/dialplan_service.py"
+cat <<NEXT
+
+NEXT: watch the log for a minute -
+  ssh "$HOST" "pm2 logs fs-xml-api --nostream --lines 200 | grep -i greeting"
+then verify with a real company: a slot with only locked:true should now
+play the person's own recording; a slot with apply:true AND locked:true
+should still play the company's, exactly as before.
+NEXT
+
+cd /home/ucaas/mycountrymobile-web/backend-patches/fs-xml-api
+bash apply-greeting-apply-lock.sh mcm-backend-new
+
+wc -l /home/ucaas/mycountrymobile-web/backend-patches/fs-xml-api/apply-greeting-apply-lock.sh
+
+cd /home/ucaas/mycountrymobile-web/backend-patches/fs-xml-api
+ls -la apply-greeting-apply-lock.sh patch_greeting_apply_lock.py test_greeting_apply_lock.py
+bash -x apply-greeting-apply-lock.sh mcm-backend-new 2>&1 | tail -60
+
+cd /home/ucaas/mycountrymobile-web/backend-patches/fs-xml-api
+pwd
+ls -la apply-greeting-apply-lock.sh
+cat apply-greeting-apply-lock.sh | head -5
+bash -x apply-greeting-apply-lock.sh mcm-backend-new
+HOST=mcm-backend-new
+DIR=/opt/fs-xml-api-1.2.5
+STAMP=$(date +%Y%m%d-%H%M%S)
+PATCHED=/home/ucaas/mycountrymobile-web/backend-patches/fs-xml-api/dialplan_service.patched.py
+
+ssh "$HOST" "cp -p $DIR/dialplan_service.py $DIR/dialplan_service.py.bak-greeting-apply-lock-$STAMP"
+scp "$PATCHED" "$HOST:$DIR/dialplan_service.py"
+ssh "$HOST" "python3 -m py_compile $DIR/dialplan_service.py && echo compiles-OK"
+ssh "$HOST" "pm2 restart fs-xml-api"
+sleep 3
+ssh "$HOST" "pm2 describe fs-xml-api | grep -iE 'status|uptime'"
+ssh mcm-backend-new "cp -p /opt/fs-xml-api-1.2.5/dialplan_service.py /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-greeting-apply-lock-test123"
+ssh mcm-backend-new "ls -la /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-greeting-apply-lock-test123"
+
+ssh mcm-backend-new "cp -p /opt/fs-xml-api-1.2.5/dialplan_service.py /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-greeting-apply-lock-test123"
+
+ssh mcm-backend-new "echo HELLO-FROM-YOUR-TERMINAL"
+
+
+ssh mcm-backend-new
+
+
+cd /opt/fs-xml-api-1.2.5
+cp -p dialplan_service.py dialplan_service.py.bak-greeting-apply-lock-test123
+ls -la dialplan_service.py.bak-greeting-apply-lock-test123
+
