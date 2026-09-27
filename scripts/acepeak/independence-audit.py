@@ -127,19 +127,28 @@ def check_builds():
         js = []
         for base, dirs, files in os.walk(d):
             js.extend(os.path.join(base, f) for f in files if f.endswith((".js", ".html", ".css")))
-        bad = {}
+        bad, benign = {}, {}
         for f in js:
             try:
                 t = open(f, encoding="utf-8", errors="ignore").read()
             except OSError:
                 continue
-            found = set(FOREIGN_NAME.findall(t))
+            # A white-label SWITCH has to name the other provider - it is the
+            # code asking "am I them?". A URL pointing at them is a leak.
+            # Telling them apart is the difference between a useful audit and
+            # one everybody learns to ignore.
+            switch = re.compile(r'(===\s*["\']|!==\s*["\']|/)[A-Za-z0-9.\\-]*mycountrymobile\\?\.com')
+            switches = len(switch.findall(t))
+            urls = 0
+            for mm in re.finditer(r"(https?://|wss?://|//)([A-Za-z0-9.-]*mycountrymobile\.com)", t):
+                urls += 1
+                bad.setdefault(mm.group(2), 0)
+                bad[mm.group(2)] += 1
             for mm in MANAGED_DB.finditer(t):
-                found.add(mm.group(0))
-            for m in found:
-                if isinstance(m, str) and m:
-                    bad.setdefault(m, 0)
-                    bad[m] += 1
+                bad.setdefault(mm.group(0), 0)
+                bad[mm.group(0)] += 1
+            if switches and not urls:
+                benign[os.path.basename(f)] = switches
         print("  %-42s %d file(s) scanned   (control)" % (d, len(js)))
         if bad:
             for host, n in sorted(bad.items(), key=lambda kv: -kv[1]):
@@ -147,6 +156,9 @@ def check_builds():
                 problems += 1
         else:
             print("      no foreign address compiled in")
+        if benign:
+            for f, n in sorted(benign.items()):
+                print("      %-46s %d white-label switch(es) - expected" % (f, n))
 
 
 def main():
