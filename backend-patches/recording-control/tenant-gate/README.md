@@ -38,6 +38,17 @@ observation per the ORDER.
   **Control: the unpatched file lets the cross-tenant start through (200, `uuid_record` issued) and
   writes no gate line.**
 
+## Verifying the apply — mtime does NOT prove the process loaded the new file
+
+The patcher calls `shutil.copystat(backup, path)` after writing, which **preserves the original
+mtime** — the file will still read its pre-patch timestamp (e.g. `2026-09-02 08:05:04`) after being
+rewritten. The usual "process started after the file's mtime" check therefore proves nothing here:
+it would say "process newer" whether or not the new code ever loaded. **Prove loading instead by
+comparing the process start time (`ps -o lstart=`) to the moment of the `--apply` run** (its own
+stdout timestamp, or the backup filename's `-YYYYMMDD-HHMMSS` suffix) — if the process started after
+that moment, the running code is the patched code; the file's own mtime is not evidence either way.
+Found live on 104.131.68.96, 28 Sep 2026, applying this package.
+
 ## Deploy shape (whoever is authorized)
 `python3 patch_recording_control_tenant_gate.py /opt/recording-control` (dry-run) → `--apply` →
 `pm2 restart recording-control` (fork, restarts 0 as of 26 Sep) → a real record-button press must
