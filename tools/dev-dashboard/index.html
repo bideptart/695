@@ -82,7 +82,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -332,6 +332,50 @@ function people(){
  return h;
 }
 
+// ---- super admin
+const SA_AREAS=[
+ ['Access & admin security','Who can get into the console and what is recorded',/login|session|allowlist|master otp|staff|action log|log in as|admin api|admin build|2-step|two-step/i],
+ ['Companies (tenants)','Open, view, change, suspend and close customer companies',/company|companies|provision|suspend|trial|users across|white-label|organisation|leads review|feature toggle|feature set|360/i],
+ ['Plans & pricing','Plans, add-ons and custom plan requests',/plan|add-on|addon|package/i],
+ ['Numbers, carriers & rates','Number stock, carriers, trunks and call rates',/did|number stock|carrier|trunk|rate|cost per country/i],
+ ['Money','Billing, invoices, chasing failed payments, credits and margin',/billing|invoice|dunning|credit|margin|usage/i],
+ ['Messaging & compliance','SMS/RCS/WhatsApp gateways, 10DLC, sender approval, do-not-call',/smpp|sms|rcs|whatsapp|10dlc|stir|sender|compliance|do-not-call|dnc/i],
+ ['AI & meetings','AI settings, AI usage and meetings across companies',/\bai\b|meeting/i],
+ ['Operations & support','Dashboards, alerts, fraud, status page, backups, support, platform service',/./]];
+const SA_RULES=[[/360/i,1],[/\bai\b|meeting/i,6],[/smpp|\bsms\b|rcs|whatsapp|10dlc|stir|sender|do-not-call|dnc/i,5],[/login|session|allowlist|master otp|staff|action log|log in as|admin api|admin build|2-step|two-step/i,0],
+ [/did|number stock|carrier|trunk|rate|cost per country/i,3],[/dashboard|report|announcement|email|alert|fraud|status page|support|backup|platform service|org settings|vendor keys/i,7],
+ [/trial|feature set|feature toggle|company|companies|provision|suspend|users across|white-label|organisation|leads review|360/i,1],[/plan|add-on|addon|package/i,2],[/billing|invoice|dunning|credit|margin|usage/i,4]];
+function saArea(name){for(const [re,i] of SA_RULES)if(re.test(name))return SA_AREAS[i][0];return SA_AREAS[7][0]}
+function superadminTab(){
+ const m=audit().modules.find(x=>x.key==='sa'); if(!m)return '<div class="card empty">No super-admin module in this audit.</div>';
+ const P=prevAudit()&&prevAudit().modules.find(x=>x.key==='sa');
+ const fe=wavg(m.features,'fe'),be=wavg(m.features,'be');
+ const AM=(audit().apimap||[]), api=AM.filter(g=>g.module==='sa'&&g.service!=='admin-console'&&g.service!=='frontend'), scr=AM.filter(g=>g.service==='admin-console');
+ const its=items().filter(i=>i.module==='sa'||['S13','S29','A7','C6','D2','D3','D4','B19'].includes(i.id)), st=itemStats(its);
+ const miss=m.features.filter(f=>/^MISSING/.test(f.change||'')||(f.fe===0&&f.be===0));
+ const part=audit().modules.filter(x=>['partner','support'].includes(x.key));
+ let h=`<div class="kpis">
+ <div class="kpi"><b class="${cls(m.ready)}">${m.ready}%</b><span>Super admin go-live ready${P?` (was ${P.ready}%)`:''}</span></div>
+ <div class="kpi"><b class="lo">${100-m.ready}%</b><span>Pending</span></div>
+ <div class="kpi"><b class="${cls(fe)}">${pct(fe)}</b><span>Console screens built</span></div>
+ <div class="kpi"><b class="${cls(be)}">${pct(be)}</b><span>Admin backend built</span></div>
+ <div class="kpi"><b>${api.length}</b><span>Admin API groups · ${api.reduce((a,g)=>a+(+g.routes||0),0)} routes · ${api.reduce((a,g)=>a+(+g.requests||0),0).toLocaleString()} requests (25–28 Sep)</span></div>
+ <div class="kpi"><b>${scr.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Admin console pages in ${scr.length} areas</span></div>
+ <div class="kpi"><b class="${cls(st.done)}">${st.nd}/${its.length}</b><span>Super-admin work items done</span></div>
+ <div class="kpi"><b class="lo">${miss.length}</b><span>Features missing entirely</span></div></div>
+ <div class="card"><b>What it should do:</b> ${esc(m.purpose)}<br><b>Why ${m.ready}%:</b> ${esc(m.why)}<br><span class="small">Console: admin-unified.mycountrymobile.com (served from 104.131.68.96, talks to api2 /api/admin/*).</span></div>`;
+ h+=`<h2>By area</h2>${legend()}<div class="tbl"><table><thead><tr><th>Area</th><th>What it covers</th><th>Features</th><th>Screens built</th><th>Backend built</th><th></th><th>Missing entirely</th></tr></thead><tbody>${SA_AREAS.map(([n,d])=>{const fs=m.features.filter(f=>saArea(f.name)===n);if(!fs.length)return '';const a=wavg(fs,'fe'),b=wavg(fs,'be');return `<tr class="click" data-saarea="${esc(n)}"><td><b>${esc(n)}</b></td><td class="small">${esc(d)}</td><td class="n">${fs.length}</td><td class="n ${cls(a)}">${pct(a)}</td><td class="n ${cls(b)}">${pct(b)}</td><td>${bar(b)}</td><td class="n ${fs.filter(f=>f.fe===0&&f.be===0).length?'lo':''}">${fs.filter(f=>(f.fe===0||f.fe==null)&&f.be===0).length}</td></tr>`}).join('')}</tbody></table></div>`;
+ const sel=window._saarea||'';
+ h+=`<h2>Features${sel?' · '+esc(sel)+' <a href="#" data-saarea="">(show all)</a>':''}</h2><div class="tbl"><table><thead><tr><th>Area</th><th>Feature</th><th>FE</th><th>BE</th><th>Change</th><th>State now</th><th>Missing to reach 100%</th></tr></thead><tbody>${m.features.filter(f=>!sel||saArea(f.name)===sel).map(f=>`<tr><td class="small">${esc(saArea(f.name))}</td><td>${esc(f.name)}${f.w===2?' <span class="small">×2</span>':''}</td><td class="n ${cls(f.fe)}">${pct(f.fe)}</td><td class="n ${cls(f.be)}">${pct(f.be)}</td><td class="small">${esc(f.change||'')}</td><td>${f.state}</td><td>${f.missing}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>Admin API (live server)</h2><div class="tbl"><table><thead><tr><th>Service</th><th>Group</th><th>Path</th><th>Routes</th><th>No login</th><th>Requests 25–28 Sep</th><th>What it does</th></tr></thead><tbody>${api.sort((a,b)=>(+b.requests||0)-(+a.requests||0)).map(g=>`<tr><td class="small">${esc(g.service)}</td><td><b>${esc(g.group)}</b></td><td><code>${esc(g.mount||'')}</code></td><td class="n">${g.routes??'–'}</td><td class="n ${g.no_login?'mid':''}">${g.no_login??'–'}</td><td class="n ${g.requests===0?'lo':''}">${g.requests==null?'–':(+g.requests).toLocaleString()}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div><p class="small">0 requests = built but not used in the window. Routes marked "no login" in the admin API are the branding lookup for the login page and the admin sign-in itself.</p>`;
+ h+=`<h2>Admin console screens</h2><div class="tbl"><table><thead><tr><th>Area</th><th>Paths</th><th>Pages</th><th>Module</th><th>Notes</th></tr></thead><tbody>${scr.map(g=>`<tr><td><b>${esc(g.group)}</b></td><td><code>${esc(g.mount||'')}</code></td><td class="n">${g.routes??'–'}</td><td class="small">${esc(modName(g.module))}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>Super-admin work items</h2>${itemTable(its)}`;
+ const ck=['A7','C6','S13'].map(i=>[i,chk(i)]).filter(x=>x[1]);
+ if(ck.length)h+=`<h2>Live checks for the console</h2><div class="tbl"><table><tbody>${ck.map(([i,c])=>`<tr><td><b>${i}</b></td><td>${S.items[i]?esc(S.items[i].title):''}</td><td>${S.items[i]?chkBadge(S.items[i],true):''}</td><td class="small">${esc(c.evidence)}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>What a platform owner needs that is missing entirely</h2><div class="tbl"><table><thead><tr><th>Feature</th><th>Area</th><th>Why</th></tr></thead><tbody>${miss.map(f=>`<tr><td><b>${esc(f.name)}</b></td><td class="small">${esc(saArea(f.name))}</td><td class="small">${f.missing}</td></tr>`).join('')}${part.flatMap(x=>x.features.map(f=>`<tr><td><b>${esc(f.name)}</b></td><td class="small">${esc(x.name)} (new module)</td><td class="small">${f.missing}</td></tr>`)).join('')}${part.flatMap(x=>((inv().missing_p2||{})[x.key]||[]).map(p=>`<tr><td>${esc(p.feature)} <span class="pill p-P2">P2</span></td><td class="small">${esc(x.name)} (new module)</td><td class="small">${esc(p.why)}</td></tr>`)).join('')}</tbody></table></div>`;
+ return h;
+}
+
 function security(){
  const A=audit(),sec=A.security||[],its=items().filter(i=>/^S\d/.test(i.id)||['sec','hostsec'].includes(i.module));
  const cnt=s=>sec.filter(x=>x.sev===s).length;
@@ -373,7 +417,7 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,checks:checksTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,checks:checksTab,superadmin:superadminTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
@@ -381,6 +425,7 @@ function render(){
 $('#view').addEventListener('click',e=>{
  if(e.target.id==='runcheck'){runAction('check',e.target,'Checking… (about 10 s)');return}
  if(e.target.id==='rundeep'){if(confirm('Start a deep audit now? It takes about 15–25 minutes and uses Claude credits. It can run once a day.'))runAction('deep-audit',e.target,'Starting…');return}
+ const sa=e.target.closest('[data-saarea]');if(sa){e.preventDefault();window._saarea=sa.dataset.saarea;render();return}
  const g=e.target.closest('[data-goto]');if(g){e.preventDefault();if(g.dataset.apimod)window._apimod=g.dataset.apimod;tab=g.dataset.goto;renderTabs();render();return}
  const m=e.target.closest('[data-mod]');if(m){selMod=m.dataset.mod;tab='modules';renderTabs();render();window.scrollTo(0,0);return}
  const it=e.target.closest('[data-item]');if(it){openItem=openItem===it.dataset.item?null:it.dataset.item;render();}
