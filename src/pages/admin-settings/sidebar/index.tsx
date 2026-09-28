@@ -60,15 +60,24 @@ export const adminSettingArr = (
         { title: 'FAQs', icon: 'QuestionIcon', path: '/admin-settings/captain/faqs' },
         { title: 'Scenarios', icon: 'PlayDottedCircle', path: '/admin-settings/captain/scenarios' },
         { title: 'Actions', icon: 'WebhookIcon', path: '/admin-settings/captain/actions' },
+        { title: 'Widgets', icon: 'Grid', path: '/admin-settings/captain/widgets' },
+        { title: 'Activity', icon: 'AnalyticsIcon', path: '/admin-settings/captain/submissions' },
+        { title: 'Inboxes', icon: 'InboxIcon', path: '/admin-settings/captain/inboxes' },
+        { title: 'AI Voice Calls', icon: 'Mic', path: '/admin-settings/captain/voice-calls' },
+        { title: 'Conversations', icon: 'MessageLine', path: '/admin-settings/captain/conversations' },
+        { title: 'Settings', icon: 'SettingsIcon', path: '/admin-settings/captain/settings' },
+      ],
+    },
     {
+      // Channels is free on every plan, so it is always visible and enabled.
       key: 'admin-settings.channels',
       id: 'channels',
       title: 'Channels',
       type: 'accordion',
       value: 'channels',
       icon: 'WebChat',
-      // Channels is free on every plan - always visible.
       visible: true,
+      enabled: true,
       children: [
         { title: 'All Inboxes', path: '/channels', icon: 'InboxIcon', enabled: true },
         {
@@ -79,14 +88,6 @@ export const adminSettingArr = (
           extraActiveTab: ['/channels/inboxes/new'],
           enabled: true,
         },
-      ],
-    },
-        { title: 'Widgets', icon: 'Grid', path: '/admin-settings/captain/widgets' },
-        { title: 'Activity', icon: 'AnalyticsIcon', path: '/admin-settings/captain/submissions' },
-        { title: 'Inboxes', icon: 'InboxIcon', path: '/admin-settings/captain/inboxes' },
-        { title: 'AI Voice Calls', icon: 'Mic', path: '/admin-settings/captain/voice-calls' },
-        { title: 'Conversations', icon: 'MessageLine', path: '/admin-settings/captain/conversations' },
-        { title: 'Settings', icon: 'SettingsIcon', path: '/admin-settings/captain/settings' },
       ],
     },
     {
