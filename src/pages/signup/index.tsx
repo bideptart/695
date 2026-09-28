@@ -184,6 +184,7 @@ const SignUp = () => {
   const {
     handleSubmit,
     setValue,
+    setError,
     register,
     watch,
     control,
@@ -237,8 +238,28 @@ const SignUp = () => {
   });
   console.log(websiteUuid, 'websiteUuidwebsiteUuid');
 
+  // Maps /api/validator/account's error.code / plain message onto the field to blame.
+  const SIGNUP_FIELD_BY_CODE: Record<string, 'phone'> = {
+    INVALID_PHONE_NUMBER: 'phone',
+    INVALID_PHONE_TYPE: 'phone',
+    PHONE_IS_OUR_NUMBER: 'phone',
+  };
+  const SIGNUP_FIELD_BY_MESSAGE: Record<string, 'email' | 'phone' | 'company_name'> = {
+    'Email Already Exists.': 'email',
+    'Phone Already Exists.': 'phone',
+    'Company Already Exists.': 'company_name',
+  };
+  const applyAccountValidationError = (err: any) => {
+    const body = err?.response?.data;
+    const code = body?.error?.code as string | undefined;
+    const message = body?.message as string | undefined;
+    const field = (code && SIGNUP_FIELD_BY_CODE[code]) || (message && SIGNUP_FIELD_BY_MESSAGE[message]);
+    if (field && message) setError(field, { type: 'server', message });
+  };
+
   const { mutate: mutateAccount, isPending: isPendingAccount } = useMutation({
     mutationFn: validateAccount,
+    onError: applyAccountValidationError,
     onSuccess: () => {
       if (googleSignup) {
         try {
@@ -318,33 +339,30 @@ const SignUp = () => {
   }, [googleSignup]);
 
   const handleSubmitForm = async (data: any) => {
-    const response = await mutateAsync({
-      plan_uuid: rowData?.uuid,
-      licenses: 1,
-      plan_duration: planDuration,
-      line1: data?.company_address || '',
-      country: data?.company_country?.value || '',
-      state: data?.company_state?.value || '',
-      ...(data?.company_city?.value ? { city: data?.company_city?.value || '' } : {}),
-      postal_code: data?.company_postal_code || '',
-      type: 'SIGNUP',
-    });
-    if (response?.status === 422) {
-      handleAlert({
-        text: 'Invalid address details. Please check your state, city, and ZIP code.',
-        type: 'error',
+    try {
+      // Rejects on non-2xx (react-query); the global toast already shows the backend's message.
+      await mutateAsync({
+        plan_uuid: rowData?.uuid,
+        licenses: 1,
+        plan_duration: planDuration,
+        line1: data?.company_address || '',
+        country: data?.company_country?.value || '',
+        state: data?.company_state?.value || '',
+        ...(data?.company_city?.value ? { city: data?.company_city?.value || '' } : {}),
+        postal_code: data?.company_postal_code || '',
+        type: 'SIGNUP',
       });
+    } catch {
+      return;
     }
-    if (response?.status === 200) {
-      const payload = {
-        email: data?.email,
-        company_name: data?.company_name,
-        plan_uuid: uuid,
-        phone: `+${data?.phone}`,
-        timezone: data?.timezone?.value || '',
-      };
-      mutateAccount(payload);
-    }
+    const payload = {
+      email: data?.email,
+      company_name: data?.company_name,
+      plan_uuid: uuid,
+      phone: `+${data?.phone}`,
+      timezone: data?.timezone?.value || '',
+    };
+    mutateAccount(payload);
   };
 
   useEffect(() => {
