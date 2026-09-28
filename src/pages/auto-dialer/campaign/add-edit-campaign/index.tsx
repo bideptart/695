@@ -31,6 +31,8 @@ import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 import CustomSelect from '@/components/custom/custom-select';
 import './wizard-polish.css';
 
+const SCRIPT_DIAL_METHODS = ['PREDICTIVE', 'PROGRESSIVE', 'PREVIEW', 'QUEUE'];
+
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
   CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS,
@@ -117,8 +119,14 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       getCallScript({
         page: 1,
         limit: 200,
-        /* A draft is not offered: it is still being written. */
-        filters: [{ key: 'status', value: 'published' }],
+        /* campaign-api accepts only name, dialMethod and isTemplate as filter keys,
+           and only PREDICTIVE/PROGRESSIVE/PREVIEW/QUEUE as dialMethod values. Asking
+           it for status failed the whole request, so this dropdown was always empty.
+           INBOUND is a campaign mode, not a script mode, so it sends no filter and
+           gets every non-template script, which is what the API already defaults to. */
+        filters: SCRIPT_DIAL_METHODS.includes(dialMethod as string)
+          ? [{ key: 'dialMethod', value: dialMethod }]
+          : [],
         sort: {
           key: 'createdAt',
           desc: true,
