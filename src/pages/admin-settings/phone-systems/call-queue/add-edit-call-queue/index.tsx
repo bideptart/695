@@ -165,9 +165,10 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   const { data: scriptList = [] } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
-    /* Published scripts only: a draft is still being written. */
+    /* Queue scripts only. status is not a filter key campaign-api accepts, and
+       asking for it failed the request outright, leaving this list empty. */
     queryFn: () =>
-      getCallScript({ page: 1, limit: 200, filters: [{ key: 'status', value: 'published' }] }),
+      getCallScript({ page: 1, limit: 200, filters: [{ key: 'dialMethod', value: 'QUEUE' }] }),
     select: (data) =>
       data?.data?.data?.result?.rows?.filter((item: any) => item?.dialMethod === 'QUEUE') || [],
   });
