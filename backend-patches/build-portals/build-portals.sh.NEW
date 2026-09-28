@@ -11,18 +11,45 @@ exec > /root/build-portals.log 2>&1
 echo "=== started $(date -u +%FT%TZ) ==="
 
 # Known-bad markers found live and named, one at a time. This is a signature
-# check for confirmed incidents, not a general secret scanner - do not read a
-# clean result here as "no credentials leak anywhere in the bundle".
+# check for named incidents and named classes, not a general secret scanner -
+# do not read a clean result here as "no credentials leak anywhere in the
+# bundle". Exact literal strings only - safe against a minified bundle
+# because the literal survives minification even when variable names do not.
 CREDENTIAL_MARKERS=(
   'tokentokentoken'   # session token printed raw to the console - confirmed live 28 Sep 2026, web-portal
 )
 
+# The same class, one step wider: a console call with a credential-shaped
+# literal in the same statement. Bounded to "near a console.* call" on
+# purpose - matching "Bearer" or "Authorization" anywhere in a bundle would
+# also hit ordinary code that legitimately sends one, and a control that
+# fires on normal code gets disabled by whoever it blocks first. Each entry
+# below is traceable to a real incident or a real class, not a guess:
+#   - password: the second confirmed incident (meeting-info-modal, fixed
+#     alongside tokentokentoken, 28 Sep 2026) - same shape, generalised
+#   - Bearer / Authorization: the same class as the confirmed token leak,
+#     not yet observed live - included because a bearer token logged via
+#     "Bearer "+token or a raw Authorization header value is the identical
+#     failure, not a new one
+CREDENTIAL_LOG_PATTERNS=(
+  "console\\.(log|warn|error|info)\\([^;]{0,200}(Bearer|Authorization)"
+  "console\\.(log|warn|error|info)\\([^;]{0,200}['\"]password['\"]"
+)
+
 credential_scan () {  # $1 = directory to scan
-  local dir="$1" marker matches found=0
+  local dir="$1" marker pattern matches found=0
   for marker in "${CREDENTIAL_MARKERS[@]}"; do
     matches=$(grep -rl -- "$marker" "$dir" 2>/dev/null)
     if [ -n "$matches" ]; then
       echo "  CREDENTIAL GATE: '$marker' found in the new build - refusing to publish"
+      echo "$matches" | sed 's/^/    /'
+      found=1
+    fi
+  done
+  for pattern in "${CREDENTIAL_LOG_PATTERNS[@]}"; do
+    matches=$(grep -rlE -- "$pattern" "$dir" 2>/dev/null)
+    if [ -n "$matches" ]; then
+      echo "  CREDENTIAL GATE: pattern '$pattern' found in the new build - refusing to publish"
       echo "$matches" | sed 's/^/    /'
       found=1
     fi
