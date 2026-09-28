@@ -16,7 +16,8 @@ function initState() {
   const seed = JSON.parse(fs.readFileSync(SEED, 'utf8'));
   const now = new Date().toISOString();
   const items = {};
-  for (const it of seed.items) items[it.id] = Object.assign({}, it, { history: [{ at: now, status: it.status, by: 'audit ' + seed.audit.date, note: it.note }] });
+  const auditAt = seed.audit.date + 'T21:00:00.000Z';
+  for (const it of seed.items) items[it.id] = Object.assign({}, it, { history: [{ at: auditAt, status: it.status, by: 'audit ' + seed.audit.date, note: it.note }] });
   return { rev: 1, audits: [seed.audit], items, commits: [], events: [{ at: now, type: 'seed', text: 'Dashboard created from the ' + seed.audit.date + ' audit' }], lastSync: null, syncErrors: [] };
 }
 let state;

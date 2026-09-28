@@ -58,6 +58,11 @@ code{font-size:12.5px;background:var(--soft);padding:1px 5px;border-radius:4px}
 pre{background:var(--soft);padding:10px 12px;border-radius:8px;overflow-x:auto;font-size:12.5px}
 .warn{border-left:4px solid var(--amb);background:var(--ambbg)}
 .empty{color:var(--muted);padding:14px;text-align:center}
+.rng{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.chart svg{width:100%;height:auto;display:block}
+.heat td.n{min-width:34px}
+.forecast b.big{font-size:22px}
 </style>
 </head>
 <body>
@@ -65,6 +70,7 @@ pre{background:var(--soft);padding:10px 12px;border-radius:8px;overflow-x:auto;f
  <div class="hwrap">
   <h1>Developer progress · MyCountryMobile go-live</h1>
   <span class="meta" id="meta">Loading…</span>
+  <span class="rng"><select id="range" title="Date range for commits, daily work and developer figures"><option value="all">All dates</option><option value="1">Today</option><option value="2">Last 2 days</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="custom">Custom range…</option></select><span id="custom" hidden><input type="date" id="from"> – <input type="date" id="to"></span></span>
   <button id="sync" title="Read the repositories now">Check for new commits</button>
  </div>
  <nav id="tabs"></nav>
@@ -75,7 +81,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['modules','Modules'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -99,6 +105,26 @@ function stack(st){return `<div class="stack" title="${st.done}% done · ${st.pr
 function bar(v){return `<div class="bar"><i style="width:${v||0}%;background:${col(v||0)}"></i></div>`}
 function legend(){return `<div class="legend"><span><i style="background:var(--grn)"></i>Done (confirmed by auditor or later)</span><span><i style="background:var(--amb)"></i>In progress (claimed / tested)</span><span><i style="background:var(--soft);border:1px solid var(--line)"></i>Open</span></div>`}
 
+// ---- dates
+const RG=(()=>{try{return JSON.parse(localStorage.getItem('dd-range'))||{p:'all'}}catch(e){return {p:'all'}}})();
+const DAY=864e5;
+const isoDay=t=>new Date(t).toISOString().slice(0,10);
+function rangeBounds(){
+ const now=Date.now(), today0=Date.parse(isoDay(now));
+ if(RG.p==='all')return [0,Infinity];
+ if(RG.p==='custom')return [RG.from?Date.parse(RG.from):0, RG.to?Date.parse(RG.to)+DAY:Infinity];
+ return [today0-(Number(RG.p)-1)*DAY, Infinity];
+}
+function inR(d){if(!d)return false;const t=Date.parse(d),[a,b]=rangeBounds();return t>=a&&t<b}
+function rangeLabel(){return RG.p==='all'?'all dates':RG.p==='custom'?`${RG.from||'start'} to ${RG.to||'today'}`:RG.p==='1'?'today':`the last ${RG.p} days`}
+const isBase=h=>/^audit /.test(h.by||'');
+function reached(it,rank){const h=it.history.find(h=>RANK[h.status]>=rank);return h||null}
+const claimedAt=it=>{const h=reached(it,RANK.CLAIMED);return h&&!isBase(h)?h.at:null};
+const doneAt=it=>{const h=reached(it,RANK.CONFIRMED);return h?h.at:null};
+const doneWork=it=>{const h=reached(it,RANK.CONFIRMED);return h&&!isBase(h)?h.at:null};
+const fmtDay=d=>d?new Date(d).toLocaleDateString([], {day:'2-digit',month:'short'}):'';
+function commitsR(){return S.commits.filter(c=>inR(c.date))}
+
 function renderTabs(){$('#tabs').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
 $('#tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;try{localStorage.setItem('dd-tab',t)}catch(_){}renderTabs();render()};
 
@@ -108,7 +134,7 @@ function overview(){
  const r=avg(prod),rf=avg(fnd),its=items(),st=itemStats(its);
  const p0open=its.filter(i=>i.priority==='P0'&&!done(i)).length;
  const today=new Date().toISOString().slice(0,10);
- const tc=S.commits.filter(c=>day(c.date)===today);
+ const tc=RG.p==='all'?S.commits.filter(c=>day(c.date)===today):commitsR();
  const prevR=P?Math.round(P.modules.filter(m=>m.group==='product').reduce((a,m)=>a+m.ready,0)/P.modules.filter(m=>m.group==='product').length):null;
  let h=`<div class="kpis">
  <div class="kpi"><b class="${cls(r)}">${r}%</b><span>Go-live ready, product modules (auditor score, ${A.date})${prevR!=null?` · was ${prevR}%`:''}</span></div>
@@ -117,8 +143,9 @@ function overview(){
  <div class="kpi"><b class="${cls(st.done)}">${st.done}%</b><span>Work items done (${st.nd} of ${st.n}, weighted by priority)</span></div>
  <div class="kpi"><b class="mid">${st.np}</b><span>Items claimed by developers, waiting for auditor check</span></div>
  <div class="kpi"><b class="lo">${p0open}</b><span>P0 items (block go-live) not done</span></div>
- <div class="kpi"><b>${tc.length}</b><span>Commits today by ${new Set(tc.map(c=>c.who)).size} people</span></div>
+ <div class="kpi"><b>${tc.length}</b><span>Commits ${RG.p==='all'?'today':'in '+rangeLabel()} by ${new Set(tc.map(c=>c.who)).size} people</span></div>
  </div>`;
+ {const w=paceWindow(),P=pace(its,w),e=eta(remaining(its),P.done),e0=eta(remaining(its.filter(i=>i.priority==='P0')),pace(its.filter(i=>i.priority==='P0'),w).done);h+=`<div class="card"><b>Forecast</b> (not a promise, at the confirmed pace of the last ${w} day${w>1?'s':''}): P0 go-live items ${etaTxt(e0)} · everything ${etaTxt(e)}. <a href="#" data-goto="timeline">See the timeline</a></div>`;}
  h+=`<h2>Module by module</h2>${legend()}<div class="tbl"><table><thead><tr><th>Module</th><th>Go-live ready</th><th></th><th>Pending</th><th>Frontend</th><th>Backend</th><th>Work items</th><th>Item progress</th><th>Who is working on it</th></tr></thead><tbody>`;
  for(const m of [...prod,...fnd]){
   const mi=its.filter(i=>i.module===m.key),ms=itemStats(mi);
@@ -130,6 +157,74 @@ function overview(){
  h+=`</tbody></table></div><p class="small">Go-live ready % is the auditor's score from the last audit (${A.date}). It moves when the auditor re-checks the live server after developers push work. Item progress moves as soon as a developer pushes a tagged commit.</p>`;
  const recent=[...S.events].sort((a,b)=>a.at<b.at?1:-1).slice(0,8);
  h+=`<h2>Latest activity</h2><div class="tbl"><table><tbody>${recent.map(e=>`<tr><td class="small" style="white-space:nowrap">${fmtD(e.at)}</td><td>${esc(e.text)}</td></tr>`).join('')||'<tr><td class="empty">Nothing yet</td></tr>'}</tbody></table></div>`;
+ return h;
+}
+
+
+// ---- daily work
+function dayList(){
+ const [a,b]=rangeBounds(); const cs=S.commits.map(c=>Date.parse(c.date)); const evs=items().flatMap(i=>i.history.filter(h=>!isBase(h)).map(h=>Date.parse(h.at)));
+ const first=Math.max(a, Date.parse(isoDay(Math.min(...cs,...evs,Date.now())))), last=Math.min(b-1, Date.now());
+ const out=[]; for(let t=Date.parse(isoDay(last)); t>=Date.parse(isoDay(first)); t-=DAY) out.push(isoDay(t)); return out;
+}
+function daily(){
+ const days=dayList(), its=items();
+ const rows=days.map(d=>{
+  const cs=S.commits.filter(c=>day(c.date)===d);
+  const cl=its.filter(i=>day(claimedAt(i))===d), dn=its.filter(i=>day(doneWork(i))===d);
+  return {d,cs,people:[...new Set(cs.map(c=>c.who))],tagged:cs.filter(c=>c.ids.length).length,cl,dn,pts:dn.reduce((x,i)=>x+PW[i.priority],0),mods:[...new Set([...cl,...dn].map(i=>i.module).concat(cs.flatMap(c=>c.ids.map(id=>S.items[id]?.module))).filter(Boolean))],agents:[...new Set(cs.map(c=>c.agent))]};
+ });
+ const tot=k=>rows.reduce((x,r)=>x+(Array.isArray(r[k])?r[k].length:r[k]),0);
+ let h=`<div class="kpis"><div class="kpi"><b>${tot('cs')}</b><span>Commits in ${rangeLabel()}</span></div><div class="kpi"><b>${tot('tagged')}</b><span>Commits tagged with a work item</span></div><div class="kpi"><b class="mid">${tot('cl')}</b><span>Items claimed by developers</span></div><div class="kpi"><b class="hi">${tot('dn')}</b><span>Items confirmed done by the auditor</span></div><div class="kpi"><b>${tot('pts')}</b><span>Work points done (P0 = 3, P1 = 2, P2 = 1)</span></div></div>`;
+ h+=`<h2>Day by day (${rangeLabel()})</h2><div class="tbl"><table><thead><tr><th>Date</th><th>Commits</th><th>Tagged</th><th>Developers</th><th>AI agents</th><th>Items claimed</th><th>Items done</th><th>Points done</th><th>Modules touched</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${fmtDay(r.d)}</b> <span class="small">${new Date(r.d).toLocaleDateString([], {weekday:'short'})}</span></td><td class="n">${r.cs.length}</td><td class="n">${r.tagged}</td><td>${esc(r.people.join(', '))||'–'}</td><td>${r.agents.map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'–'}</td><td>${r.cl.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td>${r.dn.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td class="n">${r.pts||'–'}</td><td class="small">${r.mods.map(modName).join(', ')||'–'}</td></tr>`).join('')||'<tr><td class="empty" colspan="9">No days in this range</td></tr>'}</tbody></table></div>`;
+ const ppl=[...new Set(S.commits.filter(c=>days.includes(day(c.date))).map(c=>c.who))];
+ if(ppl.length){
+  h+=`<h2>Commits per developer per day</h2><div class="tbl heat"><table><thead><tr><th>Developer</th>${days.map(d=>`<th>${fmtDay(d)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${ppl.map(p=>{const n=days.map(d=>S.commits.filter(c=>c.who===p&&day(c.date)===d).length);return `<tr><td>${esc(p)}</td>${n.map(x=>`<td class="n" style="${x?`background:color-mix(in srgb,var(--grn) ${Math.min(15+x*8,70)}%,transparent)`:''}">${x||''}</td>`).join('')}<td class="n"><b>${n.reduce((a,b)=>a+b,0)}</b></td></tr>`}).join('')}</tbody></table></div>`;
+ }
+ return h;
+}
+
+// ---- timeline & forecast
+function pace(list,windowDays){
+ const since=Date.now()-windowDays*DAY;
+ const pts=list.filter(i=>{const t=doneWork(i);return t&&Date.parse(t)>=since}).reduce((x,i)=>x+PW[i.priority],0);
+ const cpts=list.filter(i=>{const t=claimedAt(i);return t&&Date.parse(t)>=since}).reduce((x,i)=>x+PW[i.priority],0);
+ return {done:pts/windowDays, claimed:cpts/windowDays};
+}
+function paceWindow(){const base=Math.min(...items().flatMap(i=>i.history.map(h=>Date.parse(h.at))));return Math.max(1,Math.min(7,Math.ceil((Date.now()-base)/DAY)))}
+const remaining=list=>list.filter(i=>!done(i)).reduce((x,i)=>x+PW[i.priority],0);
+function eta(rem,perDay){if(!rem)return {txt:'Done',t:Date.now()};if(!perDay)return null;const d=Math.ceil(rem/perDay);return {days:d,t:Date.now()+d*DAY}}
+const etaTxt=e=>!e?'<span class="small">not enough progress yet to estimate</span>':e.txt?'<b class="hi">Done</b>':`<b>${new Date(e.t).toLocaleDateString([], {day:'2-digit',month:'short',year:'numeric'})}</b> <span class="small">(~${e.days} day${e.days>1?'s':''})</span>`;
+function burnSeries(list){
+ const base=Math.min(...list.flatMap(i=>i.history.map(h=>Date.parse(h.at))));
+ const start=Date.parse(isoDay(base)), end=Date.parse(isoDay(Date.now()));
+ const out=[];for(let t=start;t<=end;t+=DAY){const e=t+DAY;out.push({t,rem:list.filter(i=>{const h=reached(i,RANK.CONFIRMED);return !(h&&Date.parse(h.at)<e)}).reduce((x,i)=>x+PW[i.priority],0)})}
+ return out;
+}
+function burnChart(list,perDay){
+ const ser=burnSeries(list); if(!ser.length)return '';
+ const rem=ser[ser.length-1].rem, e=eta(rem,perDay);
+ const tEnd=e&&!e.txt?e.t:ser[ser.length-1].t+14*DAY, t0=ser[0].t;
+ const maxY=Math.max(...ser.map(p=>p.rem),1), W=760,H=240,L=44,B=28,T=12,Rr=14;
+ const x=t=>L+(t-t0)/(tEnd-t0||1)*(W-L-Rr), y=v=>T+(1-v/maxY)*(H-T-B);
+ const path=ser.map((p,i)=>`${i?'L':'M'}${x(p.t).toFixed(1)},${y(p.rem).toFixed(1)}`).join('');
+ const last=ser[ser.length-1];
+ const proj=e&&!e.txt?`<path d="M${x(last.t)},${y(last.rem)}L${x(tEnd)},${y(0)}" stroke="var(--amb)" stroke-width="2" stroke-dasharray="6 5" fill="none"/><circle cx="${x(tEnd)}" cy="${y(0)}" r="4" fill="var(--amb)"/><text x="${x(tEnd)-4}" y="${y(0)-8}" text-anchor="end" font-size="12" fill="var(--amb)">forecast ${new Date(tEnd).toLocaleDateString([], {day:'2-digit',month:'short'})}</text>`:'';
+ const ticks=[];const step=Math.max(1,Math.round((tEnd-t0)/DAY/8));for(let t=t0;t<=tEnd;t+=step*DAY)ticks.push(t);
+ return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Remaining work over time">
+ ${[0,.5,1].map(f=>`<line x1="${L}" x2="${W-Rr}" y1="${y(maxY*f)}" y2="${y(maxY*f)}" stroke="var(--line)"/><text x="${L-6}" y="${y(maxY*f)+4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(maxY*f)}</text>`).join('')}
+ ${ticks.map(t=>`<text x="${x(t)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${new Date(t).toLocaleDateString([], {day:'2-digit',month:'short'})}</text>`).join('')}
+ <line x1="${x(Date.now())}" x2="${x(Date.now())}" y1="${T}" y2="${H-B}" stroke="var(--muted)" stroke-dasharray="2 3"/><text x="${x(Date.now())+4}" y="${T+10}" font-size="11" fill="var(--muted)">today</text>
+ <path d="${path}" stroke="var(--grn)" stroke-width="2.5" fill="none"/>${ser.map(p=>`<circle cx="${x(p.t)}" cy="${y(p.rem)}" r="3" fill="var(--grn)"><title>${new Date(p.t).toLocaleDateString()}: ${p.rem} points left</title></circle>`).join('')}${proj}
+ </svg><div class="legend"><span><i style="background:var(--grn)"></i>Work points still left (actual)</span><span><i style="background:var(--amb)"></i>Forecast at the current confirmed pace</span></div></div>`;
+}
+function timeline(){
+ const its=items(), w=paceWindow(), P=pace(its,w);
+ const groups=[['Everything',its],['P0: blocks go-live',its.filter(i=>i.priority==='P0')],['P1',its.filter(i=>i.priority==='P1')],['P2',its.filter(i=>i.priority==='P2')],['Security items',its.filter(i=>/^S\d/.test(i.id))]];
+ let h=`<div class="card warn"><b>How the forecast works.</b> It is <b>not a promise</b>. It takes the work the auditor confirmed in the last ${w} day${w>1?'s':''} (${P.done.toFixed(1)} points a day; P0 = 3 points, P1 = 2, P2 = 1) and assumes the same pace continues. A second column uses the pace of developer claims (${P.claimed.toFixed(1)} points a day), which is faster but unproven. Both update themselves every day.</div>`;
+ h+=`<div class="tbl"><table class="forecast"><thead><tr><th>Scope</th><th>Items left</th><th>Points left</th><th>Estimated finish (confirmed pace)</th><th>If every claim is right (claim pace)</th><th>Latest due date set</th></tr></thead><tbody>${groups.map(([n,l])=>{const rem=remaining(l),pl=pace(l,w),dues=l.filter(i=>i.due&&!done(i)).map(i=>i.due).sort();return `<tr><td><b>${n}</b></td><td class="n">${l.filter(i=>!done(i)).length} of ${l.length}</td><td class="n">${rem}</td><td>${etaTxt(eta(rem,pl.done))}</td><td>${etaTxt(eta(l.filter(i=>RANK[i.status]<RANK.CLAIMED).reduce((x,i)=>x+PW[i.priority],0),pl.claimed||P.claimed))}</td><td class="small">${dues.length?fmtDay(dues[dues.length-1]):'–'}</td></tr>`}).join('')}</tbody></table></div>`;
+ h+=`<h2>Remaining work over time</h2>${burnChart(its,P.done)}`;
+ h+=`<h2>Per module</h2><div class="tbl"><table><thead><tr><th>Module</th><th>Go-live ready now</th><th>Items left</th><th>Points left</th><th>Confirmed in last ${w} days</th><th>Estimated finish</th><th>Next item</th></tr></thead><tbody>${audit().modules.map(m=>{const l=its.filter(i=>i.module===m.key);if(!l.length)return '';const rem=remaining(l),pl=pace(l,w),nx=l.filter(i=>!done(i)).sort((a,b)=>(a.priority>b.priority)-(a.priority<b.priority))[0];return `<tr class="click" data-mod="${m.key}"><td>${esc(m.name)}</td><td class="n ${cls(m.ready)}">${m.ready}%</td><td class="n">${l.filter(i=>!done(i)).length}</td><td class="n">${rem}</td><td class="n">${Math.round(pl.done*w)}</td><td>${etaTxt(eta(rem,pl.done))}</td><td class="small">${nx?`<code>${esc(nx.id)}</code> ${esc(nx.title)}`:'–'}</td></tr>`}).join('')}</tbody></table></div><p class="small">A module shows an estimate once at least one of its items has been confirmed in the pace window. Due dates can be set per item by the auditor: <code>devdash due S1 2026-10-02</code>.</p>`;
  return h;
 }
 
@@ -153,10 +248,9 @@ function modules(){
 function itemTable(list){
  if(!list.length)return '<div class="card empty">No work items.</div>';
  list=[...list].sort((a,b)=>(a.priority>b.priority)-(a.priority<b.priority)||RANK[a.status]-RANK[b.status]||a.id.localeCompare(b.id,undefined,{numeric:true}));
- return `<div class="tbl"><table><thead><tr><th>ID</th><th>Work item</th><th>Module</th><th>Priority</th><th>Status</th><th>Who</th><th>AI agent</th><th>Last update</th></tr></thead><tbody>${list.map(it=>{
-  const last=it.history[it.history.length-1];
-  let r=`<tr class="click" data-item="${esc(it.id)}"><td><b>${esc(it.id)}</b></td><td>${esc(it.title)}</td><td class="small">${esc(modName(it.module))}</td><td>${ppill(it.priority)}</td><td>${spill(it.status)}</td><td>${esc((it.people||[]).join(', '))||'<span class="small">–</span>'}</td><td>${(it.agents||[]).map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'<span class="small">–</span>'}</td><td class="small">${fmtD(last&&last.at)}</td></tr>`;
-  if(openItem===it.id) r+=`<tr class="detail"><td colspan="8"><dl><dt>What to do</dt><dd>${esc(it.todo)}</dd><dt>How it's proven</dt><dd>${esc(it.proof)}</dd>${it.note?`<dt>Note</dt><dd>${esc(it.note)}</dd>`:''}<dt>Commits</dt><dd>${(it.commits||[]).map(c=>`<code>${esc(c)}</code>`).join(' ')||'none yet'}</dd><dt>History</dt><dd>${it.history.map(h=>`${fmtD(h.at)} · ${spill(h.status)} · ${esc(h.by)}${h.note?' · '+esc(h.note):''}`).join('<br>')}</dd></dl></td></tr>`;
+ return `<div class="tbl"><table><thead><tr><th>ID</th><th>Work item</th><th>Module</th><th>Priority</th><th>Status</th><th>Who</th><th>AI agent</th><th>Claimed on</th><th>Done on</th><th>Due</th></tr></thead><tbody>${list.map(it=>{
+    let r=`<tr class="click" data-item="${esc(it.id)}"><td><b>${esc(it.id)}</b></td><td>${esc(it.title)}</td><td class="small">${esc(modName(it.module))}</td><td>${ppill(it.priority)}</td><td>${spill(it.status)}</td><td>${esc((it.people||[]).join(', '))||'<span class="small">–</span>'}</td><td>${(it.agents||[]).map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'<span class="small">–</span>'}</td><td class="small">${fmtDay(claimedAt(it))||'–'}</td><td class="small">${doneAt(it)?fmtDay(doneAt(it))+(isBase(reached(it,RANK.CONFIRMED))?' <span title="Already done at the audit">(audit)</span>':''):'–'}</td><td class="small ${it.due&&!done(it)&&Date.parse(it.due)<Date.now()?'lo':''}">${it.due?fmtDay(it.due):'–'}</td></tr>`;
+  if(openItem===it.id) r+=`<tr class="detail"><td colspan="10"><dl><dt>What to do</dt><dd>${esc(it.todo)}</dd><dt>How it's proven</dt><dd>${esc(it.proof)}</dd>${it.note?`<dt>Note</dt><dd>${esc(it.note)}</dd>`:''}<dt>Commits</dt><dd>${(it.commits||[]).map(c=>`<code>${esc(c)}</code>`).join(' ')||'none yet'}</dd><dt>History</dt><dd>${it.history.map(h=>`${fmtD(h.at)} · ${spill(h.status)} · ${esc(h.by)}${h.note?' · '+esc(h.note):''}`).join('<br>')}</dd></dl></td></tr>`;
   return r;}).join('')}</tbody></table></div>`;
 }
 
@@ -171,14 +265,14 @@ function itemsTab(){
 
 function people(){
  const byP={};
- for(const c of S.commits){const p=byP[c.who]||(byP[c.who]={who:c.who,commits:0,tagged:0,today:0,week:0,agents:{},mods:new Set(),items:new Set(),last:null});p.commits++;if(c.ids.length){p.tagged++;c.ids.forEach(i=>{p.items.add(i);p.mods.add(S.items[i]?.module)})}p.agents[c.agent]=(p.agents[c.agent]||0)+1;const d=(Date.now()-new Date(c.date))/864e5;if(d<1)p.today++;if(d<7)p.week++;if(!p.last||c.date>p.last)p.last=c.date}
+ for(const c of commitsR()){const p=byP[c.who]||(byP[c.who]={who:c.who,commits:0,tagged:0,today:0,week:0,agents:{},mods:new Set(),items:new Set(),last:null});p.commits++;if(c.ids.length){p.tagged++;c.ids.forEach(i=>{p.items.add(i);p.mods.add(S.items[i]?.module)})}p.agents[c.agent]=(p.agents[c.agent]||0)+1;const d=(Date.now()-new Date(c.date))/864e5;if(d<1)p.today++;if(d<7)p.week++;if(!p.last||c.date>p.last)p.last=c.date}
  const rows=Object.values(byP).sort((a,b)=>b.commits-a.commits);
- const byA={};for(const c of S.commits){const a=byA[c.agent]||(byA[c.agent]={n:0,items:new Set(),people:new Set()});a.n++;c.ids.forEach(i=>a.items.add(i));a.people.add(c.who)}
- let h=`<h2>Developers</h2>`;
+ const byA={};for(const c of commitsR()){const a=byA[c.agent]||(byA[c.agent]={n:0,items:new Set(),people:new Set()});a.n++;c.ids.forEach(i=>a.items.add(i));a.people.add(c.who)}
+ let h=`<h2>Developers (${rangeLabel()})</h2>`;
  h+=rows.length?`<div class="tbl"><table><thead><tr><th>Developer</th><th>Commits</th><th>Last 24 h</th><th>Last 7 days</th><th>Tagged with a fix ID</th><th>Items worked on</th><th>Done (confirmed)</th><th>Modules</th><th>AI agents used</th><th>Last commit</th></tr></thead><tbody>${rows.map(p=>{const its=[...p.items].map(i=>S.items[i]).filter(Boolean);return `<tr><td><b>${esc(p.who)}</b></td><td class="n">${p.commits}</td><td class="n">${p.today}</td><td class="n">${p.week}</td><td class="n ${p.tagged/p.commits<.5?'lo':''}">${p.tagged} (${Math.round(p.tagged/p.commits*100)}%)</td><td>${its.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td class="n">${its.filter(done).length}</td><td class="small">${[...p.mods].filter(Boolean).map(modName).join(', ')||'–'}</td><td>${Object.entries(p.agents).map(([a,n])=>`<span class="pill ag">${esc(a)} ${n}</span>`).join(' ')}</td><td class="small">${fmtD(p.last)}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="card empty">No commits since the audit yet. When developers push commits tagged with a fix ID, they appear here.</div>`;
  h+=`<h2>By AI agent</h2>`+(Object.keys(byA).length?`<div class="tbl"><table><thead><tr><th>Agent</th><th>Commits</th><th>Work items</th><th>People using it</th></tr></thead><tbody>${Object.entries(byA).map(([a,v])=>`<tr><td><span class="pill ag">${esc(a)}</span></td><td class="n">${v.n}</td><td>${[...v.items].map(i=>`<code>${esc(i)}</code>`).join(' ')||'–'}</td><td>${esc([...v.people].join(', '))}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>');
  const un=S.commits.filter(c=>!c.ids.length).slice(0,40);
- h+=`<h2>Latest commits</h2>`+(S.commits.length?`<div class="tbl"><table><thead><tr><th>When</th><th>Who</th><th>Repo</th><th>Items</th><th>Agent</th><th>Message</th></tr></thead><tbody>${S.commits.slice(0,80).map(c=>`<tr><td class="small" style="white-space:nowrap">${fmtD(c.date)}</td><td>${esc(c.who)}</td><td class="small">${esc(c.repo)} <code>${esc(c.sha.slice(0,8))}</code></td><td>${c.ids.map(i=>`<code>${esc(i)}</code>`).join(' ')||'<span class="pill s-OPEN">no tag</span>'}</td><td><span class="pill ag">${esc(c.agent)}</span></td><td>${esc(c.subject)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>');
+ h+=`<h2>Commits in ${rangeLabel()}</h2>`+(commitsR().length?`<div class="tbl"><table><thead><tr><th>When</th><th>Who</th><th>Repo</th><th>Items</th><th>Agent</th><th>Message</th></tr></thead><tbody>${commitsR().slice(0,150).map(c=>`<tr><td class="small" style="white-space:nowrap">${fmtD(c.date)}</td><td>${esc(c.who)}</td><td class="small">${esc(c.repo)} <code>${esc(c.sha.slice(0,8))}</code></td><td>${c.ids.map(i=>`<code>${esc(i)}</code>`).join(' ')||'<span class="pill s-OPEN">no tag</span>'}</td><td><span class="pill ag">${esc(c.agent)}</span></td><td>${esc(c.subject)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>');
  if(un.length)h+=`<p class="small">${S.commits.filter(c=>!c.ids.length).length} commits have no fix ID, so they can't be counted against any item. See "How to tag commits".</p>`;
  return h;
 }
@@ -224,12 +318,13 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,modules,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,daily,timeline,modules,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
 }
 $('#view').addEventListener('click',e=>{
+ const g=e.target.closest('[data-goto]');if(g){e.preventDefault();tab=g.dataset.goto;renderTabs();render();return}
  const m=e.target.closest('[data-mod]');if(m){selMod=m.dataset.mod;tab='modules';renderTabs();render();window.scrollTo(0,0);return}
  const it=e.target.closest('[data-item]');if(it){openItem=openItem===it.dataset.item?null:it.dataset.item;render();}
 });
@@ -239,7 +334,12 @@ $('#sync').onclick=async()=>{const b=$('#sync');b.disabled=true;b.textContent='C
 async function load(force){
  try{const r=await fetch(API+'state'+(S&&!force?'?rev='+S.rev:''),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw 0;S=await r.json();render()}catch(e){if(!S)$('#view').innerHTML='<div class="card empty">Could not load the dashboard data.</div>'}
 }
-renderTabs();load();setInterval(load,30000);
+function syncRangeUI(){$('#range').value=RG.p;$('#custom').hidden=RG.p!=='custom';$('#from').value=RG.from||'';$('#to').value=RG.to||''}
+function saveRange(){try{localStorage.setItem('dd-range',JSON.stringify(RG))}catch(e){}syncRangeUI();render()}
+$('#range').onchange=e=>{RG.p=e.target.value;saveRange()};
+$('#from').onchange=e=>{RG.from=e.target.value;saveRange()};
+$('#to').onchange=e=>{RG.to=e.target.value;saveRange()};
+syncRangeUI();renderTabs();load();setInterval(load,30000);
 </script>
 </body>
 </html>

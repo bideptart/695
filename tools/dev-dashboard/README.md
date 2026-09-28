@@ -12,4 +12,6 @@ Commits are read every 30 minutes. A commit whose subject starts with a work-ite
 or has a `Fix: S5, S6` line moves that item from OPEN to CLAIMED. `Agent: Codex|Claude|Cursor` (or Claude's Co-Authored-By) records the AI agent.
 
 Auditor CLI on 215 (`devdash`): `devdash status S1 CONFIRMED --by "Auditor" --note "old token 401"`, `devdash add ...`,
-`devdash import-audit <dir> <date>` after a re-audit, `devdash sync`, `devdash list OPEN`.
+`devdash import-audit <dir> <date>` after a re-audit, `devdash due S1 2026-10-02`, `devdash sync`, `devdash list OPEN`.
+
+Date filter (Today, 2, 3, 7, 14 days, custom) applies to commits, daily work and developer figures. The Timeline tab forecasts finish dates from the pace of auditor-confirmed work (P0 = 3 points, P1 = 2, P2 = 1) over the last 7 days; it is a projection, not a commitment.
