@@ -96,6 +96,55 @@ With a made-up number the agent correctly answers
 `No assistant configured for this number`. That error is a **pass**: it proves
 the agent reached captain-api. A real number needs a real assistant configured.
 
+## The trunk and the dispatch rule live in Redis
+
+This is load-bearing and easy to miss. `ST_cQDwsWrhdMpF` and `SDR_3KSjhyQmuGWL`
+are not in a config file — LiveKit keeps them in **Redis db 3**. If that Redis
+ever comes up empty, both vanish, calls reach 6060, and no agent ever joins.
+It fails quietly.
+
+Redis on 96 snapshots (`save 3600 1 / 300 100 / 60 10000`, `appendonly no`), so a
+clean shutdown and an hourly snapshot both cover it. An *unclean* crash within
+the snapshot window could still lose a freshly created rule. After creating or
+changing a trunk or rule, force it to disk:
+
+```
+redis-cli BGSAVE
+```
+
+To rebuild them from scratch, the JSON is kept in `/etc/livekit/sip-objects/`:
+
+```
+. /etc/livekit/api.env
+export LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY LIVEKIT_API_SECRET
+lk sip inbound  create /etc/livekit/sip-objects/inbound-trunk.json
+lk sip dispatch create /etc/livekit/sip-objects/dispatch-rule.json   # then fix trunk_ids
+```
+
+The dispatch rule JSON needs the `dispatch_rule` wrapper and
+`room_config.agents[].agent_name`. Without the wrapper `lk` only says
+"missing rule". Without `room_config` the rule is created but its **Agents
+column is empty and no agent ever joins** — the exact fault that made server 254
+useless. Always check that column after creating one.
+
+## Restart proof, 28 September 2026
+
+Ran on 96 with no reboot and no dropped calls, as a stand-in for boot:
+
+- Stopped both services. **Negative control:** 7880, 7881 and 6060 all stopped
+  listening, and the docker container was removed. So the test can detect
+  absence.
+- Started **only** `mcm-livekit-sip`. Its `Wants=livekit-server.service` pulled
+  LiveKit up on its own — the boot ordering is real.
+- Trunk, dispatch rule and the `captain-voice` agent name all survived.
+- The 215 agent reconnected by itself at 10:00:06. Its **pm2 restart count
+  stayed 0** — it rode out the outage instead of crash-looping, which is the
+  behaviour that was missing before this rebuild.
+- A fresh test call after the restart created a room and reached the agent.
+
+**Still not proven: a real reboot of 96, and a real carrier call.** Boot
+persistence is configuration only.
+
 ## Rollback
 
 ```
