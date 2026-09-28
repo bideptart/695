@@ -14,6 +14,11 @@
 --
 -- Grant the same permissions as platform-api/scripts/mysql-audit-grants.sql
 -- (append-only on admin_action_audit, read-write on identity/grant/approval/impersonation tables).
+--
+-- D-PA2-13: the gate also reads one main-database table (`companies`, to
+-- resolve which organisation a company belongs to), qualified in code with
+-- PLATFORM_GATE_MAIN_DB_NAME. Replace `mycountrymobile_db` below if that env
+-- var is set to a different schema name; the two must match.
 
 CREATE USER IF NOT EXISTS 'platform_api'@'%' IDENTIFIED BY 'REPLACE_ME';
 
@@ -32,8 +37,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON mcm_control.approval_request TO 'platfor
 -- Impersonation: gate writes impersonation records
 GRANT SELECT, INSERT, UPDATE, DELETE ON mcm_control.impersonation_session TO 'platform_api'@'%';
 
--- Tenant lookup: company.view requires knowing which org owns the company
-GRANT SELECT ON mcm_control.companies TO 'platform_api'@'%';
+-- Main database (D-PA2-13): every company-scoped route needs to know which
+-- organisation the company belongs to. This is the ONLY main-database table
+-- the gate reads today - grep src/platformGate for FROM `<schema>`.`table`
+-- if that ever changes, and add a line here for each new one.
+GRANT SELECT ON mycountrymobile_db.companies TO 'platform_api'@'%';
 
 -- Append-only audit: SELECT and INSERT only, UPDATE/DELETE explicitly revoked
 GRANT SELECT, INSERT ON mcm_control.admin_action_audit TO 'platform_api'@'%';

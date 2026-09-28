@@ -77,7 +77,7 @@ done
 
 echo
 echo "7. the patch is in the RUNNING process, not only on disk"
-echo "   run on 181:  stat -c '%y %n' /var/www/prod/default-api/dist/routers/Admin/index.js"
+echo "   run on mcm-backend-new (104.131.68.96):  stat -c '%y %n' /var/www/prod/default-api/dist/routers/Admin/index.js"
 echo "                pm2 describe default-api | grep -i uptime"
 echo "   the process must be NEWER than the file."
 

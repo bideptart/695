@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# HOST: 104.194.8.181 ("181", hostname reliablesite). 142.93.121.121 is RETIRED.
+# HOST: 104.131.68.96 ("mcm-backend-new", hostname Unified-Backend), since the
+# 25 Sep move. 104.194.8.181 ("181", reliablesite) and 142.93.121.121 are RETIRED.
 # --apply and --reload are separate on purpose: patching the files on disk and
 # putting them into the running process are two different acts, and the second
 # one is what customers feel.

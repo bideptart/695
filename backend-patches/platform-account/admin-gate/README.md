@@ -1,21 +1,28 @@
 # Platform admin gate — default-api
 
-**Lane PA-2. Status: TESTED. Nothing here has been deployed.** 181 was read-only
-for the whole of this work: files were copied off it to study, and nothing was
-written, restarted or run there.
+**Lane PA-2. Status: TESTED. Nothing here has been deployed.** The runtime
+host was read-only for the whole of this work: files were copied off it to
+study, and nothing was written, restarted or run there.
+
+**Current runtime host: 104.131.68.96 (`mcm-backend-new`, hostname
+`Unified-Backend`), since the runtime moved there 25 September.** Everything
+dated 21–24 September below happened against the previous host, **181**
+(`104.194.8.181`, hostname `reliablesite`, now retired for this purpose) —
+kept as the historical record it is, not rewritten. See "D0 redo (28
+September)" for what changed on the current host and how it was re-proved
+there.
 
 ## Anchored, not rebuilt
 
-The `default-api` build running on **181** (`104.194.8.181`, hostname
-`reliablesite`) carries **350 hand-patches** to compiled JavaScript. A rebuild
-from source would silently revert them, including the security ones. So this
-bundle does not rebuild anything. It makes **three surgical edits** to the
-compiled output, each anchored on text that must appear **exactly once**, and
-adds **one new directory of new files**. If any anchor is missing, doubled, or
-the file has drifted from the last-measured bytes (21 September for the two
-controller files; 23 September for `routers/Admin/index.js`, re-measured at
-deploy step D0 after 181's own hand-patch — see "D0" below), the patcher
-aborts and writes nothing.
+The `default-api` build carries **350+ hand-patches** to compiled JavaScript
+(measured on 181 as of 21 September; the current host has its own,
+overlapping set — see "D0 redo" below). A rebuild from source would silently
+revert them, including the security ones. So this bundle does not rebuild
+anything. It makes **three surgical edits** to the compiled output, each
+anchored on text that must appear **exactly once**, and adds **one new
+directory of new files**. If any anchor is missing, doubled, or the file has
+drifted from the last-measured bytes (currently: 28 September, on
+104.131.68.96 — see "D0 redo" below), the patcher aborts and writes nothing.
 
 ## What it does
 
@@ -101,6 +108,7 @@ window charges again, as it should. Needs the migration
 | **D-PA2-4** the drift test hashed four of six files | platform-api now hashes the whole directory; re-vendored | `vendor.test.ts` |
 | **D-PA2-8 / D-PA2-9** file count wrong; a bare push targeted `main` | corrected; the branch's merge ref now points at itself | — |
 | **D-PA2-10** `siteRoute` is mounted twice (`index.js:47` at `/site`, `companyRoute.js:33` again at the company router's own root) - live router is 130 routes, not 127, and the boot check refused to start | the registry now covers all 130, the 3 extra `/company/site...` routes carry the same key as their `/site/...` twins, and the fixture is built from a real `Router()` requiring the live dist copy, not from a source parse that only recursed one `.use()` level | `tests/platformGate/liveShape.test.ts` (130-route assertions), `tests/platformGate/liveRouter.test.ts` (real router, `PA2_LIVE_DIST=...`, BOOT OK) |
+| **D-PA2-13** (28 Sep, stronger-tier audit) PA-GAP-2's separate pool broke every company-scoped route: `companyOrganisation()`'s unqualified `companies` query resolved against `mcm_control`, not the main database - 403 SCOPE_UNRESOLVABLE for every admin, always | the query is qualified with `PLATFORM_GATE_MAIN_DB_NAME` (default `mycountrymobile_db`); `db.ts` probes it at boot and refuses to start on a wrong or missing schema, instead of failing at runtime | `tests/platformGate/integration.mysql.mainSchema.test.ts` - see "D-PA2-13" below |
 
 ## Proved on a local copy, not on 181
 
@@ -205,6 +213,93 @@ Re-proved end to end on the fresh copy:
 
 Not deployed. 181 stayed read-only throughout — everything above ran against
 a copy fetched by `rsync`, never against the live host.
+
+## D0 redo (28 September) — against the runtime's new host
+
+The runtime moved to **104.131.68.96** on 25 September (board row PA-HOST-1).
+A fresh, read-only `rsync` of `/var/www/prod/default-api/dist` (`.env` and
+`*.bak-*` excluded) on 28 September re-measured the three anchors:
+
+```
+6cd81220a820d4ffa829b6c7dea07902  routers/Admin/index.js                        (was 6f09ce08…, 4014 -> 4538 bytes)
+95d5c6b1e4f6147aaf5317a385452097  controllers/Admin/OrganisationController.js   (unchanged)
+8100946c7e32478653093f0a78f4c212  controllers/CronController.js                 (was 1b62a0ce…, 149380 -> 151394 bytes)
+```
+
+`EXPECTED_MD5` in `patch_platform_admin_gate.py` re-pinned to these.
+`docs/ADMIN-ROUTE-PERMISSIONS.md` has the full account of what three lanes
+changed since 24 September; short version: **11 new routes**, all keyed with
+existing catalogue keys (5 `/company-ops/*`, 5 `/number-purchase/*`, one
+`/did/add` that existed, commented out, and is now live) — **160** live
+routes total, all 160 in the registry, vendored authz `HASH` unchanged.
+
+**Blocking finding, not fixed here.** `CronController.js`'s
+`autoRechargeLowBalanceHandler()` was independently rewritten by another lane
+— a `GET_LOCK`-based single-runner design with its own Stripe idempotency key,
+for the same double-charge bug D-4 (this lane's own fix) targets. D-4's two
+anchors, `D4_CLAIM_ANCHOR` and `D4_STRIPE_ANCHOR`, now match **zero** times in
+that file, not once — not moved, genuinely gone, superseded by different code.
+`patch_platform_admin_gate.py --check` against the fresh copy:
+
+```
+ABORT: controllers/CronController.js - expected this anchor exactly once, found 0:
+  '                        const payment_method_id = getCard === null || getCard === void 0 ? void 0 : getCard.pa'
+```
+
+Correct, fail-closed behaviour — and because this patcher validates all three
+anchor files before writing any of them (D-PA2-2), this **one file's drift
+blocks the whole apply**, including the router/D-1 portion that has nothing
+to do with auto-recharge. Not routed around: inserting D-4's own DB-backed
+claim into code that already has its own in-process interval check and its
+own Stripe idempotency key is a real design decision (redundant-but-safe, or
+actively confusing — arguable either way) that belongs to whoever owns
+auto-recharge, not to this lane silently deciding it during a route re-anchor.
+
+**What was proved anyway, against a proof-only copy of this script with the
+CronController.js/D-4 edit removed** (never shipped; the real
+`patch_platform_admin_gate.py` in this bundle is unmodified and still
+correctly aborts as shown above) — the router and D-1 portions, which is what
+D0 is actually about:
+
+- `--check`: both remaining anchors matched exactly once.
+- `--apply`: `routers/Admin/index.js` → `d391140f7ceee8c807c7c8952269e8c5`;
+  `controllers/Admin/OrganisationController.js` →
+  `d07d6126d395a8058e98e030c0cae1c0` (identical to every prior D-1 apply,
+  since that file is byte-identical to the 21 September pin).
+- `node --check` clean on both patched files and every installed module file.
+- Second `--apply`: `ALREADY APPLIED`, both files byte-identical, no new
+  backup.
+- The real `installPlatformGate()` — not a registry-only check — booted
+  against a real throwaway MySQL 8 (`pa-test-gate3`, 215,
+  `127.0.0.1:33630`, removed after) with `PLATFORM_GATE_DB_*` and
+  `PLATFORM_GATE_MAIN_DB_NAME` set: **`BOOT OK: 160 routes, 0 problems`**.
+  Controls: an invented route appended to the router → `BOOT REFUSED`, naming
+  that exact route; every `PLATFORM_GATE_DB_*`/`PLATFORM_GATE_MAIN_DB_NAME`
+  var unset → `BOOT REFUSED`, naming all six; a MySQL user with zero grants on
+  `mcm_control` → refused at the MySQL handshake itself
+  (`Access denied for user ... to database 'mcm_control'`), never a fallback.
+- Rollback restored both files to the fresh 28 September originals, exactly
+  by md5; module removed.
+- Forced partial apply (`chattr +i` on `OrganisationController.js`): the
+  first file (`index.js`) committed, the second untouched (permission
+  denied), the module never installed (manifest recorded exactly that
+  subset); `chattr -i` + rollback recovered the committed file and cleaned
+  the orphaned staged file.
+- `tests/against-patched-copy.js` against the patched proof copy: **7/8** —
+  the one failure is exactly and only "`controllers/CronController.js` is not
+  patched", which is the documented, deliberate exclusion, not a defect.
+- `tests/atomicity.sh` was not run as the literal 14-check script (it
+  hardcodes the 3-file shipped patcher's paths); the same properties —
+  drift-aborts-cleanly, pristine-apply-succeeds, idempotent second apply,
+  rollback, forced-partial-apply-and-recovery — were each reproduced by hand
+  above, against the proof-only 2-file variant.
+- Full unit + MySQL integration suite run against this session's code (see
+  "D-PA2-13" above for the fixture rebuild and route-count updates this redo
+  required in `liveShape.test.ts`, `liveRouter.test.ts`, `registry.test.ts`
+  and `gate.test.ts`): **118/118**, `tsc --noEmit` **0 errors**.
+
+Not deployed. The runtime host stayed read-only throughout — everything above
+ran against a copy fetched by `rsync`, never against the live host.
 
 ## registry.document.read — the D0 gap, closed (23 September)
 
@@ -338,7 +433,7 @@ the audit fix without tripping over it); flagged separately for a fix.
 ## Environment variables — gate's own database pool
 
 The gate connects to `mcm_control` **directly**, never through default-api's
-Sequelize connection. This requires five new `.env` entries:
+Sequelize connection. This requires six new `.env` entries:
 
 | Variable | Example | Purpose |
 |---|---|---|
@@ -347,6 +442,7 @@ Sequelize connection. This requires five new `.env` entries:
 | `PLATFORM_GATE_DB_USER` | `platform_api` | scoped user with append-only grants |
 | `PLATFORM_GATE_DB_PASSWORD` | (secret) | password for that user |
 | `PLATFORM_GATE_DB_NAME` | `mcm_control` | database name |
+| `PLATFORM_GATE_MAIN_DB_NAME` | `mycountrymobile_db` | main database name - see D-PA2-13 below |
 
 If any env var is unset or empty, the gate **refuses to start** and prints the
 reason. This is intentional: a gate with auth bypassed is worse than a gate
@@ -360,10 +456,13 @@ that will not start.
    # Edit mysql-gate-user.sql first to set the password
    ```
    This user holds the same grants as platform-api/scripts/mysql-audit-grants.sql:
-   SELECT+INSERT on admin_action_audit (UPDATE/DELETE revoked), and appropriate
-   read-write grants on identity/grant/approval/impersonation tables.
+   SELECT+INSERT on admin_action_audit (UPDATE/DELETE revoked), appropriate
+   read-write grants on identity/grant/approval/impersonation tables, and
+   SELECT on the one main-database table the gate reads (`companies` - see
+   D-PA2-13 below).
 
-2. Set the five `PLATFORM_GATE_DB_*` environment variables in `.env`.
+2. Set the six `PLATFORM_GATE_DB_*` / `PLATFORM_GATE_MAIN_DB_NAME` environment
+   variables in `.env`.
 
 3. Set `ADMIN_JWT_SECRET` to a key that is **not** `JWT_SECRET`.
 
@@ -395,6 +494,56 @@ using default-api's Sequelize connection. This matters because:
 - If the gate cannot connect as that user at boot (wrong password, user missing,
   `PLATFORM_GATE_DB_*` env vars unset), the service **refuses to start** rather
   than falling back to the mcmuser connection.
+
+## D-PA2-13 — the separate pool broke every company-scoped route, and the fix (28 September)
+
+The 28 September stronger-tier audit found that PA-GAP-2's own fix introduced
+a HIGH, deployment-blocking regression: `store.ts`'s `companyOrganisation()`
+ran an **unqualified** `` SELECT website_uuid FROM `companies` `` query. Once
+the gate stopped sharing default-api's Sequelize connection (whose default
+schema is the tenant database) and opened its own pool against
+`PLATFORM_GATE_DB_NAME` (`mcm_control` - no `companies` table there), that
+query resolved against the wrong schema. Reproduced by the auditor through the
+real gate: `platform_owner`, fully authorised, got **403 SCOPE_UNRESOLVABLE**
+on any route whose target is a company (38 of 149 - `grep -c 'target: company'`).
+`POST /company/list` (target `PLATFORM`, no company lookup) still answered
+200, which is why the earlier suites did not catch it: none of them exercised
+a company-scoped route through the gate's *own* pool against a database laid
+out the way production actually is, two separate schemas.
+
+**Fix.** `companies` is the only main-database table the gate reads (grepped:
+`grep -rn 'FROM \`' src/platformGate/*.ts` outside `vendor/` - one hit). The
+query is now qualified with a configurable schema name,
+`store.mainSchemaName()`, reading `PLATFORM_GATE_MAIN_DB_NAME` (default
+`mycountrymobile_db`). `db.ts`'s boot sequence probes it directly -
+`` SELECT 1 FROM `<main>`.`companies` LIMIT 1 `` on the same pool - right
+after the connection check, so a wrong or missing main schema is a **boot
+refusal**, not a 403 that only shows up once real traffic hits a
+company-scoped route. `mysql-gate-user.sql` grants the scoped user `SELECT`
+on `mycountrymobile_db.companies`; it previously (wrongly) named
+`mcm_control.companies`, a table that does not exist there.
+
+**Reproduced and fixed, with a control:**
+
+- The auditor's own case, replayed against a real two-schema MySQL 8
+  (`mcm_control` with no `companies` table; `mycountrymobile_db` in a
+  separate schema, with it), through the gate's real `db.ts` pool
+  (`PLATFORM_GATE_DB_NAME=mcm_control`, `PLATFORM_GATE_MAIN_DB_NAME=mycountrymobile_db`):
+  `platform_owner` on `POST /ai/active-agents-list` (target `company(...)`)
+  → **200**. Control, the same wiring on `POST /company/list` (target
+  `PLATFORM`) → **200**, as before.
+- With the fix reverted (unqualified query) against the identical fixture:
+  the same call → **403 SCOPE_UNRESOLVABLE**, confirming the test actually
+  discriminates and is not a fixture that agrees with itself by construction
+  (the failure mode A-03 named in the 22 September audit).
+- Boot-refusal control: `PLATFORM_GATE_MAIN_DB_NAME` pointed at a schema with
+  no `companies` table (either an empty schema or `mcm_control` itself) →
+  `initPlatformGateDb()` **throws and the service never starts** - not a
+  runtime 403 on the first request.
+- `PLATFORM_GATE_MAIN_DB_NAME` unset → boot refused alongside the other five
+  `PLATFORM_GATE_DB_*` vars, naming all six.
+
+See `tests/platformGate/integration.mysql.mainSchema.test.ts`.
 
 ## The one route that answers 202 before anybody has done anything wrong
 

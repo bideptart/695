@@ -11,10 +11,13 @@ Hosts: **215** = 134.119.214.215 (source, this repo). **THE RUNTIME HOST IS 104.
 the current runtime host**: this plan was written against 104.194.8.181, which was the
 runtime until 25 Sep and is now unreachable and serving nothing. 142.93.121.121 is retired.
 
-**Re-anchor before anything (measured 28 Sep on 104.131.68.96):** gate anchors are now
-`6cd81220` / `95d5c6b1` / `8100946c` (two of three changed; new numberPurchaseRoute), the
-router is `343b3212…`; the /opt metering scripts are unchanged (7c45a7a5 / bd151f57). A1 is
-UNDONE on this host (42 readable `.env.bak*`). D0 and the router re-anchor must be redone here.
+**Re-anchor before anything (measured 28 Sep on 104.131.68.96):** D0 was REDONE on 28 Sep against this host (gate `74d7945`): the patch is now TWO files —
+`routers/Admin/index.js` `6cd81220…` and `controllers/Admin/OrganisationController.js` `95d5c6b1…` —
+because `controllers/CronController.js` (`8100946c…`) was rewritten by another lane with its own
+auto-recharge locking and idempotency fix, so our D-4 patch to it is WITHDRAWN pending the owner's
+decision (see D-4 below). The gate registry covers **160** routes (11 added by other lanes since
+24 Sep: `/company-ops/*`, `/number-purchase/*`, `/did/add`). Router re-anchored (`343b3212…`).
+Metering scripts unchanged (7c45a7a5 / bd151f57). A1 is UNDONE on this host (42 readable `.env.bak*`).
 
 **What this plan never does:** rebuild any service from source on 181; build or
 deploy this repository's frontend (`unified.mycountrymobile.com`) — the
@@ -70,11 +73,19 @@ default-api `.env` for the cut-over only, then off.
 |---|---|---|---|
 | D-1 | 181 | **Prerequisite added 24 Sep (PA-GAP-2):** create the gate's own restricted MySQL login before D3 — `mysql < backend-patches/platform-account/admin-gate/mysql-gate-user.sql` (the `platform_api` user with exactly platform-api's generated grants: SELECT+INSERT on the audit table, UPDATE/DELETE revoked) — and put `PLATFORM_GATE_DB_HOST/PORT/USER/PASSWORD/NAME` in default-api's `.env`. The gate refuses to start without them; it never falls back to the app's own `mcmuser` connection. Prove as that user: INSERT into `admin_action_audit` succeeds, UPDATE/DELETE refused (control: as root they succeed) | `DROP USER …`; remove the five env lines |
 | D0 | 215 | **Re-anchor first, every time.** 181's admin router is hand-patched between our runs (23 Sep 07:47: `routers/Admin/index.js` became md5 `6f09ce08…`, new SMPP/SMS/RCS routes). Fetch a fresh copy of the live dist (read-only), rebuild the live-route fixture from the real router, give every new route a permission key in `routePermissions.ts`, re-prove the patcher (check / apply / idempotent / rollback) on that copy, refresh the bundle. **If D1 reports an anchor mismatch, stop; do not force.** | n/a |
-| D1 | 181 | `cd backend-patches/platform-account/admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 6f09ce08…/95d5c6b1…/1b62a0ce… as re-pinned by D0 on 23 Sep (router hand-patched 07:47 that day: 19 inbox/SMPP/SMS/RCS routes, now keyed); refuses otherwise) | n/a |
+| D1 | 104.131.68.96 | `cd backend-patches/platform-account/admin-gate && python3 patch_platform_admin_gate.py` (`--check` default; anchors must be md5 6cd81220… (index.js) and 95d5c6b1… (OrganisationController.js) as re-pinned by the D0 redo on 28 Sep; refuses otherwise). **Re-measure both on the day; other lanes patch this dist daily.** | n/a |
 | D2 | 181 | `bash deploy.sh --apply` (temp+rename per file, manifest, `.bak-platformgate-<stamp>`) | `bash rollback-platform-admin-gate.sh` (restores from the manifest, verifies md5s) |
 | D2½ | 181 | **Hard precondition for ANY reload of default-api (added 24 Sep):** the dist on 181 accumulates other lanes' hand-patches that the running process has never loaded. Before D3: `cd /var/www/prod/default-api && for f in $(find dist -name '*.js' -not -name '*.bak*' -newermt "$(pm2 start time)"); do node --check "$f" || echo FAIL $f; done` must report **0 failures** (control: the sweep must list at least one file, and a deliberately broken scratch copy must be caught); then Section 6's module-load gate over the whole dist must pass. On 24 Sep `dist/validators/MetaValidator.js` (another lane's WHATSAPP_TEMPLATES_V1 patcher, applied twice) did not parse, so a reload that day would have crash-looped the API. **Freeze of 24 Sep lifted the same day after a proper repair (verified: one declaration, parses, 23/23 newer files parse, control catches a planted duplicate). This sweep is a PERMANENT step, not a one-day measure: this platform routinely leaves other lanes' dormant files on a service between restarts.** | n/a |
-| D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 149 routes`) | rollback + reload |
+| D3 | 181 | `bash deploy.sh --reload` (`pm2 reload default-api`; boot check must print `BOOT OK, 160 routes`) | rollback + reload |
 | D4 | 181 | `bash verify-live.sh` (401 on a customer token, 403 read_only on a mutating route, 404 invented, audit rows present — each with its control) | as above |
+
+## D-4 — auto-recharge idempotency: WITHDRAWN from this patch, owner's decision
+
+On 104.131.68.96 `controllers/Admin/../CronController.js` now carries another lane's rewrite of
+`autoRechargeLowBalanceHandler()` with its own `GET_LOCK` and Stripe idempotency key (found by the
+D0 redo, 28 Sep). Our D-4 patch targets the same function and is not applied. The owner decides:
+keep the other lane's fix (recommended if it is audited), or replace it with ours. Neither is done
+here.
 
 ## E — metering (scripts on 181; timers unchanged; PINNED at 58635c6)
 

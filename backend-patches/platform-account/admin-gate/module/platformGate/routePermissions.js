@@ -107,6 +107,11 @@ exports.ROUTE_PERMISSIONS = Object.freeze([
     { method: "POST", path: "/dashboard", permission: "dashboard.view", target: PLATFORM },
     /* --- numbers --- */
     { method: "POST", path: "/did/action/:uuid", permission: "did.edit", target: { type: "did", id: { in: "params", key: "uuid" } } },
+    /* Live only since 28 Sep - D0 redo. Un-commented on the host (it existed,
+       dead, in the router file before); adds a number straight to one
+       company, so it is company-scoped like /did/list, not PLATFORM like its
+       add-did-country/package/* siblings. */
+    { method: "POST", path: "/did/add", permission: "did.edit", target: company("company_uuid"), liveOnly: true },
     { method: "POST", path: "/did/add-did-country", permission: "did.edit", target: PLATFORM },
     { method: "POST", path: "/did/countries/list", permission: "did.view", target: PLATFORM },
     { method: "POST", path: "/did/country-list-V2", permission: "did.view", target: PLATFORM },
@@ -220,6 +225,49 @@ exports.ROUTE_PERMISSIONS = Object.freeze([
     { method: "POST", path: "/rcs-compliance/senders/list", permission: "registry.view", target: PLATFORM, liveOnly: true },
     { method: "POST", path: "/rcs-compliance/senders/:id/approve", permission: "registry.edit", target: { type: "rcs_sender", id: { in: "params", key: "id" } }, liveOnly: true },
     { method: "POST", path: "/rcs-compliance/senders/:id/reject", permission: "registry.edit", target: { type: "rcs_sender", id: { in: "params", key: "id" } }, liveOnly: true },
+    /* --- company ops (live only; added 28 Sep by "admin-company-ops-104-131",
+       no source twin in this checkout - D0 redo). Status/plan/validity/funds
+       act directly on one company, so they take the existing per-company
+       keys. `validity` and `funds` have no exact catalogue match (see
+       COARSE_ROUTES / docs/ADMIN-ROUTE-PERMISSIONS.md): validity only moves
+       plan_expiration_date (and, as a side effect, status), which company.edit
+       already covers as the general "amend a company" key; funds moves the
+       company wallet either direction and the nearest named act is
+       credit.issue (issuing wallet credit) - coarse because it also covers
+       deducting, which credit.issue does not name. */
+    { method: "POST", path: "/company-ops/status", permission: "company.suspend", target: company("uuid"), liveOnly: true },
+    { method: "POST", path: "/company-ops/plan", permission: "plan.migrate", target: company("uuid"), liveOnly: true },
+    {
+        method: "POST", path: "/company-ops/validity", permission: "company.edit", target: company("uuid"), liveOnly: true,
+        coarse: "no catalogue key names 'extend or shorten a company's plan validity'; company.edit is the general amend-a-company act",
+    },
+    {
+        method: "POST", path: "/company-ops/funds", permission: "credit.issue", target: company("uuid"), liveOnly: true,
+        coarse: "credit.issue names issuing wallet credit; this route also deducts, which no catalogue key names",
+    },
+    { method: "GET", path: "/company-ops/history/:uuid", permission: "company.view", target: company("uuid", "params"), liveOnly: true },
+    /* --- number purchase (live only; added 28 Sep by "number-purchase-otp-
+       104-131", no source twin in this checkout - D0 redo). Every route here
+       is ALSO gated super-admin-only at the Express layer
+       (NumberPurchaseController.superAdminOnly, ahead of this gate) - the key
+       below is this gate's own, independent check, not a substitute for it.
+       The whole family is one OTP-gated ordering workflow (request numbers,
+       resend the code, verify it, or cancel before it completes), so all
+       four write routes take number.order; list is a plain read. */
+    { method: "GET", path: "/number-purchase/list", permission: "did.view", target: PLATFORM, liveOnly: true },
+    { method: "POST", path: "/number-purchase/request", permission: "number.order", target: PLATFORM, liveOnly: true },
+    {
+        method: "POST", path: "/number-purchase/resend", permission: "number.order", target: PLATFORM, liveOnly: true,
+        coarse: "no catalogue key names 'resend an order's OTP'; grouped under the same order workflow as request/verify/cancel",
+    },
+    {
+        method: "POST", path: "/number-purchase/verify", permission: "number.order", target: PLATFORM, liveOnly: true,
+        coarse: "no catalogue key names 'verify an order's OTP'; grouped under the same order workflow as request/resend/cancel",
+    },
+    {
+        method: "POST", path: "/number-purchase/cancel", permission: "number.order", target: PLATFORM, liveOnly: true,
+        coarse: "no catalogue key names 'cancel a pending order'; nearer to abandoning an order than to number.release (which frees an already-assigned number)",
+    },
     /* --- users inside a company --- */
     {
         method: "POST", path: "/user/add-member/:company_uuid", permission: "company.edit",

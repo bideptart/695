@@ -2,18 +2,31 @@
 """W2.1 - put one permission gate in front of every /api/admin route, and close
 D-1 and D-4 in the same pass.
 
-HOST: 104.194.8.181 ("181", hostname reliablesite). 142.93.121.121 is RETIRED and
-must never be targeted. Nothing in this file writes to 181 by itself; deploy.sh
-does that, and only with --apply.
+HOST: 104.131.68.96 ("mcm-backend-new", hostname Unified-Backend), since the
+runtime moved there 25 Sep. 104.194.8.181 ("181", reliablesite) and
+142.93.121.121 are RETIRED and must never be targeted. Nothing in this file
+writes to the host by itself; deploy.sh does that, and only with --apply.
 
-TARGETS, re-read from 181 on 2026-09-23 (D0 re-anchor; the first two lines below
-are unchanged since 2026-09-21, index.js was re-measured after 181's own
-07:47 UTC 23 Sep hand-patch added /smpp-gateway, /sms-compliance and
-/rcs-compliance -- see docs/ADMIN-ROUTE-PERMISSIONS.md):
+TARGETS, re-read from 104.131.68.96 on 2026-09-28 (D0 redo; see
+docs/ADMIN-ROUTE-PERMISSIONS.md and delivery/platform-admin-gate/README.md
+"D0 redo (28 September)"):
 
-  dist/routers/Admin/index.js                    md5 6f09ce08fb57976e36f3e2915eafe0f9   4014 bytes
-  dist/controllers/Admin/OrganisationController.js  md5 95d5c6b1e4f6147aaf5317a385452097  69909 bytes
-  dist/controllers/CronController.js             md5 1b62a0ce82c0f72fe50ab5a6b1a9e497 149380 bytes
+  dist/routers/Admin/index.js                    md5 6cd81220a820d4ffa829b6c7dea07902   4538 bytes
+  dist/controllers/Admin/OrganisationController.js  md5 95d5c6b1e4f6147aaf5317a385452097  69909 bytes (unchanged)
+  dist/controllers/CronController.js             md5 8100946c7e32478653093f0a78f4c212 151394 bytes
+
+  KNOWN BLOCKER, not fixed here: another lane rewrote CronController.js's
+  autoRechargeLowBalanceHandler() (its own GET_LOCK + Stripe-idempotency-key
+  fix for the same double-charge bug D-4 targets) after these bytes were
+  measured. D4_CLAIM_ANCHOR and D4_STRIPE_ANCHOR below now match ZERO times,
+  not once - --check on this host correctly ABORTS before writing anything.
+  This blocks the WHOLE atomic apply (all three files validate before any is
+  written), including the router/D-1 portion, until an owner decides whether
+  D-4's separate mechanism is still wanted alongside the one already there.
+  See docs/ADMIN-ROUTE-PERMISSIONS.md "D0 redo" for how the router and D-1
+  portions were proven on their own, against a proof-only copy of this script
+  with the CronController.js edit removed - never shipped, never used to
+  patch a real host.
 
 ANCHORED, NOT REBUILT
 ---------------------
@@ -76,12 +89,15 @@ import time
 
 MARKER = "MCM_PLATFORM_ADMIN_GATE_V1"
 
-# The live bytes these anchors were measured against. index.js re-measured on
-# 181, 2026-09-23 (D0); the other two are unchanged since 2026-09-21.
+# The live bytes these anchors were measured against, re-read on
+# 104.131.68.96, 2026-09-28 (D0 redo). OrganisationController.js is
+# byte-identical to the 2026-09-23 pin, so its D-1 anchors are unaffected;
+# index.js and CronController.js both changed (see the module docstring for
+# what moved, and the CronController.js/D-4 blocker above).
 EXPECTED_MD5 = {
-    "routers/Admin/index.js": "6f09ce08fb57976e36f3e2915eafe0f9",
+    "routers/Admin/index.js": "6cd81220a820d4ffa829b6c7dea07902",
     "controllers/Admin/OrganisationController.js": "95d5c6b1e4f6147aaf5317a385452097",
-    "controllers/CronController.js": "1b62a0ce82c0f72fe50ab5a6b1a9e497",
+    "controllers/CronController.js": "8100946c7e32478653093f0a78f4c212",
 }
 
 MODULE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "module")

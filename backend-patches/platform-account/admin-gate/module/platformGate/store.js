@@ -13,6 +13,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 var _a;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.IdentityUnavailable = exports.CONTROL_SCHEMA = exports.CACHE_TTL_MS = void 0;
+exports.mainSchemaName = mainSchemaName;
 exports.clearIdentityCache = clearIdentityCache;
 exports.loadIdentity = loadIdentity;
 exports.loadApproval = loadApproval;
@@ -20,6 +21,17 @@ exports.consumeApproval = consumeApproval;
 exports.companyOrganisation = companyOrganisation;
 exports.CACHE_TTL_MS = 30000;
 exports.CONTROL_SCHEMA = ((_a = process.env.MCM_CONTROL_SCHEMA) === null || _a === void 0 ? void 0 : _a.trim()) || "mcm_control";
+/* D-PA2-13. Under the gate's own pool (PA-GAP-2), `database:` is
+   PLATFORM_GATE_DB_NAME (mcm_control) - a query against `companies` with no
+   schema qualifier resolved there, where no such table exists, instead of
+   the main database where it actually lives. Every main-database table the
+   gate reads (today: only `companies`) is qualified with this name. db.ts
+   probes it at boot, so a wrong or absent value refuses to start rather than
+   403ing every company-scoped route at runtime. */
+function mainSchemaName() {
+    var _a;
+    return ((_a = process.env.PLATFORM_GATE_MAIN_DB_NAME) === null || _a === void 0 ? void 0 : _a.trim()) || "mycountrymobile_db";
+}
 const cache = new Map();
 function clearIdentityCache() {
     cache.clear();
@@ -267,12 +279,13 @@ function consumeApproval(db_1, approvalUuid_1, permissionKey_1, requestedByUuid_
         }
     });
 }
-/** True when this company sits inside the organisation, read from the tenant schema. */
+/** True when this company sits inside the organisation, read from the main
+    database (D-PA2-13: qualified, not the gate's own mcm_control pool). */
 function companyOrganisation(db, companyUuid) {
     return __awaiter(this, void 0, void 0, function* () {
         var _a;
         try {
-            const found = yield rows(db, "SELECT website_uuid FROM `companies` WHERE uuid = ? LIMIT 1", [companyUuid]);
+            const found = yield rows(db, `SELECT website_uuid FROM \`${mainSchemaName()}\`.\`companies\` WHERE uuid = ? LIMIT 1`, [companyUuid]);
             if (found.length === 0)
                 return null;
             const v = found[0].website_uuid;
