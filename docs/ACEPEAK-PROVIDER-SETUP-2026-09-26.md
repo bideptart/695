@@ -799,3 +799,99 @@ Verified with a negative control:
 The application's inert list still names six of the other provider's origins.
 If that middleware is ever switched on, those become live permissions. The nginx
 map deliberately names Acepeak's origins only.
+
+---
+
+## 26. Audit: Acepeak's GitHub against Acepeak's server — 28 September
+
+Asked by the owner after seeing `contact-api +5`, `tenant-api +4` and similar on
+the server.
+
+### Those "+N" numbers are not unpushed work
+
+Checked by commit id, against a freshly fetched remote on 215:
+
+| Repo | Commit | On GitHub? |
+|---|---|---|
+| contact-api `+5` | `3e85b5fb` | **yes** |
+| tenant-api `+4` | `3e4def95` | **yes** |
+| fs-configuration-api `+2` | `4b312662` | **yes** |
+| crm-integration-api `+1` | `76ddf9c5` | **yes** |
+| metering `+1` | `52d279f3` | **yes** |
+
+Control: the same check correctly reported `40f9937c` as **not** on GitHub, so
+five passes are a result and not a broken test.
+
+**Why the server says "ahead":** the copy taken on 26 September carried a note
+of where GitHub stood that day, and GitHub has moved since. **Acepeak has no
+GitHub access for those repositories** — they are private and that machine holds
+no credentials for them — so it can never correct the note. Those numbers will
+stay permanently wrong there. **Do not read Acepeak's source-repo git status as
+a signal.** 215 is the machine that pushes.
+
+### The frontend repository is healthy
+
+| | |
+|---|---|
+| Repository | `bideptart/Ucaas_acepeak`, branch `main` |
+| Server HEAD | `6f55a37` |
+| GitHub HEAD | `6f55a37` — **identical, nothing waiting** |
+| Tracked files | 4,636 |
+| `.env` tracked | **0** |
+| `node_modules` tracked | **0** |
+| `dist` tracked | **0** |
+
+A second session has since added `/root/acepeak-setup/backup-to-github.sh`, on
+cron every two hours. It is careful work: it refuses to run if `.env` is tracked,
+excludes keys and certificates from the copy, and **re-checks the staged list for
+anything secret-shaped before committing.** It also counts unpushed commits
+rather than only changed files, so a failed push cannot be silently forgotten.
+The log shows it up to date at 08:00 on 28 September.
+
+### It also rescues the uncommitted work
+
+The backup copies the **working tree** of `/home/ucaas/UCAAS/mcm-repos`, not its
+git state. So the 277 uncommitted files sitting on 215 — 176 of them in
+`default-api` — **are committed and on GitHub through this repository**, even
+though they are still uncommitted in their own.
+
+Verified on a file that is uncommitted in the source repo: present in the Acepeak
+repository and byte-identical. Control: an invented path is correctly absent.
+
+That is a real safety net nobody planned. It is also a fragile one — it depends
+on this one cron job on one machine.
+
+### What is on the server and in NO repository
+
+| Path | Size | What it is |
+|---|---|---|
+| `/var/www/prod` | **7.2 GB** | the 18 services that actually run |
+| `/opt/fs-xml-api-1.2.5` | 2.2 GB | the call-routing brain |
+| `/opt/mcm-livekit` | 445 MB | voice agent |
+| `/var/www/admin-unified` | 40 MB | the admin portal build |
+| `/etc/nginx/sites-available` | 16 KB | the site configuration |
+| MySQL, MongoDB, Redis | — | all data |
+
+**The backup is not the thing that runs.** Measured again on 28 September:
+
+```
+running default-api :  478 compiled .js,  0 TypeScript
+backed-up source    :  466 TypeScript
+```
+
+Restoring Acepeak from GitHub would produce a **different and smaller** platform
+than the one serving today, and would discard every hand-applied fix. Same fault
+as `production-is-hand-patched`, now inherited here.
+
+### Other state, 28 September
+
+| | |
+|---|---|
+| Services | **23 of 23** online and steady (was 17 on the 26th) |
+| fail2ban | **98 banned in total, 62 currently** |
+| Disk | 36 GB of 1.8 TB |
+| **TLS on the server** | **none.** `certbot certificates` returns nothing and **nothing is listening on 443** |
+
+The padlock visitors see is Cloudflare's. **Cloudflare to this server is still
+plain HTTP.** The `certbot` entry in `cron.d` is the package's own timer, not
+evidence of a certificate.
