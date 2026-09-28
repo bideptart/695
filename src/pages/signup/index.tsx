@@ -238,12 +238,7 @@ const SignUp = () => {
   });
   console.log(websiteUuid, 'websiteUuidwebsiteUuid');
 
-  /* /api/validator/account answers a structured error.code from the phone
-     guards (SignupIdentityValidationGuard) but only a fixed message string
-     from the plain uniqueness checks in ValidatorController - sendError()
-     there never attaches a code. Map both shapes onto the field the customer
-     needs to fix, so the input itself turns red instead of a toast being the
-     only clue which of phone / email / company name was the problem. */
+  // Maps /api/validator/account's error.code / plain message onto the field to blame.
   const SIGNUP_FIELD_BY_CODE: Record<string, 'phone'> = {
     INVALID_PHONE_NUMBER: 'phone',
     INVALID_PHONE_TYPE: 'phone',
@@ -345,14 +340,7 @@ const SignUp = () => {
 
   const handleSubmitForm = async (data: any) => {
     try {
-      /* getTaxesAndFees (/api/plan/calculate-tax) rejects on any non-2xx - it
-         never resolves with a response to read `.status` off, so the old
-         `response?.status === 422` check below this never ran; the intended
-         message never showed, and an unhandled rejection escaped instead.
-         The backend already tells a bad address apart from a tax-provider
-         outage (CommonHelper.calculatePlanTax) and the global axios
-         interceptor already toasts that exact message, so catching it here
-         only needs to stop the submit, not build a second message. */
+      // Rejects on non-2xx (react-query); the global toast already shows the backend's message.
       await mutateAsync({
         plan_uuid: rowData?.uuid,
         licenses: 1,
