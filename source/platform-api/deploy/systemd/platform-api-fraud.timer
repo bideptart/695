@@ -1,0 +1,16 @@
+# Timer for platform-api-fraud.service.
+#
+# SHIPPED DISABLED. `systemctl enable` is a deliberate act and needs the owner's
+# approval, because this job touches real customers.
+[Unit]
+Description=Timer: Evaluate the fraud rules over the last hour
+
+[Timer]
+OnCalendar=*:15:00
+# Spread the start so several timers do not all wake the database at once.
+RandomizedDelaySec=120
+Persistent=false
+Unit=platform-api-fraud.service
+
+[Install]
+WantedBy=timers.target

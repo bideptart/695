@@ -1,0 +1,22 @@
+<document type="freeswitch/xml">
+    <section name="directory" description="FreeSWITCH Directory">
+        <domain name="{{ .Domain }}">
+            <groups>
+                {{- range .Groups }}
+                <group name="{{ .GroupName }}">
+                    <users>
+                        {{- range .Users }}
+                        <user id="{{ .Extension }}">
+                            <params></params>
+                            <variables>
+                                <variable name="directory_full_name" value="{{ .FullName }}" />
+                            </variables>
+                        </user>
+                        {{- end }}
+                    </users>
+                </group>
+                {{- end }}
+            </groups>
+        </domain>
+    </section>
+</document>

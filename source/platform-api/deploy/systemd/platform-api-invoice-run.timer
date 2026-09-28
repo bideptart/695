@@ -1,0 +1,16 @@
+# Timer for platform-api-invoice-run.service.
+#
+# SHIPPED DISABLED. `systemctl enable` is a deliberate act and needs the owner's
+# approval, because this job touches real customers.
+[Unit]
+Description=Timer: Build draft invoices for the closed month
+
+[Timer]
+OnCalendar=*-*-01 03:00:00
+# Spread the start so several timers do not all wake the database at once.
+RandomizedDelaySec=120
+Persistent=false
+Unit=platform-api-invoice-run.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,486 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chat</title>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111827; }
+  #app { display: flex; flex-direction: column; height: 100%; background: #fff; }
+
+  #header { padding: 16px; color: #fff; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  #header-avatar { width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.25); display: flex; align-items: center; justify-content: center; font-weight: 600; overflow: hidden; }
+  #header-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  #header-title { font-weight: 600; font-size: 15px; }
+  #header-tagline { font-size: 12px; opacity: .85; }
+  #header-end {
+    margin-left: auto; background: rgba(255,255,255,.18); border: none; color: #fff; width: 30px; height: 30px;
+    border-radius: 50%; cursor: pointer; display: none; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  #header-end:hover { background: rgba(255,255,255,.3); }
+
+  #body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f7f8fa; }
+
+  .msg { max-width: 82%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; font-size: 13.5px; }
+  .msg.assistant { align-self: flex-start; background: #fff; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
+  .msg.user { align-self: flex-end; color: #fff; border-bottom-right-radius: 4px; }
+  .msg.system { align-self: center; color: #9ca3af; font-size: 12px; background: none; text-align: center; }
+  .msg.attachment-image img { max-width: 100%; border-radius: 8px; display: block; }
+  .msg.attachment-file { display: flex; align-items: center; gap: 8px; }
+  .msg.attachment-file a { color: inherit; text-decoration: underline; word-break: break-all; }
+
+  #typing { align-self: flex-start; display: none; padding: 10px 14px; background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; border-bottom-left-radius: 4px; }
+  #typing span { width: 6px; height: 6px; border-radius: 50%; background: #9ca3af; display: inline-block; margin: 0 1px; animation: u3w-bounce 1.2s infinite; }
+  #typing span:nth-child(2) { animation-delay: .15s; }
+  #typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes u3w-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-3px); opacity: 1; } }
+
+  #reply-time { text-align: center; font-size: 11.5px; color: #9ca3af; padding: 4px 0 2px; }
+
+  #prechat { padding: 16px; display: flex; flex-direction: column; gap: 10px; background: #fff; overflow-y: auto; }
+  #prechat p { margin: 0 0 4px; color: #4b5563; font-size: 13px; }
+  #prechat label { font-size: 12.5px; font-weight: 600; color: #374151; }
+  #prechat input {
+    width: 100%; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 13.5px; margin-top: 4px;
+  }
+  #prechat button, #composer-send {
+    border: none; color: #fff; border-radius: 8px; padding: 10px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  }
+
+  #composer { flex-shrink: 0; border-top: 1px solid #e5e7eb; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #fff; position: relative; }
+  #composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  #composer-input {
+    flex: 1; resize: none; border: 1px solid #d1d5db; border-radius: 10px; padding: 9px 12px; font-size: 13.5px;
+    max-height: 90px; font-family: inherit;
+  }
+  #composer-send:disabled { opacity: .5; cursor: default; }
+  .icon-btn {
+    border: none; background: transparent; color: #6b7280; width: 34px; height: 34px; border-radius: 8px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 18px;
+  }
+  .icon-btn:hover { background: #f3f4f6; }
+
+  #emoji-panel {
+    display: none; position: absolute; bottom: 52px; left: 10px; background: #fff; border: 1px solid #e5e7eb;
+    border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 8px; grid-template-columns: repeat(8, 1fr); gap: 2px; z-index: 5;
+  }
+  #emoji-panel button { border: none; background: none; font-size: 18px; padding: 4px; cursor: pointer; border-radius: 6px; }
+  #emoji-panel button:hover { background: #f3f4f6; }
+
+  #not-ready { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; text-align: center; color: #6b7280; }
+
+  #csat { display: none; flex-direction: column; align-items: center; gap: 12px; padding: 24px 16px; text-align: center; }
+  #csat p { margin: 0; color: #374151; font-size: 14px; font-weight: 500; }
+  #csat-stars { display: flex; gap: 6px; }
+  #csat-stars button { border: none; background: none; font-size: 30px; cursor: pointer; color: #d1d5db; padding: 0; line-height: 1; }
+  #csat-stars button.active, #csat-stars button:hover { color: #f5a623; }
+  #csat textarea {
+    width: 100%; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+    resize: none; min-height: 60px;
+  }
+  #csat-submit { border: none; color: #fff; border-radius: 8px; padding: 9px 18px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  #csat-done { display: none; color: #059669; font-weight: 600; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div id="header-avatar"><span id="header-avatar-fallback"></span><img id="header-avatar-img" style="display:none" /></div>
+    <div>
+      <div id="header-title">Chat</div>
+      <div id="header-tagline"></div>
+    </div>
+    <button id="header-end" type="button" title="End conversation">✕</button>
+  </div>
+
+  <div id="not-ready" style="display:none">This chat isn't set up yet. Please check back soon.</div>
+
+  <form id="prechat" style="display:none"></form>
+
+  <div id="chat" style="display:none; flex:1; min-height:0; flex-direction:column;">
+    <div id="reply-time"></div>
+    <div id="body">
+      <div id="typing"><span></span><span></span><span></span></div>
+    </div>
+    <div id="composer">
+      <div id="emoji-panel"></div>
+      <div id="composer-row">
+        <button type="button" class="icon-btn" id="emoji-toggle" title="Emoji">🙂</button>
+        <button type="button" class="icon-btn" id="attach-toggle" title="Attach a file">📎</button>
+        <input type="file" id="attach-input" style="display:none" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain" />
+        <textarea id="composer-input" rows="1" placeholder="Type a message…"></textarea>
+        <button id="composer-send">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="csat">
+    <p id="csat-message">How would you rate this conversation?</p>
+    <div id="csat-stars">
+      <button type="button" data-value="1">★</button>
+      <button type="button" data-value="2">★</button>
+      <button type="button" data-value="3">★</button>
+      <button type="button" data-value="4">★</button>
+      <button type="button" data-value="5">★</button>
+    </div>
+    <textarea id="csat-feedback" placeholder="Anything you'd like to add? (optional)"></textarea>
+    <button id="csat-submit" type="button">Submit</button>
+    <div id="csat-done">Thanks for your feedback!</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var token = qs.get('token');
+  var apiBase = location.origin + '/api/widget/' + encodeURIComponent(token);
+  // The real embedding page's origin, passed in by widget.js — this frame is
+  // same-origin with the API it calls, so its own fetch `Origin` header is
+  // useless for the allowed-domains check; this is threaded through
+  // explicitly instead. `preview=1` (the admin's live Preview panel) skips
+  // that check entirely on the server.
+  var parentOrigin = qs.get('origin') || '';
+  var isPreview = qs.get('preview') === '1';
+
+  function previewSuffix(hasQuery) {
+    return isPreview ? (hasQuery ? '&preview=1' : '?preview=1') : '';
+  }
+
+  function apiFetch(path, options) {
+    options = options || {};
+    options.headers = Object.assign({}, options.headers, parentOrigin ? { 'X-Widget-Origin': parentOrigin } : {});
+    return fetch(apiBase + path, options);
+  }
+  var storageKey = 'u3w_visitor_' + token;
+  var convoKey = 'u3w_convo_' + token;
+
+  function post(type, payload) {
+    parent.postMessage(Object.assign({ type: type }, payload || {}), '*');
+  }
+
+  function getVisitorId() {
+    var id = localStorage.getItem(storageKey);
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+      localStorage.setItem(storageKey, id);
+    }
+    return id;
+  }
+
+  function el(id) { return document.getElementById(id); }
+
+  var config;
+  var socket;
+  var conversationId = localStorage.getItem(convoKey);
+  var pendingAssistantEl = null;
+  var pendingAttachment = null;
+
+  apiFetch('/config' + previewSuffix(false))
+    .then(function (r) { if (!r.ok) throw new Error('not found'); return r.json(); })
+    .then(function (res) { boot(res.data); })
+    .catch(function () { el('not-ready').style.display = 'flex'; });
+
+  function boot(cfg) {
+    config = cfg;
+    post('u3w:bubble-config', { position: cfg.bubblePosition, launcherTitle: cfg.launcherTitle, color: cfg.widgetColor });
+
+    if (!cfg.isReady) {
+      el('not-ready').style.display = 'flex';
+      return;
+    }
+
+    document.body.style.setProperty('--accent', cfg.widgetColor);
+    el('header').style.background = cfg.widgetColor;
+    Array.prototype.forEach.call(document.querySelectorAll('#header button, #prechat button, #composer-send, #csat-submit'), function (b) {
+      b.style.background = cfg.widgetColor;
+    });
+    el('header-title').textContent = cfg.welcomeTitle || cfg.name;
+    el('header-tagline').textContent = cfg.welcomeTagline || '';
+    el('reply-time').textContent = cfg.replyTimeText || '';
+    el('csat-message').textContent = cfg.csatMessage || 'How would you rate this conversation?';
+    if (cfg.allowEndConversation) el('header-end').style.display = 'flex';
+    if (cfg.avatarUrl) {
+      el('header-avatar-img').src = cfg.avatarUrl;
+      el('header-avatar-img').style.display = 'block';
+    } else {
+      el('header-avatar-fallback').textContent = (cfg.name || 'A').charAt(0).toUpperCase();
+    }
+    post('u3w:accent-color', { color: cfg.widgetColor });
+
+    if (conversationId) {
+      showChat();
+      loadHistory();
+      connectSocket();
+      return;
+    }
+
+    if (cfg.preChatFormEnabled && cfg.preChatFormFields && cfg.preChatFormFields.length) {
+      showPreChatForm(cfg.preChatFormFields);
+    } else {
+      startConversation({});
+    }
+  }
+
+  function showPreChatForm(fields) {
+    var form = el('prechat');
+    form.style.display = 'flex';
+    var html = '<p>' + (config.greetingMessage || 'Tell us a bit about yourself to get started.') + '</p>';
+    fields.forEach(function (f) {
+      html += '<div><label>' + f.label + '</label><input name="' + f.name + '" type="' + (f.type === 'email' ? 'email' : 'text') + '"' + (f.required ? ' required' : '') + ' /></div>';
+    });
+    html += '<button type="submit">Start chat</button>';
+    form.innerHTML = html;
+    form.querySelector('button').style.background = config.widgetColor;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var data = {};
+      fields.forEach(function (f) {
+        var input = form.querySelector('[name="' + f.name + '"]');
+        if (input && input.value) data[f.name] = input.value;
+      });
+      form.style.display = 'none';
+      startConversation({
+        contactName: data.name,
+        contactEmail: data.email,
+      });
+    });
+  }
+
+  function startConversation(contact) {
+    apiFetch('/conversations' + previewSuffix(false), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ visitorId: getVisitorId() }, contact)),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        conversationId = res.data.conversationId;
+        localStorage.setItem(convoKey, conversationId);
+        showChat();
+        loadHistory();
+        connectSocket();
+      });
+  }
+
+  function showChat() {
+    el('chat').style.display = 'flex';
+  }
+
+  function loadHistory() {
+    apiFetch('/conversations/' + conversationId + '/messages' + previewSuffix(false))
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        (res.data || []).forEach(function (m) {
+          var attachment = m.metadata && m.metadata.attachment;
+          if (m.role === 'user') appendMessage('user', m.content, attachment);
+          else if (m.role === 'assistant' || m.role === 'agent') appendMessage('assistant', m.content, attachment);
+        });
+        scrollToBottom();
+      });
+  }
+
+  function connectSocket() {
+    socket = io(location.origin + '/widget', {
+      auth: { widgetToken: token, conversationId: conversationId, origin: parentOrigin, preview: isPreview },
+      transports: ['websocket', 'polling'],
+    });
+
+    socket.on('chat:token', function (payload) {
+      setTyping(false);
+      if (!pendingAssistantEl) pendingAssistantEl = appendMessage('assistant', '');
+      pendingAssistantEl.textContent += payload.delta;
+      scrollToBottom();
+    });
+
+    socket.on('chat:done', function () {
+      setTyping(false);
+      pendingAssistantEl = null;
+      post('u3w:new-message', {});
+      setComposerEnabled(true);
+    });
+
+    // A human agent replied from Messenger — the AI is now paused on this
+    // conversation (see unified3-ai-service routes/conversations.ts).
+    socket.on('chat:agent-message', function (payload) {
+      setTyping(false);
+      appendMessage('assistant', (payload && payload.message && payload.message.content) || '');
+      post('u3w:new-message', {});
+    });
+
+    socket.on('chat:handed-off', function () {
+      setTyping(false);
+      setComposerEnabled(true);
+    });
+
+    socket.on('chat:error', function (payload) {
+      setTyping(false);
+      appendMessage('system', payload && payload.message ? payload.message : 'Something went wrong.');
+      pendingAssistantEl = null;
+      setComposerEnabled(true);
+    });
+  }
+
+  function setTyping(on) {
+    el('typing').style.display = on ? 'flex' : 'none';
+    if (on) scrollToBottom();
+  }
+
+  function appendMessage(role, content, attachment) {
+    var div = document.createElement('div');
+    var typing = el('typing');
+
+    if (attachment && attachment.mimeType && attachment.mimeType.indexOf('image/') === 0) {
+      div.className = 'msg ' + role + ' attachment-image';
+      var img = document.createElement('img');
+      img.src = attachment.url;
+      img.alt = attachment.name;
+      div.appendChild(img);
+      if (content && content.indexOf('Shared a file') !== 0) {
+        var caption = document.createElement('div');
+        caption.style.marginTop = '6px';
+        caption.textContent = content;
+        div.appendChild(caption);
+      }
+    } else if (attachment) {
+      div.className = 'msg ' + role + ' attachment-file';
+      div.innerHTML = '📄 <a href="' + attachment.url + '" target="_blank" rel="noopener noreferrer">' + attachment.name + '</a>';
+    } else {
+      div.className = 'msg ' + role;
+      div.textContent = content;
+    }
+
+    if (role === 'user') div.style.background = (config && config.widgetColor) || '#0b5cff';
+    el('body').insertBefore(div, typing);
+    scrollToBottom();
+    return div;
+  }
+
+  function scrollToBottom() {
+    var b = el('body');
+    b.scrollTop = b.scrollHeight;
+  }
+
+  function setComposerEnabled(enabled) {
+    el('composer-send').disabled = !enabled;
+    el('composer-input').disabled = !enabled;
+  }
+
+  function send() {
+    var input = el('composer-input');
+    var text = input.value.trim();
+    if (!text && !pendingAttachment) return;
+    if (!socket) return;
+
+    appendMessage('user', text, pendingAttachment);
+    input.value = '';
+    setComposerEnabled(false);
+    setTyping(true);
+    socket.emit('chat:message', { conversationId: conversationId, message: text, attachment: pendingAttachment || undefined });
+    pendingAttachment = null;
+  }
+
+  el('composer-send').addEventListener('click', send);
+  el('composer-input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  // --- Emoji picker — a small fixed set rather than a full picker library,
+  // which is plenty for a chat composer and keeps this frame dependency-free.
+  var EMOJIS = ['😀','😂','🙂','😉','😍','🤔','😅','😢','😮','👍','👎','🙏','👋','🎉','❤️','🔥','✅','❌','⭐','💡','📌','⏰','📎','😴'];
+  var emojiPanel = el('emoji-panel');
+  EMOJIS.forEach(function (e) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e;
+    b.addEventListener('click', function () {
+      var input = el('composer-input');
+      input.value += e;
+      input.focus();
+    });
+    emojiPanel.appendChild(b);
+  });
+  el('emoji-toggle').addEventListener('click', function () {
+    emojiPanel.style.display = emojiPanel.style.display === 'grid' ? 'none' : 'grid';
+  });
+  document.addEventListener('click', function (e) {
+    if (!emojiPanel.contains(e.target) && e.target !== el('emoji-toggle')) emojiPanel.style.display = 'none';
+  });
+
+  // --- Attachments
+  el('attach-toggle').addEventListener('click', function () { el('attach-input').click(); });
+  el('attach-input').addEventListener('change', function () {
+    var file = this.files[0];
+    this.value = '';
+    if (!file || !conversationId) return;
+
+    var formData = new FormData();
+    formData.append('file', file);
+    var uploadUrl = apiBase + '/conversations/' + conversationId + '/attachments' + previewSuffix(false);
+    var headers = parentOrigin ? { 'X-Widget-Origin': parentOrigin } : {};
+
+    fetch(uploadUrl, { method: 'POST', headers: headers, body: formData })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.data) return;
+        pendingAttachment = res.data;
+        send();
+      })
+      .catch(function () {
+        appendMessage('system', "Couldn't upload that file.");
+      });
+  });
+
+  // --- End conversation + CSAT
+  el('header-end').addEventListener('click', function () {
+    if (!conversationId || !confirm('End this conversation?')) return;
+    apiFetch('/conversations/' + conversationId + '/end' + previewSuffix(false), { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        appendMessage('system', 'Conversation ended.');
+        setComposerEnabled(false);
+        el('header-end').style.display = 'none';
+        if (socket) socket.disconnect();
+        localStorage.removeItem(convoKey);
+        if (res && res.data && res.data.csatEnabled) {
+          setTimeout(function () { showCsat(); }, 400);
+        }
+      });
+  });
+
+  function showCsat() {
+    el('chat').style.display = 'none';
+    el('csat').style.display = 'flex';
+  }
+
+  var csatRating = 0;
+  var csatStars = Array.prototype.slice.call(el('csat-stars').children);
+  csatStars.forEach(function (star) {
+    star.addEventListener('click', function () {
+      csatRating = Number(star.getAttribute('data-value'));
+      csatStars.forEach(function (s) {
+        s.classList.toggle('active', Number(s.getAttribute('data-value')) <= csatRating);
+      });
+    });
+  });
+  el('csat-submit').addEventListener('click', function () {
+    if (!csatRating) return;
+    apiFetch('/conversations/' + conversationId + '/csat' + previewSuffix(false), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: csatRating, feedback: el('csat-feedback').value.trim() || undefined }),
+    }).then(function () {
+      el('csat-stars').style.display = 'none';
+      el('csat-feedback').style.display = 'none';
+      el('csat-submit').style.display = 'none';
+      el('csat-done').style.display = 'block';
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="freeswitch/xml">
+<section name="configuration">
+    <configuration name="callcenter.conf" description="CallCenter">
+        <settings>
+        </settings>
+        <queues>
+        {{- range .Queue }}
+        <queue name="{{.Exten}}@{{.Domain}}">
+            <param name="strategy" value="{{.QueueStrategy}}"/>
+            <param name="moh-sound" value="{{.MohSound}}"/>
+            <param name="time-base-score" value="{{.TimeBaseScore}}"/>
+            <param name="max-wait-time" value="{{.MaxWaitTime}}"/>
+            <param name="max-wait-time-with-no-agent" value="{{.MaxWaitTimeWithNoAgent}}"/>
+            <param name="max-wait-time-with-no-agent-time-reached" value="{{.MaxWaitTimeWithNoAgentTimeReached}}"/>
+            <param name="tier-rules-apply" value="{{.TierRulesApply}}"/>
+            <param name="tier-rule-wait-second" value="{{.TierRuleWaitSecond}}"/>
+            <param name="tier-rule-wait-multiply-level" value="{{.TierRuleWaitMultiplyLevel}}"/>
+            <param name="tier-rule-no-agent-no-wait" value="{{.TierRuleNoAgentNoWait}}"/>
+            <param name="discard-abandoned-after" value="{{.DiscardAbandonedAfter}}"/>
+            <param name="abandoned-resume-allowed" value="{{.AbandonedResumeAllowed}}"/>
+        </queue>
+        {{- end }}
+        </queues>
+    </configuration>
+</section>
+</document>

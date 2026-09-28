@@ -1,0 +1,187 @@
+[
+ {
+  "dial": "\\919876543210",
+  "note": "backslash before an Indian number (the shape of the 15 Sep call)",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "919876543210#",
+  "note": "trailing hash",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "+91 98765 43210;",
+  "note": "spaces and a semicolon",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "919876/.,543210",
+  "note": "separators inside the number",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "\uff19\uff11\uff19\uff18\uff17\uff16\uff15\uff14\uff13\uff12\uff11\uff10",
+  "note": "full-width digits",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "\u0669\u0661\u0669\u0668\u0667\u0666\u0665\u0664\u0663\u0662\u0661\u0660",
+  "note": "Arabic-Indic digits",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "\u200b919876543210",
+  "note": "zero-width space in front",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "919876543210\u200e",
+  "note": "left-to-right mark after",
+  "expect": "919876543210"
+ },
+ {
+  "dial": "\ud83c\uddfa\ud83c\uddf8 16505550100",
+  "note": "flag emoji and a space",
+  "expect": "16505550100"
+ },
+ {
+  "dial": "+6834001",
+  "note": "Niue with +",
+  "expect": "6834001"
+ },
+ {
+  "dial": "006834001",
+  "note": "Niue with 00",
+  "expect": "6834001"
+ },
+ {
+  "dial": "0116834001",
+  "note": "Niue with 011",
+  "expect": "6834001"
+ },
+ {
+  "dial": "003545551234",
+  "note": "Iceland with 00: no 1 added",
+  "expect": "3545551234"
+ },
+ {
+  "dial": "0113545551234",
+  "note": "Iceland with 011",
+  "expect": "3545551234"
+ },
+ {
+  "dial": "+3545551234",
+  "note": "+ and 10 digits: ambiguous, the meter's reading",
+  "expect": "13545551234"
+ },
+ {
+  "dial": "3545551234",
+  "note": "bare 10 digits: NANP",
+  "expect": "13545551234"
+ },
+ {
+  "dial": "6834001",
+  "note": "bare 7 digits: not a number",
+  "expect": null
+ },
+ {
+  "dial": "00442071234567",
+  "note": "UK with 00",
+  "expect": "442071234567"
+ },
+ {
+  "dial": "01144207123456",
+  "note": "UK with 011",
+  "expect": "44207123456"
+ },
+ {
+  "dial": "+44 20 7123 4567",
+  "note": "UK with + and spaces",
+  "expect": "442071234567"
+ },
+ {
+  "dial": "+15551234567",
+  "note": "US with +",
+  "expect": "15551234567"
+ },
+ {
+  "dial": "15551234567",
+  "note": "US",
+  "expect": "15551234567"
+ },
+ {
+  "dial": "(555) 123-4567",
+  "note": "US 10 digits with punctuation",
+  "expect": "15551234567"
+ },
+ {
+  "dial": "1 (212) 555-0100",
+  "note": "US 11 digits with punctuation",
+  "expect": "12125550100"
+ },
+ {
+  "dial": "001234567",
+  "note": "00 + 7 digits: read after the prefix",
+  "expect": "1234567"
+ },
+ {
+  "dial": "1001",
+  "note": "extension",
+  "expect": null
+ },
+ {
+  "dial": "*97",
+  "note": "feature code",
+  "expect": null
+ },
+ {
+  "dial": "*#9781234567",
+  "note": "feature code before digits",
+  "expect": "19781234567"
+ },
+ {
+  "dial": "#*123456789*#",
+  "note": "hash/star wrapped digits",
+  "expect": "123456789"
+ },
+ {
+  "dial": "dd82b70b-4c1e-4a55-9c1e-777016a99368",
+  "note": "uuid: letters keep the meter's reading",
+  "expect": null
+ },
+ {
+  "dial": "777016a99368abc",
+  "note": "routing token with letters",
+  "expect": null
+ },
+ {
+  "dial": "sip:12125550100@host",
+  "note": "SIP URI",
+  "expect": null
+ },
+ {
+  "dial": "77701\ud83c\uddfa\ud83c\uddf8+12125550100",
+  "note": "a + after digits",
+  "expect": null
+ },
+ {
+  "dial": "+",
+  "note": "just a plus",
+  "expect": null
+ },
+ {
+  "dial": "",
+  "note": "empty",
+  "expect": null
+ },
+ {
+  "dial": "  +1 (212) 555-0100  ",
+  "note": "surrounding spaces",
+  "expect": "12125550100"
+ },
+ {
+  "dial": "9\u0301198765432",
+  "note": "combining mark: not a dial string",
+  "expect": null
+ }
+]

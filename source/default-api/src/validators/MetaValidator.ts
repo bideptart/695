@@ -1,0 +1,36 @@
+import Joi from "joi";
+
+export const updateOmniChannelStatusValidation = Joi.object({
+    uuid: Joi.string().trim().uuid().required().messages({
+        "string.base": "uuid should be of type string",
+        "string.empty": "uuid can not be empty",
+        "string.guid": "uuid must be a valid UUID",
+        "any.required": "uuid is required",
+    }),
+    status: Joi.number()
+        .integer()
+        .valid(0, 1)
+        .required()
+        .messages({
+            "number.base": "status should be a number",
+            "number.integer": "status should be an integer",
+            "any.only": "status must be 0 or 1",
+            "any.required": "status is required",
+        }),
+});
+
+export const getWhatsAppMessageTemplatesValidation = Joi.object({
+    whats_app_template_id: Joi.string().trim().required().messages({
+        "string.empty": "whats_app_template_id can not be empty",
+        "any.required": "whats_app_template_id is required",
+    }),
+}).unknown(false);
+
+export const deleteOmniChannelValidation = Joi.object({
+    uuid: Joi.string().trim().uuid().required().messages({
+        "string.base": "UUID should be of type string",
+        "string.empty": "UUID can not be empty",
+        "string.guid": "UUID must be a valid UUID",
+        "any.required": "UUID is required",
+    }),
+});

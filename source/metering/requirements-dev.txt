@@ -1,0 +1,8 @@
+# Test and development dependencies for the metering lane.
+# Installed into a gitignored .venv by `make venv`.
+pymysql
+pytest
+# pymongo is REQUIRED, not optional: SMS/MMS and FAX live in MongoDB, so
+# without it the message meter's live source has never executed anywhere.
+# The audit on 22 Sep found exactly that and could not verify message metering.
+pymongo

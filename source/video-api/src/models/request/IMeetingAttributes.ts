@@ -1,0 +1,38 @@
+export interface IMeetingAttributes {
+  _id: string;
+  meetingId: string;
+  eventCalendarId: string;
+  companyId: string;
+  siteId: string;
+  createdById: string;
+  name: string;
+  description?: string;
+  status: "START" | "PENDING" | "COMPLETED" | "CANCELED";
+  mode: "CHAT" | "VIDEO";
+  type: "OPEN" | "PRIVATE" | "SCHEDULED" | "INSTANT";
+  timezone: string;
+  duration: number;
+  startUtc: Date;
+  endUtc: Date;
+  recordingStartUtc: Date;
+  recordingEndUtc: Date;
+  password: string;
+  hostName: string;
+  allowHost: "Y" | "N";
+  isHostJoined: Boolean;
+  recordingFileName: string;
+  privateLink: string;
+  googleEventId: string;
+  outlookEventId: string;
+  hubspotEventId: string;
+  zohoEventId: string;
+  reminderStatus: boolean;
+  reminder?: boolean;
+  reminderMode?: string[];
+  fileName: string;
+  fileUrl: string;
+  feedback: object[];
+  createdAt: Date;
+  updatedAt: Date;
+  sessionId: string;
+}

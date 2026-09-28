@@ -1,0 +1,14 @@
+const {
+  VITE_API_BASE_URL,
+  VITE_API_BASE_URL_DUP,
+  VITE_API_BASE_URL_DEV_ADMIN,
+  VITE_WEB_APP_URL,
+} = import.meta.env;
+
+const conf = {
+  VITE_API_BASE_URL: String(VITE_API_BASE_URL),
+  VITE_API_BASE_URL_DUP: String(VITE_API_BASE_URL_DUP),
+  VITE_API_BASE_URL_DEV_ADMIN: String(VITE_API_BASE_URL_DEV_ADMIN),
+  VITE_WEB_APP_URL: String(VITE_WEB_APP_URL),
+};
+export default conf;

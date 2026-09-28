@@ -1,0 +1,20 @@
+[Unit]
+Description=Run the cost meter every 5 minutes
+# SHIPPED DISABLED, AND DELIBERATELY HARD TO ENABLE.
+#
+# There is no [Install] section on purpose (D-PA4-4). A unit that has one is
+# switched on by `systemctl preset-all` or any wildcard enable; a unit without
+# one cannot be enabled by accident. Turning cost metering on is the owner's
+# decision, so it takes a deliberate act:
+#
+#   systemctl link  /etc/systemd/system/cost-meter.timer
+#   systemctl start /etc/systemd/system/cost-meter.timer
+#
+# or add an [Install] section with WantedBy=timers.target and then
+# `systemctl enable --now cost-meter.timer`.
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=300
+AccuracySec=30
+Unit=cost-meter.service

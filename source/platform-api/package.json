@@ -1,0 +1,60 @@
+{
+  "name": "platform-api",
+  "version": "0.1.0",
+  "description": "MyCountryMobile platform account service: identity, audit, approvals, governed impersonation",
+  "main": "dist/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "bootstrap": "tsx src/cli/bootstrap.ts",
+    "build": "tsc -p tsconfig.json && npm run build:authz",
+    "build:authz": "node packages/authz/build.js",
+    "dev": "tsx watch src/server.ts",
+    "grants": "tsx scripts/gen-grants.ts",
+    "lint": "eslint .",
+    "migrate": "tsx src/cli/migrate.ts",
+    "openapi": "tsx scripts/gen-openapi.ts",
+    "proof:all": "bash scripts/proof-all.sh",
+    "proof:audit": "bash scripts/proof-suite.sh audit",
+    "proof:grants": "bash scripts/proof-suite.sh grants",
+    "proof:int.1": "bash scripts/proof-suite.sh int.1",
+    "proof:int.2": "bash scripts/proof-suite.sh int.2",
+    "proof:security": "bash scripts/proof-suite.sh security",
+    "proof:w2.1": "bash scripts/proof-w2.1.sh",
+    "proof:w3.1": "bash scripts/proof-suite.sh w3.1",
+    "proof:w3.2": "bash scripts/proof-suite.sh w3.2",
+    "proof:w4.2": "bash scripts/proof-w4.2.sh",
+    "proof:w4.3": "bash scripts/proof-suite.sh w4.3",
+    "proof:w4.4": "bash scripts/proof-suite.sh w4.4",
+    "start": "node dist/src/server.js",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:integration": "tsx --test --test-concurrency=1 tests/integration/*.test.ts",
+    "test:unit": "tsx --test tests/unit/*.test.ts",
+    "tick": "tsx src/cli/tick.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify-chain": "tsx src/cli/verify-chain.ts"
+  },
+  "dependencies": {
+    "argon2": "^0.44.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "joi": "^17.13.3",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.11.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.7",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1"
+  }
+}

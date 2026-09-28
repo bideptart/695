@@ -1,0 +1,61 @@
+34a35
+> import unicodedata
+108a110,159
+> meter_normalise = normalise  # the router's name for this function
+> 
+> 
+> # --- copied verbatim from dialplan-router router/admission.py @ d51467d (tests/test_dial_parity.py keeps them equal)
+> GATE_MIN_E164_DIGITS = 7  # Niue +683 xxxx and Tokelau +690 xxxx are the shortest real numbers
+> 
+> 
+> def gate_dial_digits(dest):
+>     """(leading +, ASCII digits, clean) of what the carrier is sent. Clean = only digits, one leading +, and
+>     separator junk (spaces, punctuation, symbols, invisible marks); a letter or a later + means not a dial string."""
+>     s = unicodedata.normalize("NFKC", str(dest or ""))
+>     plus, out, clean = False, [], True
+>     for ch in s:
+>         if ch == "+":
+>             if out or plus:
+>                 clean = False  # "77701🇺🇸+1213…": a + after digits is not one number
+>             plus = True
+>         elif ch.isdecimal():
+>             out.append(str(unicodedata.decimal(ch)))
+>         elif unicodedata.category(ch)[0] in ("L", "M"):
+>             clean = False  # letters: a routing token or a uuid, never something a carrier dials
+>     return plus, "".join(out), clean
+> 
+> 
+> def gate_number(dest):
+>     """The number the gate prices: the meter's reading of the carrier-bound digits, stricter where they are unambiguous.
+> 
+>     00/011 reach the carrier as typed, so they always mean abroad; a typed + means E.164 from 7 digits up.
+>     + with exactly 10 digits stays NANP (the carrier gets the same digits as a bare 10-digit dial).
+>     Anything that is not a clean dial string keeps the meter's own reading of the raw text.
+>     """
+>     plus, d, clean = gate_dial_digits(dest)
+>     if not clean:
+>         return meter_normalise(dest)
+>     if not d:
+>         return None
+>     for prefix in ("011", "00"):
+>         if d.startswith(prefix) and len(d) - len(prefix) >= GATE_MIN_E164_DIGITS:
+>             return d[len(prefix):]
+>     if plus and GATE_MIN_E164_DIGITS <= len(d) <= 9:
+>         return d
+>     return meter_normalise(("+" if plus else "") + d)
+> # --- end of copy
+> 
+> 
+> def carrier_number(dest):
+>     """Outbound only: the number the carrier is sent, read exactly as the router's credit gate reads it."""
+>     return gate_number(dest)
+> 
+> 
+138c189
+<     digits = normalise(row.get("destination_number"))
+---
+>     digits = carrier_number(row.get("destination_number"))
+366c417
+<             digits = normalise(r.get("destination_number"))
+---
+>             digits = carrier_number(r.get("destination_number"))

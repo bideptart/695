@@ -1,0 +1,686 @@
+//@ts-nocheck
+import { FC, useState, useRef, useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import {
+  Check,
+  Chevron,
+  CloseIcon,
+  FilterLine,
+  Refresh,
+  SearchLine,
+  User,
+} from "@/assets/Icons";
+import { formatDate } from "@/utils";
+import { Search } from "@/Widgets";
+import CommonButton from "../CommonButton";
+import CommonTable from "../CommonTable";
+import { getList } from "./action";
+import FormSelect from "@/Widgets/FormSelect";
+import { Icon } from "@/assets";
+import moment from "moment";
+import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
+import {
+  COMPANY_FILTER_FIELDS,
+  companyfilterFields,
+  dropdownDateInitialVal,
+  PLAN_OPTIONS,
+  summaryData,
+} from "@/constants";
+import { usePlanList } from "@/hooks/usePlanlist";
+import { DURATION_COST_FIELD_MAP } from "./constant";
+import Summary from "../Billing/summary";
+import { DateDropdown } from "@/Widgets";
+import AddCompanyDrawer from "./AddCompanyDrawer";
+import { setOpenDrawer } from "@/services/redux/drawerSlice";
+import { useDispatch } from "react-redux";
+import { activateDeactivateUserCompany } from "../DIDNumber/action";
+import { showSuccessToast } from "@/Widgets/Toaster";
+import conf from "@/conf";
+import Dialog from "@/Widgets/Dialog";
+import DashboardLoginDialog from "./DashboardLoginDialog";
+import AssignDIDNumber from "./assign-did-number";
+
+const PlanDurationMap = {
+  1: "Monthly",
+  3: "Quarterly",
+  12: "Yearly",
+};
+
+const PlanStatusMap = {
+  ACTIVE: "text-green",
+  EXPIRED: "text-red",
+  INACTIVE: "text-orange",
+};
+
+const Company: FC = () => {
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const queryClient = useQueryClient();
+  const [isFilter, setIsFiltered] = useState(false);
+  const [filters, setFilters] = useState<{ key: string; value: string }[]>([]);
+  const [search, setSearch] = useState("");
+  const [logsData, setLogsData] = useState([]);
+  const [planLogKey, setPlanLogKey] = useState(false);
+  const tableRef = useRef(null);
+  const filterRef = useRef(null);
+  const { data: planListData, isPending: planListPending } = usePlanList();
+  const [tabSummary, setTabSummary] = useState({
+    collapse: false,
+    summarySelected: {},
+  });
+  const [dialogData, setDialogData] = useState({
+    dialogModal: false,
+    dialogDataDetails: {},
+  });
+  const [assignDIDNumberData, setAssignDIDNumberData] = useState({
+    dialogModal: false,
+    dialogDataDetails: {},
+  });
+  const [commonTableData, setCommonTableData] = useState([]);
+  const [dropdownVal, setDropdownVal] = useState(dropdownDateInitialVal);
+
+  const { mutate: mutateStatus, isPending: isPendingMutate } = useMutation({
+    mutationFn: activateDeactivateUserCompany,
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["getCompanyList"] });
+      showSuccessToast(data?.message || "Status updated successfully");
+      dispatch(setCloseDrawer());
+    },
+  });
+
+  const handleRefetchTableData = () => {
+    if (tableRef?.current) {
+      tableRef?.current?.refetchTable();
+    }
+  };
+
+  const handleFilter = () => {
+    setIsFiltered((prev) => !prev);
+    setTabSummary({
+      collapse: false,
+      summarySelected: {},
+    });
+    setFilters([]);
+    setDropdownVal(dropdownDateInitialVal);
+  };
+
+  const handleSummary = () => {
+    setIsFiltered(false);
+    setTabSummary((prev) => ({
+      ...prev,
+      collapse: !prev.collapse,
+    }));
+  };
+
+  const handleFilterChange = (data) => {
+    setFilters(transFilterObject(data));
+  };
+
+  const handleChangeUserStatus = (data) => {
+    mutateStatus(data);
+  };
+
+  const handleReset = () => {
+    setFilters([]);
+    setSearch("");
+    if (filterRef?.current) {
+      filterRef?.current?.resetFilters();
+    }
+    setDropdownVal(dropdownDateInitialVal);
+  };
+
+  const handleAddCompany = () => {
+    dispatch(
+      setOpenDrawer({
+        content: (
+          <AddCompanyDrawer
+            drawerConfig={{
+              // title: `Customer Info - ${fullname}`,
+              width: "40%",
+              // titleExtraClass: "text-2xl",
+            }}
+          //   initialData={data}
+          />
+        ),
+        header: true,
+      })
+    );
+  };
+
+  const handleLogintoDashboard = (dialogData: any) => {
+    setDialogData({
+      dialogModal: true,
+      dialogDataDetails: dialogData,
+    });
+  };
+
+  const handleAssignDIDNumber = (dialogData: any) => {
+    setAssignDIDNumberData({
+      dialogModal: true,
+      dialogDataDetails: dialogData,
+    });
+  };
+
+  useEffect(() => {
+    const logsResultData = commonTableData?.data?.result?.logs;
+
+    const planBreakDownResultData = commonTableData?.data?.result?.planBreakdown;
+    if (logsResultData) {
+      const logsData = logsResultData?.map((item) => ({
+        label: item?.key?.replace(/_/g, " "),
+        amount: null,
+        iconText: item?.count,
+        planDate: item?.date ? item?.date : null,
+        key: item?.key,
+      }));
+      // const planBreakDown = planBreakDownResultData
+      //   ?.filter((item) => item?.plan)
+      //   ?.map((item) => {
+      //     return {
+      //       label: item?.plan?.plan_name?.replace(/_/g, " ") || "",
+      //       amount: null,
+      //       iconText: item?.company_count,
+      //       planDate: item?.date ? item?.date : null,
+      //       key: item?.plan?.plan_name,
+      //       plan_uuid: item?.plan_uuid,
+      //     };
+      //   });
+      // if (planBreakDown && planBreakDown?.length > 0) {
+      //   logsData.push(...planBreakDown);
+      // }
+      setLogsData(logsData);
+    }
+  }, [commonTableData]);
+
+  useEffect(() => {
+    if (dropdownVal?.value && isFilter) {
+      setFilters((prev) => {
+        const existingIndex = prev.findIndex((filter) => filter.key === "date");
+
+        if (existingIndex !== -1) {
+          return prev.map((filter, index) =>
+            index === existingIndex
+              ? {
+                ...filter,
+                value: dropdownVal.value,
+                filter_type: dropdownVal.date_type,
+              }
+              : filter
+          );
+        } else {
+          return [
+            ...prev,
+            {
+              key: "date",
+              value: dropdownVal.value,
+              filter_type: dropdownVal.date_type,
+            },
+          ];
+        }
+      });
+    }
+  }, [dropdownVal?.value]);
+
+  const callColumns = [
+    {
+      header: "Created On",
+      accessor: "created_at",
+      cell: (value: string) => formatDate(value),
+    },
+
+    {
+      header: "Company Name",
+      accessor: "name",
+      cell: (value: string, data) => {
+        return (
+          <span
+            className="text-primary cursor-pointer"
+            onClick={() => navigate(`/company-info/${data?.uuid}/dashboard`)}
+          >
+            {value}
+          </span>
+        );
+      },
+    },
+    {
+      header: "Plan Name",
+      accessor: "plan",
+      cell: (_, data) => {
+        const costField =
+          DURATION_COST_FIELD_MAP[data?.plan_duration] || "monthly_cost";
+
+        const cost = data?.plan?.[costField];
+        return data?.plan ? (
+          <div className="flex flex-col">
+            <span>{data?.plan?.plan_name} </span>
+            <span className="text-xs text-green">
+              {data?.is_trial === "Y"
+                ? "Trial"
+                : PlanDurationMap[data?.plan_duration]}
+              <span className="text-gray-600 ml-1">{`${data?.is_trial === "Y" ? "($0)" : cost ? `($${cost})` : "($0)"
+                }`}</span>
+            </span>
+          </div>
+        ) : (
+          "---"
+        );
+      },
+    },
+    {
+      header: "Plan Start - Renewal",
+      accessor: "plan_start_date",
+      isSubHeader: true,
+      cell: (val, data) => {
+        const start = moment(data?.plan_start_date).startOf("day");
+        const end = moment(data?.plan_expiration_date).startOf("day");
+        const today = moment().startOf("day");
+        const days = end.diff(start, "days");
+        const daysToExpiry = end.diff(today, "days");
+        let statusLabel = "";
+        let statusColor = "text-green";
+
+        if (daysToExpiry === 0) {
+          statusLabel = "Plan Renewal";
+        } else if (daysToExpiry === 1) {
+          statusLabel = "Upcoming Renew Plan";
+        } else if (daysToExpiry < 0) {
+          statusLabel = "Overdue";
+          statusColor = "text-red-600";
+        }
+        return (
+          <div className="flex flex-col ">
+            {data?.plan_start_date && data?.plan_expiration_date ? (
+              <div className="flex justify-between text-sm">
+                <div className="flex flex-col items-start">
+                  <span>{formatDate(data.plan_start_date)}</span>
+                  {data.is_trial === "Y" && (
+                    <span className="text-xs text-gray-500">{`Trial ${days} days`}</span>
+                  )}
+                </div>
+
+                <span className="mx-1">-</span>
+
+                <div className="flex flex-col min-w-32">
+                  <span>{formatDate(data.plan_expiration_date)}</span>
+                  {statusLabel && (
+                    <span className={`text-xs ${statusColor}`}>
+                      {statusLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <span>---</span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      header: "Wallet($)",
+      accessor: "amount",
+      isSubHeader: true,
+      cell: (value: string) => (
+        <span className="flex justify-center">
+          {parseFloat(value ?? 0).toFixed(2)}
+        </span>
+      ),
+    },
+    {
+      header: "Total DIDs",
+      accessor: "did_count",
+      isSubHeader: true,
+      cell: (val) => (
+        <div className="flex justify-center items-center">
+          <span className="inline-flex items-center justify-center p-1 text-sm font-medium text-white bg-primary rounded-full w-5 h-5">
+            {val ?? 0}
+          </span>
+        </div>
+      ),
+    },
+    {
+      header: "Total Sites",
+      accessor: "site_count",
+      isSubHeader: true,
+      cell: (val) => (
+        <div className="flex justify-center items-center">
+          <span className="inline-flex items-center justify-center p-1 text-sm font-medium text-white bg-primary rounded-full w-5 h-5">
+            {val ?? 0}
+          </span>
+        </div>
+      ),
+    },
+
+    {
+      header: "Licenses",
+      accessor: "licenses",
+      isSubHeader: true,
+      subHeader: (
+        <div className="flex justify-center pt-1">
+          <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 text-center">
+            Total
+          </small>
+          <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 text-center">
+            Used
+          </small>
+          <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/3 text-center">
+            Revoked
+          </small>
+        </div>
+      ),
+      cell: (val, data) => (
+        <>
+          <div className="flex items-center">
+            <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 flex justify-center">
+              {val ?? 0}
+            </small>
+            <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 flex justify-center">
+              {val - (data?.revoked_license_count ?? 0)}
+            </small>
+            <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/3 flex justify-center">
+              {data?.revoked_license_count ?? 0}
+            </small>
+          </div>
+        </>
+      ),
+    },
+    {
+      header: "Status",
+      accessor: "plan_status",
+      cell: (val) => (
+        <span className={`${PlanStatusMap[val] || "text-primary"}`}>
+          {val?.charAt(0).toUpperCase() + val?.slice(1).toLowerCase() || "---"}
+        </span>
+      ),
+    },
+    {
+      header: "Verified",
+      accessor: "kyc_status",
+      isSubHeader: true,
+      subHeader: (
+        <div className="flex justify-center pt-1">
+          <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 text-center">
+            Email
+          </small>
+          <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 text-center">
+            Payment
+          </small>
+          <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/4 text-center">
+            DID
+          </small>
+        </div>
+      ),
+      cell: (val, data) => (
+        <>
+          <div className="flex items-center">
+            <small className="border-r border-white last:border-0 pr-2 leading-none font-normal w-1/3 flex justify-center">
+              {data?.email_verified ? (
+                <Check className="w-4 h-4 text-green" />
+              ) : (
+                <CloseIcon className="w-[17px] h-2.5 text-red" />
+              )}
+            </small>
+            <small className="border-r border-white last:border-0 px-2 leading-none font-normal w-1/3 flex justify-center">
+              {data?.payment_verified ? (
+                <Check className="w-4 h-4 text-green" />
+              ) : (
+                <CloseIcon className="w-[17px] h-2.5 text-red" />
+              )}
+              {/* <span className={`${val === "Y" ? "text-green" : "text-red"}`}>
+                {val === "Y" ? "Yes" : "No"}
+              </span> */}
+            </small>
+            <small className="border-r border-white last:border-0 pl-2 leading-none font-normal w-1/3 flex justify-center">
+              {data?.free_did ? (
+                <Check className="w-4 h-4 text-green" />
+              ) : (
+                <CloseIcon className="w-[17px] h-2.5 text-red" />
+              )}
+            </small>
+          </div>
+        </>
+      ),
+    },
+    {
+      header: "Action",
+      accessor: "action",
+      cell: (_, props) => {
+        return (
+          <span className="flex mt-2 text-center">
+            <span className="text-secondary-900 hover:text-secondary-900/80">
+              <FormSelect
+                bgClasses="bg-none"
+                extraClasses="border-0 shadow-none"
+                btnMinWidth="min-w-1"
+                padding="p-0"
+                icon={
+                  <Icon name="MenuDots" className="rotate-90 w-4 h-4 ml-auto" />
+                }
+                options={optionsAssigned(props)}
+                isActionDropdown={true}
+                rowData={props}
+              />
+            </span>
+          </span>
+        );
+      },
+    },
+  ];
+  const optionsAssigned = (props) => {
+    const options = [
+      {
+        id: 1,
+        name: "View",
+        value: "view",
+        icon: <Icon name="EyeLine" className="w-4 h-4" />,
+        cb: () =>
+          navigate(`/company-info/${props?.uuid}/dashboard`, {
+            state: { company_uuid: props?.uuid },
+          }),
+      },
+      ...(props?.plan_status === "ACTIVE"
+        ? [
+          {
+            id: 3,
+            name: "Deactivate",
+            value: "deactivate",
+            icon: <CloseIcon className="w-4 h-4 text-red" />,
+            cb: () => {
+              handleChangeUserStatus({
+                type: "company_plan",
+                action: "EXPIRED",
+                uuid: props?.uuid,
+              });
+            },
+          },
+        ]
+        : [
+          {
+            id: 3,
+            name: "Activate",
+            value: "activate",
+            icon: <Check className="w-4 h-4 text-green" />,
+            cb: () => {
+              handleChangeUserStatus({
+                type: "company_plan",
+                action: "ACTIVE",
+                uuid: props?.uuid,
+              });
+            },
+          },
+        ]),
+      {
+        id: 4,
+        name: "Login to Dashboard",
+        value: "login",
+        icon: <User className="w-4 h-4" />,
+        cb: () => {
+          handleLogintoDashboard(props);
+        },
+      },
+      // {
+      //   id: 5,
+      //   name: "Assign DID Number",
+      //   value: "assign_did_number",
+      //   icon: <User className="w-5 h-5" />,
+      //   cb: () => {
+      //     handleAssignDIDNumber(props);
+      //   },
+      // },
+    ].filter(Boolean);
+
+    return options;
+  };
+
+
+
+  return (
+    <>
+      {/* <section className="w-full bg-white flex overflow-y-auto"> */}
+      <section className="w-full bg-white flex">
+        <div className="container mx-auto py-3 max-w-full gap-4 flex flex-col">
+          <div className="px-3 flex flex-col">
+            <div className="pb-3 gap-6 flex flex-col">
+              <div className="flex justify-end w-full">
+                <div className="flex gap-2">
+                  <CommonButton
+                    btnType="button"
+                    bgColor="bg-white"
+                    border="border-[#009FC9]"
+                    submitText="Search"
+                    hoverBgColor="hover:bg-[#009FC9]/90"
+                    textColor="text-[#009FC9]"
+                    extraClasses="hover:text-white"
+                    // contentClasses="flex-row-reverse"
+                    isIcon={true}
+                    Icon={<SearchLine className="w-5 h-5" />}
+                    onClick={() => handleFilter()}
+                  />
+                  <CommonButton
+                    btnType="button"
+                    bgColor="bg-white"
+                    border="border-[#009FC9]"
+                    hoverBgColor="hover:bg-[#009FC9]/90"
+                    textColor="text-[#009FC9]"
+                    extraClasses="hover:text-white"
+                    submitText="Summary"
+                    isIcon={true}
+                    Icon={
+                      <Chevron
+                        className={tabSummary.collapse ? "rotate-180" : ""}
+                      />
+                    }
+                    onClick={() => handleSummary()}
+                  />
+                  <CommonButton
+                    btnType="button"
+                    bgColor="bg-white"
+                    border="border-[#009FC9]"
+                    submitText="Add Company"
+                    hoverBgColor="hover:bg-[#009FC9]/90"
+                    textColor="text-[#009FC9]"
+                    extraClasses="hover:text-white"
+                    // contentClasses="flex-row-reverse"
+                    isIcon={true}
+                    Icon={<Icon name="AddIcon" />}
+                    onClick={handleAddCompany}
+                  />
+                  <CommonButton
+                    btnType="button"
+                    bgColor="bg-white"
+                    border="border-[#009FC9]"
+                    hoverBgColor="hover:bg-[#009FC9]/90"
+                    textColor="text-[#009FC9]"
+                    extraClasses="hover:text-white"
+                    contentClasses="flex-row-reverse"
+                    isIcon={true}
+                    Icon={<Refresh className="w-5 h-5" />}
+                    onClick={() => handleRefetchTableData()}
+                  />
+                </div>
+              </div>
+            </div>
+            {tabSummary.collapse && (
+              <Summary
+                summaryData={logsData}
+                summaryHeader="Companies"
+                setPlanLogKey={setPlanLogKey}
+                isSummaryForPlan={commonTableData?.data?.result?.planBreakdown?.length > 0}
+                setTabSummary={setTabSummary}
+                collapse={tabSummary.collapse}
+                tabSummary={tabSummary}
+                summaryTitle="Companies Summary"
+              />
+            )}
+
+            {!tabSummary.collapse && isFilter && (
+              <div className="flex gap-1 w-full mb-2 justify-end border  border-gray-200 bg-gray-50 p-2">
+                <div>
+                  <CommonFilter
+                    fields={companyfilterFields(planListData || [])}
+                    ref={filterRef}
+                    onFilterChange={handleFilterChange}
+                  />
+                </div>
+                <DateDropdown
+                  {...{
+                    dropdownVal,
+                    setDropdownVal,
+                  }}
+                />
+                <Search
+                  placeholder="Search"
+                  inputClasses="h-full"
+                  onChange={(e) => setSearch(e.target.value)}
+                  extraClasses="h-full"
+                  value={search}
+                />
+                <CommonButton
+                  submitText={"Reset"}
+                  btnType="button"
+                  bgColor="bg-white"
+                  border="border-primary"
+                  hoverBgColor="hover:bg-primary/90"
+                  textColor="text-primary"
+                  extraClasses="hover:text-white"
+                  contentClasses="flex-row-reverse"
+                  onClick={handleReset}
+                />
+              </div>
+            )}
+            <div>
+              <CommonTable
+                {...{
+                  queryKey: "getCompanyList",
+                  queryFn: getList,
+                  columns: callColumns,
+                  search,
+                  filters: isFilter ? filters : [],
+                  log_key: tabSummary.summarySelected.plan_uuid
+                    ? "plan_uuid"
+                    : tabSummary.summarySelected?.key,
+                  setTableDataResult: setCommonTableData,
+                  ...(tabSummary.summarySelected?.plan_uuid && {
+                    value: tabSummary.summarySelected.plan_uuid,
+                  }),
+                }}
+                ref={tableRef}
+              />
+            </div>
+          </div>
+        </div>
+        <DashboardLoginDialog
+          dahsboardDialogData={dialogData}
+          setDialogData={setDialogData}
+        />
+        <AssignDIDNumber
+          dahsboardDialogData={assignDIDNumberData}
+          setDialogData={setAssignDIDNumberData}
+        />
+      </section>
+    </>
+  );
+};
+
+export default Company;

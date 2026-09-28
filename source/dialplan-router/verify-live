@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#
+# Read-only drift check for the live dialplan router.
+#
+# It reads. It never writes, never restarts, never places a call. Safe to run
+# against 181 at any time.
+#
+#   ./verify-live mcm-api-new [git-ref]
+#
+# git-ref defaults to the repository's first commit, which is the byte-identical
+# copy taken from the host. Pass HEAD to compare against the patched version
+# instead, after a deploy.
+set -uo pipefail
+
+HOST="${1:-${MCM_TARGET_HOST:-}}"
+REF="${2:-}"
+DP=/opt/fs-xml-api-1.2.5/dialplan_service.py
+UNIT=/etc/systemd/system/fs-xml-api.service
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+if [ -z "$HOST" ]; then
+  echo "name the host: ./verify-live mcm-api-new" >&2
+  exit 2
+fi
+
+cd "$HERE"
+if [ -z "$REF" ]; then
+  REF=$(git rev-list --max-parents=0 HEAD | tail -1)
+fi
+
+say() { printf '\n== %s\n' "$*"; }
+fail=0
+
+say "0/4  Which host is this"
+REMOTE_HOST=$(ssh "$HOST" 'hostname') || { echo "cannot reach $HOST"; exit 1; }
+echo "ssh alias '$HOST' is hostname '$REMOTE_HOST'"
+if [ "$REMOTE_HOST" != "reliablesite" ]; then
+  echo "WARNING: expected 'reliablesite'. Five findings on this project were once measured on the wrong machine."
+fi
+
+say "1/4  The router file"
+WANT=$(git show "$REF:running/dialplan_service.py" | sha256sum | cut -d' ' -f1)
+GOT=$(ssh "$HOST" "sha256sum $DP" | cut -d' ' -f1)
+echo "expected ($REF): $WANT"
+echo "on $REMOTE_HOST:   $GOT"
+if [ "$WANT" = "$GOT" ]; then
+  echo "SAME"
+else
+  echo "DIFFERENT - the live file is not the one this ref holds"
+  fail=1
+fi
+
+say "2/4  The unit file"
+UWANT=$(git show "$REF:running/fs-xml-api.service" | sha256sum | cut -d' ' -f1)
+UGOT=$(ssh "$HOST" "sha256sum $UNIT" | cut -d' ' -f1)
+[ "$UWANT" = "$UGOT" ] && echo "SAME" || { echo "DIFFERENT"; fail=1; }
+
+say "3/4  Is the running process newer than the file it claims to be?"
+ssh "$HOST" "stat -c 'file mtime: %y' $DP; ps -eo pid,lstart,cmd | grep '[d]ialplan_service.py'"
+FILE_EPOCH=$(ssh "$HOST" "stat -c %Y $DP")
+PID=$(ssh "$HOST" "pgrep -f 'dialplan_service.py' | head -1")
+if [ -n "$PID" ]; then
+  PROC_EPOCH=$(ssh "$HOST" "date -d \"\$(ps -o lstart= -p $PID)\" +%s")
+  echo "file  epoch: $FILE_EPOCH"
+  echo "start epoch: $PROC_EPOCH"
+  if [ "$PROC_EPOCH" -ge "$FILE_EPOCH" ]; then
+    echo "OK - the process started after the file was written, so it is running this file"
+  else
+    echo "STALE - the file on disk is NEWER than the running process. A patch was"
+    echo "installed and the service was not restarted. This is not a deploy."
+    fail=1
+  fi
+else
+  echo "no dialplan_service.py process found"
+  fail=1
+fi
+
+say "4/4  Result"
+if [ "$fail" -eq 0 ]; then
+  echo "No drift against $REF."
+else
+  echo "DRIFT. Do not patch from a stale base - re-take the first commit from the host."
+fi
+exit "$fail"

@@ -1,0 +1,32 @@
+# Collect yesterday's figures into the fact tables.
+# Reads the 83 tenant databases one at a time, two connections at most.
+#
+# DISABLED BY DEFAULT and NOT INSTALLED ANYWHERE. See README.md in this folder.
+[Unit]
+Description=platform-api: Collect yesterday's figures into the fact tables
+Documentation=file:///opt/platform-api/deploy/systemd/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=platform-api
+Group=platform-api
+WorkingDirectory=/opt/platform-api
+EnvironmentFile=/etc/platform-api/env
+ExecStart=/usr/bin/node /opt/platform-api/dist/src/cli/tick.js rollup
+# Exit 3 means another runner holds the lock. That is the lock working, not a
+# failure, so systemd must not treat it as one.
+SuccessExitStatus=0 3
+TimeoutStartSec=900
+Restart=no
+
+# Least privilege. This process reads a database and writes nothing to disk.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M

@@ -1,0 +1,85 @@
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log Files</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            /* Disable horizontal scroll on body */
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            /* Ensure the table's columns have fixed widths */
+        }
+
+        table,
+        th,
+        td {
+            border: 1px solid black;
+        }
+
+        th,
+        td {
+            padding: 8px;
+            text-align: left;
+            overflow: hidden;
+        }
+
+        tr:hover {
+            background-color: #f5f5f5;
+            cursor: pointer;
+        }
+
+        .log-content {
+            /* white-space: normal; */
+            white-space: pre-wrap;
+            /* Allow wrapping of long words */
+            word-wrap: break-word;
+            /* Break long words to fit inside */
+            background-color: #f7f7f7;
+            padding: 10px;
+            border: 1px solid #ddd;
+            margin-top: 5px;
+            max-height: 500px;
+            overflow-y: auto;
+            /* Limit the height */
+            overflow-y: auto;
+            /* Enable vertical scrollbar if content exceeds max-height */
+            overflow-x: hidden;
+            /* Prevent horizontal scrollbar */
+            width: 100%;
+            /* Ensure it doesn't exceed the table's width */
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Log Files</h1>
+
+    <!-- Table to display log files -->
+    <table id="logsTable">
+        <thead>
+            <tr>
+                <th>File Name</th>
+            </tr>
+        </thead>
+        <tbody>
+            <!-- Log files will be inserted here dynamically -->
+        </tbody>
+    </table>
+
+    <script src="/index.js">
+        // Fetch log files from the server and populate the table
+
+    </script>
+</body>
+
+</html>

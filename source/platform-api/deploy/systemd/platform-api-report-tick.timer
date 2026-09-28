@@ -1,0 +1,16 @@
+# Timer for platform-api-report-tick.service.
+#
+# SHIPPED DISABLED. `systemctl enable` is a deliberate act and needs the owner's
+# approval, because this job touches real customers.
+[Unit]
+Description=Timer: Render due scheduled reports into the outbox
+
+[Timer]
+OnCalendar=*:*:00/10
+# Spread the start so several timers do not all wake the database at once.
+RandomizedDelaySec=120
+Persistent=false
+Unit=platform-api-report-tick.service
+
+[Install]
+WantedBy=timers.target

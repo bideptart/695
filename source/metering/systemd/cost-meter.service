@@ -1,0 +1,8 @@
+[Unit]
+Description=Estimate the carrier cost of each metered call (report only; writes usage_cost)
+After=network-online.target usage-meter.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/cost-meter.py --apply
+# Idempotent on (usage_meter_id, cost_type): a failed run is retried by the next tick.

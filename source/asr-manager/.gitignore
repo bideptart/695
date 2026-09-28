@@ -1,0 +1,47 @@
+asr-manager
+notes.txt
+tmp/
+
+# Environment files
+.env
+.env.*
+!.env.example
+env.example
+!env.example
+
+# Go build output and binaries
+bin/
+dist/
+*.exe
+*.out
+*.test
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs and test reports
+*.log
+coverage/
+TEST*.xml
+
+# IDE settings
+.idea/
+.vscode/
+
+# Temporary files
+tmpclaude-*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Large media files
+*.mp4
+*.tiff
+*.avi
+*.flv
+*.mov
+*.wmv

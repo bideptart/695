@@ -8,6 +8,7 @@ Automatic snapshot of the 695 application server (45.58.113.194), pushed every
 | `backend/` | `/var/www/prod` — the Node services |
 | `opt-services/` | `/opt` — call routing, switch helpers |
 | `etc-config/` | nginx, Kamailio and FreeSWITCH configuration |
+| `source/` | `/root/UCAAS/mcm-repos` — the source we build from on this server |
 
 ## Deliberately NOT in here
 
