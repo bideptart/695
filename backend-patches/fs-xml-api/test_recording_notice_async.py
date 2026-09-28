@@ -12,6 +12,7 @@ file. Without it this proves only that the file contains some text.
     python3 test_recording_notice_async.py <patched.py> <unpatched.py>
 """
 import ast, io, sys
+import xml.etree.ElementTree as ET
 
 WANT = "/etc/freeswitch/sounds/mcm/recording-announcement.wav"
 NEEDED = ("company_recording_notice_actions", "recording_actions")
@@ -45,8 +46,20 @@ def checks(ns, label):
     """Every assertion. Returns nothing; raises AssertionError on failure."""
     out = ns["recording_actions"]("co-1", direction="outbound")
     ex = exports(out)
-    assert ex == ["nolocal:execute_on_answer=playback::" + WANT], ex
-    print("  ok   %-9s outbound stock notice: nolocal: + playback:: " % label)
+    assert ex == ["_nolocal_execute_on_answer=playback::" + WANT], ex
+    print("  ok   %-9s outbound stock notice: _nolocal_ + playback:: " % label)
+
+    # THE INVARIANT THAT COST 22 CALL RECORDS. FreeSWITCH writes channel variables
+    # into the CDR as XML TAG NAMES. A colon is an XML namespace prefix, and an
+    # undeclared one makes the whole CDR unparsable - `unbound prefix`. So no
+    # exported variable name may ever contain a colon, and the name must be a tag
+    # name XML will actually accept. Asserted, not commented.
+    for d in ex:
+        name = d.split("=", 1)[0]
+        assert ":" not in name, "colon in an exported variable name: %r" % name
+        ET.fromstring("<variables><%s>x</%s></variables>" % (name, name))
+    print("  ok   %-9s every exported variable name is a VALID XML tag" % label)
+    print("       %-9s (a colon here makes the whole CDR unparsable)" % "")
 
     assert not any("playback " + WANT in d for d in ex), ex
     print("  ok   %-9s the BLOCKING 'playback <path>' form is gone" % label)
@@ -55,12 +68,16 @@ def checks(ns, label):
     # matches its variable by PREFIX from the start of the name, so a variable
     # called "nolocal:execute_on_answer" cannot match "execute_on_answer".
     assert not any(d.startswith("execute_on_answer=") for d in ex), ex
+    # switch_channel_execute_on() matches its variable from the START of the name,
+    # so neither prefix form can trigger the A-leg hook. Both are safe here; only
+    # one is safe in the CDR.
+    assert not any(d.split("=",1)[0] == "execute_on_answer" for d in ex), ex
     print("  ok   %-9s nothing exports a BARE execute_on_answer, so the agent's" % label)
     print("       %-9s own leg never plays the notice and never sticks in it" % "")
 
     ns["company_recording_notice"] = lambda c: (True, "custom.wav")
     out = ns["company_recording_notice_actions"]("co-1", "outbound", [])
-    assert exports(out) == ["nolocal:execute_on_answer=playback::/var/lib/freeswitch/greetings/custom.wav"], out
+    assert exports(out) == ["_nolocal_execute_on_answer=playback::/var/lib/freeswitch/greetings/custom.wav"], out
     print("  ok   %-9s a company's OWN recorded notice gets both fixes too" % label)
     ns["company_recording_notice"] = lambda c: (True, None)
 
@@ -110,7 +127,7 @@ def main(patched, unpatched):
 
     print("\nand the invariants hold on the unpatched file too (they are not the patch)")
     invariants(load(unpatched), "unpatched")
-    print("\n15 behaviour checks passed, plus the control.")
+    print("\n17 behaviour checks passed, plus the control.")
     return 0
 
 

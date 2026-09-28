@@ -204,3 +204,19 @@ it from the live files, and it is not LIVE VERIFIED until a real outbound call i
 placed and the person on the other end confirms they heard the notice. Your test
 numbers are `+12135107512` → `+917867869278`; that call is worth making **after**
 this is in, because six of the stuck calls on the box are that exact number.
+
+---
+
+## Digest convention, and the file has moved since — 24 Sep 2026
+
+**Convention agreed with the programme orchestrator: md5, first 8 characters.**
+Earlier pages here use sha256. They are not in conflict: for
+`dialplan_service.py` on 24 Sep, sha256 `38905f2ac33c885f` **is** md5 `a4a70acb`,
+measured on the same file in the same second. Quoting one against the other is how
+somebody declares a mismatch that does not exist.
+
+**The file has changed again since this deploy** — mtime now **2026-09-24
+07:18:13**, md5 **`a4a70acb`**, 351,806 bytes, by another lane. **Our fix survived
+intact:** `nolocal:execute_on_answer` 2, `MCM_RECORDING_NOTICE_ASYNC` 2, against a
+`company_licence_count` control of 2. That is the fourth change to this file in
+four days.

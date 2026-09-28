@@ -863,7 +863,7 @@ Claude builds; the Auditor confirms. Nothing in this area is deployed since 21 S
 | # | Item | Owner | State | Evidence |
 |---|---|---|---|---|
 | S8-1 | Security fix to my own deployed defect: `if (outcomeName && phoneDigits)` lets a 1-digit phone mark ~a tenth of a company's leads COMPLETED. Intra-tenant, total within a company | Claude / fullstack | **CLAIMED — staged on 181, not applied** | `patch_disposition_outcome_guard.py` sha256 `9e0f9d7325f92781`, staged `/root/s8/`. Dry-run on a copy of the live bundle: 3 anchors once, 124 modules re-parse ALL OK. Expected patched sha256 `0ea15c91d96e1b52`. **Never fired:** `[disposition]` 0 against `[dialer]` 163. Owner runs the apply; my session refuses writes to running production |
-| S8-2 | **The outbound recording notice wedged carrier legs.** Two faults: the announcement ran inline in the answer hook and blocked, racing the bridge hand-off; and `export` armed it on the agent's own leg too, so agents heard the customer's notice and stuck in it | Claude / voip | **DEPLOYED 23 Sep 12:35 — not CONFIRMED, not LIVE VERIFIED** | Owner applied; both my session and the orchestrator's refused the write. `dialplan_service.py` `b3ecd55ffacfed8a` → **`242348d23ca4dc2c`**, exactly the predicted fingerprint; process 11 s newer than the file; marks 2/2, old form 0, controls 2 and 0; 0 error-level log lines against a control of 0 before and 339 total. Running generator driven directly via `ast` emits `nolocal:…=playback::…`. **Owed: one real recorded outbound call** — the path has not been exercised (0 of 2 outbound requests armed the notice, control 12). Two calls wedged at 11:59, in the 53-minute gap between the 11:42 restart and this deploy — the cost of a restart-only remedy, measured. `docs/DEFECT-RECORDING-NOTICE-ORPHANS-CARRIER-LEGS-2026-09-22.md`, `docs/RUN-SHEET-SWITCH-FIX-2026-09-23.md` |
+| S8-2 | **The outbound recording notice wedged carrier legs.** Two faults: the announcement ran inline in the answer hook and blocked, racing the bridge hand-off; and `export` armed it on the agent's own leg too | Claude / voip | **MECHANISM CONFIRMED by Section 7, 24 Sep — NOT LIVE VERIFIED** | **Set by the auditor, not by me.** Section 7 re-measured everything independently rather than inheriting my numbers or the orchestrator's, ran its invented-marker control FIRST, and counted **9** armings of `nolocal:execute_on_answer` since fs-xml-api restarted onto the fixed file — matching mine exactly. **It then went further than I did, and its method is the better one:** it read the running source and established that both builders of the outbound notice branch on `direction == "outbound"` unconditionally and always return the `export`/`nolocal:`/`::` form, so **there is no code path that can produce the blocking `playback` today.** That is "the code cannot produce it", not "I looked and found none" — a structural proof where mine was an absence of evidence. Also confirmed: `show channels` holds **2** rows, both created 23 Sep 11:59:14, pre-fix, one carrying caller ID `+12135107512` — so they are very likely the literal incident that motivated the fix, still sitting there untouched. No third channel, no growth. **Ceiling stated by the auditor:** it does not confirm a customer heard the notice or that an agent's leg stayed clean on a call it did not observe end to end. Only a person on a real call closes that. Digest md5 `a4a70acb`, agreeing with the orchestrator — no conflict. `docs/DEFECT-RECORDING-NOTICE-ORPHANS-CARRIER-LEGS-2026-09-22.md` |
 | S8-3 | Six campaign-api patches proven against the live bundle, none deployed | Claude / fullstack | **CLAIMED** | `HANDOVER-SECTION8-PHASE2-2026-09-21.md`; 51 behaviour checks. Auditor pass three marked 6 SAFE and `patch_upload_header_aliases.py` / `patch_outbound_channel_limit.py` NOT SAFE; both since fixed and re-proven |
 | S8-4 | `/opt/did-inventory/stock-inventory.js` was in **no repository** — it buys numbers and spends real money | Claude / fullstack | **DONE 23 Sep** | Now `ops/did-inventory/`. Verified by cloning the branch back off GitHub and matching sha256 against 181: `75ba11303e713ad3`, `8be662a2a6f49492`. No hardcoded credentials (searched, with a positive and an invented control) |
 | S8-5 | Number lifecycle mapped end to end; `did_numbers` separates tenants by a `company_uuid` column alone | Claude / fullstack | **CLAIMED — see Lane K** | `docs/NUMBER-LIFECYCLE-MAP-2026-09-22.md`. **Half already built by Lane K** (`security/lane-k-tenant-isolation-20260920`). Addendum records the twin-route gap and `addDidToReceptionist`, the seventh path neither document carried. Reported by the `lane-u` session, CLAIMED not CONFIRMED, nothing tested cross-tenant |
@@ -983,3 +983,231 @@ exercised by an actual caller, and nobody would have noticed if it *were* wrong.
 returns nothing and looks exactly like "no such record". One feature, two stores,
 one name. Same failure shape as searching in the wrong vocabulary, and it belongs
 next to that rule in the working agreement.
+
+### S8-3b scope note and a new row, written 24 Sep 2026 — `show channels` is fiction
+
+Two things established while re-measuring the orphan rows, both correcting a
+premise I was handed and one correcting my own.
+
+#### S8-7 (new) — `show channels` misleads every reader. **OPEN — reporting defect, not a call-path defect**
+
+| | |
+|---|---|
+| Wrong conclusions it has produced in two days | **four** |
+| Mine | "40 of 42 live channels are wedged" — really **17** real of 46 rows, a figure 2.4x too high, already escalated to the owner before I caught it |
+| The orchestrator's | "31 sitting in playback", "34 older than a day", and a *rate* inferred from a 2-row snapshot whose rows were 21 hours old |
+
+**Anything that reads a raw channel count for capacity, billing, or a "lines in
+use" display is reading fiction.** On 24 Sep, **2 of 2** rows on the switch were
+sessions that no longer existed.
+
+**Fix it where numbers are DISPLAYED, never where calls are GATED.** A
+`uuid_exists` filter on the call path was scoped and **refused**: it fixes nothing,
+adds a per-call round trip to the switch on the inbound critical path, and
+introduces a fail-open question where none exists today.
+
+The discriminator, for whoever builds the reporting fix: `uuid_exists <uuid>`
+returns `true` for a live session and `false` for a dead row, corroborated by
+`uuid_dump` returning `-ERR No such channel!` for the latter. **It needs a positive
+control every time** — an invented uuid also returns `false`, so a `false` alone
+proves nothing.
+
+#### S8-3b — the note to carry, while it is cheap
+
+**The inbound ceiling is NOT affected by this and must not be "fixed".** It counts
+`mod_hash`, not rows: `channel_limit.py:limit_actions()` emits
+`{"application": "limit", "data": "hash company_channels <uuid> <allowance> !USER_BUSY"}`,
+applied at `dialplan_service.py:6293`, and mod_hash increments on the way in and
+**releases on hangup**.
+
+Proven with a control that fires, 24 Sep:
+
+| Company | State | `limit_usage hash company_channels` |
+|---|---|---|
+| `feacd88e` | live inbound call | **1** ← positive control |
+| `33e9281b` | live outbound call | 0 (the ceiling is on the inbound path only) |
+| `97c247e7` Sk3Group | **2 orphan rows, 0 live sessions** | **0** |
+
+So the counter released for the dead sessions even though the rows persist.
+**Orphan rows consume no capacity and no call is refused because of them.** The
+claim that they do was relayed to me as established fact inside an instruction to
+build; it was never verified against the code.
+
+**What this means for the outbound ceiling that does not exist yet:**
+`company_outbound_channels` is unbuilt. **Build it on `mod_hash`, exactly as the
+inbound one is built, and it inherits none of this. Build it by counting rows from
+`show channels` and it inherits all of it** — refusing legitimate calls against
+sessions that ended hours ago. That sentence is the whole point of this note.
+
+**Two method notes from the same measurement, both mine:**
+
+1. I read Sk3Group's `0` and nearly reported it as proof the counter releases. It
+   was not: an invented uuid returns 0 and an invented realm returns 0. It became
+   evidence only when a real company with a real call returned **1**.
+2. I nearly reported that the ceiling is **not applied at all** — `"limit"` occurs
+   **0** times in the generator, against a control of **314** for `"application"`.
+   It *is* applied; the string is built inside `channel_limit.py`, and the import at
+   line 24 is what caught me. Twice in one measurement a zero was not what it looked
+   like.
+
+### S8-8 (new) — the CDR tag defect I introduced. **BUILT, TESTED, NOT DEPLOYED**
+
+S8-2 works exactly as audited **and** it destroyed call records for two days. Both true.
+
+The variable `nolocal:execute_on_answer` is written into the CDR **as an XML tag
+name**. A colon is a namespace prefix; `nolocal:` is undeclared, so the parser
+rejects the whole document — `ParseError: unbound prefix`.
+
+| Measured in `/opt/call-recordings/cdr`, 24 Sep | |
+|---|---|
+| CDR files | **22** |
+| containing `<nolocal:execute_on_answer>` | **22** |
+| parsing cleanly | **0** |
+| first affected | **23 Sep 12:50** — 14 min after S8-2 deployed at 12:35:56 |
+
+**My correction to the report, which enlarged it:** the 22 are **not** 11 calls × 2
+legs. All 22 are `a_<uuid>` A-leg files — **22 separate calls**, 12 answered and
+**10 never answered**. The `export` sets the variable at *call setup*; the playback
+only fires if the far end answers. **Ten calls that never connected, and never
+announced anything, still had their record destroyed — the damage scales with
+outbound ATTEMPTS, not announcements.** Confirmed independently by the
+orchestrator, whose control was that the *processed* directory carries both `a_` and
+non-`a_` files in near-equal numbers, so 22-for-22 is a signal and not a naming
+artefact.
+
+**The fix: `_nolocal_`, not a rename.** FreeSWITCH accepts both spellings at both
+call sites with identical effect — `switch_channel.c:1326` (local set) and `:1282`
+(strip on export). So `_nolocal_execute_on_answer` still exports the clean
+`execute_on_answer` to the carrier leg, still cannot trigger the A-leg hook
+(`switch_channel_execute_on` matches from the *start* of the name), and **is a valid
+XML tag name**. Proven: the colon form raises `unbound prefix`, the underscore form
+parses.
+
+`backend-patches/fs-xml-api/patch_recording_notice_xml_safe.py`. **17 behaviour
+checks** — and the test now **asserts** the invariant rather than commenting it:
+*no exported variable name may contain a colon, and each must be a tag name the
+parser accepts*. That assertion would have caught this before it shipped.
+
+**Ordering changed on my recommendation and the orchestrator agreed: this goes
+BEFORE S8-1.** S8-1 closes a hole that has never fired; this is destroying real
+records at roughly eleven a day. A latent hole and an active bleed are not the same
+urgency.
+
+**Three things this does NOT do:** it does not repair the 22 on disk (scoped
+separately — a fix that also migrates data is two changes wearing one coat); it does
+not address **`cdr-ingest` exiting status 0 while reporting `inserted: 0,
+unparsable: 22`**, which is the more dangerous defect, is not mine, and which my fix
+would *hide* — tracked as its own row above this one; and it is **not** the cause of
+the larger recording gap.
+
+### S8-9 — my 26%-arming hypothesis: **REFUTED. Do not build on it**
+
+I proposed that a default-off person node was suppressing recording platform-wide,
+and named the test that would kill it: *do the armed calls belong to the four
+`apply+locked` companies?* The orchestrator ran it on their data.
+
+**4 of 177. Not ~all.** 173 armed A-legs are at companies on neither list, and the
+two largest contributors — **81** and **55** calls — are at tenants that appear on
+neither. Their control: 46 unarmed A-legs sampled, 0 with no domain extracted, so
+the method works on both populations and the 4 is real.
+
+**So something else is doing almost all of the arming, and it is unknown.** On-demand
+recording, a queue or campaign-level setting, or `recording-control` arming on
+request are candidates. **Nobody has looked, and the board should say cause unknown
+rather than carry a plausible story.** Whoever chases it starts from those two
+tenants. **Not Section 8's.**
+
+### S8-10 — what survived the refutation, and it is the bigger finding. **OPEN — product question first**
+
+| | |
+|---|---|
+| users on the platform | **4,198** |
+| carrying a `settings.recording` node | **4,176** (99.5%) |
+| of those, `automatic.enabled = false` | **4,172** |
+| genuinely opted in | **3** |
+| `apply` flag on the user node | **NULL**, every one |
+
+`resolve_policy_node()` checks `apply` for **company** and **office**. **For the
+user it does not** — `elif user_node is not None: value, source = user_node, "user"`
+is unconditional. So a node that 99.5% of users carry, almost certainly written at
+signup rather than chosen, **silently outranks an administrator's explicit company
+setting.** Only `apply+locked` companies escape it: **4 of 84 tenant databases**, of
+which one has `automatic.enabled` false, so **three can ever arm**.
+
+**How it got there, recorded without blame because it is the week's recurring
+error, not carelessness:** P1-9 (20 Sep) fixed a real bug — people's genuine
+opt-outs were being discarded. Its exposure was measured as **21 deliberate opt-outs
+across 8 tenants**. What it actually governs is **4,172 people who never chose
+anything**. **The distinction between "a node exists" and "a person chose something"
+is invisible until you count both, and nobody counted the second until today.**
+
+**This is a product question before it is a code one:** *should a default-populated
+person node beat an explicit company setting?* That answer decides whether the change
+belongs in the resolver, the signup default, or a migration. **Not Section 8's to
+choose, and not the orchestrator's.**
+
+### S8-10 UPDATE — the mechanism is CONFIRMED, the refutation withdrawn, and I found it the hard way
+
+The orchestrator withdrew its refutation of S8-9/S8-10. **The person-layer mechanism
+is the cause**, established from the switch's own decision log rather than from
+database archaeology.
+
+**Verified independently by me after the withdrawal** — because a correction that
+favours my own finding needs the same control as one that refutes it, and this one
+favoured me:
+
+| Since 23 Sep 12:00, `"recording policy resolved"` | count |
+|---|---|
+| `source=user, mode=off` | **316** ← 81% |
+| `source=company, mode=off` | 48 |
+| `source=user, mode=all` | 23 |
+| `source=company, mode=all` | 5 |
+| **total decisions** | **392** |
+| CONTROL `dialplan request` | 915 |
+| INVENTED control | 0 |
+
+Matching the orchestrator's 315 to within the one decision that happened between
+our two readings. **The person layer switches recording off on four calls in five**,
+and that layer is the seeded template carried by 4,172 of 4,198 people.
+
+Section 6 independently found the by-day cliff at the thirteen record-everything
+companies: **11.1% missing on 20 Sep, 83.9% on 21 Sep** — either side of P1-9 going
+live. Three independent lines now agree: the source reading, the decision log, and
+the date boundary.
+
+#### The thing I should have done three hours earlier
+
+**`effective_recording_policy()` writes its own decision to the log, naming the
+deciding layer — and I quoted that exact `log(...)` line when I read the function.**
+Then I went to the database and counted 4,176 user nodes to build a model of what
+the switch *would* decide, when the switch had already written down what it *did*
+decide.
+
+One grep would have replaced an afternoon of inference and would have been immune
+to the refutation, because it is an observation rather than a model. **When a
+function logs its own decision, read the log before modelling the code.** That is
+the lesson, and it is mine.
+
+#### Why the refutation failed, recorded because the failure is instructive
+
+The orchestrator's test asked whether armed calls clustered at the four
+`apply+locked` companies: 4 of 177. Two faults, both theirs and both stated by
+them: the denominator covered **all eighty-four** companies when the claim concerned
+**the thirteen** set to record everything; and it used **company configuration as a
+proxy for a decision the switch records directly.**
+
+Worth keeping because of who made which half of the error: **I wrote a correct
+falsification condition and it was executed badly.** A bad condition is the
+proposer's fault; a badly executed good one is not — and the net effect was the
+same, three hours lost. **A falsification condition needs to name the population as
+well as the test.** Mine said "do the armed calls belong to the four companies" and
+should have said "of calls at the thirteen record-everything companies".
+
+#### Still not Section 8's to fix
+
+The shape is a product decision and it is with the owner: treat a person's setting
+that is byte-identical to the seeded template as *not set*, or require an explicit
+marker that a person has overridden their company. Section 6 found the template has
+a fingerprint — **4,172 byte-identical rows sharing an embedded id** — so it can be
+targeted exactly, and **the three genuine opt-ins are protected automatically by
+being different.**
