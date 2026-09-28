@@ -60,6 +60,27 @@ export const adminSettingArr = (
         { title: 'FAQs', icon: 'QuestionIcon', path: '/admin-settings/captain/faqs' },
         { title: 'Scenarios', icon: 'PlayDottedCircle', path: '/admin-settings/captain/scenarios' },
         { title: 'Actions', icon: 'WebhookIcon', path: '/admin-settings/captain/actions' },
+    {
+      key: 'admin-settings.channels',
+      id: 'channels',
+      title: 'Channels',
+      type: 'accordion',
+      value: 'channels',
+      icon: 'WebChat',
+      // Channels is free on every plan - always visible.
+      visible: true,
+      children: [
+        { title: 'All Inboxes', path: '/channels', icon: 'InboxIcon', enabled: true },
+        {
+          // extraActiveTab keeps this row lit through every wizard step.
+          title: 'New Inbox',
+          path: '/channels/inboxes/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/channels/inboxes/new'],
+          enabled: true,
+        },
+      ],
+    },
         { title: 'Widgets', icon: 'Grid', path: '/admin-settings/captain/widgets' },
         { title: 'Activity', icon: 'AnalyticsIcon', path: '/admin-settings/captain/submissions' },
         { title: 'Inboxes', icon: 'InboxIcon', path: '/admin-settings/captain/inboxes' },
