@@ -184,6 +184,7 @@ const SignUp = () => {
   const {
     handleSubmit,
     setValue,
+    setError,
     register,
     watch,
     control,
@@ -237,8 +238,33 @@ const SignUp = () => {
   });
   console.log(websiteUuid, 'websiteUuidwebsiteUuid');
 
+  /* /api/validator/account answers a structured error.code from the phone
+     guards (SignupIdentityValidationGuard) but only a fixed message string
+     from the plain uniqueness checks in ValidatorController - sendError()
+     there never attaches a code. Map both shapes onto the field the customer
+     needs to fix, so the input itself turns red instead of a toast being the
+     only clue which of phone / email / company name was the problem. */
+  const SIGNUP_FIELD_BY_CODE: Record<string, 'phone'> = {
+    INVALID_PHONE_NUMBER: 'phone',
+    INVALID_PHONE_TYPE: 'phone',
+    PHONE_IS_OUR_NUMBER: 'phone',
+  };
+  const SIGNUP_FIELD_BY_MESSAGE: Record<string, 'email' | 'phone' | 'company_name'> = {
+    'Email Already Exists.': 'email',
+    'Phone Already Exists.': 'phone',
+    'Company Already Exists.': 'company_name',
+  };
+  const applyAccountValidationError = (err: any) => {
+    const body = err?.response?.data;
+    const code = body?.error?.code as string | undefined;
+    const message = body?.message as string | undefined;
+    const field = (code && SIGNUP_FIELD_BY_CODE[code]) || (message && SIGNUP_FIELD_BY_MESSAGE[message]);
+    if (field && message) setError(field, { type: 'server', message });
+  };
+
   const { mutate: mutateAccount, isPending: isPendingAccount } = useMutation({
     mutationFn: validateAccount,
+    onError: applyAccountValidationError,
     onSuccess: () => {
       if (googleSignup) {
         try {
@@ -318,33 +344,37 @@ const SignUp = () => {
   }, [googleSignup]);
 
   const handleSubmitForm = async (data: any) => {
-    const response = await mutateAsync({
-      plan_uuid: rowData?.uuid,
-      licenses: 1,
-      plan_duration: planDuration,
-      line1: data?.company_address || '',
-      country: data?.company_country?.value || '',
-      state: data?.company_state?.value || '',
-      ...(data?.company_city?.value ? { city: data?.company_city?.value || '' } : {}),
-      postal_code: data?.company_postal_code || '',
-      type: 'SIGNUP',
-    });
-    if (response?.status === 422) {
-      handleAlert({
-        text: 'Invalid address details. Please check your state, city, and ZIP code.',
-        type: 'error',
+    try {
+      /* getTaxesAndFees (/api/plan/calculate-tax) rejects on any non-2xx - it
+         never resolves with a response to read `.status` off, so the old
+         `response?.status === 422` check below this never ran; the intended
+         message never showed, and an unhandled rejection escaped instead.
+         The backend already tells a bad address apart from a tax-provider
+         outage (CommonHelper.calculatePlanTax) and the global axios
+         interceptor already toasts that exact message, so catching it here
+         only needs to stop the submit, not build a second message. */
+      await mutateAsync({
+        plan_uuid: rowData?.uuid,
+        licenses: 1,
+        plan_duration: planDuration,
+        line1: data?.company_address || '',
+        country: data?.company_country?.value || '',
+        state: data?.company_state?.value || '',
+        ...(data?.company_city?.value ? { city: data?.company_city?.value || '' } : {}),
+        postal_code: data?.company_postal_code || '',
+        type: 'SIGNUP',
       });
+    } catch {
+      return;
     }
-    if (response?.status === 200) {
-      const payload = {
-        email: data?.email,
-        company_name: data?.company_name,
-        plan_uuid: uuid,
-        phone: `+${data?.phone}`,
-        timezone: data?.timezone?.value || '',
-      };
-      mutateAccount(payload);
-    }
+    const payload = {
+      email: data?.email,
+      company_name: data?.company_name,
+      plan_uuid: uuid,
+      phone: `+${data?.phone}`,
+      timezone: data?.timezone?.value || '',
+    };
+    mutateAccount(payload);
   };
 
   useEffect(() => {
