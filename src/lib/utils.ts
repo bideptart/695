@@ -361,6 +361,33 @@ export const getDeviceId = (): string => {
   return id;
 };
 
+/**
+ * Sign-out clean-up that keeps the browser's own identity.
+ *
+ * The Session Terminated dialog used to call `localStorage.clear()`, which also
+ * wiped DEVICE_ID_KEY. The next sign-in then looked like a new device, the
+ * server's three-session limit evicted the account's oldest session (often a
+ * colleague's tab, or this person's other browser), that tab showed Session
+ * Terminated in turn, and the cycle repeated: 147 "devices" on one account on
+ * 28 Sep 2026. It also meant "trust this device" never stuck, so the MFA code
+ * was asked for on every sign-in. Everything else still goes.
+ */
+export const clearSessionKeepingDevice = (): void => {
+  let deviceId: string | null = null;
+  try {
+    deviceId = localStorage.getItem(DEVICE_ID_KEY);
+    localStorage.clear();
+    if (deviceId) localStorage.setItem(DEVICE_ID_KEY, deviceId);
+  } catch {
+    /* Storage blocked or unavailable: nothing to clear or keep. */
+  }
+  try {
+    sessionStorage.clear();
+  } catch {
+    /* as above */
+  }
+};
+
 /** When API returns plan expired with isPlanPaymentPending + token, we store company uuid for renew-plan page */
 export const PLAN_PENDING_COMPANY_UUID_KEY = 'ucaas-plan-pending-company-uuid';
 
