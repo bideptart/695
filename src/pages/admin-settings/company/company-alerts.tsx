@@ -203,7 +203,7 @@ const CompanyAlerts = () => {
       <SectionHeading
         icon={<BellRing size={20} />}
         title="Alerts"
-        description="Who gets told when a queue is in trouble. The server checks every rule every five minutes over the window you pick, sends one email per new problem, and waits at least that window before writing about the same problem again. A text message is optional and costs credits."
+        description="Who is told when a queue is in trouble."
         actions={
           isAdmin && !serverMissing ? (
             <Button type="button" variant="outline" className="min-h-9" onClick={startNew} disabled={!!editing}>
@@ -215,7 +215,7 @@ const CompanyAlerts = () => {
 
       {serverMissing ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Queue alerts are not switched on for this server yet. Nothing here can be saved until they are.{' '}
+          Queue alerts are not enabled on this server. Saving is off.{' '}
           <button type="button" className="underline" onClick={() => rulesQuery.refetch()}>
             Try again
           </button>
@@ -224,7 +224,7 @@ const CompanyAlerts = () => {
 
       {!isAdmin && !serverMissing ? (
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
-          Only an administrator can change these rules. You can see them and the recent alerts.
+          Only an administrator can change these rules.
         </div>
       ) : null}
 
@@ -238,8 +238,7 @@ const CompanyAlerts = () => {
         </div>
         {rules.length === 0 && !editing ? (
           <div className="px-4 py-6 text-sm text-gray-500">
-            No rules yet. A good first one: service level drops below 80% over the last 15 minutes, to all admins and
-            supervisors.
+            No rules yet.
           </div>
         ) : null}
         {rules.map((r) => (
@@ -256,7 +255,7 @@ const CompanyAlerts = () => {
                 {!metricInfo(r.metric)?.evaluated ? (
                   <span
                     className="text-[10px] uppercase tracking-wide text-amber-700 border border-amber-200 bg-amber-50 rounded-full px-1.5 whitespace-nowrap"
-                    title="This is stored but not measured yet; it will never fire until the server can see live queues."
+                    title="Stored but not measured yet; will not fire."
                   >
                     not measured yet
                   </span>
@@ -370,7 +369,7 @@ const CompanyAlerts = () => {
               {/* Agents on duty and the two "right now" metrics are a reading at
                   one moment, so the window cannot apply to the reading itself. */}
               {editingInfo?.needs_calls === false ? (
-                <span className="text-xs text-gray-500">Checked as it is right now; the window sets how long before a repeat email.</span>
+                <span className="text-xs text-gray-500">Checked live; window sets repeat delay.</span>
               ) : null}
             </label>
           </div>
@@ -386,7 +385,7 @@ const CompanyAlerts = () => {
                 value={editing.min_calls}
                 onChange={(e) => patch({ min_calls: Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1))) })}
               />
-              <span className="text-gray-700">calls, so a quiet spell is not a 0% service level.</span>
+              <span className="text-gray-700">calls</span>
             </label>
           ) : null}
 
@@ -417,7 +416,7 @@ const CompanyAlerts = () => {
                   </button>
                 );
               })}
-              {Object.keys(queueNames).length === 0 ? <span className="text-xs text-gray-500">No queues found; the rule will cover every queue.</span> : null}
+              {Object.keys(queueNames).length === 0 ? <span className="text-xs text-gray-500">No queues found; covers every queue.</span> : null}
             </div>
           </div>
 
@@ -483,7 +482,7 @@ const CompanyAlerts = () => {
                   type="url"
                   value={editing.webhook_url || ''}
                   onChange={(e) => patch({ webhook_url: e.target.value })}
-                  placeholder="https://… a chat app's incoming webhook receives the alert as JSON"
+                  placeholder="https://…"
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none"
                 />
               </div>
@@ -492,9 +491,6 @@ const CompanyAlerts = () => {
                   costs credits
                 </span>
               </label>
-              <span className="text-xs text-gray-500">
-                Each text is charged like any outbound message. Email is included.
-              </span>
             </div>
           </div>
 

@@ -32,11 +32,11 @@ const CompanyVoicemailRules = () => {
         <SettingCard
           icon={<ListChecks className="h-5 w-5" />}
           title="More voicemail rules"
-          description="These are saved on other screens. This shows what is set today and takes you to the one place each is changed."
+          description="Set on other screens. Open each to change it."
         >
           {isError ? (
             <p className="text-xs text-gray-500">
-              The saved rules could not be loaded, so nothing is shown rather than a guess.
+              The saved rules could not be loaded.
             </p>
           ) : (
             rules.map((rule) => (
@@ -57,7 +57,7 @@ const CompanyVoicemailRules = () => {
           )}
           <SettingRow
             label="How long a phone rings before voicemail"
-            description="Read by the phone system on every call."
+            description="Applied on every call."
             control={
               <Link
                 to="/admin-settings/company/voicemail"

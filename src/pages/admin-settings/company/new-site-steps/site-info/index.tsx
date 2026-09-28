@@ -33,43 +33,8 @@ const CALLER_ID_OPTIONS = [
   { label: 'Withheld', value: 'BLANK' },
 ];
 
-/* Stored, but not yet acted on. Nothing in the call path reads a location's
-   caller ID — the number a person shows comes from their own record. Saying so
-   is better than describing behaviour that does not happen. */
-const CALLER_ID_HELP: Record<string, string> = {
-  MAIN: 'Recorded against this location. Not applied to calls yet — see the note below.',
-  CUSTOM: 'Recorded against this location. Not applied to calls yet — see the note below.',
-  BLANK: 'Recorded against this location. Not applied to calls yet — see the note below.',
-};
-
-const CALLER_ID_NOTE =
-  'What a person shows when calling out is currently taken from their own record, not from their location. This setting is saved for when location-level caller ID is switched on.';
-
-/* C12. Saved against the location; nothing offers an extension from it yet.
-   The rule, the suggestion and the refusals are written and tested in
-   src/lib/extension-pool.ts, and the column is in the migration bundle at
-   backend-patches/default-api/c12-structure-setups/. Neither has been
-   installed, so this is a decision on file, not a behaviour. */
-const EXTENSION_PREFIX_NOTE =
-  'Saved here, and not offered to anybody yet. Extensions are still typed in by hand when a person is added.';
-
-/* Read only on purpose. The flag exists and is set: every company already has
-   exactly one default location. Moving it has to name the location that takes
-   over IN THE SAME ACTION, or the company is left with none for the moment
-   between two clicks, and that flow needs a server that does not have it yet. */
-const DEFAULT_LOCATION_NOTE =
-  'The default location is where numbers, people and phones with no location of their own belong. Changing which location is the default is not something this screen can do yet.';
-
-/* The same two settings on a server that HAS the C12 routes - narrower, not softer. */
-const EXTENSION_RANGE_LIVE_NOTE =
-  'Saved on the server. An extension given to somebody at this location has to be inside this range, and two locations cannot be given ranges that overlap. Extensions people already have are not changed.';
-
-const DEFAULT_LOCATION_LIVE_NOTE =
-  'The default location is where numbers, people and phones with no location of their own belong. Moving it hands it to another location in the same action, so the company is never left without one.';
-
 /* Both controls need a location that exists, and a new one has no uuid yet. */
-const NEW_SITE_NOTE =
-  'Save this location first. Its extension range, and whether it is the default, can be set here once it exists.';
+const NEW_SITE_NOTE = 'Save this location first to set its extension range or default.';
 
 const SiteInfo = ({ formInstance, site }: any) => {
   const {
@@ -369,11 +334,6 @@ const SiteInfo = ({ formInstance, site }: any) => {
       <div className="flex flex-col gap-5 border-b border-gray-200 py-4 sm:py-5">
         <div className="flex flex-col gap-1">
           <h5 className="font-semibold text-gray-900 text-md">General Location Info</h5>
-          <p className="text-gray-500 text-sm">
-            The name of this place — <span className="font-medium">Mumbai Office</span>,{' '}
-            <span className="font-medium">London Branch</span>. Not your company name, which is
-            shown at the top of Company &amp; Locations.
-          </p>
         </div>
         <div className="flex w-full items-center gap-3">
           <div className="flex w-full gap-4">
@@ -393,7 +353,6 @@ const SiteInfo = ({ formInstance, site }: any) => {
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h5 className="font-semibold text-gray-900 text-md">Physical Address</h5>
-          <p className="text-gray-500 text-sm">Enter the geographical address for this site.</p>
         </div>
         <div className="flex flex-col gap-5 sm:gap-6">
           <div className="flex w-full items-center gap-3">
@@ -554,13 +513,6 @@ const SiteInfo = ({ formInstance, site }: any) => {
             </div>
           </div>
 
-          <div className="rounded-md border border-gray-200 bg-gray-50 p-2.5">
-            <p className="text-xs text-gray-700">
-              {CALLER_ID_HELP[watchedCallerIdType] || CALLER_ID_HELP.MAIN}
-            </p>
-            <p className="mt-1 text-xs text-gray-500">{CALLER_ID_NOTE}</p>
-          </div>
-
           <h5 className="mt-2">Extensions</h5>
 
           <div className="flex w-full items-center gap-3">
@@ -677,7 +629,7 @@ const SiteInfo = ({ formInstance, site }: any) => {
               <p className="text-xs text-gray-700">
                 {impliedRange
                   ? `This location covers ${impliedRange.start}–${impliedRange.end}.`
-                  : 'Give a prefix, or a first and last extension, to give this location a range of its own.'}
+                  : 'Set a prefix, or a first and last extension.'}
                 {pool ? ` The company's extensions run ${pool.start}–${pool.end}.` : ''}
               </p>
               {rangeShapeError ? (
@@ -720,37 +672,20 @@ const SiteInfo = ({ formInstance, site }: any) => {
             </div>
           ) : null}
 
-          <div
-            id="site-extension-prefix-note"
-            className="rounded-md border border-gray-200 bg-gray-50 p-2.5"
-          >
-            {/* Dropped where the range is live: the saved range is printed above. */}
-            {!liveHere ? (
-              <p className="text-xs text-gray-700">
-                {watchedExtensionPrefix
-                  ? `People added here will be offered extensions starting ${watchedExtensionPrefix}.`
-                  : 'Give each location its own prefix and two locations cannot hand out the same extension.'}
-              </p>
-            ) : null}
-            {liveHere ? (
-              <>
-                <p className="mt-1 text-xs text-gray-500">{EXTENSION_RANGE_LIVE_NOTE}</p>
-                <p className="mt-1 text-xs text-gray-500">{DEFAULT_LOCATION_LIVE_NOTE}</p>
-              </>
-            ) : (
-              <>
-                <p className="mt-1 text-xs text-gray-500">{EXTENSION_PREFIX_NOTE}</p>
-                <p className="mt-1 text-xs text-gray-500">{DEFAULT_LOCATION_NOTE}</p>
-                {hasApi ? (
-                  <p className="mt-1 text-xs text-gray-500">{NEW_SITE_NOTE}</p>
-                ) : (
-                  <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2.5">
-                    <p className="text-xs text-amber-900">{NOT_YET_LABEL}</p>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+          {!liveHere ? (
+            <div
+              id="site-extension-prefix-note"
+              className="rounded-md border border-gray-200 bg-gray-50 p-2.5"
+            >
+              {hasApi ? (
+                <p className="text-xs text-gray-500">{NEW_SITE_NOTE}</p>
+              ) : (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+                  <p className="text-xs text-amber-900">{NOT_YET_LABEL}</p>
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <Dialog
             open={moveOpen}
@@ -763,8 +698,7 @@ const SiteInfo = ({ formInstance, site }: any) => {
             <DialogContent className="max-w-md">
               <DialogTitle>Move the default location</DialogTitle>
               <p className="text-sm text-gray-700">
-                Choose the location that takes over. It happens in one step, so the company is never
-                left without a default.
+                Choose the location that takes over as default.
               </p>
               <label className="flex flex-col gap-1.5 text-sm" htmlFor="site-default-successor">
                 <span className="font-medium">New default location</span>

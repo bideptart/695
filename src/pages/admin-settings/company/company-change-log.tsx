@@ -210,9 +210,6 @@ const PropagationDashboardPanel = () => {
       <section className="rounded-xl border bg-background p-4">
         <div className="mb-3">
           <h3 className="font-semibold">Central connections</h3>
-          <p className="text-sm text-muted-foreground">
-            A fresh dispatcher heartbeat (within five minutes) shows the delivery worker is registered. An acknowledgement shows a consumer accepted a change; neither proves live call behaviour.
-          </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {data.systems.map((item) => {
@@ -237,9 +234,7 @@ const PropagationDashboardPanel = () => {
 
       <section className="rounded-xl border bg-background p-4">
         <h3 className="font-semibold">Stored name verification</h3>
-        <p className="text-sm text-muted-foreground">
-          Read-only comparison of central names and profile versions with video and campaign records. Checks up to 25 newest users per company, cached for up to one minute. This does not test a live call, company settings, PBX or billing behaviour.
-        </p>
+        <p className="text-sm text-muted-foreground">Read-only check of the 25 newest users.</p>
         {data.projection_verification?.generated_at ? <p className="mt-2 text-xs text-muted-foreground">
           {data.projection_verification.sampled_users} of {data.projection_verification.total_users} users checked · {data.projection_verification.unverified_users} outside this sample · {whenLabel(data.projection_verification.generated_at)}
         </p> : null}
@@ -259,9 +254,6 @@ const PropagationDashboardPanel = () => {
       <section className="overflow-hidden rounded-xl border bg-background">
         <div className="border-b p-4">
           <h3 className="font-semibold">Coverage map</h3>
-          <p className="text-sm text-muted-foreground">
-            “Stale / absent” means no fresh dispatcher heartbeat. Historical acknowledgements are listed below; every listed target is required.
-          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -347,7 +339,6 @@ const CompanyChangeLog = () => {
   });
   const entries = useMemo(() => [...(data?.entries ?? []), ...entriesForAuditLog(central.data?.rows ?? [])]
     .sort((a, b) => b.at.localeCompare(a.at)), [data, central.data]);
-  const auditAvailable = data?.auditAvailable ?? false;
 
   const [section, setSection] = useState('');
   const [actor, setActor] = useState('');
@@ -390,11 +381,7 @@ const CompanyChangeLog = () => {
       <SectionHeading
         icon={<History className="size-5" />}
         title="Change and propagation log"
-        description={
-          <>
-            One audit record says what changed. Delivery receipts say whether each required product actually received it. Missing integrations stay visible instead of being mistaken for success.
-          </>
-        }
+        description="What changed, and whether each product received it."
         actions={view === 'history' ? (
           <Button variant="outline" size="sm" onClick={exportCsv} disabled={!rows.length}>
             Export CSV
@@ -409,8 +396,7 @@ const CompanyChangeLog = () => {
 
       {view === 'delivery' ? <PropagationDashboardPanel /> : <>
       <div className="rounded-md border p-3 text-sm">
-        <p>Central history includes committed user profiles, company profiles and office policies, with versions and correlation IDs. A commit does not prove delivery or live-call behaviour.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Central page {centralCursors.length + 1} · {central.data?.rows.length ?? 0} events</span>
           <Button variant="outline" size="sm" disabled={!centralCursors.length || central.isFetching} onClick={() => setCentralCursors((items) => items.slice(0, -1))}>Newer central events</Button>
           <Button variant="outline" size="sm" disabled={!central.data?.next_cursor || central.isFetching} onClick={() => {
@@ -418,7 +404,6 @@ const CompanyChangeLog = () => {
           }}>Older central events</Button>
           <Button variant="outline" size="sm" disabled={isFetching || central.isFetching} onClick={() => { void refetch(); void central.refetch(); }}>Refresh history</Button>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">Each page also includes the latest 50 company-rule versions per section and 200 general audit events. CSV exports only the visible, filtered rows. Values are redacted and size-limited; this is not yet complete coverage of every application action.</p>
       </div>
       {central.isError || data?.warnings.length ? <div role="alert" className="rounded-md border p-3 text-sm text-red-600">
         Partial history — do not treat missing rows as no changes.
@@ -480,9 +465,7 @@ const CompanyChangeLog = () => {
 
       {withOutcome === 0 ? (
         <p className="text-xs text-amber-700">
-          No loaded row records what happened, so filtering by outcome will show nothing.
-          That is not the same as there having been no refusals: until the audit-outcome
-          change is deployed, the server records successes only.
+          No row records an outcome, so outcome filters show nothing.
         </p>
       ) : null}
 
@@ -549,12 +532,6 @@ const CompanyChangeLog = () => {
         </div>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        Configuration history combines central transactional history, company-rule versions, security decisions and the server audit trail.
-        {auditAvailable
-          ? ' Server audit rows record what was set; some older rows do not include the value they replaced.'
-          : ' General audit history is unavailable; people, number and recording-access edits may be absent.'}
-      </p>
       </>}
 
       <div className="flex justify-start border-t pt-4">

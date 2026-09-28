@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { SettingCard, SettingRow, type SettingStatus } from '@/components/mcm/setting-card';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, PhoneCall, Timer, Users } from 'lucide-react';
+import { ArrowRight, Timer, Users } from 'lucide-react';
 
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
@@ -280,7 +280,7 @@ const CompanyRingTime = () => {
         <SectionHeading
           icon={<Timer className="h-[18px] w-[18px]" />}
           title="Ring time"
-          description="How long a phone rings before the call stops ringing and moves on. One number for the whole company, so a new person is not set up by hand."
+          description="How long phones ring before the call moves on."
         />
       </div>
 
@@ -292,8 +292,7 @@ const CompanyRingTime = () => {
                 We could not load the saved ring time
               </p>
               <p className="text-xs text-gray-500">
-                What you see below is the built-in default, not your saved value, so saving is
-                switched off until it loads. Nothing has been changed or lost. Reload the page.
+                Showing the default, not the saved value. Saving is off. Reload the page.
               </p>
             </div>
           )}
@@ -301,18 +300,14 @@ const CompanyRingTime = () => {
           {!companyDefaultTemplate && !isError && (
             <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
               <p className="text-sm font-semibold text-gray-900">No ring time saved yet</p>
-              <p className="text-xs text-gray-500">
-                Nothing has been set for your company yet. Choose what you want below and save.
-              </p>
             </div>
           )}
 
           <SettingCard
             icon={<Timer className="h-5 w-5" />}
             title="Default ring time"
-            description="How many seconds a phone rings before the call gives up and moves on."
+            description="Seconds a phone rings before the call moves on."
             status={RING_TIME_STATUS}
-            note="Active. Used as the starting point: somebody with no ring time of their own gets this one. People already set up keep the time they have."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
@@ -325,51 +320,21 @@ const CompanyRingTime = () => {
                   }
                 />
                 <p className="text-xs text-gray-500">
-                  Between {MIN_SECONDS} and {MAX_SECONDS} seconds. Rings are counted at about five
-                  seconds each, which is what a caller hears.
+                  {MIN_SECONDS} to {MAX_SECONDS} seconds.
                 </p>
               </div>
-            </div>
-
-            {/* An unlabelled number is worse than a wrong one: an admin cannot
-                judge 30 without knowing what anyone else does. Both vendors'
-                figures are on screen, including why the list stops at 60. */}
-            <div className="flex flex-col gap-2 rounded-lg border border-gray-200 p-3">
-              <p className="text-sm font-semibold text-gray-900">Where these numbers come from</p>
-              <ul className="flex flex-col gap-1 text-xs text-gray-600">
-                <li>
-                  <span className="font-semibold text-gray-900">
-                    Most desk phones ring for {COMMON_DEFAULT_SECONDS} seconds
-                  </span>{' '}
-                  — about {ringCount(COMMON_DEFAULT_SECONDS)} rings. That is the default here too,
-                  because it is also what this product already falls back to everywhere else.
-                </li>
-                <li>
-                  <span className="font-semibold text-gray-900">
-                    Contact centres use about {CONTACT_CENTRE_SECONDS} seconds
-                  </span>{' '}
-                  and rarely go above {MAX_SECONDS}. A short ring moves an unanswered call to the
-                  next agent quickly.
-                </li>
-                <li>
-                  This list stops at {MAX_SECONDS} seconds for that reason. Longer is not offered:
-                  most callers hang up well before a minute, and systems that cap this refuse
-                  anything longer anyway.
-                </li>
-              </ul>
             </div>
           </SettingCard>
 
           <SettingCard
             icon={<Users className="h-5 w-5" />}
             title="Who it applies to"
-            description="Whether people added after today start with this ring time."
+            description="Applies to people added from now on."
             status={RING_TIME_STATUS}
-            note="Active. Used when somebody is set up who has no ring time of their own."
           >
             <SettingRow
               label="Use this for people added from now on"
-              description="People already set up keep whatever ring time they have. Turning this off means the number above is recorded as the company's intention but is not offered as a starting point to anyone."
+              description="Existing people keep their ring time."
               control={
                 <Switch
                   checked={form.apply_to_new_people}
@@ -379,55 +344,15 @@ const CompanyRingTime = () => {
             />
           </SettingCard>
 
-          {/* The honest other half of the question. Ring time only decides when
-              ringing stops; what happens next is a different setting, in a
-              different place, and an admin who changes one and not the other
-              gets silence at the end of the call. */}
-          <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-start gap-3 border-b border-gray-200 p-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
-                <PhoneCall className="h-5 w-5" />
-              </div>
-              <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-                <p className="text-base font-semibold text-gray-900">
-                  Ring time is only half the answer
-                </p>
-                <p className="text-xs text-gray-500">
-                  It says when the ringing stops. It does not say what the caller gets next.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-col gap-3 p-4">
-              <p className="text-sm text-gray-700">
-                When the ring time runs out, the call follows the &ldquo;what happens when nobody
-                answers&rdquo; action set on that particular line — voicemail, another person, a
-                menu, a queue, or simply hanging up. That action is not set here. It is set one
-                number at a time, in that number&rsquo;s Set Forwarding, on the Business Hours
-                step, and it can be different for every number you own.
-              </p>
-              <p className="text-sm text-gray-700">
-                So a caller giving up is rarely just the ring time. A line with no action set
-                will stop ringing and then do nothing at all, no matter what number you choose
-                above. You do not have to open each number to find those: Call coverage lists
-                every number that would drop a call today, and fixes the ones it safely can.
-              </p>
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => navigate(CALL_COVERAGE_PATH)}
-                >
-                  Show me which numbers would drop a call
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
+          <div>
+            <Button type="button" variant="outline" onClick={() => navigate(CALL_COVERAGE_PATH)}>
+              Show numbers that would drop a call
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
           </div>
 
           <div className="cs-savebar">
-            <p className="text-xs text-gray-500">
-              Saved for your whole company. Your other settings are not affected.
-            </p>
+            <p className="text-xs text-gray-500">Applies to the whole company.</p>
             <SectionActions>
               <Button
                 type="button"
