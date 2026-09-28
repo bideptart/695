@@ -257,3 +257,27 @@ the owner's yes. **What would settle the 503:** the identity-validation provider
 name and credential in default-api's `.env` on the new host compared with the old
 host's copy (names only) — the lead's `.env` grep for `IDENTITY_VALIDATION|VERIFY_PROVIDER`
 found no such variable, so the provider is configured under another name or in code.
+
+### Correction to the lead's readings (same day, later)
+
+The 26 `SignupIdentityValidationGuard ~ provider error 503` lines all fall between
+**2026-09-25 12:08:03 and 13:47:56** (14 in the 12h hour, 12 in the 13h hour); the 9
+captcha-guard Redis refusals all fall in one hour on **2026-09-26 06:xx**. There are
+none after that. The honest shape is therefore: *sign-up attempts failed in two windows
+around the move, and no attempt has been observed since 26 Sep* — not "dead for four
+days". On a staging platform with no real customers, zero attempts is an ordinary
+explanation for zero provisioning lines. "Cannot be shown to work end to end today" still
+holds and needs one real sign-up (a write) to settle.
+
+The guard's chain: `SignupIdentityValidationGuard` → `SignupIdentityValidationService`
+→ `SecurityAlertApiService` → `SECURITY_ALERT_API_URL` = `http://localhost:3022`
+(security-api, a co-located pm2 process) on routes `/internal/guards/evaluate`,
+`/internal/otp/destination/validate` and siblings. On 104.131.68.96 security-api is
+online, listens on `*:3022` (all interfaces), `/health` → 200; its own error log shows
+only Redis `ECONNREFUSED` at boot. The internal token default-api presents to it was
+built with an online JWT builder in April 2025, carries a plaintext password field and
+expired in April 2026; security-api compares it as a string and does not verify expiry,
+so this is a weakness, not the cause. **Part of that token's value was printed into the
+lead's session transcript by a masking mistake on 28 Sep; rotation has been requested.**
+The three pm2 processes present on 181 (30) and absent on 104.131.68.96 (27) cannot be
+named from this programme's records.
