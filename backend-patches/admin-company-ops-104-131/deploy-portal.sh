@@ -4,16 +4,16 @@
 #   bash backend-patches/admin-company-ops-104-131/deploy-portal.sh            # preflight (default)
 #   bash backend-patches/admin-company-ops-104-131/deploy-portal.sh --apply    # back up, publish, verify
 #
-# The build is /home/ucaas/wt-portal-support-line/dist, branch admin-portal/feat/company-ops (72e566a):
+# The build is /home/ucaas/wt-portal-support-line/dist, branch admin-portal/feat/company-ops:
 # the live portal source + Companies search by user email and the Manage drawer for the
-# admin/company-ops API. Superset-checked 28 Sep: 0 live UI strings lost, 23 added.
+# admin/company-ops API, visible Manage button, row selection and bulk actions. Superset-checked 28 Sep: 0 live UI strings lost.
 set -euo pipefail
 MCM_PATCH_DRY='--check'
 . "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
 R=${MCM_API_HOST:-mcm-backend-new}; LIVE=/var/www/admin-unified/dist
 BUILD=${PORTAL_BUILD:-/home/ucaas/wt-portal-support-line/dist}
-EXPECT_LIVE=fab24fc5c0d7   # the live portal this build was superset-checked against (28 Sep)
+EXPECT_LIVE=92a8e2e0f452   # the live portal this build was superset-checked against (28 Sep, second deploy)
 tree() { find . -type f | LC_ALL=C sort | xargs md5sum | md5sum | cut -c1-12; }
 echo "== 1. preflight"
 [ -f "$BUILD/index.html" ] || { echo "no build at $BUILD"; exit 1; }
