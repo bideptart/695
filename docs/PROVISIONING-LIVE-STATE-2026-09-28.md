@@ -223,3 +223,37 @@ logs (item 3), both unreachable this session. Nothing is being reported as "0" o
 - `curl` to `api2.mycountrymobile.com`: public internet, unauthenticated GET/HEAD/OPTIONS only.
 - 181 (reliablesite, `mcm-api-new`): **attempted, not reached**, all 181-only items marked not
   determined above.
+
+---
+
+## Lead's own readings on 104.131.68.96, 28 Sep — NOT an audit
+
+The auditor above was blocked by the permission classifier from reading the current
+runtime host and rightly declined to adopt figures it had not measured. What follows
+was read by the Section 5 lead's own shell over `ssh mcm-backend-new`, read-only
+(SELECT/SHOW, file reads, log greps), and is offered as the lead's readings at
+CLAIMED strength. An independent party has not re-derived them.
+
+| Item | Reading on 104.131.68.96 (Unified-Backend) | Command shape |
+|---|---|---|
+| Companies created since 25 Sep (the move) | **0** | `SELECT COUNT(*) FROM companies WHERE created_at >= '2026-09-25'` |
+| Companies created since 21 Sep | **1** — created 22 Sep, `db_status=1`, `plan_status=NULL`, `payment_status=0`, not deleted, tenant DB has **12 tables** | `companies` join `information_schema.tables` |
+| Tenant schema completeness | 84 schemas; table counts **12 (2), 14 (19), 15 (7), 16 (12), 17 (32), 18 (2), 19 (3), 20 (5), 21 (2)** — there is no single "healthy" count; 0 schemas without a companies row; 0 companies without a schema; **11** soft-deleted companies still have their schema | `information_schema` group by |
+| Sign-up log shapes since 25 Sep (logs begin at the move) | `SignupIdentityValidationGuard ~ provider error: 503` **×26**; `[signupCaptchaGuard] redis: connect ECONNREFUSED 127.0.0.1:6379` **×9** (transient — Redis listens on 6379 now); `[CaptchaService] captcha validation failed` **×5**; `Captcha token is required` ×2 (forgotPassword); **0** `createDatabase`/`provision` lines in either log | `grep -c` over pm2 out/err logs, redacted |
+| Where the live code reads tenant migrations | `/var/www/prod/default-api/migrations/tenant` (beside `dist`, not inside it) — **13 files** | `find`, `TenantDatabaseService.js` |
+| Live tenant migrations vs the 215 checkout | live-only (5): `20260406…-create-ai-receptionists-table`, `20260409…-create-ai-chat-agents-new-table`, `20260706…-create-ai-knowledge-base-tables`, `20260706…-create-ai-agent-integrations-table`, `20260909120000-waitsec-numeric-and-queue-indexes-on-call-history`; checkout-only (3): `20260903…-create-company-settings-tables`, `20260909150000-add-vm-target-extension-to-call-history`, `20260915…-call-history-ingest-columns`; control: `create-call_history-table` on both | `comm` over sorted lists |
+
+**Shape of failure, stated without a cause claimed:** since the move, no sign-up has
+reached provisioning. Attempts are being refused earlier, mostly by the identity-
+validation guard whose upstream provider answers 503, and for a period by the captcha
+guard when Redis was unreachable. Whether the 503 is the provider's outage, a
+credential that did not move with the host, or a network rule on the new host is not
+determined from logs. The one company created since 21 Sep (22 Sep, on the old host)
+has the shape of a stalled sign-up: 12 tables, no plan, payment 0.
+
+**What would need a write to prove further:** one real sign-up through the public
+form against the disposable company path, watched in the pm2 log — not done, needs
+the owner's yes. **What would settle the 503:** the identity-validation provider's
+name and credential in default-api's `.env` on the new host compared with the old
+host's copy (names only) — the lead's `.env` grep for `IDENTITY_VALIDATION|VERIFY_PROVIDER`
+found no such variable, so the provider is configured under another name or in code.
