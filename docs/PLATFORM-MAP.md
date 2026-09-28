@@ -1,5 +1,32 @@
 # Platform map
 
+> ## THE RUNTIME MOVED ON 25 SEPTEMBER 2026 — READ THIS FIRST
+>
+> **Everything that runs is now on `104.131.68.96`** (hostname `Unified-Backend`, ssh alias
+> `mcm-backend-new` from 215). **`104.194.8.181` ("181", `reliablesite`, alias `mcm-api-new`)
+> was the runtime until 25 Sep and is now unreachable and serving nothing.** Every VERIFIED
+> row below dated 16–24 Sep was true of 181 on its date; the *facts* were re-checked on
+> 104.131.68.96 on 28 Sep as recorded in the table that follows. Any document, board row
+> or deploy step that says "181" means "the current runtime host".
+>
+> | Check (all read-only, 28 Sep 2026) | Result on 104.131.68.96 |
+> |---|---|
+> | `hostname; uptime -s` over `ssh mcm-backend-new` | `Unified-Backend`, up since 2026-09-25 07:45:32 |
+> | `pm2 jlist` | 27 processes; `default-api` online (restarted 28 Sep 13:27:37, 313 restarts) |
+> | MySQL `information_schema.schemata` | 84 `mcm_%` tenant schemas; `companies` 84 rows / 73 live |
+> | `/opt/cdr-ingest.py`, `/opt/usage-meter.py` sha256 | `7c45a7a5…`, `bd151f57…` — byte-identical to the metering repo's commit 1 (the 181 copies) |
+> | `systemctl` timers | `cdr-ingest.timer` active (last 13:41:33); **`usage-meter.timer` disabled, never fired here** — rating stopped 24 Sep 14:35 (board PA-LIVE-1) |
+> | `ss -ltnp` | router python3 on 127.0.0.1:9000; `call-manager-api` on `*:9004` (was loopback on 181; board PA-LIVE-2) |
+> | nginx | config under `/etc/nginx/conf.d` (`ucaas-lb.conf`, `00-mcm-adminunified-allow.conf`); api2/socket2 proxy here (Section 7 read the live config, 28 Sep) |
+> | `/var/www/prod/default-api/dist` | present; `routers/Admin/index.js` md5 `6cd81220…` (changed 28 Sep 13:27) |
+> | `/var/www/admin-unified/dist` | present, rebuilt 28 Sep 13:25:27, entry `index-CJ7Qtxyz.js` |
+> | git checkouts among `/var/www/prod/*` and `/opt/*` | 0 (unchanged from 181) |
+> | Old host `ssh mcm-api-new` | `Permission denied (publickey,password)` since 28 Sep at the latest; the orchestrator reports it unreachable for days |
+>
+> Also on this host: `ucaas2.mycountrymobile.com` / `admin-ucaas2`, a **separate product** —
+> a change to one does not reach the other. Recorded by Claude (Section 5 lead) from its own
+> read-only session on 28 Sep; the orchestrator session measured the move independently.
+
 ## THIS IS A STAGING PLATFORM. THERE ARE NO REAL CUSTOMERS.
 
 **Stated by the owner, 20 September 2026, and reaffirmed when challenged:**
@@ -78,7 +105,7 @@ anyone is.**
 |---|---|---|---|
 | **134.119.214.215** ("215") | Canonical source checkout: `/home/ucaas/mycountrymobile-web`. This repo. | Working directory of the session; `git remote -v`; `AGENTS.md`. | 18 Sep |
 | **215** | Deployed frontend artifacts: `/home/mycountrymobile-web/dist` | `AGENTS.md`, verified 16 Sep. Not readable by `ucaas` (root-owned) — see P0-8. | 16 Sep |
-| **104.194.8.181** ("181"), hostname `reliablesite` | API runtime: `/var/www/prod/default-api` | `AGENTS.md`, verified 16 Sep. | 16 Sep |
+| **104.194.8.181** ("181"), hostname `reliablesite` — **RUNTIME UNTIL 25 SEP 2026; now retired** | API runtime: `/var/www/prod/default-api` (true until 25 Sep; now on 104.131.68.96) | `AGENTS.md`, verified 16 Sep. | 16 Sep |
 | **104.194.8.181** | **The live switch. FreeSWITCH runs HERE, on the same box as the API.** | Confirmed behaviourally by the VoIP engineer: `hostname` = `reliablesite`; container `mcm-freeswitch` up 8 days; **16 live channels**; 1 registration; 5,915 `New Channel` log lines. | 18 Sep |
 | **181** | Recording pipeline: `/opt/call-recordings`, host-side `/opt/recording-upload.sh` on a 60 s timer (replaced the in-container uploader on 13 Sep). | Same diagnosis. 666 recordings uploaded and linked in 14 days, 124 on 18 Sep. | 18 Sep |
 | **181** | Disk: 935 G total, **826 G free (8% used)**, inodes 1%. | `df`; zero `no space left` against a control of 5,915 `New Channel` lines. | 18 Sep |
