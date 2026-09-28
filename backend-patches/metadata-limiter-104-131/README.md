@@ -1,6 +1,6 @@
 # metadata-limiter-104-131 — page loads refused by the sign-in limiter
 
-**Status: prepared and tested, NOT applied** (awaiting owner approval, 2026-09-28).
+**Applied live 2026-09-28 10:07:18Z by the owner** (`apply.sh --apply`). md5 `c59f7313…` → `66127360…`. Verified 28 Sep: 12 calls in a row from one address all 200; the sign-in limiter still refuses the 11th login attempt; the only non-200 on the route afterwards was one 502 during the restart (10:07:20).
 
 **Fault:** every portal page load calls `POST /api/admin/organisation/get-meta-data` (branding).
 On 104.131.68.96 that route carries the strict sign-in limiter (`RateLimit`, 10/min per address),
