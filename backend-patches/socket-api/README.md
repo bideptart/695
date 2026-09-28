@@ -229,3 +229,29 @@ already tracks everywhere else.
 - Does not itself enable any enforcement — it only gives a downstream gate
   something to compare. `CA-B10` is a separate, already-written change that
   is still Section 6's to apply.
+
+## Independent audit — CONFIRMED
+
+Re-run by Section 6, 28 Sep 2026, from a fresh fetch of the live file (not
+this session's working copy), importing `patch_identity_stamp.py` and
+`test_dispatcher_isolated.js` unmodified rather than retyping them. Every
+claim above reproduced independently — full report:
+`docs/audits/AUDIT-SOCKET-API-IDENTITY-STAMP-2026-09-28.md` (board row
+**CA-B12**). Two things came out of that audit and are folded in here:
+
+1. **The dispatcher for-loop is not the only one of its shape in this module.**
+   There is a second, unrelated `for (let event of [...])` earlier in the same
+   file, for chat/NATS events. A hand extraction that just finds the first
+   `for (let event of` will grab the wrong one — the auditor did, once, and
+   caught it with a syntax check before trusting it. `find_eval_string_span`
+   already disambiguates correctly by searching *decoded* content for
+   `"add-call-conf"` specifically, not by loop shape; this is now a comment in
+   the script itself so nobody re-derives the mistake.
+2. **`node_check()` used to check syntax at the literal destination path.**
+   Node's `--check` refuses on a filename not ending in `.js` before it ever
+   looks at syntax — never fires against the real deploy path, but the
+   auditor's own test copy (`index.js.apply-target`) hit it. Fixed: `node_check`
+   now verifies content through a guaranteed `.js`-suffixed temporary copy when
+   the given path doesn't end in `.js`, so it checks the bytes, never the
+   caller's filename. Re-verified after the fix: apply and rollback both still
+   produce byte-identical output against a file named exactly that way.

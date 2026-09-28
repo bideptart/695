@@ -26,6 +26,14 @@ import shutil
 import time
 
 DEFAULT_PATH = "/opt/mcm-repos/socket-api/dist/src/index.js"
+# NOTE if re-deriving this by hand: the module has a SECOND, unrelated
+# `for (let event of [...])` dispatcher earlier in the same file, for
+# chat/NATS events - it does not contain "add-call-conf". find_eval_string_span
+# already disambiguates correctly by searching decoded content for this exact
+# anchor, but a hand extraction that just greps for "for (let event of" will
+# find the wrong block first. An independent audit (28 Sep 2026) hit exactly
+# this and caught it with a syntax check before trusting it - worth knowing
+# rather than re-discovering.
 ANCHOR_MODULE = "add-call-conf"
 ANCHOR_INSERT = "                    data.type = event;\n                    /* MCM_RESCUE_PIN:"
 MARKER = "MCM_IDENTITY_STAMP"
@@ -74,9 +82,26 @@ def find_eval_string_span(raw, anchor):
 
 
 def node_check(path):
-    r = subprocess.run(["node", "--check", path], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(f"node --check failed on {path}:\n{r.stderr}")
+    # Node's --check refuses on file extension alone (ERR_UNKNOWN_FILE_EXTENSION)
+    # before it ever looks at syntax. The real deploy path always ends in .js, so
+    # this never fires there - but a test copy named e.g. index.js.apply-target
+    # (as the independent audit's did) would falsely report a syntax problem that
+    # isn't one. Check the CONTENT via a guaranteed .js-suffixed copy instead of
+    # trusting the caller's filename.
+    check_path = path
+    tmp = None
+    if not path.endswith(".js"):
+        tmp = f"/tmp/_identity_stamp_nodecheck_{int(time.time() * 1000)}.js"
+        shutil.copy2(path, tmp)
+        check_path = tmp
+    try:
+        r = subprocess.run(["node", "--check", check_path], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"node --check failed on {path}:\n{r.stderr}")
+    finally:
+        if tmp:
+            import os
+            os.remove(tmp)
 
 
 def do_apply(path):
