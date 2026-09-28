@@ -895,3 +895,84 @@ as `production-is-hand-patched`, now inherited here.
 The padlock visitors see is Cloudflare's. **Cloudflare to this server is still
 plain HTTP.** The `certbot` entry in `cron.d` is the package's own timer, not
 evidence of a certificate.
+
+---
+
+## 27. Certificate and runtime backup — 28 September
+
+### TLS on the server
+
+| | |
+|---|---|
+| Certificate | `ucaas.acepeak.com`, covering `admin-ucaas2`, `api2` and `socket2` |
+| Issuer | Let's Encrypt |
+| Expires | 27 December 2026 (89 days) |
+| Direct to the origin on 443 | **HTTP 200, certificate validates** (`ssl_verify_result 0`) |
+| Renewal timer | enabled and active |
+| Renewal rehearsed | **"all simulated renewals succeeded"**, exit 0 |
+
+Checked before requesting: the ACME challenge path was reachable through
+Cloudflare on all four names. Deliberately issued **without** an HTTP-to-HTTPS
+redirect — if Cloudflare is set to "Flexible" it talks plain HTTP to the origin,
+and a redirect there produces an endless loop.
+
+A rehearsal run twice reported failure before it reported success: the first
+attempt collided with the earlier one still running, and certbot answers
+"Another instance of Certbot is already running" — which reads like a fault and
+is not one. The result above is from a clean run.
+
+**Owner action, and the padlock is not honest until it is done:** Cloudflare's
+SSL mode almost certainly still says **Flexible**, since the origin had no
+certificate until today. Traffic from Cloudflare to this machine is therefore
+still unencrypted. Set it to **Full (strict)**. Nothing on the server needs to
+change; the certificate is already there and valid.
+
+No e-mail was registered with Let's Encrypt, so no expiry warnings will be sent.
+Renewal is automatic, so this only matters if renewal ever breaks.
+
+### Backing up the code that exists nowhere else
+
+The "9.5 GB at risk" was wrong, and the real figure is much better:
+
+| | |
+|---|---|
+| `/var/www/prod` total | 7.2 GB |
+| of which `node_modules` | **3.5 GB — rebuilt by npm** |
+| of which the **compiled code** | **19 MB** |
+| `/opt/*/tmp` | **6.6 GB — an embedded database's storage, runtime state, not code** |
+| The irreplaceable material | **about 250 MB** |
+
+So the thing that could not be recovered is small enough to keep many copies of.
+
+`scripts/acepeak/backup-runtime.sh` on Acepeak, 02:30 daily:
+archives the running code, **reads the archive back** before believing it,
+**scans it for anything secret-shaped** and deletes it if it finds any, and keeps
+14 copies.
+
+`scripts/acepeak/pull-acepeak-backups.sh` on 215, 03:00 daily: pulls them off
+that machine and keeps 30, warning if the newest is more than 48 hours old.
+
+**A pull, not a push, and deliberately so.** 215 already holds a key for Acepeak.
+Giving Acepeak — the internet-facing machine — a key for 215 would mean a
+break-in there reached the source of everything.
+
+First run, proven rather than assumed:
+
+```
+archived 253M, verified 15,736 entries, no secret-shaped paths
+pulled to 215: 253M, 15,736 entries, 0h old
+```
+
+The off-box copy *failed* on the first attempt, because Acepeak has no key for
+215 — and the script said so plainly rather than reporting success. That is why
+it is now a pull.
+
+### What a restore from this would still not give you
+
+- **`.env` files are excluded on purpose.** A restore needs those supplied
+  separately. Deliberate, not an oversight.
+- `node_modules` — `npm ci` from the lock files, which are on GitHub.
+- The databases — MySQL, MongoDB and Redis are not in this archive.
+
+215's crontab was appended to, not replaced: **112 active jobs before, 113
+after.**
