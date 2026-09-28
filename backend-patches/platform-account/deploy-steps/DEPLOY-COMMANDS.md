@@ -6,9 +6,15 @@ while another deploy is running, and has its rollback beside it. Steps are in
 dependency order; a step's `--check` (or dry run) is run and read before its
 `--apply`.
 
-Hosts: **215** = 134.119.214.215 (source, this repo). **181** = 104.194.8.181,
-hostname `reliablesite` (everything that runs). ssh alias for 181 from 215:
-`mcm-api-new`. 142.93.121.121 is retired — never.
+Hosts: **215** = 134.119.214.215 (source, this repo). **THE RUNTIME HOST IS 104.131.68.96**
+(`Unified-Backend`, alias `mcm-backend-new`, since 25 Sep 2026). **Every “181” below means
+the current runtime host**: this plan was written against 104.194.8.181, which was the
+runtime until 25 Sep and is now unreachable and serving nothing. 142.93.121.121 is retired.
+
+**Re-anchor before anything (measured 28 Sep on 104.131.68.96):** gate anchors are now
+`6cd81220` / `95d5c6b1` / `8100946c` (two of three changed; new numberPurchaseRoute), the
+router is `343b3212…`; the /opt metering scripts are unchanged (7c45a7a5 / bd151f57). A1 is
+UNDONE on this host (42 readable `.env.bak*`). D0 and the router re-anchor must be redone here.
 
 **What this plan never does:** rebuild any service from source on 181; build or
 deploy this repository's frontend (`unified.mycountrymobile.com`) — the

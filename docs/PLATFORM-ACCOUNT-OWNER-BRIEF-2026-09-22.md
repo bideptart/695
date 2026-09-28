@@ -232,6 +232,23 @@ GitHub holds an exact snapshot of its current code, and the commit-by-commit
 history is on 215 only until it can be pushed to Bitbucket from a machine that
 has the keys.
 
+## 28 September — the live server moved
+
+The platform moved to a new machine on 25 September (104.131.68.96). Every live
+check in this programme up to 24 September was made on the old machine, which no
+longer serves anything. I re-checked the new one today, read-only:
+
+- **Still true there:** the metering scripts are exactly the ones in our repository;
+  the database moved with its data; nothing of this programme is deployed.
+- **Not true any more:** two of the three files our admin-gate patch pins were
+  changed today by other work, and the call router changed again. Our patchers
+  refuse to run on files they were not proven against, which is the point of the
+  pins; both re-anchors must be redone against the new machine before any deploy.
+- **A1 has to be done again:** the secret-backup permissions fix was applied to the
+  old machine; the new one has 42 readable backup files. Same script, one more yes.
+
+The deploy plan now names the new machine everywhere. Nothing is deployed.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
