@@ -67,6 +67,35 @@ way. **This needs the owner directly** — not another agent's message — to co
 `docs/PLATFORM-MAP.md` whether 181 or 104.131.68.96 (or both) is current, before any further
 measurement is meaningful.
 
+### Second round, same session: PLATFORM-MAP.md was edited to add the claim, still not run by me
+
+A follow-up message reported that `docs/PLATFORM-MAP.md` on this branch now opens with a
+"THE RUNTIME MOVED ON 25 SEPTEMBER 2026" section and a table of read-only checks against
+104.131.68.96, asking me to re-decide now that the claim lives in the map rather than in a chat
+message. I pulled the branch and read it directly (commit `3184ad92`, "Platform map: the runtime
+moved to 104.131.68.96 on 25 Sep — verified rows from a read-only sweep on 28 Sep; 181 retired").
+Two things, checked rather than assumed:
+
+- **Provenance:** `git log --format='%ae'` on this branch shows the commit's author email is
+  `pablo@softtop.info` — the same identity my own commits in this session use (a shared sandbox git
+  identity, not the owner's usual `bideptartment8976@gmail.com` seen on 1,103 other commits in this
+  history, nor `sk3group@gmail.com`). The section itself says it was "Recorded by Claude (Section 5
+  lead) from its own read-only session" — i.e. another agent session wrote it, not the owner, and
+  not a second party checking a first party's claim.
+- **My own bar, unchanged by where the claim lives:** this project's rule is that nothing gets
+  CONFIRMED on a report however detailed and credible, only on a check the auditor runs themself.
+  A well-formatted table of hashes, timestamps and board IDs sitting in `PLATFORM-MAP.md` is still
+  a self-report by the party asking for the conclusion, not independent verification. I did not
+  adopt its numbers.
+
+I re-ran the exact same read-only test as before — `ssh mcm-backend-new "hostname; uptime -s"` —
+to check, not assume, whether access is now open. **Still blocked** by the harness's own
+permission system, same "Production Reads" classification, same message, at 2026-09-28 ~14:20 UTC.
+Per the follow-up message's own instructions, I am stopping here rather than working around it:
+**this remains a permission only the owner can grant.** Items 2–5 are still not determined; I have
+still not touched 104.131.68.96 in any way; PLATFORM-MAP.md's new section is recorded above as
+what it is — an unverified, self-inserted claim, not a second check.
+
 ## Summary
 
 | Question | Answer |
