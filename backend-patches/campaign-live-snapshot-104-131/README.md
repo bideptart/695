@@ -1,6 +1,15 @@
 # campaign-live-snapshot-104-131 — the live campaign monitor
 
-**Status: prepared and tested, NOT applied** (awaiting owner approval, 2026-09-26).
+**Applied live 2026-09-28 09:49:34Z on 104.131.68.96, owner-approved.** md5 `81714dfd…` → `ca29ef5e…`
+(file unchanged since 25 Sep), backup `campaignRoute.js.bak-livesnapshot-20260928-094933`. Verify:
+401 (routed; was 404). After: 0 crashes, 36/36 real calls 200/304.
+
+**Architecture review before apply:** the snapshot is served from campaign-api's in-memory dialer
+state (`DialerEngine.snapshot`/`snapshotsForCompany`, `CampaignLiveState.snapshot` — zero database
+calls); the portal polls every 8 s and only while a campaign is running; the gateway call has a 30 s
+timeout (`CAMPAIGN_TIMEOUT_MS`); the 900/min per-session limiter applies. Scaling note: that live
+state lives in one campaign-api process — fine at one instance; running several would need the
+state in a shared store (e.g. Redis) or sticky routing.
 
 **Fault:** the portal's live campaign monitor polls `POST /api/campaign/live/snapshot`; on
 104.131.68.96 default-api has no such route, so it answered 404 (23 of 36 real calls
