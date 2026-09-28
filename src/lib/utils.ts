@@ -207,6 +207,7 @@ export function getEnv() {
     VITE_APP_DOMAIN: import.meta.env.VITE_APP_DOMAIN,
     VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
     VITE_APP_SLUG: import.meta.env.VITE_APP_SLUG,
+    VITE_INBOX_API_BASE_URL: import.meta.env.VITE_INBOX_API_BASE_URL,
     VITE_WHITEBOARD_BASE_URL:
       import.meta.env.VITE_WHITEBOARD_BASE_URL ?? 'https://qa.mycountrymobile.com/whiteboard',
   };

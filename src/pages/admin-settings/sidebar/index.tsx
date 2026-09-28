@@ -69,6 +69,28 @@ export const adminSettingArr = (
       ],
     },
     {
+      // Channels is free on every plan, so it is always visible and enabled.
+      key: 'admin-settings.channels',
+      id: 'channels',
+      title: 'Channels',
+      type: 'accordion',
+      value: 'channels',
+      icon: 'WebChat',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Inboxes', path: '/channels', icon: 'InboxIcon', enabled: true },
+        {
+          // extraActiveTab keeps this row lit through every wizard step.
+          title: 'New Inbox',
+          path: '/channels/inboxes/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/channels/inboxes/new'],
+          enabled: true,
+        },
+      ],
+    },
+    {
       /* Company-wide phone rules used to sit under Phone System, so an admin
          looking for company settings found a name and a list of locations and
          concluded there were none. Established systems keep organisation
