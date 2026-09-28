@@ -1,0 +1,10 @@
+[Unit]
+# Sweeps recordings FreeSWITCH captured but whose in-call upload hook failed,
+# stores them and links them to the call. Needs call records ingested first,
+# because it resolves the company from the processed CDR.
+Description=Upload call recordings left behind by the in-call hook
+After=network-online.target cdr-ingest.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/recording-upload.sh --apply

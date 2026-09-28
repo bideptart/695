@@ -30,6 +30,7 @@ import {
   findInviteClashes,
   summariseClashes,
 } from '@/lib/invite-duplicates';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 type User = typeof userInitialState;
 type ValidationErrorMap = {
@@ -124,8 +125,8 @@ const AddUserInfo = ({
      platform's four words, "Email already exists!". */
   const { data: roster = [] } = useQuery({
     queryKey: ['directoryPeople'],
-    queryFn: () => getUserList({ page: 1, limit: 500 }),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
+    queryFn: () => fetchAllPages(getUserList, {}, { maxPages: PEOPLE_MAX_PAGES }),
+    select: (rows: any) => rows || [],
   });
 
   /* Which role a new person starts on, and why that one. The company's own

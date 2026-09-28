@@ -1,0 +1,1343 @@
+{
+ "key": "k2",
+ "host": "104.131.68.96 (mcm-backend-new), read 28 Sep 2026 ~11:00-11:20 UTC",
+ "window": "window 25 Sep 00:00 - 28 Sep ~11:05 UTC (96 has no request logs for 21-24 Sep); audit traffic from 215 and TEST-NET IPs excluded",
+ "api_groups": [
+  {
+   "service": "default-api",
+   "group": "didRoute",
+   "mount": "/api/did",
+   "routes": 40,
+   "no_login": 19,
+   "no_credential_static": 18,
+   "requests_7d": 2705,
+   "purpose": "Numbers: browse the carrier catalogue, buy from our own stock shelf (hold/claim), assign a number to a user/IVR/queue, set forwarding, release with a 30-day undo, rename a number, list numbers assigned to me.",
+   "module": "num",
+   "frontend_used": "yes",
+   "features": [
+    "Search / buy (stock only)",
+    "Assign to user / queue / IVR / AI",
+    "Lifecycle / expiry / renewal",
+    "Release with 30-day undo",
+    "Rename a number"
+   ],
+   "notes": "2,599 of 2,705 requests are POST /user-assigned (softphone caller-ID list). 18 routes have no login at all; GET /api/did/owned-list returns the platform's whole carrier number list to anyone (checked from 215 through Cloudflare 28 Sep 11:15 UTC: no token -> 200, 100,703 bytes; control GET /api/user/info no token -> 401; request seen in 96's log). Per-operation permission checks are in report-only mode (shadow), so they do not refuse anything."
+  },
+  {
+   "service": "default-api",
+   "group": "didWRoute",
+   "mount": "/api/didw",
+   "routes": 22,
+   "no_login": 16,
+   "no_credential_static": 16,
+   "requests_7d": 25,
+   "purpose": "Direct pass-through to the DIDWW carrier API: catalogue (countries, regions, NANPA prefixes, groups), reservations, carrier orders, plan-included free number (entitlement + claim), carrier callback.",
+   "module": "num",
+   "frontend_used": "yes",
+   "features": [
+    "Search / buy (stock only)",
+    "Plan-included free number claim",
+    "Carrier reservation / order pass-through"
+   ],
+   "notes": "Only 10 external requests in the window (sign-up and Add Number flows). 15 routes have no login and no other gate; POST /order and /reservation/* call the carrier with the platform's key and no login (static reading, not exercised). GET /logs is guarded by a query-string security code, not a login."
+  },
+  {
+   "service": "default-api",
+   "group": "dncRoute",
+   "mount": "/api/dnc",
+   "routes": 1,
+   "no_login": 1,
+   "no_credential_static": 1,
+   "requests_7d": 0,
+   "purpose": "Fetches the do-not-call complaints list from the external DNC provider using the platform's paid API key.",
+   "module": "camp",
+   "frontend_used": "yes",
+   "features": [
+    "Do-not-call"
+   ],
+   "notes": "No login on the only route; 0 real requests (2 from audits). Defined in frontend routes.tsx."
+  },
+  {
+   "service": "default-api",
+   "group": "faxRoute",
+   "mount": "/api/fax",
+   "routes": 10,
+   "no_login": 2,
+   "no_credential_static": 2,
+   "requests_7d": 27,
+   "purpose": "Fax: send a fax, list sent/received faxes, search and buy fax-capable numbers, carrier inbound/failover webhooks.",
+   "module": "sms",
+   "frontend_used": "yes",
+   "features": [
+    "Fax send / receive",
+    "Fax numbers (search and buy)"
+   ],
+   "notes": "25 of 27 real requests are the assigned-fax-number list; 0 real sends in the window."
+  },
+  {
+   "service": "default-api",
+   "group": "globalRoute",
+   "mount": "/api/global",
+   "routes": 1,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 38,
+   "purpose": "One search box across the app (people, numbers, contacts, etc.).",
+   "module": "dash",
+   "frontend_used": "yes",
+   "features": [
+    "Global search"
+   ],
+   "notes": "38 real requests from 4 client IPs."
+  },
+  {
+   "service": "default-api",
+   "group": "internalRoute",
+   "mount": "/api/internal",
+   "routes": 5,
+   "no_login": 5,
+   "no_credential_static": 0,
+   "requests_7d": 236,
+   "purpose": "Service-to-service calls: attach a call recording, voicemail processing, missed-call processing, operator security alerts and alert ingest. Guarded by the private-call secret / alert barrier, never by user login.",
+   "module": "relia",
+   "frontend_used": "no",
+   "features": [
+    "Call recording",
+    "Voicemail",
+    "Security alerts",
+    "Alerting"
+   ],
+   "notes": "236 requests, all from 127.0.0.1. ALSO: 205 POST /api/internal/captain/chat/reply-check, 205 reply-charge, 13 captain/call/check (all from Captain server 167.71.242.252), 139 contact/find-or-create, 7 contact/upsert and 67 call-transcribe (from 127.0.0.1) all get 404 - those routes do not exist on 96 (grep of dist found none; control: call-recording route found and answering 200)."
+  },
+  {
+   "service": "default-api",
+   "group": "inviteRoute",
+   "mount": "/api/invite",
+   "routes": 4,
+   "no_login": 2,
+   "no_credential_static": 2,
+   "requests_7d": 27,
+   "purpose": "Invite links for new people: inspect and accept an invite (no login, rate-limited), admin resend and pending list.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Add / invite / resend",
+    "Accept invite"
+   ],
+   "notes": "26 of 27 real requests are the pending-invite list."
+  },
+  {
+   "service": "default-api",
+   "group": "livekitRoute",
+   "mount": "/api/livekit",
+   "routes": 7,
+   "no_login": 7,
+   "no_credential_static": 7,
+   "requests_7d": 0,
+   "purpose": "Back-channel for the LiveKit AI voice/chat agent: agent profile, scheduled-call profile, knowledge lookup, per-reply charge, call billing check, session events, end call. Guarded inside each handler by the x-internal-key secret, not by login.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "AI phone calls",
+    "AI billing / allowances",
+    "Knowledge base"
+   ],
+   "notes": "0 requests in the window on 96 - the AI agent is not calling this backend (control: the same log shows 205 Captain calls to /api/internal/captain/*). no_credential_static counts these 7 as open because the gate is inside the handler; each handler checks PRIVATE_CALL_SECRET."
+  },
+  {
+   "service": "default-api",
+   "group": "logRoute",
+   "mount": "/api/logs",
+   "routes": 3,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 0,
+   "purpose": "Developer log viewer: list and read the API's log files, behind login plus a security code.",
+   "module": "relia",
+   "frontend_used": "no",
+   "features": [
+    "Server log viewer"
+   ],
+   "notes": "0 requests."
+  },
+  {
+   "service": "default-api",
+   "group": "mediaRoute",
+   "mount": "/api/media",
+   "routes": 8,
+   "no_login": 3,
+   "no_credential_static": 1,
+   "requests_7d": 471,
+   "purpose": "File storage: signed upload URLs (user and internal), fetch a stored file (recordings go through a permission check), default media, delete, storage size.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Call recording",
+    "Recording playback ACL",
+    "File upload / storage"
+   ],
+   "notes": "288 real recording/file fetches; 178 internal upload URLs from 127.0.0.1. GET /direct/:uuid/:type/:file_name has no login (0 real calls)."
+  },
+  {
+   "service": "default-api",
+   "group": "numberRoute",
+   "mount": "/api/numbers",
+   "routes": 2,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 1180,
+   "purpose": "Company number list and release (the Numbers screen).",
+   "module": "num",
+   "frontend_used": "yes",
+   "features": [
+    "Super-admin inventory",
+    "Lifecycle / expiry / renewal"
+   ],
+   "notes": "1,180 real list requests, all external."
+  },
+  {
+   "service": "default-api",
+   "group": "omniRoute",
+   "mount": "/api/omni",
+   "routes": 11,
+   "no_login": 4,
+   "no_credential_static": 2,
+   "requests_7d": 14,
+   "purpose": "Meta channels: connect Facebook/Instagram/WhatsApp (Facebook sign-in start/callback), send Instagram messages, system tokens, WhatsApp message templates, change status, delete a channel, Meta webhook.",
+   "module": "inbox",
+   "frontend_used": "yes",
+   "features": [
+    "WhatsApp",
+    "Facebook Messenger / Instagram DM connection",
+    "WhatsApp message templates"
+   ],
+   "notes": "Only 14 requests, all from 96 itself (no real customer traffic). Webhook is verified by Meta signature."
+  },
+  {
+   "service": "default-api",
+   "group": "paymentRoute",
+   "mount": "/api/payment",
+   "routes": 6,
+   "no_login": 2,
+   "no_credential_static": 2,
+   "requests_7d": 5,
+   "purpose": "Stripe payments: renew plan, charge card, add funds, first plan payment at sign-up, upgrade trial, Stripe webhook (signature-verified).",
+   "module": "bill",
+   "frontend_used": "yes",
+   "features": [
+    "Stripe card add and charges",
+    "Credit balance and top-up",
+    "Plans / subscriptions / renewal",
+    "Trials and expiry"
+   ],
+   "notes": "5 requests, all from 96 itself; 0 real customer payments in the window."
+  },
+  {
+   "service": "default-api",
+   "group": "personStateRoute",
+   "mount": "/api/person",
+   "routes": 5,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 3793,
+   "purpose": "Suspend, reactivate or sign out a person (admin, in scope), and read presence/state for one or many people.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Suspend / reactivate / sign-out / remove",
+    "Presence (Available / Busy / DND)"
+   ],
+   "notes": "3,790 of 3,793 are the bulk state poll."
+  },
+  {
+   "service": "default-api",
+   "group": "planRoute",
+   "mount": "/api/plan",
+   "routes": 11,
+   "no_login": 4,
+   "no_credential_static": 4,
+   "requests_7d": 151,
+   "purpose": "Plans: public plan list and plan info, tax calculation, build-your-own plan pricing, change/cancel plan request, extra storage, prorated cost, per-country minute and SMS rates.",
+   "module": "bill",
+   "frontend_used": "yes",
+   "features": [
+    "Plans / subscriptions / renewal",
+    "Taxes",
+    "Extra storage purchase",
+    "Build-your-own plan / price calculator",
+    "Customer rate lookup"
+   ],
+   "notes": "135 plan-list + 16 tax calls real; other routes 0 real. 4 routes open by design (pricing pages)."
+  },
+  {
+   "service": "default-api",
+   "group": "profileSelfRoute",
+   "mount": "/api/profile",
+   "routes": 2,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 7624,
+   "purpose": "Read and update my own profile (five fields), caller taken from the session.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Own profile"
+   ],
+   "notes": "7,624 real reads; 0 real updates."
+  },
+  {
+   "service": "default-api",
+   "group": "provisioningRoute",
+   "mount": "/prov",
+   "routes": 1,
+   "no_login": 1,
+   "no_credential_static": 1,
+   "requests_7d": 0,
+   "purpose": "Desk phones (Yealink, Poly) fetch their configuration files, HTTP Basic per phone, keyed by MAC.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "Desk-phone auto-provisioning"
+   ],
+   "notes": "0 requests on /prov in the window (control: same scan counted 75 /api/desk-phones requests). Built, not used by any phone yet."
+  },
+  {
+   "service": "default-api",
+   "group": "retentionRoute",
+   "mount": "/api/retention",
+   "routes": 5,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 4,
+   "purpose": "Data-retention policies: list, preview what would be deleted, create/update, legal hold, delete (admin + permission).",
+   "module": "comp",
+   "frontend_used": "no",
+   "features": [
+    "Retention",
+    "Legal hold"
+   ],
+   "notes": "4 requests, all from 96 itself. No frontend screen calls /api/retention; the Company Policies screen stores retention in company settings instead."
+  },
+  {
+   "service": "default-api",
+   "group": "rolesRoute",
+   "mount": "/api/user/role",
+   "routes": 9,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 214,
+   "purpose": "Roles: built-in list, role info, create/update/delete roles, custom roles, check a user's permission.",
+   "module": "rbac",
+   "frontend_used": "yes",
+   "features": [
+    "Built-in and custom roles",
+    "Assign role",
+    "Server checks permissions"
+   ],
+   "notes": "Mounted inside userRoute. 214 real role-list calls; 0 real role edits."
+  },
+  {
+   "service": "default-api",
+   "group": "scimRoute",
+   "mount": "/scim/v2 and /api/scim/v2",
+   "routes": 10,
+   "no_login": 10,
+   "no_credential_static": 10,
+   "requests_7d": 8,
+   "purpose": "SCIM 2.0 user provisioning from an identity provider (Okta/Azure AD), bearer-token authenticated at router level.",
+   "module": "ppl",
+   "frontend_used": "admin-only",
+   "features": [
+    "SCIM directory sync"
+   ],
+   "notes": "8 requests, all from 96 itself (discovery endpoints). No identity provider is calling it. Counted open by the static check only because the bearer check is a router-level function; it does gate every route."
+  },
+  {
+   "service": "default-api",
+   "group": "sipDeviceRoute",
+   "mount": "/api/desk-phones",
+   "routes": 12,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 75,
+   "purpose": "Desk phones: company handset list, vendor catalogue, my phone, my SIP credentials, add/bulk-add (CSV), update, rotate secret, remove.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Desk phones / SIP sign-in",
+    "Desk-phone bulk add (CSV)"
+   ],
+   "notes": "71 external requests (mine 44, list 27)."
+  },
+  {
+   "service": "default-api",
+   "group": "siteRoute",
+   "mount": "/api/site",
+   "routes": 4,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 2041,
+   "purpose": "Locations: list, create/update, delete, people per location.",
+   "module": "co",
+   "frontend_used": "yes",
+   "features": [
+    "Locations"
+   ],
+   "notes": "2,041 real list calls. The frontend also calls /api/site/policy/* (catalog, list/<site>, voicemail-pin, bulk, propagation) - about 250 calls got 404 because those routes do not exist on 96."
+  },
+  {
+   "service": "default-api",
+   "group": "smsV1Route",
+   "mount": "/api/v1",
+   "routes": 68,
+   "no_login": 27,
+   "no_credential_static": 23,
+   "requests_7d": 266,
+   "purpose": "A mixed router: SMS send/list/logs/graph, omni-channel SMS, carrier webhooks (SMS, fax, Facebook, voicemail, missed call), video meetings (save, list, validate, invite, record, summary, private and permanent links, calendar, Google tokens), push notifications (internal), 10DLC brands/campaigns/resellers, campaign wallet and contact-activity webhooks.",
+   "module": "sms",
+   "frontend_used": "yes",
+   "features": [
+    "Send / receive SMS",
+    "10DLC brands and campaigns",
+    "Schedule meeting and invites",
+    "Meeting recordings",
+    "Permanent personal meeting link",
+    "Meeting AI summary",
+    "Mobile push (FCM)",
+    "WhatsApp"
+   ],
+   "notes": "266 real requests; meetings are the biggest user (listing 63, validate 16, permanent-link 14). 23 routes have no login and no other gate (mostly carrier webhooks plus meeting validate/detail/leave, contact-activity, wallet-update-webhook). /api/v1 also draws internet scanners (.env, config, keys: ~420 hits, all 404)."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute",
+   "mount": "/api/tenant",
+   "routes": 38,
+   "no_login": 2,
+   "no_credential_static": 0,
+   "requests_7d": 51129,
+   "purpose": "Proxy to tenant-api for the company database: call history and reports (call list, agents, queues, analytics, volume), IVR, greetings (upload / text-to-speech), contacts, voicemail follow-up actions, xml call logs.",
+   "module": "rep",
+   "frontend_used": "yes",
+   "features": [
+    "Call history / call logs",
+    "Agent / queue performance",
+    "Analytics / call volume",
+    "IVR / auto-attendant",
+    "Greeting library (upload / text-to-speech)",
+    "Voicemail follow-up actions"
+   ],
+   "notes": "51,129 real requests - the busiest group in this slice; driven by polling (queue list 23.9k, agents 10.3k, phone-call-list 8.9k, call-list 7.0k)."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantCallHandling",
+   "mount": "/api/tenant",
+   "routes": 4,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 7,
+   "purpose": "Call-handling templates: reusable call-routing presets (list, save, delete, info).",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Call-handling templates"
+   ],
+   "notes": "7 real list calls; 0 saves."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantCoaching",
+   "mount": "/api/tenant",
+   "routes": 7,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 1287,
+   "purpose": "Coaching teams (who coaches whom) and agent screen recordings (save, list).",
+   "module": "cc",
+   "frontend_used": "yes",
+   "features": [
+    "Coaching",
+    "Agent screen recording"
+   ],
+   "notes": "1,157 'my coaching team' polls; 109 screen-recording list calls; 0 real saves."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantCompanySettings",
+   "mount": "/api/tenant",
+   "routes": 5,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 4484,
+   "purpose": "Company settings sections: list, get, save (permission-guarded), change history, effective policy.",
+   "module": "co",
+   "frontend_used": "yes",
+   "features": [
+    "Security settings (IP allowlist, MFA, SAML)",
+    "Change log",
+    "Location policies / bulk rollout"
+   ],
+   "notes": "4,484 real requests; tenant-api also receives 19k policy reads from services."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantDepartment",
+   "mount": "/api/tenant",
+   "routes": 5,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 494,
+   "purpose": "Departments / groups: list, save, delete, info, role-based list.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Departments / groups"
+   ],
+   "notes": "494 real requests."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantForwardingAction",
+   "mount": "/api/tenant",
+   "routes": 1,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 1318,
+   "purpose": "List of forwarding-action types for routing dropdowns.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Inbound call routing"
+   ],
+   "notes": "1,318 real requests."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantQueueAlerts",
+   "mount": "/api/tenant",
+   "routes": 3,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 2,
+   "purpose": "Queue alert rules, save and history.",
+   "module": "notif",
+   "frontend_used": "yes",
+   "features": [
+    "Queue alert emails"
+   ],
+   "notes": "2 real requests."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantReportSchedules",
+   "mount": "/api/tenant",
+   "routes": 8,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 0,
+   "purpose": "Scheduled reports: types, list, get, create, update, on/off, delete, run now.",
+   "module": "rep",
+   "frontend_used": "yes",
+   "features": [
+    "Scheduled reports"
+   ],
+   "notes": "0 real requests in the window."
+  },
+  {
+   "service": "default-api",
+   "group": "tenantRoute/tenantUserTemplate",
+   "mount": "/api/tenant",
+   "routes": 4,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 436,
+   "purpose": "User templates: preset settings applied when adding people (list, save, delete, info).",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "User templates"
+   ],
+   "notes": "436 real list calls; 0 real saves."
+  },
+  {
+   "service": "default-api",
+   "group": "trustedDeviceRoute",
+   "mount": "/api/security/devices",
+   "routes": 3,
+   "no_login": 0,
+   "no_credential_static": 0,
+   "requests_7d": 17,
+   "purpose": "My trusted devices and two-step status: list, revoke one, revoke all.",
+   "module": "sec",
+   "frontend_used": "yes",
+   "features": [
+    "Trusted devices"
+   ],
+   "notes": "17 real requests."
+  },
+  {
+   "service": "default-api",
+   "group": "userRoute",
+   "mount": "/api/user",
+   "routes": 34,
+   "no_login": 8,
+   "no_credential_static": 6,
+   "requests_7d": 33282,
+   "purpose": "People and my account: my info, list/add/edit/delete/restore users, bulk role assign, notification settings, auto-recharge and low-balance settings, rates, caller ID, licences (buy/revoke), device security, current plan, SMS info, plus internal lookups.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Users list",
+    "Add / invite / resend",
+    "Edit user",
+    "Restore a deleted user",
+    "Seat licences (buy / revoke)",
+    "Auto-recharge and low-balance alert",
+    "Customer rate lookup",
+    "Caller ID"
+   ],
+   "notes": "33,282 real requests (user list 30.1k - polling). 6 routes open with no gate: /me, /send-message, /get-virtual-number (stubs returning empty success), /contacts (writes a row to the main contacts table, Zapier leftover), /info/via/email (PS-1 lookup by email), /temp-user/:uuid."
+  },
+  {
+   "service": "default-api",
+   "group": "v1RouteOld",
+   "mount": "(not mounted - import commented out in dist/app.js line 80)",
+   "routes": 4,
+   "no_login": 1,
+   "no_credential_static": 1,
+   "requests_7d": 0,
+   "purpose": "Old SMS send/list/chat and incoming-SMS webhook. Dead code.",
+   "module": "sms",
+   "frontend_used": "no",
+   "features": [],
+   "notes": "Checked: the only reference in dist is the commented import (control: the grep found globalRoute's live mount in the same file)."
+  },
+  {
+   "service": "default-api",
+   "group": "validatorRoute",
+   "mount": "/api/validator",
+   "routes": 2,
+   "no_login": 2,
+   "no_credential_static": 2,
+   "requests_7d": 31,
+   "purpose": "Sign-up checks: is this number / account (email, phone, company) free to use. Rate-limited, no login by design.",
+   "module": "onb",
+   "frontend_used": "yes",
+   "features": [
+    "Sign-up / Get Started"
+   ],
+   "notes": "31 real requests."
+  },
+  {
+   "service": "default-api",
+   "group": "videoRoute",
+   "mount": "/api/video and /api/video-meeting",
+   "routes": 7,
+   "no_login": 5,
+   "no_credential_static": 4,
+   "requests_7d": 6,
+   "purpose": "Video meetings support: live meeting status (internal), Prosody events, recording webhook, meeting feedback, shared video, decode meeting link.",
+   "module": "meet",
+   "frontend_used": "yes",
+   "features": [
+    "Join a video meeting",
+    "Meeting recordings",
+    "Meeting feedback rating",
+    "Shared video in a meeting"
+   ],
+   "notes": "6 requests, 1 external. Prosody events and save-recording have no login and no gate (0 calls)."
+  },
+  {
+   "service": "tenant-api",
+   "group": "report",
+   "mount": "/api/v1/report",
+   "routes": 14,
+   "no_login": 0,
+   "requests_7d": 42744,
+   "purpose": "Call history and reports read from each company database (call list, phone list, agents, queues, analytics, volume, inbound, history by id, delete).",
+   "module": "rep",
+   "frontend_used": "yes",
+   "features": [
+    "Call history / call logs",
+    "Agent / queue performance",
+    "Analytics / call volume"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "user-company-settings",
+   "mount": "/api/v1/user/company-settings",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 23308,
+   "purpose": "Company settings sections and the effective policy used by other services.",
+   "module": "co",
+   "frontend_used": "yes",
+   "features": [
+    "Change log",
+    "Location policies / bulk rollout"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "user-template",
+   "mount": "/api/v1/user/template",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 13816,
+   "purpose": "User templates.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "User templates"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "internal",
+   "mount": "/api/v1/internal",
+   "routes": 1,
+   "no_login": 1,
+   "requests_7d": 2397,
+   "purpose": "Today's live-call summary for the dashboard (service-to-service, private secret).",
+   "module": "dash",
+   "frontend_used": "no",
+   "features": [
+    "Missed calls today / Recent calls"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "coaching-team",
+   "mount": "/api/v1/coaching-team",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 1133,
+   "purpose": "Coaching teams.",
+   "module": "cc",
+   "frontend_used": "yes",
+   "features": [
+    "Coaching"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "department",
+   "mount": "/api/v1/department",
+   "routes": 7,
+   "no_login": 0,
+   "requests_7d": 638,
+   "purpose": "Departments / groups, member status, profile-update call.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "Departments / groups"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "forwarding-action",
+   "mount": "/api/v1/forwarding-action",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 532,
+   "purpose": "Forwarding-action types.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Inbound call routing"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "greeting",
+   "mount": "/api/v1/greeting",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 461,
+   "purpose": "Greeting audio files and text-to-speech.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Greeting library (upload / text-to-speech)"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "voicemail",
+   "mount": "/api/v1/voicemail",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 310,
+   "purpose": "Voicemail follow-up actions.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Voicemail follow-up actions"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "ivr",
+   "mount": "/api/v1/ivr",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 294,
+   "purpose": "IVR menus.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "IVR / auto-attendant"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "screen-recording",
+   "mount": "/api/v1/screen-recording",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 105,
+   "purpose": "Agent screen recordings.",
+   "module": "cc",
+   "frontend_used": "yes",
+   "features": [
+    "Agent screen recording"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "dashboard",
+   "mount": "/api/v1/dashboard",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 24,
+   "purpose": "Call-history graph for the dashboard.",
+   "module": "dash",
+   "frontend_used": "yes",
+   "features": [
+    "Analytics / call volume"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "update",
+   "mount": "/api/v1/update",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 11,
+   "purpose": "Update contact data on call history rows.",
+   "module": "crm",
+   "frontend_used": "unknown",
+   "features": [
+    "Activity timeline"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "call-handling",
+   "mount": "/api/v1/call-handling",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 7,
+   "purpose": "Call-handling templates.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "Call-handling templates"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "ai-agent",
+   "mount": "/api/v1/ai/agent",
+   "routes": 14,
+   "no_login": 1,
+   "requests_7d": 1,
+   "purpose": "AI voice agents: create, list, analytics, info, update, add/remove number, delete, status, integrations; plus unauthenticated agent-data lookup.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "AI phone calls",
+    "AI agent integrations"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost. 27 AI routes received 1 request in the window: the AI screens do not use this copy."
+  },
+  {
+   "service": "tenant-api",
+   "group": "ai-kb",
+   "mount": "/api/v1/ai/knowledge-base",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Knowledge bases: create, update, list, chunks, delete.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "Knowledge base"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost. 27 AI routes received 1 request in the window: the AI screens do not use this copy."
+  },
+  {
+   "service": "tenant-api",
+   "group": "ai-chat-agent",
+   "mount": "/api/v1/ai/chat-agent",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "AI chat agents: create, list, info, update, add number, delete.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "Chat widget + Captain assistants"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost. 27 AI routes received 1 request in the window: the AI screens do not use this copy."
+  },
+  {
+   "service": "tenant-api",
+   "group": "report-schedules",
+   "mount": "/api/v1/report/schedules",
+   "routes": 7,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Scheduled reports (tenant-api holds the cron that sends them).",
+   "module": "rep",
+   "frontend_used": "yes",
+   "features": [
+    "Scheduled reports"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "calls",
+   "mount": "/api/v1/calls",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Call graph and contact activity.",
+   "module": "rep",
+   "frontend_used": "unknown",
+   "features": [
+    "Analytics / call volume"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "webhook",
+   "mount": "/api/v1/webhook",
+   "routes": 2,
+   "no_login": 2,
+   "requests_7d": 0,
+   "purpose": "Voicemail webhooks: send voicemail, voicemail email.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "Voicemail"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "contact",
+   "mount": "/api/v1/contact",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Contacts: list, bulk upsert, upsert, delete, favourite, info by phone.",
+   "module": "crm",
+   "frontend_used": "no",
+   "features": [
+    "Contacts module"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "company",
+   "mount": "/api/v1/company",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Admin: one company's call history.",
+   "module": "sa",
+   "frontend_used": "admin-only",
+   "features": [
+    "Company list / 360 view"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "xml",
+   "mount": "/api/v1/xml",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Call logs from switch XML CDRs.",
+   "module": "rep",
+   "frontend_used": "unknown",
+   "features": [
+    "Call history / CDR"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "user-involvement",
+   "mount": "/api/v1/user/involvement",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Which calls a user was involved in.",
+   "module": "rep",
+   "frontend_used": "unknown",
+   "features": [
+    "Call history / call logs"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  },
+  {
+   "service": "tenant-api",
+   "group": "tenant",
+   "mount": "/api/v1/tenant",
+   "routes": 1,
+   "no_login": 1,
+   "requests_7d": 0,
+   "purpose": "List of all tenant companies (no auth).",
+   "module": "sa",
+   "frontend_used": "no",
+   "features": [
+    "Company list / 360 view"
+   ],
+   "notes": "tenant-api 'login' is TenantAuthMiddleware, which only checks that x-db-name / x-user-* headers are present and trusts them; the service is safe only because port 3001 is closed to the internet (checked from 215: 3001 filtered, control 443 open; iptables drops 3000-3022 from non-localhost). Requests are all from default-api/other services over localhost."
+  }
+ ],
+ "new_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Desk-phone auto-provisioning (phone fetches its config by MAC)",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Route and controller built: HTTP Basic per phone, vendor file formats. No phone has fetched a file.",
+   "missing": "A real Yealink/Poly handset provisioned end-to-end; phone set-up guide; DHCP option 66 / redirect service.",
+   "evidence": "96 dist/routers/provisioningRoute.js GET /prov/*; 0 requests 25-28 Sep in default-api request log"
+  },
+  {
+   "module": "sec",
+   "new_module_name": "",
+   "feature": "Trusted devices (list, revoke one, revoke all)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Security screen lists remembered devices and can revoke them; used by real customers.",
+   "missing": "Live proof that a revoked device is asked for the login code again.",
+   "evidence": "96 /api/security/devices: 15 list + 2 revoke real requests 25-28 Sep"
+  },
+  {
+   "module": "dash",
+   "new_module_name": "",
+   "feature": "Global search across the app",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Search box calls one endpoint; in real use.",
+   "missing": "Proof it is company-scoped and covers every object type the box promises.",
+   "evidence": "96 POST /api/global/search 38 real requests from 4 client IPs"
+  },
+  {
+   "module": "sms",
+   "new_module_name": "",
+   "feature": "Fax numbers (search and buy fax-capable numbers)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Screens list assigned fax numbers (25 real calls); reserve/buy exist but no real purchase in the window.",
+   "missing": "A real fax number bought and a real fax sent/received.",
+   "evidence": "96 /api/fax/*: assigned-list 25, buy 0, send 0 real"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Facebook Messenger / Instagram DM connection (Meta sign-in)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Connect-with-Facebook flow, Instagram send and Meta webhook exist; only 96-local test traffic.",
+   "missing": "A real customer page connected and a real Instagram/Messenger message received in the inbox.",
+   "evidence": "96 /api/omni: 14 requests, all from 96 itself"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Permanent personal meeting link",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Each user can get a permanent / private meeting link; used.",
+   "missing": "Live join proof through the link.",
+   "evidence": "96 POST /api/v1/meeting/permanent-link 14, generate-private-link 1 real"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Meeting AI summary",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Summary of a finished meeting can be fetched; used.",
+   "missing": "Proof the summary content is produced from the real recording.",
+   "evidence": "96 POST /api/v1/meeting/summary 5 real"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Meeting feedback rating",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Feedback form after a meeting saves a rating; 1 real use.",
+   "missing": "Somewhere to read the feedback (report or admin view).",
+   "evidence": "96 POST /api/video/meeting/feedback/save 1 real"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Shared video in a meeting (watch together)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Share-a-video and list shared videos exist; almost unused.",
+   "missing": "Live proof inside a meeting.",
+   "evidence": "96 /api/video/meeting/shared-video 1 real, list 4 (mostly local)"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Agent screen recording during calls",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Browser screen capture during a call (src/lib/screen-capture.ts) with save/list API; list is polled but no real recording saved in the window.",
+   "missing": "A real recording saved and played back by a supervisor; consent notice; storage limits.",
+   "evidence": "96 /api/tenant/screen-recording/list 109, save 0 real; 215 src/components/dialpad/screen-capture-controller.tsx"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "User templates (preset settings for new people)",
+   "fe": 75,
+   "be": 50,
+   "weight": 1,
+   "state": "Template list is read constantly (436 via default-api, 13,816 inside tenant-api); no real template saved in the window.",
+   "missing": "Proof that a template is applied when a person is added.",
+   "evidence": "96 /api/tenant/user/template/*; tenant-api /api/v1/user/template/listing 13,816"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call-handling templates (reusable routing presets)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "List/save/delete/info exist; 7 real list calls, 0 saves.",
+   "missing": "Proof a template changes routing on a real call.",
+   "evidence": "96 /api/tenant/call-handling/template/* 7 real"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Greeting library (upload audio / text-to-speech prompts)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Greeting list heavily used (484), uploads used (5); TTS endpoint exists.",
+   "missing": "Proof an uploaded/TTS greeting plays on a real call.",
+   "evidence": "96 /api/tenant/greeting/list 484, upload-v2 5, voice-list 11 real"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail follow-up actions (mark handled / note per voicemail)",
+   "fe": 75,
+   "be": 50,
+   "weight": 1,
+   "state": "Each voicemail's action is read (311 real) but no real action written in the window.",
+   "missing": "Evidence that staff actually set actions; report of unhandled voicemails.",
+   "evidence": "96 GET /api/tenant/voicemail/action/:call_uuid 311 real, POST 0 real"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Release with 30-day cooling-off and Undo",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Release puts a number in a 30-day pending state with an Undo; pending list read 9 times, no real undo.",
+   "missing": "A real release-and-undo proven live; the job that finally releases after 30 days proven.",
+   "evidence": "96 GET /api/did/pending-release 9 real, POST /undo-release 0 real"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Plan-included free number (entitlement and claim)",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "Endpoints tell a company whether its plan includes a free number and let it claim one; no calls in the window.",
+   "missing": "A screen that uses it (only company-calling-permissions.tsx/addons.ts mention it) and a real claim.",
+   "evidence": "96 POST /api/didw/entitlement, /claim-included: 0 requests"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Rename a number",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "PATCH /api/did/:uuid stores a durable name; admin console references it.",
+   "missing": "Real use and proof the name survives release/forwarding changes.",
+   "evidence": "96 didRoute.js PATCH /:uuid; 0 real requests"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "Restore a deleted user",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Deleted-users list is read (34) but no real restore in the window.",
+   "missing": "Proof a restored user gets their number/extension back.",
+   "evidence": "96 /api/user/list-deleted 34, /restore/:uuid 0 real"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Seat licences (buy / revoke)",
+   "fe": 50,
+   "be": 50,
+   "weight": 2,
+   "state": "Licence list read (18); buy/revoke exist but only audit traffic.",
+   "missing": "A real licence purchase charged and reflected in seat limits.",
+   "evidence": "96 /api/user/licenses 18 real, buy-license/revoke-license 0 real"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Auto-recharge and low-balance alert settings",
+   "fe": 50,
+   "be": 50,
+   "weight": 2,
+   "state": "Settings saved on the user record and shown in /user/info; no real change in the window.",
+   "missing": "Proof that a low balance actually triggers a top-up charge / alert email.",
+   "evidence": "96 /api/user/update-auto-recharge-settings, update-low-balance-settings 0 real"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Extra storage purchase and storage usage",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Bucket-size and buy-extra-storage endpoints exist; no real calls.",
+   "missing": "A screen showing usage vs limit and a real purchase.",
+   "evidence": "96 /api/plan/get-bucket-size, /buy-extra-storage, /api/media/get-bucket-size 0 real"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Build-your-own plan / price calculator (customize plan, prorated cost, tax)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Tax calculation used on pricing (16 real); customize-plan and prorated-cost exist, unused.",
+   "missing": "Real customised plan bought end-to-end.",
+   "evidence": "96 POST /api/plan/calculate-tax 16, customize-plan 0, get-prorated-cost 0 real"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Customer rate lookup (per-country call and SMS rates)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Customers can look up rates; well used.",
+   "missing": "Proof the shown rate equals what the meter charges.",
+   "evidence": "96 POST /api/user/rates 257 real"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "Retention policies with legal hold",
+   "fe": 0,
+   "be": 50,
+   "weight": 1,
+   "state": "API for retention policies, preview and legal hold exists; no screen calls it (the Company Policies screen stores retention in company settings instead).",
+   "missing": "A screen, and proof the nightly sweep honours legal hold.",
+   "evidence": "96 /api/retention/*: 4 requests all from 96 itself; 215 src has no reference to /api/retention or legal hold"
+  },
+  {
+   "module": "relia",
+   "new_module_name": "",
+   "feature": "Server log viewer (behind a security code)",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Lists and reads API log files, behind login + a security code; a second copy at /api/didw/logs needs only the code, no login.",
+   "missing": "Remove or restrict to super admins; it is an ops tool on a customer API.",
+   "evidence": "96 dist/routers/logRoute.js, didWRoute.js GET /logs; 0 real requests"
+  }
+ ],
+ "missing_features": [
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "Location policy routes on the live backend (/api/site/policy/*)",
+   "priority": "P1",
+   "why": "The Locations screen calls policy catalog, per-site policy list, voicemail-PIN adoption, bulk and propagation; on 96 about 250 of these calls in 3.5 days got 404, so location policies cannot load or save.",
+   "reference": "96 default-api log 25-28 Sep: POST /api/site/policy/catalog 139 (131x404, 13x429), policy/list/<site> ~100; 96 dist has no such route"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Captain chat reply-check / reply-charge / call-check routes on the live backend",
+   "priority": "P0",
+   "why": "The Captain server (167.71.242.252) asks 96 before and after each AI chat reply whether the company may reply and to charge it; every call 404s, so AI chat billing/allowance is not enforced or recorded.",
+   "reference": "96 log: /api/internal/captain/chat/reply-check 205, reply-charge 205, captain/call/check 13, all 404; not in 96 dist"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Contact find-or-create for inbound conversations on the live backend",
+   "priority": "P1",
+   "why": "Captain/inbox asks 96 to find or create the contact for each conversation; all 404, so conversations are not linked to contacts.",
+   "reference": "96 log: /api/internal/contact/find-or-create 139, contact/upsert 7, all 404"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Call transcription hand-off route (/api/internal/call-transcribe) on the live backend",
+   "priority": "P1",
+   "why": "A local service on 96 posts finished calls for transcription 67 times; every one got 404, so post-call transcripts are not being produced through this path.",
+   "reference": "96 log: POST /api/internal/call-transcribe 67 from 127.0.0.1, all 404; not in 96 dist"
+  }
+ ],
+ "new_modules": []
+}

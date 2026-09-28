@@ -11,6 +11,7 @@ import { AsYouType, parsePhoneNumber } from 'libphonenumber-js/max';
 import { ChevronLeft, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { MAX_DIAL_LENGTH } from '../constants';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 type AddUserListItem = {
   uuid: string;
@@ -115,8 +116,8 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
 
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['dialpadConferenceAddUserList'],
-    queryFn: () => getUserList({ page: 1, limit: 99999999, displayType: 'dropdown' }),
-    select: (response: any) => (response?.data?.data?.result?.rows || []) as AddUserListItem[],
+    queryFn: () => fetchAllPages(getUserList, { displayType: 'dropdown' }, { maxPages: PEOPLE_MAX_PAGES }),
+    select: (rows: any) => (rows || []) as AddUserListItem[],
   });
 
   const usersWithExtension = useMemo(

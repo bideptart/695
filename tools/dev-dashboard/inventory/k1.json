@@ -1,0 +1,1382 @@
+{
+ "api_groups": [
+  {
+   "service": "default-api",
+   "group": "Admin/customersRoute",
+   "mount": "/api/admin/customer",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Super-admin list/add/remove customer staff and invited people",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Customer list",
+    "Customer upsert/invite",
+    "Remove invited customer"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/companyRoute",
+   "mount": "/api/admin/company",
+   "routes": 14,
+   "no_login": 0,
+   "requests_7d": 47,
+   "purpose": "Super-admin company list, billing list, member list, company settings, activate/deactivate, plan update, create company, verify payment, SMS/video/tenant lists",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Company list / 360",
+    "Company members",
+    "Company billing list",
+    "Create company / plan update / verify payment"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/ratesRoute",
+   "mount": "/api/admin/rate",
+   "routes": 9,
+   "no_login": 0,
+   "requests_7d": 45,
+   "purpose": "Rate decks: per-prefix call rates, bulk increase/decrease",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Rate deck list/insert/update",
+    "Call-rate bulk increase/decrease"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/plansRoute",
+   "mount": "/api/admin/plan",
+   "routes": 12,
+   "no_login": 0,
+   "requests_7d": 80,
+   "purpose": "Plans and packages, tax calculation, custom-plan requests and replies, role-based feature sets per plan, per-country minute rate",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Plans CRUD",
+    "Plan tax calculation",
+    "Custom plan request/reply",
+    "Role-based feature sets per plan"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/addonRoute",
+   "mount": "/api/admin/addon",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 30,
+   "purpose": "Add-on catalogue for super admin",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Add-ons catalogue"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/smppGatewayRoute",
+   "mount": "/api/admin/smpp-gateway",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 39,
+   "purpose": "SMPP gateway list/create/test/status",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "SMPP gateway admin",
+    "SMPP gateway test + status"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/smsComplianceRoute",
+   "mount": "/api/admin/sms-compliance",
+   "routes": 10,
+   "no_login": 0,
+   "requests_7d": 16,
+   "purpose": "Approve/reject SMS business entities, sender IDs and message templates, download their documents",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "SMS entity approval",
+    "Sender ID approval",
+    "SMS template approval"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/rcsComplianceRoute",
+   "mount": "/api/admin/rcs-compliance",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Approve/reject RCS senders",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "RCS sender approval"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/didRoute",
+   "mount": "/api/admin/did",
+   "routes": 19,
+   "no_login": 0,
+   "requests_7d": 49,
+   "purpose": "DID stock, packages, cost per country, unassigned/released numbers, inventory levels",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Number stock",
+    "DID packages",
+    "DID cost per country",
+    "Released number list",
+    "Inventory levels"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/meetRoute",
+   "mount": "/api/admin/meeting",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Meetings list and dashboard across all companies",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Meetings admin list",
+    "Meetings admin dashboard"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/billingsRoute",
+   "mount": "/api/admin/billing",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 2,
+   "purpose": "Cross-company billing list",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Billing list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/dashboardRoute",
+   "mount": "/api/admin/dashboard",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 28,
+   "purpose": "Super-admin dashboard numbers",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Admin dashboard"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/carrierRoute",
+   "mount": "/api/admin/carrier",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Carrier list",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Carriers list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/smsV1Route",
+   "mount": "/api/admin/sms",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 1,
+   "purpose": "SMS logs across companies",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Cross-company SMS log"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/userRoute",
+   "mount": "/api/admin/user",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Add member to a company, role list, assign number to a user",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Add user to company",
+    "Assign DID to user"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/campaignRoute",
+   "mount": "/api/admin/campaign",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Platform do-not-call list (upload/add/list/remove)",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Platform DNC list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/siteRoute",
+   "mount": "/api/admin/site",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Company sites/locations from admin side",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Admin site upsert/delete"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/organisationRoute",
+   "mount": "/api/admin/organisation",
+   "routes": 20,
+   "no_login": 1,
+   "requests_7d": 2304,
+   "purpose": "White-label organisations: domain + brand source name, email preferences, per-org vendor keys (Stripe, AI, Omni, Google, Azure, Telnyx, HubSpot, Zoho, Monday, Pipedrive, Zendesk, Salesforce); public get-meta-data serves branding to login pages",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Organisation (white-label) list/update",
+    "Domain + source name per organisation",
+    "Per-organisation vendor keys",
+    "Public branding metadata"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/aiRoute",
+   "mount": "/api/admin/ai",
+   "routes": 8,
+   "no_login": 0,
+   "requests_7d": 1,
+   "purpose": "Active AI agents, AI usage per company, welcome greeting/voice/chat prompts, voice list/preview/enable",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "AI agents across companies",
+    "AI usage per company",
+    "Platform AI prompts and voices"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/alertRoute",
+   "mount": "/api/admin/alerts",
+   "routes": 9,
+   "no_login": 0,
+   "requests_7d": 59,
+   "purpose": "Security alerts: recipients, rules, list, acknowledge, resolve, release a block",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Security alert rules",
+    "Alert acknowledge/resolve",
+    "Release fraud block"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/otpRoute",
+   "mount": "/api/admin/otp",
+   "routes": 6,
+   "no_login": 0,
+   "requests_7d": 85,
+   "purpose": "Master OTP, OTP country list, admin console IP allowlist",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Master OTP",
+    "OTP allowed countries",
+    "Console IP allowlist"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/notificationsRoute",
+   "mount": "/api/admin/notifications",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 3,
+   "purpose": "Platform announcements create/update/list",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Platform announcements"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "Admin/index",
+   "mount": "/api/admin",
+   "routes": 2,
+   "no_login": 1,
+   "requests_7d": 34,
+   "purpose": "Super-admin login and log-in-as-customer by token",
+   "module": "sa",
+   "new_module_name": "",
+   "frontend_used": "admin-only",
+   "features": [
+    "Admin login",
+    "Log in as a customer"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantCallHandling",
+   "mount": "/api/tenant",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 9,
+   "purpose": "Call-handling templates (reusable ring/forward rules)",
+   "module": "pbx",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Call-handling templates"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantCoaching",
+   "mount": "/api/tenant",
+   "routes": 7,
+   "no_login": 0,
+   "requests_7d": 1286,
+   "purpose": "Coaching teams (who coaches whom) and agent screen-recording settings/list",
+   "module": "cc",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Coaching teams",
+    "Agent screen recording"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantCompanySettings",
+   "mount": "/api/tenant",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 4451,
+   "purpose": "Company settings list/get/save with history and a policy read",
+   "module": "co",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Company settings",
+    "Settings history",
+    "Settings policy"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantDepartment",
+   "mount": "/api/tenant",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 487,
+   "purpose": "Departments CRUD and role-based department list",
+   "module": "ppl",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Departments"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantForwardingAction",
+   "mount": "/api/tenant",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 1305,
+   "purpose": "List of forwarding action types for routing screens",
+   "module": "pbx",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Forwarding action types"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantQueueAlerts",
+   "mount": "/api/tenant",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": 9,
+   "purpose": "Queue alert rules, save, history",
+   "module": "notif",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Queue alert rules",
+    "Queue alert history"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantReportSchedules",
+   "mount": "/api/tenant",
+   "routes": 8,
+   "no_login": 0,
+   "requests_7d": 15,
+   "purpose": "Scheduled reports: types, list, create, update, toggle, delete, run now",
+   "module": "rep",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Scheduled reports",
+    "Run report now"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "TenantRouter/tenantUserTemplate",
+   "mount": "/api/tenant",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 432,
+   "purpose": "User templates (default settings applied to new users)",
+   "module": "ppl",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "User templates"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "IdentityRoute",
+   "mount": "/api/identity",
+   "routes": 18,
+   "no_login": 1,
+   "requests_7d": 49,
+   "purpose": "Number regulatory identities, addresses, proof documents, supporting-document templates, assign DID to identity (DIDWW)",
+   "module": "num",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Regulatory identity",
+    "Identity address",
+    "Proof upload",
+    "DID-to-identity assignment",
+    "Verification list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "ZapierRoute",
+   "mount": "/api/zapier/v1",
+   "routes": 5,
+   "no_login": 5,
+   "requests_7d": 13,
+   "purpose": "Zapier app: check key, list numbers, send SMS, create/validate contact. No middleware: the api_key query parameter is the user UUID",
+   "module": "crm",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Zapier auth",
+    "Zapier send SMS",
+    "Zapier create contact",
+    "Zapier list numbers"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "adminScopeRoute",
+   "mount": "/api/person",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 153,
+   "purpose": "Which people each administrator may act on (reach)",
+   "module": "rbac",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Admin reach list",
+    "Set admin reach"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "aiRoute",
+   "mount": "/api/ai",
+   "routes": 65,
+   "no_login": 5,
+   "requests_7d": 1523,
+   "purpose": "AI receptionist, chat agents, legacy agents, knowledge base ingest/review/FAQ, AI settings, voices, agent billing, message rewrite, conversation summarize/ask/suggest, call recap, quality report; internal PrivateCallAuth routes for the voice runtime",
+   "module": "ai",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "AI receptionist",
+    "Chat agent",
+    "Knowledge base",
+    "KB review job",
+    "KB FAQ generation",
+    "Site crawl",
+    "Agent integrations",
+    "Message rewrite",
+    "Conversation ask/summarize/suggest",
+    "Call recap",
+    "Call quality report",
+    "AI agent billing list",
+    "AI scheduled callback",
+    "AI transfer call"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "aiV2Route",
+   "mount": "/api/v2/ai",
+   "routes": 31,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Second-generation chat-agent API: knowledge CRUD, domain allowlist, playground, sessions, analytics, unanswered questions to FAQ, settings",
+   "module": "ai",
+   "new_module_name": "",
+   "frontend_used": "no",
+   "features": [
+    "Chat agent v2",
+    "Widget domain allowlist",
+    "Chat playground",
+    "Unanswered questions to FAQ",
+    "Agent duplicate"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "auditRoute",
+   "mount": "/api/audit",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 13,
+   "purpose": "Customer-side audit log read",
+   "module": "co",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Audit log"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "authRoute",
+   "mount": "/api",
+   "routes": 26,
+   "no_login": 21,
+   "requests_7d": 134702,
+   "purpose": "Sign-up, trial sign-up, OTP, login, Google, SSO/SAML, forgot/reset, guest (meeting) login, AI bot login, socket token verify, get-started provisioning status/retry",
+   "module": "onb",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Sign-up",
+    "Trial sign-up",
+    "OTP send/verify",
+    "Login",
+    "Google sign-in",
+    "SAML SSO",
+    "Forgot/reset password",
+    "Guest meeting login",
+    "AI bot login",
+    "Socket token verify",
+    "Get-started provisioning retry"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "billingRoute",
+   "mount": "/api/billing",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 19,
+   "purpose": "Customer billing list",
+   "module": "bill",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Invoices/statement list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "c12Route",
+   "mount": "/api/c12",
+   "routes": 16,
+   "no_login": 0,
+   "requests_7d": 280,
+   "purpose": "Company structure: extension pool and next-free, office extension ranges, default office, company/number caller-ID name, people search, people by manager, contact-centre licence summary, roster check, rooms",
+   "module": "co",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Extension pool",
+    "Office extension ranges",
+    "Default office",
+    "Caller-ID name",
+    "People by manager",
+    "Contact-centre licence summary",
+    "Queue roster licence check",
+    "Rooms"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "c12UserRoute",
+   "mount": "/api/user",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 1,
+   "purpose": "Set a person's manager",
+   "module": "ppl",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Reporting manager"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "calendarRoute",
+   "mount": "/api/calendar",
+   "routes": 10,
+   "no_login": 1,
+   "requests_7d": 1194,
+   "purpose": "Google/Outlook calendar connect, events and tasks, assign members, status; unauthenticated schedule-task webhook",
+   "module": "meet",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Calendar connect",
+    "Events and tasks",
+    "Task assignment"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "callQueueRoute",
+   "mount": "/api/call-queue",
+   "routes": 25,
+   "no_login": 0,
+   "requests_7d": 36949,
+   "purpose": "Call queues CRUD, in-queue callbacks, agent queue status, duty/idle settings, agent-day reports, workforce schedules/time-off/coverage, call notes and dispositions",
+   "module": "cc",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Queues",
+    "Queue callbacks",
+    "Agent duty",
+    "Idle auto-break settings",
+    "Agent-day reports",
+    "Workforce schedules",
+    "Time off",
+    "Coverage",
+    "Call notes + disposition"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "campaignRoute",
+   "mount": "/api/campaign|/api/calls",
+   "routes": 41,
+   "no_login": 4,
+   "requests_7d": 38920,
+   "purpose": "Outbound campaigns (mounted twice: /api/campaign and /api/calls): CRUD, state, leads, analytics, compliance report, calling rules, call scripts, dispositions, skills passthrough, DNC, call statistics, templates, live snapshot; 4 no-login routes",
+   "module": "camp",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Campaign CRUD",
+    "Campaign analytics",
+    "Compliance report",
+    "Calling rules",
+    "Call scripts",
+    "Dispositions",
+    "Skills routing passthrough",
+    "Campaign DNC",
+    "Call statistics",
+    "Campaign templates",
+    "Live campaign monitor",
+    "Lead assignment check",
+    "Public queue info"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "cardRoute",
+   "mount": "/api/card",
+   "routes": 4,
+   "no_login": 0,
+   "requests_7d": 26,
+   "purpose": "Saved payment cards: list, add, set default, delete",
+   "module": "bill",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Saved cards"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "companyAddonRoute",
+   "mount": "/api/company-addon",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 70,
+   "purpose": "Customer add-on catalogue, quote, buy, cancel",
+   "module": "bill",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Self-serve add-ons"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "companyLicenseRoute",
+   "mount": "/api/company-license",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": 0,
+   "purpose": "Company licence list",
+   "module": "bill",
+   "new_module_name": "",
+   "frontend_used": "no",
+   "features": [
+    "Company licence list"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "companySelfRoute",
+   "mount": "/api/company",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 35,
+   "purpose": "Own company name/address read and update",
+   "module": "co",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Company profile"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "contactRoute",
+   "mount": "/api/contact",
+   "routes": 32,
+   "no_login": 4,
+   "requests_7d": 2938,
+   "purpose": "Contacts: groups, list, bulk upsert, upload/export, tags, sync, phones, per-contact block, activity notes/calls/transcripts, call notes, campaign activity; internal AI add/search",
+   "module": "crm",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "Contacts",
+    "Contact groups",
+    "Contact tags",
+    "Contact import/export",
+    "Contact sync",
+    "Contact block",
+    "Activity timeline",
+    "Call notes"
+   ]
+  },
+  {
+   "service": "default-api",
+   "group": "crmRoute",
+   "mount": "/api/crm",
+   "routes": 36,
+   "no_login": 9,
+   "requests_7d": 84,
+   "purpose": "9 no-login routes are webhooks/OAuth callback. CRM OAuth connect/disconnect, HubSpot/Zoho/Pipedrive/Monday contacts and call logs, webhooks (HubSpot, Salesforce, Zoho, Pipedrive, MS Teams/Outlook), CRM settings, CRM logs",
+   "module": "crm",
+   "new_module_name": "",
+   "frontend_used": "yes",
+   "features": [
+    "CRM OAuth connect",
+    "HubSpot",
+    "Zoho",
+    "Pipedrive",
+    "Monday.com",
+    "Salesforce webhook",
+    "MS Teams/Outlook webhook",
+    "CRM settings",
+    "CRM logs"
+   ]
+  }
+ ],
+ "new_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call-handling templates",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "Customers can list call-handling templates (9 list calls); no save seen in the window.",
+   "missing": "Proof that a saved template changes how calls ring.",
+   "evidence": "96 TenantRouter/tenantCallHandling.js; POST /api/tenant/call-handling/template/list=9, upsert=0"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Agent screen recording",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Settings save and list exist; list is polled (111) but only 2 saves.",
+   "missing": "Nothing proven to record a screen; needs capture + storage + playback.",
+   "evidence": "96 TenantRouter/tenantCoaching.js POST /api/tenant/screen-recording/save|list"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "User templates (defaults for new users)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Template list is loaded often (432); create/edit rarely.",
+   "missing": "Proof a template is applied when a user is created.",
+   "evidence": "96 TenantRouter/tenantUserTemplate.js"
+  },
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "Company settings history",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "Settings get/list heavily used (2810/1624); history read 3 times; policy route 0.",
+   "missing": "History screen use and policy route traffic.",
+   "evidence": "96 TenantRouter/tenantCompanySettings.js POST /api/tenant/user/company-settings/history=3, /policy=0"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Regulatory identity and proof documents (DIDWW)",
+   "fe": 50,
+   "be": 50,
+   "weight": 2,
+   "state": "Identity, address, proof upload and DID-to-identity routes exist and a few calls were made (list 15, create 2).",
+   "missing": "DIDWW key was refused on 181 (memory); needs a live proof an identity is accepted by the carrier. Callback route has no login.",
+   "evidence": "96 IdentityRoute.js; 18 routes; 49 requests; POST /api/identity/did/assign/callback no middleware"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI message rewrite (tone/clarity) with feedback",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "rewrite called 7 times, feedback 4.",
+   "missing": "Usage beyond testing; quality proof.",
+   "evidence": "96 aiRoute.js POST /api/ai/message/rewrite"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI call quality report",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "Route exists, 2 calls in window.",
+   "missing": "Scoring rubric and screen proof.",
+   "evidence": "96 aiRoute.js POST /api/ai/quality/report=2"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Knowledge-base review job and FAQ generation",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Review-job/generate-faq routes each called ~4-5 times (test pattern).",
+   "missing": "Real customer use.",
+   "evidence": "96 aiRoute.js /api/ai/knowledge-base/review-job, /generate-faq"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Website crawl to build chat-agent knowledge",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "site-crawl called 4 times (v1); v2 crawl job 0.",
+   "missing": "Real use; v2 unused.",
+   "evidence": "96 aiRoute.js /api/ai/chat-agent/site-crawl; aiV2Route.js /api/v2/ai/chat-agent/site-crawl/start=0"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI agent integrations (tools)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Add/list/delete integration routes each called 4 times.",
+   "missing": "Proof an agent calls an integration on a live conversation.",
+   "evidence": "96 aiRoute.js /api/ai/agent/add-integration"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Chat agent v2 (knowledge CRUD, domain allowlist, playground, unanswered->FAQ)",
+   "fe": 0,
+   "be": 25,
+   "weight": 1,
+   "state": "31 routes mounted at /api/v2/ai; zero requests; not referenced in 215 src or served bundle.",
+   "missing": "A screen that calls it, and a decision whether v1 or v2 is the product.",
+   "evidence": "96 aiV2Route.js; 0 requests; control /api/ai/chat-agent/list=773"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Ask AI about a conversation",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "conversation/ask called 4 times; suggest-replies 24.",
+   "missing": "Real use.",
+   "evidence": "96 aiRoute.js POST /api/ai/conversation/ask"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Guest meeting login",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "Guest logs in with a meeting ID; 4 calls in window.",
+   "missing": "Proof end-to-end on a real meeting.",
+   "evidence": "96 authRoute.js POST /api/guest-login=4 (VideoApiService meeting/detail)"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI bot login",
+   "fe": null,
+   "be": 25,
+   "weight": 1,
+   "state": "Route exists, 0 calls.",
+   "missing": "Clear owner and a caller.",
+   "evidence": "96 authRoute.js POST /api/ai-bot-login=0"
+  },
+  {
+   "module": "onb",
+   "new_module_name": "",
+   "feature": "Get-started provisioning status and retry",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Sign-up token routes: status 5, retry 2.",
+   "missing": "Live proof of a failed provisioning recovered by retry.",
+   "evidence": "96 authRoute.js GET /api/get-started/status, POST /provision-retry"
+  },
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "Office extension ranges and default office",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Extension pool, next-free, office ranges, make-default all used a few times.",
+   "missing": "Proof new users pick the office range.",
+   "evidence": "96 c12Route.js /api/c12/extension/*, /office/*"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "Reporting manager (who reports to whom)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Set manager 1, people by-manager 10, search 13.",
+   "missing": "Org chart view, and use of manager in permissions/reports.",
+   "evidence": "96 c12UserRoute.js PUT /api/user/:uuid/manager=1; c12Route.js GET /api/c12/people/by-manager=10"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Contact-centre licence seats and roster check",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Licence summary 62, roster check 110 when saving queues.",
+   "missing": "Tie to billing: seats bought vs used.",
+   "evidence": "96 c12Route.js GET /api/c12/contact-centre/licences, POST check-roster"
+  },
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "Rooms",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "rooms read 7 times.",
+   "missing": "Purpose and screen unclear.",
+   "evidence": "96 c12Route.js GET /api/c12/rooms=7"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "In-queue callback (caller keeps their place)",
+   "fe": 75,
+   "be": 50,
+   "weight": 2,
+   "state": "callbacks/list polled 4418 times; cancel 8. Ledger lives in campaign-api.",
+   "missing": "Proof a real caller received the callback.",
+   "evidence": "96 callQueueRoute.js POST /api/call-queue/callbacks/list|cancel"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Idle auto-break settings",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "duty/idle-settings saved 7 times.",
+   "missing": "Proof an idle agent is moved to break.",
+   "evidence": "96 callQueueRoute.js POST /api/call-queue/agent/duty/idle-settings=7"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Agent-day report (summary, intervals, breaks, preview time)",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "summary 228, intervals 3, breaks 5, preview 3.",
+   "missing": "Data correctness proof vs switch CDR.",
+   "evidence": "96 callQueueRoute.js /api/call-queue/agent-day/*"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Call scripts for agents",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "script list 312, upsert 5.",
+   "missing": "Proof the script shows on the agent screen during a call.",
+   "evidence": "96 campaignRoute.js /api/campaign/call-script/*"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Skills-based routing (skill catalogue + agent ratings)",
+   "fe": 75,
+   "be": 50,
+   "weight": 2,
+   "state": "skills/* passthrough to campaign-api, 849 calls.",
+   "missing": "Proof the switch routes by skill.",
+   "evidence": "96 campaignRoute.js ALL /api/campaign/skills/*"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Campaign templates",
+   "fe": 0,
+   "be": 25,
+   "weight": 1,
+   "state": "4 template routes, 0 calls.",
+   "missing": "A screen and use.",
+   "evidence": "96 campaignRoute.js /api/campaign/template/campaign/*=0"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Calling-hours rules",
+   "fe": 75,
+   "be": 50,
+   "weight": 2,
+   "state": "calling-rules read 62 times.",
+   "missing": "Proof the dialler refuses calls outside allowed hours.",
+   "evidence": "96 campaignRoute.js GET /api/campaign/calling-rules=62"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Campaign compliance report",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "compliance/report called 263 times.",
+   "missing": "Proof figures match real calls.",
+   "evidence": "96 campaignRoute.js POST /api/campaign/compliance/report=263"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Live campaign monitor",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "live/snapshot called 202 times (added 28 Sep, backup campaignRoute.js.bak-livesnapshot-20260928-094933).",
+   "missing": "Supervisor-side proof on a live campaign.",
+   "evidence": "96 campaignRoute.js POST /api/campaign/live/snapshot=202"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Self-serve add-on purchase (catalogue, quote, buy, cancel)",
+   "fe": 75,
+   "be": 50,
+   "weight": 2,
+   "state": "catalogue 31, list 32, quote 3, buy 2, cancel 2.",
+   "missing": "Proof a buy charges the card and unlocks the add-on.",
+   "evidence": "96 companyAddonRoute.js /api/company-addon/*"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Company licence list",
+   "fe": 0,
+   "be": 25,
+   "weight": 1,
+   "state": "1 route, 0 calls, no frontend reference.",
+   "missing": "A screen, or remove.",
+   "evidence": "96 companyLicenseRoute.js POST /api/company-license/list=0"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Contact groups and tags",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "group/list 1206, tag 12.",
+   "missing": "None major.",
+   "evidence": "96 contactRoute.js /api/contact/group/*, /tag"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Contact CSV import and export",
+   "fe": 75,
+   "be": 50,
+   "weight": 1,
+   "state": "upload 4, export 6, bulk upsert 2.",
+   "missing": "Large-file proof.",
+   "evidence": "96 contactRoute.js /api/contact/upload, GET /export"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "HubSpot connector",
+   "fe": 50,
+   "be": 50,
+   "weight": 2,
+   "state": "OAuth connect + contacts + call log; hubspot routes mostly 0 calls, 1 webhook.",
+   "missing": "A connected customer and a logged call.",
+   "evidence": "96 crmRoute.js /api/crm/hubspot/*"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Zoho connector",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "get-contact 2, webhook 1.",
+   "missing": "Real connected customer.",
+   "evidence": "96 crmRoute.js /api/crm/zoho/*"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Pipedrive connector",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "0 calls.",
+   "missing": "Real connected customer.",
+   "evidence": "96 crmRoute.js /api/crm/pipedrive/*"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Monday.com connector",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "get-contacts 2, get-token 2.",
+   "missing": "Real connected customer.",
+   "evidence": "96 crmRoute.js /api/crm/monday/*"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Salesforce and Zendesk hooks",
+   "fe": 25,
+   "be": 25,
+   "weight": 1,
+   "state": "Salesforce webhook 0 calls; Monday and Zendesk webhooks are marked in code \"not implemented yet due to not have account\" and have no login.",
+   "missing": "Accounts, real handlers, signature checks.",
+   "evidence": "96 crmRoute.js lines 42-43 /api/crm/monday/webhook, /zenddesk/webhook"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Microsoft Teams / Outlook webhook",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "GET 2 calls, POST 0; no login.",
+   "missing": "Proof of a Teams/Outlook event flowing in.",
+   "evidence": "96 crmRoute.js /api/crm/ms_teams/outlook/webhook"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "CRM sync log",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "logs read 20, delete 3 (delete is a GET).",
+   "missing": "Delete should not be a GET.",
+   "evidence": "96 crmRoute.js GET /api/crm/logs, GET /logs/delete"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "White-label organisations (domain + brand per organisation)",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Organisation list/update, domain+source name, email preferences; public get-meta-data serves branding 2289 times.",
+   "missing": "Proof a second brand works end-to-end on its own domain.",
+   "evidence": "96 Admin/organisationRoute.js POST /api/admin/organisation/get-meta-data (no login)"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "Custom plan requests (customer asks, admin replies)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "customize-plan 1 call, reply 0.",
+   "missing": "Workflow proof.",
+   "evidence": "96 Admin/plansRoute.js /api/admin/plan/customize-plan*"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "Role-based feature sets per plan",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "role-features get/set 0 calls.",
+   "missing": "A screen and enforcement proof.",
+   "evidence": "96 Admin/plansRoute.js /api/admin/plan/role-features=0"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "Meetings admin dashboard",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "2 routes, 0 calls.",
+   "missing": "Use.",
+   "evidence": "96 Admin/meetRoute.js=0"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "SMS sender ID and template approval",
+   "fe": 25,
+   "be": 50,
+   "weight": 2,
+   "state": "Entities list 8, senders list 7, templates 1; approve/reject 0; no screen in admin-portal src (81a413a).",
+   "missing": "Screen in source + a real approval.",
+   "evidence": "96 Admin/smsComplianceRoute.js; admin-portal src grep sms-compliance=0 (control admin/company=5)"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "Fraud block release from alerts",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "release-block route exists, 0 calls; alert list 44, rules 15.",
+   "missing": "Real alert handled.",
+   "evidence": "96 Admin/alertRoute.js POST /api/admin/alerts/:uuid/release-block=0"
+  }
+ ],
+ "missing_features": [
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Real API keys for Zapier (not the user UUID)",
+   "priority": "P1",
+   "why": "Zapier routes authenticate with ?api_key=<user uuid> on GET, including send SMS; a UUID is not a secret and GET URLs are logged.",
+   "reference": "96 controllers/Zapier/ZapierController.js checkAuth(); Zapier/any integration platform issues revocable keys"
+  },
+  {
+   "module": "sec",
+   "new_module_name": "",
+   "feature": "Authentication on campaign wallet-update webhook",
+   "priority": "P1",
+   "why": "POST /api/campaign|calls/wallet-update-webhook has no middleware and forwards to campaign-api wallet-update and CRM create-call-log.",
+   "reference": "96 routers/campaignRoute.js line 61; controllers/Campaign/campaignController.js walletUpdateWebhook"
+  }
+ ],
+ "new_modules": []
+}

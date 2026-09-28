@@ -9,6 +9,7 @@ import { AsYouType, parsePhoneNumber } from 'libphonenumber-js/max';
 import { ArrowRightLeft, ChevronLeft, MergeIcon, PhoneCall } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { MAX_DIAL_LENGTH } from '../constants';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 type TransferListUser = {
   uuid: string;
@@ -115,8 +116,8 @@ const DialpadTransferList = ({ onBack, onOpenMerge }: DialpadTransferListProps) 
   const formattedExternalTransferNumber = formatExternalTransferInput(externalTransferNumber);
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['dialpadTransferUserList'],
-    queryFn: () => getUserList({ page: 1, limit: 99999999, displayType: 'dropdown' }),
-    select: (response: any) => (response?.data?.data?.result?.rows || []) as TransferListUser[],
+    queryFn: () => fetchAllPages(getUserList, { displayType: 'dropdown' }, { maxPages: PEOPLE_MAX_PAGES }),
+    select: (rows: any) => (rows || []) as TransferListUser[],
   });
 
   const loggedInUserExtension = normalizeTransferTarget(

@@ -184,11 +184,16 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
   }));
   const { data: scriptList = [] } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
-    /* Published scripts only: a draft is still being written. */
+    /* campaign-api only accepts name, dialMethod and isTemplate as filter keys - asking it to
+       filter on status made the whole request fail, so this screen showed no scripts at all.
+       Drafts are excluded here instead of asking for published: half the scripts on the
+       platform carry no status at all, and those are finished scripts, not drafts. */
     queryFn: () =>
-      getCallScript({ page: 1, limit: 200, filters: [{ key: 'status', value: 'published' }] }),
+      getCallScript({ page: 1, limit: 200, filters: [{ key: 'dialMethod', value: 'QUEUE' }] }),
     select: (data) =>
-      data?.data?.data?.result?.rows?.filter((item: any) => item?.dialMethod === 'QUEUE') || [],
+      data?.data?.data?.result?.rows?.filter(
+        (item: any) => item?.dialMethod === 'QUEUE' && item?.status !== 'draft',
+      ) || [],
   });
 
   /* The company record, read once and shared with every other company-level

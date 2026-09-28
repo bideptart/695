@@ -330,7 +330,13 @@ const CommonSettingPermission: FC<any> = ({
 
   return (
     <>
-      <div className={`flex flex-col gap-4 ${customClass}  pr-1`}>
+      {/* `shrink-0`: this block is a flex item on screens whose step is a
+          flex column with a fixed height (the department editor is one). A flex
+          item may be shrunk below its content, and `min-h-0` - which three call
+          sites pass as customClass - removes the automatic minimum that would
+          otherwise stop it, so the block collapsed to zero height and its rows
+          were painted straight over the panel beneath it. */}
+      <div className={`flex shrink-0 flex-col gap-4 ${customClass}  pr-1`}>
         {/* A greyed-out control with no reason given reads as broken. This says who
             locked it and where it is changed, so the answer is on the page rather
             than in a support ticket. Shown only when something is actually locked. */}

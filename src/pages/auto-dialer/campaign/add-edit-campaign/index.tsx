@@ -117,14 +117,18 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       getCallScript({
         page: 1,
         limit: 200,
-        /* A draft is not offered: it is still being written. */
-        filters: [{ key: 'status', value: 'published' }],
+        /* campaign-api accepts only name, dialMethod and isTemplate as filter keys, so asking
+           it for status made the request fail and this dropdown was always empty. */
+        filters: dialMethod ? [{ key: 'dialMethod', value: dialMethod }] : [],
         sort: {
           key: 'createdAt',
           desc: true,
         },
       }),
-    select: (data) => data?.data?.data?.result?.rows || [],
+    /* A draft is not offered: it is still being written. Scripts with no status set are
+       finished ones, not drafts, so only an explicit draft is excluded. */
+    select: (data) =>
+      data?.data?.data?.result?.rows?.filter((item: any) => item?.status !== 'draft') || [],
   });
   const formInstance = useForm<any>({
     /* The dates start from the browser's day only until the Hours step has

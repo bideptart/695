@@ -1,0 +1,18 @@
+[DEFAULT]
+# never lock out this build/admin box or the server itself
+ignoreip = 127.0.0.1/8 ::1 134.119.214.215
+# 5 wrong passwords within 10 minutes = banned for 1 hour
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+# a host that keeps coming back gets banned for longer each time
+bantime.increment = true
+bantime.factor    = 2
+bantime.maxtime   = 1w
+backend  = systemd
+banaction = iptables-multiport
+
+[sshd]
+enabled = true
+port    = ssh
+mode    = aggressive
