@@ -288,6 +288,16 @@ a change and needs your yes.
 again on the new server; the metering timer and its cadence as one decision; and the
 still-owed B4, C4, A2, C3.
 
+### Later on 28 September
+
+The inventory of what would break if the services were spread across several
+machines is written (about 28 couplings; most break). Two things from it need you:
+a second masking mistake, this time by the inventory worker, briefly showed a live
+MySQL password and a MongoDB Atlas password in its own output; neither is in any
+document, but please rotate both along with the token above. And two switch
+services on the new machine connect to a remote managed database, which contradicts
+what was measured on the old machine; please say which databases are the real ones.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
