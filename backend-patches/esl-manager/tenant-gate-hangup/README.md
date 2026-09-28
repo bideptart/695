@@ -1,7 +1,8 @@
 # esl-manager tenant gate (Step B re-cut) — CA-Q30 — host 104.131.68.96
 
-**Status: TESTED (syntax + standalone logic unit tests, 11/11). NOT behaviourally harnessed
-against the live bundle. NOT APPLIED. NOT AUTHORIZED.** Built 28 Sep 2026 against the live
+**Status: TESTED — syntax, standalone logic (11/11), AND a real behavioural harness
+(12/12) driving the actual patched bundle through its real init/connect/query chain.
+NOT APPLIED. NOT AUTHORIZED.** Built 28 Sep 2026 against the live
 `/opt/esl-manager/lib/index.js` (md5 `49c0973c022b2ca357425d124f185bca`, 194,143 B, read
 over ssh, read-only). Nothing on the host was written or restarted. The owner decides.
 
