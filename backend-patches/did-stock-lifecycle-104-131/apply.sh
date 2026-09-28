@@ -18,7 +18,8 @@ echo "   before: GET /api/admin/did/inventory/levels (no login) -> $(code /api/a
 [ "$CHECK" = 1 ] && { echo "== --check: nothing written. Re-run with --apply."; exit 0; }
 echo "== 2. patch"; ssh "$R" "python3 $S/patch_did_stock.py $D/dist $S/files && cd $D && node --check dist/controllers/Admin/DidController.js && node --check dist/helpers/DidStockLifecycle.js && echo '   syntax ok'"
 echo "== 3. the controller as it loads (no request made)"
-if ! ssh "$R" "cd $D && set -a && . ./.env && set +a && timeout 60 node -e '
+# The app reads .env itself (dotenv, from this cwd); sourcing it through bash breaks on values such as <...>.
+if ! ssh "$R" "cd $D && timeout 60 node -e '
 const C=require(\"$D/dist/controllers/Admin/DidController.js\").default; const c=new C();
 const ok=typeof c.getInventoryLevels===\"function\" && typeof c.getInventoryList===\"function\" && String(C.prototype.getInventoryList).includes(\"DidStockLifecycle\");
 console.log(\"   controller loads, delegates:\", ok); process.exit(ok?0:1);' 2>/dev/null"; then
