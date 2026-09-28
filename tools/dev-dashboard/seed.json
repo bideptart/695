@@ -1,0 +1,3969 @@
+{
+ "audit": {
+  "date": "2026-09-26",
+  "modules": [
+   {
+    "key": "onb",
+    "name": "Onboarding (sign-up, login, verify)",
+    "ready": 60,
+    "purpose": "Get a new company from sign-up to a working phone number, safely: robot check, email and phone codes, a login code every time, Google/Microsoft sign-in, invites, password reset and trial handling.",
+    "why": "Login with an emailed code works live on 96: 149 'second factor kept' log lines and 99 code emails sent today. The robot check on sign-up is now loaded by the running service. The score is held back because nobody has signed up on 96 since 22 Sep, so a full sign-up with a first number is still unproven. There is also no SMS phone check, and two routes skip the login code: Google sign-in, and a shared master code allowed from 27 addresses (used 163 times since 25 Sep).",
+    "short": "Login code works live. Sign-up robot check now loaded (needs one real test). Google sign-in and a master code skip the login code. No sign-up on 96 since 22 Sep.",
+    "group": "product",
+    "p0": [
+     "Prove the sign-up robot check with one real sign-up on 96",
+     "One supervised real sign-up with a first number on 96",
+     "Decide on the master login code: limit it to staff accounts or switch it off for launch"
+    ],
+    "p1": [
+     "SMS phone verification",
+     "Google sign-in should honour the login code / company MFA",
+     "Show payment errors",
+     "Robot check on accept-invite",
+     "Fix the 3 SendGrid 'no template' errors"
+    ],
+    "features": [
+     {
+      "name": "Login + mandatory login code",
+      "fe": 100,
+      "be": 75,
+      "w": 2,
+      "state": "Works live: 149 [MFA_REQUIRED] lines and 99 SendGrid code emails on 26 Sep (96 default-api / notification-api logs).",
+      "missing": "Newly found: a shared master login code skips the email code for 27 listed IPs. It was used 163 times by 30 accounts since 25 Sep 10:15, including 8 yopmail.com and 12 gmail.com logins, and 4 of the listed IPs are not office lines. The IP check does work (17 refusals logged). Google sign-in also issues a full token with no login code. Needs your decision on both.",
+      "change": "SAME"
+     },
+     {
+      "name": "Sign-up / Get Started",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Built and wired. Google new users on Get Started stay in the flow ('Verified with Google' step, in the served chunk index--2EP-jNg.js).",
+      "missing": "Correction to yesterday: Google new users are not sent to the old /sign-up. From the login page they go to /pricing. There have been no new companies on 96 since 22 Sep 12:11 and no new users since 23 Sep 09:14, so it has never been run start to finish there. Payment errors still show a blank screen (frontend unchanged since 24 Sep 12:52).",
+      "change": "SAME"
+     },
+     {
+      "name": "Email verification code",
+      "fe": 100,
+      "be": 75,
+      "w": 1,
+      "state": "Works through SendGrid: 99 sends on 26 Sep. 3 'No template found in SENDGRID data object' errors today.",
+      "missing": "notification-api .env has only SMTP_* settings and no SendGrid/EMAIL_PROVIDER backup. The 3 template errors need checking.",
+      "change": "SAME"
+     },
+     {
+      "name": "Phone verification by SMS",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Missing.",
+      "missing": "Everything: no SMS code step in sign-up.",
+      "change": "SAME"
+     },
+     {
+      "name": "Robot check / anti-fraud",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Sign-up robot check is now loaded. CAPTCHA_SIGNUP=on in .env (mtime 25 Sep 18:45:16). The default-api process started 26 Sep 09:54:01, which is newer. The guard reads it on every request and covers /signup, /signup-on-trial and /send-otp-signup.",
+      "missing": "Not yet proven by a real person signing up (no sign-ups since 22 Sep). No robot check on /invite/accept. Its Redis memo failed (ECONNREFUSED) 06:37-06:45 today while Redis restarted, and it fell back to memory.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Google sign-in",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "POST /api/auth/google is live and checks the Google token's audience, a verified email, the IP allowlist and the plan state.",
+      "missing": "No real Google sign-in tested. It gives a full session with no login code, even for companies that require MFA. Needs a decision on whether Google counts as the second factor.",
+      "change": "BETTER"
+     },
+     {
+      "name": "SAML SSO (enterprise)",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Built per company.",
+      "missing": "Never tested with a real identity provider.",
+      "change": "SAME"
+     },
+     {
+      "name": "Microsoft sign-in",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Missing: 0 routers mention Microsoft/Azure AD (control: 2 mention Google). No MICROSOFT/AZURE_AD settings in .env.",
+      "missing": "Everything.",
+      "change": "SAME"
+     },
+     {
+      "name": "Forgot / reset password",
+      "fe": 100,
+      "be": 75,
+      "w": 2,
+      "state": "Wired, with the robot check on the server.",
+      "missing": "Not run start to finish on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Accept invite",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "POST /invite/accept is rate-limited, with hashed links.",
+      "missing": "Still no robot check on /invite/accept (router read on 96). Invite email arrival not proven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Trial handling",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Nightly checkPlanExpiry runs (log 12:37 today). 15 expired trials and 2 active trials in the companies table.",
+      "missing": "Existing sessions of an expired company are not blocked by AuthMiddleware; only login is refused. Needs your decision on enforcement.",
+      "change": "SAME"
+     },
+     {
+      "name": "First phone number",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Screens wired.",
+      "missing": "Stock on 96 is still 10 US local + 10 US toll-free free, 32 sold. There has been no restock since 18 Sep, and buying from the carrier is still unproven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Authenticator app (TOTP)",
+      "fe": 0,
+      "be": 25,
+      "w": 1,
+      "state": "Not offered (0 routes).",
+      "missing": "No authenticator-app option.",
+      "change": "SAME"
+     },
+     {
+      "name": "Master login code (support bypass)",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Admin screen exists (/api/admin/otp/master, admin-guarded, answers 401 with no login). The setting is on with 27 IPs, last changed 26 Sep 06:57.",
+      "missing": "Code files changed 25 Sep 16:04/16:39 with no .bak beside them. The code works for any account, including customers, from listed IPs. Limit it to staff accounts, or remove it before launch.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "co",
+    "name": "Company set-up",
+    "ready": 45,
+    "purpose": "One place for name and logo, locations, opening hours and holidays, time zone, emergency address, security rules and change history, with every setting really changing how calls behave.",
+    "why": "Nothing in this area changed on 96 since yesterday. Opening hours and holidays still really control calls. Location changes are still only logged, not blocked: the location router hard-codes report mode, even though the server-wide switch is 'enforce'. The location-policy and change-timeline routes are still missing, and nothing in the call path reads the emergency address.",
+    "short": "Unchanged since yesterday. Any user can still edit locations (report mode hard-coded). Policy/timeline routes still missing. Emergency address still unused.",
+    "group": "product",
+    "p0": [
+     "Lock location edits to admins (remove the hard-coded report mode in siteRoute)",
+     "Hide or rebuild location-policy screens",
+     "Your decision on emergency calling",
+     "Stop Zapier SMS-send / contact-create working on a user ID alone"
+    ],
+    "p1": [
+     "Company-settings read guard",
+     "Remove the fake shared Client Secret",
+     "Restore the timeline route",
+     "Put the profile-fields route back into source"
+    ],
+    "features": [
+     {
+      "name": "Company profile",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Wired, admin only.",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Locations",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Wired.",
+      "missing": "siteRoute.js (unchanged since 25 Sep 10:41) passes {mode:'report'} to the permission check for upsert/delete, overriding PERMISSION_ENFORCE=enforce. /site/list and /site/user have no permission check at all. Location caller ID is unused.",
+      "change": "SAME"
+     },
+     {
+      "name": "Location policies / bulk rollout",
+      "fe": 75,
+      "be": 0,
+      "w": 1,
+      "state": "Screens exist.",
+      "missing": "siteRoute.js has only list/upsert/delete/user. The 9 /api/site/policy/* calls the frontend makes have no route on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Business hours and holidays",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "The live router reads them.",
+      "missing": "Not proven with a real out-of-hours call on 96. Holiday gap for menus and queues without a 'closed' destination is unchanged.",
+      "change": "SAME"
+     },
+     {
+      "name": "Time zone",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Taken from the main location.",
+      "missing": "No company-level time zone setting.",
+      "change": "SAME"
+     },
+     {
+      "name": "Logo / branding",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Shows in the app header.",
+      "missing": "Not on the login page or in emails.",
+      "change": "SAME"
+     },
+     {
+      "name": "Security settings (IP allowlist, MFA, SAML)",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Saving works.",
+      "missing": "Any user can still read the allowlist, allowed domains and token hashes. tenantCompanySettings.js and TenantCompanySettingsController.js md5 match the Stage-1 package's 'before' hashes exactly, and there is no CompanySettingsReadGuard.js.",
+      "change": "SAME"
+     },
+     {
+      "name": "Calling / transfer permissions",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Partly shown.",
+      "missing": "Caller-ID rules not enforced. Transfer rules are checked only in the browser.",
+      "change": "SAME"
+     },
+     {
+      "name": "Emergency address",
+      "fe": 50,
+      "be": 0,
+      "w": 2,
+      "state": "Saved.",
+      "missing": "Nothing reads it: 0 files mention emergency_address/e911/911 in /opt/fs-xml-api-1.2.5 (the :9000 router), call-manager-api or queue-agent-service. Control: caller_id found in 91 and 5 files. No emergency call path.",
+      "change": "SAME"
+     },
+     {
+      "name": "Change log",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "GET /api/audit/log is live (401 with no login).",
+      "missing": "GET /api/audit/timeline is 404 ('Cannot GET'), and auditRoute.js has only /log.",
+      "change": "SAME"
+     },
+     {
+      "name": "API keys / webhooks",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "Not real.",
+      "missing": "The 'API key' is the user's ID in the query string. With only that, GET /api/zapier/v1/trigger/sms/send sends an SMS and /trigger/contact/create writes a contact, with no login. The shared Client Secret is unchanged (frontend unchanged). No webhooks.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "ppl",
+    "name": "People and Groups",
+    "ready": 55,
+    "purpose": "Admins add, invite, edit, suspend and remove people, give extensions, make groups and see presence. Each person edits only their own profile.",
+    "why": "Nothing changed here on 96 since yesterday. Day-to-day admin work is still checked by the server. The D-1 hole is still open: the settings route accepts key 'settings' and writes whatever the person sends into their own record, including role and admin scope. The file is byte-identical to the unpatched version.",
+    "short": "Unchanged. D-1 is still open on 96 (file byte-identical to before the fix). No CSV import. Extensions fixed after creation.",
+    "group": "product",
+    "p0": [
+     "Deploy the D-1 fix (Stage-1 package)"
+    ],
+    "p1": [
+     "Paging past 500 people",
+     "Editable extensions",
+     "Presence sends only its own field",
+     "CSV import"
+    ],
+    "features": [
+     {
+      "name": "Users list",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Wired and permission-checked.",
+      "missing": "Loads at most 500 people and filters in the browser.",
+      "change": "SAME"
+     },
+     {
+      "name": "Add / invite / resend",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Admin-guarded: /invite/resend and /invite/pending carry RequireAdminRole.",
+      "missing": "'Add' button shown by role name. Invite email arrival not proven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Suspend / reactivate / sign-out / remove",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Server checks role and reach.",
+      "missing": "Bulk actions send one request per person.",
+      "change": "SAME"
+     },
+     {
+      "name": "Edit user",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Wired.",
+      "missing": "D-1 is open. /update-user-setting allows key 'settings', and the handler does User.update({[key]: value}) on the caller's own row. UserController.js md5 56b9c667... is the pre-fix hash. No MCM_SETTINGS_PRIVILEGE_V1 marker anywhere in dist (control: INBOX_ADMIN_V1 found).",
+      "change": "SAME"
+     },
+     {
+      "name": "Extension assignment",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Set at creation.",
+      "missing": "Can't be changed afterwards.",
+      "change": "SAME"
+     },
+     {
+      "name": "Departments / groups",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Wired.",
+      "missing": "Screen shows at most 200 groups.",
+      "change": "SAME"
+     },
+     {
+      "name": "Own profile",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Only named fields can change.",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Presence (Available / Busy / DND)",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Works.",
+      "missing": "Status change re-sends the whole user record.",
+      "change": "SAME"
+     },
+     {
+      "name": "CSV bulk import",
+      "fe": 0,
+      "be": 25,
+      "w": 1,
+      "state": "Missing.",
+      "missing": "No import screen, no working backend.",
+      "change": "SAME"
+     },
+     {
+      "name": "SCIM directory sync",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Live routes, hashed token.",
+      "missing": "Token made in the browser. Not tested with Okta or Azure AD.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "rbac",
+    "name": "Role-based access",
+    "ready": 35,
+    "purpose": "Built-in roles (Owner, Admin, Supervisor, Agent) plus custom roles, with the server refusing anything a role may not do: own company only, own reach only, never raising your own access.",
+    "why": "None of the three Stage-1 security fixes is on 96. Their markers are absent, the helper and guard files do not exist, and 3 of the 4 target files are byte-identical to the unpatched version. The server-wide permission switch is 'enforce', but four routers (sites, DIDs, contacts, call queues) hard-code report mode, so those checks only log.",
+    "short": "Unchanged. All 3 Stage-1 fixes are still missing on 96. Four routers hard-code report mode.",
+    "group": "product",
+    "p0": [
+     "Re-cut the Stage-1 package for the changed AuthController.js, then deploy it with your yes",
+     "Location writes to enforce mode (remove hard-coded report mode)"
+    ],
+    "p1": [
+     "One permission-driven way to hide menus",
+     "Narrow lists by reach",
+     "Ownership guards on recordings, voicemail and monitoring",
+     "Decide report vs enforce for did/contact/callQueue routers"
+    ],
+    "features": [
+     {
+      "name": "Built-in and custom roles",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Wired. Only admins create roles.",
+      "missing": "The main roles table on 96 has ADMIN, AGENT, MANAGER and SUB-ADMIN, with no Supervisor row. Custom-role editor not tested in a browser.",
+      "change": "SAME"
+     },
+     {
+      "name": "Server checks permissions",
+      "fe": 50,
+      "be": 50,
+      "w": 2,
+      "state": "RequirePermission is used 39 times in 12 routers, and RequireAdminRole 31 times. PERMISSION_ENFORCE=enforce.",
+      "missing": "siteRoute, didRoute, contactRoute and callQueueRoute hard-code {mode:'report'}. Example: a SUB-ADMIN was let through on POST /api/did/call-forwarding at 08:54 and 08:58 today and only logged. Menus are still hidden only in the browser.",
+      "change": "SAME"
+     },
+     {
+      "name": "Assign role",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Admin-guarded.",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Reach (admin scope)",
+      "fe": 50,
+      "be": 50,
+      "w": 2,
+      "state": "Enforced on actions against people.",
+      "missing": "Lists not narrowed to the admin's reach.",
+      "change": "SAME"
+     },
+     {
+      "name": "Stage-1 security fixes",
+      "fe": null,
+      "be": 0,
+      "w": 2,
+      "state": "All 3 still missing on 96. Checked 12:33-12:35 UTC: 0 files hold MCM_SETTINGS_PRIVILEGE_V1, MCM_LOGOUT_PRIVILEGE_GATE_V1 or MCM_COMPANY_SETTINGS_READ_GUARD_V1 (control: MCM_POLICYREAD_V1 and INBOX_ADMIN_V1 found). helpers/settingsPrivilege.js and middlewares/CompanySettingsReadGuard.js are absent.",
+      "missing": "Deploy package c677ff28 with your yes. Its patchers pin input md5s; 3 of 4 still match, but AuthController.js is now 39501334... (changed 25 Sep 16:04 for the master code, no .bak). The package will refuse it and must be re-cut first.",
+      "change": "SAME"
+     },
+     {
+      "name": "Company isolation",
+      "fe": null,
+      "be": 50,
+      "w": 2,
+      "state": "User detail is filtered by company.",
+      "missing": "Logout still takes user_uuid from the request body with no company or ownership check (AuthController.logout, 96).",
+      "change": "SAME"
+     },
+     {
+      "name": "Per-record ownership",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Missing.",
+      "missing": "No ownership checks on recordings, voicemail or live monitoring.",
+      "change": "SAME"
+     },
+     {
+      "name": "Prototype v2 layers",
+      "fe": 0,
+      "be": 25,
+      "w": 1,
+      "state": "Design only.",
+      "missing": "Conditions, locks, sharing limits and the access checker are only a prototype.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "pbx",
+    "name": "Phone PBX",
+    "ready": 35,
+    "purpose": "Calls to a company number ring the right person, queue or menu. Staff call from the browser or a desk phone. Voicemail, recordings, call history, hours, blocking and a working 911. These are basic in RingCentral, Dialpad and Aircall.",
+    "why": "Big step up since yesterday: call history fills again every minute, recordings upload, and real outside calls from DIDWW reached 96 and were answered in a queue. But every call that goes into a phone menu (IVR) is hung up at once because the menu-config service on port 9012 is not running, and there is still no 911. Those two keep it far from sellable.",
+    "short": "Call history and recordings now work, outside calls proven. Phone menus are broken (callers cut off instantly). Still no 911.",
+    "group": "product",
+    "p0": [
+     "Phone menus: start the :9012 menu-config service - every call into an IVR is hung up instantly (proven 26 Sep 06:13)",
+     "911 as its own package",
+     "DIDWW API key on 96"
+    ],
+    "p1": [
+     "Post-call transcript route + ffmpeg",
+     "esl-manager for live transcription",
+     "call-manager-api reachable from the internet on ports 9004 and 45334 - firewall it",
+     "A hard-coded wholesale API key sits in default-api DidwwService.js and points at localhost:9000 (the dialplan service) - remove",
+     "Failure prompts",
+     "Recording policy decision",
+     "History marks failed calls as SUCCESS",
+     "campaign-api out-of-memory crash"
+    ],
+    "features": [
+     {
+      "name": "Web softphone",
+      "fe": 75,
+      "be": 100,
+      "w": 2,
+      "state": "4 browser phones registered at 12:40 UTC. Since 25 Sep 12:00, 53 answered legs had audio packets both ways, average call quality (MOS) 4.38.",
+      "missing": "5 answered legs had one-way or no audio - find out why. A person has not signed off audio by ear.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Desk phones / SIP sign-in",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "All 4 registrations are browser phones (JsSIP).",
+      "missing": "No real desk phone (Yealink, Poly) tested on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Extensions / directory",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Running (pm2 fs-directory-manager since 25 Sep 18:48).",
+      "missing": "A few database access-denied errors (MySQL 1045) in the router log on 25/26 Sep; confirm none now.",
+      "change": "SAME"
+     },
+     {
+      "name": "Inbound call routing",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Proven: 8 calls from the DIDWW carrier (46.19.212.14 / 46.19.209.14, 'DIDWW SBC node') reached 104.131.68.96 on 25 Sep, 7 answered, into a queue. 38 inbound rows since 25 Sep 12:00.",
+      "missing": "None on 26 Sep yet. Menus (IVR) as a destination are broken (see below).",
+      "change": "BETTER"
+     },
+     {
+      "name": "Outbound calling",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "71 outbound calls since 25 Sep 12:00, all via 'Ucaas Callcenter' (38.147.130.91); 114 rows marked answered.",
+      "missing": "No caller-ID name. 16 calls had a chosen display number refused (not one of the company's numbers) - check that is correct.",
+      "change": "SAME"
+     },
+     {
+      "name": "IVR / auto-attendant",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "BROKEN. :9012 menu-config service not running; the config shim logs 'upstream unreachable'. Call at 26 Sep 06:13:16 forwarded to a menu: FreeSWITCH 'Open of ivr.conf failed', hung up in 0 s. 47 menus exist.",
+      "missing": "Run the :9012 menu-config service (or serve ivr.conf another way), then prove a real call through a menu. Every menu call currently drops.",
+      "change": "WORSE"
+     },
+     {
+      "name": "Ring groups",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Router reads them.",
+      "missing": "Not tested with a real call on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Call queues / agents",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Outside DIDWW calls answered in a queue on 25 Sep. No 'is not allowed' save errors in campaign-api logs.",
+      "missing": "campaign-api ran out of memory and crashed at 26 Sep 11:58 (785 lifetime restarts). Ring strategy (CM-2) not re-checked.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Forward / transfer / hold / park",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Router log shows forward-all, transfer fallback and park pickup decisions since 25 Sep.",
+      "missing": "Not proven end-to-end with a person on each leg.",
+      "change": "SAME"
+     },
+     {
+      "name": "Conference",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Router has no 'conference' step (0 matches in dialplan_service.py).",
+      "missing": "No 3-way calling from the app proven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Voicemail",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Upload works: the one voicemail since yesterday (25 Sep 13:11) was uploaded by recording-upload at 18:28.",
+      "missing": "Its transcript/email step failed (HTTP 404). The /api/internal/voicemail-process route now exists in code, but no voicemail has been processed since - unproven.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Call recording",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "recording-upload.timer runs every 5 min; 25 recordings 'stored and linked' since 25 Sep 12:00, newest 26 Sep 09:08, 0 failures.",
+      "missing": "recording_duration saved as 0. Playback in the app not checked by me. Policy: 47 of 65 calls resolved 'record off' (your decision).",
+      "change": "BETTER"
+     },
+     {
+      "name": "Caller ID",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Numbers present; site caller-ID rules applied 18 times.",
+      "missing": "caller_id_name empty on all 69 numbers. No carrier CNAM.",
+      "change": "SAME"
+     },
+     {
+      "name": "Business-hours routing",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "15 'outside opening hours' decisions logged 26 Sep 07:42-08:46.",
+      "missing": "All 15 were queue numbers with no closed-hours destination, so they rang through. Set closed-hours targets or tell customers.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Blocked numbers",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Company and person lists in the router.",
+      "missing": "No blocked-call event logged; not proven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Country blocking",
+      "fe": 0,
+      "be": 25,
+      "w": 1,
+      "state": "Missing.",
+      "missing": "No screen, and no country-block logic in the router.",
+      "change": "SAME"
+     },
+     {
+      "name": "Call history / CDR",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "FIXED: cdr-ingest.timer every 60 s. 273 CDR files processed since 25 Sep 12:00, 0 poison; 202 call_history rows dated 26 Sep; newest call 10:00:37 UTC (checked 12:33).",
+      "missing": "A menu call that failed instantly was recorded as status SUCCESS - failures can look like success in history.",
+      "change": "FIXED"
+     },
+     {
+      "name": "Live transcription",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "mod_audio_stream now loaded (since 25 Sep 14:58).",
+      "missing": "esl-manager (the only code that starts the audio stream) is still not running, so no live transcript.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Post-call transcript",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "Every recording's transcript step fails: /api/internal/call-transcribe returns 404, and ffmpeg is not installed on 96.",
+      "missing": "Add the route and ffmpeg, then prove one transcript.",
+      "change": "NEW"
+     },
+     {
+      "name": "Emergency 911 / 112",
+      "fe": 0,
+      "be": 0,
+      "w": 2,
+      "state": "No emergency path. 0 matches for 911/933/112/emergency in the router and kamailio.cfg (same grep finds other numbers, so it works).",
+      "missing": "Everything: emergency routing, E911 address with the carrier, delivery to the emergency centre.",
+      "change": "SAME"
+     },
+     {
+      "name": "Carrier trunk / DIDWW",
+      "fe": 25,
+      "be": 50,
+      "w": 1,
+      "state": "Voice trunk proven (DIDWW calls arrive). DIDWW API: no DIDWW_API_KEY or DIDWW_API_URL in default-api .env or the running process; api.didww.com returns 401.",
+      "missing": "Configure the DIDWW API key on 96. No carrier health screen.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Failure prompts",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "No failure-prompt set in /etc/freeswitch/sounds/mcm (only recording and queue sounds). Router plays only stock 'I'm sorry' in 2 places.",
+      "missing": "The custom per-cause prompts and the router code to play them.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "num",
+    "name": "Numbers",
+    "ready": 40,
+    "purpose": "Buy or port numbers, point each one at a person, queue, menu or AI, with caller-ID name, 10DLC texting registration, address records, and clean renewal and release.",
+    "why": "The numbers you have work, outside calls now reach them, and the renewal job ran for real today. But 96 has no DIDWW API key at all, so you can't restock, verify addresses or release numbers to the supplier, and there is still no porting, caller-ID name or 10DLC campaign.",
+    "short": "46 numbers work and renew. No DIDWW API key on 96: no restock or address checks. No porting, CNAM or 10DLC campaigns.",
+    "group": "product",
+    "p0": [
+     "DIDWW API key on 96",
+     "Phone menus as a number destination (menu service down)"
+    ],
+    "p1": [
+     "Porting",
+     "Address verification",
+     "10DLC campaigns",
+     "Caller-ID names"
+    ],
+    "features": [
+     {
+      "name": "Search / buy (stock only)",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "20 numbers on the shelf (10 US local, 10 US toll-free). Inventory unchanged since 18 Sep.",
+      "missing": "Restocking needs the DIDWW API, which has no key on 96. Toll-free visibility and per-country cost not re-checked.",
+      "change": "SAME"
+     },
+     {
+      "name": "Assign to user / queue / IVR / AI",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "46 active numbers; 45 have routing set.",
+      "missing": "1 active number has no routing. Numbers routed to a menu drop callers until the menu service is fixed.",
+      "change": "SAME"
+     },
+     {
+      "name": "Porting",
+      "fe": 25,
+      "be": 0,
+      "w": 1,
+      "state": "No porting routes in any service on 96.",
+      "missing": "Port request, LOA, status tracking.",
+      "change": "SAME"
+     },
+     {
+      "name": "Lifecycle / expiry / renewal",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Renewal job proven: didPlanRenewalCron renewed 1 number at 26 Sep 00:10. 0 overdue, 5 due by 3 Oct. Cleanup cron ran 02:30.",
+      "missing": "Release back to the supplier can't work without the DIDWW API key.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Caller-ID name (CNAM)",
+      "fe": 25,
+      "be": 0,
+      "w": 1,
+      "state": "caller_id_name empty on all 69 numbers.",
+      "missing": "No carrier connection to set it.",
+      "change": "SAME"
+     },
+     {
+      "name": "10DLC / SMS registration",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "5 brands; 0 10DLC campaigns (Mongo campaign_brands = 0).",
+      "missing": "Register campaigns, or US carriers will filter SMS.",
+      "change": "SAME"
+     },
+     {
+      "name": "Address verification",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "All 46 active numbers 'awaiting'. did_address_verifications and identity_address both empty.",
+      "missing": "Submit address records (needs the DIDWW API).",
+      "change": "SAME"
+     },
+     {
+      "name": "Super-admin inventory",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Inventory routes (list/available/claim/hold/release/levels/options) present; admin bundle references them.",
+      "missing": "Screen not checked. The restock script isn't on 96.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "camp",
+    "name": "Campaigns (outbound dialler)",
+    "ready": 30,
+    "purpose": "Upload a list, choose preview, progressive or predictive, connect answered calls to free agents, record outcomes, and respect do-not-call, retries and legal limits.",
+    "why": "Preview dialling still works, and that is most of the score. Nothing in campaign-api's code changed since 25 Sep 12:32: the 11:59 restart today was a crash (out of memory), not a fix. Queue saves are still being refused for real users today (14 of 18). The server-side dialler is running, but its calls never reach the switch.",
+    "short": "Preview works. Automatic dialling runs but its calls reach nobody. Queue saves refused 14 of 18 today. campaign-api crashed out of memory at 11:58.",
+    "group": "product",
+    "p0": [
+     "Queue-save fix applied on 96 (14 of 18 saves refused today)",
+     "Something that actually places dialler calls (esl-manager or a replacement) + one proven progressive call; until then turn the engine off or limit it to preview, because it holds agents for nothing",
+     "campaign-api out-of-memory crash: find the leak",
+     "Until then: preview mode only"
+    ],
+    "p1": [
+     "CM-1 wait budget",
+     "CM-2 ring-all",
+     "CM-3 abandon count",
+     "CM-6/7 refresh and state",
+     "Permission on queue save",
+     "Disposition summary routes (or hide Disposition Logs)",
+     "Login on /api/campaign/user/context",
+     "Real national do-not-call registry"
+    ],
+    "features": [
+     {
+      "name": "Create / edit / schedule / start / pause",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Unchanged code. Campaigns restart on their calling hours (log lines 26 Sep 04:30 and 07:45 UTC).",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Lead lists and import",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Upload and groups work.",
+      "missing": "The customer can't map their own column names (CM-17).",
+      "change": "SAME"
+     },
+     {
+      "name": "Preview dialling",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "The browser places the call. Code unchanged.",
+      "missing": "Not watched on 96 today. A page refresh loses progress.",
+      "change": "SAME"
+     },
+     {
+      "name": "Progressive / predictive",
+      "fe": 50,
+      "be": 25,
+      "w": 2,
+      "state": "The dialler inside campaign-api is on (DIALER_ENGINE_ENABLED=true, DRY_RUN=false). It holds an agent, then publishes the call on NATS subject <code>campaign-system-events-response</code>. Nothing subscribes to that subject (NATS connection list, 12:36 UTC), and esl-manager is not running (/opt/esl-manager exists, not in pm2). The call IDs it logged are absent from the FreeSWITCH log (0 hits; a real channel ID from today: 345 hits).",
+      "missing": "Something must place the call on the switch (esl-manager or a replacement), plus one proven progressive call. Side effect today: agent 1000 is held for 40 s about every 10 minutes for calls that never happen. CM-1, CM-2, abandon-rate control still open.",
+      "change": "SAME"
+     },
+     {
+      "name": "Machine detection",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Setting is passed into the dialler's call message.",
+      "missing": "The call is never placed, so it never switches on.",
+      "change": "SAME"
+     },
+     {
+      "name": "Dispositions",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Saving works.",
+      "missing": "The disposition schema still accepts only name and description. No 'end lead' or 'add to do-not-call' fields in campaign-api.",
+      "change": "SAME"
+     },
+     {
+      "name": "Retries and attempt caps",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Per-campaign cap (<code>max_attempt_per_record</code>).",
+      "missing": "No cap across campaigns: no marker in the code.",
+      "change": "SAME"
+     },
+     {
+      "name": "Do-not-call",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Checked before dialling. A <code>dnc/sync-ftc</code> route exists.",
+      "missing": "That route imports the FTC's complaint data (the numbers of companies people complained about), not the National Do-Not-Call Registry. It has never been called (0 requests on 25 and 26 Sep). You can't add a number from Leads.",
+      "change": "SAME"
+     },
+     {
+      "name": "Wrap-up and preview timers",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Stored and reported.",
+      "missing": "Hard-coded 30-second waits elsewhere in the agent flow.",
+      "change": "SAME"
+     },
+     {
+      "name": "Agent campaign screen",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Places calls. Frontend unchanged since 24 Sep 12:52.",
+      "missing": "A refresh loses the run (CM-6). Agents aren't told when a campaign changes state (CM-7). Three overlapping screens.",
+      "change": "SAME"
+     },
+     {
+      "name": "Campaign reports",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Screens exist. The deployed website still calls <code>campaign/disposition/summary</code>, <code>general-summary</code> and <code>general-single-summary</code>.",
+      "missing": "Those three routes are commented out in default-api's campaignRoute.js on 96 (lines 93-95), and campaign-api has no such routes. Abandon figure still wrong (CM-3).",
+      "change": "SAME"
+     },
+     {
+      "name": "Queue save",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "Not fixed. The member schema still has no <code>display_name</code>. 266 of 279 queues carry it. Today, 14 of 18 real saves were refused with <code>\"members[0].display_name\" is not allowed</code> (campaign-api requests log, 06:20 to 09:56 UTC).",
+      "missing": "Apply the fix that exists on 215 (commit c3cc5477, not applied) to 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Queue create permission",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Login only. The permission-checking line in callQueueRoute.js is inside a comment.",
+      "missing": "Add a permission check on <code>/api/call-queue/save</code>.",
+      "change": "SAME"
+     },
+     {
+      "name": "campaign-api stability",
+      "fe": null,
+      "be": 50,
+      "w": 2,
+      "state": "Crashed at 11:58 UTC today: JavaScript heap out of memory at about 3.9 GB after about 22 hours up. pm2 restarted it. At 12:33 and 12:46 it was using 205 MB.",
+      "missing": "Find the memory leak. Add a memory limit and restart alert. Until then, the dialler, duty and live board all stop with it.",
+      "change": "NEW"
+     },
+     {
+      "name": "No-login user lookup",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "<code>POST /api/campaign/user/context</code> needs no login. It returns any user's company, role, name, extension, caller ID and domain for a user ID. The code only reads. Probe with an empty body at 12:43 UTC: 422 'user_uuid is required'. Control <code>/api/campaign/list</code>: 401.",
+      "missing": "Add a login or an internal service secret.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "cc",
+    "name": "Contact Centre / Agent desk",
+    "ready": 30,
+    "purpose": "Agents sign in, take breaks and take queue calls. Supervisors see live queues, can listen, whisper or join a call, and read honest KPIs.",
+    "why": "Agent sign-in and breaks are real, and today an idle sign-out setting was connected (default-api 09:54). Supervisors still can't see or listen to live calls. The live-call table's newest row is from 24 Sep, while the switch handled 230 channels today. Listen, whisper and barge still go to a service that isn't running.",
+    "short": "Duty and breaks live, idle sign-out now wired (not yet used). Wallboard empty (newest live row 24 Sep). Listen/whisper/barge get no answer.",
+    "group": "product",
+    "p0": [
+     "A running call manager (esl-manager or a replacement) + proven listen/whisper/barge + a live board showing today's calls",
+     "Queue-save fix",
+     "Supervisor-only role check on call-monitor"
+    ],
+    "p1": [
+     "Honest Utilization",
+     "Show 'report failed' instead of zeros",
+     "Occupancy that counts all calls",
+     "Clear stale live_calls rows",
+     "Resolve duplicate duty rows"
+    ],
+    "features": [
+     {
+      "name": "Agent states: available / break / sign-in",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Live. New today: <code>/api/call-queue/agent/duty/idle-settings</code> forwards to campaign-api (default-api patch 09:54, process started 09:54:01). The deployed website calls it. The idle sweep runs every 2 minutes.",
+      "missing": "Break limits aren't enforced. No check against the shift schedule. Idle sign-out has not been switched on by any company yet (0 requests today). 94 'rows disagree' duty warnings: some agents have several on/off rows.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Supervisor view / wallboard",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "The live_calls writer runs inside campaign-api, but it only hears esl-manager events, and esl-manager is not running. live_calls holds 10 rows, the newest dated 24 Sep 13:22. FreeSWITCH logged 230 new channels today.",
+      "missing": "Something must publish callcenter.* call events (esl-manager), then prove the board with a real call. The old rows are not being cleared (the 48-hour TTL is on created_at, and the writer's own index was never made).",
+      "change": "SAME"
+     },
+     {
+      "name": "Listen / whisper / barge",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "socket-api now takes the tenant and supervisor extension from the login token (code dated 25 Sep 09:06), so one company can't target another company's call. It sends <code>callcenter.monitor</code> and waits for an answer. Nothing answers (esl-manager down), so the user gets 'call manager did not answer'.",
+      "missing": "A running call manager, and one proven listen/whisper/barge on a real call. No role check: any signed-in user in the company can ask to listen.",
+      "change": "SAME"
+     },
+     {
+      "name": "Queues from the agent side",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Routing works.",
+      "missing": "Queue edits refused (14 of 18 today). Every agent rings at once (CM-2).",
+      "change": "SAME"
+     },
+     {
+      "name": "Occupancy / Utilization",
+      "fe": 25,
+      "be": 50,
+      "w": 1,
+      "state": "Fake figure. Frontend unchanged since 24 Sep.",
+      "missing": "A real percentage, and occupancy that counts all calls, not only campaign talk time.",
+      "change": "SAME"
+     },
+     {
+      "name": "Performance KPIs",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Partly real.",
+      "missing": "Failed reports show zeros. 11 of 26 KPIs have nothing behind them.",
+      "change": "SAME"
+     },
+     {
+      "name": "Coaching",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Screens and routes exist.",
+      "missing": "Never used. No scorecards.",
+      "change": "SAME"
+     },
+     {
+      "name": "Workforce (schedules, time off)",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Schedule, time-off and coverage routes exist in campaign-api.",
+      "missing": "No forecasting, no adherence tracking, no intraday view.",
+      "change": "SAME"
+     },
+     {
+      "name": "Queue wrap-up codes",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Saved.",
+      "missing": "No report reads them back.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "crm",
+    "name": "CRM and integrations",
+    "ready": 35,
+    "purpose": "Keep contacts and history, connect to HubSpot, Salesforce, Zoho and Pipedrive, show who's calling, and log calls automatically, without one company ever touching another company's CRM.",
+    "why": "Up from 20: the three public CRM routes now need a login (patched 25 Sep 18:40, running since 26 Sep 09:54; a GET without login now gets 401). It's still held back because CRM tokens are stored readable, incoming CRM webhooks are not checked, and the CRM service believes whatever company it is told in the request headers.",
+    "short": "The 3 public routes are fixed (401 without login). Tokens still stored readable. Webhooks unchecked. Composio key still empty.",
+    "group": "product",
+    "p0": [
+     "Encrypt CRM tokens",
+     "Service secret for crm-integration-api"
+    ],
+    "p1": [
+     "Webhook signatures",
+     "Honest Zapier labels",
+     "Extension source into git",
+     "Composio key or hide the feature"
+    ],
+    "features": [
+     {
+      "name": "Contacts module",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Routes live. contact-api restarted 25 Sep 16:10.",
+      "missing": "Not tested in a browser on 96. Large imports not tested.",
+      "change": "SAME"
+     },
+     {
+      "name": "Activity timeline",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Routes and screen exist.",
+      "missing": "Not used yet.",
+      "change": "SAME"
+     },
+     {
+      "name": "CRM sign-in connections",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Stored tokens for EspoCRM, Odoo, Zoho and HubSpot. The newest are Zoho and HubSpot, 23 Sep.",
+      "missing": "No signature check on the HubSpot, Salesforce, Zoho or Pipedrive webhooks (0 HMAC or signature code in default-api or crm-integration-api). Most providers never tested start to finish.",
+      "change": "SAME"
+     },
+     {
+      "name": "EspoCRM / Odoo connectors",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Running (3 restarts each).",
+      "missing": "Not tested with a real CRM.",
+      "change": "SAME"
+     },
+     {
+      "name": "Composio (AI acting on CRMs)",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "COMPOSIO_API_KEY is empty (checked 12:45 UTC).",
+      "missing": "Nothing works until an API key is set.",
+      "change": "SAME"
+     },
+     {
+      "name": "Click-to-call, screen pop, call logging",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "The call-log route now needs a login (code). Server-dialled calls never happen (see Campaigns).",
+      "missing": "Thin screen pop on server-dialled calls (CM-22). Not proven live with a real CRM.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Token storage and route security",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "FIXED: <code>/api/crm/create-call-log</code>, <code>/logs</code> and <code>/logs/delete</code> now carry AuthMiddleware (crmRoute.js 25 Sep 18:40; process started 26 Sep 09:54). <code>GET /api/crm/logs</code> without login: 401 at 12:37 UTC, the same as the control <code>/is-connected</code>. Still open: tokens stored readable (Zoho token has its plain provider prefix; no encryption code in crm-integration-api). crm-integration-api trusts x-tenant-company_uuid headers with no secret; the firewall blocks port 3012 from the internet (tested from 215; control port 9004 answered).",
+      "missing": "Encrypt the stored tokens. Add a service secret between default-api and crm-integration-api.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Zapier / webhooks",
+      "fe": 25,
+      "be": 0,
+      "w": 1,
+      "state": "Missing. The deployed website (built 24 Sep) still mentions Zapier in 210 files.",
+      "missing": "No public API, no webhooks, no Zapier app. The pricing page wrongly says it's live.",
+      "change": "SAME"
+     },
+     {
+      "name": "Chrome extension",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "v2.4.0 published.",
+      "missing": "Source is in no git repository.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "inbox",
+    "name": "Inbox (SMS, WhatsApp, chat)",
+    "ready": 30,
+    "purpose": "One place where agents answer SMS, WhatsApp, web chat and team chat, each linked to the right contact.",
+    "why": "Team chat and web chat work. But the SMS side of the inbox fails every time: sms-api refuses all 50 requests default-api sent it on 25 and 26 Sep with 401 'Unauthorized internal request'. The contact link is still missing (17 calls got 404 today).",
+    "short": "Team chat works. Every SMS inbox call fails (401). Contact find-or-create still 404.",
+    "group": "product",
+    "p0": [
+     "Fix the default-api to sms-api secret so the SMS inbox loads",
+     "Contact link (find-or-create) on 96"
+    ],
+    "p1": [
+     "WhatsApp templates",
+     "Admin screens"
+    ],
+    "features": [
+     {
+      "name": "SMS conversations",
+      "fe": 75,
+      "be": 0,
+      "w": 2,
+      "state": "Broken. Every /api/v1/sms/omni-channel-list and did-list call gets 401: 50 of 50 non-404 answers in sms-api's request logs for 25 and 26 Sep. sms-api's SmsAuth demands a secret that default-api's SmsApiService never sends, and sms-api's .env has no PRIVATE_CALL_SECRET. The last SMS stored was 26 Aug.",
+      "missing": "Make default-api send the internal secret, and give sms-api the same secret. Then one real SMS round trip.",
+      "change": "WORSE"
+     },
+     {
+      "name": "Captain web-chat inbox",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Works on 215.",
+      "missing": "Runs on 215, not the live server. Its Postgres has no backup job.",
+      "change": "SAME"
+     },
+     {
+      "name": "inbox-api + SMPP/RCS admin",
+      "fe": 0,
+      "be": 50,
+      "w": 1,
+      "state": "https://inbox-api.mycountrymobile.com/health returns 200. The INBOX_ADMIN_V1 routes are in 96's default-api Admin router.",
+      "missing": "No admin screens in the main app.",
+      "change": "SAME"
+     },
+     {
+      "name": "Contact find-or-create",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "Still missing on 96. POST /api/internal/contact/find-or-create got 404 17 times today, and contact/upsert got 404 once (all from 167.71.242.252). 0 matches for find-or-create or INTERNAL_CONTACT_V1 in default-api/dist.",
+      "missing": "Port the INTERNAL_CONTACT_V1 routes to 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "WhatsApp",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "whatsapp_templates has 0 rows. No code on 96 reads the table. No webhook traffic since the log began (25 Sep 10:33).",
+      "missing": "Templates screen (not in the live build), then prove one webhook arrives.",
+      "change": "SAME"
+     },
+     {
+      "name": "Internal team chat",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Works. chat_messages last written 26 Sep 09:39 UTC, with 9 messages today.",
+      "missing": "A little more traffic to prove it at scale.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "ai",
+    "name": "AI: Voice and Chatbot",
+    "ready": 20,
+    "purpose": "AI receptionist on phone numbers, a website chat widget, answers from the customer's own documents, call summaries, reply suggestions and live agent help, all counted and billed.",
+    "why": "Two things moved: reply suggestions now answer live, and something now tries to transcribe each recording. The transcribe step fails every time, though, because the route it calls is missing on 96, so there are still no summaries. AI phone calls are still dead (no LiveKit on 96), and nothing on 96 can count AI use. Captain's billing checks get 404 and let the AI run anyway, so every AI reply is free.",
+    "short": "Reply suggestions work live. The transcribe trigger now runs but fails every time (404). AI calls still dead. The two new services on 96 are running but nothing uses them. No AI use is counted or billed.",
+    "group": "product",
+    "p0": [
+     "Install the call-transcribe route on 96 so the new trigger stops getting 404",
+     "Count every AI minute and reply on 96 (metering code plus the captain/* internal routes)",
+     "LiveKit and the SIP bridge for AI numbers on 96, with the agent pointed at them",
+     "Fix ai2 (502)"
+    ],
+    "p1": [
+     "Fix the port-8443 AI address",
+     "Copilot on 96",
+     "Back up Captain's Postgres on 215",
+     "Decide whether unified3-ai-service and chat-agent on 96 are needed, and route them or remove them"
+    ],
+    "features": [
+     {
+      "name": "AI phone calls",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "Still broken. On 96 nothing listens on 6060 or 7880. The switch sends AI numbers to 127.0.0.1:6060 because CAPTAIN_AI_SIP_URL is not set in the fs-xml-api process. The agent on 215 (livekit-agent-104, 726 restarts) keeps retrying 104.194.8.181:7880 and cannot connect.",
+      "missing": "Run LiveKit plus its SIP bridge on 96, or set CAPTAIN_AI_SIP_URL to a working one. Point the agent at it. Then one real call to an AI number.",
+      "change": "SAME"
+     },
+     {
+      "name": "Browser voice test",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "https://ai2.mycountrymobile.com still gives 502 (12:34 UTC). Captain's own test sessions on 215 run on LiveKit Cloud (rooms opened 05:48 and 07:35 today).",
+      "missing": "Fix ai2's origin, or move the unified screen onto the Captain/LiveKit Cloud path.",
+      "change": "SAME"
+     },
+     {
+      "name": "Chat widget + Captain assistants",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Captain on 215 answers. But it is not charged: every reply-check and reply-charge call to 96 gets 404 (about 100 on 25 and 26 Sep), and Captain's code lets the reply through when that happens.",
+      "missing": "Add the /api/internal/captain/* routes to 96's default-api. Back up Captain's Postgres (no backup job found on 215).",
+      "change": "SAME"
+     },
+     {
+      "name": "Knowledge base",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "The tables exist in all 84 tenant databases. PDF upload goes through ai2, which still gives 502.",
+      "missing": "Fix ai2 and prove one PDF upload gives answers drawn from that PDF.",
+      "change": "SAME"
+     },
+     {
+      "name": "In-app AI assistant",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Nobody used it today, so it could not be re-proven. The provider keys are in the database, not the .env.",
+      "missing": "Recheck the Azure fallback model name. Make the errors readable.",
+      "change": "SAME"
+     },
+     {
+      "name": "AI auto-replies (chat, SMS)",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "chat-api and sms-api still point at https://ai.mycountrymobile.com:8443. That address timed out at 12:34 UTC (curl 000). Port 443 on the same host answers 200.",
+      "missing": "Point these services at an AI address that answers, and prove one auto-reply works.",
+      "change": "SAME"
+     },
+     {
+      "name": "Transcription + call summaries",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "The trigger now exists: recording-upload.timer runs /opt/call-transcribe.py after it links each recording. Every attempt today failed. Most got 404, because /api/internal/call-transcribe is not in 96's default-api (the internal routes there are call-recording, voicemail-process, missed-call and alerts only). One got 413, and two were too long and were skipped. There are 0 ai_call_recaps since 24 Sep (485 in total, all from 181).",
+      "missing": "Install the call-transcribe route (backend-patches/call-transcribe/patch_call_transcribe_route.py) on 96, raise the body limit, and prove one recording gives a transcript and a summary.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Reply suggestions / summarize",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Works live. POST /api/ai/conversation/suggest-replies returned 200 seven times today (about 0.8 s, 165 to 251 bytes each) for office users.",
+      "missing": "Not counted: no ai_message_usage_events rows since 24 Sep, and 96's default-api has no code that writes them. Also prove one output is correct against a known input.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Live Copilot",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Dead. copilot-transcript-worker on 215 has logged nothing since 21 Sep. Nothing on 96 streams call audio to it.",
+      "missing": "Stream call audio from 96 to the worker and prove it on one live call.",
+      "change": "SAME"
+     },
+     {
+      "name": "AI billing / allowances",
+      "fe": 50,
+      "be": 0,
+      "w": 2,
+      "state": "Nothing is counted. 96's default-api has no code that writes ai_call_usage_events or ai_message_usage_events (grep: 0 files, while the suggest-replies route is found). Both tables have had no rows since 24 Sep (0 call minutes ever, 4 replies ever). Captain's call/check, reply-check and reply-charge get 404, and Captain lets the AI run anyway.",
+      "missing": "Port the metering code and the /api/internal/captain/* routes to 96. Decide whether a failed check should block the AI instead of allowing it. Prove one reply and one AI minute are counted against the plan.",
+      "change": "WORSE"
+     },
+     {
+      "name": "Composio agentic",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "COMPOSIO_API_KEY is empty in /var/www/prod/composio-connector/.env on 96. The connector itself runs.",
+      "missing": "Set the key, or hide the feature.",
+      "change": "SAME"
+     },
+     {
+      "name": "ai-central-consumer",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "Not on 96: no pm2 process and nothing listening on port 3035.",
+      "missing": "Deploy it, or take it off the claims list.",
+      "change": "SAME"
+     },
+     {
+      "name": "unified3-ai-service on 96 (new pm2)",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "Runs on port 4500 on 96 (started 25 Sep 19:00, after an earlier crash with 'dotenv' missing). / and /health both give 404. No nginx site routes to it, no service .env points at it, and nothing is connected to it.",
+      "missing": "Say what it is for, route to it, and prove one call through it. Until then it is idle code.",
+      "change": "NEW"
+     },
+     {
+      "name": "chat-agent on 96 (new pm2)",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "Runs on 127.0.0.1:8095 on 96, and /health returns ok. It is only on localhost, no nginx site routes to it, and nothing is connected to it. The embed routes (/embed/, /api/embed/session) cannot be reached from outside.",
+      "missing": "Route it through nginx (or remove it), and prove one widget chat reaches it.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "sms",
+    "name": "SMS and MMS | Fax",
+    "ready": 25,
+    "purpose": "Send and receive texts, obey STOP/START/HELP (US law), register 10DLC, bill per message, send and receive fax.",
+    "why": "Worse than we thought yesterday. On 96, every call from the website to sms-api, including send, inbound and 10DLC, is refused with 401, because the two services do not share the internal secret. sms-api on 96 has no fax routes at all. The STOP rule exists in code, but no text can reach it.",
+    "short": "Every SMS call is refused (401). Fax routes are missing in sms-api. The STOP code is there but no traffic can reach it. Templates and broadcast billing still not on 96.",
+    "group": "product",
+    "p0": [
+     "Fix the default-api to sms-api internal secret (every SMS, 10DLC and inbound call is 401)",
+     "One real SMS each way plus an inbound STOP on 96",
+     "DIDWW SMS webhook points at 96"
+    ],
+    "p1": [
+     "Fax routes in sms-api on 96",
+     "Broadcast billing",
+     "Templates",
+     "Audit MMS"
+    ],
+    "features": [
+     {
+      "name": "Send / receive SMS",
+      "fe": 75,
+      "be": 0,
+      "w": 2,
+      "state": "Broken. sms/send-didww, send-omni, send-otp and the inbound webhooks all sit behind SmsAuth in sms-api (24 of 31 sms routes). default-api sends no secret, so all 50 sms-api answers on 25 and 26 Sep that were not 404 were 401. sms_logs has 0 rows. The last SMS was 26 Aug. There were no inbound webhook hits on 96. The SQL host in sms-api's .env (a DigitalOcean managed MySQL) timed out when it started on 25 Sep 11:17.",
+      "missing": "Share the secret, fix sms-api's SQL host, point the DIDWW SMS webhook at 96, then one real SMS each way.",
+      "change": "WORSE"
+     },
+     {
+      "name": "STOP / START / HELP",
+      "fe": 50,
+      "be": 50,
+      "w": 2,
+      "state": "The rules exist in code (default-api lib/smsMessagingRules.js, and sms_optouts is used in sms-api). sms_optouts has 0 rows. No inbound text can reach the rules while sms-api refuses every request.",
+      "missing": "Fix SMS flow, then one real STOP. Add a screen that shows opted-out numbers.",
+      "change": "WORSE"
+     },
+     {
+      "name": "SMS templates",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "Not in the live build (the template chunk index-CIoc6zxt.js is not referenced by the live index-BbNwi1QR.js). sms_templates has 0 rows.",
+      "missing": "Deploy the screen and the API.",
+      "change": "SAME"
+     },
+     {
+      "name": "Broadcast + billing",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "The broadcast_billing_events table now exists on 96 (created 25 Sep 07:59) but has 0 rows. No code on 96 writes to it (grep: 0 files).",
+      "missing": "Install the billing code and prove one broadcast is charged.",
+      "change": "SAME"
+     },
+     {
+      "name": "10DLC brands and campaigns",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "brand/list and ten-dlc/brand-verified calls to sms-api get 401 (same cause as SMS).",
+      "missing": "Fix the secret, then show brands and campaigns load.",
+      "change": "WORSE"
+     },
+     {
+      "name": "Fax send / receive",
+      "fe": 75,
+      "be": 0,
+      "w": 1,
+      "state": "default-api's FaxController calls sms-api 'fax/send', but sms-api on 96 has no fax routes at all (0 matches). A send reserves the charge and then rolls it back. The last fax record is 7 Aug.",
+      "missing": "Install the sms-api fax patch (backend-patches/sms-api-fax) on 96, then one fax round trip.",
+      "change": "WORSE"
+     }
+    ]
+   },
+   {
+    "key": "notif",
+    "name": "Notifications (email, push)",
+    "ready": 55,
+    "purpose": "Reliable login codes and account emails, in-app notices, and phone push so mobile apps ring.",
+    "why": "Emails go out through SendGrid (99 sends today) and in-app notices are written, so the parts that matter most work. It's held back because iPhone calls still can't ring (no push service), the email backup settings are still missing, and queue-alert emails fail without anyone being told.",
+    "short": "Login email and in-app work. No iPhone call wake-up. Email backup settings still missing. Queue alerts fail silently.",
+    "group": "product",
+    "p0": [
+     "VoIP push, if iPhone users must get calls at launch"
+    ],
+    "p1": [
+     "Email backup settings (EMAIL_PROVIDER, key)",
+     "Queue-alert email template",
+     "One test push"
+    ],
+    "features": [
+     {
+      "name": "Email via SendGrid",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "99 sendGridEmail sends in notification-api's log today (last one 10:29 UTC). EMAIL_PROVIDER is still not in notification-api's .env, SENDGRID_SECRET is empty there (the key comes from the database), and the fallback SMTP is Gmail.",
+      "missing": "Set EMAIL_PROVIDER and a backup key. Prove one delivered email on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "In-app notifications",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Written: 3 notifications today, the last at 09:39 UTC (mycountrymobile_db.notifications).",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Mobile push (FCM)",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "The Firebase service-account file is on 96. No push was sent in today's log.",
+      "missing": "Prove one push arrives on a phone.",
+      "change": "SAME"
+     },
+     {
+      "name": "iPhone call wake-up (VoIP push)",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "VOIP_PUSH_API_URL=http://localhost in notification-api on 96. No service behind it.",
+      "missing": "A VoIP push service, if iPhone users must get calls at launch.",
+      "change": "SAME"
+     },
+     {
+      "name": "Admin notifications",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Stale. Last written 26 Aug.",
+      "missing": "Prove one admin notice on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Queue alert emails",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "queueMetricAlertsCron says 'Notified=1', but at the same second notification-api logs 'No template found in SENDGRID data object'. That happened 6 times today, so the alert email is not sent.",
+      "missing": "Add the SendGrid template, and make the cron count a failed send as failed.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "bill",
+    "name": "Billing (customer side)",
+    "ready": 35,
+    "purpose": "Pick a plan, pay by card, get honest invoices and a running balance, top up, and be charged correctly for minutes, numbers, SMS and AI. Only admins spend money.",
+    "why": "The nightly renewal job now demonstrably runs on 96 (16 rows at 00:10 UTC today), and call records now exist to price. But it charged nobody (every company had no card), calls are still not priced or charged, any logged-in user can still reach the spending routes, and the invoice-list filter hole is still in the live code.",
+    "short": "Renewal job ran on 96 (16 no-card rows, 0 Stripe charges). Calls still not priced. Permission and filter holes unchanged.",
+    "group": "product",
+    "p0": [
+     "Role check on the spending routes (C2): company-addon buy/cancel, plan change/extra storage, card, payment",
+     "Close BillingController.list filter-key hole (company_uuid can be overwritten)"
+    ],
+    "p1": [
+     "Enable usage meter (B1)",
+     "Install charger in dry-run",
+     "Stop nightly renewal of long-expired trials",
+     "Tie included-number renewal to plan payment",
+     "Prove Stripe webhook destination with the first real charge",
+     "Real invoices",
+     "Login on calculate-tax"
+    ],
+    "features": [
+     {
+      "name": "Plans / subscriptions / renewal",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "00:10 UTC run on 96 wrote 16 billings rows, all 'Renewal skipped - no card' (status Failed); no Stripe attempt was made.",
+      "missing": "A real card renewal on 96 is still unobserved. The job re-bills trials that expired on 11 Sep every night, adding a Failed line to those customers' history each time. No plan versions.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Stripe card add and charges",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Live keys set. payment_webhooks newest row 21 Sep 10:47 (before 96 went live); 0 rows since.",
+      "missing": "No Stripe charge or webhook has happened on 96 yet, so the webhook destination is still unproven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Invoices / statement",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "List of payments (billings table).",
+      "missing": "No real invoice (number, tax, PDF). The nightly Failed no-card rows will clutter it.",
+      "change": "SAME"
+     },
+     {
+      "name": "Credit balance and top-up",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Top-up exists. wallet_transaction on 96 = 0 rows.",
+      "missing": "Ledger empty; auto-recharge faults (double charge, per-user charge, $0 refill) not retested.",
+      "change": "SAME"
+     },
+     {
+      "name": "Usage metering and rating",
+      "fe": 50,
+      "be": 25,
+      "w": 2,
+      "state": "usage-meter.timer still disabled on 96, never run there (journal: no entries). usage_meter newest row 24 Sep 14:35 (copied data). 71 answered outbound calls today are unmetered.",
+      "missing": "Enable usage-meter.timer (fix B1); call data it needs is now flowing.",
+      "change": "SAME"
+     },
+     {
+      "name": "Credit charger (dry run)",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "Not on 96: no /opt/charge-ledger.py, no charge-ledger timer; charge_switch table present but 0 rows.",
+      "missing": "Install charger from metering branch in dry-run.",
+      "change": "SAME"
+     },
+     {
+      "name": "Per-minute / number / SMS / AI charges",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Numbers only. Calls never reduce credit.",
+      "missing": "Call, SMS and AI use not charged.",
+      "change": "SAME"
+     },
+     {
+      "name": "Trials and expiry",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "planInactive hourly job flips plan_status to EXPIRED (13 trial companies seen EXPIRED).",
+      "missing": "Expired trials are still picked up by the renewal job every night.",
+      "change": "SAME"
+     },
+     {
+      "name": "Billing permissions",
+      "fe": 50,
+      "be": 25,
+      "w": 2,
+      "state": "Unchanged (files dated 25 Sep 10:41). billing/company-addon/plan routes have only the login check; card/payment have a rate-limit guard, not a role check. BillingController.list still copies filter[].key into the WHERE clause.",
+      "missing": "Add RequirePermission / admin role to billingRoute, paymentRoute, cardRoute, companyAddonRoute, planRoute; whitelist filter keys so company_uuid cannot be overwritten.",
+      "change": "SAME"
+     },
+     {
+      "name": "Taxes",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Stripe Tax present. /api/plan/calculate-tax and /customize-plan still have no login middleware (code read).",
+      "missing": "Never used on 96; add login to calculate-tax.",
+      "change": "SAME"
+     },
+     {
+      "name": "Number renewal follows plan payment",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "At 00:10 company 4025c820's plan renewal was skipped (no card, row status Failed) but its plan-included number +12568081285 was renewed to 26 Oct 'at no charge' in the same run.",
+      "missing": "Number renewal runs before plan renewal and does not check the payment result; make it depend on the plan actually being paid.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "meet",
+    "name": "Meetings / Video / Calendar",
+    "ready": 55,
+    "purpose": "Schedule, invite, join in the browser, record, and sync with Google and Outlook.",
+    "why": "A video server now exists: Jitsi was installed on 96 and meet2 serves the meeting page, and the logs show a real two-person meeting at 05:02 UTC today where both people's media connected. The live website points at meet2. It loses points because anyone on the internet can open rooms on it, there is still no recorder, and no meeting has been held since the server was reconfigured at 06:43.",
+    "short": "Video meetings now join (2-person meeting connected 05:03 UTC). Open to anyone, no recorder, no calendar sync.",
+    "group": "product",
+    "p0": [],
+    "p1": [
+     "Token auth on meet2",
+     "Recorder",
+     "A fresh two-person test after the 06:43 reconfigure",
+     "Calendar sync"
+    ],
+    "features": [
+     {
+      "name": "Schedule meeting and invites",
+      "fe": 75,
+      "be": 100,
+      "w": 2,
+      "state": "Worked live yesterday; not re-created today (read-only audit).",
+      "missing": "Nothing needed for launch.",
+      "change": "SAME"
+     },
+     {
+      "name": "Join a video meeting",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "meet2 on 96 answers 200 (110,915-byte page), external_api.js 200. prosody/jicofo/jitsi-videobridge2 active since 06:43-06:44 UTC; jicofo has the bridge. jvb.log: room mcm_emmgcddjqx981166 at 05:03, 2 endpoints, ICE connected + DTLS done. Served app bundle index-BbNwi1QR.js contains meet2.",
+      "missing": "Not re-proven since the 06:43 restart (no conference logged after it). Server is anonymous: anyone can create rooms (no token auth).",
+      "change": "BETTER"
+     },
+     {
+      "name": "Meeting recordings",
+      "fe": 75,
+      "be": 25,
+      "w": 1,
+      "state": "No recorder: jibri not installed/inactive; hiddenDomain (recorder) not configured in meet2 config.js.",
+      "missing": "Install and wire a recorder (jibri) or hide the Record button.",
+      "change": "SAME"
+     },
+     {
+      "name": "Internal calendar / tasks",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "calendar-api online on 96.",
+      "missing": "Not tested in a browser on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Google / Outlook sync",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "calendar-api .env has Outlook CLIENT_ID/SECRET/redirect; no Google calendar keys.",
+      "missing": "Google keys; an Outlook connection never proven.",
+      "change": "SAME"
+     },
+     {
+      "name": "Meeting PIN / password",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Stored.",
+      "missing": "Not tested.",
+      "change": "SAME"
+     },
+     {
+      "name": "Video server access control",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "meet2 VirtualHost uses authentication = jitsi-anonymous; conference requests logged with token=false.",
+      "missing": "Switch to token (JWT) auth so only our app can open rooms.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "rep",
+    "name": "Reports and Analytics",
+    "ready": 60,
+    "purpose": "Every call, agent and queue performance, and scheduled reports, with real numbers and failures shown as failures.",
+    "why": "Call data is flowing again: cdr-ingest runs every minute on 96 and 202 calls from today are in the company databases, 14 with recordings attached. The report screens themselves are unchanged since 24 Sep, so the fake Utilization and 'zeros on failure' problems remain, and nothing was viewed logged in.",
+    "short": "Call data flowing again (202 calls today, newest 10:00 UTC). Screens unchanged: fake Utilization, zeros on failure.",
+    "group": "product",
+    "p0": [],
+    "p1": [
+     "Show 'report failed' instead of zeros",
+     "Fix Utilization"
+    ],
+    "features": [
+     {
+      "name": "Call history / call logs",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "cdr-ingest.timer every 60 s on 96; 1,061 runs since 25 Sep 18:24; last insert 10:03 UTC. 202 call_history rows dated today across 9 of 84 company DBs; newest start_stamp 10:00:37. Newest processed CDR file 10:03 matches, so no backlog.",
+      "missing": "Not viewed in the logged-in screen on 96. No calls since 10:03 so today's freshness after that is unknown-by-traffic, not a fault.",
+      "change": "BETTER"
+     },
+     {
+      "name": "CDR export",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Reads the same now-filling call_history.",
+      "missing": "Not exercised logged in.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Agent / queue performance",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Partly real. Frontend build unchanged since 24 Sep 12:52.",
+      "missing": "Fake Utilization, and failed reports show zeros.",
+      "change": "SAME"
+     },
+     {
+      "name": "Scheduled reports",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Runner wired into default-api cron (runDueScheduledReports). 0 schedules in any company. report_schedules exists in 25 of 84 DBs, but the repository creates it on first use, so that is not a defect (correction to yesterday).",
+      "missing": "Nobody has made a schedule; never run end-to-end.",
+      "change": "SAME"
+     },
+     {
+      "name": "Recording reports",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "recording-upload.timer every 5 min; ~15 recordings 'stored and linked' today (08:54-09:49 UTC); 14 of today's call_history rows carry recording_file.",
+      "missing": "Playback not tested logged in.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Analytics / call volume",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Same now-filling data source.",
+      "missing": "Not viewed logged in.",
+      "change": "BETTER"
+     }
+    ]
+   },
+   {
+    "key": "dash",
+    "name": "Dashboard",
+    "ready": 65,
+    "purpose": "The home screen: who's on the floor, queue state, today's missed and recent calls, and a setup checklist, all with true numbers.",
+    "why": "The call widgets read call_history, which is now filling on 96 (202 calls today, including 3 unanswered inbound), so today's numbers are no longer stuck at zero. The screen was not viewed logged in and it still shows 0 rather than 'not available' if data falls behind.",
+    "short": "Real widgets; call data now current. Not viewed logged in.",
+    "group": "product",
+    "p0": [],
+    "p1": [
+     "'Not available' instead of 0",
+     "Stale-data warning if cdr-ingest stops"
+    ],
+    "features": [
+     {
+      "name": "Live floor / queue widgets",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Real live feed (socket-presence-api online on 96).",
+      "missing": "Not viewed logged in on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Missed calls today / Recent calls",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Source data current: 29 inbound (26 answered) and 173 outbound today in call_history.",
+      "missing": "Not viewed logged in.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Setup / Operations",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Present.",
+      "missing": "Not viewed logged in on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Failure honesty",
+      "fe": 75,
+      "be": null,
+      "w": 1,
+      "state": "Shows failures. Frontend unchanged since 24 Sep.",
+      "missing": "Should say 'not available' when data is behind, instead of 0.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "mob",
+    "name": "Mobile app / Chrome extension / Desktop",
+    "ready": 35,
+    "purpose": "Take calls away from the desk (phone app) and click-to-call from CRMs (extension). Desktop is optional.",
+    "why": "Nothing changed: the newest mobile branch commit is 23 Sep and no extension or desktop work landed. The web app is the launch client, so this does not block launch.",
+    "short": "No change. Mobile source on a branch, extension source not in git, no desktop app.",
+    "group": "product",
+    "p0": [],
+    "p1": [
+     "Extension source into git",
+     "Android test build"
+    ],
+    "features": [
+     {
+      "name": "Mobile app (React Native)",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Branch mobile-app-v1, last commit 23 Sep.",
+      "missing": "No build, not in any store, never tested against 96. iPhone call push missing.",
+      "change": "SAME"
+     },
+     {
+      "name": "Chrome extension v2.4.0",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Published (not re-checked today).",
+      "missing": "Source in no git repository.",
+      "change": "SAME"
+     },
+     {
+      "name": "Desktop app",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Doesn't exist.",
+      "missing": "Everything. A Teams app zip exists.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "sa",
+    "name": "Super Admin",
+    "ready": 35,
+    "purpose": "Let the owner and a small staff team safely run the whole business: open, pause and close customers, set prices and plans, buy and hand out numbers, see who owes what and collect it, and see who did what.",
+    "why": "Two of yesterday's blockers are fixed and proven today: the fake-header trick no longer opens the console, and the database backup has now run twice with its log saying the off-box copy worked. The Master OTP API is back. It still can't be run safely by a team: everyone shares one admin login with no 2-step code and no action log, calls are still not rated, and the status page is still down.",
+    "short": "Allowlist fixed (proven). Backups running. Still one shared login, no 2-step, no action log, no call rating.",
+    "group": "product",
+    "p0": [
+     "Staff logins, each with a 2-step code",
+     "Admin action log",
+     "Suspend must stop all calls, including numbers routed to IVR, queue or AI (prove it with a real call)",
+     "Switch call rating on (usage-meter)"
+    ],
+    "p1": [
+     "Allowlist or 2-step on /api/admin/*",
+     "Backup restore test",
+     "Invoices and dunning",
+     "Fraud caps",
+     "Status page",
+     "Real per-country costs",
+     "Admin build from git",
+     "Install platform-api"
+    ],
+    "features": [
+     {
+      "name": "Admin login and session",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Password plus robot check plus lock-out on repeated failures (code on 96, Admin.js). No 2-step code anywhere in the login code or the served console.",
+      "missing": "A 2-step code for admins. Admin tokens are signed with the same JWT_SECRET as customer tokens (AdminMiddleware reads process.env.JWT_SECRET). The no-login get-meta-data route turned out to be public branding only (see Org settings), so it is no longer counted against this row.",
+      "change": "SAME"
+     },
+     {
+      "name": "Console IP allowlist",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "Proven fixed at 12:33 UTC: from a non-allowed address, the fake headers X-Forwarded-For, X-Real-IP, CF-Connecting-IP and True-Client-IP all get 403; from an allowed address (215, 134.119.214.215) the console gets 200. nginx on 96 now uses real_ip from Cloudflare ranges only and matches $remote_addr.",
+      "missing": "The admin API (api2 /api/admin/*) is not behind the allowlist: it answers 401 (not 403) from a non-allowed address, so a stolen admin password or token works from anywhere.",
+      "change": "FIXED"
+     },
+     {
+      "name": "Master OTP screen",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "GET /api/admin/otp/master now answers 401 (route exists and needs an admin login) instead of 404; control: an unknown admin route still 404s. The portal-access half is proven live: the console saved a new allowlist at 26 Sep 06:57 UTC, the generated nginx file on 96 carries it and nginx reloaded at 06:57:06.",
+      "missing": "Saving a master code not tested with a real admin login (robot check blocks scripts). Where the code is stored now was not re-read this session.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Admin staff accounts and roles",
+      "fe": 0,
+      "be": 25,
+      "w": 2,
+      "state": "The served console has no staff-account or admin-role screen ('staff' 0 hits in the bundle; control 'Suspend' 33 hits). The admins table has role and access_permissions columns, but no screen uses them. The allowlist file shows every save by the same account, admin@ucaas.com.",
+      "missing": "Separate staff logins with finance, support and read-only roles, and a screen to manage them. (Row count of the admins table not checked: database reads were blocked for this audit.)",
+      "change": "SAME"
+     },
+     {
+      "name": "Admin action log",
+      "fe": 0,
+      "be": 0,
+      "w": 2,
+      "state": "No action-log screen in the served console ('audit', 'Action log', 'activity-log' all 0 hits; control 'Suspend' 33).",
+      "missing": "A record of which admin changed prices, gave credit, suspended a company or logged in as a customer. The server-side search for such a log was blocked this session, so the back-end score is carried over from yesterday.",
+      "change": "SAME"
+     },
+     {
+      "name": "Company list / 360 view",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Route is admin-guarded (401 with no login at 12:35). Not retested behind a login.",
+      "missing": "A browser check on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Create company / provisioning",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "Route is admin-guarded. Not retested.",
+      "missing": "A failed step can't be resumed or undone. Deleted companies keep their databases.",
+      "change": "SAME"
+     },
+     {
+      "name": "Suspend / reactivate / delete",
+      "fe": 50,
+      "be": 50,
+      "w": 2,
+      "state": "Correction to yesterday: suspending a company (admin/company/action, EXPIRED) sets every user in it to INACTIVE and clears their devices. The phone directory on 96 refuses any user who is not ACTIVE, so their phones can't register or dial out, and calls to their extension go to the closed-hours route or voicemail. The router still never reads the company's plan_status.",
+      "missing": "Numbers pointing at an IVR, queue or AI agent will still answer for a suspended company. Reactivating sets every user back to ACTIVE, which undoes any person who was suspended on purpose. Not proven with a real call.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Log in as a customer",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Works (code read on 96). Records the customer's IP and device but not which admin did it.",
+      "missing": "A reason, a time limit, and the admin's name in a log.",
+      "change": "SAME"
+     },
+     {
+      "name": "Trial extension / change plan",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Actions exist and are admin-guarded.",
+      "missing": "Saves not tested on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Plans and packages",
+      "fe": 75,
+      "be": 75,
+      "w": 2,
+      "state": "Admin-guarded (401 no login). Not retested behind a login.",
+      "missing": "No versions, so editing a plan re-prices everyone on it.",
+      "change": "SAME"
+     },
+     {
+      "name": "Add-ons catalogue",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Screen is in the served console (11 hits). Note: the console was switched back to a 24 Sep build on 25 Sep 12:20, replacing a 25 Sep 10:56 build.",
+      "missing": "Browser check that the add-on fix is in the build now being served.",
+      "change": "SAME"
+     },
+     {
+      "name": "Feature toggles per company",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "Not proven that every service obeys them.",
+      "change": "SAME"
+     },
+     {
+      "name": "Number stock (DID inventory)",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "The restock script isn't on 96, and DIDWW refuses 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "DID cost per country",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "Real costs for the 56 countries instead of 1 / 0 / 1.",
+      "change": "SAME"
+     },
+     {
+      "name": "Carriers / trunks",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "Rate cards that exist. A sidebar entry.",
+      "change": "SAME"
+     },
+     {
+      "name": "Rate decks and call rating",
+      "fe": 75,
+      "be": 25,
+      "w": 2,
+      "state": "cdr-ingest now runs every minute on 96 and loads calls into call history (last run 12:40 UTC, no failures). But there is no timer for usage-meter.py (the rating step); control: the same timer list shows cdr-ingest and recording-upload.",
+      "missing": "Switch call rating on, and add buying prices.",
+      "change": "SAME"
+     },
+     {
+      "name": "Billing, invoices, dunning",
+      "fe": 25,
+      "be": 25,
+      "w": 2,
+      "state": "No invoice or dunning screen found ('dunning' 0 hits).",
+      "missing": "Invoice documents, and chasing failed payments.",
+      "change": "SAME"
+     },
+     {
+      "name": "Credit adjustments",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "An approval step and a record of who did it.",
+      "change": "SAME"
+     },
+     {
+      "name": "Usage and margin views",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "No buying prices anywhere.",
+      "missing": "Cost and profit need buying prices and rating.",
+      "change": "SAME"
+     },
+     {
+      "name": "Dashboard and cross-company reports",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "Admin-guarded (401 no login).",
+      "missing": "Revenue figure check on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Users across all companies",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "Screen check on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Org settings and vendor keys",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "The no-login get-meta-data route was checked: by code it only reads one row, with a fixed list of 31 branding fields; one read-only request at 12:37 returned exactly those 31 fields and no secrets (the Stripe key it returns is the public one).",
+      "missing": "All vendor keys still sit in one row with no access log.",
+      "change": "SAME"
+     },
+     {
+      "name": "Platform announcements",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "Nothing major.",
+      "change": "SAME"
+     },
+     {
+      "name": "Email provider and templates",
+      "fe": 0,
+      "be": 50,
+      "w": 1,
+      "state": "No template editor in the console ('email-template' 0 hits).",
+      "missing": "A template editor.",
+      "change": "SAME"
+     },
+     {
+      "name": "SMPP / SMS / RCS / WhatsApp admin",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "On 96 the SMPP, SMS-compliance and RCS-compliance admin routes are mounted behind the admin login (INBOX_ADMIN_V1, 25 Sep 12:20). The console only has the SMPP screen.",
+      "missing": "Screens for SMS, RCS and WhatsApp compliance.",
+      "change": "SAME"
+     },
+     {
+      "name": "10DLC / STIR-SHAKEN",
+      "fe": 0,
+      "be": 25,
+      "w": 1,
+      "state": "No screen ('10DLC' 0 hits).",
+      "missing": "A screen, and carrier registration.",
+      "change": "SAME"
+     },
+     {
+      "name": "AI settings and AI usage",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Not retested.",
+      "missing": "AI cost records.",
+      "change": "SAME"
+     },
+     {
+      "name": "Do-not-call list",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Routes admin-guarded. Not retested.",
+      "missing": "Screen check on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Security alerts",
+      "fe": 50,
+      "be": 50,
+      "w": 1,
+      "state": "Admin login failures feed the alert engine (code read on 96).",
+      "missing": "Rules and recipients not tested.",
+      "change": "SAME"
+     },
+     {
+      "name": "Fraud / toll-fraud screening",
+      "fe": 0,
+      "be": 25,
+      "w": 2,
+      "state": "Nothing in the console ('fraud' 0 hits).",
+      "missing": "Block costly destinations, spending caps, alerts.",
+      "change": "SAME"
+     },
+     {
+      "name": "Status page",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Still 502 at 12:33 UTC. /opt/status-monitor is on 96, but it is not in pm2 and nothing listens on port 4610; control: default-api shows in the same pm2 list.",
+      "missing": "Start the app (B9).",
+      "change": "SAME"
+     },
+     {
+      "name": "Support tickets",
+      "fe": 0,
+      "be": 0,
+      "w": 1,
+      "state": "Missing ('ticket' 0 hits).",
+      "missing": "A ticket or case system.",
+      "change": "SAME"
+     },
+     {
+      "name": "Database backups",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "Running on 96: 25 Sep 16:24 (by hand) and 21:30 (cron). The log line says 86 databases, 14M MySQL, 61M Mongo, 84K Redis, offsite=OK status=OK. The 26 Sep run isn't due until 21:30.",
+      "missing": "A restore test. I did not check the off-box copy myself (that check was blocked), so offsite=OK is the script's own word.",
+      "change": "BETTER"
+     },
+     {
+      "name": "Platform service (platform-api PA-1\u2026PA-10)",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "Still not installed on 96: no directory under /var/www/prod or /opt, no pm2 process. Source is on 215.",
+      "missing": "Install it after re-checking its hook points against 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Which admin build is served",
+      "fe": 50,
+      "be": null,
+      "w": 1,
+      "state": "NEW: served = disk on 96 (index-BOEqJhck.js, sha256 c082cc5f\u2026, files dated 24 Sep 08:25), put in place on 25 Sep 12:20:58 in place of a 25 Sep 10:56 build. The admin-portal repo's last commit is 18 Sep and has uncommitted edits.",
+      "missing": "Build the console from a commit and stamp the version, so it's clear what is served.",
+      "change": "NEW"
+     },
+     {
+      "name": "Admin API network exposure",
+      "fe": null,
+      "be": 50,
+      "w": 2,
+      "state": "NEW: every /api/admin route answers from any address (401 without login from a non-allowed IPv6 at 12:35), so only the password and robot check protect it.",
+      "missing": "Apply the same office allowlist to /api/admin/* on api2, or require a 2-step code.",
+      "change": "NEW"
+     }
+    ]
+   },
+   {
+    "key": "sec",
+    "name": "Application and API security",
+    "ready": 20,
+    "purpose": "Only the right person gets in, sees only their own company, and can't raise their own access. Routes that need a login have one, leaked secrets get replaced, and nothing internal is reachable from the internet.",
+    "why": "Three of yesterday's holes are closed on 96: the message bus is local-only, the CRM log routes need a login, and the super-admin allowlist can no longer be faked. The biggest holes are still open: the login-signing key is the one from before the break-in, the company lookup by email still answers with no login, users can still promote themselves (the D-1 fix is not on 96), and billing has no permission check. New today: three internal services answer from the internet on ports the firewall does not cover.",
+    "short": "NATS, CRM logs and admin allowlist fixed. JWT key, PS-1, D-1 and billing guard still open. 3 internal ports newly found public.",
+    "group": "found",
+    "p0": [
+     "Rotate JWT_SECRET (A5)",
+     "Close PS-1 /api/user/info/via/email (A6)",
+     "Deploy Stage-1 / D-1 (C1)",
+     "Firewall ports 4500, 9004, 45334",
+     "Audit the 167 no-login routes' handlers (wallet-update, DID inventory claim, livekit charge/end, save-recording)"
+    ],
+    "p1": [
+     "Billing permission guard (C2)",
+     "Admin second factor and time-limited login-as-customer",
+     "Lock crm-integration-api log file serving",
+     "Allowlists on $remote_addr and origin locked to Cloudflare",
+     "OTP per-route limiter",
+     "Webhook signatures"
+    ],
+    "features": [
+     {
+      "name": "Login, OTP, login key",
+      "fe": 100,
+      "be": 50,
+      "w": 2,
+      "state": "Login works. Admin and customer tokens share one key and 30-day life.",
+      "missing": "JWT_SECRET on 96 is byte-identical to the 9 Sep copy from before the break-in (sha256 prefix e29e517cef, both .env and .env.bak-tls-20260909-115406, checked 12:40Z). Rotate it (A5).",
+      "change": "SAME"
+     },
+     {
+      "name": "Role permissions",
+      "fe": 75,
+      "be": 50,
+      "w": 1,
+      "state": "PermissionGuard/RoleGuard used in 17 routers.",
+      "missing": "0 uses in billingRoute, cardRoute, companyAddonRoute, paymentRoute, planRoute, aiRoute, campaignRoute, calendarRoute, crmRoute, dncRoute, faxRoute and others. Those check the login only.",
+      "change": "SAME"
+     },
+     {
+      "name": "D-1 and Stage-1 fixes",
+      "fe": null,
+      "be": 0,
+      "w": 2,
+      "state": "Missing on 96.",
+      "missing": "Marker MCM_SETTINGS_PRIVILEGE_V1 found in no default-api dist file (only MCM_POLICYREAD_V1 in AuthMiddleware.js). Deploy the C1 package.",
+      "change": "SAME"
+     },
+     {
+      "name": "Admin scope and per-record scope",
+      "fe": 50,
+      "be": 25,
+      "w": 1,
+      "state": "Partial.",
+      "missing": "Not re-read today. Lists not narrowed. No per-record guards.",
+      "change": "SAME (not re-verified)"
+     },
+     {
+      "name": "Recording playback ACL",
+      "fe": 75,
+      "be": 50,
+      "w": 2,
+      "state": "media route has 2 guard references. recording-control (:9100) is public via api2 /api/internal/recording-control/.",
+      "missing": "Its own auth was not read today. Prove with an attack request and a control request. Add per-record scope.",
+      "change": "SAME"
+     },
+     {
+      "name": "Billing permission on server",
+      "fe": 75,
+      "be": 0,
+      "w": 1,
+      "state": "Open.",
+      "missing": "No PermissionGuard in billing, payment, card, addon or plan routers. The BillingController.list filter-key hole was not re-read today.",
+      "change": "SAME"
+     },
+     {
+      "name": "PS-1 lookup by email",
+      "fe": null,
+      "be": 0,
+      "w": 2,
+      "state": "Open.",
+      "missing": "POST /api/user/info/via/email has no login (routers/userRoute.js:37). The handler (controllers/UserController.js:481) returns the company's db_name, payment and plan status, address and licences for any email. The process started 26 Sep 09:54, so this is what is running. Not probed live today.",
+      "change": "SAME"
+     },
+     {
+      "name": "No-login routes in default-api",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "167 of 876 routes have no login middleware.",
+      "missing": "Most are intended: sign-up, login, OTP, SSO, invite, webhooks and the public DID catalogue. The handlers were not read, so the in-handler checks are unknown, for DID inventory hold/release/claim, didw reservation, GET /api/didw/logs, GET /api/user/send-message, /api/user/temp-user/:uuid, contact activity-call save, three wallet-update-webhook routes, livekit reply-charge and calls/:room/end, ai/user/create-account-demo, video save-recording, dnc/complaints, plan calculate-tax and customize-plan, and 5 Zapier GET routes. Each needs a login, a shared secret or a signature check.",
+      "change": "NEW (full sweep)"
+     },
+     {
+      "name": "CRM log routes",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "Now need a login (crmRoute.js:58,61,62, patched 25 Sep 18:40, process newer).",
+      "missing": "Behind them, crm-integration-api viewLogs has its security-code check commented out and serves any file name taken from the query string (path.join, no traversal guard). Any signed-in user of any company can reach it through default-api. Add the admin check and a file-name allowlist.",
+      "change": "FIXED (gate) / NEW (behind the gate)"
+     },
+     {
+      "name": "Internal ports exposed",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "Ports 3000-3022 are dropped from outside (tested from 215, 12:34Z).",
+      "missing": "unified3-ai-service :4500 and call-manager-api :9004 and :45334 are not covered by the firewall. Each answered HTTP 404 on / from 215 at 12:34Z. Also public: prosody 5222/5269/5281 and kamailio 8080. Add DROP rules or bind to 127.0.0.1.",
+      "change": "NEW"
+     },
+     {
+      "name": "Admin console auth",
+      "fe": 50,
+      "be": 25,
+      "w": 2,
+      "state": "The admin allowlist is fixed (geo on $remote_addr with Cloudflare real-ip).",
+      "missing": "Admin login is email and password only. The captcha is optional and there is no second factor (controllers/Admin/Admin.js). Login-as-customer issues a normal token (fromAdmin:true) with no reason and no time limit. Admin and customer tokens use the same key and are told apart only by a table lookup.",
+      "change": "BETTER (allowlist) / SAME (2FA)"
+     },
+     {
+      "name": "Header-trusting allowlists",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "db-ucaas2, admin-ucaas2 and api-docs gates read the raw CF-Connecting-IP header.",
+      "missing": "A request direct to the origin with a forged header passed the gate at 12:36Z (db-ucaas2 403 became 404, admin-ucaas2 403 became 500). Nothing is served behind them today, so the risk is latent. Use $remote_addr, and allow only Cloudflare to reach 443 on the origin.",
+      "change": "NEW"
+     },
+     {
+      "name": "Master OTP",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "The API now exists and is admin-guarded (otpRoute.js:17-20).",
+      "missing": "The IP check uses the socket peer unless the request came through the local proxy. The .env allowlist has 17 IPs and no wildcard. The database override could not be read. Not proven live.",
+      "change": "FIXED (route present)"
+     },
+     {
+      "name": "OTP brute force",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "The send-otp and verify-otp routes have no per-route limiter (authRoute.js:154,162).",
+      "missing": "They rely on the global 140/min/IP limit and alert velocity blocks. Add the 10/min RateLimit and a per-account attempt cap.",
+      "change": "SAME"
+     },
+     {
+      "name": "Sign-up robot check",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "CAPTCHA_SIGNUP=on, secret key set, bypass=false. .env mtime 25 Sep 18:45 is older than the process start 26 Sep 09:54.",
+      "missing": "Prove with one real sign-up.",
+      "change": "BETTER"
+     },
+     {
+      "name": "CORS",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "The nginx map reflects only *.mycountrymobile.com, *.acepeak.com and localhost:3000/3001/5173, with credentials.",
+      "missing": "Remove the localhost origins in production.",
+      "change": "SAME"
+     },
+     {
+      "name": "Webhook signatures",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "The Stripe path keeps the raw body.",
+      "missing": "STRIPE_WEBHOOK_SECRET is not set in default-api .env (it may be named differently; the signature code was not read). DIDWW, CRM, fax, SMS and meeting webhooks have no visible signature middleware.",
+      "change": "SAME (not fully verified)"
+     },
+     {
+      "name": "Error messages",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "Many handlers return error.message to the caller.",
+      "missing": "Return generic errors. Log the details server-side.",
+      "change": "NEW"
+     },
+     {
+      "name": "Secret rotation",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "JWT not rotated on 96.",
+      "missing": "PRIVATE_CALL_SECRET, CRYPTO, DIDWW, Azure and the SSH keys not re-checked today.",
+      "change": "SAME"
+     },
+     {
+      "name": "Server hardening",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "NATS now local-only (4222/8222 closed from 215). MySQL 3306 allowlisted then DROP.",
+      "missing": "Root password SSH and fail2ban were not re-checked by me (the brief says they are unchanged).",
+      "change": "BETTER"
+     },
+     {
+      "name": "TLS certificates",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Valid.",
+      "missing": "Auto-renew not re-checked.",
+      "change": "SAME"
+     },
+     {
+      "name": "Rate limiting",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Login 10/min. Global 140/min/IP on /api.",
+      "missing": "None in nginx. OTP routes have no per-route limiter.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "hostsec",
+    "name": "Server and network security",
+    "ready": 30,
+    "purpose": "The live server (104.131.68.96) only lets the right people and the right traffic in: no password logins for root, no database or control ports open to the internet, secrets that are secret and fresh, working certificates and headers, and nothing unknown running.",
+    "why": "Three things improved since yesterday: the message bus (NATS) is now closed to the internet, the super-admin allowlist can no longer be fooled with a fake header, and the Cloudflare address list is used for real visitor IPs. But the login-signing key is still the one from before the break-in, root still logs in by password with no ban tool while guesses have risen five-fold to 14,606 a day, and a call-rating service on port 9004 answers anyone on the internet without a login. The Cloudflare-only rule for port 443 that was switched on yesterday afternoon has since been removed.",
+    "short": "NATS closed and admin allowlist fixed. JWT key unchanged, root password SSH under heavy attack, new open port 9004, Cloudflare-only rule lost.",
+    "group": "found",
+    "p0": [
+     "Rotate the login-signing key (C1, fix list A5)",
+     "Install fail2ban, then key-only root login (H1, A8)",
+     "Close port 9004 and 45334 (H2)"
+    ],
+    "p1": [
+     "Rotate PRIVATE_CALL_SECRET (H4)",
+     "Least-privilege database user (H3)",
+     "Limit the backup key on 215 (H5)",
+     "Refuse non-Cloudflare traffic for proxied hosts (M1)",
+     "HSTS at Cloudflare (M3)",
+     "certbot auto-renew (M4)",
+     "Reboot for kernel and libc (M5)",
+     "Change the Mongo password (M6)",
+     "chmod 600 secret files (M7)",
+     "Spend cap and alert (M8)"
+    ],
+    "features": [
+     {
+      "name": "C1. Login-signing key (JWT_SECRET) still the pre-break-in key",
+      "fe": null,
+      "be": 0,
+      "w": 2,
+      "state": "CRITICAL. Checked 12:37 UTC on 96: sha256 prefix 0488a76b30 in /var/www/prod/default-api/.env is identical to all 20 backups including .env.bak-tls-20260909-115406 (before the 19-20 Sep break-in). default-api restarted 26 Sep 09:54 still reads it. Only default-api holds it.",
+      "missing": "Rotate (fix list A5): new key, pm2 reload default-api --update-env, prove an old token gets 401 and a fresh login works. Everyone is signed out once.",
+      "change": "SAME"
+     },
+     {
+      "name": "H1. Root SSH by password, no ban tool",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "HIGH. 96 at 12:37 UTC: sshd -T permitrootlogin yes, passwordauthentication yes, x11forwarding yes, maxauthtries 6. fail2ban not installed. 14,606 failed password guesses in 24 h from 39 addresses (top 195.26.18.82 x4,189), 9,155 for invalid users. 31 successful root password logins from 4 office IPs (49.200.217.10 x16, 103.158.49.98 x13, 49.249.205.58, 103.172.87.34). Good news: 215 now uses its key (2,900 key logins, 0 password). authorized_keys holds 1 key (215's). Root password last changed 25 Sep.",
+      "missing": "Install fail2ban with the sshd jail now. Give each of the 4 office users a key, then PasswordAuthentication no and PermitRootLogin prohibit-password (fix list A8), with a second session open.",
+      "change": "WORSE"
+     },
+     {
+      "name": "H2. call-manager-api port 9004 open to the internet with no login",
+      "fe": null,
+      "be": 0,
+      "w": 2,
+      "state": "HIGH, NEW. /opt/call-manager-api listens on *:9004 (and *:45334). No firewall rule covers it. From 215 at 12:51 UTC, POST /v1/rates with an empty form returned HTTP 406 with the full reply shape (read-only by code: internal/rate/ratedata.go CallRouteAndRate only does lookups). Given a company UUID it returns that company's credit, amount, minutes, rate card, carrier outbound IPs and prefixes. Control: GET on the same path gets 404.",
+      "missing": "Set HTTP_LISTEN_ADDR=127.0.0.1:9004 in /opt/call-manager-api/.env and restart it, or add iptables DROP for 9004 and 45334 from anything but 127.0.0.1. Prove: from 215 the port no longer connects; the router still gets rates.",
+      "change": "NEW"
+     },
+     {
+      "name": "H3. Database app user is a superuser, shared with people",
+      "fe": null,
+      "be": 50,
+      "w": 2,
+      "state": "HIGH. MySQL on 96 listens on 0.0.0.0:3306. mcmuser has SUPER, GRANT and FILE and exists for 27 outside addresses plus localhost; the apps and human Workbench logins use the same account. require_secure_transport=0 (password can travel unencrypted). The iptables MCM_MYSQL allowlist works: from 96's own public IP (not listed) 3306 did not connect, and 5 blocked attempts were logged in 24 h.",
+      "missing": "Give the apps their own least-privilege user (no SUPER/GRANT/FILE), give people separate read-only logins, and require TLS for remote logins. Do not change the apps' mcmuser password without a planned cut-over.",
+      "change": "SAME"
+     },
+     {
+      "name": "H4. PRIVATE_CALL_SECRET not rotated and committed in git",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "HIGH. Same value (sha256 ffa1af7e64, 259 chars) in 7 .env files on 96 (campaign, chat, default, security, tenant, esl-manager, fs-configuration-manager), hard-coded in /var/www/prod/socket-api/dist/src/index.js and 4 copies of /etc/freeswitch/scripts/config.lua. Committed in socket-api src/config/secret.ts in Bitbucket mycountry/socket-api, GitHub bideptart/mcm-backend and floatchatai/ucaas (checked by hash on 215). Anyone with that text can call the internal routes it guards.",
+      "missing": "Rotate it everywhere in one step (all 7 .env, socket-api build, config.lua), move socket-api to read it from env, then treat the old value as public.",
+      "change": "SAME"
+     },
+     {
+      "name": "H5. Root on 96 can run commands as root on 215",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "HIGH, NEW. 96 pushes backups to 215 with /root/.ssh/mcm_backup_offsite. On 215 the key line has from=104.131.68.96 and no-pty/no-port-forwarding, but no command= limit, so it runs any command as root on 215. 215 holds 96's root key and all source code, so one break-in reaches both.",
+      "missing": "Limit the key on 215 to rsync into /home/mcm-offsite-backups only (command=rrsync -wo), and move the 30-day cleanup to a cron job on 215.",
+      "change": "NEW"
+     },
+     {
+      "name": "M1. Origin reachable directly, bypassing Cloudflare",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "MEDIUM, REGRESSION. /root/cf-firewall.sh added a Cloudflare-only rule for 443 on 25 Sep 15:39 and it was still there at 20:07 (/root/iptables.before-jitsi-200751). Now the MCM_CF443 chain exists but INPUT no longer jumps to it (live rules and /etc/iptables/rules.v4 saved 26 Sep 04:58). From 215, api2 on 104.131.68.96:443 answers directly (404 from nginx, not Cloudflare). admin-unified still refuses direct callers (403), so its allowlist holds.",
+      "missing": "The IP rule cannot come back as it was, because meet2 and sip2 point straight at 96 and need 443. Instead, in nginx, refuse requests for api2/admin-unified/status/ai2 whose real connecting address is not Cloudflare, or give meet2/sip2 a second IP.",
+      "change": "WORSE"
+     },
+     {
+      "name": "M2. Two old nginx sites trust a header anyone can send",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "MEDIUM (latent). /etc/nginx/conf.d/00-mcm-xff-allowlist.conf maps the raw CF-Connecting-IP header. db-ucaas2 (phpMyAdmin site) and admin-ucaas2 use it. Direct to origin at 12:36 UTC: no header 403, forged header 404/500, so the check is bypassed. Nothing is behind them today: /var/www/database/myadmin and /var/www/admin-portal/dist do not exist and php8.3-fpm is inactive. The main fix works: admin-unified via Cloudflare from 96 with forged X-Forwarded-For or CF-Connecting-IP gets 403, and 215 over IPv4 (listed) gets 200.",
+      "missing": "Remove the db-ucaas2 and admin-ucaas2 server blocks, or switch them to the geo on the real address used by admin-unified.",
+      "change": "BETTER"
+     },
+     {
+      "name": "M3. HSTS switched off at Cloudflare",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "MEDIUM, NEW. unified, api2 and admin-unified send strict-transport-security: max-age=0 through Cloudflare, which tells browsers to forget HTTPS-only. The origin sends max-age=31536000, so Cloudflare's edge setting is overriding it. unified's full CSP is report-only (only frame-ancestors is enforced). X-Frame-Options and nosniff are present. nginx shows its version (server_tokens not off).",
+      "missing": "In Cloudflare, SSL/TLS then Edge Certificates then HSTS: set max-age to 6 months or more (or turn the setting off so the origin header passes). Then move the CSP from report-only to enforced once the reports are clean.",
+      "change": "NEW"
+     },
+     {
+      "name": "M4. Certificates will not renew by themselves",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "MEDIUM. 5 Let's Encrypt certs on 96 expire 23 Nov (api2), 24 Nov (ai2), 26 Nov (sip2), 6 Dec (meet2, status). certbot is not installed at all, no renew timer. Kamailio uses its own copy of the sip2 cert (/etc/kamailio/fullchain.pem, 26 Nov) and coturn another copy, so a renewal must also be copied to both.",
+      "missing": "Install certbot, add the renew timer with a deploy hook that copies the sip2 cert to Kamailio and coturn and reloads them. Dry-run the renewal.",
+      "change": "SAME"
+     },
+     {
+      "name": "M5. Reboot pending for kernel and libc",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "MEDIUM, NEW. Running kernel 6.8.0-124, installed 6.8.0-142; /var/run/reboot-required lists libc6 and the kernel. 41 updates waiting, none labelled security. Unattended security upgrades are on.",
+      "missing": "Plan a reboot (it restarts every call and service on the only server), then confirm uname -r shows 142.",
+      "change": "NEW"
+     },
+     {
+      "name": "M6. Live MongoDB password committed in the web repo",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "MEDIUM, NEW. backend-patches/switch-live/opt/fs-directory-manager/config.yaml (commit 56f20745, 3 Sep) holds a Mongo password whose hash (99918caf67) matches the one in use on 96. The repo is on GitHub bideptart/mycountrymobile-web. Mongo listens only on 127.0.0.1, which limits the damage. The live MySQL password and JWT key were not found in that repo by the same method.",
+      "missing": "Change the Mongo password (all services on 96 that use it at once), remove the value from the file and keep it only in .env.",
+      "change": "NEW"
+     },
+     {
+      "name": "M7. Secret files readable by every account",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "MEDIUM, NEW. 7 live .env files are mode 644: /opt/call-manager-api (MySQL DSN and ESL password), esl-manager, fs-configuration-manager, fs-directory-manager, fs-xml-api-1.2.5, composio-connector, odoo-connector. 53 of 117 .env files and backups under /var/www/prod and /opt are world-readable. /etc/kamailio/privkey.pem is 644. Many files belong to user id 1001, which does not exist on 96. Non-root services on the box: prosody, jicofo, jvb, www-data, mongodb, redis.",
+      "missing": "chmod 600 every .env and .env.bak, chmod 600 the Kamailio key, chown the uid 1001 files to root.",
+      "change": "NEW"
+     },
+     {
+      "name": "M8. Toll-fraud limits at the switch",
+      "fe": null,
+      "be": 50,
+      "w": 2,
+      "state": "MEDIUM. Live router /opt/fs-xml-api-1.2.5 (restarted 26 Sep 05:11, newer than its files) imports toll_fraud.py: satellite and premium ranges (+870 to +883, +979) are refused unless allowed, a company may hold at most 30 international calls at once, and company and person allowed-country lists are enforced. Missing: a spending cap, a default block on known high-cost countries, and any alert. Read from code; not proven with a real call.",
+      "missing": "Add a daily spend cap per company that stops outbound calls, and an alert to the owner when the international ceiling is hit.",
+      "change": "NEW"
+     },
+     {
+      "name": "L1. FreeSWITCH control port uses the factory password",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "LOW, NEW. ESL on 127.0.0.1:8021 (not reachable from outside, checked from 215 and from 96's public IP). Its password hashes the same as the default ClueCon. Any program on 96 can take over calls.",
+      "missing": "Set a long random ESL password and put it in the 3 services that use it (call-manager-api, esl-manager, fs-configuration-manager).",
+      "change": "NEW"
+     },
+     {
+      "name": "L2. Message bus (NATS) closed to the internet",
+      "fe": null,
+      "be": 100,
+      "w": 2,
+      "state": "FIXED. 96: nats-server -a 127.0.0.1 -p 4222 -m 8222, started 25 Sep 14:09. From 215 at 12:34 UTC ports 4222 and 8222 do not connect; control: 22, 80 and 443 connect. No password, but only local programs can reach it.",
+      "missing": "Nothing needed for launch. Later: add a password.",
+      "change": "FIXED"
+     },
+     {
+      "name": "L3. Redis and MongoDB only on this machine",
+      "fe": null,
+      "be": 100,
+      "w": 1,
+      "state": "OK. Redis bind 127.0.0.1 and ::1, protected-mode yes, no password. Mongo bindIp 127.0.0.1 with authorization enabled. 6379 and 27017 do not connect from 215.",
+      "missing": "Nothing needed for launch.",
+      "change": "SAME"
+     },
+     {
+      "name": "L4. Kamailio flood protection",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "LOW. Live config /etc/kamailio/main.cfg: scanner user-agent filter on (20 dropped), only known users and carriers let in (2,440 dropped in 24 h), global rate limits, 13 bad-password registrations in 24 h. pike (per-address flood ban) is not loaded, and the SIPAUTHFAIL lines meant for fail2ban go nowhere because fail2ban is not installed.",
+      "missing": "Install fail2ban with a jail on SIPAUTHFAIL, or load pike.",
+      "change": "SAME"
+     },
+     {
+      "name": "L5. TURN relay limits",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "LOW, NEW. coturn uses a shared secret, no TCP relay, no loopback, and denies most private ranges, but not 10.0.0.0/8, which is 96's own private network (10.17.0.6, 10.108.0.2).",
+      "missing": "Add denied-peer-ip=10.0.0.0-10.255.255.255 and restart coturn.",
+      "change": "NEW"
+     },
+     {
+      "name": "L6. Remote-control agents and unknown programs",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "No vps-manager or other remote-control agent found (process list, /opt, /usr/local/bin, systemd units). Control: the same listing shows the DigitalOcean do-agent and droplet-agent. Present and root: a Claude Code remote server (/root/.claude/remote, since 25 Sep 12:25) and a VS Code server (since 26 Sep 10:07, opened from a password login at 103.172.87.34 at 10:07:30). A test copy /root/contact-preflight runs a live contact-api queue worker next to the real one. /root/db-credentials.txt holds credentials in plain text (mode 600).",
+      "missing": "Confirm who owns the Claude and VS Code sessions and close them when not in use. Stop the preflight worker. Delete or encrypt db-credentials.txt.",
+      "change": "NEW"
+     },
+     {
+      "name": "L7. Other open ports and firewall default",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Default INPUT policy ACCEPT (IPv4 and IPv6; 96 has no public IPv6 address). Open from 215: 22, 80, 443, 3306 (215 is on the MySQL list), 5060/5061 SIP, 8080 SIP websocket, 3478/5349 TURN, 5222/5269/5281 Jitsi chat server (server-to-server module disabled), 9004 and 45334 (H2). Blocked: node ports 3000-3022 and 4369 (iptables DROP), 4222, 8021, 6379, 27017. Docker publishes no ports (FreeSWITCH uses the host network), so nothing bypasses the firewall that way.",
+      "missing": "Switch to default DROP with an explicit allow list once H2 and M1 are settled. Close 5269 if meetings with other servers aren't needed.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "data",
+    "name": "Data safety (backups)",
+    "ready": 65,
+    "purpose": "If the server dies or someone deletes data, every company's calls, contacts, settings and recordings can be brought back from a copy on another machine.",
+    "why": "Backups now run: 96 dumped all 86 company databases, the main database, MongoDB and Redis twice on 25 Sep, and pushed each copy to 215. Recordings upload every 5 minutes with no failures. It is not 100% because nobody has restored one of these new backups to prove it works, and nothing alerts anyone if a backup fails.",
+    "short": "Backups run nightly and are copied to 215. Recordings upload. Restore of the new backups not yet tested.",
+    "group": "found",
+    "p0": [
+     "Alert when a backup fails"
+    ],
+    "p1": [
+     "Restore test of a 96 backup",
+     "Remove the failing 215 pull job",
+     "Redis append-only"
+    ],
+    "features": [
+     {
+      "name": "Nightly database backup on 96",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "Runs. /var/log/mcm-db-backup.log on 96: 25 Sep 16:24 (by hand) and 21:30 (cron) both status=OK, mysql 14M (86 dbs plus mycountrymobile_db 9.4M, dump ends 'Dump completed'), mongo 61M, redis 84K. 89 schemas on the server (86 + mysql and system schemas).",
+      "missing": "Tonight's 21:30 run should also succeed. Add an alert on failure. The log line is the only signal.",
+      "change": "FIXED"
+     },
+     {
+      "name": "Copy to another machine",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "Works in a new way: 96 pushes to 215 /home/mcm-offsite-backups (150M, both runs present, 30 days kept, folder mode 700). The old 215 pull job still points at dead 181 and fails every night (/var/log/mcm-backup-pull.log 25 Sep 22:30 status=FAILED).",
+      "missing": "Remove or repoint the failing 215 pull job. Limit the push key on 215 (hostsec H5). 215 is a different provider, so this counts as off-box.",
+      "change": "FIXED"
+     },
+     {
+      "name": "Recordings storage",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Working. recording-upload.timer runs every 5 min (/opt/recording-upload.sh --apply). In 24 h: 12 recordings and 1 voicemail uploaded, 0 failed. 5.7M waiting locally in /opt/call-recordings.",
+      "missing": "Check one uploaded recording plays back from the website. Watch the skipped CDR folder.",
+      "change": "BETTER"
+     },
+     {
+      "name": "MongoDB persistence",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Auth on, local only, dumped nightly.",
+      "missing": "Not in a tested restore.",
+      "change": "SAME"
+     },
+     {
+      "name": "Redis persistence",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "Snapshots, dumped nightly. appendonly no.",
+      "missing": "Turn on append-only if Redis holds anything that can't be rebuilt.",
+      "change": "SAME"
+     },
+     {
+      "name": "Restore test",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "Partial. /root/restore.log on 96 shows 85 databases, 152 users, 69 Mongo databases and 14 Redis keys restored on 25 Sep 07:55 during the move from 181. That proves the old format restores, not the new 96 backups.",
+      "missing": "Restore one 96 backup onto a spare machine and count rows against live.",
+      "change": "BETTER"
+     }
+    ]
+   },
+   {
+    "key": "rel",
+    "name": "Release safety",
+    "ready": 20,
+    "purpose": "Always know exactly what code is running, be able to rebuild it, and undo a bad change quickly.",
+    "why": "Nothing has improved and the hand-editing has grown: 254 backup copies now sit next to live code on 96 (170 yesterday), 60 of them from 25-26 Sep, and 1,734 code or config files changed since 25 Sep. None of it is in git, so a bad change can only be undone file by file.",
+    "short": "More hand edits since yesterday, still no git snapshot of live code, no tested rollback.",
+    "group": "found",
+    "p0": [
+     "Snapshot live code into git (A9)"
+    ],
+    "p1": [
+     "Written deploy procedure",
+     "Version stamp",
+     "Tracked migrations"
+    ],
+    "features": [
+     {
+      "name": "Live backend matches a commit",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "No. No .git under /var/www/prod, /opt or /etc on 96, and no snapshot repo on 215 for 96. 254 .bak files under /var/www/prod (170 yesterday); 60 new .bak files 25-26 Sep; 1,734 js/py/cfg/conf/lua/xml files changed since 25 Sep 00:00 (node_modules excluded). Services restarted today: default-api 09:54, campaign-api 11:59, fs-xml-api 05:11.",
+      "missing": "Snapshot /var/www/prod (without node_modules), /opt, /etc/kamailio, /etc/freeswitch and /etc/nginx into a private repo, leaving out every .env (fix list A9).",
+      "change": "WORSE"
+     },
+     {
+      "name": "Live frontend matches the build",
+      "fe": 75,
+      "be": null,
+      "w": 1,
+      "state": "Not re-checked today.",
+      "missing": "No version stamp in the build.",
+      "change": "SAME"
+     },
+     {
+      "name": "Rollback path",
+      "fe": 25,
+      "be": 25,
+      "w": 2,
+      "state": "Per-file .bak only.",
+      "missing": "One tested rollback per service.",
+      "change": "SAME"
+     },
+     {
+      "name": "Deploy procedure",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "Loose scripts in /root on 96 (deploy-c12.sh, build-*.sh, pm2-start.sh). A portal deploy runbook is written on 215 but not committed.",
+      "missing": "One written procedure with the module-load gate.",
+      "change": "SAME"
+     },
+     {
+      "name": "Tenant DB migrations",
+      "fe": null,
+      "be": 25,
+      "w": 1,
+      "state": "Untracked.",
+      "missing": "No migration table.",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "relia",
+    "name": "Reliability and monitoring",
+    "ready": 30,
+    "purpose": "Phones and the web keep working, and when something breaks someone is told before customers notice.",
+    "why": "Every service is online and the server has plenty of room. But everything still runs on one server, the status page and ai2 still answer 502, nobody is alerted when something fails, and campaign-api ran out of memory and crashed at 11:58 today.",
+    "short": "One server. Status page and ai2 down. No alerts. campaign-api out-of-memory crash today.",
+    "group": "found",
+    "p0": [
+     "Status page",
+     "Basic alerting"
+    ],
+    "p1": [
+     "Standby server",
+     "campaign-api memory leak",
+     "Start esl-manager",
+     "Fix company-policy fail-open"
+    ],
+    "features": [
+     {
+      "name": "Single-server risk",
+      "fe": null,
+      "be": 25,
+      "w": 2,
+      "state": "Everything on 96. 181 refuses login, 142 did not answer SSH, 254 has a new host key (wiped).",
+      "missing": "A standby server, and the backups above.",
+      "change": "SAME"
+     },
+     {
+      "name": "DNS",
+      "fe": null,
+      "be": 75,
+      "w": 2,
+      "state": "api2, admin-unified, unified, status, ai2 through Cloudflare; sip2 and meet2 straight to 104.131.68.96.",
+      "missing": "status and ai2 answer 502.",
+      "change": "SAME"
+     },
+     {
+      "name": "Status page",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "Down. status.mycountrymobile.com 502 at 12:47 UTC. /opt/status-monitor is on disk but not in pm2.",
+      "missing": "Start the app (B9).",
+      "change": "SAME"
+     },
+     {
+      "name": "Alerting",
+      "fe": null,
+      "be": 0,
+      "w": 1,
+      "state": "None found. No monitor, alert or health timer on 96 or 215 pointing at 96. Backup failures are only written to a log.",
+      "missing": "Alerts for API down, disk full and backup failure.",
+      "change": "SAME"
+     },
+     {
+      "name": "Process health",
+      "fe": null,
+      "be": 75,
+      "w": 1,
+      "state": "All 25 pm2 apps online at 12:40 UTC. campaign-api ran out of memory at 11:58 today (heap out of memory in campaign-api-error.log) and restarted; counters: campaign-api 785 (783 yesterday), default-api 298 (290).",
+      "missing": "Find the campaign-api memory leak. Set max_memory_restart.",
+      "change": "SAME"
+     },
+     {
+      "name": "Headroom",
+      "fe": null,
+      "be": 100,
+      "w": 1,
+      "state": "Disk 13% of 309G, 10G memory available of 15G, load 0.29 on 8 cores.",
+      "missing": "Nothing needed.",
+      "change": "SAME"
+     },
+     {
+      "name": "Error rates",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "Noisy. default-api: 7,078 company-policy lines in its error log, 764 error lines today. socket-api today: 15,767 'invalid signature' and 9,160 'session logged out' login failures, 5,219 NATS timeouts each for callcenter.park.lots and callcenter.held.calls (esl-manager is not running). ai2 upstream 127.0.0.1:7880 refused.",
+      "missing": "Start esl-manager (B4). Find the clients sending bad tokens. Fix the company-policy fail-open.",
+      "change": "SAME"
+     },
+     {
+      "name": "Certificate expiry",
+      "fe": null,
+      "be": 50,
+      "w": 1,
+      "state": "Valid until 23 Nov to 6 Dec. certbot is not installed, so nothing renews.",
+      "missing": "Install certbot with a renew timer (hostsec M4).",
+      "change": "SAME"
+     }
+    ]
+   },
+   {
+    "key": "comp",
+    "name": "Compliance (legal)",
+    "ready": 10,
+    "purpose": "Emergency calls work, people who text STOP stop getting messages, callers hear a recording notice, customers can have their data deleted, and legal pages are linked.",
+    "why": "Nothing in this area was re-verified today beyond confirming some files exist. There is still no proof of an emergency calling path, and that alone blocks launch.",
+    "short": "No 911. Nothing re-verified today.",
+    "group": "found",
+    "p0": [
+     "911 package"
+    ],
+    "p1": [
+     "STOP proof",
+     "Data erasure flow",
+     "Retention"
+    ],
+    "features": [
+     {
+      "name": "911 / emergency",
+      "fe": 0,
+      "be": 0,
+      "w": 2,
+      "state": "Absent as of yesterday.",
+      "missing": "Not re-checked today. Needs emergency routing, carrier E911 address registration and a real-call proof.",
+      "change": "SAME (not re-verified)"
+     },
+     {
+      "name": "SMS STOP",
+      "fe": 50,
+      "be": 75,
+      "w": 1,
+      "state": "Code live as of yesterday.",
+      "missing": "Proof with a real text.",
+      "change": "SAME (not re-verified)"
+     },
+     {
+      "name": "Recording consent notice",
+      "fe": 75,
+      "be": 75,
+      "w": 1,
+      "state": "consent_notice.py present in /opt/fs-xml-api-1.2.5 on 96.",
+      "missing": "Not heard on a real call on 96.",
+      "change": "SAME"
+     },
+     {
+      "name": "Data deletion / export",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "User deletion only.",
+      "missing": "A company data export and erasure flow. GET /api/v1/webhook/inbound/delete-user-data (Meta callback) has no login; its handler was not read.",
+      "change": "SAME"
+     },
+     {
+      "name": "Retention",
+      "fe": 25,
+      "be": 25,
+      "w": 1,
+      "state": "retentionRoute is mounted with 5 guard references.",
+      "missing": "Whether the retention table exists on 96 could not be verified (database read refused).",
+      "change": "SAME (not re-verified)"
+     },
+     {
+      "name": "Terms / privacy",
+      "fe": 100,
+      "be": null,
+      "w": 1,
+      "state": "Linked in the live build (206 references each on 215 dist).",
+      "missing": "Nothing needed.",
+      "change": "SAME"
+     }
+    ]
+   }
+  ],
+  "security": [
+   {
+    "sev": "Critical",
+    "title": "Login-signing key (JWT) is still the one from before the 19\u201320 Sep break-in",
+    "detail": "Same hash as the 9 Sep backup, and default-api reloaded today with it. Tokens last 30 days, and admin and customer tokens share this key. Anyone who copied it during the break-in can make valid logins, including admin.",
+    "change": "SAME",
+    "fix": "A5: new key, reload default-api, prove old token = 401"
+   },
+   {
+    "sev": "Critical",
+    "title": "Company details handed out by email address, with no login (PS-1)",
+    "detail": "<code>POST /api/user/info/via/email</code> returns the company's database name, payment and plan status, address and licence count for any email address.",
+    "change": "SAME",
+    "fix": "A6: add login check, or an nginx block now"
+   },
+   {
+    "sev": "Critical",
+    "title": "Users can make themselves admin (D-1) and the other Stage-1 fixes are missing",
+    "detail": "The settings write accepts role and admin scope from the user. Logout accepts any user id with no company check. Anyone can read company security settings. The ready package no longer fits, because AuthController.js was changed on 25 Sep.",
+    "change": "SAME",
+    "fix": "C1: re-cut the Stage-1 package, then deploy"
+   },
+   {
+    "sev": "High",
+    "title": "Root password login on the server, 14,606 guesses in 24 hours, nothing blocking them",
+    "detail": "sshd allows root and password login, and fail2ban is not installed. The top attacker tried 4,189 times, 5\u00d7 more guesses than yesterday. There were 31 successful password logins from 4 office addresses.",
+    "change": "WORSE",
+    "fix": "A8: fail2ban now, keys for office users, then turn off password login"
+   },
+   {
+    "sev": "High",
+    "title": "call-manager-api open to the internet on ports 9004 and 45334, no login",
+    "detail": "Given a company ID, <code>/v1/rates</code> returns that company's credit, rate card and carrier IP addresses. The firewall doesn't cover these ports.",
+    "change": "NEW",
+    "fix": "Bind to 127.0.0.1, or drop the ports in iptables"
+   },
+   {
+    "sev": "High",
+    "title": "AI service (unified3-ai-service) open to the internet on port 4500",
+    "detail": "Answers from outside, and its routes were not mapped. Nothing in the app uses it.",
+    "change": "NEW",
+    "fix": "Bind to 127.0.0.1, or drop the port"
+   },
+   {
+    "sev": "High",
+    "title": "A user's ID alone can send SMS and create contacts (Zapier routes)",
+    "detail": "<code>GET /api/zapier/v1/trigger/sms/send</code> and <code>/trigger/contact/create</code> need no login; the only 'key' is a user ID in the web address. Anyone who learns one user ID can send SMS at that company's cost. Found by reading the code, not tested.",
+    "change": "NEW",
+    "fix": "Require a real per-company API key, or block these routes now"
+   },
+   {
+    "sev": "High",
+    "title": "About 25 other no-login routes that could change data are not yet verified",
+    "detail": "167 of 876 default-api routes need no login. Most are intended (sign-up, webhooks). Unread handlers include DID stock hold/claim/release, three wallet-update webhooks, livekit reply-charge and call-end, save-recording, <code>/api/user/send-message</code>, customize-plan and calculate-tax.",
+    "change": "NEW",
+    "fix": "Read each handler. Add a login or a shared-secret check"
+   },
+   {
+    "sev": "High",
+    "title": "Database app account is all-powerful and reachable from 27 outside addresses",
+    "detail": "<code>mcmuser</code> has SUPER, GRANT and FILE rights. People log in with it too, and encrypted connections aren't required. The IP allowlist does work.",
+    "change": "SAME",
+    "fix": "Separate least-privilege app account, read-only personal logins, require TLS"
+   },
+   {
+    "sev": "High",
+    "title": "Internal service password (PRIVATE_CALL_SECRET) never changed, and committed to git",
+    "detail": "In 7 .env files, written into socket-api's code and FreeSWITCH config.lua, and committed in Bitbucket and two GitHub repos.",
+    "change": "SAME",
+    "fix": "Change everywhere in one step. socket-api reads it from .env"
+   },
+   {
+    "sev": "High",
+    "title": "Root on the live server also gives root on the source server (215)",
+    "detail": "The backup key 96 uses to copy to 215 has no command limit, so it can run anything as root on 215.",
+    "change": "NEW",
+    "fix": "Limit the key on 215 to rrsync into the backup folder"
+   },
+   {
+    "sev": "High",
+    "title": "Billing: any logged-in user can spend money, and the invoice list may show other companies",
+    "detail": "No permission check on the billing, add-on, plan, card and payment routes (card and payment have only rate limits). <code>BillingController.list</code> lets a filter overwrite the company id. Found by reading the code, not tested.",
+    "change": "SAME",
+    "fix": "C2: permission check, and lock the filter"
+   },
+   {
+    "sev": "High",
+    "title": "Admin console: no 2-step code, shared key, and the admin API is reachable from anywhere",
+    "detail": "The office-only rule protects the login page only. <code>/api/admin/*</code> answers from any address, so a stolen admin password works from anywhere. 'Log in as customer' records no admin name and asks no reason.",
+    "change": "SAME / NEW",
+    "fix": "2-step code for admins, and allowlist or 2-step on /api/admin"
+   },
+   {
+    "sev": "High",
+    "title": "Master login code skips the emailed login code for any account, customers included",
+    "detail": "Used 163 times by 30 accounts since 25 Sep, including 8 yopmail.com addresses. The IP check works: 17 attempts from other addresses were refused.",
+    "change": "NEW",
+    "fix": "Your decision: limit it to staff accounts, or turn it off"
+   },
+   {
+    "sev": "Medium",
+    "title": "Google sign-in skips the second factor",
+    "detail": "A Google login gets a full session with no login code, even for companies that require one.",
+    "change": "NEW",
+    "fix": "Ask for the login code after Google sign-in"
+   },
+   {
+    "sev": "Medium",
+    "title": "The server can be reached directly, skipping Cloudflare. Yesterday's fix was lost",
+    "detail": "The 'Cloudflare-only' rule for port 443 existed on 25 Sep and is no longer applied (rules saved 26 Sep 04:58). api2 answers directly from 96.",
+    "change": "WORSE",
+    "fix": "nginx refuses the Cloudflare hostnames when the request didn't come through Cloudflare"
+   },
+   {
+    "sev": "Medium",
+    "title": "Hard-coded wholesale API key in live code",
+    "detail": "In <code>default-api/dist/services/DidwwService.js</code>. It was also printed into this audit session by mistake.",
+    "change": "NEW",
+    "fix": "Move to .env and replace the key"
+   },
+   {
+    "sev": "Medium",
+    "title": "Live MongoDB password committed in the website repo",
+    "detail": "<code>backend-patches/switch-live/opt/fs-directory-manager/config.yaml</code> on GitHub matches the live password. Mongo only listens on the server itself, which limits the damage.",
+    "change": "NEW",
+    "fix": "Change the Mongo password and remove it from git"
+   },
+   {
+    "sev": "Medium",
+    "title": "Secret files readable by every account on the server",
+    "detail": "7 live .env files and the Kamailio private key are mode 644. 53 of 117 .env files and backups can be read by everyone.",
+    "change": "NEW",
+    "fix": "chmod 600, and give files owned by the unknown ID 1001 to root"
+   },
+   {
+    "sev": "Medium",
+    "title": "Any signed-in user can read any log file through the CRM service",
+    "detail": "crm-integration-api <code>viewLogs</code> takes any file name from the request with no path check, and its security-code check is commented out.",
+    "change": "NEW",
+    "fix": "Remove the route, or lock it to admins and a fixed folder"
+   },
+   {
+    "sev": "Medium",
+    "title": "User details handed out with no login (campaign)",
+    "detail": "<code>POST /api/campaign/user/context</code> returns any user's company, role, extension and caller ID from a user id.",
+    "change": "NEW",
+    "fix": "Add a login check"
+   },
+   {
+    "sev": "Medium",
+    "title": "Location, number, contact and queue changes are only logged, not blocked",
+    "detail": "These routers hard-code 'report' mode, which overrides the server-wide 'enforce' setting. Example: a SUB-ADMIN call-forwarding change was logged 'would have refused' twice today, then allowed.",
+    "change": "SAME",
+    "fix": "C5: switch to enforce"
+   },
+   {
+    "sev": "Medium",
+    "title": "Anyone can open rooms on the video server",
+    "detail": "meet2 uses anonymous authentication (token=false), so the bridge's bandwidth can be abused by anyone.",
+    "change": "NEW",
+    "fix": "Token (JWT) authentication on Jitsi"
+   },
+   {
+    "sev": "Medium",
+    "title": "CRM tokens stored readable, and CRM webhooks unchecked",
+    "detail": "No encryption code, and no signature checks on CRM webhooks.",
+    "change": "SAME",
+    "fix": "Encrypt at rest, add signature checks"
+   },
+   {
+    "sev": "Medium",
+    "title": "Browsers are told to forget HTTPS-only (HSTS max-age=0), and CSP only reports",
+    "detail": "Cloudflare overrides the server's HSTS header. unified's CSP (content policy) is report-only.",
+    "change": "NEW",
+    "fix": "Set HSTS in Cloudflare, then enforce the CSP"
+   },
+   {
+    "sev": "Medium",
+    "title": "Certificates won't renew by themselves",
+    "detail": "certbot isn't installed. 5 certificates expire 23 Nov \u2013 6 Dec. Kamailio and coturn keep separate copies.",
+    "change": "SAME",
+    "fix": "certbot, a renew timer, and a copy hook"
+   },
+   {
+    "sev": "Medium",
+    "title": "Server needs a restart to finish security updates",
+    "detail": "Newer kernel and libc6 installed but not running.",
+    "change": "NEW",
+    "fix": "Planned restart (it drops every call)"
+   },
+   {
+    "sev": "Medium",
+    "title": "Toll-fraud protection partial",
+    "detail": "Premium and satellite ranges are blocked and international calls are capped at 30 at once per company. There is no spending cap, no default block on costly countries, and no alert.",
+    "change": "NEW",
+    "fix": "Daily spending cap and alert"
+   },
+   {
+    "sev": "Medium",
+    "title": "Login-code routes have no rate limit of their own",
+    "detail": "send-otp and verify-otp rely only on the global 140/min per IP.",
+    "change": "SAME",
+    "fix": "Per-route limit and lock-out"
+   },
+   {
+    "sev": "Medium",
+    "title": "Unknown remote sessions on the server: please confirm they're yours",
+    "detail": "A VS Code server running as root, opened by a password login from 103.172.87.34 at 10:07 today. A Claude Code remote server (since 25 Sep). A test contact worker running alongside the real one. <code>/root/db-credentials.txt</code> holds plain-text logins.",
+    "change": "NEW",
+    "fix": "Confirm the owners, stop the test worker, remove the credentials file"
+   },
+   {
+    "sev": "Low",
+    "title": "Two old nginx sites trust a header anyone can fake",
+    "detail": "db-ucaas2 and admin-ucaas2. Nothing is served behind them today.",
+    "change": "BETTER",
+    "fix": "Remove the two server blocks"
+   },
+   {
+    "sev": "Low",
+    "title": "Switch control port still uses the factory password",
+    "detail": "ESL on 127.0.0.1:8021 uses the default 'ClueCon'. It can only be reached from inside the server.",
+    "change": "NEW",
+    "fix": "Random password in the 3 services that use it"
+   },
+   {
+    "sev": "Low",
+    "title": "Error messages leak internal details, and CORS allows localhost in production",
+    "detail": "Handlers return error.message to the caller.",
+    "change": "NEW",
+    "fix": "Generic errors, and remove localhost origins"
+   },
+   {
+    "sev": "Low",
+    "title": "Meeting relay (coturn) can reach the private network",
+    "detail": "10.0.0.0/8 is not denied.",
+    "change": "NEW",
+    "fix": "denied-peer-ip line"
+   },
+   {
+    "sev": "Low",
+    "title": "Kamailio flood protection partial",
+    "detail": "The scanner filter works, but pike isn't loaded and the fail2ban lines go nowhere.",
+    "change": "SAME",
+    "fix": "fail2ban SIP jail"
+   }
+  ]
+ },
+ "items": [
+  {
+   "id": "A1",
+   "module": "rep",
+   "priority": "P0",
+   "title": "Call history job (cdr-ingest) running",
+   "todo": "Timer every 60 s on 96",
+   "proof": "New call_history rows today",
+   "status": "CONFIRMED",
+   "note": "26 Sep audit: 202 calls ingested, 0 failures"
+  },
+  {
+   "id": "A2",
+   "module": "pbx",
+   "priority": "P0",
+   "title": "Recording upload job running",
+   "todo": "Timer on 96",
+   "proof": "Recording plays in the app",
+   "status": "CONFIRMED",
+   "note": "26 Sep audit: 25 uploaded, 0 failures"
+  },
+  {
+   "id": "A3",
+   "module": "data",
+   "priority": "P0",
+   "title": "Nightly backups on 96 + off-server copy",
+   "todo": "Backup cron + copy to 215",
+   "proof": "Backup log status=OK, copy on 215",
+   "status": "CONFIRMED",
+   "note": "26 Sep audit: 2 runs, copied to 215. Restore test still open (DS1)"
+  },
+  {
+   "id": "A4",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Message bus (NATS) closed to the internet",
+   "todo": "Bind 127.0.0.1",
+   "proof": "Ports 4222/8222 closed from outside",
+   "status": "CONFIRMED",
+   "note": "26 Sep audit"
+  },
+  {
+   "id": "A7",
+   "module": "sa",
+   "priority": "P0",
+   "title": "Super-admin login page allowlist uses the real address",
+   "todo": "Cloudflare real-IP + $remote_addr",
+   "proof": "Fake header gets 403, office IP 200",
+   "status": "CONFIRMED",
+   "note": "26 Sep: retested with a control"
+  },
+  {
+   "id": "A6a",
+   "module": "crm",
+   "priority": "P0",
+   "title": "Login required on the 3 public CRM routes",
+   "todo": "AuthMiddleware on /api/crm/logs, logs/delete, create-call-log",
+   "proof": "No-login GET = 401",
+   "status": "CONFIRMED",
+   "note": "26 Sep: 401 proven live"
+  },
+  {
+   "id": "C6",
+   "module": "sa",
+   "priority": "P1",
+   "title": "Master OTP settings API back on 96",
+   "todo": "Port the routes",
+   "proof": "GET /api/admin/otp/master = 401 (exists)",
+   "status": "CONFIRMED",
+   "note": "26 Sep audit"
+  },
+  {
+   "id": "B11",
+   "module": "onb",
+   "priority": "P0",
+   "title": "Sign-up robot check loaded",
+   "todo": "CAPTCHA_SIGNUP=on + reload",
+   "proof": "One real sign-up asks for the check",
+   "status": "CONFIRMED",
+   "note": "Loaded in the running process. A real sign-up is still to prove"
+  },
+  {
+   "id": "S1",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Change the login-signing key (JWT)",
+   "todo": "New random JWT_SECRET, pm2 reload default-api --update-env",
+   "proof": "Old token = 401, fresh login works",
+   "status": "OPEN",
+   "note": "Critical. Same key as before the 19\u201320 Sep break-in"
+  },
+  {
+   "id": "S2",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Close company lookup by email (PS-1)",
+   "todo": "Login check on POST /api/user/info/via/email or nginx block",
+   "proof": "No-login request = 401/404",
+   "status": "OPEN",
+   "note": "Critical"
+  },
+  {
+   "id": "S3",
+   "module": "rbac",
+   "priority": "P0",
+   "title": "Stage-1 security package (D-1, logout gate, settings read guard)",
+   "todo": "Re-cut backend-patches/stage1-security-104-131 for the new AuthController.js, then deploy",
+   "proof": "User cannot change own role; logout of another company refused",
+   "status": "OPEN",
+   "note": "Critical. The package must be re-cut first"
+  },
+  {
+   "id": "S4",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Stop SSH password guessing",
+   "todo": "Install fail2ban; keys for office users; then PasswordAuthentication no, PermitRootLogin prohibit-password",
+   "proof": "sshd -T shows no password login; fail2ban bans",
+   "status": "OPEN",
+   "note": "High. 14,606 guesses in 24 h"
+  },
+  {
+   "id": "S5",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Close call-manager-api ports 9004 and 45334 to the internet",
+   "todo": "HTTP_LISTEN_ADDR=127.0.0.1 or iptables DROP",
+   "proof": "No connect from outside",
+   "status": "OPEN",
+   "note": "High. It gives out a company's credit, rates and carrier IPs"
+  },
+  {
+   "id": "S6",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Close unified3-ai-service port 4500 to the internet",
+   "todo": "Bind 127.0.0.1 or iptables DROP",
+   "proof": "No connect from outside",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S7",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Block the Zapier user-ID-only routes (SMS send, contact create)",
+   "todo": "Real per-company API key, or block now",
+   "proof": "No-login GET refused",
+   "status": "OPEN",
+   "note": "High. Anyone with a user ID can send SMS"
+  },
+  {
+   "id": "S8",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Review ~25 no-login routes that can change data",
+   "todo": "Read each handler; add login or shared secret",
+   "proof": "Each refuses a request with no login or secret",
+   "status": "OPEN",
+   "note": "High. DID hold/claim, wallet webhooks, send-message, livekit charge\u2026"
+  },
+  {
+   "id": "S9",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Least-privilege database account",
+   "todo": "Separate app user; read-only personal logins; require TLS",
+   "proof": "mcmuser no longer SUPER/GRANT/FILE",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S10",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Rotate PRIVATE_CALL_SECRET and remove it from git",
+   "todo": "Change in 7 .env, socket-api, config.lua in one step",
+   "proof": "New hash everywhere; old value gone from repos",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S11",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Limit the backup key on 215 (root on 96 = root on 215)",
+   "todo": "command=\"rrsync -wo /home/mcm-offsite-backups\"",
+   "proof": "Key can't run a shell",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S12",
+   "module": "bill",
+   "priority": "P0",
+   "title": "Billing permissions + invoice-list filter hole",
+   "todo": "Permission guard on billing/card/payment/add-on/plan routes; lock BillingController.list filter",
+   "proof": "Agent refused; company B can't see company A invoices",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S13",
+   "module": "sa",
+   "priority": "P0",
+   "title": "Admin 2-step code + protect /api/admin from anywhere",
+   "todo": "OTP for admin login; allowlist or 2FA on /api/admin/*",
+   "proof": "Admin login asks for a code; outside IP refused",
+   "status": "OPEN",
+   "note": "High"
+  },
+  {
+   "id": "S14",
+   "module": "onb",
+   "priority": "P0",
+   "title": "Decide and limit the master login code",
+   "todo": "Owner decision: staff only, or off",
+   "proof": "Customer accounts can't use it",
+   "status": "OPEN",
+   "note": "High. Used 163 times by 30 accounts"
+  },
+  {
+   "id": "S15",
+   "module": "onb",
+   "priority": "P1",
+   "title": "Ask for the login code after Google sign-in",
+   "todo": "Second factor after Google",
+   "proof": "Google login asks for a code",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S16",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Stop direct access to the server that bypasses Cloudflare",
+   "todo": "nginx refuses Cloudflare hostnames when the request didn't come via Cloudflare",
+   "proof": "Direct request to 96 refused",
+   "status": "OPEN",
+   "note": "Medium. A fix from 25 Sep was lost"
+  },
+  {
+   "id": "S17",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Replace exposed secrets",
+   "todo": "New Turnstile secret, new wholesale key (move to .env), new Mongo password (remove from git)",
+   "proof": "Old values no longer work",
+   "status": "OPEN",
+   "note": "Printed during the audit, or found in git"
+  },
+  {
+   "id": "S18",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Secret files readable by everyone",
+   "todo": "chmod 600 .env files and the Kamailio key; give files owned by UID 1001 to root",
+   "proof": "No world-readable .env",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S19",
+   "module": "crm",
+   "priority": "P1",
+   "title": "CRM log reader: any file for any signed-in user",
+   "todo": "Remove viewLogs or lock it to admins and a fixed folder",
+   "proof": "Path-traversal request refused",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S20",
+   "module": "camp",
+   "priority": "P1",
+   "title": "Login check on /api/campaign/user/context",
+   "todo": "AuthMiddleware",
+   "proof": "No-login request = 401",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S21",
+   "module": "co",
+   "priority": "P0",
+   "title": "Enforce location, number, contact and queue writes",
+   "todo": "Switch report mode to enforce",
+   "proof": "Agent refused on location upsert",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S22",
+   "module": "meet",
+   "priority": "P1",
+   "title": "Token login on the video server",
+   "todo": "Jitsi JWT authentication",
+   "proof": "Anonymous room creation refused",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S23",
+   "module": "crm",
+   "priority": "P1",
+   "title": "Encrypt CRM tokens + check webhook signatures",
+   "todo": "Encryption at rest; HMAC check",
+   "proof": "Token not readable in DB",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S24",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "HSTS and CSP",
+   "todo": "Cloudflare HSTS \u2265 6 months; enforce CSP",
+   "proof": "Header max-age > 0",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S25",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Certificate auto-renew",
+   "todo": "certbot + timer + hook for Kamailio and coturn",
+   "proof": "certbot renew --dry-run OK",
+   "status": "OPEN",
+   "note": "Medium. Expiry 23 Nov \u2013 6 Dec"
+  },
+  {
+   "id": "S26",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Planned restart for kernel/libc security updates",
+   "todo": "Reboot in a quiet window",
+   "proof": "uname shows the new kernel",
+   "status": "OPEN",
+   "note": "Medium. Drops every call"
+  },
+  {
+   "id": "S27",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Toll-fraud spending cap and alert",
+   "todo": "Daily cap + alert per company",
+   "proof": "Cap refuses; alert sent",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S28",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Per-route limit on login-code routes",
+   "todo": "Limiter + lock-out on send-otp / verify-otp",
+   "proof": "Brute force blocked",
+   "status": "OPEN",
+   "note": "Medium"
+  },
+  {
+   "id": "S29",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Confirm unknown sessions on 96 are yours",
+   "todo": "VS Code server (password login 103.172.87.34), Claude remote server, test worker, /root/db-credentials.txt",
+   "proof": "Owner confirms; test worker stopped; file removed",
+   "status": "OPEN",
+   "note": "Owner check"
+  },
+  {
+   "id": "S30",
+   "module": "hostsec",
+   "priority": "P2",
+   "title": "Small hardening items",
+   "todo": "Remove old db-ucaas2/admin-ucaas2 sites; ESL password; coturn 10/8; pike; generic errors; CORS",
+   "proof": "Each checked",
+   "status": "OPEN",
+   "note": "Low"
+  },
+  {
+   "id": "B5",
+   "module": "pbx",
+   "priority": "P0",
+   "title": "Phone menus (IVR) hang up every caller",
+   "todo": "Start the menu service on :9012 (fs-configuration-manager)",
+   "proof": "Real call through a menu plays it",
+   "status": "OPEN",
+   "note": "New 26 Sep. 47 menus affected"
+  },
+  {
+   "id": "B6",
+   "module": "num",
+   "priority": "P0",
+   "title": "DIDWW API key on 96",
+   "todo": "Add the key; allow 96 in DIDWW",
+   "proof": "GET /v3/balance = 200",
+   "status": "OPEN",
+   "note": "No key on 96 at all"
+  },
+  {
+   "id": "D1",
+   "module": "comp",
+   "priority": "P0",
+   "title": "Emergency calling (911 / 112)",
+   "todo": "Own package: routing, E911 address with carrier, real-call proof",
+   "proof": "Test call reaches the emergency test line",
+   "status": "OPEN",
+   "note": "Life-safety blocker"
+  },
+  {
+   "id": "B4",
+   "module": "cc",
+   "priority": "P0",
+   "title": "Start esl-manager (dialler, wallboard, listen/whisper, transcripts)",
+   "todo": "pm2 start /opt/esl-manager",
+   "proof": "Progressive call placed; supervisor listens",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "N6",
+   "module": "camp",
+   "priority": "P0",
+   "title": "Turn off the automatic dialler until esl-manager runs",
+   "todo": "DIALER_ENGINE_ENABLED=false or preview only",
+   "proof": "No agents held for phantom calls",
+   "status": "OPEN",
+   "note": "Holds an agent 40 s every 10 min"
+  },
+  {
+   "id": "C3",
+   "module": "camp",
+   "priority": "P0",
+   "title": "Queue save fix + campaign fixes",
+   "todo": "Apply commit c3cc5477 to 96; cap, dispositions, summaries, CM-1",
+   "proof": "Queue save succeeds",
+   "status": "OPEN",
+   "note": "14 of 18 saves failing today"
+  },
+  {
+   "id": "N7",
+   "module": "camp",
+   "priority": "P1",
+   "title": "campaign-api out-of-memory crash",
+   "todo": "Find the leak; memory limit and restart policy",
+   "proof": "No OOM for a week",
+   "status": "OPEN",
+   "note": "785 restarts"
+  },
+  {
+   "id": "C4",
+   "module": "cc",
+   "priority": "P0",
+   "title": "Monitor access guard (supervisors only)",
+   "todo": "Role check on callcenter.monitor",
+   "proof": "Agent refused",
+   "status": "OPEN",
+   "note": "Before listen/whisper goes on"
+  },
+  {
+   "id": "N1",
+   "module": "sms",
+   "priority": "P0",
+   "title": "SMS internal secret between default-api and sms-api",
+   "todo": "Send and accept PRIVATE_CALL_SECRET",
+   "proof": "One real SMS each way + STOP",
+   "status": "OPEN",
+   "note": "All SMS is dead today"
+  },
+  {
+   "id": "N1b",
+   "module": "sms",
+   "priority": "P1",
+   "title": "Fax routes on sms-api",
+   "todo": "Port fax/send etc.",
+   "proof": "One fax each way",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "N3",
+   "module": "ai",
+   "priority": "P1",
+   "title": "Call-transcribe route + ffmpeg",
+   "todo": "Apply patch_call_transcribe_route.py; install ffmpeg",
+   "proof": "New ai_call_recaps rows",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "N4",
+   "module": "ai",
+   "priority": "P0",
+   "title": "Count and bill every AI minute and reply",
+   "todo": "Metering code + /api/internal/captain/* routes",
+   "proof": "usage_events rows written",
+   "status": "OPEN",
+   "note": "AI is free today"
+  },
+  {
+   "id": "B7",
+   "module": "ai",
+   "priority": "P0",
+   "title": "AI phone calls (LiveKit on 96)",
+   "todo": "Start LiveKit; point the agent at 96",
+   "proof": "Real call answered by the AI",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "B7b",
+   "module": "ai",
+   "priority": "P1",
+   "title": "Fix ai2 (502) and the :8443 AI address",
+   "todo": "nginx and AI_API_URL",
+   "proof": "200 responses",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "INB1",
+   "module": "inbox",
+   "priority": "P0",
+   "title": "Contact find-or-create on 96",
+   "todo": "Port INTERNAL_CONTACT_V1",
+   "proof": "Route answers 401 (exists)",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "B1",
+   "module": "bill",
+   "priority": "P0",
+   "title": "Usage meter on (report mode)",
+   "todo": "systemctl enable --now usage-meter.timer",
+   "proof": "New usage_meter rows",
+   "status": "OPEN",
+   "note": "No call priced since 24 Sep"
+  },
+  {
+   "id": "N8",
+   "module": "bill",
+   "priority": "P1",
+   "title": "Number renewal must depend on plan payment",
+   "todo": "Order the jobs and check plan paid",
+   "proof": "No free renewals",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "BIL3",
+   "module": "bill",
+   "priority": "P1",
+   "title": "Stop re-billing long-expired trials nightly",
+   "todo": "Skip expired trials",
+   "proof": "No new failed rows",
+   "status": "OPEN",
+   "note": "13 companies"
+  },
+  {
+   "id": "D5",
+   "module": "bill",
+   "priority": "P1",
+   "title": "Invoices and automatic chasing of failed payments",
+   "todo": "Invoice PDF + dunning",
+   "proof": "Invoice sent; reminder sent",
+   "status": "OPEN",
+   "note": "$5,806 failed"
+  },
+  {
+   "id": "B9",
+   "module": "relia",
+   "priority": "P0",
+   "title": "Status page + basic alerting",
+   "todo": "pm2 start status-monitor; alerts for API down, disk, backup failure",
+   "proof": "status.mycountrymobile.com = 200; test alert arrives",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "DS1",
+   "module": "data",
+   "priority": "P1",
+   "title": "Backup restore test",
+   "todo": "Restore one backup on a spare machine",
+   "proof": "Row counts match",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "A9",
+   "module": "rel",
+   "priority": "P0",
+   "title": "Snapshot live code into git",
+   "todo": "Copy dist and /opt code, no secrets",
+   "proof": "Clone matches live checksums",
+   "status": "OPEN",
+   "note": "254 backup copies on 96"
+  },
+  {
+   "id": "B10",
+   "module": "notif",
+   "priority": "P1",
+   "title": "Email backup setting + queue-alert template",
+   "todo": "EMAIL_PROVIDER, SENDGRID key, template",
+   "proof": "Queue alert email arrives",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "NOT2",
+   "module": "notif",
+   "priority": "P1",
+   "title": "iPhone call wake-up push (VoIP push)",
+   "todo": "Install the push service",
+   "proof": "iPhone rings",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "B8",
+   "module": "meet",
+   "priority": "P1",
+   "title": "Meeting recorder",
+   "todo": "Install jibri / recorder",
+   "proof": "Recording appears",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "D2",
+   "module": "sa",
+   "priority": "P0",
+   "title": "Separate staff admin logins with roles",
+   "todo": "platform-api staff accounts",
+   "proof": "Two staff with different rights",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "D3",
+   "module": "sa",
+   "priority": "P0",
+   "title": "Admin action log",
+   "todo": "platform-api audit",
+   "proof": "Price change appears in the log",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "D4",
+   "module": "sa",
+   "priority": "P0",
+   "title": "Suspend stops every call path",
+   "todo": "Router checks plan_status (IVR, queue, AI numbers)",
+   "proof": "Call to a suspended IVR number refused",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "C7",
+   "module": "co",
+   "priority": "P1",
+   "title": "Location-policy and timeline routes (or hide the screens)",
+   "todo": "Port or hide",
+   "proof": "Screens work or are hidden",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "NUM2",
+   "module": "num",
+   "priority": "P1",
+   "title": "Porting, address verification, 10DLC campaigns, caller-ID names",
+   "todo": "Build per item",
+   "proof": "Each proven",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "ONB2",
+   "module": "onb",
+   "priority": "P1",
+   "title": "SMS phone verification at sign-up",
+   "todo": "SMS code step",
+   "proof": "Sign-up asks for the SMS code",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "PPL1",
+   "module": "ppl",
+   "priority": "P1",
+   "title": "People: paging past 500, editable extension, CSV import",
+   "todo": "Server paging, edit, import",
+   "proof": "Each proven",
+   "status": "OPEN",
+   "note": ""
+  },
+  {
+   "id": "RPT1",
+   "module": "rep",
+   "priority": "P1",
+   "title": "Honest reports: 'report failed' instead of zeros, real Utilization",
+   "todo": "Frontend fixes",
+   "proof": "Screens show the truth",
+   "status": "OPEN",
+   "note": ""
+  }
+ ]
+}
