@@ -27,3 +27,9 @@ Date filter (Today, 2, 3, 7, 14 days, custom) applies to commits, daily work and
 ## Deep audit (Claude)
 Not enabled. An unattended AI run with access to the live server was refused by the session's safety policy and needs the owner's
 explicit decision. Until then the deep audit runs on request in a Claude session and is loaded with `devdash import-audit`.
+
+## Complete module inventory (28 Sep)
+`inventory/` holds the six inventory results (k1–k4 API route groups, k5 screens, k6 competitor comparison), the brief, and
+`merge.py`, which merges them with the 26 Sep audit into `audit-2026-09-28/` (29 modules, 448 features, 224 API/screen groups).
+Missing P0 features count double and P1 once in a module's Built %; P2 features are listed but not counted. New modules
+(qm, devapi, partner, support) are grouped as "not built yet" and kept out of the averages.

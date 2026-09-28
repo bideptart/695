@@ -3636,6 +3636,156 @@
    "note": "Found by the live check on 28 Sep: 7880 open from the internet"
   },
   {
+   "id": "S32",
+   "module": "sec",
+   "priority": "P0",
+   "title": "Close the no-login number list (GET /api/did/owned-list)",
+   "todo": "Add AuthMiddleware to the numbers routes",
+   "proof": "No-login request = 401",
+   "status": "OPEN",
+   "note": "28 Sep: 100 KB carrier number list downloaded with no login"
+  },
+  {
+   "id": "S33",
+   "module": "hostsec",
+   "priority": "P0",
+   "title": "Replace the exposed Firebase admin key",
+   "todo": "New key; move it out of notification-api public/",
+   "proof": "Old key revoked; file not served",
+   "status": "OPEN",
+   "note": "28 Sep: key file was downloadable; port was public before 25 Sep"
+  },
+  {
+   "id": "S34",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Stop writing login tokens into socket access logs",
+   "todo": "Drop query strings from the log format; rotate old logs",
+   "proof": "No token in new log lines",
+   "status": "OPEN",
+   "note": "28 Sep inventory"
+  },
+  {
+   "id": "S35",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Check the .exe served from chat media and block executables",
+   "todo": "Content-type allowlist on uploads",
+   "proof": "Upload of .exe refused",
+   "status": "OPEN",
+   "note": "11 hits 25\u201328 Sep"
+  },
+  {
+   "id": "CC2",
+   "module": "cc",
+   "priority": "P0",
+   "title": "Listen, whisper and barge actually reach the switch",
+   "todo": "Send eavesdrop / three_way to FreeSWITCH from the monitor event",
+   "proof": "Supervisor hears a live call",
+   "status": "OPEN",
+   "note": "28 Sep: the event exists but nothing sends it to the switch"
+  },
+  {
+   "id": "D6",
+   "module": "comp",
+   "priority": "P0",
+   "title": "911 laws: on-site alert (Kari's Law) and caller location (RAY BAUM's Act)",
+   "todo": "Notify a chosen person on every 911 call; send the dispatchable location for softphone/mobile",
+   "proof": "Test call alerts and sends location",
+   "status": "OPEN",
+   "note": "US legal requirement; part of the 911 package (D1)"
+  },
+  {
+   "id": "B12",
+   "module": "camp",
+   "priority": "P1",
+   "title": "Call scripts list fails (422 on 268 of 281 requests)",
+   "todo": "Accept the filter key the screen sends",
+   "proof": "List loads",
+   "status": "OPEN",
+   "note": "28 Sep logs"
+  },
+  {
+   "id": "B13",
+   "module": "camp",
+   "priority": "P1",
+   "title": "Compliance report fails on time zone 'Asia/Calcutta'",
+   "todo": "Map old time-zone names to 'Asia/Kolkata'",
+   "proof": "Report loads for India companies",
+   "status": "OPEN",
+   "note": "27 of 252 calls failed with 500"
+  },
+  {
+   "id": "B14",
+   "module": "pbx",
+   "priority": "P1",
+   "title": "Recording on/off toggle fails (422 of 616 calls)",
+   "todo": "Fix recording-control request validation / 502s",
+   "proof": "Toggle works",
+   "status": "OPEN",
+   "note": "28 Sep logs"
+  },
+  {
+   "id": "B15",
+   "module": "camp",
+   "priority": "P1",
+   "title": "Campaign do-not-call upload never arrives (POST vs DELETE)",
+   "todo": "Register the upload route as POST",
+   "proof": "Upload saves numbers",
+   "status": "OPEN",
+   "note": "28 Sep screen inventory"
+  },
+  {
+   "id": "B16",
+   "module": "ppl",
+   "priority": "P1",
+   "title": "Role model route missing (/api/meta/role-model, 268 failures)",
+   "todo": "Port the route to 96",
+   "proof": "People/Directory pages load roles",
+   "status": "OPEN",
+   "note": "28 Sep"
+  },
+  {
+   "id": "B17",
+   "module": "sec",
+   "priority": "P1",
+   "title": "Login-code country check always fails (security-api 503)",
+   "todo": "Fix the OTP country check",
+   "proof": "Returns 200",
+   "status": "OPEN",
+   "note": "26 of 26 calls failed"
+  },
+  {
+   "id": "B18",
+   "module": "relia",
+   "priority": "P1",
+   "title": "Switch on the transcript-link and carrier-watchdog timers",
+   "todo": "systemctl enable asr-transcript-link.timer carrier-trunk-watchdog.timer",
+   "proof": "Timers active; transcripts linked",
+   "status": "OPEN",
+   "note": "81 transcripts waiting"
+  },
+  {
+   "id": "B19",
+   "module": "sa",
+   "priority": "P1",
+   "title": "Admin console buttons with no backend",
+   "todo": "Carrier create/edit, rate editing, company-360 write buttons, cross-company call history, AI edits",
+   "proof": "Each button saves",
+   "status": "OPEN",
+   "note": "28 Sep screen inventory"
+  },
+  {
+   "id": "B21",
+   "module": "ai",
+   "priority": "P1",
+   "title": "Copilot panel off in the deployed app",
+   "todo": "Set VITE_AI_SOCKET_URL at build time",
+   "proof": "Copilot shows live transcript",
+   "status": "OPEN",
+   "note": "Deployed bundle has it empty"
+  },
+  {
    "id": "S30",
    "module": "hostsec",
    "priority": "P2",

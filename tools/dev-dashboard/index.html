@@ -82,7 +82,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -175,14 +175,14 @@ function overview(){
  </div>`;
  {const w=paceWindow(),P=pace(its,w),e=eta(remaining(its),P.done),e0=eta(remaining(its.filter(i=>i.priority==='P0')),pace(its.filter(i=>i.priority==='P0'),w).done);h+=`<div class="card"><b>Forecast</b> (not a promise, at the confirmed pace of the last ${w} day${w>1?'s':''}): P0 go-live items ${etaTxt(e0)} · everything ${etaTxt(e)}. <a href="#" data-goto="timeline">See the timeline</a></div>`;}
  h+=`<h2>Module by module</h2>${legend()}<div class="tbl"><table><thead><tr><th>Module</th><th>Go-live ready</th><th></th><th>Pending</th><th>Frontend</th><th>Backend</th><th>Work items</th><th>Item progress</th><th>Who is working on it</th></tr></thead><tbody>`;
- for(const m of [...prod,...fnd]){
+ for(const m of [...prod,...fnd,...mods('new')]){
   const mi=its.filter(i=>i.module===m.key),ms=itemStats(mi);
   const ppl=[...new Set(mi.flatMap(i=>i.people||[]))];
   const pm=P&&P.modules.find(x=>x.key===m.key);
   const d=pm?m.ready-pm.ready:null;
-  h+=`<tr class="click" data-mod="${m.key}"><td>${esc(m.name)}${m.group==='found'?' <span class="small">(foundation)</span>':''}</td><td class="n ${cls(m.ready)}"><b>${m.ready}%</b>${d?` <span class="small ${d>0?'hi':'lo'}">${d>0?'+':''}${d}</span>`:''}</td><td>${bar(m.ready)}</td><td class="n">${100-m.ready}%</td><td class="n ${cls(wavg(m.features,'fe'))}">${pct(wavg(m.features,'fe'))}</td><td class="n ${cls(wavg(m.features,'be'))}">${pct(wavg(m.features,'be'))}</td><td class="n">${ms.nd}/${mi.length}</td><td>${mi.length?stack(ms):'<span class="small">none</span>'}</td><td>${ppl.length?esc(ppl.join(', ')):'<span class="small">nobody yet</span>'}</td></tr>`;
+  h+=`<tr class="click" data-mod="${m.key}"><td>${esc(m.name)}${m.group==='found'?' <span class="small">(foundation)</span>':m.group==='new'?' <span class="pill p-P2">not built yet</span>':''}</td><td class="n ${cls(m.ready)}"><b>${m.ready}%</b>${d?` <span class="small ${d>0?'hi':'lo'}">${d>0?'+':''}${d}</span>`:''}</td><td>${bar(m.ready)}</td><td class="n">${100-m.ready}%</td><td class="n ${cls(wavg(m.features,'fe'))}">${pct(wavg(m.features,'fe'))}</td><td class="n ${cls(wavg(m.features,'be'))}">${pct(wavg(m.features,'be'))}</td><td class="n">${ms.nd}/${mi.length}</td><td>${mi.length?stack(ms):'<span class="small">none</span>'}</td><td>${ppl.length?esc(ppl.join(', ')):'<span class="small">nobody yet</span>'}</td></tr>`;
  }
- h+=`</tbody></table></div><p class="small">Go-live ready % is the auditor's score from the last audit (${A.date}). It moves when the auditor re-checks the live server after developers push work. Item progress moves as soon as a developer pushes a tagged commit.</p>`;
+ h+=`</tbody></table></div><p class="small">Go-live ready % is the auditor's score from the last audit (${A.date}). It moves when the auditor re-checks the live server after developers push work. Item progress moves as soon as a developer pushes a tagged commit. Modules marked <i>not built yet</i> were proposed from the comparison with competitors and are not in the averages.</p>`;
  const recent=[...S.events].sort((a,b)=>a.at<b.at?1:-1).slice(0,8);
  h+=`<h2>Latest activity</h2><div class="tbl"><table><tbody>${recent.map(e=>`<tr><td class="small" style="white-space:nowrap">${fmtD(e.at)}</td><td>${esc(e.text)}</td></tr>`).join('')||'<tr><td class="empty">Nothing yet</td></tr>'}</tbody></table></div>`;
  return h;
@@ -256,6 +256,32 @@ function timeline(){
  return h;
 }
 
+// ---- inventory helpers
+function inv(){return audit().inventory||{}}
+function missingRows(){const out=[];for(const m of audit().modules){for(const f of m.features)if(/^MISSING/.test(f.change||''))out.push({m,name:f.name,pr:(f.change.split(' ')[1]||'P1'),why:f.missing,w:f.w});for(const x of (inv().missing_p2||{})[m.key]||[])out.push({m,name:x.feature,pr:'P2',why:x.why+(x.reference?' · Ref: '+x.reference:'')})}return out}
+function missingTab(){
+ const rows=missingRows(),by=p=>rows.filter(r=>r.pr===p).length;
+ const mk=[...new Set(rows.map(r=>r.m.key))];
+ let h=`<div class="kpis"><div class="kpi"><b class="lo">${by('P0')}</b><span>Missing, needed at launch (P0), counted double in %</span></div><div class="kpi"><b class="mid">${by('P1')}</b><span>Missing, needed soon (P1), counted in %</span></div><div class="kpi"><b>${by('P2')}</b><span>Missing, later (P2), listed but not counted</span></div><div class="kpi"><b>${mk.length}</b><span>Modules with missing features</span></div></div>
+ <div class="card">Features that <b>do not exist at all</b> in the product. They were found by comparing with RingCentral, Dialpad, Aircall, Zoom Phone, Five9, Talkdesk, Genesys and reseller consoles, and by the API and screen inventory (${esc(audit().date)}). P0 and P1 rows lower the module's Built %; P2 rows are for later and do not.</div>
+ <div class="filters"><select id="misspr"><option value="">All priorities</option><option>P0</option><option>P1</option><option>P2</option></select></div>`;
+ const pf=(window._misspr||'');
+ h+=`<div class="tbl"><table><thead><tr><th>Module</th><th>Missing feature</th><th>Priority</th><th>Why it's needed / reference</th></tr></thead><tbody>${rows.filter(r=>!pf||r.pr===pf).sort((a,b)=>a.pr.localeCompare(b.pr)||a.m.name.localeCompare(b.m.name)).map(r=>`<tr class="click" data-mod="${r.m.key}"><td class="small">${esc(r.m.name)}</td><td><b>${esc(r.name)}</b></td><td>${ppill(r.pr)}</td><td class="small">${r.why}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+function apimapTab(){
+ const A=audit().apimap||[]; if(!A.length)return '<div class="card empty">No API inventory in this audit.</div>';
+ const api=A.filter(g=>!['frontend','admin-console'].includes(g.service)), scr=A.filter(g=>['frontend','admin-console'].includes(g.service));
+ const svc={};for(const g of api){const v=svc[g.service]||(svc[g.service]={g:0,r:0,n:0,q:0});v.g++;v.r+=+g.routes||0;v.n+=+g.no_login||0;v.q+=+g.requests||0}
+ const fm=window._apimod||'', fs=window._apisvc||'';
+ let h=`<div class="kpis"><div class="kpi"><b>${Object.keys(svc).length}</b><span>Backend services</span></div><div class="kpi"><b>${api.length}</b><span>API route groups</span></div><div class="kpi"><b>${api.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Routes</span></div><div class="kpi"><b class="lo">${api.reduce((a,g)=>a+(+g.no_login||0),0)}</b><span>Routes with no user login (many are webhooks or sign-in)</span></div><div class="kpi"><b>${scr.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Screens (website + admin console)</span></div></div>
+ <div class="card small">Real usage counts come from the live server's request logs for 25–28 Sep (the server has only been live since 25 Sep, so about 3.5 days). Routes with 0 requests are built but unused in that window.</div>
+ <h2>By service</h2><div class="tbl"><table><thead><tr><th>Service</th><th>Groups</th><th>Routes</th><th>No login</th><th>Requests 25–28 Sep</th></tr></thead><tbody>${Object.entries(svc).sort((a,b)=>b[1].q-a[1].q).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td class="n">${v.g}</td><td class="n">${v.r}</td><td class="n ${v.n?'mid':''}">${v.n}</td><td class="n">${v.q.toLocaleString()}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Every route group</h2><div class="filters"><select id="apimod"><option value="">All modules</option>${audit().modules.map(m=>`<option value="${m.key}" ${fm===m.key?'selected':''}>${esc(m.name)}</option>`).join('')}</select><select id="apisvc"><option value="">All services</option>${Object.keys(svc).sort().map(k=>`<option ${fs===k?'selected':''}>${esc(k)}</option>`).join('')}<option ${fs==='frontend'?'selected':''} value="frontend">frontend (screens)</option><option ${fs==='admin-console'?'selected':''} value="admin-console">admin-console (screens)</option></select></div>
+ <div class="tbl"><table><thead><tr><th>Service</th><th>Group / path</th><th>Module</th><th>Routes</th><th>No login</th><th>Requests</th><th>Used by a screen</th><th>What it does</th></tr></thead><tbody>${A.filter(g=>(!fm||g.module===fm)&&(!fs||g.service===fs)).sort((a,b)=>(+b.requests||0)-(+a.requests||0)).map(g=>`<tr><td class="small">${esc(g.service)}</td><td><b>${esc(g.group||'')}</b><br><code>${esc(g.mount||'')}</code></td><td class="small">${esc(modName(g.module))}</td><td class="n">${g.routes??'–'}</td><td class="n ${g.no_login?'mid':''}">${g.no_login??'–'}</td><td class="n ${g.requests===0?'lo':''}">${g.requests==null?'–':(+g.requests).toLocaleString()}</td><td class="small">${esc(g.frontend||'')}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+
 function modules(){
  const all=audit().modules; if(!selMod)selMod=all[0].key;
  const m=all.find(x=>x.key===selMod)||all[0];
@@ -266,10 +292,11 @@ function modules(){
  <div class="kpi"><b class="${cls(fe)}">${pct(fe)}</b><span>Frontend built</span></div><div class="kpi"><b class="${cls(be)}">${pct(be)}</b><span>Backend built</span></div>
  <div class="kpi"><b>${ms.nd}/${mi.length}</b><span>Work items done</span></div></div>
  <div class="card"><b>What it should do:</b> ${esc(m.purpose)}<br><b>Why ${m.ready}%:</b> ${esc(m.why)}</div>
+ ${(()=>{const a=(inv().api||{})[m.key],sc=(inv().screens||{})[m.key];if(!a&&!sc)return '';return `<div class="card"><b>API footprint</b> (live server, 25–28 Sep): ${a?`${a.groups} route groups · ${a.routes} routes · <span class="${a.no_login?'mid':''}">${a.no_login} with no user login</span> · ${(+a.requests).toLocaleString()} real requests · services: ${esc((a.services||[]).join(', '))}`:'no backend routes mapped'}${sc?` · ${sc} screens`:''}${a&&a.unused&&a.unused.length?`<br><span class="small">Built but unused in the window: ${esc(a.unused.slice(0,8).join('; '))}${a.unused.length>8?' …':''}</span>`:''} · <a href="#" data-goto="apimap" data-apimod="${m.key}">see its routes</a></div>`})()}
  <h2>Work items for this module</h2>${itemTable(mi)}
  <h2>Every feature: what is done and what is missing</h2><div class="tbl"><table><thead><tr><th>Feature</th><th>FE</th><th>BE</th><th>Change</th><th>State now</th><th>Missing to reach 100%</th></tr></thead><tbody>
  ${m.features.map(f=>`<tr><td>${esc(f.name)}${f.w===2?' <span class="small">×2</span>':''}</td><td class="n ${cls(f.fe)}">${pct(f.fe)}</td><td class="n ${cls(f.be)}">${pct(f.be)}</td><td class="small">${esc(f.change||'')}</td><td>${f.state}</td><td>${f.missing}</td></tr>`).join('')}
- </tbody></table></div>`;
+ </tbody></table></div>${(()=>{const p2=(inv().missing_p2||{})[m.key]||[];return p2.length?`<h2>Missing, for later (P2): not counted in the %</h2><div class="tbl"><table><tbody>${p2.map(x=>`<tr><td><b>${esc(x.feature)}</b></td><td class="small">${esc(x.why)}${x.reference?' · Ref: '+esc(x.reference):''}</td></tr>`).join('')}</tbody></table></div>`:''})()}`;
  return h;
 }
 
@@ -346,7 +373,7 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,checks:checksTab,daily,timeline,modules,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,checks:checksTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
@@ -354,11 +381,11 @@ function render(){
 $('#view').addEventListener('click',e=>{
  if(e.target.id==='runcheck'){runAction('check',e.target,'Checking… (about 10 s)');return}
  if(e.target.id==='rundeep'){if(confirm('Start a deep audit now? It takes about 15–25 minutes and uses Claude credits. It can run once a day.'))runAction('deep-audit',e.target,'Starting…');return}
- const g=e.target.closest('[data-goto]');if(g){e.preventDefault();tab=g.dataset.goto;renderTabs();render();return}
+ const g=e.target.closest('[data-goto]');if(g){e.preventDefault();if(g.dataset.apimod)window._apimod=g.dataset.apimod;tab=g.dataset.goto;renderTabs();render();return}
  const m=e.target.closest('[data-mod]');if(m){selMod=m.dataset.mod;tab='modules';renderTabs();render();window.scrollTo(0,0);return}
  const it=e.target.closest('[data-item]');if(it){openItem=openItem===it.dataset.item?null:it.dataset.item;render();}
 });
-$('#view').addEventListener('change',e=>{if(e.target.id==='modsel'){selMod=e.target.value;render()}else if(e.target.dataset.f){F[e.target.dataset.f]=e.target.value;render()}});
+$('#view').addEventListener('change',e=>{if(e.target.id==='misspr'){window._misspr=e.target.value;render();return}if(e.target.id==='apimod'){window._apimod=e.target.value;render();return}if(e.target.id==='apisvc'){window._apisvc=e.target.value;render();return}if(e.target.id==='modsel'){selMod=e.target.value;render()}else if(e.target.dataset.f){F[e.target.dataset.f]=e.target.value;render()}});
 $('#view').addEventListener('input',e=>{if(e.target.dataset.f==='q'){F.q=e.target.value;const pos=e.target.selectionStart;render();const i=document.querySelector('input[data-f=q]');if(i){i.focus();i.setSelectionRange(pos,pos)}}});
 $('#sync').onclick=async()=>{const b=$('#sync');b.disabled=true;b.textContent='Checking…';try{const r=await fetch(API+'sync',{method:'POST'});const j=await r.json();b.textContent=r.ok?`${j.newCommits} new commit(s)`:(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent='Check for new commits'},4000)};
 async function runAction(what,b,label){b.disabled=true;const t=b.textContent;b.textContent=label;try{const r=await fetch(API+what,{method:'POST'});const j=await r.json().catch(()=>({}));b.textContent=r.ok?(what==='check'?`Done: ${j.pass}/${j.total} passing`:'Started'):(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent=t},5000)}

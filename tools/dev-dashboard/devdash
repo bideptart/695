@@ -36,7 +36,11 @@ elif a.cmd=="import-audit":
     prev={m["key"]:m for m in s["audits"][-1]["modules"]}
     for k,m in prev.items():
         if k not in {x["key"] for x in MODS}: MODS.append(m)
-    s["audits"].append(dict(date=date,modules=MODS,security=sec or s["audits"][-1].get("security",[])))
+    A=dict(date=date,modules=MODS,security=sec or s["audits"][-1].get("security",[]))
+    for extra,key in (("inventory.json","inventory"),("apimap.json","apimap")):
+        p=os.path.join(d,extra)
+        if os.path.exists(p): A[key]=json.load(open(p))
+    s["audits"].append(A)
     s["events"].append(dict(at=now(),type="audit",text=f"New audit {date} imported ({len(MODS)} modules)")); save(s); print("imported",date,len(MODS))
 elif a.cmd=="due":
     i,d=a.args; it=s["items"][i]
