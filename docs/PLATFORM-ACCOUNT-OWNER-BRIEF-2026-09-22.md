@@ -308,7 +308,11 @@ the new server, so ours is withdrawn from the patch. I had it read before asking
 sound and does the same job as ours, so keep what is running. It has one weak
 spot worth a follow-up (its lock and unlock can land on different database
 connections, and a stuck lock would quietly stop all automatic top-ups until
-that connection is recycled). The final gate audit is running now.
+that connection is recycled). The final gate audit came back with one more thing to fix: the shipped patch
+scripts still named the file the other team had rewritten, so the check step
+stops before writing anything (safe, but not deployable). I had repeated the
+builder's claim that this was already handled; it was not. It is being fixed and
+will be audited once more before I ask for your yes on D1.
 
 ## What happens next
 
