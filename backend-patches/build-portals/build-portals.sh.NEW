@@ -1,0 +1,59 @@
+#!/bin/bash
+# Build the two static front-ends nginx serves but that were never on this box:
+# admin-unified (the admin console) and ucaas2 (web-portal).
+#
+# CREDENTIAL_GATE_V1 - added 28 Sep 2026. Before a fresh build replaces what is
+# live, it is scanned for known credential-leak markers. A hit refuses the
+# swap and leaves the previous dist exactly as it was - see README.md in this
+# folder for why, and for the proof this refuses on the artefact it was
+# written against.
+exec > /root/build-portals.log 2>&1
+echo "=== started $(date -u +%FT%TZ) ==="
+
+# Known-bad markers found live and named, one at a time. This is a signature
+# check for confirmed incidents, not a general secret scanner - do not read a
+# clean result here as "no credentials leak anywhere in the bundle".
+CREDENTIAL_MARKERS=(
+  'tokentokentoken'   # session token printed raw to the console - confirmed live 28 Sep 2026, web-portal
+)
+
+credential_scan () {  # $1 = directory to scan
+  local dir="$1" marker matches found=0
+  for marker in "${CREDENTIAL_MARKERS[@]}"; do
+    matches=$(grep -rl -- "$marker" "$dir" 2>/dev/null)
+    if [ -n "$matches" ]; then
+      echo "  CREDENTIAL GATE: '$marker' found in the new build - refusing to publish"
+      echo "$matches" | sed 's/^/    /'
+      found=1
+    fi
+  done
+  return $found
+}
+
+build () {  # source dir, target dir, build command
+  local src="$1" dst="$2" cmd="$3"
+  echo "--- $(basename $src) -> $dst ---"
+  [ -d "$src" ] || { echo "  no source"; return; }
+  cd "$src"
+  [ -d node_modules ] || npm install --no-audit --no-fund --silent >/dev/null 2>&1
+  if eval "$cmd" >/dev/null 2>&1 && [ -d dist ]; then
+    mkdir -p "$(dirname $dst)"
+    rm -rf "$dst.new"; cp -a dist "$dst.new"
+    if ! credential_scan "$dst.new"; then
+      echo "  BUILD REFUSED - $dst left unchanged. The rejected build is kept at $dst.new for inspection, not deleted."
+      return
+    fi
+    [ -d "$dst" ] && mv "$dst" "$dst.old-$(date +%s)"
+    mv "$dst.new" "$dst"
+    echo "  built and installed ($(find $dst -type f | wc -l) files)"
+  else
+    echo "  BUILD FAILED"
+    eval "$cmd" 2>&1 | tail -6 | sed 's/^/    /'
+  fi
+}
+
+# admin-portal must be built in "unified" mode or every API call 405s
+build /opt/mcm-repos/admin-portal /var/www/admin-unified/dist "npx vite build --mode unified"
+build /opt/mcm-repos/web-portal   /var/www/web-portal/dist    "npm run build"
+
+echo "=== finished $(date -u +%FT%TZ) ==="
