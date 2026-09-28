@@ -18,9 +18,17 @@ cd <worktree> && go build ./... && go vet ./... && go test -race ./...
 For `fs-xml-api` use `./internal/...`: `main.go` imports the private
 `bitbucket.org/capanicus/monorepo`, which cannot be fetched from 215.
 For the Python suite: `cd /home/ucaas/UCAAS/mcm-repos/dialplan-router &&
-.venv/bin/python -m pytest tests -q`. The target is
-**181** (`104.194.8.181`, hostname `reliablesite`, ssh alias `mcm-api-new`),
-which was read-only for the whole of this work.
+.venv/bin/python -m pytest tests -q`. The target for **dialplan-router (component
+B, below)** is now **104.131.68.96** (hostname `Unified-Backend`, ssh alias
+`mcm-backend-new`) — the runtime host moved on 25 September 2026. **181**
+(`104.194.8.181`, hostname `reliablesite`, ssh alias `mcm-api-new`) is the OLD
+host for this component; do not contact it for dialplan-router work. See
+`dialplan-router/PROVENANCE.md` for the measured proof of the move.
+Incidentally observed, not verified as part of this lane: `pm2 list` on
+104.131.68.96 also shows a `call-manager-api` process (component A) with the
+same ~2-day uptime, suggesting the whole backend moved together on 25 Sep —
+but this lane did not check its file, its migrations, or component C, and
+that check belongs to whoever owns those components.
 
 ---
 
@@ -28,9 +36,9 @@ which was read-only for the whole of this work.
 
 | # | Component | Repo / branch | Runs on 181 today? |
 |---|---|---|---|
-| A | **call-manager-api** — the decision: emergency, service state, wallet | `call-manager-api` · `build/service-state-enforcement-20260921` | **Yes.** `/opt/call-manager-api/call-manager-api`, port 9004 |
-| B | **dialplan-router** — the Python router FreeSWITCH actually calls | `dialplan-router` · `main` | **Yes.** `/opt/fs-xml-api-1.2.5/dialplan_service.py`, port 9000 |
-| C | **fs-xml-api (Go)** — the repository of the same name | `fs-xml-api` · `build/service-state-enforcement-20260921` | **No.** Not installed, not running |
+| A | **call-manager-api** — the decision: emergency, service state, wallet | `call-manager-api` · `build/service-state-enforcement-20260921` | **No, moved.** Seen on 104.131.68.96 (`/opt/call-manager-api/`, pm2); not independently confirmed by this lane |
+| B | **dialplan-router** — the Python router FreeSWITCH actually calls | `dialplan-router` · `main` | **No, moved 25 Sep 2026.** Now `/opt/fs-xml-api-1.2.5/dialplan_service.py`, port 9000, on **104.131.68.96** (`mcm-backend-new`), launched by pm2. 181 is retired for this component — see PROVENANCE.md |
+| C | **fs-xml-api (Go)** — the repository of the same name | `fs-xml-api` · `build/service-state-enforcement-20260921` | **No.** Not installed, not running (not re-checked on the new host by this lane) |
 
 **Read that table before planning anything.** The Go `fs-xml-api` repository is
 not the dialplan router that is running; the Python file in component B is.
@@ -52,7 +60,7 @@ Each step is reversible on its own. The order is not optional.
 | 1 | `companies.service_status` column | `call-manager-api/migrations/20260921_02_*.up.sql` | its `.down.sql` |
 | 2 | `emergency_numbers` table and seed | `call-manager-api/migrations/20260921_01_*.up.sql` | its `.down.sql` |
 | 3 | **call-manager-api** binary, in SHADOW mode | build on 215, back up, copy, `systemctl restart call-manager-api` | `ADMISSION_MODE=off` and restart, then restore the backup |
-| 4 | **dialplan-router** patch, in SHADOW mode | `dialplan-router/apply-admission.sh mcm-api-new` | `ADMISSION_MODE=off`, then the `.bak-admission-*` file |
+| 4 | **dialplan-router** patch, in SHADOW mode | `dialplan-router/apply-admission.sh mcm-backend-new` (moved from `mcm-api-new`/181 on 25 Sep — see PROVENANCE.md) | `ADMISSION_MODE=off`, then the `.bak-admission-*` file |
 | 5 | Lua prompt map | `fs-xml-api/delivery/lua/` | restore the `.bak-pa3-*` file |
 | 6 | fs-xml-api (Go) | **only if somebody has decided it replaces the Python router** | restore the backup |
 
@@ -184,8 +192,9 @@ result and the host it came from.
 
 ### 6.0 Before you start
 Write down `credits`, `plan_uuid` and `service_status` so everything can be put
-back. `hostname` must print `reliablesite`. Run
-`dialplan-router/verify-live mcm-api-new HEAD` and confirm no drift.
+back. `hostname` must print `Unified-Backend` (the runtime host moved from
+`reliablesite`/181 on 25 Sep 2026). Run
+`dialplan-router/verify-live mcm-backend-new HEAD` and confirm no drift.
 
 ### 6.1 The control, first — a call that must succeed
 ACTIVE, credits 20, `ADMISSION_MODE=enforce`. Place one ordinary outbound call
