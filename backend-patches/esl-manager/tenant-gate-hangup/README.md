@@ -83,14 +83,32 @@ because none of them carry a caller identity yet** — this is exactly why enfor
 unset and unauthorized). Control: the unpatched dispatch always proceeds and writes no
 gate line at all.
 
-**What this does NOT prove, stated plainly rather than claimed:** a full behavioural
-harness driving the actual patched bundle end to end, the way CA-B9's did. This bundle
-executes real side effects the instant it is `require()`'d — it binds port 5555,
-connects to NATS, connects to ESL. Safely stubbing `modesl`, `nats`, `express` and `ws`
-to drive the real module is further engineering not done in this pass. The unit test
-above proves the algorithm; it does not prove the two textual insertions wire into that
-algorithm correctly inside the live module beyond `node --check` (syntax) and the
-anchor-uniqueness check (each anchor occurs exactly once in the live file).
+**Update, 28 Sep — the gap above is now closed.** `tests/gate-behavioural.harness.cjs`
+drives the ACTUAL patched bundle, not a re-implementation: it (1) copies the live file to
+a scratch dir, (2) runs the REAL `patch_esl_hangup_tenant_gate.py --apply` against it —
+the harness fails if the patcher itself fails, (3) exposes `__webpack_require__` and the
+inserted `MCM_TENANT_GATE_V1` function by editing only the bootstrap tail (module 752's
+own body is untouched — the same two edits the patcher makes are the only source changes
+anywhere), (4) loads it with every external dependency (`modesl`, `nats`, `express`, `ws`,
+`dotenv`, `jsonwebtoken`, `@deepgram/sdk`, `microsoft-cognitiveservices-speech-sdk`,
+`node-vad`, `simple-json-db`, `@reduxjs/toolkit`) stubbed via `Module._load` interception
+(`tools/stub-esl.cjs`; proven, inline, to intercept *nested* requires correctly under Node
+v22.23.2 before being trusted), (5) calls the REAL `ESLController.init()` — reading
+`ESLHOST`/`ESLPORT`/`ESLPASSWORD` from the environment exactly as production does —
+against a fake `modesl.Connection`, and (6) drives the REAL exported gate function through
+the REAL `ESLController.api()` → fake-connection chain. **12/12**: own-call allows
+(report and enforce), cross-user refuses (report proceeds-and-logs, enforce blocks with
+no ESL write), the genuinely-identity-less event types (park-call today) refuse in
+enforce — the exact hazard this package flags — and the unpatched live bundle, run
+through the identical harness, exposes no gate function at all (the control). Run it
+yourself: `node tests/gate-behavioural.harness.cjs /path/to/live/esl-manager/index.js`.
+
+The one thing still true and worth restating: the connection to FreeSWITCH itself
+(`modesl`) is stubbed, because this sandbox cannot reach a real ESL server — the harness
+proves the PATCH's own wiring (does the inserted call reach the real init/connect/query
+chain and decide correctly), not that a real `uuid_kill`/`uuid_getvar` round-trip against
+a live FreeSWITCH behaves as this file assumes; that is what the deploy-shape's real
+transfer/hangup proof step (below) is for.
 
 ## Deploy shape (whoever is authorized)
 
