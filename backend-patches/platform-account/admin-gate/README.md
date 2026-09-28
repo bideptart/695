@@ -63,7 +63,7 @@ front of the stack.
 Two routes are deliberately public: `POST /login`, and
 `POST /organisation/get-meta-data` — see D-1 below.
 
-## The two defects closed alongside
+## The defect closed alongside, and the one withdrawn
 
 **D-1 — `organisation/get-meta-data` had no authentication.** It is reached
 before anybody logs in: the tenant application holds its whole boot on this call
@@ -74,21 +74,30 @@ would white-screen every customer, so it was narrowed instead. It used to return
 a control). The full record is read through `GET /organisation/get/:uuid`, which
 is behind the gate.
 
-**D-4 — auto-recharge fired three times in nine minutes.** The only thing
-stopping a second run was a boolean inside one process. There is now a
-database-backed claim, one row per company per crossing window, taken with an
-INSERT against a unique index before any money moves, and the same key is handed
-to Stripe. Three sweeps in nine minutes produce one charge; a sweep in the next
-window charges again, as it should. Needs the migration
-`20260922090000-create-auto-recharge-attempts-table.js`, which is reversible.
+**D-4 — auto-recharge fired three times in nine minutes — WITHDRAWN from this
+delivery, 28 September.** The only thing stopping a second run was a boolean
+inside one process. This lane built a database-backed claim for it — one row
+per company per crossing window, taken with an INSERT against a unique index
+before any money moves, the same key handed to Stripe. But another lane
+independently rewrote `CronController.js`'s `autoRechargeLowBalanceHandler()`
+with its own `GET_LOCK`-based single-runner fix for the identical bug, and
+that rewrite is what is actually running. Layering this lane's claim on top of
+it would be redundant at best and confusing at worst, and deciding which
+mechanism a shared cron handler keeps is an owner call, not something a route
+re-anchor should make silently. **The patcher no longer touches
+`CronController.js` at all** — see "D0 redo" below for how this was found and
+"D-4 withdrawn" for how it was pulled from the shipped scripts. The source and
+its 9 unit tests remain, unused, at `src/helpers/autoRechargeIdempotency.ts`
+and `src/controllers/CronController.ts` (`autoRechargeLowBalanceHandler`),
+each marked withdrawn, in case the owner decides the mechanism is wanted after
+all.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `module/platformGate/` | the readable compiled module, installed at `dist/platformGate/` |
-| `module/helpers/autoRechargeIdempotency.js` | installed at `dist/helpers/` |
-| `patch_platform_admin_gate.py` | the patcher. `--check` is the default and writes nothing |
+| `patch_platform_admin_gate.py` | the patcher. `--check` is the default and writes nothing. Two files: `routers/Admin/index.js`, `controllers/Admin/OrganisationController.js` |
 | `rollback-platform-admin-gate.sh` | undoes exactly what `platformgate-manifest.json` records |
 | `tests/atomicity.sh` | proves the abort writes nothing and the rollback recovers |
 | `deploy.sh` | `--apply` and `--reload` are separate flags, on purpose |
@@ -256,9 +265,10 @@ actively confusing — arguable either way) that belongs to whoever owns
 auto-recharge, not to this lane silently deciding it during a route re-anchor.
 
 **What was proved anyway, against a proof-only copy of this script with the
-CronController.js/D-4 edit removed** (never shipped; the real
-`patch_platform_admin_gate.py` in this bundle is unmodified and still
-correctly aborts as shown above) — the router and D-1 portions, which is what
+CronController.js/D-4 edit removed** — at the time this was written, not yet
+shipped; see "D-4 withdrawn from the shipped patcher" below for when the real
+`patch_platform_admin_gate.py` in this bundle was brought in line with this
+proof, later the same day — the router and D-1 portions, which is what
 D0 is actually about:
 
 - `--check`: both remaining anchors matched exactly once.
@@ -300,6 +310,60 @@ D0 is actually about:
 
 Not deployed. The runtime host stayed read-only throughout — everything above
 ran against a copy fetched by `rsync`, never against the live host.
+
+## D-4 withdrawn from the shipped patcher (28 September, later the same day)
+
+A stronger-tier audit at this same HEAD found that although the D0 redo above
+correctly documented the `CronController.js` blocker, the *shipped*
+`patch_platform_admin_gate.py`, `rollback-platform-admin-gate.sh` and this
+README still targeted `CronController.js` — `EXPECTED_MD5`, the `EDITS` list,
+the module install list and `STATIC_ANCHORED_FILES`/`STATIC_MODULE_PATHS` all
+still named it. `--check` against the genuine dist correctly aborted, so
+nothing unsafe could ship — but nothing deployable could ship either, and two
+commit messages elsewhere had already claimed "D-4 withdrawn" when the shipped
+scripts said otherwise. That gap is closed here: `patch_platform_admin_gate.py`
+now only ever mentions two files, `EXPECTED_MD5` and `EDITS` carry no
+`CronController.js` entry, the module install no longer includes
+`helpers/autoRechargeIdempotency.js`, and `rollback-platform-admin-gate.sh`'s
+static lists match. The compiled `module/helpers/autoRechargeIdempotency.js`
+is removed from this bundle; the TypeScript source and its 9 unit tests remain
+in `src/`, each marked withdrawn (see "The defect closed alongside, and the
+one withdrawn" above).
+
+Re-proved with the **shipped** scripts, against a fresh scratch copy of the
+same genuine dist:
+
+- `--check` against the fresh copy: both anchors matched exactly once; no
+  `CronController.js` mention anywhere in the output.
+- `--apply`: `routers/Admin/index.js` → `d391140f7ceee8c807c7c8952269e8c5`;
+  `controllers/Admin/OrganisationController.js` →
+  `d07d6126d395a8058e98e030c0cae1c0` — exact match to the proof-only variant's
+  hashes above, now produced by the real shipped file.
+- `node --check` clean on both patched files and every installed module file.
+- Second `--apply`: `ALREADY APPLIED`, both files byte-identical, no second
+  backup.
+- Rollback restored both originals by md5 from the manifest exactly; module
+  removed.
+- Forced partial apply (`chattr +i` on one target): the other file committed,
+  the second untouched, the module never installed, manifest recorded exactly
+  that subset; `chattr -i` + rollback recovered the committed file, no
+  orphaned staged file left behind.
+- `installPlatformGate()` booted against a real throwaway MySQL 8 with
+  `PLATFORM_GATE_DB_*`/`PLATFORM_GATE_MAIN_DB_NAME` set: `BOOT OK: 160 routes,
+  0 problems`. Controls: an invented route refused; every env var unset
+  refused, naming all six.
+- `tests/atomicity.sh`'s fixture was rewritten for the two-file patcher (it
+  previously drifted `CronController.js`; it now drifts
+  `OrganisationController.js`, the new last target) and run against the
+  shipped scripts.
+- `delivery/platform-admin-gate/tests/against-patched-copy.js` (also rewritten
+  to drop the `CronController.js` marker check) passes in full against the
+  patched copy.
+- All unit and MySQL integration suites, `tsc --noEmit` clean.
+
+Not deployed. Nothing on any host was touched to make this fix; it is a
+delivery-scripts-only change, proved against a scratch copy of the dist read
+on 28 September.
 
 ## registry.document.read — the D0 gap, closed (23 September)
 
@@ -466,17 +530,18 @@ that will not start.
 
 3. Set `ADMIN_JWT_SECRET` to a key that is **not** `JWT_SECRET`.
 
-4. Run the migration that creates `auto_recharge_attempts`.
-
-5. Seed `mcm_control` and at least one `platform_owner` grant. **Without this,
+4. Seed `mcm_control` and at least one `platform_owner` grant. **Without this,
    every admin call is refused**, which is why `ADMIN_LEGACY_TOKEN=on` exists:
    it lets the old customer-key tokens through during the deploy window, default
    off, and every use is logged and written to the audit table.
 
-6. `deploy.sh --apply`, then `node --check`, then `deploy.sh --reload`.
+5. `deploy.sh --apply`, then `node --check`, then `deploy.sh --reload`.
 
-7. `verify-live.sh`, and then compare the file's mtime to the process start
+6. `verify-live.sh`, and then compare the file's mtime to the process start
    time. A patch on disk is not a patch in the running process.
+
+(No migration step: D-4, which needed `auto_recharge_attempts`, is withdrawn
+from this delivery — see "The defect closed alongside, and the one withdrawn".)
 
 Rollback is `rollback-platform-admin-gate.sh` followed by a reload.
 

@@ -38,20 +38,15 @@ if [ "$DO_APPLY" = "1" ]; then
   fi
   echo "ADMIN_JWT_SECRET is set and is a different key (value not printed)."
 
-  echo "== migration =="
-  echo "Run this first, from the service root, and confirm it before --apply:"
-  echo "  npx sequelize-cli db:migrate --name 20260922090000-create-auto-recharge-attempts-table.js"
-
   echo "== apply =="
   python3 "$HERE/patch_platform_admin_gate.py" --apply "$DIST"
 
   echo "== node --check =="
-  for rel in routers/Admin/index.js controllers/Admin/OrganisationController.js controllers/CronController.js; do
+  for rel in routers/Admin/index.js controllers/Admin/OrganisationController.js; do
     node --check "$DIST/$rel" && echo "  ok $rel"
   done
   find "$DIST/platformGate" -name '*.js' -print0 | xargs -0 -n1 node --check
-  node --check "$DIST/helpers/autoRechargeIdempotency.js"
-  echo "  ok platformGate/ and helpers/autoRechargeIdempotency.js"
+  echo "  ok platformGate/"
   echo "APPLIED. Nothing is running this code yet. Reload is a separate command."
 fi
 

@@ -14,14 +14,14 @@ set -euo pipefail
 # but before touching a single file this list is checked against it in both
 # directions, so a manifest naming something this patcher does not own is
 # refused rather than acted on.
+# controllers/CronController.js is deliberately absent: D-4 is withdrawn from
+# this delivery (28 September) - see README.md. This patcher never touches it.
 STATIC_ANCHORED_FILES=(
   "routers/Admin/index.js"
   "controllers/Admin/OrganisationController.js"
-  "controllers/CronController.js"
 )
 STATIC_MODULE_PATHS=(
   "platformGate"
-  "helpers/autoRechargeIdempotency.js"
 )
 
 DIST="${1:-/var/www/prod/default-api/dist}"

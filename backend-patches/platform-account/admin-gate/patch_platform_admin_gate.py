@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """W2.1 - put one permission gate in front of every /api/admin route, and close
-D-1 and D-4 in the same pass.
+D-1 in the same pass.
 
 HOST: 104.131.68.96 ("mcm-backend-new", hostname Unified-Backend), since the
 runtime moved there 25 Sep. 104.194.8.181 ("181", reliablesite) and
@@ -13,33 +13,32 @@ docs/ADMIN-ROUTE-PERMISSIONS.md and delivery/platform-admin-gate/README.md
 
   dist/routers/Admin/index.js                    md5 6cd81220a820d4ffa829b6c7dea07902   4538 bytes
   dist/controllers/Admin/OrganisationController.js  md5 95d5c6b1e4f6147aaf5317a385452097  69909 bytes (unchanged)
-  dist/controllers/CronController.js             md5 8100946c7e32478653093f0a78f4c212 151394 bytes
 
-  KNOWN BLOCKER, not fixed here: another lane rewrote CronController.js's
+  D-4 WITHDRAWN, 28 September: this patcher no longer touches
+  controllers/CronController.js at all. Another lane already rewrote its
   autoRechargeLowBalanceHandler() (its own GET_LOCK + Stripe-idempotency-key
-  fix for the same double-charge bug D-4 targets) after these bytes were
-  measured. D4_CLAIM_ANCHOR and D4_STRIPE_ANCHOR below now match ZERO times,
-  not once - --check on this host correctly ABORTS before writing anything.
-  This blocks the WHOLE atomic apply (all three files validate before any is
-  written), including the router/D-1 portion, until an owner decides whether
-  D-4's separate mechanism is still wanted alongside the one already there.
-  See docs/ADMIN-ROUTE-PERMISSIONS.md "D0 redo" for how the router and D-1
-  portions were proven on their own, against a proof-only copy of this script
-  with the CronController.js edit removed - never shipped, never used to
-  patch a real host.
+  fix for the same double-charge bug D-4 targeted), so D-4's own mechanism
+  would either be redundant or actively confusing layered on top of it - an
+  owner decision, not a router re-anchor. The two-file router/D-1 patch below
+  was proven standalone against a proof-only variant of this script with the
+  CronController.js edit removed (see README.md "D0 redo"); it is now what
+  ships. D-4's source and its 9 unit tests remain in src/helpers/
+  autoRechargeIdempotency.ts and src/controllers/CronController.ts as a
+  withdrawn reference, not part of this delivery. See README.md for the full
+  account.
 
 ANCHORED, NOT REBUILT
 ---------------------
 default-api's running build carries 350 hand-patches. A rebuild from source
 would silently revert them, including the security ones, so this is a surgical
-edit to the compiled output: three anchors, each required to appear EXACTLY
+edit to the compiled output: two anchors, each required to appear EXACTLY
 ONCE, plus one new directory of new files. If an anchor is missing or doubled
 the patcher aborts and changes nothing.
 
 WHAT IT DOES
 ------------
-1. Installs dist/platformGate/ and dist/helpers/autoRechargeIdempotency.js.
-   These are new paths. Nothing else in the build refers to them today.
+1. Installs dist/platformGate/. This is a new path. Nothing else in the build
+   refers to it today.
 
 2. dist/routers/Admin/index.js - immediately before `exports.default = adminRoute;`
    it installs the gate. It is installed LAST on purpose: the boot check walks
@@ -55,23 +54,11 @@ WHAT IT DOES
    stops answering with api_url and status. The full row is read through
    GET /organisation/get/:uuid, which is behind the gate.
 
-4. D-4 - dist/controllers/CronController.js. The auto-recharge refill takes a
-   database-backed claim before any money moves, and hands the same key to
-   Stripe. Three sweeps inside one window produce one charge. Needs the
-   migration 20260922090000-create-auto-recharge-attempts-table.js first.
-
 IDEMPOTENT
 ----------
 Every edit is fenced by the marker below. A second run prints ALREADY APPLIED
 and leaves every file byte identical. The backup is written in the same
 operation that rewrites the file.
-
-ABSENT-CONTROL
---------------
-Before editing CronController.js the patcher proves its own search works: the
-same scan finds `idempotencyKey` elsewhere in that file (the plan-renewal,
-did-renewal and extra-storage paths all use one) and finds none inside the
-auto-recharge handler. A zero there would otherwise prove nothing.
 
 USAGE
 -----
@@ -92,12 +79,12 @@ MARKER = "MCM_PLATFORM_ADMIN_GATE_V1"
 # The live bytes these anchors were measured against, re-read on
 # 104.131.68.96, 2026-09-28 (D0 redo). OrganisationController.js is
 # byte-identical to the 2026-09-23 pin, so its D-1 anchors are unaffected;
-# index.js and CronController.js both changed (see the module docstring for
-# what moved, and the CronController.js/D-4 blocker above).
+# index.js changed (see the module docstring for what moved).
+# controllers/CronController.js is deliberately absent - see "D-4 WITHDRAWN"
+# in the module docstring above.
 EXPECTED_MD5 = {
     "routers/Admin/index.js": "6cd81220a820d4ffa829b6c7dea07902",
     "controllers/Admin/OrganisationController.js": "95d5c6b1e4f6147aaf5317a385452097",
-    "controllers/CronController.js": "8100946c7e32478653093f0a78f4c212",
 }
 
 MODULE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "module")
@@ -172,39 +159,12 @@ D1_ATTR_INSERT = (
 
 
 # --------------------------------------------------------------------------
-# 3. D-4, the auto-recharge claim
+# 3. D-4, the auto-recharge claim - WITHDRAWN from this delivery, 28 Sep.
+#    Another lane rewrote CronController.js's autoRechargeLowBalanceHandler()
+#    with its own single-runner fix for the same bug. See "D-4 WITHDRAWN" in
+#    the module docstring. The source and its tests remain, unused, at
+#    src/helpers/autoRechargeIdempotency.ts and src/controllers/CronController.ts.
 # --------------------------------------------------------------------------
-
-D4_CLAIM_ANCHOR = (
-    "                        const payment_method_id = getCard === null || getCard === void 0 "
-    "? void 0 : getCard.payment_method_id;\n"
-)
-
-D4_CLAIM_INSERT = D4_CLAIM_ANCHOR + """                        /* {MARKER} D-4 - one charge per company per window, whoever is sweeping. */
-                        const autoRechargeIdem_{MARKER} = require("../helpers/autoRechargeIdempotency");
-                        const claim_{MARKER} = yield autoRechargeIdem_{MARKER}.claimAttempt(database_1.sequelize, {{
-                            companyUuid: user && user.company ? user.company.uuid : null,
-                            thresholdAmount: Number(threshold_amount),
-                            refillAmount: Number(refill_amount),
-                            at: new Date(),
-                        }});
-                        if (!claim_{MARKER}.claimed) {{
-                            if (claim_{MARKER}.reason === "store_unavailable") {{
-                                console.error("CRON:- autoRechargeLowBalanceHandler: refusing to charge, the attempt store is unreadable");
-                            }}
-                            return;
-                        }}
-""".format(MARKER=MARKER)
-
-D4_STRIPE_ANCHOR = """                                        user_agent: null,
-                                    },
-                                });
-"""
-
-D4_STRIPE_INSERT = """                                        user_agent: null,
-                                    },
-                                }, { idempotencyKey: claim_MARKER_TOKEN.key }); /* MARKER_TOKEN D-4 */
-""".replace("MARKER_TOKEN", MARKER)
 
 
 EDITS = [
@@ -215,35 +175,12 @@ EDITS = [
         (D1_ATTR_ANCHOR, D1_ATTR_INSERT),
         (D1_CALL_ANCHOR, D1_CALL_INSERT),
     ]),
-    ("controllers/CronController.js", [
-        (D4_CLAIM_ANCHOR, D4_CLAIM_INSERT),
-        (D4_STRIPE_ANCHOR, D4_STRIPE_INSERT),
-    ]),
 ]
 
 
 def md5(path):
     with open(path, "rb") as fh:
         return hashlib.md5(fh.read()).hexdigest()
-
-
-def absent_control(source):
-    """Prove the scan works before trusting the zero it returns."""
-    handler = source.find("autoRechargeLowBalanceHandler() {")
-    if handler < 0:
-        raise SystemExit("ABORT: autoRechargeLowBalanceHandler not found in CronController.js")
-    end = source.find("renewZohoWebhookSubscriptionsCron", handler)
-    if end < 0:
-        end = handler + 20000
-    inside = source[handler:end].count("idempotencyKey")
-    outside = source.count("idempotencyKey") - inside
-    if outside == 0:
-        raise SystemExit(
-            "ABORT: the control failed - `idempotencyKey` was not found ANYWHERE in "
-            "CronController.js, so finding none inside the auto-recharge handler "
-            "proves nothing. Check the file, not the patch."
-        )
-    return inside, outside
 
 
 def validate_one(root, rel, pairs, report):
@@ -270,11 +207,6 @@ def validate_one(root, rel, pairs, report):
             % (rel, EXPECTED_MD5[rel], digest)
         )
 
-    if rel == "controllers/CronController.js":
-        inside, outside = absent_control(source)
-        report.append("  control: `idempotencyKey` appears %d times elsewhere in this file "
-                      "and %d times inside the auto-recharge handler" % (outside, inside))
-
     patched = source
     for old, new in pairs:
         found = patched.count(old)
@@ -299,8 +231,6 @@ def plan_module(root, report, apply):
     """Works out what the module install would change. Writes nothing."""
     targets = [
         (os.path.join(MODULE_DIR, "platformGate"), os.path.join(root, "platformGate")),
-        (os.path.join(MODULE_DIR, "helpers", "autoRechargeIdempotency.js"),
-         os.path.join(root, "helpers", "autoRechargeIdempotency.js")),
     ]
     todo = []
     for src, dst in targets:
@@ -465,9 +395,8 @@ def main():
     print("")
     print("PATCHED. Next, in order:")
     print("  1. node --check on every file listed above")
-    print("  2. run the migration that creates auto_recharge_attempts")
-    print("  3. set ADMIN_JWT_SECRET (a different key from JWT_SECRET)")
-    print("  4. reload, then verify-live.sh")
+    print("  2. set ADMIN_JWT_SECRET (a different key from JWT_SECRET)")
+    print("  3. reload, then verify-live.sh")
     return 0
 
 

@@ -72,9 +72,10 @@ check("the matcher answers nothing for an invented path", () => {
 });
 
 check("the patched dist files carry the marker", () => {
+    // controllers/CronController.js is deliberately excluded: D-4 is
+    // withdrawn from this delivery, 28 September - see README.md.
     for (const rel of ["routers/Admin/index.js",
-                       "controllers/Admin/OrganisationController.js",
-                       "controllers/CronController.js"]) {
+                       "controllers/Admin/OrganisationController.js"]) {
         const body = fs.readFileSync(path.join(dist, rel), "utf8");
         assert.ok(body.includes("MCM_PLATFORM_ADMIN_GATE_V1"), rel + " is not patched");
     }
