@@ -27,6 +27,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Socket } from 'socket.io-client';
 import notificationSound from '@/assets/audio/new-notification.mp3';
 import { chatEvents } from '@/context/socket-events';
+import { guardSocketSession } from '@/lib/socket-session-guard';
 import { v4 as uuidV4 } from 'uuid';
 import { toast } from 'react-toastify';
 import AIChatRequestModal from '@/components/custom/ai-chat-request-modal';
@@ -1395,6 +1396,11 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
     let areDomainListenersRegistered = false;
 
     if (getSocketConnection) {
+      /* Signed-in sessions only: stop reconnecting with a session the server
+         has already ended (see socket-session-guard). */
+      const releaseSessionGuard = isAuthenticatedSocketUser
+        ? guardSocketSession(getSocketConnection, String(user?.token || ''))
+        : () => {};
       getSocketConnection.on(chatEvents.CONNECT, () => {
         setIsSocketConnected(true);
         setTimeout(() => {
@@ -3472,6 +3478,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
       getSocketConnection.connect();
       setSocketEventsManager(getSocketConnection);
       return () => {
+        releaseSessionGuard();
         getSocketConnection.removeAllListeners();
         getSocketConnection.disconnect();
       };
