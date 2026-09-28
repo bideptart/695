@@ -304,8 +304,11 @@ The gate's remaining defect (a database lookup that failed under its own restric
 connection) is fixed with a test that proves the difference, and the gate is
 re-anchored to the new server's files. One consequence for you: the double-charging
 fix in the refill code (D-4) has been done independently by another team directly on
-the new server, so ours is withdrawn from the patch. You decide which to keep; I'd
-keep theirs if it is audited. The final gate audit is running now.
+the new server, so ours is withdrawn from the patch. I had it read before asking you: it is
+sound and does the same job as ours, so keep what is running. It has one weak
+spot worth a follow-up (its lock and unlock can land on different database
+connections, and a stuck lock would quietly stop all automatic top-ups until
+that connection is recycled). The final gate audit is running now.
 
 ## What happens next
 
