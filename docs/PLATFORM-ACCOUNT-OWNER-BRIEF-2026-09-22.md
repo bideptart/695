@@ -314,6 +314,17 @@ stops before writing anything (safe, but not deployable). I had repeated the
 builder's claim that this was already handled; it was not. It is being fixed and
 will be audited once more before I ask for your yes on D1.
 
+### The admin gate is confirmed against the new server
+
+The final audit passed, using exactly the scripts that would be run on the day:
+the two-file patch applies, is repeat-safe, rolls back exactly, recovers from a
+half-finished apply, and starts the admin API with all 160 routes guarded. The
+gate is now ready for its deploy steps, which in the written order come after
+your server queue (the three credential rotations, the metering timer and cadence,
+A1 on the new server) and after the staff service and its database are installed
+(sections B and C), since the gate cannot recognise anyone without them. Each of
+those steps still needs your own typed yes here, one at a time.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
