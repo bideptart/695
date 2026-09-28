@@ -3626,6 +3626,16 @@
    "note": "Owner check"
   },
   {
+   "id": "S31",
+   "module": "hostsec",
+   "priority": "P1",
+   "title": "Close LiveKit ports 6060/7880 to the internet",
+   "todo": "Bind LiveKit/SIP to 127.0.0.1 or allow only needed addresses in iptables",
+   "proof": "No connect from outside",
+   "status": "OPEN",
+   "note": "Found by the live check on 28 Sep: 7880 open from the internet"
+  },
+  {
    "id": "S30",
    "module": "hostsec",
    "priority": "P2",

@@ -40,6 +40,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
 .p-P0{background:var(--redbg);color:var(--red)}.p-P1{background:var(--ambbg);color:var(--amb)}.p-P2{background:var(--blubg);color:var(--blu)}
 .sev-Critical{background:var(--red);color:#fff}.sev-High{background:var(--redbg);color:var(--red)}.sev-Medium{background:var(--ambbg);color:var(--amb)}.sev-Low{background:var(--blubg);color:var(--blu)}
 .ag{background:var(--viobg);color:var(--vio)}
+.ck-ok{background:var(--grnbg);color:var(--grn)}.ck-bad{background:var(--redbg);color:var(--red)}.ck-na{background:var(--soft);color:var(--muted)}.ck-reg{background:var(--red);color:#fff}
 .stack{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:90px}
 .stack i{display:block;height:100%}
 .bar{height:8px;border-radius:4px;background:var(--soft);position:relative;min-width:80px}.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px}
@@ -81,7 +82,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['items','Work items'],['people','Developers & AI'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -125,6 +126,32 @@ const doneWork=it=>{const h=reached(it,RANK.CONFIRMED);return h&&!isBase(h)?h.at
 const fmtDay=d=>d?new Date(d).toLocaleDateString([], {day:'2-digit',month:'short'}):'';
 function commitsR(){return S.commits.filter(c=>inR(c.date))}
 
+// ---- live checks
+function chk(id){return S.checks&&S.checks.results?S.checks.results[id]:null}
+function chkBadge(it,long){const c=chk(it.id);if(!c)return '<span class="small">–</span>';
+ if(c.pass===true)return `<span class="pill ck-ok" title="${esc(c.evidence)}">✓ ${long?'Live check passed':'passed'}</span>`;
+ if(c.pass===false&&done(it))return `<span class="pill ck-reg" title="${esc(c.evidence)}">⚠ ${long?'Confirmed earlier, now failing':'regressed'}</span>`;
+ if(c.pass===false)return `<span class="pill ck-bad" title="${esc(c.evidence)}">✗ ${long?'Live check failing':'failing'}</span>`;
+ return `<span class="pill ck-na" title="${esc(c.evidence)}">? ${long?'Could not check':'n/a'}</span>`}
+function checksTab(){
+ const C=S.checks||{results:{}},res=Object.entries(C.results||{}),ok=res.filter(([,r])=>r.pass===true).length,bad=res.filter(([,r])=>r.pass===false).length;
+ const reg=res.filter(([id,r])=>r.pass===false&&S.items[id]&&done(S.items[id]));
+ const covered=new Set(res.map(([id])=>id)),notCov=items().filter(i=>!covered.has(i.id)&&!done(i));
+ const D=S.deep||{};
+ let h=`<div class="kpis"><div class="kpi"><b class="${cls(res.length?Math.round(ok/res.length*100):0)}">${ok}/${res.length}</b><span>Live checks passing</span></div><div class="kpi"><b class="lo">${bad}</b><span>Failing</span></div><div class="kpi"><b class="${reg.length?'lo':'hi'}">${reg.length}</b><span>Regressions (confirmed before, failing now)</span></div><div class="kpi"><b>${covered.size}</b><span>Work items with an automatic check (${notCov.length} open items need the deep audit)</span></div></div>`;
+ h+=`<div class="card"><b>Quick live check</b>: fixed, read-only tests against the live server (104.131.68.96) and from outside it. Takes about 10 seconds. No AI, no cost. A pass only adds a green badge; it never marks an item CONFIRMED.<br>
+ Last run: <b>${C.at?fmtD(C.at):'never'}</b>${C.by?` (${esc(C.by)})`:''}${C.error?` · <span class="lo">${esc(C.error)}</span>`:''} · runs automatically every 3 hours.
+ <div style="margin-top:8px"><button id="runcheck">Run live checks now</button></div></div>`;
+ h+=`<div class="card"><b>Deep audit (Claude)</b>: the full 8-auditor audit. It finds new problems, reads new code and updates every module's %. It takes about 15–25 minutes and uses Claude credits.<br>
+ ${D.configured?`Status: <b>${D.running?'running since '+fmtD(D.startedAt):'idle'}</b> · last run: ${D.lastAt?fmtD(D.lastAt)+' ('+esc(D.lastResult||'')+')':'never'} · runs automatically every night at ${esc(D.nightly||'19:00 UTC')} · the button can be used once a day.<div style="margin-top:8px"><button id="rundeep" ${D.running?'disabled':''}>Run deep audit now</button></div>`:`<span class="small">Not switched on. Running an AI unattended with access to the live server needs the owner's explicit approval. Until then the deep audit is run on request in a Claude session and loaded here.</span>`}</div>`;
+ const rows=res.sort((a,b)=>(a[1].pass===b[1].pass?0:a[1].pass===false?-1:b[1].pass===false?1:0)||a[0].localeCompare(b[0],undefined,{numeric:true}));
+ h+=`<h2>All checks</h2><div class="tbl"><table><thead><tr><th>Item</th><th>Work item</th><th>Result</th><th>Evidence</th><th>Checked from</th><th>Same result since</th></tr></thead><tbody>${rows.map(([id,r])=>{const it=S.items[id];return `<tr><td><b>${esc(id)}</b></td><td>${it?esc(it.title)+' '+spill(it.status):'<span class="small">no work item</span>'}</td><td>${it?chkBadge(it,true):(r.pass?'<span class="pill ck-ok">✓ passed</span>':r.pass===false?'<span class="pill ck-bad">✗ failing</span>':'<span class="pill ck-na">?</span>')}</td><td class="small">${esc(r.evidence)}</td><td class="small">${r.from==='96'?'live server':r.from==='215'?'source server':'outside (internet)'}</td><td class="small">${fmtD(r.since)}</td></tr>`}).join('')||'<tr><td class="empty" colspan="6">No check has run yet</td></tr>'}</tbody></table></div>`;
+ if(notCov.length)h+=`<h2>Open items without an automatic check</h2><p class="small">These need a real login, a real call, a decision or reading new code, so only the deep audit or a person can verify them.</p><div class="tbl"><table><tbody>${notCov.map(i=>`<tr><td><b>${esc(i.id)}</b></td><td>${esc(i.title)}</td><td>${ppill(i.priority)}</td><td>${spill(i.status)}</td></tr>`).join('')}</tbody></table></div>`;
+ const runs=(S.checkRuns||[]).slice(-30).reverse();
+ if(runs.length)h+=`<h2>Recent runs</h2><div class="tbl"><table><thead><tr><th>When</th><th>Started by</th><th>Passing</th></tr></thead><tbody>${runs.map(r=>`<tr><td class="small">${fmtD(r.at)}</td><td class="small">${esc(r.by)}</td><td class="n">${r.pass}/${r.total}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+
 function renderTabs(){$('#tabs').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
 $('#tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;try{localStorage.setItem('dd-tab',t)}catch(_){}renderTabs();render()};
 
@@ -143,6 +170,7 @@ function overview(){
  <div class="kpi"><b class="${cls(st.done)}">${st.done}%</b><span>Work items done (${st.nd} of ${st.n}, weighted by priority)</span></div>
  <div class="kpi"><b class="mid">${st.np}</b><span>Items claimed by developers, waiting for auditor check</span></div>
  <div class="kpi"><b class="lo">${p0open}</b><span>P0 items (block go-live) not done</span></div>
+ ${(()=>{const r=Object.entries((S.checks||{}).results||{}),ok=r.filter(([,x])=>x.pass===true).length,rg=r.filter(([id,x])=>x.pass===false&&S.items[id]&&done(S.items[id])).length;return r.length?`<div class="kpi" data-goto="checks" style="cursor:pointer"><b class="${cls(Math.round(ok/r.length*100))}">${ok}/${r.length}</b><span>Live checks passing${rg?` · <b class="lo">${rg} regression${rg>1?'s':''}</b>`:''} (${fmtD(S.checks.at)})</span></div>`:''})()}
  <div class="kpi"><b>${tc.length}</b><span>Commits ${RG.p==='all'?'today':'in '+rangeLabel()} by ${new Set(tc.map(c=>c.who)).size} people</span></div>
  </div>`;
  {const w=paceWindow(),P=pace(its,w),e=eta(remaining(its),P.done),e0=eta(remaining(its.filter(i=>i.priority==='P0')),pace(its.filter(i=>i.priority==='P0'),w).done);h+=`<div class="card"><b>Forecast</b> (not a promise, at the confirmed pace of the last ${w} day${w>1?'s':''}): P0 go-live items ${etaTxt(e0)} · everything ${etaTxt(e)}. <a href="#" data-goto="timeline">See the timeline</a></div>`;}
@@ -248,9 +276,9 @@ function modules(){
 function itemTable(list){
  if(!list.length)return '<div class="card empty">No work items.</div>';
  list=[...list].sort((a,b)=>(a.priority>b.priority)-(a.priority<b.priority)||RANK[a.status]-RANK[b.status]||a.id.localeCompare(b.id,undefined,{numeric:true}));
- return `<div class="tbl"><table><thead><tr><th>ID</th><th>Work item</th><th>Module</th><th>Priority</th><th>Status</th><th>Who</th><th>AI agent</th><th>Claimed on</th><th>Done on</th><th>Due</th></tr></thead><tbody>${list.map(it=>{
-    let r=`<tr class="click" data-item="${esc(it.id)}"><td><b>${esc(it.id)}</b></td><td>${esc(it.title)}</td><td class="small">${esc(modName(it.module))}</td><td>${ppill(it.priority)}</td><td>${spill(it.status)}</td><td>${esc((it.people||[]).join(', '))||'<span class="small">–</span>'}</td><td>${(it.agents||[]).map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'<span class="small">–</span>'}</td><td class="small">${fmtDay(claimedAt(it))||'–'}</td><td class="small">${doneAt(it)?fmtDay(doneAt(it))+(isBase(reached(it,RANK.CONFIRMED))?' <span title="Already done at the audit">(audit)</span>':''):'–'}</td><td class="small ${it.due&&!done(it)&&Date.parse(it.due)<Date.now()?'lo':''}">${it.due?fmtDay(it.due):'–'}</td></tr>`;
-  if(openItem===it.id) r+=`<tr class="detail"><td colspan="10"><dl><dt>What to do</dt><dd>${esc(it.todo)}</dd><dt>How it's proven</dt><dd>${esc(it.proof)}</dd>${it.note?`<dt>Note</dt><dd>${esc(it.note)}</dd>`:''}<dt>Commits</dt><dd>${(it.commits||[]).map(c=>`<code>${esc(c)}</code>`).join(' ')||'none yet'}</dd><dt>History</dt><dd>${it.history.map(h=>`${fmtD(h.at)} · ${spill(h.status)} · ${esc(h.by)}${h.note?' · '+esc(h.note):''}`).join('<br>')}</dd></dl></td></tr>`;
+ return `<div class="tbl"><table><thead><tr><th>ID</th><th>Work item</th><th>Module</th><th>Priority</th><th>Status</th><th>Live check</th><th>Who</th><th>AI agent</th><th>Claimed on</th><th>Done on</th><th>Due</th></tr></thead><tbody>${list.map(it=>{
+    let r=`<tr class="click" data-item="${esc(it.id)}"><td><b>${esc(it.id)}</b></td><td>${esc(it.title)}</td><td class="small">${esc(modName(it.module))}</td><td>${ppill(it.priority)}</td><td>${spill(it.status)}</td><td>${chkBadge(it)}</td><td>${esc((it.people||[]).join(', '))||'<span class="small">–</span>'}</td><td>${(it.agents||[]).map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'<span class="small">–</span>'}</td><td class="small">${fmtDay(claimedAt(it))||'–'}</td><td class="small">${doneAt(it)?fmtDay(doneAt(it))+(isBase(reached(it,RANK.CONFIRMED))?' <span title="Already done at the audit">(audit)</span>':''):'–'}</td><td class="small ${it.due&&!done(it)&&Date.parse(it.due)<Date.now()?'lo':''}">${it.due?fmtDay(it.due):'–'}</td></tr>`;
+  if(openItem===it.id) r+=`<tr class="detail"><td colspan="11"><dl><dt>What to do</dt><dd>${esc(it.todo)}</dd><dt>How it's proven</dt><dd>${esc(it.proof)}</dd>${chk(it.id)?`<dt>Live check</dt><dd>${chkBadge(it,true)} ${esc(chk(it.id).evidence)} · ${fmtD(S.checks.at)}</dd>`:''}${it.note?`<dt>Note</dt><dd>${esc(it.note)}</dd>`:''}<dt>Commits</dt><dd>${(it.commits||[]).map(c=>`<code>${esc(c)}</code>`).join(' ')||'none yet'}</dd><dt>History</dt><dd>${it.history.map(h=>`${fmtD(h.at)} · ${spill(h.status)} · ${esc(h.by)}${h.note?' · '+esc(h.note):''}`).join('<br>')}</dd></dl></td></tr>`;
   return r;}).join('')}</tbody></table></div>`;
 }
 
@@ -318,12 +346,14 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,daily,timeline,modules,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,checks:checksTab,daily,timeline,modules,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
 }
 $('#view').addEventListener('click',e=>{
+ if(e.target.id==='runcheck'){runAction('check',e.target,'Checking… (about 10 s)');return}
+ if(e.target.id==='rundeep'){if(confirm('Start a deep audit now? It takes about 15–25 minutes and uses Claude credits. It can run once a day.'))runAction('deep-audit',e.target,'Starting…');return}
  const g=e.target.closest('[data-goto]');if(g){e.preventDefault();tab=g.dataset.goto;renderTabs();render();return}
  const m=e.target.closest('[data-mod]');if(m){selMod=m.dataset.mod;tab='modules';renderTabs();render();window.scrollTo(0,0);return}
  const it=e.target.closest('[data-item]');if(it){openItem=openItem===it.dataset.item?null:it.dataset.item;render();}
@@ -331,6 +361,7 @@ $('#view').addEventListener('click',e=>{
 $('#view').addEventListener('change',e=>{if(e.target.id==='modsel'){selMod=e.target.value;render()}else if(e.target.dataset.f){F[e.target.dataset.f]=e.target.value;render()}});
 $('#view').addEventListener('input',e=>{if(e.target.dataset.f==='q'){F.q=e.target.value;const pos=e.target.selectionStart;render();const i=document.querySelector('input[data-f=q]');if(i){i.focus();i.setSelectionRange(pos,pos)}}});
 $('#sync').onclick=async()=>{const b=$('#sync');b.disabled=true;b.textContent='Checking…';try{const r=await fetch(API+'sync',{method:'POST'});const j=await r.json();b.textContent=r.ok?`${j.newCommits} new commit(s)`:(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent='Check for new commits'},4000)};
+async function runAction(what,b,label){b.disabled=true;const t=b.textContent;b.textContent=label;try{const r=await fetch(API+what,{method:'POST'});const j=await r.json().catch(()=>({}));b.textContent=r.ok?(what==='check'?`Done: ${j.pass}/${j.total} passing`:'Started'):(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent=t},5000)}
 async function load(force){
  try{const r=await fetch(API+'state'+(S&&!force?'?rev='+S.rev:''),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw 0;S=await r.json();render()}catch(e){if(!S)$('#view').innerHTML='<div class="card empty">Could not load the dashboard data.</div>'}
 }

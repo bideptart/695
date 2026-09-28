@@ -40,6 +40,7 @@ I=[
 ("S27","sec","P1","Toll-fraud spending cap and alert","Daily cap + alert per company","Cap refuses; alert sent","OPEN","Medium"),
 ("S28","sec","P1","Per-route limit on login-code routes","Limiter + lock-out on send-otp / verify-otp","Brute force blocked","OPEN","Medium"),
 ("S29","hostsec","P0","Confirm unknown sessions on 96 are yours","VS Code server (password login 103.172.87.34), Claude remote server, test worker, /root/db-credentials.txt","Owner confirms; test worker stopped; file removed","OPEN","Owner check"),
+("S31","hostsec","P1","Close LiveKit ports 6060/7880 to the internet","Bind LiveKit/SIP to 127.0.0.1 or allow only needed addresses in iptables","No connect from outside","OPEN","Found by the live check on 28 Sep: 7880 open from the internet"),
 ("S30","hostsec","P2","Small hardening items","Remove old db-ucaas2/admin-ucaas2 sites; ESL password; coturn 10/8; pike; generic errors; CORS","Each checked","OPEN","Low"),
 # --- phone, numbers, messaging, AI
 ("B5","pbx","P0","Phone menus (IVR) hang up every caller","Start the menu service on :9012 (fs-configuration-manager)","Real call through a menu plays it","OPEN","New 26 Sep. 47 menus affected"),
