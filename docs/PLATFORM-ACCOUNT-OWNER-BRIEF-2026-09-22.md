@@ -264,6 +264,30 @@ now listens on every network interface instead of only locally; and the platform
 map in the repository has been updated with today's checks so nobody measures the
 old machine again. The permissions fix (A1) also needs re-applying here: 42 files.
 
+### Two things I owe you from today, 28 September
+
+**A mistake of mine.** While reading configuration names on the new server, one of
+my commands printed most of the value of an internal password-like token (the one
+the main API uses to talk to the security service) into my session transcript. My
+masking was too narrow. Please have your developer rotate that token on the new
+server, in both services, together with the other server changes. While there:
+that token was made with an online tool in April 2025, contains a plain-text
+password inside it, and passed its own expiry date in April 2026; the security
+service does not check the expiry, so it still works, but it should be replaced.
+
+**A correction.** Earlier today the message reached you that sign-up had been dead
+for four days. The evidence does not support that. All 26 sign-up refusals fall in
+one two-hour window on 25 September, a few hours after the new server started, and
+9 more (a Redis connection error) in one hour on 26 September. Nothing since. The
+accurate statement is: sign-up failed in two windows around the move, and no one has
+tried since. Whether it works today can only be proved by one real sign-up, which is
+a change and needs your yes.
+
+**What I need from you:** your own words confirming the server moved on 25 September
+(the auditor will not take my word for it, correctly); the token rotation above; A1
+again on the new server; the metering timer and its cadence as one decision; and the
+still-owed B4, C4, A2, C3.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
