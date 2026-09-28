@@ -249,6 +249,21 @@ longer serves anything. I re-checked the new one today, read-only:
 
 The deploy plan now names the new machine everywhere. Nothing is deployed.
 
+### The one thing to do first on the new server
+
+Since the move on 25 September, calls are being recorded but **not priced**: the
+rating meter's timer was never switched on on the new machine, so the last priced
+call is from 24 September at 14:35. The scripts are in place and correct; the fix
+is one command by your developer to enable the timer, and the meter will catch up
+from where it stopped. I have not done it: it is a change to the live machine and
+that is your call. It matters because the pack's rule for ever switching charging
+on is "a week of the ledger read against real calls", and that week has a gap now.
+
+Two other things seen on the new machine, for your developer: the rates service
+now listens on every network interface instead of only locally; and the platform
+map in the repository has been updated with today's checks so nobody measures the
+old machine again. The permissions fix (A1) also needs re-applying here: 42 files.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
