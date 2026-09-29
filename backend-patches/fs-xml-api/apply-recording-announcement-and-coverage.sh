@@ -153,13 +153,33 @@ new = '''def recording_actions(company_uuid, direction=\"inbound\"):
     execute_on_answer instead - playing it inline would announce to the agent
     placing the call and leave the customer untold.
 
+    Three things here are load-bearing and none is cosmetic.
+
+    \"export\" not \"set\": set is LOCAL ONLY, so the agent placing the call would
+    hear the notice and the customer would never hear it - the exact opposite of
+    the rule above, and a compliance failure rather than an annoyance.
+
+    \"nolocal:\" because plain export sets the variable on the agent's leg TOO, so
+    the agent also heard the notice and their own leg stuck in the same playback.
+    Ten agent legs were found wedged that way on 23 Sep 2026. nolocal: keeps the
+    prefixed name locally - which can never match the answer hook, because
+    switch_channel_execute_on() compares from the start of the name - and exports
+    the clean name to the carrier leg.
+
+    The \"::\" in playback::<path>. Without it the playback
+    runs INLINE in the answer hook and blocks for the length of the clip,
+    which races the bridge hand-off and wedges carrier legs - eight of them
+    over eleven days. With it the switch queues the app as a private event
+    and the B-leg's own bridge thread plays it. Do not remove it. See
+    docs/DEFECT-RECORDING-NOTICE-ORPHANS-CARRIER-LEGS-2026-09-22.md.
+
     direction is \"inbound\" or \"outbound\". recording_announcement_path is read
     from config.lua by the notice; if the clip is missing the call still records
     and the switch logs a missing-file error rather than dropping the call.
     \"\"\"
     notice = (
-        {\"application\": \"set\",
-         \"data\": \"execute_on_answer=playback \\${recording_announcement_path}\"}
+        {\"application\": \"export\",
+         \"data\": \"nolocal:execute_on_answer=playback::\\${recording_announcement_path}\"}
         if direction == \"outbound\"
         else {\"application\": \"playback\", \"data\": \"\\${recording_announcement_path}\"}
     )

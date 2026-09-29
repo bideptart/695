@@ -22,6 +22,7 @@ import {
 import { CAMPAIGN_TIMERS_QUERY_KEY, useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
+import CompanyCampaignLimits from './company-campaign-limits';
 
 /* Company › Campaign timers.
  *
@@ -186,6 +187,8 @@ const CompanyCampaignTimers = () => {
           {isPending ? 'Saving…' : 'Save'}
         </Button>
       </SectionActions>
+      {/* Its own card with its own Save: it writes a different section. */}
+      <CompanyCampaignLimits />
     </div>
   );
 };
