@@ -22,7 +22,10 @@ WORK=/root/acepeak-backups
 ARCHIVE="$WORK/acepeak-runtime-$STAMP.tar.gz"
 LOG=/var/log/acepeak/runtime-backup.log
 OFFBOX_HOST="${OFFBOX_HOST:-root@134.119.214.215}"
-OFFBOX_DIR="${OFFBOX_DIR:-/home/ucaas/acepeak-runtime-backups}"
+# The key on 215 is forced to rrsync in write-only mode and locked to the backup
+# folder, so this path is relative to that folder, and this machine cannot read
+# anything back or open a shell there even if it is broken into.
+OFFBOX_KEY="${OFFBOX_KEY:-/root/.ssh/acepeak_backup}"
 KEEP=14
 
 mkdir -p "$WORK" "$(dirname "$LOG")"
@@ -79,11 +82,11 @@ if tar -tzf "$ARCHIVE" 2>/dev/null | grep -qiE '(^|/)\.env($|\.)|\.pem$|\.key$|i
 fi
 
 # Off the machine. One disk is not a backup.
-if rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
-     "$ARCHIVE" "$OFFBOX_HOST:$OFFBOX_DIR/" 2>>"$LOG"; then
-  say "copied off the machine to $OFFBOX_HOST:$OFFBOX_DIR"
+if rsync -a -e "ssh -i $OFFBOX_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new" \
+     "$ARCHIVE" "$OFFBOX_HOST:/" 2>>"$LOG"; then
+  say "copied off the machine to $OFFBOX_HOST"
 else
-  say "WARNING off-box copy FAILED - this backup exists only on 206.221.176.179"
+  say "WARNING off-box copy FAILED - this backup exists ONLY on 206.221.176.179"
 fi
 
 ls -1t "$WORK"/acepeak-runtime-*.tar.gz 2>/dev/null | tail -n +$((KEEP+1)) | while read -r old; do

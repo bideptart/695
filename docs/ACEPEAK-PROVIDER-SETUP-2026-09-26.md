@@ -976,3 +976,66 @@ it is now a pull.
 
 215's crontab was appended to, not replaced: **112 active jobs before, 113
 after.**
+
+---
+
+## 28. The backup schedule moved to Acepeak — 29 September
+
+Owner's instruction: the job belongs on Acepeak, not on 215. Done. **215 now has
+no scheduled job for this at all** — 114 active cron jobs before, 113 after.
+
+| | |
+|---|---|
+| `30 2` daily, on Acepeak | archive the running code, verify it reads back, scan it for secrets, keep 14 |
+| then, in the same run | **push** it to 215 |
+| on 215 | nothing scheduled |
+
+### The reason this was a pull before, and how the risk was removed instead
+
+Pushing means the internet-facing machine holds a key for 215, and 215 holds the
+source of everything. So the key it holds is not an ordinary one. On 215:
+
+```
+restrict,command="/usr/bin/rrsync -wo /home/ucaas/acepeak-runtime-backups" ssh-ed25519 …
+```
+
+`restrict` turns off port forwarding, agent forwarding, X11 and any terminal.
+`rrsync -wo` allows **writing only**, into **one folder**.
+
+Proven, not assumed — three attempts from Acepeak using that very key:
+
+| Attempt | Result |
+|---|---|
+| Open a shell (`id`) | `SSH_ORIGINAL_COMMAND does not run rsync` |
+| Read files back from 215 | `reading from write-only server is not allowed` |
+| Write outside the folder (`/../../root/`) | `do not use .. in arg` |
+
+So if Acepeak were broken into tomorrow, that key gives the intruder the ability
+to drop a file into one backup folder. Nothing else.
+
+The key is `/root/.ssh/acepeak_backup` on Acepeak, used for this and nothing
+else. 215's `authorized_keys` went from 11 lines to 12, backed up first.
+
+### Proven end to end
+
+```
+05:19:08  archived 253M
+05:19:22  verified, 15736 entries
+05:19:44  copied off the machine to root@134.119.214.215
+```
+
+Three archives now sit on 215.
+
+### One thing the owner should know
+
+The old pull job also pruned 215 to 30 copies. **Nothing prunes 215 any more**,
+because that would mean a job there. The folder grows by about **253 MB a day —
+roughly 92 GB a year**, against **538 GB free**. Fine for years, but it is
+unbounded and somebody should clear it eventually.
+
+It was left that way on purpose. The alternative — mirroring with `--delete` —
+would mean anything deleted on Acepeak is deleted from 215 too, which is exactly
+what an off-machine backup exists to survive.
+
+`scripts/acepeak/pull-acepeak-backups.sh` still exists on 215 as a manual
+fallback. It is no longer scheduled.
