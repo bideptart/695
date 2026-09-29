@@ -12,13 +12,13 @@ USER = "controllers/UserController.js"
 AUTH = "controllers/AuthController.js"
 HELPER = "helpers/settingsPrivilege.js"
 PAYLOAD = os.path.join(HERE, "payload", "settingsPrivilege.js")
-# Read on 104.131.68.96 at 2026-09-25T12:22:38Z; AuthController also accepted with the logout gate on it.
+# Read on 104.131.68.96 at 2026-09-25T13:15:52Z; AuthController also accepted with the logout gate on it.
 PRE_USER = "56b9c66779571c9c1b696daf698313b1"
-PRE_AUTH = "1fad63e29c9ec6082d6680c4c227a625"
-PRE_AUTH_AFTER_LOGOUT_GATE = "48b45ef1793f9c22b284de80d6a0df61"
+PRE_AUTH = "5c928afaa39be6c4b5ed08e7332c43d8"
+PRE_AUTH_AFTER_LOGOUT_GATE = "5911fbd9148d88793b14e379ba63bf03"
 POST_USER = "2c0eee66ebed8f6968eb90fdf41678b5"
-POST_AUTH = "9eee0876c4def5ee8cf46387df6d3fa8"
-POST_AUTH_AFTER_LOGOUT_GATE = "8e581eca11a2d60b72185f7ce9851392"
+POST_AUTH = "3c84893a9025feddb256a44acfa674e0"
+POST_AUTH_AFTER_LOGOUT_GATE = "ef681bbcf4f4c6af07d961993a4ee19e"
 
 # The edit text below is copied from ../c1-settings-privilege/apply-settings-privilege.sh, which ran on 181 on 22 Sep.
 drop = '            if (settings) {\n                obj["settings"] = settings;\n            }\n'

@@ -590,26 +590,41 @@ const MODS=[
   SB('groups','Contact groups','Lists of contacts',{req:['contacts.list']},[['view','See groups'],['add','Create'],['edit','Change'],['delete','Delete'],['members','Add and remove contacts']]),
   SB('sync','Google sync','Keep contacts in step with Google',{req:['contacts.list']},[['view','See the connection'],['sync','Sync now'],['configure','Set it up',{sen:1}],['disconnect','Disconnect',{sen:1}]])
  ]},
- {id:'campaign',area:'cc',n:'Campaigns',ic:'megaphone',scoped:1,d:'Outbound and inbound campaigns — matches the Campaigns prototype',subs:[
-  SB('work','Work campaigns','Agents never open a campaign — being on its team and on duty brings the calls',{base:'mine',req:['phone.calls','workday.own']},[
-   ['mine','See my campaigns'],['calls','Take campaign calls']]),
-  SB('camps','Campaigns','Build and run campaigns',{k:'campaign.action.view',on:['summary']},[
-   ['view','See campaigns',{k:'campaign.action.view',cond:'within reach'}],['add','Create',{k:'campaign.action.add'}],['edit','Change',{k:'campaign.action.edit'}],
-   ['delete','Delete',{k:'campaign.action.delete'}],['run','Start, pause and resume',{k:'campaign.action.pause'}],['copy','Copy',{req:['campaign.camps.add']}],
-   ['summary','Live board and summary',{k:'campaign.action.summary'}],['members','Add and remove agents and supervisors',{req:['people.list.view'],cond:'campaigns they run'}],['move','Move agents between campaigns']]),
-  SB('modes','Dialling modes','Which kinds of campaign they may run',{req:['campaign.camps'],on:['preview','progressive']},[
+ {id:'campaign',area:'cc',n:'Campaigns',ic:'megaphone',scoped:1,d:'Matches the Campaigns prototype. Each campaign has a manager, supervisors and agents, the same as a queue',subs:[
+  SB('work','Work campaigns','Agents never open a campaign. Being on its team and on duty brings the calls',{base:'mine',req:['phone.calls','workday.own'],on:['calls','dialer','script','lead','outcome','callback','dncadd','results']},[
+   ['mine','See my campaigns'],['calls','Take campaign calls',{cond:'when on duty'}],['dialer','Open the dialer'],
+   ['script','See the script',{cond:'on the call screen'}],['lead','See the person and their history',{cond:'on the call screen'}],
+   ['outcome','Choose the outcome',{cond:'at wrap-up'}],['callback','Book a callback',{cond:'at wrap-up'}],
+   ['dncadd','Add the number to do-not-call',{cond:'at wrap-up'}],['results','See own results']]),
+  SB('camps','Campaigns','See, build and run campaigns',{k:'campaign.action.view',on:['board']},[
+   ['view','See the Campaigns list',{k:'campaign.action.view',cond:'campaigns they run'}],['board','Open a campaign\'s live board',{k:'campaign.action.summary',cond:'campaigns they run'}],
+   ['add','Create',{k:'campaign.action.add',cond:'campaigns they run'}],['copy','Copy',{req:['campaign.camps.add'],cond:'campaigns they run'}],
+   ['edit','Change settings, team and leads',{k:'campaign.action.edit',cond:'campaigns they run',tip:'A running campaign has to be paused before its team or leads change.'}],
+   ['delete','Delete',{k:'campaign.action.delete',cond:'campaigns they run',tip:'A running campaign can\'t be deleted.'}],
+   ['run','Start, pause, stop and resume',{k:'campaign.action.pause',cond:'campaigns they run',tip:'Start is refused with a reason: no callable leads, an unfinished draft, or a finished campaign.'}],
+   ['members','Add and remove agents and supervisors',{req:['people.list.view'],cond:'campaigns they run'}],
+   ['move','Move agents between campaigns',{cond:'campaigns they run'}]]),
+  SB('modes','Dialling modes','Which kinds of campaign they may run',{req:['campaign.camps'],on:['preview','progressive','predictive','inbound']},[
    ['preview','Preview',{k:'campaign.access.POWER_DIALER',tip:'Stored today as POWER_DIALER.'}],['progressive','Progressive',{k:'campaign.access.PROGRESSIVE_DIALER'}],
-   ['predictive','Predictive',{k:'campaign.access.PREDICTIVE_DIALER',kn:'Predictive: calling, switch, skip, break, transcript and lead edits "not proper working". '+T}]]),
+   ['predictive','Predictive',{k:'campaign.access.PREDICTIVE_DIALER',kn:'Predictive: calling, switch, skip, break, transcript and lead edits "not proper working". '+T}],['inbound','Inbound']]),
   SB('leads','Contact lists and leads','The people a campaign calls',{k:'campaign.lead.action.view',req:['contacts.list']},[
-   ['view','See leads',{k:'campaign.lead.action.view'}],['add','Add and upload',{k:'campaign.lead.action.create'}],['edit','Change',{k:'campaign.lead.action.edit'}],
-   ['delete','Delete',{k:'campaign.lead.action.delete'}],['reset','Reset attempts, assign an owner'],['export','Export',{sen:1}]]),
+   ['view','See lists and leads',{k:'campaign.lead.action.view',cond:'campaigns they run'}],['add','Upload a list',{k:'campaign.lead.action.create',cond:'campaigns they run'}],
+   ['edit','Change a list',{k:'campaign.lead.action.edit',cond:'campaigns they run'}],['delete','Delete a list',{k:'campaign.lead.action.delete',cond:'campaigns they run',tip:'A list in use can\'t be deleted — remove it from its campaigns first.'}],
+   ['open','Open a person and their history',{cond:'campaigns they run'}],['book','Book a callback for a person',{cond:'campaigns they run'}],['reset','Reset attempts',{cond:'campaigns they run'}],['assign','Assign an owner',{cond:'campaigns they run'}],['export','Export',{sen:1}]]),
   SB('scripts','Call scripts','What agents read',{k:'campaign.script.action.view'},[
-   ['view','See scripts',{k:'campaign.script.action.view'}],['add','Create',{k:'campaign.script.action.create'}],['edit','Change',{k:'campaign.script.action.edit'}],['delete','Delete',{k:'campaign.script.action.delete'}]]),
-  SB('outcomes','Outcomes','Call outcomes (dispositions) and what they do',{k:'campaign.disposition.action.view'},[
+   ['view','See scripts',{k:'campaign.script.action.view'}],['add','Create',{k:'campaign.script.action.create'}],['edit','Change and publish',{k:'campaign.script.action.edit'}],['delete','Delete',{k:'campaign.script.action.delete'}]]),
+  SB('outcomes','Outcomes','What an agent picks at the end of a call, and what each one does',{k:'campaign.disposition.action.view'},[
    ['view','See outcomes',{k:'campaign.disposition.action.view'}],['add','Create',{k:'campaign.disposition.action.create'}],['edit','Change',{k:'campaign.disposition.action.edit'}],['delete','Delete',{k:'campaign.disposition.action.delete'}]]),
-  SB('dnc','Do-not-call','Numbers that must never be dialled',{},[
-   ['view','See the list'],['add','Add a number'],['remove','Remove a number',{sen:1,tip:'The reason is recorded.'}]]),
-  SB('limits','Company-wide limits','Abandon rate, line ratios, recording',{},[['view','See the limits'],['edit','Change the limits',{sen:1}]])
+  SB('dnc','Do-not-call','Numbers no campaign will ever dial',{},[
+   ['view','See the list'],['add','Add a number'],['remove','Remove a number',{sen:1,tip:'The reason is recorded.'}],
+   ['upload','Upload a do-not-call file',{sen:1}],['sync','Run a registry sync']]),
+  SB('compliance','Calling hours and attempts','The rule sets each campaign picks',{},[['view','See the rules'],['edit','Change the rules']]),
+  SB('limits','Company-wide limits','Abandon rate, line ratios, recording — no campaign can go past them',{},[
+   ['view','See the limits'],['edit','Change the limits',{own:1,tip:'Set by the Account owner for the whole company. A limit you could raise yourself wouldn\'t be a limit.'}]]),
+  SB('callbacks','Callbacks','Calls booked for later',{base:'mine',req:['campaign.work']},[
+   ['mine','See my callbacks'],['team','See team callbacks',{cond:'campaigns they run'}],['reassign','Give a callback to someone else',{req:['campaign.callbacks.team']}]]),
+  SB('reports','Campaign reports','Results per campaign',{base:'own'},[
+   ['own','See own results'],['team','See reports',{cond:'campaigns they run'}],['export','Export',{sen:1,req:['campaign.reports.team']}]])
  ]},
  {id:'workday',area:'cc',n:'Agent workday',ic:'clock',scoped:1,d:'Duty, breaks, timers — the "Agent workday" keys already in the role tree',subs:[
   SB('own','Own duty and breaks','Their own day',{base:'duty'},[
@@ -763,7 +778,6 @@ const PRESET_SPEC={
  owner:['*'],
  locadmin:['@supervisor','phone','chat','video.meet','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own,team',
   'msgs','inbox.channels','inbox.conv','inbox.connect:view','contacts',
-  'campaign.work','campaign.camps:view,summary','campaign.leads:view','campaign.scripts:view','campaign.outcomes:view','campaign.dnc:view',
   'workday.own','workday.others','workday.reports','monitor.boards:view',
   'ai.assist:view','ai.know:view','ai.recep:view','ai.convs:view',
   'reports','recs.play:view,play,transcript','audit.log:view',
@@ -777,21 +791,19 @@ const PRESET_SPEC={
   'people.list:view','phonesys.groups:view,edit,members','phonesys.media:view,add','rules.greet:view','rules.hol:view,add,edit','numbers.list:view,fwd'],
  ccadmin:['phone','chat','video.meet','video.host','video.tools','video.hostctl','video.recs:view,play,manage','video.stats:own,team',
   'msgs.sms','msgs.tpls','inbox.channels','inbox.conv','contacts',
-  'campaign.work','campaign.camps','campaign.modes','campaign.leads','campaign.scripts','campaign.outcomes','campaign.dnc','campaign.limits:view',
-  'workday.own','workday.others','workday.reports','workday.setup:timers','monitor',
+  'campaign','workday.own','workday.others','workday.reports','workday.setup:timers','monitor',
   'ai.assist:view','ai.convs:view','reports','recs.play:view,play,transcript,download',
   'people.list:view','phonesys.queues','phonesys.skills','phonesys.media:view,add','rules.hol:view','numbers.list:view'],
  supervisor:['phone','chat','video.meet','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own,team',
   'msgs.sms','msgs.tpls:view','inbox.channels','inbox.conv','contacts.list:view,add,edit',
-  'campaign.work','campaign.camps','campaign.modes','campaign.leads','campaign.scripts','campaign.outcomes','campaign.dnc','campaign.limits:view',
-  'workday.own','workday.others','workday.reports:view,export','monitor.boards:view','monitor.tools:listen,whisper,barge',
+  'campaign','workday.own','workday.others','workday.reports:view,export','monitor.boards:view','monitor.tools:listen,whisper,barge',
   'reports.calls:view,export','reports.sms:view','reports.notes','reports.kinds:history,outbound,inbound,volume,activity,agent','monitor.queue:view','recs.play:view,play,transcript','people.list:view',
   'phonesys.queues:view,edit,members','phonesys.groups:view,edit,members','phonesys.media:view,add','rules.greet:view','rules.hol:view,add,edit','numbers.list:view,fwd'],
  agent:['phone.calls:receive,make,transfer,hold,merge,conference,park','phone.vm','phone.hist:view','phone.rec:record,listen','phone.live',
   'chat.dm','chat.team:create,members','chat.msg:view,send,reply,react,editown,delown,pin,forward','chat.files:upload,download,delown','chat.calls','chat.notes',
   'video.meet:join,invited,ongoing,upcoming,past','video.tools','video.recs:view,play','video.stats:own',
   'msgs.sms','msgs.tpls:view','inbox.channels','inbox.conv:view,reply,send,react,attach','contacts.list:view,add,edit',
-  'campaign.work','workday.own','reports.calls:view','reports.kinds:history'],
+  'campaign.work','campaign.callbacks:mine','campaign.reports:own','workday.own','reports.calls:view','reports.kinds:history'],
  user:['phone.calls:receive,make,transfer,hold,merge,conference,park,pickup','phone.vm','phone.hist:view','phone.rec:record,listen,download','phone.live',
   'chat.dm','chat.team:create,members,rename,archive','chat.msg:view,send,reply,react,editown,delown,pin,forward','chat.files:upload,download,delown','chat.calls','chat.notes',
   'video.meet:join,invited,ongoing,upcoming,past','video.host','video.tools','video.hostctl','video.recs:view,play,download,manage','video.stats:own',
@@ -951,6 +963,11 @@ const SCEN=[
  {id:'meet',n:'Start a video meeting',key:'video.host.create',t:{kind:'self'},dec:'Owner decision, 25 Sep 2026: agents don\'t create meetings. Office staff have the User role, which does.'},
  {id:'pausecamp',n:'Pause the Renewals Q4 campaign',key:'campaign.camps.run',t:{kind:'campaign',camp:'Renewals Q4',cc:'Renewals',loc:'Mumbai'},rel:'runs'},
  {id:'campagent',n:'Add an agent to the Payment reminders campaign',key:'campaign.camps.members',t:{kind:'campaign',camp:'Payment reminders',cc:'Collections',loc:'Pune'},rel:'runs'},
+ {id:'board',n:'Open the Renewals Q4 live board',key:'campaign.camps.board',t:{kind:'campaign',camp:'Renewals Q4',cc:'Renewals',loc:'Mumbai'},rel:'runs'},
+ {id:'upload',n:'Upload a list for Payment reminders',key:'campaign.leads.add',t:{kind:'campaign',camp:'Payment reminders',cc:'Collections',loc:'Pune'},rel:'runs'},
+ {id:'wrapcb',n:'Book a callback at wrap-up',key:'campaign.work.callback',t:{kind:'self'}},
+ {id:'dncrm',n:'Remove a number from do-not-call',key:'campaign.dnc.remove',t:{kind:'self'}},
+ {id:'limits',n:'Change the company-wide campaign limits',key:'campaign.limits.edit',t:{kind:'self'}},
  {id:'mute',n:'Mute someone in Vivek\'s meeting',key:'video.hostctl.mute',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'},rel:'host'},
  {id:'endany',n:'End Vivek\'s meeting for everyone',key:'video.moderate.end',t:{kind:'meeting',person:'VG',cc:'Support',loc:'Mumbai'}},
  {id:'sharerec',n:'Share their meeting recording with an outside client',key:'video.recs.manage',t:{kind:'self'},share:'recshare'},
@@ -2030,7 +2047,8 @@ function tText(t){const tp=t.person?PEOPLE.find(x=>x.id===t.person):null;
 function decide(p,sc,ctx){
  const key=sc.key,o=DEF[key].act,eff=effPerms(p),nm=fn(p);const st=[];
  const gs=grantsOf(p).filter(g=>roleById(g.role).perms.has(key));
- st.push(gs.length?['ok','Role','The '+[...new Set(gs.map(g=>roleById(g.role).n))].join(' and ')+' role'+(gs.length>1?'s include':' includes')+' “'+o.n+'”.']
+ const useCond=o.cond&&!['within reach','campaigns they run','as host'].includes(o.cond)?' — only '+o.cond:'';
+ st.push(gs.length?['ok','Role','The '+[...new Set(gs.map(g=>roleById(g.role).n))].join(' and ')+' role'+(gs.length>1?'s include':' includes')+' “'+o.n+'”'+useCond+'.']
   :['no','Role','No role '+nm+' holds includes “'+label(key)+'”.'+(whoCan(key).length?' Built-in roles that do: '+whoCan(key).join(', ')+'.':'')]);
  let cg=null;
  if(sc.t.kind==='self'||sc.rel==='host')st.push(['na','Reach',sc.rel==='host'?'Doesn\'t depend on reach — it depends on running the meeting.':'Their own records — reach isn\'t needed.']);
@@ -2117,7 +2135,7 @@ function statusTag(o){
 /* ---------- access model drawer ---------- */
 function modelDrawer(){
  const tab=S.modelTab||'layers';
- let b='<div class="seg" style="margin-bottom:14px">'+[['layers','The six layers'],['drafts','Your drafts → v2'],['v1v2','What changed from v1'],['names','Where today\'s screens go']].map(t=>'<button data-mtab="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>').join('')+'</div>';
+ let b='<div class="seg" style="margin-bottom:14px">'+[['layers','The six layers'],['campaigns','Campaigns'],['drafts','Your drafts → v2'],['v1v2','What changed from v1'],['names','Where today\'s screens go']].map(t=>'<button data-mtab="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>').join('')+'</div>';
  if(tab==='layers'){
   const rows=[
    ['Role','Roles · RBAC','A role is a named bundle of permissions: built-in roles, plus custom roles copied from them.','Supervisor includes “Listen in”.'],
@@ -2131,6 +2149,7 @@ function modelDrawer(){
    '<p class="ruleh">Not recommended</p><div class="rules"><ul><li><b>Owner-decides-everything (pure DAC)</b> — too loose for company data.</li><li><b>Clearance levels (full MAC)</b> — built for military secrets; overkill for a phone system.</li><li><b>A free-text policy language</b> on day one — too easy to get wrong. The conditions here are fixed templates.</li></ul></div>';
  }
  if(tab==='drafts')b+=draftsTab();
+ if(tab==='campaigns')b+=campaignsTab();
  if(tab==='v1v2')b+='<div class="rules"><ol>'+
   '<li><b>Access control is one area</b> with a page per layer, instead of Roles plus scattered settings.</li>'+
   '<li><b>Grants, not just roles.</b> A person can hold more than one role; each keeps its own reach. Neel is Location admin for Pune <i>and</i> Supervisor of Collections.</li>'+
@@ -2174,6 +2193,7 @@ document.addEventListener('click',e=>{
  const v2=t.closest('[data-v2]');
  if(v2){const a=v2.dataset.v2,id=v2.dataset.id;stop();
   if(a==='model'){S.modal={type:'model'};render();return}
+  if(a==='modelcamp'){S.modelTab='campaigns';S.modal={type:'model'};render();return}
   if(a==='try'){S.scen=id;S.screen='check';render();document.getElementById('main').scrollTop=0;return}
   if(a==='addgrant'){S.modal={type:'chrole',ids:[id],add:true,role:'supervisor'};render();return}
   if(a==='addgrantok'){const m=S.modal,p=PEOPLE.find(x=>x.id===m.ids[0]),r=roleById(m.role);
@@ -2213,13 +2233,19 @@ let UNITS=[
  {id:'g1',kind:'group',n:'Front desk',loc:'Mumbai',mgr:'UA',sup:['PM'],ag:['RK']},
  {id:'g2',kind:'group',n:'Accounts',loc:'Mumbai',mgr:'UA',sup:['PM'],ag:['MS']},
  {id:'g3',kind:'group',n:'Warehouse',loc:'Pune',mgr:'NS',sup:[],ag:['RI']},
- {id:'c1',kind:'campaign',n:'Renewals Q4',loc:'Mumbai',mode:'Progressive',mgr:'UA',sup:['RP'],ag:['KA','DK','AS']},
- {id:'c2',kind:'campaign',n:'Win-back September',loc:'Mumbai',mode:'Preview',mgr:'SY',sup:['RP'],ag:['KA']},
- {id:'c3',kind:'campaign',n:'Card activation',loc:'Mumbai',mode:'Predictive',mgr:'UA',sup:['RP'],ag:['KA','DK']},
- {id:'c4',kind:'campaign',n:'Support line',loc:'Mumbai',mode:'Inbound',mgr:'VG',sup:[],ag:['AA']},
- {id:'c5',kind:'campaign',n:'Payment reminders',loc:'Pune',mode:'Predictive',mgr:'NS',sup:['MR'],ag:['SJ']}
+ {id:'c1',kind:'campaign',n:'Renewals Q4',loc:'Mumbai',team:'Renewals',mode:'Progressive',st:'run',mgr:'UA',sup:['RP'],ag:['KA','DK','AS']},
+ {id:'c2',kind:'campaign',n:'Win-back September',loc:'Mumbai',team:'Sales A',mode:'Preview',st:'run',mgr:'SY',sup:['RP'],ag:['KA']},
+ {id:'c3',kind:'campaign',n:'Payment reminders',loc:'Pune',team:'Collections',mode:'Predictive',st:'pause',mgr:'SY',sup:['MR'],ag:['SJ','KA']},
+ {id:'c4',kind:'campaign',n:'Event invites',loc:'Mumbai',team:'Renewals',mode:'Progressive',st:'sched',mgr:'UA',sup:['RP'],ag:['KA','DK','AS']},
+ {id:'c5',kind:'campaign',n:'Support line',loc:'Mumbai',team:'Support',mode:'Inbound',st:'run',mgr:'SY',sup:['VG'],ag:['KA','AA']},
+ {id:'c6',kind:'campaign',n:'Survey follow-up',loc:'Pune',team:'Sales A',mode:'Preview',st:'done',mgr:'SY',sup:['RP'],ag:['KA']},
+ {id:'c7',kind:'campaign',n:'New leads October',loc:'Mumbai',team:'Sales B',mode:'Progressive',st:'block',mgr:'UA',sup:[],ag:['DK','AS']},
+ {id:'c8',kind:'campaign',n:'Card activation',loc:'Mumbai',team:'Renewals',mode:'Predictive',st:'run',mgr:'UA',sup:['RP'],ag:['KA','DK']},
+ {id:'c9',kind:'campaign',n:'Upsell pilot',loc:'Pune',team:'Collections',mode:'Predictive',st:'draft',mgr:'SY',sup:['MR'],ag:[]}
 ];
 const unitByName=n=>UNITS.find(u=>u.n===n);
+const CST={run:['Running','ok'],pause:['Paused','warn'],sched:['Scheduled','acc'],done:['Completed',''],block:['Not ready','bad'],draft:['Draft','']};
+const campSt=st=>'<span class="tag '+(CST[st]||['',''])[1]+'">'+(CST[st]||[st])[0]+'</span>';
 const unitsRunBy=id=>UNITS.filter(u=>u.mgr===id||u.sup.includes(id)).map(u=>u.n);
 const SUPERVISING=['supervisor','ccadmin'];
 const holdsSup=p=>grantsOf(p).some(g=>['supervisor','ccadmin','locadmin','owner'].includes(g.role));
@@ -2282,9 +2308,9 @@ function unitsSection(){
   '<span class="hint" style="margin:0">'+(S.persona==='supervisor'?'Showing the ones you run. You can add and remove supervisors and agents; admins pick the manager.':S.persona==='locadmin'?'Showing Mumbai.':'Supervisors reach exactly what they run here — nothing to type on the grant.')+'</span></div>'+
   '<div class="card"><div class="tblwrap"><table class="tbl utbl"><thead><tr><th>'+(tab==='campaign'?'Campaign':tab==='queue'?'Queue':'Group')+'</th><th>Manager</th><th>Supervisors / group admins</th><th>'+(tab==='group'?'Members':'Agents')+'</th></tr></thead><tbody>'+
   list.map(u=>{const cm=canManageUnit(u),cb=canMembersUnit(u);
-   return '<tr><td><b>'+esc(u.n)+'</b><span style="display:block;font-size:12px;color:var(--ink-3)">'+u.loc+(u.mode?' · '+u.mode:'')+'</span></td>'+
+   return '<tr><td><b>'+esc(u.n)+'</b>'+(u.st?' '+campSt(u.st):'')+'<span style="display:block;font-size:12px;color:var(--ink-3)">'+u.loc+(u.team?' · '+esc(u.team):'')+(u.mode?' · '+u.mode:'')+'</span></td>'+
     '<td>'+(cm?'<select class="sel" data-umgr="'+u.id+'">'+eligMgr(u).map(p=>'<option value="'+p.id+'" '+(u.mgr===p.id?'selected':'')+'>'+esc(p.n)+' — '+esc(personRole(p).n)+'</option>').join('')+'</select>':'<span class="gchip"><b>'+esc(nm(u.mgr))+'</b></span>')+'</td>'+
-    '<td>'+u.sup.map(id=>chip(u,'sup',id,cb&&id!==v.id)).join('')+add(u,'sup',eligSup(u),cb)+(u.sup.length?'':'<span style="color:var(--ink-4);font-size:12.5px;margin-right:6px">none</span>')+'</td>'+
+    '<td>'+(u.sup.length?'':'<span style="color:var(--ink-4);font-size:12.5px;margin-right:6px">none</span>')+u.sup.map(id=>chip(u,'sup',id,cb&&id!==v.id)).join('')+add(u,'sup',eligSup(u),cb)+'</td>'+
     '<td>'+u.ag.map(id=>chip(u,'ag',id,cb)).join('')+add(u,'ag',eligAg(u),cb)+'</td></tr>'}).join('')+
   (list.length?'':'<tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:24px">None you run.</td></tr>')+
   '</tbody></table></div><div class="foot">'+I('info')+'A manager can be an Account owner, Location admin, Supervisor or Contact centre admin. Supervisors must hold the Supervisor / Group admin role. Every change is written to the change history.</div></div>';
@@ -2322,9 +2348,68 @@ function vdPreview(set){
   VD_CARDS.map((c,i)=>{const on=(i===0||dash)&&c[2].split('|').some(k=>set.has(k));return '<div class="vdCard'+(on?' on':' off')+'"><div class="vdT"><span class="vdDot"></span>'+esc(c[0])+'</div><div class="vdD">'+esc(c[1])+'</div></div>'}).join('')+
   '</div>'+(dash?'':'<div class="hint">Turn on <b>Video dashboard</b> above to give this role the tab.</div>')+'</div>';
 }
+/* the Campaigns prototype's "Role rules for campaigns", filled from v2's roles and checked row by row */
+const CAMP_RULES=[
+ ['See the Campaigns list','campaign.camps.view','','all','their teams','—'],
+ ['Open a campaign\'s live board','campaign.camps.board','','all','their teams','—'],
+ ['Create, copy','campaign.camps.add','','yes','their teams','no'],
+ ['Edit settings, team, leads','campaign.camps.edit','','yes','their teams','no'],
+ ['Delete','campaign.camps.delete','','yes','their teams','no'],
+ ['Start, pause, stop, resume','campaign.camps.run','','yes','their teams','no'],
+ ['Watch live calls · listen · whisper · join','monitor.tools.listen','','yes','their teams','no','scoped'],
+ ['Move agents between campaigns','campaign.camps.move','','yes','their teams','no'],
+ ['Contact lists: view','campaign.leads.view','','yes','their teams\' lists','no'],
+ ['Contact lists: upload, edit, delete','campaign.leads.add','','yes','their teams\' lists','no'],
+ ['Scripts, outcomes, do-not-call setup','campaign.scripts.edit','','yes','yes','no'],
+ ['Campaign reports','campaign.reports.team','campaign.reports.own','all','their teams','own results only'],
+ ['Receive campaign calls','campaign.work.calls','','if on the team','if on the team','if on the team, when on duty','team'],
+ ['Told when added, removed, started, paused','*','','yes','yes','yes'],
+ ['Leads: open a person and their history','campaign.leads.open','campaign.work.lead','yes','their teams','only on their call screen'],
+ ['Leads: book a callback for a person','campaign.leads.book','campaign.work.callback','yes','their teams','at wrap-up only'],
+ ['Leads: reset attempts, assign an owner','campaign.leads.reset','','yes','their teams','no'],
+ ['Call scripts','campaign.scripts.edit','campaign.work.script','edit','edit','on their call screen'],
+ ['Outcomes and what they do','campaign.outcomes.edit','campaign.work.outcome','edit','edit','choose at wrap-up'],
+ ['Do-not-call: add','campaign.dnc.add','campaign.work.dncadd','yes','yes','at wrap-up only'],
+ ['Do-not-call: remove (reason recorded)','campaign.dnc.remove','','yes','yes','no'],
+ ['Compliance: calling hours and attempt sets','campaign.compliance.edit','','edit','edit','no'],
+ ['Compliance: company limits (abandon, lines, recording)','campaign.limits.edit','campaign.limits.view','edit','view','no','limits'],
+ ['Reports','campaign.reports.team','campaign.reports.own','all','their teams','own results only'],
+ ['Open the dialer and take campaign calls','campaign.work.dialer','','if on the team','if on the team','if on the team, when on duty','team']];
+const catOf=v=>['all','yes','edit'].includes(v)?'full':v==='view'?'view':['no','—'].includes(v)?'none':v.startsWith('if on the team')?'team':v.startsWith('their')?'scoped':'limited';
+function campCell(r,row){
+ const role=roleById(r),has=k=>role.perms.has(k),[,key,alt,,,,kind]=row;
+ if(key==='*')return ['full','✓ everyone'];
+ if(kind==='limits')return has(key)?['full','✓ edit']:has(alt)?['view','view']:['none','—'];
+ if(kind==='team')return has(key)?['team','if on the team'+(r==='agent'?', when on duty':'')]:['none','—'];
+ if(has(key)){const d=DEF[key],c=d.act.cond;const sc=kind==='scoped'||c==='campaigns they run';
+  if(sc&&role.reach!=='company')return ['scoped','✓ '+(role.reach==='location'?'their locations':'their campaigns')];
+  return ['full',key.endsWith('.edit')&&!sc?'✓ edit':'✓ all']}
+ if(alt&&has(alt)){const c=DEF[alt].act.cond;return ['limited',c?'only '+c:(DEF[alt].act.n.toLowerCase())]}
+ return ['none','—'];
+}
+function campaignsTab(){
+ const cols=[['owner','Account owner',3],['locadmin','Location admin',null],['supervisor','Supervisor / Group admin',4],['agent','Agent',5]];
+ let ok=0;
+ const body=CAMP_RULES.map(row=>{const cells=cols.map(c=>campCell(c[0],row));
+  const match=cols.every((c,i)=>c[2]==null||catOf(row[c[2]])===cells[i][0]);if(match)ok++;
+  const cl=cat=>cat==='full'?'yes':cat==='none'?'no':'lim';
+  return '<tr><td>'+esc(row[0])+'</td>'+cells.map((x,i)=>'<td class="c'+(PERSONAS[S.persona].role===cols[i][0]?' me':'')+'"><span class="'+cl(x[0])+'">'+esc(x[1])+'</span></td>').join('')+
+   '<td class="c" title="Campaigns prototype: owner '+esc(row[3])+' · supervisor '+esc(row[4])+' · agent '+esc(row[5])+'">'+(match?'<span class="yes">✓</span>':'<span class="lim">differs</span>')+'</td></tr>'}).join('');
+ return '<p style="margin:0 0 10px;font-size:13px;color:var(--ink-2)">The rows of <b>“Role rules for campaigns”</b> in the Campaigns prototype. Every cell is worked out from v2\'s role switches, then checked against that prototype. <b>'+ok+' of '+CAMP_RULES.length+' rows match.</b> A Location admin holds everything a Supervisor holds, for their locations.</p>'+
+  '<table class="perm"><thead><tr><th>What</th>'+cols.map(c=>'<th class="c'+(PERSONAS[S.persona].role===c[0]?' me':'')+'">'+c[1]+'</th>').join('')+'<th class="c">Same as the Campaigns prototype</th></tr></thead><tbody>'+body+'</tbody></table>'+
+  '<p class="ruleh">The rules behind the table — the same as the Campaigns prototype</p><div class="rules"><ul>'+
+  '<li><b>Agents never open a campaign.</b> Being on its team and on duty brings its calls.</li>'+
+  '<li><b>Every campaign has a manager, supervisors and agents</b>, the same as a queue. A supervisor runs the campaigns they manage or supervise, end to end; only company-wide limits stay with the Account owner.</li>'+
+  '<li><b>Scope is checked on the server</b> — another team\'s campaign is refused, not just unlisted.</li>'+
+  '<li><b>Start is refused with a reason:</b> no callable leads, an unfinished draft, or a finished campaign. A running campaign\'s team and leads change only after pausing it; a list in use can\'t be deleted.</li>'+
+  '<li><b>Everyone is told</b> when they are added to or removed from a campaign, and when one they are on starts, pauses or ends.</li></ul></div>';
+}
+function campNote(main){const mb=main.querySelector('#mod-campaign .mb');if(mb)mb.insertAdjacentHTML('afterbegin','<div class="lock info" style="margin:10px 0 0">'+I('megaphone')+'<div><b>These switches follow the Campaigns prototype.</b> Each campaign has a manager, supervisors and agents, set on the Reach page. <a href="#" data-v2="modelcamp">See the side-by-side check</a>.</div></div>')}
+
 function editExtras(main){
  const E=S.edit;if(!E)return;
  const mb=main.querySelector('#mod-monitor .mb');
+ campNote(main);
  if(mb){const note=mb.querySelector('.depnote');const html=vdPreview(E.set);note?note.insertAdjacentHTML('beforebegin',html):mb.insertAdjacentHTML('beforeend',html)}
 }
 /* where every area of the owner's two drafts lives in v2 */

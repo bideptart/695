@@ -8,9 +8,9 @@ import _s1_engine as engine  # noqa: E402
 
 MARKER = "MCM_LOGOUT_PRIVILEGE_GATE_V1"
 AUTH = "controllers/AuthController.js"
-# Read on 104.131.68.96 at 2026-09-25T12:22:38Z, after the sign-up re-cut of 12:07:45Z.
-PRE_AUTH = "1fad63e29c9ec6082d6680c4c227a625"
-POST_AUTH = "48b45ef1793f9c22b284de80d6a0df61"
+# Read on 104.131.68.96 at 2026-09-25T13:15:52Z, after login-flow and signup-sso-proof (13:00Z).
+PRE_AUTH = "5c928afaa39be6c4b5ed08e7332c43d8"
+POST_AUTH = "5911fbd9148d88793b14e379ba63bf03"
 
 ANCHOR_BEFORE = (
     "                const authUser = request === null || request === void 0 ? void 0 : request.auth;\n"

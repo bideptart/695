@@ -3,7 +3,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-READ="${1:-$REPO/backend-patches/live-bytes-104-131/20260925T1222Z-default-api}"
+READ="${1:-$REPO/backend-patches/live-bytes-104-131/20260925T1315Z-default-api}"
 export PYTHONDONTWRITEBYTECODE=1
 fails=0
 step() { printf '\n== %s ==\n' "$*"; }
@@ -56,15 +56,16 @@ grep -E "checks passed" "$WORK/tests.log" | sed 's/^/        /'
 [ $rc = 0 ] && ok "s1-104-131-test.cjs exit 0" || { bad "s1-104-131-test.cjs exit $rc"; grep FAIL "$WORK/tests.log"; }
 
 step "6. rollback in reverse order, then compare the WHOLE tree with the read"
+MINE='.*\.bak-MCM_\(LOGOUT_PRIVILEGE_GATE\|SETTINGS_PRIVILEGE\|COMPANY_SETTINGS_READ_GUARD\)_V1-.*'
 for r in rollback-s1-company-settings-read-guard.sh rollback-s1-settings-privilege.sh rollback-s1-logout-gate.sh; do
   out="$(bash "$HERE/$r" "$D" --apply 2>&1)"; rc=$?
   [ $rc = 0 ] && ok "$r --apply" || { bad "$r --apply exit $rc"; echo "$out"; }
 done
-after="$(cd "$WORK/default-api" && find dist -type f -not -name '*.bak-MCM_*' -print0 | xargs -0 md5sum | LC_ALL=C sort -k2)"
+after="$(cd "$WORK/default-api" && find dist -type f -not -regex "$MINE" -print0 | xargs -0 md5sum | LC_ALL=C sort -k2)"
 if [ "$after" = "$(cat "$READ/MD5SUMS.read-on-host")" ]; then
   ok "every one of the $(wc -l < "$READ/MD5SUMS.read-on-host") files is byte-identical to the read, and no file was added or left behind"
 else bad "the tree after rollback differs from the read"; diff <(echo "$after") "$READ/MD5SUMS.read-on-host" | head; fi
-echo "        left beside the files, as on a real host: $(cd "$D" && find . -name '*.bak-MCM_*' | wc -l) backups (*.bak-<MARKER>-<stamp>)"
+echo "        left beside the files, as on a real host: $(cd "$D" && find . -regex "$MINE" | wc -l) backups of this package (*.bak-<MARKER>-<stamp>)"
 
 echo
 [ $fails = 0 ] && echo "PROVE-ON-COPY: all steps passed" || echo "PROVE-ON-COPY: $fails step(s) FAILED"

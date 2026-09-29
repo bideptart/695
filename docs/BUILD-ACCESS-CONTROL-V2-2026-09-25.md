@@ -385,6 +385,7 @@ Each item has an ID, a classification (**Gap** = never existed, **Extends** = bu
   - Every campaign also has **supervisors**, who must hold Supervisor / Group admin or higher, and **agents**.
   - A supervisor adds and removes agents and supervisors in the queues, groups and campaigns they run. Only an admin picks the manager.
   - One table on the Reach page covers queues, groups and campaigns.
+  - **Campaign permissions follow the Campaigns prototype** (`/reports/campaigns-role-prototype.html`, "Role rules for campaigns"). The v2 prototype's Access model › Campaigns tab fills all 25 rows from the v2 role switches and checks them against that table: 25 of 25 match (owner, 25 Sep). Agents never open a campaign. Supervisors run the campaigns they manage or supervise. Only the company-wide limits stay with the Account owner.
 - **Files:**
   - `src/lib/account-role-model.ts` (`GroupType`, `checkRoleFitsGroup`, `decideMembershipGrant`)
   - `call-queue/.../add-members/index.tsx` (`MANAGER_ROLE_KEYS`)

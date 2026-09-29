@@ -29,7 +29,7 @@ const HELPER = 'helpers/settingsPrivilege.js';
 const GUARD = 'middlewares/CompanySettingsReadGuard.js';
 const PRE = {
   [USER]: '56b9c66779571c9c1b696daf698313b1',
-  [AUTH]: '1fad63e29c9ec6082d6680c4c227a625',
+  [AUTH]: '5c928afaa39be6c4b5ed08e7332c43d8',
   [ROUTER]: '505119ba506810fced05d2ba7d76fcb3',
   [CTRL]: 'ccaf353e8c6968ed7c728629b12fe40f',
   'helpers/roleGuard.js': 'c48a5f7f1438d4fe1100d6f9854d250d',
@@ -37,7 +37,7 @@ const PRE = {
 };
 const POST = {
   [USER]: '2c0eee66ebed8f6968eb90fdf41678b5',
-  [AUTH]: '8e581eca11a2d60b72185f7ce9851392',
+  [AUTH]: 'ef681bbcf4f4c6af07d961993a4ee19e',
   [ROUTER]: 'b7d2c89734f1efc49e1991a569cb9f8a',
   [CTRL]: '8518f1de5988a45d355d1f1e7b654cc9',
   [HELPER]: '8ac25a2bd328d26375a69c4fae27267c',
@@ -267,7 +267,7 @@ async function routeCall(dist, { caller, route, section }) {
 
 // ---------------------------------------------------------------- the run
 (async () => {
-  console.log('\n== 0. the inputs are the bytes read on 104.131.68.96 at 12:22:38Z ==');
+  console.log('\n== 0. the inputs are the bytes read on 104.131.68.96 at 13:15:52Z ==');
   for (const [rel, want] of Object.entries(PRE)) check(`input md5 ${rel}`, md5(path.join(LIVE, rel)), want);
 
   const bare = tree();
