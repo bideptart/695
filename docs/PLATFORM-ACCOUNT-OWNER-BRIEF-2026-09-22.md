@@ -331,13 +331,18 @@ Three things, all read-only, all for your developer:
 
 1. **The call-centre queues are empty because one service was never started** after the
    move (`fs-configuration-manager`). Everything else the configuration expects is running.
-2. **The rates service answers the internet** on port 9004 with no firewall rule; the
-   other services are protected. One line fixes it.
+2. **The rates service is reachable from another server** on port 9004 with no firewall
+   rule on the host, where the old server kept it local-only. Whether it is reachable
+   from the whole internet depends on the hosting provider's own firewall, which
+   nobody here can see; treat it as exposed until shown otherwise. One line fixes it.
 3. **Four services still point at the old managed database**, which no longer exists
    (it does not resolve from the new server either). They should be repointed or the
    references removed. This also answers A2: that cluster is gone.
 
-Also worth a look: one service has restarted 788 times since the move.
+The move lost four things — a service's libraries, the metering timer, a database
+address, and this unstarted service — and all four have now been found, so this is a
+bounded list, not an open one. Open questions for the external team, not for now:
+three services have restarted many times since the move (788, 314 and 48 times).
 
 ## What happens next
 
