@@ -126,6 +126,18 @@ absent from the backend has no live effect and does not interact with the
 path reads or writes, checked for existence and (where feasible without a
 live query) schema shape on the live databases behind `104.131.68.96`.
 
+**The collection list below is what this session happened to touch while
+doing other work, not a systematic grep — do not treat it as complete.**
+Run this instead:
+
+```
+grep -rhoE "\.models\.[A-Za-z_]+" src --include="*.ts" | sort -u
+```
+
+from `campaign-api`'s repo root, on the deployed lineage (see the lineage
+trap in Component 5) — a quick check just now returns **26** distinct
+model references, roughly double the dozen named below by memory.
+
 **What I would check, and against what:**
 - Collection names read from `mainDB.models.*` / `tenantDB.models.*` calls
   across `campaign-api/src` — grep for `.models.` and `DatabaseManager`
@@ -283,6 +295,13 @@ in source, none independently confirmed reachable this session:**
 ---
 
 ## Component 5 — old-host-lineage gaps: NOT STARTED
+
+**This section is pointers only. Nothing was diffed.** Every other numbered
+component in this document at least did some direct checking (Component 1
+fully; 2-4 have specific facts this session already established). This one
+does not — it names where to look and why it matters, and stops there. Do
+not read the numbered structure as implying parity of effort across
+components; this is the thinnest one by a wide margin.
 
 **What this means:** anything present in the pre-move campaign-api source
 lineage with no counterpart in what's running today — checked from the
