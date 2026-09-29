@@ -256,7 +256,6 @@ const InstagramStep = () => {
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3 rounded-xl border border-gray-200 px-3 py-2.5 dark:border-gray-700">
               {account.profile_picture_url && (
-                // eslint-disable-next-line jsx-a11y/alt-text -- alt is dynamic below, the rule can't see it
                 <img
                   src={account.profile_picture_url}
                   alt={account.username || 'Instagram account'}

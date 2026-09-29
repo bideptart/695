@@ -269,7 +269,6 @@ const AttachmentMedia = ({ attachment }: { attachment: MessageAttachment }) => {
     return (
       <a href={attachment.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg">
         {src ? (
-          // eslint-disable-next-line jsx-a11y/alt-text -- alt is dynamic below, the rule can't see it
           <img
             src={src}
             alt={attachment.filename || 'Image attachment'}
@@ -285,14 +284,12 @@ const AttachmentMedia = ({ attachment }: { attachment: MessageAttachment }) => {
   if (attachment.fileType === 'video') {
     if (!src) return <div className="h-32 w-48 max-w-full animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />;
     return (
-      // eslint-disable-next-line jsx-a11y/media-has-caption -- provider-sourced media, no caption track available
       <video src={src} controls className="max-h-64 w-auto max-w-full rounded-lg" />
     );
   }
 
   // audio
   if (!src) return <div className="h-10 w-64 max-w-full animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />;
-  // eslint-disable-next-line jsx-a11y/media-has-caption -- provider-sourced media, no caption track available
   return <audio src={src} controls className="max-w-full" />;
 };
 
@@ -516,7 +513,7 @@ const renderWhatsappFormatting = (text: string) =>
 const getDerivedName = (email: string) => {
   if (!email) return 'User';
   const emailPrefix = email.split('@')[0] || '';
-  const parsedName = emailPrefix.replace(/[0-9_.\-]/g, ' ').trim().replace(/\s+/g, ' ');
+  const parsedName = emailPrefix.replace(/[0-9_.-]/g, ' ').trim().replace(/\s+/g, ' ');
   if (!parsedName) return 'User';
   return parsedName;
 };
