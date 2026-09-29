@@ -1,0 +1,881 @@
+/* ============================================================
+   MCM Unified Console — Inbox theme
+   Ported from the "MCM Unified Console" design reference.
+   Everything is scoped under .mcm-inbox so no other page inherits
+   these tokens. Light is the base; dark only redefines tokens.
+   ============================================================ */
+
+.mcm-inbox {
+  /* --- surfaces / ink / lines --- */
+  --mcm-ground: #eef1f8;
+  --mcm-surface: #ffffff;
+  --mcm-surface-2: #f6f8fc;
+  --mcm-surface-3: #eaeef7;
+  --mcm-ink: #0d1526;
+  --mcm-ink-2: #3d4a63;
+  --mcm-ink-3: #6b7891;
+  --mcm-ink-4: #93a0b8;
+  --mcm-line: #dfe5f0;
+  --mcm-line-2: #eaeef6;
+
+  /* --- accent ---
+     Swap these four to var(--primary) etc. if the inbox should follow the
+     white-label brand colour instead of the console blue. */
+  --mcm-accent: #2563eb;
+  --mcm-accent-ink: #1d4ed8;
+  --mcm-accent-wash: #e8efff;
+  --mcm-accent-edge: #c3d6ff;
+
+  --mcm-live: #0d9488;
+  --mcm-live-wash: #dcf5f1;
+  --mcm-warn: #c2670a;
+  --mcm-warn-wash: #fdf0dc;
+  --mcm-crit: #d32f2f;
+  --mcm-crit-wash: #fde9e9;
+
+  --mcm-shadow-sm: 0 1px 2px rgba(13, 21, 38, 0.06), 0 1px 1px rgba(13, 21, 38, 0.04);
+  --mcm-shadow: 0 4px 14px rgba(13, 21, 38, 0.07), 0 1px 3px rgba(13, 21, 38, 0.05);
+  --mcm-shadow-lg: 0 18px 44px rgba(13, 21, 38, 0.14), 0 3px 10px rgba(13, 21, 38, 0.07);
+
+  --mcm-r: 12px;
+  --mcm-r-sm: 8px;
+  --mcm-r-lg: 18px;
+
+  --mcm-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --mcm-sans:
+    'Twemoji Country Flags', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+
+  font-family: var(--mcm-sans);
+  color: var(--mcm-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark .mcm-inbox {
+  --mcm-ground: #0a0f1a;
+  --mcm-surface: #111827;
+  --mcm-surface-2: #161f31;
+  --mcm-surface-3: #1e293e;
+  --mcm-ink: #eef2f9;
+  --mcm-ink-2: #c3cddf;
+  --mcm-ink-3: #93a1ba;
+  --mcm-ink-4: #6b7a96;
+  --mcm-line: #26314a;
+  --mcm-line-2: #1c2537;
+
+  --mcm-accent: #5b8dff;
+  --mcm-accent-ink: #87aaff;
+  --mcm-accent-wash: #16223d;
+  --mcm-accent-edge: #2c3f68;
+
+  --mcm-live: #2dd4bf;
+  --mcm-live-wash: #0f2f2c;
+  --mcm-warn: #f0a24b;
+  --mcm-warn-wash: #33240f;
+  --mcm-crit: #f87171;
+  --mcm-crit-wash: #361618;
+
+  --mcm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --mcm-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --mcm-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+}
+
+/* Numbers line up column-to-column; the console uses mono for every figure. */
+.mcm-inbox .mcm-num {
+  font-family: var(--mcm-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.mcm-inbox .mcm-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mcm-ink-4);
+}
+
+/* In @layer base on purpose.
+
+   This is the skin's *default* focus ring, not a mandate. Unlayered, a normal
+   declaration outranks every layer, so it beat the `outline-none` that 187
+   class strings across the app use to say "this control shows focus its own
+   way" — and rings started appearing inside bordered search shells, drawn
+   around the bare input rather than the box the user sees.
+
+   Inside `base`, Tailwind's utilities layer comes later and therefore wins, so
+   a component that opts out is honoured while anything that says nothing still
+   gets a ring. Contrast on --surface: light #2563eb 5.17:1, dark #5b8dff
+   5.66:1, against the 3:1 WCAG 1.4.11 asks of a non-text indicator. */
+@layer base {
+  .mcm-inbox :focus-visible {
+    outline: 2px solid var(--mcm-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+/* Console scrollbars: thin, on-surface, invisible track. */
+.mcm-inbox .mcm-scroll::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.mcm-inbox .mcm-scroll::-webkit-scrollbar-thumb {
+  background: var(--mcm-line);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.mcm-inbox .mcm-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--mcm-ink-4);
+  background-clip: content-box;
+}
+.mcm-inbox .mcm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============================================================
+   COLUMNS
+   ============================================================ */
+.mcm-inbox .mcm-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--mcm-surface);
+}
+.mcm-inbox .mcm-col-stage {
+  background: var(--mcm-ground);
+}
+
+.mcm-inbox .mcm-col-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--mcm-line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+}
+.mcm-inbox .mcm-col-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mcm-inbox .mcm-col-title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--mcm-ink);
+}
+
+/* ============================================================
+   SEGMENTED CONTROL
+   ============================================================ */
+.mcm-inbox .mcm-seg {
+  display: flex;
+  width: 100%;
+  height: auto;
+  gap: 2px;
+  background: var(--mcm-surface-3);
+  padding: 2px;
+  border-radius: 9px;
+}
+.mcm-inbox .mcm-seg button {
+  flex: 1;
+  height: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--mcm-ink-3);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.mcm-inbox .mcm-seg button:hover {
+  color: var(--mcm-ink);
+}
+.mcm-inbox .mcm-seg button[data-state='active'] {
+  background: var(--mcm-surface);
+  color: var(--mcm-ink);
+  box-shadow: var(--mcm-shadow-sm);
+}
+
+/* ============================================================
+   SEARCH + SELECT
+   ============================================================ */
+.mcm-inbox .mcm-search {
+  position: relative;
+}
+.mcm-inbox .mcm-search input {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--mcm-line);
+  background: var(--mcm-surface-2);
+  padding: 0 30px 0 30px;
+  font-size: 12.5px;
+  color: var(--mcm-ink);
+}
+.mcm-inbox .mcm-search input::placeholder {
+  color: var(--mcm-ink-4);
+}
+.mcm-inbox .mcm-search input:focus {
+  outline: none;
+  border-color: var(--mcm-accent);
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash);
+}
+.mcm-inbox .mcm-search .mcm-search-ic {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mcm-ink-4);
+  display: flex;
+  pointer-events: none;
+}
+.mcm-inbox .mcm-search .mcm-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--mcm-ink-4);
+  cursor: pointer;
+}
+.mcm-inbox .mcm-search .mcm-search-clear:hover {
+  background: var(--mcm-surface-3);
+  color: var(--mcm-ink-2);
+}
+
+/* react-select, dressed as a console field */
+.mcm-inbox .mcm-did .custom-react-select__control {
+  min-height: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--mcm-line) !important;
+  background: var(--mcm-surface-2) !important;
+  box-shadow: none !important;
+  padding-left: 8px !important;
+  padding-right: 6px !important;
+  font-size: 12.5px !important;
+}
+.mcm-inbox .mcm-did .custom-react-select__control:hover {
+  border-color: var(--mcm-accent-edge) !important;
+}
+.mcm-inbox .mcm-did .custom-react-select__control--is-focused {
+  border-color: var(--mcm-accent) !important;
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash) !important;
+}
+.mcm-inbox .mcm-did .custom-react-select__single-value {
+  font-family: var(--mcm-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mcm-ink) !important;
+}
+.mcm-inbox .mcm-did .custom-react-select__placeholder {
+  font-size: 12.5px;
+  color: var(--mcm-ink-4) !important;
+}
+
+/* ============================================================
+   CONVERSATION ROWS
+   ============================================================ */
+.mcm-inbox .mcm-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+.mcm-inbox .mcm-row {
+  display: flex;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--mcm-line-2);
+  background: none;
+  cursor: pointer;
+  position: relative;
+  text-align: left;
+  width: 100%;
+  align-items: flex-start;
+  font: inherit;
+  color: inherit;
+  transition: background 0.12s;
+}
+.mcm-inbox .mcm-row:hover {
+  background: var(--mcm-surface-2);
+}
+.mcm-inbox .mcm-row.is-active {
+  background: var(--mcm-accent-wash);
+}
+.mcm-inbox .mcm-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--mcm-accent);
+}
+.mcm-inbox .mcm-row-body {
+  flex: 1;
+  min-width: 0;
+}
+.mcm-inbox .mcm-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.mcm-inbox .mcm-row-name {
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mcm-ink);
+}
+.mcm-inbox .mcm-row-time {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--mcm-ink-4);
+  flex: none;
+}
+.mcm-inbox .mcm-row-sub {
+  font-size: 11.5px;
+  color: var(--mcm-ink-3);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.mcm-inbox .mcm-row-sub .mcm-row-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mcm-inbox .mcm-row-tags {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+
+/* direction badge — squircle, tinted by direction */
+.mcm-inbox .mcm-row-av {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--mcm-ink-2);
+  background: var(--mcm-surface-3);
+}
+.mcm-inbox .mcm-row-av.dir-in {
+  background: var(--mcm-live-wash);
+  color: var(--mcm-live);
+}
+.mcm-inbox .mcm-row-av.dir-out {
+  background: var(--mcm-accent-wash);
+  color: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-row-av.dir-fail {
+  background: var(--mcm-crit-wash);
+  color: var(--mcm-crit);
+}
+
+/* ============================================================
+   TAGS / CHIPS / BADGES
+   ============================================================ */
+.mcm-inbox .mcm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.mcm-inbox .mcm-tag.pos {
+  background: var(--mcm-live-wash);
+  color: var(--mcm-live);
+}
+.mcm-inbox .mcm-tag.neg {
+  background: var(--mcm-crit-wash);
+  color: var(--mcm-crit);
+}
+.mcm-inbox .mcm-tag.neu {
+  background: var(--mcm-surface-3);
+  color: var(--mcm-ink-3);
+}
+.mcm-inbox .mcm-tag.warn {
+  background: var(--mcm-warn-wash);
+  color: var(--mcm-warn);
+}
+.mcm-inbox .mcm-tag.acc {
+  background: var(--mcm-accent-wash);
+  color: var(--mcm-accent-ink);
+  border-color: var(--mcm-accent-edge);
+}
+
+.mcm-inbox .mcm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--mcm-line);
+  background: var(--mcm-surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mcm-ink-2);
+  white-space: nowrap;
+}
+
+.mcm-inbox .mcm-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--mcm-crit);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  font-family: var(--mcm-mono);
+  flex: none;
+}
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.mcm-inbox .mcm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.mcm-inbox .mcm-btn.primary {
+  background: var(--mcm-accent);
+  color: #fff;
+  box-shadow: var(--mcm-shadow-sm);
+}
+.mcm-inbox .mcm-btn.primary:hover {
+  background: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-btn.ghost {
+  background: var(--mcm-surface-2);
+  border-color: var(--mcm-line);
+  color: var(--mcm-ink-2);
+}
+.mcm-inbox .mcm-btn.ghost:hover {
+  border-color: var(--mcm-accent-edge);
+  color: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-btn.sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.mcm-inbox .mcm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* square icon button used in headers and the composer toolbar */
+.mcm-inbox .mcm-iconbtn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--mcm-ink-3);
+  cursor: pointer;
+  flex: none;
+  transition: all 0.12s;
+}
+.mcm-inbox .mcm-iconbtn:hover {
+  background: var(--mcm-surface-2);
+  color: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-iconbtn.is-on {
+  background: var(--mcm-accent-wash);
+  color: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-iconbtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+   THREAD HEADER
+   ============================================================ */
+.mcm-inbox .mcm-thread-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  background: var(--mcm-surface);
+  border-bottom: 1px solid var(--mcm-line);
+  flex: none;
+}
+.mcm-inbox .mcm-thread-name {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--mcm-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mcm-inbox .mcm-thread-num {
+  font-size: 11.5px;
+  color: var(--mcm-ink-3);
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* ============================================================
+   MESSAGE THREAD
+   ============================================================ */
+.mcm-inbox .mcm-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  background: var(--mcm-ground);
+}
+
+.mcm-inbox .mcm-daychip {
+  align-self: center;
+  padding: 3px 11px;
+  border-radius: 99px;
+  background: var(--mcm-surface);
+  border: 1px solid var(--mcm-line);
+  box-shadow: var(--mcm-shadow-sm);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mcm-ink-3);
+}
+
+.mcm-inbox .mcm-bub {
+  max-width: 88%;
+  padding: 9px 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  width: fit-content;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.mcm-inbox .mcm-bub-out {
+  align-self: flex-end;
+  background: var(--mcm-accent);
+  color: #fff;
+  font-weight: 500;
+  border-radius: 13px 13px 13px 13px;
+  box-shadow: var(--mcm-shadow-sm);
+}
+.mcm-inbox .mcm-bub-out.is-tail {
+  border-radius: 13px 13px 4px 13px;
+}
+.mcm-inbox .mcm-bub-in {
+  align-self: flex-start;
+  background: var(--mcm-surface);
+  border: 1px solid var(--mcm-line);
+  color: var(--mcm-ink);
+  border-radius: 13px 13px 13px 13px;
+  box-shadow: var(--mcm-shadow-sm);
+}
+.mcm-inbox .mcm-bub-in.is-tail {
+  border-radius: 13px 13px 13px 4px;
+}
+.mcm-inbox .mcm-bub a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.mcm-inbox .mcm-bub-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--mcm-ink-4);
+}
+.mcm-inbox .mcm-bub-meta.pos {
+  color: var(--mcm-live);
+}
+.mcm-inbox .mcm-bub-meta.neg {
+  color: var(--mcm-crit);
+}
+
+.mcm-inbox .mcm-showmore {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  align-self: flex-start;
+  opacity: 0.85;
+}
+.mcm-inbox .mcm-showmore:hover {
+  opacity: 1;
+}
+.mcm-inbox .mcm-bub-out .mcm-showmore {
+  color: #fff;
+}
+.mcm-inbox .mcm-bub-in .mcm-showmore {
+  color: var(--mcm-accent-ink);
+}
+
+.mcm-inbox .mcm-jump {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 99px;
+  border: 1px solid var(--mcm-line);
+  background: var(--mcm-surface);
+  box-shadow: var(--mcm-shadow-lg);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--mcm-ink-2);
+  cursor: pointer;
+}
+.mcm-inbox .mcm-jump:hover {
+  border-color: var(--mcm-accent-edge);
+  color: var(--mcm-accent-ink);
+}
+
+/* ============================================================
+   COMPOSER
+   ============================================================ */
+.mcm-inbox .mcm-composer {
+  border-top: 1px solid var(--mcm-line);
+  background: var(--mcm-surface-2);
+  padding: 10px 14px 12px;
+  flex: none;
+}
+.mcm-inbox .mcm-composer-shell {
+  border: 1px solid var(--mcm-line);
+  border-radius: 10px;
+  background: var(--mcm-surface);
+  padding: 8px 10px 6px;
+  transition: all 0.12s;
+}
+.mcm-inbox .mcm-composer-shell:focus-within {
+  border-color: var(--mcm-accent);
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash);
+}
+.mcm-inbox .mcm-composer-shell.is-busy {
+  background: var(--mcm-surface-2);
+  border-color: var(--mcm-line);
+}
+.mcm-inbox .mcm-composer textarea {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mcm-ink);
+  resize: none;
+  max-height: 120px;
+  min-height: 20px;
+}
+.mcm-inbox .mcm-composer textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+.mcm-inbox .mcm-composer textarea::placeholder {
+  color: var(--mcm-ink-4);
+}
+.mcm-inbox .mcm-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.mcm-inbox .mcm-sendbtn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--mcm-accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.mcm-inbox .mcm-sendbtn:hover:not(:disabled) {
+  background: var(--mcm-accent-ink);
+}
+.mcm-inbox .mcm-sendbtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-inbox .mcm-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--mcm-ink-4);
+}
+
+/* attachment card above the composer */
+.mcm-inbox .mcm-attach {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 6px;
+  margin-bottom: 8px;
+  border: 1px solid var(--mcm-line);
+  border-radius: 10px;
+  background: var(--mcm-surface);
+  width: fit-content;
+  max-width: 100%;
+}
+.mcm-inbox .mcm-attach-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--mcm-surface-3);
+  color: var(--mcm-ink-3);
+}
+.mcm-inbox .mcm-attach-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mcm-inbox .mcm-attach-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mcm-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+.mcm-inbox .mcm-attach-sub {
+  font-size: 10.5px;
+  color: var(--mcm-ink-4);
+  margin-top: 1px;
+}
+
+/* ============================================================
+   EMPTY / SKELETON
+   ============================================================ */
+.mcm-inbox .mcm-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--mcm-ink-4);
+  text-align: center;
+  padding: 36px 24px;
+}
+.mcm-inbox .mcm-empty-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--mcm-ink-2);
+}
+.mcm-inbox .mcm-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  max-width: 250px;
+  line-height: 1.5;
+}
+.mcm-inbox .mcm-empty-ic {
+  width: 34px;
+  height: 34px;
+  opacity: 0.5;
+}
+
+@keyframes mcm-shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.mcm-inbox .mcm-skel {
+  background: var(--mcm-surface-3);
+  border-radius: 6px;
+  animation: mcm-shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-inbox .mcm-skel {
+    animation: none;
+  }
+}

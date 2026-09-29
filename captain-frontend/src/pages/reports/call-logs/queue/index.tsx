@@ -1,0 +1,193 @@
+import { ReportsPageLayout } from '../../reports-content-layout';
+import TableManager from '@/components/custom/table-manager';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
+// import { Button } from '@/components/ui/button';
+import { callLogQueueList, callLogQueueReportList } from '@/services/api';
+import NotFound from '@/assets/images/not-found-img.svg';
+
+import { useMutation } from '@tanstack/react-query';
+// import { Loader2 } from 'lucide-react';
+// import { Loader2 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+
+const formatDuration = (seconds: number): string => {
+  if (!seconds && seconds !== 0) return '-';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const QueueCallLogs = () => {
+  // const [dropdownVal, setDropdownVal] = useState(dropdownCallInitialVal);
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tableRef = useRef<any>(null);
+  const { mutate: mutateCallQueueList, data } = useMutation({
+    mutationFn: callLogQueueList,
+    mutationKey: ['getCallQueue'],
+  });
+  const columns = [
+    {
+      header: 'Agent',
+      accessorKey: 'agent',
+    },
+    {
+      header: 'Answered Calls',
+      accessorKey: 'total_calls',
+    },
+    {
+      header: 'Total Duration (mm:ss)',
+      accessorKey: 'duration',
+      cell: ({ row }: any) => (row.original.duration ? formatDuration(row.original.duration) : '-'),
+    },
+    {
+      header: 'Avg Waiting Time (mm:ss)',
+      accessorKey: 'avg_waiting_time',
+      cell: ({ row }: any) =>
+        row.original.avg_waiting_time ? formatDuration(row.original.avg_waiting_time) : '-',
+    },
+    {
+      header: 'Avg Engage Time (mm:ss)',
+      accessorKey: 'avg_engage_time',
+      cell: ({ row }: any) =>
+        row.original.avg_engage_time ? formatDuration(row.original.avg_engage_time) : '-',
+    },
+  ];
+  console.log(data?.data?.data?.result?.rows, 'data');
+  const handleRefetchTableData = () => {
+    mutateCallQueueList({
+      page: 1,
+      limit: 100,
+      timezone: browserTimezone,
+    });
+  };
+
+  useEffect(() => {
+    handleRefetchTableData();
+  }, []);
+  // const Filters = (
+  //   <div className="flex gap-2 ">
+  //     <DateDropdown
+  //       {...{
+  //         dropdownVal,
+  //         setDropdownVal,
+  //       }}
+  //     />
+  //     <Button
+  //       type="button"
+  //       variant="outline"
+  //       onClick={() => handleRefetchTableData()}
+  //       className="cursor-pointer flex items-center justify-center rounded-xl w-10 h-10 bg-white dark:bg-card border border-primary text-primary hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground"
+  //     >
+  //       {isPending ? (
+  //         <Loader2 className="animate-spin" />
+  //       ) : (
+  //         <Icon name="Refresh" className="w-5 h-5" />
+  //       )}
+  //     </Button>
+  //   </div>
+  // );
+
+  return (
+    <ReportsPageLayout>
+      <div className="w-full  p-3 flex flex-col gap-2 h-full overflow-y-auto">
+        <div className="w-full flex flex-col gap-3">
+          {data?.data?.rows?.length ? (
+            data?.data?.rows?.map((item: any) => {
+              return (
+                <Accordion
+                  type="single"
+                  collapsible
+
+                  className="w-full border rounded-md bg-white dark:bg-card"
+                  key={item?.uuid}
+                >
+                  <AccordionItem value="item-1" className="border-none">
+                    <AccordionTrigger
+                      variant="default"
+                      className="p-4 hover:no-underline   rounded-none"
+                    >
+                      <div className="flex w-full items-center justify-between text-sm font-medium text-gray-700 dark:text-foreground">
+                        <span className="text-sm font-semibold text-primary">
+                          {item?.name || '-'}
+                        </span>
+
+                        <div className="flex items-center gap-8 text-gray-600 dark:text-muted-foreground">
+                          <span>
+                            Total Calls :{' '}
+                            <span className="font-semibold text-gray-800 dark:text-foreground">
+                              {item?.queue_stats?.total_calls || '-'}
+                            </span>
+                          </span>
+                          <span>
+                            Answered Calls :{' '}
+                            <span className="font-semibold text-gray-800 dark:text-foreground">
+                              {item?.queue_stats?.answered_calls || '-'}
+                            </span>
+                          </span>
+                          <span>
+                            Abandoned Calls :{' '}
+                            <span className="font-semibold text-gray-800 dark:text-foreground">
+                              {item?.queue_stats?.missed_calls || '-'}
+                            </span>
+                          </span>
+                          <span>
+                            Avg Waiting Time :{' '}
+                            <span className="font-semibold text-gray-800 dark:text-foreground">
+                              {formatDuration(item?.queue_stats?.avg_waiting_time)}
+                            </span>
+                          </span>
+                          <span>
+                            Avg Engage Time :{' '}
+                            <span className="font-semibold text-gray-800 dark:text-foreground">
+                              {formatDuration(item?.queue_stats?.avg_engage_time)}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </AccordionTrigger>
+
+                    <AccordionContent className="p-3 text-sm text-gray-600 dark:text-muted-foreground border-t">
+                      <div className="w-full flex flex-col gap-2">
+                        <TableManager
+                          {...{
+                            tableRef,
+                            fetcherKey: 'callLogQueueReportList',
+                            fetcherFn: callLogQueueReportList,
+                            tableMaxHeight: 'h-auto',
+                            columns,
+                            extraParams: {
+                              queue_uuid: item?.uuid,
+                              timezone: browserTimezone,
+                              // filter_date: {
+                              //   from: dropdownVal?.value?.from,
+                              //   to: dropdownVal?.value?.to,
+                              // },
+                            },
+                          }}
+                        />
+                      </div>
+                    </AccordionContent>
+                  </AccordionItem>
+                </Accordion>
+              );
+            })
+          ) : (
+            <div className="flex flex-col justify-center items-center gap-1 py-5 h-[calc(100vh-12.7rem)] w-full mx-auto">
+              {/* <Icon name="NotFound" className="text-gray-500 dark:text-muted-foreground w-15 h-15" /> */}
+              {/* <p className="text-sm text-gray-700 dark:text-foreground">{emptyTablePlaceholder || descriptionEmptyTable}</p> */}
+              <img src={NotFound} alt="NotFound" className="w-32" />
+              <p className="text-md font-medium text-gray-900 dark:text-foreground">No Call Queue Logs Found</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </ReportsPageLayout>
+  );
+};
+
+export default QueueCallLogs;
