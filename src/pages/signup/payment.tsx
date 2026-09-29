@@ -408,7 +408,7 @@ const SignUpPayment = () => {
                 </div>
                 <Dialog open={isPaymentSuccess} onOpenChange={setIsPaymentSuccess}>
                   <DialogContent
-                    className="w-2/5 p-3"
+                    className="w-full lg:w-2/5 p-3"
                     showCloseButton={false}
                     onEscapeKeyDown={(e) => e.preventDefault()}
                     onPointerDownOutside={(e) => e.preventDefault()}
@@ -425,7 +425,7 @@ const SignUpPayment = () => {
 
                 <Dialog open={isPaymentFailed} onOpenChange={setIsPaymentFailed}>
                   <DialogContent
-                    className="w-2/5 p-3"
+                    className="w-full lg:w-2/5 p-3"
                     showCloseButton={false}
                     onEscapeKeyDown={(e) => e.preventDefault()}
                     onPointerDownOutside={(e) => e.preventDefault()}
