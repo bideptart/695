@@ -27,6 +27,7 @@ import { postcodeValidator, postcodeValidatorExistsForCountry } from 'postcode-v
 import LogoIcon from '@/assets/images/LogoIcon.svg';
 import { useOrganization } from '@/hooks/use-organisation';
 import countryListJson from '@/lib/countries.json';
+import { chooseSignupTimezone, readBrowserZone, withPstOption } from '@/lib/campaign-timezone';
 import { useGetPlans } from '@/hooks/common';
 import { durationMap } from '../admin-settings/billing/constants';
 import CustomizePlanModal from '../pricing/modals/customize-plan-modal';
@@ -359,12 +360,16 @@ const SignUp = () => {
     const countryCode = watchedCountry?.value;
     const timezones =
       countryListJson?.find((item: any) => item?.isoCode === countryCode)?.timezones || [];
-    setTimezonesList(timezones);
+    const chosen = chooseSignupTimezone({
+      browserZone: readBrowserZone(),
+      zones: timezones.map((z: { zoneName: string }) => z.zoneName),
+    });
+    setTimezonesList(withPstOption(timezones, chosen));
 
-    if (timezones.length > 0) {
+    if (chosen) {
       setValue(
         'timezone',
-        { label: timezones[0].zoneName, value: timezones[0].zoneName },
+        { label: chosen, value: chosen },
         { shouldValidate: true },
       );
     } else {
