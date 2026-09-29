@@ -20,6 +20,7 @@ import {
   sendOtpForSignUPQuiet,
   signup,
   signupOnTrial,
+  resumeSignupPayment,
   validateAccountQuiet,
   verifyOtpQuiet,
 } from '@/services/api';
@@ -34,7 +35,7 @@ import callerJasonPhoto from '@/assets/images/welcome/caller-jason.jpg';
 import callerAmaraPhoto from '@/assets/images/welcome/caller-amara.jpg';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { getDeviceId, getEnv, handleAlert } from '@/lib/utils';
+import { getDeviceId, getEnv, handleAlert, PAYMENT_REQUIRED_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
 import countryListJson from '@/lib/countries.json';
 import LogoIcon from '@/assets/images/LogoIcon.svg';
 import packageJson from '../../../package.json';
@@ -55,6 +56,7 @@ import {
   type AccountForm,
   type BillingCycle,
   type ExistsReason,
+  type IncompleteSignupResume,
   type PlanRow,
   type SignupStatus,
   type StartPath,
@@ -69,6 +71,7 @@ import {
   countdownLabel,
   detailsProblems,
   existsReason,
+  formFromIncompleteSignup,
   identifyCheckPayload,
   identifyProblem,
   isGateStep,
@@ -115,6 +118,9 @@ import {
   withStep,
   PRICING_HANDOFF_STORAGE_KEY,
   parsePricingHandoff,
+  INCOMPLETE_SIGNUP_STORAGE_KEY,
+  parseIncompleteSignup,
+  readIncompleteSignupPayload,
 } from '@/lib/get-started-flow';
 import './get-started.css';
 
@@ -220,6 +226,32 @@ const clearPricingHandoff = () => {
   }
 };
 
+const readStoredIncompleteSignup = (): IncompleteSignupResume | null => {
+  try {
+    const raw = sessionStorage.getItem(INCOMPLETE_SIGNUP_STORAGE_KEY);
+    if (!raw) return null;
+    return parseIncompleteSignup(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
+const saveIncompleteSignup = (inc: IncompleteSignupResume) => {
+  try {
+    sessionStorage.setItem(INCOMPLETE_SIGNUP_STORAGE_KEY, JSON.stringify(inc));
+  } catch {
+    /* private mode */
+  }
+};
+
+const clearIncompleteSignup = () => {
+  try {
+    sessionStorage.removeItem(INCOMPLETE_SIGNUP_STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
 /** Put the cursor in a form field by name, once the screen has drawn it. */
 const focusField = (name: string, mode: 'plain' | 'select' | 'end' = 'plain') =>
   window.setTimeout(() => {
@@ -243,17 +275,23 @@ const GetStarted = () => {
   const saved = useRef(readSavedFlow()).current;
   const googleHandoff = useRef(readGoogleHandoff(saved?.step)).current;
   const pricingHandoff = useRef(readPricingHandoff()).current;
+  const storedIncomplete = useRef(readStoredIncompleteSignup()).current;
   /* Returning from /pricing with a plan: resume details. Fresh Google from login
-     without a plan yet is sent to pricing (see continueAfterIdentity). */
+     without a plan yet is sent to pricing (see continueAfterIdentity).
+     Incomplete unpaid signup resumes on payment with the plan already chosen. */
   const resumeAfterPricing = Boolean(planIdParam && (pricingHandoff || saved?.verifiedEmail));
   const identityHandoff = pricingHandoff || googleHandoff;
-  const linkPath: StartPath = params.has('isTrial') ? pathFromParams(params.get('isTrial')) : saved?.path || 'buy';
+  const linkPath: StartPath = params.has('isTrial')
+    ? pathFromParams(params.get('isTrial'))
+    : storedIncomplete?.is_trial
+      ? 'trial'
+      : saved?.path || 'buy';
 
   const { data: plans = [], isPending: plansPending } = useGetPlans();
   /* Every plan the super-admin publishes with a real price is sellable here;
      a plan whose price rows are nonsense is left to sales (planSellable). */
   const buyable: PlanRow[] = useMemo(() => (plans as PlanRow[]).filter((p) => planSellable(p)), [plans]);
-  const [planUuid, setPlanUuid] = useState(planIdParam || saved?.planUuid || '');
+  const [planUuid, setPlanUuid] = useState(planIdParam || storedIncomplete?.plan_uuid || saved?.planUuid || '');
   /* The linked plan wins only when the flow can sell it; otherwise the first
      sellable plan (choosePlan), and the note under the heading says so. */
   const plan: PlanRow | null = useMemo(() => choosePlan(plans as PlanRow[], planUuid, linkPath), [plans, planUuid, linkPath]);
@@ -262,11 +300,13 @@ const GetStarted = () => {
 
   const stepParam = stepFromParam(params.get('step'));
   const [step, setStepRaw] = useState<StartStep>(() => {
+    if (storedIncomplete) return 'payment';
     if (resumeAfterPricing) return stepAfterPlanPicked();
     if (googleHandoff && !planIdParam) return 'welcome';
     return saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome';
   });
   const [form, setForm] = useState<AccountForm>(() => {
+    if (storedIncomplete) return formFromIncompleteSignup(storedIncomplete);
     const base = saved?.form ? { ...EMPTY_FORM, ...saved.form } : { ...EMPTY_FORM };
     if (!identityHandoff) return base;
     const names = splitName(identityHandoff.name);
@@ -277,6 +317,9 @@ const GetStarted = () => {
       last_name: names.last_name || base.last_name,
     };
   });
+  const [incompleteResume, setIncompleteResume] = useState<IncompleteSignupResume | null>(
+    () => storedIncomplete,
+  );
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AccountField, string>>>({});
   const set = <K extends keyof AccountForm>(key: K, value: AccountForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -328,7 +371,7 @@ const GetStarted = () => {
   const [resentNote, setResentNote] = useState('');
   const [resendAt, setResendAt] = useState(0);
   const [verifiedEmail, setVerifiedEmail] = useState(
-    () => identityHandoff?.email || saved?.verifiedEmail || '',
+    () => storedIncomplete?.email || identityHandoff?.email || saved?.verifiedEmail || '',
   );
   /* Set only when the account step was reached via "Continue with Google":
      the email is already Google-verified, so the code step is skipped, and
@@ -372,16 +415,57 @@ const GetStarted = () => {
     const search = withStep(params.toString(), next);
     if (search !== window.location.search) navigate({ pathname: window.location.pathname, search });
   };
+
+  /** Jump straight to payment with the existing incomplete account + plan. */
+  const applyIncompleteResume = (inc: IncompleteSignupResume, note?: string) => {
+    saveIncompleteSignup(inc);
+    setIncompleteResume(inc);
+    setForm(formFromIncompleteSignup(inc));
+    setPlanUuid(inc.plan_uuid);
+    setVerifiedEmail(inc.email);
+    if (inc.licenses) setSeats(inc.licenses);
+    if (inc.token) {
+      setResult({
+        token: inc.token,
+        auth: {
+          uuid: inc.uuid,
+          company_uuid: inc.company_uuid,
+          plan_uuid: inc.plan_uuid,
+          email: inc.email,
+          first_name: inc.first_name,
+          last_name: inc.last_name,
+        },
+        signup_payment_incomplete: true,
+      });
+      try {
+        localStorage.setItem(SESSION_NAME, inc.token);
+        localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
+      } catch {
+        /* private mode */
+      }
+    }
+    handleAlert({
+      text: note || 'Finish payment to open your account. Your plan and details are already saved.',
+      type: 'error',
+    });
+    setStep('payment');
+  };
+
   /* Back or Forward changed the address: show the step it names, or the
      nearest one that is safe to show. */
   useEffect(() => {
     /* Pricing → get-started with a Google handoff lands on account with no
        ?step= yet. Do not yank that back to welcome. */
     if (!stepParam && step !== 'welcome' && verifiedEmail) return;
+    if (!stepParam && incompleteResume) return;
     const target = stepParam || 'welcome';
     if (target === step) return;
     toast.dismiss();
-    setStepRaw(safeStep(target, { verifiedEmail, token: String(result?.token || '') }));
+    setStepRaw(safeStep(target, {
+      verifiedEmail,
+      token: String(result?.token || ''),
+      incompletePayment: Boolean(incompleteResume),
+    }));
   }, [stepParam]);
   /* Put the post-pricing resume step in the address so Back/Forward stay honest. */
   useEffect(() => {
@@ -619,6 +703,12 @@ const GetStarted = () => {
       void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
     },
     onError: (error: any) => {
+      const incomplete = readIncompleteSignupPayload(error);
+      if (incomplete) {
+        captchaRetried.current = false;
+        applyIncompleteResume(incomplete);
+        return;
+      }
       const message = errorText(error, 'That account could not be created.');
       /* A refused human check. The pop-up's call carries a Turnstile token now
          that the server asks a partial body for one, and that token is single
@@ -703,7 +793,38 @@ const GetStarted = () => {
     const res = data?.data?.result || {};
     if (res?.stripe_message) {
       handleAlert({ text: res.stripe_message, type: 'error' });
+      /* Card declined after create: keep the incomplete account and stay on payment. */
+      if (res?.auth?.uuid && res?.auth?.company_uuid) {
+        const inc = parseIncompleteSignup({
+          ...res.auth,
+          plan_uuid: res.auth.plan_uuid || planUuid,
+          token: res.token,
+          is_trial: path === 'trial' ? 'Y' : 'N',
+          licenses: seats,
+          plan_duration: CYCLE_TO_DURATION[cycle],
+        });
+        if (inc) {
+          saveIncompleteSignup(inc);
+          setIncompleteResume(inc);
+          setResult(res);
+          try {
+            if (res.token) {
+              localStorage.setItem(SESSION_NAME, res.token);
+              localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
+            }
+          } catch {
+            /* private mode */
+          }
+        }
+      }
       return;
+    }
+    clearIncompleteSignup();
+    setIncompleteResume(null);
+    try {
+      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
+    } catch {
+      /* private mode */
     }
     setResult(res);
     if (res?.requires_action && paymentRef.current) {
@@ -712,12 +833,24 @@ const GetStarted = () => {
     }
     setStep('creating');
   };
-  const onSignupError = (error: any) => handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
+  const onSignupError = (error: any) => {
+    const incomplete = readIncompleteSignupPayload(error);
+    if (incomplete) {
+      applyIncompleteResume(incomplete);
+      return;
+    }
+    handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
+  };
   /* The credential from "Continue with Google" rides along here as proof of
      identity, the same header the existing sign-up's payment step sends. */
   const signupConfig = useMemo(() => ({ ...QUIET, ...(googleCredential ? { headers: { 'x-google-credential': googleCredential } } : {}) }), [googleCredential]);
   const { mutate: createTrial, isPending: creatingTrial } = useMutation({ mutationFn: (p: any) => signupOnTrial(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
   const { mutate: createPaid, isPending: creatingPaid } = useMutation({ mutationFn: (p: any) => signup(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
+  const { mutate: resumePayment, isPending: resumingPayment } = useMutation({
+    mutationFn: (p: any) => resumeSignupPayment(p, signupConfig),
+    onSuccess: onSignedUp,
+    onError: onSignupError,
+  });
 
   /* Setting things up: poll until the workspace exists, then hand over to the
      number screen. Stuck after PROVISION_MAX_POLLS; the retry button asks the
@@ -869,6 +1002,19 @@ const GetStarted = () => {
       handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
       return;
     }
+    if (incompleteResume) {
+      resumePayment({
+        email: incompleteResume.email,
+        uuid: incompleteResume.uuid,
+        company_uuid: incompleteResume.company_uuid,
+        is_trial: 'Y',
+        licenses: 1,
+        tax_calculation_id: taxCalculationId,
+        payment: paymentMethodId ? { payment_method_id: paymentMethodId } : undefined,
+        device_id: getDeviceId(),
+      });
+      return;
+    }
     createTrial({
       ...signupPayload({ form, planUuid: plan.uuid, seats: 1, cycle: 'MONTHLY', isTrial: true, taxCalculationId, paymentMethodId, deviceId: getDeviceId(), websiteUuid, captchaToken }),
       otp,
@@ -925,6 +1071,19 @@ const GetStarted = () => {
     }
     if (path === 'trial') {
       submitTrial(card?.id);
+      return;
+    }
+    if (incompleteResume) {
+      resumePayment({
+        email: incompleteResume.email,
+        uuid: incompleteResume.uuid,
+        company_uuid: incompleteResume.company_uuid,
+        is_trial: 'N',
+        licenses: seats,
+        tax_calculation_id: tax?.tax_calculation_id,
+        payment: { payment_method_id: card?.id },
+        device_id: getDeviceId(),
+      });
       return;
     }
     createPaid({
@@ -1136,7 +1295,7 @@ const GetStarted = () => {
   const rail = stepsFor(path, stepOptions);
   const railIndex = railIndexFor(path, step, stepOptions);
 
-  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || gettingHuman;
+  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || resumingPayment || gettingHuman;
 
   return (
     <div className="mcm-page gs-page">
