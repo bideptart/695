@@ -1128,3 +1128,54 @@ and asking which could be applied safely:
 and destroy the branding.** So it was not done. The owner needs to choose between
 a 35-file merge done by hand, taking only the additive parts, or accepting that
 Acepeak is now its own product line.
+
+---
+
+## 30. The additive update, then the decision — 29 September
+
+Owner chose the additive option, then to treat Acepeak as its own product line.
+
+### The additive update — DONE
+
+36 files: the **2** unified changed that Acepeak had never customised, and the
+**34** it did not have at all. **Nothing Acepeak had changed was touched.**
+
+| Check | Result |
+|---|---|
+| Files carrying the other provider's name | **0 of 36** |
+| Source and current build backed up first | yes, `frontend-backup-*` |
+| Build | **OK** |
+| Portal, locally and through Cloudflare | **200** |
+| Acepeak branding still in the source | **37 files**, unchanged |
+| Wordmark asset and its import | present, imported |
+| Terms links to `www.acepeak.com` | present |
+| New build actually being served | built 06:37, serving |
+
+The apply script restores the previous source *and* the previous build by itself
+if the build fails, so a bad build cannot leave the portal down.
+
+**An honest limit on what this achieved.** The 34 new files include real
+features — the Captain admin pages, agent duty, break reasons. Most are **not
+reachable yet**, because whatever would import them lives in the 35 files
+Acepeak has its own versions of. The code is now present; wiring it up is a
+per-feature job. A first attempt to measure reachability over-counted, by testing
+only whether some file *mentioning* the name existed rather than whether
+Acepeak's older copy actually imports it. Recorded so the number is not reused.
+
+### The decision — Acepeak is its own product line
+
+Written to `ACEPEAK-IS-ITS-OWN-PRODUCT.md` **in the Acepeak repository itself**,
+so whoever works on that machine finds it, and committed there (`794c97f`,
+pushed to GitHub).
+
+It records the measurements, lists the 483 lines of branding that a copy would
+destroy, states that visible branding comes from the `website_settings` row and
+not the code, and gives the method for bringing a feature across deliberately:
+name the feature not the files; classify each file as missing, identical or
+different; **bring the whole feature or none of it**, because a new file whose
+importer was left behind is dead code that looks installed; rebuild and check
+for a 200 before believing it.
+
+It also states what the decision does **not** change: the backend still tracks
+the live platform, the two providers still share supplier accounts, and Acepeak
+still holds the same phone numbers as the other platform.
