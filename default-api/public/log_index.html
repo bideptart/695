@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log File</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+
+        h1 {
+            padding: 10px;
+            background-color: #eee;
+            margin: 0;
+        }
+
+        .log-content {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            background-color: #f7f7f7;
+            padding: 10px;
+            border: 1px solid #ddd;
+            margin: 10px;
+            max-height: 500px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            font-family: monospace;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Log File</h1>
+
+    <!-- This will hold the latest log's content -->
+    <div id="logContent" class="log-content">Loading latest log file...</div>
+
+    <script src="/index.js"></script>
+</body>
+
+</html>
