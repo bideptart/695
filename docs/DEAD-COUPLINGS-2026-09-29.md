@@ -75,10 +75,16 @@ finding: whether 215's address is deliberately allowed (the old host allowed 18 
   via its `HTTP_LISTEN_ADDR`, or add it to the DROP range.
 - `--dport 3306` → chain `MCM_MYSQL`: a per-address allow-list (20 rules; office addresses,
   `134.119.214.215` = 215, `104.131.68.96` itself); that is why 215's probe was OPEN. The
-  chain's tail rule is recorded below.
+  chain has 31 rules and ends in `-j DROP` (confirmed), so 3306 is closed to everyone not listed.
 - `--dport 7880` → chain `MCM_LIVEKIT`: allows 127.0.0.1, the host itself and 215, then `DROP`.
 - MySQL `bind-address` is set twice in `/etc/mysql`: `127.0.0.1` and later `0.0.0.0` (the
   latter wins) — and 12+ `mcmuser@<office-ip>` accounts exist, so remote MySQL is by design.
+
+INPUT chain order, as read: f2b-sshd on 22 → MCM_LKSIP (udp 40000–40200, 6060 tcp/udp) →
+MCM_LIVEKIT (udp 50000–50200, tcp 7880/7881) → MCM_MYSQL (3306) → ACCEPT 4443 and udp 10000 →
+DROP 4369 and 3000:3022 from non-loopback. Nothing names 9004, 45334, 5555, 4500, 3019 or the
+other `*:` binds outside 3000–3022; with the ACCEPT policy they are open unless a chain catches
+them.
 
 ## The "external database" (PA-EXTDB-1), resolved
 
