@@ -708,17 +708,73 @@ it was. Run against the patcher as it stood at `3f093a4a` it gives **106 passed,
 
 ## 3. `/opt/esl-manager/lib/index.js` — the whole ladder is replayed, e10 → e19
 
-Live today `1d1c58dc…`, changed at 14:03:32. Whether it is running **cannot be
-settled**: systemd's `ActiveEnterTimestamp` is 14:03:32 and it is reported only
-to the second, so file and process fall inside the same second.
+**UPDATED 23 Sep 2026, branch `build/c1-guard-esl-recut-20260923`.** Live
+today is `3b77824f70499e575aaccdf566b028fd`, 218,207 bytes, mtime
+08:56:44 — a DIFFERENT and NEWER deploy than the `1d1c58dc…`/14:03:32 bytes
+this section previously described. That earlier deploy was from another
+session on 21 Sep; today's is `codex/multileg-controls-20260922`, read
+read-only into `backend-patches/live-bytes-181/20260923T1150Z/`. Both bases are
+named below; neither replaces the other. `systemctl show esl-manager` on 181,
+23 Sep: `MainPID` started at 11:43:25/26 UTC, AFTER the file's mtime, so the
+running process is these bytes — measured, not assumed.
 
-| # | Step | State |
-|---|---|---|
-| 1 | `c1-guard-dist` e10 — `apply-esl-monitor-reach.sh` | **now pinned**, `1d1c58dc` → `0bb599e1` |
-| 2 | `c1-guard-dist` e15 — `apply-esl-hangup-tenant.sh` | **being revised** |
+**CA-Q6, 23 Sep 2026, CLOSED.** Two lanes had built protection for the same
+function: `build/section-07-switch-patches-20260921` already routes
+`removeCallToConf` through its own gated `confMemberControl` (tenant = stamped
+domain, current-member check), live on 181 since 22 Sep 11:40 —
+`static async removeCallToConf(e){return this.confMemberControl(Object.assign
+({},e,{action:"drop"}))}`, with the old ungated body surviving, unreachable,
+as `removeCallToConf_UNGATED_DO_NOT_CALL`. e15 (`MCM_HANGUP_TENANT_ESL_V2`)
+dropped its own `removeCallToConf` edit rather than add a second gate on the
+same function, and gained positive-control anchors that REFUSE unless section
+7's gate is on the bundle. e17 and e19 re-measured after.
 
-e10 gained the same two-base `require_md5` and the same lifecycle exercise
-against today's bytes. e15 waits on `security/hangup-tenant-proof-20260921`.
+The measured md5 ladder on today's base, e10 applied first, each hop on the
+last (`node --check` passes at every step):
+
+| # | Step | md5 before → after | Result |
+|---|---|---|---|
+| 1 | `c1-guard-dist` e10 — `apply-esl-monitor-reach.sh` | `3b77824f70499e575aaccdf566b028fd` → `80a34e2ba23e1a6b67307ad1b4d9a29b` | **APPLIES** |
+| 2 | `c1-guard-dist` e15 — `apply-esl-hangup-tenant.sh` V2 | `80a34e2ba23e1a6b67307ad1b4d9a29b` → `f3dc9cf212351901e625b9aad8233932` | **APPLIES** |
+| 3 | `c1-guard-dist` e17 — `apply-esl-callctl-tenant.sh` | `f3dc9cf212351901e625b9aad8233932` → `f3c89ff3524e7ea0e2616aa396de7844` | **APPLIES** |
+| 4 | `c1-guard-dist` e19 — `apply-esl-transcript-tenant.sh` | `f3c89ff3524e7ea0e2616aa396de7844` → `69ce9b99061116dd62e9eb66e8c92fc1` | **APPLIES** |
+
+Rollback runs in exact reverse over all four hops and lands back on
+`3b77824f70499e575aaccdf566b028fd` exactly, verified. `find /opt/esl-manager/lib
+-newermt "2026-09-23 11:50"` on 181 returns 0 files after the dry runs below,
+against a positive control of 1 file (`index.js`) at a 08:00 cutoff.
+
+**CA-Q9, 23 Sep 2026, DECIDED — e19 no longer refuses.** It first refused on
+this same base: e19's own Row 9 (`OLD_CONFMEM`, "our tenant proof in front of
+the other lane's member decision") also targeted `confMemberControl`, and the
+SAME 23 Sep deploy that closed CA-Q6 rewrote that function's body — it no
+longer reads `static async confMemberControl(e){const d=__mcmConfCtl.decide(`,
+the shape Row 9's anchor was written against; it now reads
+`const req=Object.assign({},e,{action:...});const d=__mcmConfCtl.decide(Le(...)
+,req)` and already returns before any switch command when `!d.ok`, with one of
+its own refusal reasons literally `requester-not-in-conference`. That is the
+SAME situation CA-Q6 already settled for `removeCallToConf` - a second gate in
+front of a gate that already refuses is a second source of truth for one
+decision - so CA-Q9 applies the identical rule: Row 9 is dropped, kept as
+positive-control anchors instead (`static async confMemberControl(e){`,
+`MCM_CONF_MEMBER_CTL_START`, `requester-not-in-conference` — measured at 2
+occurrences, not 1, because e15's own dormant `decideConfRemoval`, kept unused
+per CA-Q6, happens to use the same English reason string once more). Every
+other anchor in e19 (`OLD_START`, `OLD_DOMAIN`, `OLD_STOP`, `OLD_RESTART`,
+`OLD_QUEUE`, the `uuid_audio_stream`/`callcenter_config`/
+`ws://localhost:5555 mono 16k`/`sip_h_X-Domain` counts, the negative controls)
+was already matching exactly once on today's bytes before this decision, and
+still does. `node --check` passes on the result.
+
+The 21/22 Sep bases (`1d1c58dc…`, `0bb599e1…`, `9c308f79…`, etc.) remain in
+each edit's `require_md5` as documented history only. e15's positive-control
+anchors do not match those bytes — section 7's `removeCallToConf` forward
+postdates them — so in practice e10 through e19 can now only be exercised for
+real against 23 Sep bytes or later; `scripts/prove-deploy-chains.sh` §1c and
+`backend-patches/c1-guard-dist/exercise/run-lifecycle.sh` were both re-pointed
+at a copy of today's read
+(`backend-patches/c1-guard-dist/live-bytes/20260923-0856/`) for exactly this
+reason.
 
 The RC1 field-name clash is reconciled:
 `backend-patches/contact-center-authz/tests/verify-monitor-queue-chain.sh`

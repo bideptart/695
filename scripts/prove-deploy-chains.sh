@@ -1005,8 +1005,28 @@ fi
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
 note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
+note "  23 Sep 2026: re-staged from live-bytes-181/20260923T1150Z, a dated read"
+note "  of 3b77824f70499e575aaccdf566b028fd (218,207 bytes, mtime 08:56:44), the"
+note "  codex/multileg-controls deploy. The base this run picked for every OTHER"
+note "  service ($(basename "$LIVE")) stays in place; only esl-manager's own"
+note "  file is re-staged here, on top of it."
+ESL_2309="$BP/live-bytes-181/20260923T1150Z/opt/esl-manager/lib/index.js"
+if [ -f "$ESL_2309" ]; then
+  cp -p "$ESL_2309" "$R/esl-manager/lib/index.js"
+  check "esl-manager re-staged from 20260923T1150Z" "3b77824f70499e575aaccdf566b028fd" \
+    "$(md5 "$R/esl-manager/lib/index.js")"
+  # $ORIG was snapshotted from the $LIVE-based replica BEFORE this re-stage, so
+  # it must be updated too or section 6's "byte-for-byte back" check compares
+  # the post-rollback file against the WRONG baseline and fails on a file that
+  # is actually fine.
+  cp -p "$R/esl-manager/lib/index.js" "$ORIG/esl-manager/lib/index.js"
+else
+  note "  REFUSED: no backend-patches/live-bytes-181/20260923T1150Z esl-manager fixture on disk."
+  note "           Falling back to $(basename "$LIVE")'s own esl-manager read."
+  FAIL=$((FAIL + 1))
+fi
 hop "e10 esl monitor reach" "esl-manager/lib/index.js" \
-  "1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
+  "3b77824f70499e575aaccdf566b028fd 1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
 hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \
@@ -1015,6 +1035,13 @@ roll bash "$SAPI/apply-esl-hangup-tenant.sh" --rollback --root "$R/esl-manager/l
 hop "e17 esl callctl tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-callctl-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-callctl-tenant.sh" --rollback --root "$R/esl-manager/lib"
+# CA-Q9, 23 Sep 2026, DECIDED: e19 no longer refuses. Row 9 (OLD_CONFMEM, "our
+# tenant proof in front of the other lane's member decision") is retired - the
+# same rule CA-Q6 already applied to e15's removeCallToConf edit - because
+# section 7's own confMemberControl gate genuinely refuses on today's bytes
+# (unconditional return on !d.ok before any switch command, one of its own
+# reasons is "requester-not-in-conference"). e19 re-cut to prove that gate is
+# present instead of duplicating it. See CA-Q9 on the board and the docstring.
 hop "e19 esl transcript tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-transcript-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-transcript-tenant.sh" --rollback --root "$R/esl-manager/lib"
