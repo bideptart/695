@@ -1445,6 +1445,109 @@ const StageColumn = ({
             </div>
           ) : null}
 
+          {/* Adding somebody. Rendered on the stage, not inside the titled
+              sub-panel below: adding a person to a live call is a primary act
+              and it needs to sit beside the call it is changing. */}
+          {panel === 'add-user' ? (
+            <AddParticipant session={session} onClose={() => setPanel(null)} />
+          ) : null}
+
+          {/* Two separate calls and no conference yet. The agent has to merge
+              them and nothing on screen said so, which is most of why "add
+              another call" felt broken. Announced here until V14 makes Add
+              dial straight into the live call. */}
+          {liveSessions.length >= 2 && !session?.conferenceData ? (
+            <div className="card card-pad console-two-call-prompt">
+              <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
+                You have <b>{liveSessions.length} separate calls</b>. They cannot hear each other
+                yet.
+              </span>
+              <button type="button" className="btn primary" onClick={() => setPanel('merge')}>
+                <Ic n="merge" />
+                Merge into one call
+              </button>
+            </div>
+          ) : null}
+
+          {/* The overflow sheet. Rows rather than tiles, because each of these
+              needs a sentence saying what it does - they are the controls an
+              agent uses rarely and therefore does not remember. */}
+          {panel === 'more' ? (
+            <div className="card card-pad console-more-sheet">
+              <MoreRow
+                icon="rec"
+                label={session?.isRecording ? 'Stop recording' : 'Record this call'}
+                hint={
+                  session?.isRecording
+                    ? 'Recording. Press to stop.'
+                    : 'Start recording from this point on'
+                }
+                active={Boolean(session?.isRecording)}
+                disabled={!isCallConnected}
+                disabledHint="Available once the call connects"
+                onClick={() => session && dialpad.toggleRecordingCall(session.id)}
+              />
+              <MoreRow
+                icon="park"
+                label="Park the call"
+                hint="Puts the caller in a numbered slot so any colleague can pick them up"
+                disabled={!session || state !== 'active' || !socketEventsManager}
+                disabledHint="Available on a connected call"
+                onClick={() => {
+                  if (!session || !socketEventsManager) return;
+                  socketEventsManager.emit('park-call', {
+                    data: {
+                      type: 'park-call',
+                      sipCallId: getSessionSipCallId(session),
+                      conferenceOwner: String(user?.user_info?.extension || '').trim(),
+                    },
+                  });
+                  setPanel(null);
+                  toast.info(
+                    'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
+                  );
+                }}
+              />
+              <MoreRow
+                icon="mega"
+                label={session?.isSpeakerOn !== false ? 'Silence the other side' : 'Hear the other side'}
+                hint={
+                  session?.isSpeakerOn !== false
+                    ? 'You can hear them now. This stops their audio reaching you.'
+                    : 'Their audio is silenced. Press to hear them again.'
+                }
+                active={session?.isSpeakerOn === false}
+                disabled={!session}
+                disabledHint="Available on a connected call"
+                onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              />
+              <MoreRow
+                icon="merge"
+                label="Merge two calls"
+                hint="Joins your separate calls so everyone hears each other"
+                disabled={liveSessions.length < 2}
+                disabledHint="Needs a second call before there is anything to merge"
+                onClick={() => setPanel('merge')}
+              />
+              <MoreRow
+                icon="users"
+                label="Who is on this call"
+                hint="Everyone connected, and who has left"
+                disabled={!session?.conferenceData}
+                disabledHint="Only a conference has more than two people on it"
+                onClick={() => setPanel('members')}
+              />
+              {scriptId ? (
+                <MoreRow
+                  icon="list"
+                  label="Call script"
+                  hint="The script for this campaign"
+                  onClick={() => setPanel('script')}
+                />
+              ) : null}
+            </div>
+          ) : null}
+
           {dtmfOpen ? (
             <section className="card card-pad console-call-keypad">
               <div className="console-call-keypad-head">
