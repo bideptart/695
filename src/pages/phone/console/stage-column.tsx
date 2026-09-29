@@ -9,6 +9,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { useLiveWebRtcQuality } from '@/hooks/use-live-webrtc-quality';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { recordingControlState, willThisCallRecord } from '@/lib/recording-policy';
 import { groupLiveSessions } from '@/lib/console-live-session-groups';
@@ -33,7 +34,6 @@ import {
   buildEnrichment,
   CHECKLIST,
   initialsOf,
-  lineHealth,
   type ConsoleTurn,
 } from './copilot-adapter';
 
@@ -1576,8 +1576,8 @@ const StageColumn = ({
             ))}
           </div>
           <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>
-            MOS and jitter need WebRTC stats piped through the SIP layer — not wired yet, so they
-            read <strong>n/a</strong> rather than showing a made-up score.
+            Live browser WebRTC measurements refresh every two seconds. MOS is an estimate from
+            delay, jitter and packet loss; it is labelled separately from switch-side call records.
           </div>
         </div>
       </div>

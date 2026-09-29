@@ -8,9 +8,15 @@ import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extens
 import { handleAlert } from '@/lib/utils';
 import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import { ChevronLeft, MergeIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { getDialpadSessionStatusLabel } from '../session-status';
 import { getDialpadSessionDisplayInfo } from '../session-display';
+import {
+  buildMergeCallsPayload,
+  getConnectedConferenceMembersCount,
+  MAX_CONFERENCE_CONNECTED_MEMBERS,
+  mergeCallsPayloadIssue,
+} from '../utils/merge-calls';
 
 type DialpadMergeListProps = {
   onBack: () => void;
@@ -46,7 +52,6 @@ const DialpadMergeList = ({ onBack, onMergeCanceled, onMergeStart, session }: Di
   const [isMerging, setIsMerging] = useState(false);
   const [mergingSessionId, setMergingSessionId] = useState<string | null>(null);
   const [addedMergeTargets, setAddedMergeTargets] = useState<Record<string, boolean>>({});
-  const mergeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentSessionId = session?.id || activeSessionId;
   const currentSession = currentSessionId ? sessions[currentSessionId] : null;
   const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
@@ -179,14 +184,6 @@ const DialpadMergeList = ({ onBack, onMergeCanceled, onMergeStart, session }: Di
       onBack();
     }, 2000);
   };
-
-  useEffect(() => {
-    return () => {
-      if (!mergeTimeoutRef.current) return;
-      clearTimeout(mergeTimeoutRef.current);
-      mergeTimeoutRef.current = null;
-    };
-  }, []);
 
 
   return (
