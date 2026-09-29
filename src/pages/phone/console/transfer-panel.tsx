@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
-import type { DialpadSession } from '@/context/dialpad-context';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useTransferPermissions } from '@/hooks/use-transfer-permissions';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
