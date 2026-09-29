@@ -123,6 +123,14 @@ Order from `pa3-delivery/DEPLOY-ORDER.md`. Go toolchain for any rebuild-check: `
 | F3 | 181 | Lua prompt map copy → `/etc/freeswitch/scripts/outbound_call_failure_handler.lua` (`.bak` beside); `fs_cli -x 'reloadxml'` | copy back |
 | F4 | 181 | read a week of `admission.would_refuse` log lines before anyone proposes `enforce` | n/a |
 
+## Process gap to close before any external hand-over (29 Sep)
+
+Two lanes publish to the canonical frontend (`unified.mycountrymobile.com`) without
+coordinating: on 28–29 Sep the deploy gate refused a frontend deploy because another lane had
+deployed Captain Channels hours earlier and the newer build would have reverted it — the second
+time the gate has caught a revert. The gate works; the process does not. One publisher, or one
+queue, for the canonical frontend — the owner's decision.
+
 ## G — the console (admin-unified)
 
 | # | Host | Command | Rollback |
