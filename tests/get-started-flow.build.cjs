@@ -25,7 +25,9 @@ __export(get_started_flow_exports, {
   FLOW_MAX_AGE_MS: () => FLOW_MAX_AGE_MS,
   FLOW_STORAGE_KEY: () => FLOW_STORAGE_KEY,
   GATE_STEPS: () => GATE_STEPS,
+  GOOGLE_SIGNUP_STORAGE_KEY: () => GOOGLE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT: () => NUMBER_TYPE_HINT,
+  PRICING_HANDOFF_STORAGE_KEY: () => PRICING_HANDOFF_STORAGE_KEY,
   PROVISION_MAX_POLLS: () => PROVISION_MAX_POLLS,
   PURCHASE_WINDOW_SECONDS: () => PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS: () => RAIL_LABELS,
@@ -67,6 +69,8 @@ __export(get_started_flow_exports, {
   otpDigits: () => otpDigits,
   otpErrorText: () => otpErrorText,
   otpNext: () => otpNext,
+  parseGoogleSignupHandoff: () => parseGoogleSignupHandoff,
+  parsePricingHandoff: () => parsePricingHandoff,
   passwordProblems: () => passwordProblems,
   pathFromParams: () => pathFromParams,
   phonePlaceholder: () => phonePlaceholder,
@@ -80,6 +84,7 @@ __export(get_started_flow_exports, {
   provisionState: () => provisionState,
   railIndexFor: () => railIndexFor,
   requestErrorText: () => requestErrorText,
+  resolveGoogleSignupHandoff: () => resolveGoogleSignupHandoff,
   restoreFlow: () => restoreFlow,
   resumeStep: () => resumeStep,
   safeStep: () => safeStep,
@@ -90,6 +95,7 @@ __export(get_started_flow_exports, {
   serializeFlow: () => serializeFlow,
   signupPayload: () => signupPayload,
   splitName: () => splitName,
+  stepAfterPlanPicked: () => stepAfterPlanPicked,
   stepFromParam: () => stepFromParam,
   stepsFor: () => stepsFor,
   subtotal: () => subtotal,
@@ -138,6 +144,23 @@ var pricingTabsFor = (_plans = []) => [...PRICING_TABS];
 // src/lib/get-started-flow.ts
 var GATE_STEPS = ["identify", "verify"];
 var isGateStep = (step) => GATE_STEPS.includes(step);
+var stepAfterPlanPicked = () => "account";
+var PRICING_HANDOFF_STORAGE_KEY = "gs_pricing_handoff";
+var parsePricingHandoff = (raw) => {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const o = JSON.parse(raw);
+    const email = String(o?.email || "").trim();
+    if (!email) return null;
+    return {
+      email,
+      name: String(o?.name || "").trim(),
+      credential: String(o?.credential || "").trim()
+    };
+  } catch {
+    return null;
+  }
+};
 var stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
@@ -503,6 +526,28 @@ var trialNoun = (plan) => {
   const days = Number(plan?.trial_period) || 0;
   return days > 0 ? `Your ${days}-day trial` : "Your trial";
 };
+var GOOGLE_SIGNUP_STORAGE_KEY = "google_signup";
+var parseGoogleSignupHandoff = (raw) => {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const o = JSON.parse(raw);
+    const credential = String(o?.credential || "").trim();
+    if (!credential) return null;
+    return {
+      email: String(o?.email || "").trim(),
+      name: String(o?.name || "").trim(),
+      credential
+    };
+  } catch {
+    return null;
+  }
+};
+var resolveGoogleSignupHandoff = (raw, savedStep) => {
+  const handoff = parseGoogleSignupHandoff(raw);
+  if (!handoff) return null;
+  if (!savedStep || savedStep === "welcome" || isGateStep(savedStep)) return handoff;
+  return null;
+};
 var FLOW_STORAGE_KEY = "gs_flow_v1";
 var FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 var serializeFlow = (flow) => JSON.stringify({ ...flow, form: { ...flow.form, password: "" }, savedAt: Date.now() });
@@ -570,7 +615,9 @@ var requestErrorText = (input) => {
   FLOW_MAX_AGE_MS,
   FLOW_STORAGE_KEY,
   GATE_STEPS,
+  GOOGLE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT,
+  PRICING_HANDOFF_STORAGE_KEY,
   PROVISION_MAX_POLLS,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
@@ -612,6 +659,8 @@ var requestErrorText = (input) => {
   otpDigits,
   otpErrorText,
   otpNext,
+  parseGoogleSignupHandoff,
+  parsePricingHandoff,
   passwordProblems,
   pathFromParams,
   phonePlaceholder,
@@ -625,6 +674,7 @@ var requestErrorText = (input) => {
   provisionState,
   railIndexFor,
   requestErrorText,
+  resolveGoogleSignupHandoff,
   restoreFlow,
   resumeStep,
   safeStep,
@@ -635,6 +685,7 @@ var requestErrorText = (input) => {
   serializeFlow,
   signupPayload,
   splitName,
+  stepAfterPlanPicked,
   stepFromParam,
   stepsFor,
   subtotal,

@@ -43,6 +43,7 @@ import {
   CYCLE_TO_DURATION,
   EXISTS_COPY,
   FLOW_STORAGE_KEY,
+  GOOGLE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS,
   PURCHASE_WINDOW_SECONDS,
@@ -87,6 +88,7 @@ import {
   provisionState,
   railIndexFor,
   requestErrorText,
+  resolveGoogleSignupHandoff,
   restoreFlow,
   resumeStep,
   safeStep,
@@ -96,6 +98,8 @@ import {
   secondsLeft,
   serializeFlow,
   signupPayload,
+  splitName,
+  stepAfterPlanPicked,
   stepFromParam,
   stepsFor,
   subtotal,
@@ -108,6 +112,8 @@ import {
   effectivePath,
   cyclesFor,
   withStep,
+  PRICING_HANDOFF_STORAGE_KEY,
+  parsePricingHandoff,
 } from '@/lib/get-started-flow';
 import './get-started.css';
 
@@ -169,6 +175,50 @@ const readSavedFlow = () => {
   }
 };
 
+/** Login wrote google_signup after SSO_NEW_USER; take it once if we are still at the gate. */
+const readGoogleHandoff = (savedStep: StartStep | null | undefined) => {
+  try {
+    const raw = sessionStorage.getItem(GOOGLE_SIGNUP_STORAGE_KEY);
+    const handoff = resolveGoogleSignupHandoff(raw, savedStep);
+    if (handoff) sessionStorage.removeItem(GOOGLE_SIGNUP_STORAGE_KEY);
+    return handoff;
+  } catch {
+    return null;
+  }
+};
+
+/** Identity parked while the customer picks a plan on /pricing. */
+const readPricingHandoff = () => {
+  try {
+    return parsePricingHandoff(sessionStorage.getItem(PRICING_HANDOFF_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+};
+
+const savePricingHandoff = (handoff: { email: string; name?: string; credential?: string }) => {
+  try {
+    sessionStorage.setItem(
+      PRICING_HANDOFF_STORAGE_KEY,
+      JSON.stringify({
+        email: handoff.email,
+        name: handoff.name || '',
+        credential: handoff.credential || '',
+      }),
+    );
+  } catch {
+    /* private mode */
+  }
+};
+
+const clearPricingHandoff = () => {
+  try {
+    sessionStorage.removeItem(PRICING_HANDOFF_STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
 /** Put the cursor in a form field by name, once the screen has drawn it. */
 const focusField = (name: string, mode: 'plain' | 'select' | 'end' = 'plain') =>
   window.setTimeout(() => {
@@ -190,6 +240,12 @@ const GetStarted = () => {
   const { mainSiteInfo } = useOrganization();
   const planIdParam = String(params.get('planId') || '');
   const saved = useRef(readSavedFlow()).current;
+  const googleHandoff = useRef(readGoogleHandoff(saved?.step)).current;
+  const pricingHandoff = useRef(readPricingHandoff()).current;
+  /* Returning from /pricing with a plan: resume details. Fresh Google from login
+     without a plan yet is sent to pricing (see continueAfterIdentity). */
+  const resumeAfterPricing = Boolean(planIdParam && (pricingHandoff || saved?.verifiedEmail));
+  const identityHandoff = pricingHandoff || googleHandoff;
   const linkPath: StartPath = params.has('isTrial') ? pathFromParams(params.get('isTrial')) : saved?.path || 'buy';
 
   const { data: plans = [], isPending: plansPending } = useGetPlans();
@@ -204,8 +260,22 @@ const GetStarted = () => {
   const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
 
   const stepParam = stepFromParam(params.get('step'));
-  const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome');
-  const [form, setForm] = useState<AccountForm>(saved?.form ? { ...EMPTY_FORM, ...saved.form } : EMPTY_FORM);
+  const [step, setStepRaw] = useState<StartStep>(() => {
+    if (resumeAfterPricing) return stepAfterPlanPicked();
+    if (googleHandoff && !planIdParam) return 'welcome';
+    return saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome';
+  });
+  const [form, setForm] = useState<AccountForm>(() => {
+    const base = saved?.form ? { ...EMPTY_FORM, ...saved.form } : { ...EMPTY_FORM };
+    if (!identityHandoff) return base;
+    const names = splitName(identityHandoff.name);
+    return {
+      ...base,
+      email: identityHandoff.email || base.email,
+      first_name: names.first_name || base.first_name,
+      last_name: names.last_name || base.last_name,
+    };
+  });
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AccountField, string>>>({});
   const formRef = useRef(form);
   formRef.current = form;
@@ -292,12 +362,16 @@ const GetStarted = () => {
   const [otpError, setOtpError] = useState('');
   const [resentNote, setResentNote] = useState('');
   const [resendAt, setResendAt] = useState(0);
-  const [verifiedEmail, setVerifiedEmail] = useState(saved?.verifiedEmail || '');
+  const [verifiedEmail, setVerifiedEmail] = useState(
+    () => identityHandoff?.email || saved?.verifiedEmail || '',
+  );
   /* Set only when the account step was reached via "Continue with Google":
      the email is already Google-verified, so the code step is skipped, and
      this rides along on the final sign-up call as proof of identity. */
-  const [googleCredential, setGoogleCredential] = useState('');
-  const [googleNote, setGoogleNote] = useState('');
+  const [googleCredential, setGoogleCredential] = useState(() => identityHandoff?.credential || '');
+  const [googleNote, setGoogleNote] = useState(() =>
+    identityHandoff?.credential ? 'Verified with Google - just a few more details.' : identityHandoff ? 'Email verified - just a few more details.' : '',
+  );
   /* Google's own button takes a pixel width, not a percentage; this tracks
      the wrapper so it fills the card on every screen size instead of the
      library's fixed default. */
@@ -348,11 +422,23 @@ const GetStarted = () => {
   /* Back or Forward changed the address: show the step it names, or the
      nearest one that is safe to show. */
   useEffect(() => {
+    /* Pricing → get-started with a Google handoff lands on account with no
+       ?step= yet. Do not yank that back to welcome. */
+    if (!stepParam && step !== 'welcome' && verifiedEmail) return;
     const target = stepParam || 'welcome';
     if (target === step) return;
     toast.dismiss();
     setStepRaw(safeStep(target, { verifiedEmail, token: String(result?.token || '') }));
   }, [stepParam]);
+  /* Put the post-pricing resume step in the address so Back/Forward stay honest. */
+  useEffect(() => {
+    if (!resumeAfterPricing) return;
+    clearPricingHandoff();
+    const search = withStep(params.toString(), stepAfterPlanPicked());
+    if (search === window.location.search) return;
+    navigate({ pathname: window.location.pathname, search }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount after Pricing
+  }, []);
   const [companyHint, setCompanyHint] = useState('');
   const [polls, setPolls] = useState(0);
   const [status, setStatus] = useState<SignupStatus | null>(null);
@@ -478,12 +564,39 @@ const GetStarted = () => {
   };
 
   /* "Continue with Google" on the welcome gate. A NEW identity (SSO_NEW_USER)
-     is exactly this flow's job: the email is already Google-verified, so it
-     is carried straight into the account form and the code step is skipped.
-     An identity that already has an account is not signed in from here - this
-     screen is for new customers - it is handed off to the sign-in page instead,
-     where the same Google button completes the sign-in properly (including the
-     plan/payment branching that page already handles). */
+     is proved here, then sent to /pricing to pick a plan; get-started resumes
+     on details when Pricing returns with planId. Existing Google accounts go
+     to the sign-in page. */
+  const continueAfterIdentity = (opts: { email: string; name?: string; credential?: string }) => {
+    const email = String(opts.email || '').trim();
+    if (!email) return;
+    setVerifiedEmail(email);
+    if (opts.credential) {
+      setGoogleCredential(opts.credential);
+      setGoogleNote('Verified with Google - pick a plan to continue.');
+    } else {
+      setGoogleNote('Email verified - pick a plan to continue.');
+    }
+    savePricingHandoff({
+      email,
+      name: opts.name || `${form.first_name} ${form.last_name}`.trim(),
+      credential: opts.credential || googleCredentialRef.current || '',
+    });
+    navigate('/pricing');
+  };
+
+  /* Login (or a stale google_signup) landed here without a plan — send them to
+     the real Pricing page the same way email verify does. */
+  useEffect(() => {
+    if (!googleHandoff || planIdParam) return;
+    continueAfterIdentity({
+      email: googleHandoff.email,
+      name: googleHandoff.name,
+      credential: googleHandoff.credential,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
+  }, []);
+
   const googleCredentialRef = useRef('');
   const { mutate: mutateGoogleLogin, isPending: googleChecking } = useMutation({
     mutationFn: googleLogin,
@@ -495,14 +608,19 @@ const GetStarted = () => {
       const data = error?.response?.data;
       if (data?.code === 'SSO_NEW_USER') {
         const email = String(data?.email || '').trim();
-        const [first, ...rest] = String(data?.name || '').trim().split(/\s+/).filter(Boolean);
-        setGoogleCredential(googleCredentialRef.current);
-        setForm((f) => ({ ...f, email: email || f.email, first_name: first || f.first_name, last_name: rest.join(' ') || f.last_name }));
-        if (email) setVerifiedEmail(email);
-        setGoogleNote('Verified with Google - just a few more details.');
-        /* Google has already proved the address, so the pop-up has nothing
-           left to ask: straight to the details screen. */
-        setStep('account');
+        const name = String(data?.name || '').trim();
+        const [first, ...rest] = name.split(/\s+/).filter(Boolean);
+        setForm((f) => ({
+          ...f,
+          email: email || f.email,
+          first_name: first || f.first_name,
+          last_name: rest.join(' ') || f.last_name,
+        }));
+        continueAfterIdentity({
+          email,
+          name,
+          credential: googleCredentialRef.current,
+        });
         return;
       }
       handleAlert({ text: errorText(error, 'Google sign-in failed.'), type: 'error' });
@@ -515,7 +633,13 @@ const GetStarted = () => {
       return;
     }
     googleCredentialRef.current = credential;
-    mutateGoogleLogin({ credential, device_type: 'W', device_id: getDeviceId(), version: packageJson.version });
+    mutateGoogleLogin({
+      credential,
+      intent: 'signup',
+      device_type: 'W',
+      device_id: getDeviceId(),
+      version: packageJson.version,
+    });
   };
 
   /* The same server check serves both screens that can be refused: the
@@ -535,7 +659,7 @@ const GetStarted = () => {
       /* An email that already passed its code is not asked for another one
          (leaving the flow and coming back used to land on a consumed code). */
       if (verifiedEmail && form.email.trim() === verifiedEmail) {
-        setStep('account');
+        continueAfterIdentity({ email: verifiedEmail, credential: googleCredential });
         return;
       }
       /* This check has just spent the token it was given; the verifier refuses
@@ -592,7 +716,7 @@ const GetStarted = () => {
       /* The email is proved. The pop-up closes and the rest of the sign-up
          begins - nothing but the email was asked for up to this point. */
       setVerifiedEmail(form.email.trim());
-      setStep('account');
+      continueAfterIdentity({ email: form.email.trim() });
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -1193,6 +1317,7 @@ const GetStarted = () => {
             </div>
             <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
             <div className="gs-actions">
+              <button type="button" className="btn ghost" onClick={() => navigate('/pricing')}>Change plan</button>
               <button type="submit" className="btn primary" disabled={busy} aria-busy={checking}>
                 {checking ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
               </button>
@@ -1316,7 +1441,7 @@ const GetStarted = () => {
             {seatNote ? <p className="gs-warn">{seatNote}</p> : null}
             <div className="gs-total"><span>Subtotal before tax</span><strong className="num">{money(subtotal(plan, seats, cycle))}</strong></div>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
+              <button type="button" className="btn ghost" onClick={() => setStep('company')}>Back</button>
               <button type="submit" className="btn primary" disabled={!plan}>Continue to payment <Ic n="arrow-in" size={14} /></button>
             </div>
           </form>

@@ -5,22 +5,16 @@ import { pricingTabsFor, productOf, type PricingPlan } from '@/lib/pricing-cards
  *
  * The flow opens with a gate, not a form. "Sign up with your email" on the
  * welcome screen opens a pop-up over it that asks one question - the work
- * email - and then the six-digit code sent to it. Nothing else is asked
- * until that email has passed its code, which is the point: a customer who
- * walks away after the first box has still told us who they are, and the
- * server has the email from the moment the code is sent. Google does the
- * same job in one press and skips the pop-up, because Google has already
- * proved the address.
+ * email - and then the six-digit code sent to it. Google does the same job
+ * in one press. After the email is proved the customer is sent to /pricing
+ * to pick a plan (the real pricing page), then returns here with planId to
+ * finish details → company → payment → number.
  *
- * Everything after the gate is a full page with the progress rail: the
- * details (name, company, mobile), the company address on its own screen,
+ * Everything after the gate (once a plan is chosen) is a full page with the
+ * progress rail: the details (name, company, mobile), the company address,
  * then the path's own steps. A free trial goes details -> company -> about
  * your team -> setting things up -> number. Buy now goes details -> company
- * -> plan and seats -> payment (with the order review on the same screen,
- * above the one button that charges) -> setting things up -> number. The
- * server calls behind each step are the ones the current sign-up already
- * uses; what changed is the order, what is asked when, and what the screen
- * says when something goes wrong.
+ * -> plan and seats -> payment -> setting things up -> number.
  */
 
 export type StartPath = 'trial' | 'buy' | 'free';
@@ -47,6 +41,37 @@ export const GATE_STEPS: StartStep[] = ['identify', 'verify'];
 
 /** Is this step asked for in the pop-up rather than on a page of its own? */
 export const isGateStep = (step: StartStep): boolean => GATE_STEPS.includes(step);
+
+/**
+ * Once identity is proved and Pricing has returned a planId, get-started
+ * resumes on the account (details) step — not welcome, not an in-app plan picker.
+ */
+export const stepAfterPlanPicked = (): StartStep => 'account';
+
+/** Session key: verified identity while the customer picks a plan on /pricing. */
+export const PRICING_HANDOFF_STORAGE_KEY = 'gs_pricing_handoff';
+
+export type PricingHandoff = {
+  email: string;
+  name: string;
+  credential: string;
+};
+
+export const parsePricingHandoff = (raw: unknown): PricingHandoff | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const o = JSON.parse(raw);
+    const email = String(o?.email || '').trim();
+    if (!email) return null;
+    return {
+      email,
+      name: String(o?.name || '').trim(),
+      credential: String(o?.credential || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+};
 
 /** The steps a path walks once the email has passed its code, in order.
     "exists" is a detour, never in the list, and neither are the gate steps. */
@@ -824,6 +849,48 @@ export const trialHeading = (plan: PlanRow | null | undefined): string => {
 export const trialNoun = (plan: PlanRow | null | undefined): string => {
   const days = Number(plan?.trial_period) || 0;
   return days > 0 ? `Your ${days}-day trial` : 'Your trial';
+};
+
+/* --- Login → Pricing → get-started Google handoff ---------------------- */
+
+/** Written by the login page on SSO_NEW_USER; consumed once by get-started. */
+export const GOOGLE_SIGNUP_STORAGE_KEY = 'google_signup';
+
+export type GoogleSignupHandoff = {
+  email: string;
+  name: string;
+  credential: string;
+};
+
+/** Parse sessionStorage['google_signup'] from Login. Null when missing or unusable. */
+export const parseGoogleSignupHandoff = (raw: unknown): GoogleSignupHandoff | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const o = JSON.parse(raw);
+    const credential = String(o?.credential || '').trim();
+    if (!credential) return null;
+    return {
+      email: String(o?.email || '').trim(),
+      name: String(o?.name || '').trim(),
+      credential,
+    };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Use the Login Google handoff only when get-started is still at the gate
+ * (or has no saved flow). A mid-flow resume past welcome must not be overwritten.
+ */
+export const resolveGoogleSignupHandoff = (
+  raw: unknown,
+  savedStep: StartStep | null | undefined,
+): GoogleSignupHandoff | null => {
+  const handoff = parseGoogleSignupHandoff(raw);
+  if (!handoff) return null;
+  if (!savedStep || savedStep === 'welcome' || isGateStep(savedStep)) return handoff;
+  return null;
 };
 
 /* --- carrying on after a reload ---------------------------------------- */
