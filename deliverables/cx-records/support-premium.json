@@ -389,9 +389,7 @@
   "trial_requires_card": "N",
   "pricing_bullets": [
     "Everything in Support Advanced",
-    "WhatsApp, Facebook, Instagram and Telegram in the same queue",
-    "One history per customer across every channel",
-    "Priority support"
+    "WhatsApp, Facebook, Instagram and Telegram in the same queue"
   ],
   "product_line": "CX",
   "tier": "Premium",
@@ -399,5 +397,6 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 5,
-  "status": "A"
+  "status": "A",
+  "sales_led": 1
 }

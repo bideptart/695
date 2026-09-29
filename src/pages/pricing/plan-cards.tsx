@@ -36,7 +36,7 @@ import {
   type PricingPlan,
   type ProductLine,
 } from '@/lib/pricing-cards';
-import { CATALOGUE_NOTE, isCatalogueOnly } from '@/lib/pricing-fallback';
+import { CATALOGUE_NOTE, hasComparison, isCatalogueOnly } from '@/lib/pricing-fallback';
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 
 type Props = {
@@ -311,7 +311,7 @@ const PlanCards = ({
         )}
       </div>
       )}
-      {priced && !catalogueOnly && (
+      {priced && hasComparison(plans, product) && (
       <p className="pp-foot">
         Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
         <button type="button" className="pp-link" onClick={onCompare}>

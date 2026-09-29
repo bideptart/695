@@ -10,8 +10,10 @@ import {
   didAssign,
   didCompleteProcess,
   didCreateOrder,
+  removeAssignNumber,
 } from '@/services/api';
 import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
+import { assignPurchasedNumber } from '@/lib/assign-purchased-number';
 import {
   forgetPendingPurchase,
   getPendingPurchase,
@@ -109,16 +111,18 @@ const PaymentModal = ({
             const intended = getPendingPurchase(didNumber)?.assignTo;
 
             if (intended?.uuid) {
-              assignDIDNumber({ uuid: intended.uuid, did_number: didNumber })
-                .then(() => {
-                  forgetPendingPurchase(didNumber);
-                  invalidateNumberLists(queryClient);
-                  handleAlert({
-                    text: `${didNumber} is ready and assigned to ${intended.name}.`,
-                    type: 'success',
-                  });
-                })
-                .catch(() => {
+              /* Not a bare assign: the number arrives held by whoever bought
+                 it, because that is the user the payment intent names, and the
+                 assign endpoint only takes numbers out of the spare pool. See
+                 lib/assign-purchased-number.ts - it releases first when that is
+                 what the server is complaining about. */
+              void assignPurchasedNumber({
+                didNumber,
+                personUuid: intended.uuid,
+                assign: assignDIDNumber,
+                unassign: removeAssignNumber,
+              }).then((assignOutcome) => {
+                if (assignOutcome === 'failed') {
                   /* Left in the pending store on purpose: the numbers page
                      retries on arrival, so a failure here is a delay rather
                      than a loss. */
@@ -127,7 +131,16 @@ const PaymentModal = ({
                     text: `${didNumber} arrived but could not be assigned to ${intended.name}. It is in Numbers - assign it there.`,
                     type: 'error',
                   });
+                  return;
+                }
+
+                forgetPendingPurchase(didNumber);
+                invalidateNumberLists(queryClient);
+                handleAlert({
+                  text: `${didNumber} is ready and assigned to ${intended.name}.`,
+                  type: 'success',
                 });
+              });
               return;
             }
 

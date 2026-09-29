@@ -52,7 +52,7 @@ export const PRODUCT_NAME: Record<ProductLine, string> = {
    what they are looking at before they read four prices. */
 export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
-  CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
+  CX: 'A contact centre for a team whose job is answering customers, with an AI chat agent from Advanced up.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
   SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
   /* Chat only, on purpose. The voice half of this product has not carried a
@@ -135,6 +135,10 @@ export interface PricingPlan {
   /* Built from the catalogue for a line with no purchasable record yet: sold
      on a quote, never with Buy now. See pricing-fallback.ts. */
   catalogue_only?: boolean;
+  /* Sold through sales even though the price is printed: the card shows the
+     price and offers Talk to sales instead of Buy now. The reference sells
+     its upper Support rungs this way. Needs the plans.sales_led column. */
+  sales_led?: number | boolean | null;
   /* The product-line columns. Absent on every record written before 15 Sep
      2026, so each one has a defined fallback rather than a crash. */
   product_line?: ProductLine | string | null;
@@ -547,11 +551,12 @@ const NO_PRICE_LIST: ProductLine[] = ['AI'];
 /** Does this tab show plan cards and the feature comparison? */
 export const showsPriceList = (product: ProductLine): boolean => !NO_PRICE_LIST.includes(product);
 
-export const pricingTabsFor = (plans: PricingPlan[]): ProductLine[] => {
-  const shown = (plans || []).filter(shownOnPricing);
-  const supportReady = shown.some((plan) => productOf(plan) === 'CX');
-  return PRICING_TABS.map((line) => (line === 'CX' && !supportReady ? 'SUPPORT' : line));
-};
+/* The tabs the public page offers, in order. Contact centre is not one of
+   them and never stands in for Support: new companies buy Support, while the
+   companies already on Contact centre keep it - their plan is on their
+   company record, renews on its own snapshot, and every in-app screen walks
+   PRODUCT_ORDER, which still carries it. */
+export const pricingTabsFor = (_plans: PricingPlan[] = []): ProductLine[] => [...PRICING_TABS];
 
 export const visibleProducts = (plans: PricingPlan[]): ProductLine[] => {
   const shown = (plans || []).filter(shownOnPricing);
@@ -586,12 +591,16 @@ export const initialProduct = (
 ): ProductLine => {
   const available = visibleProducts(plans);
   let asked = productFromSlug(productParam);
-  /* ?product=support names the Support slot, whichever line fills it. */
-  if (asked === 'CX' && !available.includes('CX') && available.includes('SUPPORT')) asked = 'SUPPORT';
+  /* An old ?product=contact-centre link lands on Support, its successor. */
+  if (asked === 'SUPPORT' && !available.includes('SUPPORT') && available.includes('CX')) asked = 'CX';
   if (asked && (!available.length || available.includes(asked))) return asked;
   if (planIdParam) {
     const plan = plans.filter(shownOnPricing).find((p) => p.uuid === planIdParam);
-    if (plan) return productOf(plan);
+    if (plan) {
+      const via = productOf(plan);
+      if (available.includes(via)) return via;
+      if (via === 'SUPPORT' && available.includes('CX')) return 'CX';
+    }
   }
   if (!available.length || available.includes('BUSINESS')) return 'BUSINESS';
   return available[0];
@@ -699,9 +708,15 @@ export const signupHref = (base: string, planUuid: string, isTrial: boolean): st
 export const TALK_TO_SALES_PATH = '/sign-up?planId=custom&isTrial=false';
 
 export type Cta = { label: string; href: string };
+/* A TINYINT, a boolean or a string, depending on the driver and the path. */
+const salesLed = (v: unknown): boolean => v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true';
+
 export const ctasFor = (plan: PricingPlan, cycle: Cycle, base: string): { primary: Cta; trial: Cta | null; note: string | null } => {
   const view = priceView(plan, cycle);
   if (view.kind === 'quote') return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
+  /* A price with no record behind it, or a rung the admin sells through sales:
+     the price stays on the card, the button is Talk to sales. */
+  if (plan.catalogue_only || salesLed(plan.sales_led)) return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
   const days = trialDays(plan);
   const trial = days > 0 ? { label: `Try free for ${days} days`, href: signupHref(base, plan.uuid, true) } : null;
   if (view.kind === 'free') return { primary: { label: 'Get started', href: signupHref(base, plan.uuid, false) }, trial, note: null };

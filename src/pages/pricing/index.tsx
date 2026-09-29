@@ -7,7 +7,7 @@ import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
 import CompareTable from './compare-table';
 import AiAgentBand from './ai-agent-band';
-import { isCatalogueOnly, withCatalogueLines } from '@/lib/pricing-fallback';
+import { hasComparison, withCatalogueLines } from '@/lib/pricing-fallback';
 import './pricing.css';
 import {
   initialProduct,
@@ -324,8 +324,8 @@ const Pricing = () => {
                 </>
               )}
               <div className="h-8" />
-              {/* A catalogue-only line has no records to compare, so it has no table. */}
-              {showsPriceList(product) && !isCatalogueOnly(planData, product) && (
+              {/* A line built from marketing copy alone has nothing honest to compare. */}
+              {showsPriceList(product) && hasComparison(planData, product) && (
                 <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
                   <CompareTable plans={planData} product={product} cycle={cycle} />
                 </div>
