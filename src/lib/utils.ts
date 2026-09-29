@@ -593,14 +593,21 @@ export const makeSipSocketConnection = (token: string, company_uuid?: string) =>
  * notification socket, which must never give up): if the AI service is down we
  * want it to stop retrying instead of hammering it for the whole session.
  */
-export const makeAISocketConnection = (): ReturnType<typeof io> | null => {
+export const makeAISocketConnection = (token?: string): ReturnType<typeof io> | null => {
   const url = String(getEnv().VITE_AI_SOCKET_URL || '').trim();
   if (!url) {
     console.warn('[AI socket] VITE_AI_SOCKET_URL is not set — Copilot will be unavailable.');
     return null;
   }
 
+  // socket-api's handshake 401s a connection with no token query param.
+  if (!token) {
+    console.warn('[AI socket] no auth token available yet - not connecting.');
+    return null;
+  }
+
   const socket = io(url, {
+    query: { token },
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,

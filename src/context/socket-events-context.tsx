@@ -470,6 +470,7 @@ interface SocketEventsType {
   threadsManager: Array<any>;
   setThreadsManager: any;
   typingList: any;
+  contactTypingList: Record<string, boolean>;
   chatPageList: any;
   isFetchingMessages: any;
   hasMessagesTopNextPage: any;
@@ -680,6 +681,7 @@ export const SocketEvents = createContext<SocketEventsType>({
   threadsManager: [],
   setThreadsManager: () => void 0,
   typingList: {},
+  contactTypingList: {},
   chatPageList: {},
   isFetchingMessages: {},
   hasMessagesTopNextPage: {},
@@ -862,6 +864,9 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const [notesList, setNotesList] = useState<any>([]);
   const [folderList, setFolderList] = useState<any>([]);
   const [typingList, setTypingList] = useState<any>({});
+  const [contactTypingList, setContactTypingList] = useState<Record<string, boolean>>({});
+  // Clears a stuck true if no further contact-typing event arrives.
+  const contactTypingTimersRef = useRef<Record<string, number>>({});
   const [chatPageList, setChatPageList] = useState<any>({});
   const [isFetchingMessages, setIsFetchingMessages] = useState<any>({});
   const [hasMessagesTopNextPage, setHasMessagesTopNextPage] = useState<any>({});
@@ -1492,6 +1497,33 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
           }
         });
         getSocketConnection.on('conf-upd', handleConferenceUpdate);
+        // Inbox conversation typing, contact -> agent direction.
+        getSocketConnection.on('contact-typing', (data: any) => {
+          try {
+            if (!data || typeof data !== 'object') return;
+            const { chatId, isTyping } = data;
+            if (!chatId) return;
+            const nowTyping = Boolean(isTyping);
+            setContactTypingList((prev) => {
+              if (Boolean(prev[chatId]) === nowTyping) return prev;
+              return { ...prev, [chatId]: nowTyping };
+            });
+            const existing = contactTypingTimersRef.current[chatId];
+            if (existing) window.clearTimeout(existing);
+            if (nowTyping) {
+              contactTypingTimersRef.current[chatId] = window.setTimeout(() => {
+                delete contactTypingTimersRef.current[chatId];
+                setContactTypingList((prev) =>
+                  prev[chatId] ? { ...prev, [chatId]: false } : prev,
+                );
+              }, 8000);
+            } else {
+              delete contactTypingTimersRef.current[chatId];
+            }
+          } catch (error) {
+            console.error('Error in contact-typing listener:', error);
+          }
+        });
         getSocketConnection.on('sms-notification', (data: any) => {
           if (isDisconnecting) return;
           setSmsUnreadCountArray((prev) => {
@@ -4817,6 +4849,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         threadsManager,
         setThreadsManager,
         typingList,
+        contactTypingList,
         chatPageList,
         isFetchingMessages,
         hasMessagesTopNextPage,

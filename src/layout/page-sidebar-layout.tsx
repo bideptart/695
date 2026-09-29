@@ -10,6 +10,8 @@ const PageSidebarLayout = ({
   isTab = true,
   headerCustomClass = '',
   fullHeightOnMobile = false,
+  fillWidth = false,
+  showCollapseButton = true,
 }: {
   title?: string;
   headerCustomClass?: string;
@@ -18,6 +20,10 @@ const PageSidebarLayout = ({
   action?: any;
   isTab?: boolean;
   fullHeightOnMobile?: boolean;
+  // Fill the container instead of a fixed width - the chat nav needs this.
+  fillWidth?: boolean;
+  // The chat nav supplies its own collapse control.
+  showCollapseButton?: boolean;
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -57,6 +63,8 @@ const PageSidebarLayout = ({
                 : 'border-r border-gray-200 ',
         collapsed
           ? 'w-[0rem] min-w-[0rem]'
+          : fillWidth
+            ? 'w-full min-w-0 max-w-full'
           : isTab
             ? 'w-full min-w-0 lg:min-w-[19rem] lg:max-w-[19rem] xl:min-w-[22rem] xl:max-w-[22rem]'
             : title === 'Reports'
@@ -68,6 +76,7 @@ const PageSidebarLayout = ({
                   : 'md:min-w-[16rem] md:max-w-[16rem] w-full xs:max-h-32 md:max-h-full',
       )}
     >
+      {showCollapseButton && (
       <button
         onClick={() => setCollapsed(!collapsed)}
         className={cn(
@@ -86,6 +95,7 @@ const PageSidebarLayout = ({
           )}
         />
       </button>
+      )}
 
       <div className={cn('flex flex-col', fullHeightOnMobile ? 'h-full' : 'h-auto sm:h-full')}>
         {(title || action) && (
