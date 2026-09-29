@@ -1,4 +1,6 @@
+import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
+import { useDialpad } from '@/hooks/use-dialpad';
 import AddParticipant from './add-participant';
 import './console.css';
 import './console-incall.css';
@@ -26,10 +28,25 @@ const AddParticipantEmbed = ({
 }: {
   session: DialpadSession | null;
   onClose: () => void;
-}) => (
-  <div className="mcm-console mcm-console-embed">
-    <AddParticipant session={session} onClose={onClose} />
-  </div>
-);
+}) => {
+  const dialpad = useDialpad();
+  return (
+    <div className="mcm-console mcm-console-embed">
+      <AddParticipant
+        session={session}
+        onClose={onClose}
+        onDialAndJoin={(target, name) => {
+          /* The overlay has nowhere that outlives its own ringing screen to
+             hold an automatic join (the console does - use-join-calls.ts), so
+             here the call is placed and the overlay's Merge finishes it. Said
+             plainly rather than promising a join that would not happen. */
+          dialpad.handleTransfer('speak_first', target);
+          toast.info(`Calling ${name}. When they answer, press Merge to join the calls.`);
+          onClose();
+        }}
+      />
+    </div>
+  );
+};
 
 export default AddParticipantEmbed;

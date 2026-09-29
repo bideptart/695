@@ -545,6 +545,23 @@ const StageColumn = ({
     refetchOnWindowFocus: false,
   });
 
+  /* Add-and-join, and one-press merge. Lives here, above every early return,
+     because the stage swaps to its dialing screen while the second call rings
+     and anything held lower down is thrown away - see use-join-calls.ts. */
+  const joinCalls = useJoinCalls({
+    session,
+    dialpad,
+    socketEventsManager,
+    conferenceOwner: String(
+      user?.user_info?.extension || (user as any)?.sip_credentials?.extension || '',
+    ).trim(),
+  });
+  const joiningLine = joinCalls.job
+    ? joinCalls.job.kind === 'add' && joinCalls.job.phase === 'calling'
+      ? `Calling ${joinCalls.job.name}. When they answer, press Merge into one call to join them.`
+      : 'Joining your calls into one…'
+    : null;
+
   // same resolution order the dialpad's maxi side panel uses
   const scriptId = String(
     session?.queueMetaData?.response?.script ||
@@ -705,6 +722,15 @@ const StageColumn = ({
      what "connected" means. A control that is live on one button and dead on
      the next is how a bar stops being trustworthy. */
   const isCallConnected = Boolean(session) && state === 'active';
+  const mergeNow = () => {
+    const others = liveSessions.filter((s) => s.id !== session?.id);
+    if (others.length === 1) {
+      setPanel(null);
+      joinCalls.startMerge(others[0], others[0].remoteNumber || 'the other call');
+      return;
+    }
+    setPanel('merge');
+  };
   const sessionStrip = (
     <SessionStrip
       sessions={liveSessions}
@@ -1169,6 +1195,12 @@ const StageColumn = ({
         <div className="stage-inner">
           {sessionStrip}
           <CallerBlock session={session} state={state} secs={secs} />
+          {joiningLine ? (
+            <div className="console-add-progress">
+              <span className="dot amber pulsing" />
+              <span>{joiningLine}</span>
+            </div>
+          ) : null}
           <EnrichmentTicker
             title={
               state === 'incoming' ? 'Enriching before you answer' : 'Resolving who you are calling'
@@ -1449,24 +1481,25 @@ const StageColumn = ({
               sub-panel below: adding a person to a live call is a primary act
               and it needs to sit beside the call it is changing. */}
           {panel === 'add-user' ? (
-            <AddParticipant session={session} onClose={() => setPanel(null)} />
+            <AddParticipant
+              session={session}
+              onClose={() => setPanel(null)}
+              onDialAndJoin={(target, name) => {
+                /* The panel closes the moment the call is placed: a keypad left
+                   open under a ringing call pushed the merge off the screen. */
+                setPanel(null);
+                joinCalls.startAdd(target, name);
+              }}
+            />
           ) : null}
 
-          {/* Two separate calls and no conference yet. The agent has to merge
-              them and nothing on screen said so, which is most of why "add
-              another call" felt broken. Announced here until V14 makes Add
-              dial straight into the live call. */}
-          {liveSessions.length >= 2 && !session?.conferenceData ? (
-            <div className="card card-pad console-two-call-prompt">
-              <span style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
-                You have <b>{liveSessions.length} separate calls</b>. They cannot hear each other
-                yet.
-              </span>
-              <button type="button" className="btn primary" onClick={() => setPanel('merge')}>
-                <Ic n="merge" />
-                Merge into one call
+          {joinCalls.failed ? (
+            <p className="console-add-fail" style={{ display: 'flex', gap: 8 }}>
+              <span style={{ flex: 1 }}>{joinCalls.failed}</span>
+              <button type="button" className="thumb" onClick={joinCalls.clearFailed} aria-label="Dismiss">
+                <Ic n="x" size={13} />
               </button>
-            </div>
+            </p>
           ) : null}
 
           {/* The overflow sheet. Rows rather than tiles, because each of these
@@ -1527,7 +1560,7 @@ const StageColumn = ({
                 hint="Joins your separate calls so everyone hears each other"
                 disabled={liveSessions.length < 2}
                 disabledHint="Needs a second call before there is anything to merge"
-                onClick={() => setPanel('merge')}
+                onClick={mergeNow}
               />
               <MoreRow
                 icon="users"

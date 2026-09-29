@@ -41,9 +41,15 @@ const sanitizeNumber = (v: string) => String(v || '').replace(/[^0-9*#+]/g, '').
 const AddParticipant = ({
   session,
   onClose,
+  onDialAndJoin,
 }: {
   session: DialpadSession | null;
   onClose: () => void;
+  /* Place the call and join them when they answer. Owned by the stage, not by
+     this panel: the stage shows its dialing screen while the new call rings,
+     which unmounts this component, so a pending add held here was lost every
+     time and the person was never joined - see use-join-calls.ts. */
+  onDialAndJoin: (target: string, name: string) => void;
 }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();

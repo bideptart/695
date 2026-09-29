@@ -337,6 +337,8 @@ interface DialpadContextType {
   ensureSessionContactInfo: (session: DialpadSession | null) => Promise<any | null>;
   refreshSessionContactInfo: (sessionId: string, contactInfo: any) => void;
   updateConferenceDataBySipCallIds: (conferenceData: any) => void;
+  // The calls a merge was just sent for, so the switch's first update can find them.
+  expectConference: (sessionIds: string[]) => void;
   toggleRecordingCall: (sessionId: string) => void;
   sendDtmf: (sessionId: string, tone: string) => void;
   patchSessionAiInfo: (sessionId: string, aiInfo: DialpadSessionAiInfo | null) => void;
@@ -407,6 +409,7 @@ export const DialpadContext = createContext<DialpadContextType>({
   ensureSessionContactInfo: EMPTY_NULL_ASYNC_FN,
   refreshSessionContactInfo: EMPTY_FN,
   updateConferenceDataBySipCallIds: EMPTY_FN,
+  expectConference: EMPTY_FN,
   toggleRecordingCall: EMPTY_FN,
   sendDtmf: EMPTY_FN,
   patchSessionAiInfo: EMPTY_FN,
@@ -3729,10 +3732,28 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
+  const pendingConferenceRef = useRef<{ sessionIds: string[]; at: number } | null>(null);
+  const expectConference = useCallback((sessionIds: string[]) => {
+    pendingConferenceRef.current = { sessionIds: sessionIds.filter(Boolean), at: Date.now() };
+  }, []);
+
   const updateConferenceDataBySipCallIds = useCallback((conferenceData: any) => {
     setSessions((prev) => {
       let hasChanges = false;
       const nextSessions: Record<string, DialpadSession> = { ...prev };
+
+      const legMatches = (s: DialpadSession) =>
+        [s.liveCallData?.call_uuid, s.liveCallData?.b_leg_uuid, s.liveCallData?.uuid]
+          .map((v) => String(v || '').trim().toLowerCase())
+          .some((v) => v && conferenceLegIds.has(v));
+      const anyMatch = Object.values(prev).some((s) => {
+        const id = String(
+          s.conferenceData?.conference_id || s.conferenceData?.conferenceId || '',
+        )
+          .trim()
+          .toLowerCase();
+        return (normalizedConferenceId && id === normalizedConferenceId) || legMatches(s);
+      });
 
       Object.entries(prev).forEach(([sessionId, currentSession]) => {
         const live = currentSession.liveCallData;
@@ -4088,6 +4109,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         ensureSessionContactInfo,
         refreshSessionContactInfo,
         updateConferenceDataBySipCallIds,
+        expectConference,
         toggleRecordingCall,
         sendDtmf,
         patchSessionAiInfo,
