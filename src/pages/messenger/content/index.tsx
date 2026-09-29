@@ -6,6 +6,7 @@ import WhatsappContent from './whatsapp-content';
 import WebsiteContent from './website-content';
 import CaptainContent from './captain-content';
 import AllChannelsContent from './all-channels-content';
+import SmsContent from './sms-content';
 import NotFound from '@/assets/images/not-found-img.svg';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { canUseOmniChannel } from '../omni-permissions';
@@ -14,7 +15,7 @@ const Content = forwardRef<
   any,
   {
     selectedChat?: any;
-    chatType?: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'all_channels';
+    chatType?: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'sms' | 'all_channels';
     selectedChannelType?: any;
     onBackToList?: () => void;
   }
@@ -62,6 +63,11 @@ const Content = forwardRef<
       )}
       {chatType === 'captain' && selectedChat && (
         <CaptainContent selectedChat={selectedChat} onBackToList={onBackToList} />
+      )}
+      {/* selectedChat is cleared one render after a tab switch; only an SMS row
+          carries `inbox` + `inbox_id`, so never hand this pane another tab's chat. */}
+      {chatType === 'sms' && selectedChat?.inbox && selectedChat?.inbox_id && (
+        <SmsContent selectedChat={selectedChat} onBackToList={onBackToList} />
       )}
       {chatType === 'all_channels' && selectedChat && (
         <AllChannelsContent selectedChat={selectedChat} onBackToList={onBackToList} />

@@ -297,6 +297,9 @@ const WhatsappProviderStep = lazy(() => import('@/pages/channels/inboxes/whatsap
 const WhatsappCloudStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-cloud-step'));
 const WhatsappInfobipStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-infobip-step'));
 const WhatsappTwilioStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-twilio-step'));
+const SmsProviderStep = lazy(() => import('@/pages/channels/inboxes/sms-provider-step'));
+const SmsNumbersStep = lazy(() => import('@/pages/channels/inboxes/sms-numbers-step'));
+const SmsTwilioStep = lazy(() => import('@/pages/channels/inboxes/sms-twilio-step'));
 const TelegramStep = lazy(() => import('@/pages/channels/inboxes/telegram-step'));
 const WebsiteStep = lazy(() => import('@/pages/channels/inboxes/website-step'));
 const EmailStep = lazy(() => import('@/pages/channels/inboxes/email-step'));
@@ -527,6 +530,9 @@ export const router = createBrowserRouter([
               { path: 'new/whatsapp/cloud', id: 'inboxes-new-whatsapp-cloud', element: <WhatsappCloudStep /> },
               { path: 'new/whatsapp/infobip', id: 'inboxes-new-whatsapp-infobip', element: <WhatsappInfobipStep /> },
               { path: 'new/whatsapp/twilio', id: 'inboxes-new-whatsapp-twilio', element: <WhatsappTwilioStep /> },
+              { path: 'new/sms', id: 'inboxes-new-sms', element: <SmsProviderStep /> },
+              { path: 'new/sms/numbers', id: 'inboxes-new-sms-numbers', element: <SmsNumbersStep /> },
+              { path: 'new/sms/twilio', id: 'inboxes-new-sms-twilio', element: <SmsTwilioStep /> },
               { path: 'new/telegram', id: 'inboxes-new-telegram', element: <TelegramStep /> },
               { path: 'new/website', id: 'inboxes-new-website', element: <WebsiteStep /> },
               { path: 'new/email/:provider?', id: 'inboxes-new-email', element: <EmailStep /> },

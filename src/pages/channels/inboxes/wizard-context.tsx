@@ -44,6 +44,10 @@ export const EMPTY_TWILIO_FIELDS: TwilioWhatsappFields = {
 
 export type WhatsappProvider = 'cloud' | 'twilio' | 'infobip';
 
+/** SMS inbox provider, picked on sms-provider-step.tsx. `numbers` = one of the
+ * company's own DIDs (Channel::Sms provider "mcm", sent through default-api). */
+export type SmsProvider = 'numbers' | 'twilio';
+
 interface WizardContextValue {
   draft: AddInboxDraft;
   setDraft: React.Dispatch<React.SetStateAction<AddInboxDraft>>;
@@ -52,6 +56,9 @@ interface WizardContextValue {
 
   selectedProvider: WhatsappProvider | null;
   setSelectedProvider: (p: WhatsappProvider | null) => void;
+
+  smsProvider: SmsProvider | null;
+  setSmsProvider: (p: SmsProvider | null) => void;
 
   twilioFields: TwilioWhatsappFields;
   setTwilioFields: React.Dispatch<React.SetStateAction<TwilioWhatsappFields>>;
@@ -70,6 +77,7 @@ const WizardContext = createContext<WizardContextValue | null>(null);
 export const WizardProvider = ({ children }: { children: ReactNode }) => {
   const [draft, setDraft] = useState<AddInboxDraft>(EMPTY_DRAFT);
   const [selectedProvider, setSelectedProvider] = useState<WhatsappProvider | null>(null);
+  const [smsProvider, setSmsProvider] = useState<SmsProvider | null>(null);
   const [twilioFields, setTwilioFields] = useState<TwilioWhatsappFields>(EMPTY_TWILIO_FIELDS);
   const [createdInbox, setCreatedInbox] = useState<Inbox | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,6 +90,7 @@ export const WizardProvider = ({ children }: { children: ReactNode }) => {
   const resetDraft = useCallback(() => {
     setDraft(EMPTY_DRAFT);
     setSelectedProvider(null);
+    setSmsProvider(null);
     setTwilioFields(EMPTY_TWILIO_FIELDS);
     setCreatedInbox(null);
     setIsSubmitting(false);
@@ -96,6 +105,8 @@ export const WizardProvider = ({ children }: { children: ReactNode }) => {
       resetDraft,
       selectedProvider,
       setSelectedProvider,
+      smsProvider,
+      setSmsProvider,
       twilioFields,
       setTwilioFields,
       createdInbox,
@@ -110,6 +121,7 @@ export const WizardProvider = ({ children }: { children: ReactNode }) => {
       setChannelField,
       resetDraft,
       selectedProvider,
+      smsProvider,
       twilioFields,
       createdInbox,
       isSubmitting,
