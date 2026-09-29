@@ -4212,3 +4212,35 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+
+export const getSmsTemplateList = (data?: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_LIST.METHOD,
+    url: routes.SMS_TEMPLATE_LIST.URL,
+    data,
+  });
+};
+
+export const createSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_CREATE.METHOD,
+    url: routes.SMS_TEMPLATE_CREATE.URL,
+    data,
+  });
+};
+
+export const updateSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_UPDATE.METHOD,
+    url: routes.SMS_TEMPLATE_UPDATE.URL,
+    data,
+  });
+};
+
+export const deleteSmsTemplate = (data: { id: string }) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_DELETE.METHOD,
+    url: routes.SMS_TEMPLATE_DELETE.URL,
+    data,
+  });
+};

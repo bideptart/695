@@ -20,7 +20,6 @@ import {
   sendOtpForSignUPQuiet,
   signup,
   signupOnTrial,
-  resumeSignupPayment,
   validateAccountQuiet,
   verifyOtpQuiet,
 } from '@/services/api';
@@ -35,9 +34,8 @@ import callerJasonPhoto from '@/assets/images/welcome/caller-jason.jpg';
 import callerAmaraPhoto from '@/assets/images/welcome/caller-amara.jpg';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { getDeviceId, getEnv, handleAlert, PAYMENT_REQUIRED_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
+import { getDeviceId, getEnv, handleAlert } from '@/lib/utils';
 import countryListJson from '@/lib/countries.json';
-import { chooseSignupTimezone, readBrowserZone, withPstOption } from '@/lib/campaign-timezone';
 import LogoIcon from '@/assets/images/LogoIcon.svg';
 import packageJson from '../../../package.json';
 import {
@@ -45,11 +43,8 @@ import {
   CYCLE_TO_DURATION,
   EXISTS_COPY,
   FLOW_STORAGE_KEY,
-  GOOGLE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS,
-  PROVISION_POLL_MS,
-  signupStatusQueryKey,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS,
@@ -57,7 +52,6 @@ import {
   type AccountForm,
   type BillingCycle,
   type ExistsReason,
-  type IncompleteSignupResume,
   type PlanRow,
   type SignupStatus,
   type StartPath,
@@ -72,7 +66,6 @@ import {
   countdownLabel,
   detailsProblems,
   existsReason,
-  fieldProblem,
   identifyCheckPayload,
   identifyProblem,
   isGateStep,
@@ -93,7 +86,6 @@ import {
   provisionState,
   railIndexFor,
   requestErrorText,
-  resolveGoogleSignupHandoff,
   restoreFlow,
   resumeStep,
   safeStep,
@@ -103,8 +95,6 @@ import {
   secondsLeft,
   serializeFlow,
   signupPayload,
-  splitName,
-  stepAfterPlanPicked,
   stepFromParam,
   stepsFor,
   subtotal,
@@ -117,11 +107,6 @@ import {
   effectivePath,
   cyclesFor,
   withStep,
-  PRICING_HANDOFF_STORAGE_KEY,
-  parsePricingHandoff,
-  INCOMPLETE_SIGNUP_STORAGE_KEY,
-  parseIncompleteSignup,
-  readIncompleteSignupPayload,
 } from '@/lib/get-started-flow';
 import './get-started.css';
 
@@ -183,76 +168,6 @@ const readSavedFlow = () => {
   }
 };
 
-/** Login wrote google_signup after SSO_NEW_USER; take it once if we are still at the gate. */
-const readGoogleHandoff = (savedStep: StartStep | null | undefined) => {
-  try {
-    const raw = sessionStorage.getItem(GOOGLE_SIGNUP_STORAGE_KEY);
-    const handoff = resolveGoogleSignupHandoff(raw, savedStep);
-    if (handoff) sessionStorage.removeItem(GOOGLE_SIGNUP_STORAGE_KEY);
-    return handoff;
-  } catch {
-    return null;
-  }
-};
-
-/** Identity parked while the customer picks a plan on /pricing. */
-const readPricingHandoff = () => {
-  try {
-    return parsePricingHandoff(sessionStorage.getItem(PRICING_HANDOFF_STORAGE_KEY));
-  } catch {
-    return null;
-  }
-};
-
-const savePricingHandoff = (handoff: { email: string; name?: string; credential?: string }) => {
-  try {
-    sessionStorage.setItem(
-      PRICING_HANDOFF_STORAGE_KEY,
-      JSON.stringify({
-        email: handoff.email,
-        name: handoff.name || '',
-        credential: handoff.credential || '',
-      }),
-    );
-  } catch {
-    /* private mode */
-  }
-};
-
-const clearPricingHandoff = () => {
-  try {
-    sessionStorage.removeItem(PRICING_HANDOFF_STORAGE_KEY);
-  } catch {
-    /* private mode */
-  }
-};
-
-const readStoredIncompleteSignup = (): IncompleteSignupResume | null => {
-  try {
-    const raw = sessionStorage.getItem(INCOMPLETE_SIGNUP_STORAGE_KEY);
-    if (!raw) return null;
-    return parseIncompleteSignup(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-};
-
-const saveIncompleteSignup = (inc: IncompleteSignupResume) => {
-  try {
-    sessionStorage.setItem(INCOMPLETE_SIGNUP_STORAGE_KEY, JSON.stringify(inc));
-  } catch {
-    /* private mode */
-  }
-};
-
-const clearIncompleteSignup = () => {
-  try {
-    sessionStorage.removeItem(INCOMPLETE_SIGNUP_STORAGE_KEY);
-  } catch {
-    /* private mode */
-  }
-};
-
 /** Put the cursor in a form field by name, once the screen has drawn it. */
 const focusField = (name: string, mode: 'plain' | 'select' | 'end' = 'plain') =>
   window.setTimeout(() => {
@@ -274,25 +189,13 @@ const GetStarted = () => {
   const { mainSiteInfo } = useOrganization();
   const planIdParam = String(params.get('planId') || '');
   const saved = useRef(readSavedFlow()).current;
-  const googleHandoff = useRef(readGoogleHandoff(saved?.step)).current;
-  const pricingHandoff = useRef(readPricingHandoff()).current;
-  const storedIncomplete = useRef(readStoredIncompleteSignup()).current;
-  /* Returning from /pricing with a plan: resume details. Fresh Google from login
-     without a plan yet is sent to pricing (see continueAfterIdentity).
-     Incomplete unpaid signup resumes on payment with the plan already chosen. */
-  const resumeAfterPricing = Boolean(planIdParam && (pricingHandoff || saved?.verifiedEmail));
-  const identityHandoff = pricingHandoff || googleHandoff;
-  const linkPath: StartPath = params.has('isTrial')
-    ? pathFromParams(params.get('isTrial'))
-    : storedIncomplete?.is_trial
-      ? 'trial'
-      : saved?.path || 'buy';
+  const linkPath: StartPath = params.has('isTrial') ? pathFromParams(params.get('isTrial')) : saved?.path || 'buy';
 
   const { data: plans = [], isPending: plansPending } = useGetPlans();
   /* Every plan the super-admin publishes with a real price is sellable here;
      a plan whose price rows are nonsense is left to sales (planSellable). */
   const buyable: PlanRow[] = useMemo(() => (plans as PlanRow[]).filter((p) => planSellable(p)), [plans]);
-  const [planUuid, setPlanUuid] = useState(planIdParam || storedIncomplete?.plan_uuid || saved?.planUuid || '');
+  const [planUuid, setPlanUuid] = useState(planIdParam || saved?.planUuid || '');
   /* The linked plan wins only when the flow can sell it; otherwise the first
      sellable plan (choosePlan), and the note under the heading says so. */
   const plan: PlanRow | null = useMemo(() => choosePlan(plans as PlanRow[], planUuid, linkPath), [plans, planUuid, linkPath]);
@@ -300,67 +203,12 @@ const GetStarted = () => {
   const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
 
   const stepParam = stepFromParam(params.get('step'));
-  const [step, setStepRaw] = useState<StartStep>(() => {
-    if (storedIncomplete) return 'payment';
-    if (resumeAfterPricing) return stepAfterPlanPicked();
-    if (googleHandoff && !planIdParam) return 'welcome';
-    return saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome';
-  });
-  const [form, setForm] = useState<AccountForm>(() => {
-    if (storedIncomplete) return formFromIncompleteSignup(storedIncomplete);
-    const base = saved?.form ? { ...EMPTY_FORM, ...saved.form } : { ...EMPTY_FORM };
-    if (!identityHandoff) return base;
-    const names = splitName(identityHandoff.name);
-    return {
-      ...base,
-      email: identityHandoff.email || base.email,
-      first_name: names.first_name || base.first_name,
-      last_name: names.last_name || base.last_name,
-    };
-  });
-  const [incompleteResume, setIncompleteResume] = useState<IncompleteSignupResume | null>(
-    () => storedIncomplete,
-  );
+  const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome');
+  const [form, setForm] = useState<AccountForm>(saved?.form ? { ...EMPTY_FORM, ...saved.form } : EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AccountField, string>>>({});
-  const formRef = useRef(form);
-  formRef.current = form;
-  /* Phone is auto-filled with the dialling code, so live checks wait until
-     the person has focused that box. Other fields validate after typing. */
-  const touchedFields = useRef<Partial<Record<AccountField, boolean>>>({});
-  const fieldValidateTimers = useRef<Partial<Record<AccountField, ReturnType<typeof setTimeout>>>>({});
-  useEffect(() => () => {
-    Object.values(fieldValidateTimers.current).forEach((id) => id && clearTimeout(id));
-  }, []);
-  const set = <K extends keyof AccountForm>(
-    key: K,
-    value: AccountForm[K],
-    opts?: { live?: boolean },
-  ) => {
-    const field = key as AccountField;
-    setForm((f) => {
-      const next = { ...f, [key]: value };
-      formRef.current = next;
-      return next;
-    });
-    /* Clear the old error immediately so it does not stick while they type. */
-    setFieldErrors((e) => (e[field] ? { ...e, [field]: undefined } : e));
-    const prior = fieldValidateTimers.current[field];
-    if (prior) clearTimeout(prior);
-    /* Programmatic fills (country → dialling code) and untouched phone skip live checks. */
-    const allowLive =
-      opts?.live !== false && (field !== 'phone' || Boolean(touchedFields.current.phone));
-    if (!allowLive) return;
-    fieldValidateTimers.current[field] = setTimeout(() => {
-      const msg = fieldProblem(formRef.current, field, { requirePresence: false });
-      setFieldErrors((e) => {
-        if (!msg && !e[field]) return e;
-        if (msg === e[field]) return e;
-        return { ...e, [field]: msg || undefined };
-      });
-    }, 800);
-  };
-  const touchField = (field: AccountField) => {
-    touchedFields.current[field] = true;
+  const set = <K extends keyof AccountForm>(key: K, value: AccountForm[K]) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setFieldErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
   const [captchaToken, setCaptchaToken] = useState('');
   /* A human-check token is single-use at the verifier and dies after five
@@ -407,16 +255,12 @@ const GetStarted = () => {
   const [otpError, setOtpError] = useState('');
   const [resentNote, setResentNote] = useState('');
   const [resendAt, setResendAt] = useState(0);
-  const [verifiedEmail, setVerifiedEmail] = useState(
-    () => storedIncomplete?.email || identityHandoff?.email || saved?.verifiedEmail || '',
-  );
+  const [verifiedEmail, setVerifiedEmail] = useState(saved?.verifiedEmail || '');
   /* Set only when the account step was reached via "Continue with Google":
      the email is already Google-verified, so the code step is skipped, and
      this rides along on the final sign-up call as proof of identity. */
-  const [googleCredential, setGoogleCredential] = useState(() => identityHandoff?.credential || '');
-  const [googleNote, setGoogleNote] = useState(() =>
-    identityHandoff?.credential ? 'Verified with Google - just a few more details.' : identityHandoff ? 'Email verified - just a few more details.' : '',
-  );
+  const [googleCredential, setGoogleCredential] = useState('');
+  const [googleNote, setGoogleNote] = useState('');
   /* Google's own button takes a pixel width, not a percentage; this tracks
      the wrapper so it fills the card on every screen size instead of the
      library's fixed default. */
@@ -426,23 +270,11 @@ const GetStarted = () => {
     if (step !== 'welcome') return;
     const el = googleBtnWrapRef.current;
     if (!el) return;
-    /* The viewport is the second bound on purpose. The wrapper clips the
-       button, so on the way down its own width is the honest number, but a
-       resize can land between the browser laying out the page and the button
-       being redrawn - and a button briefly wider than the screen pushes a
-       centred card off both edges. 200px is Google's own lower limit. */
-    const measure = () => {
-      const available = Math.min(el.clientWidth, document.documentElement.clientWidth - 32);
-      setGoogleBtnWidth(Math.max(200, Math.min(400, Math.round(available))));
-    };
+    const measure = () => setGoogleBtnWidth(Math.max(220, Math.min(400, Math.round(el.clientWidth))));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    window.addEventListener('resize', measure);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', measure);
-    };
+    return () => ro.disconnect();
   }, [step]);
   const [team, setTeam] = useState<Record<string, string>>(saved?.team || { size: TEAM_SIZES[1], use: TEAM_USES[0], today: TEAM_TODAY[0] });
   const [cycle, setCycle] = useState<BillingCycle>(saved?.cycle || 'YEARLY');
@@ -464,67 +296,14 @@ const GetStarted = () => {
     const search = withStep(params.toString(), next);
     if (search !== window.location.search) navigate({ pathname: window.location.pathname, search });
   };
-
-  /** Jump straight to payment with the existing incomplete account + plan. */
-  const applyIncompleteResume = (inc: IncompleteSignupResume, note?: string) => {
-    saveIncompleteSignup(inc);
-    setIncompleteResume(inc);
-    setForm(formFromIncompleteSignup(inc));
-    setPlanUuid(inc.plan_uuid);
-    setVerifiedEmail(inc.email);
-    if (inc.licenses) setSeats(inc.licenses);
-    if (inc.token) {
-      setResult({
-        token: inc.token,
-        auth: {
-          uuid: inc.uuid,
-          company_uuid: inc.company_uuid,
-          plan_uuid: inc.plan_uuid,
-          email: inc.email,
-          first_name: inc.first_name,
-          last_name: inc.last_name,
-        },
-        signup_payment_incomplete: true,
-      });
-      try {
-        localStorage.setItem(SESSION_NAME, inc.token);
-        localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
-      } catch {
-        /* private mode */
-      }
-    }
-    handleAlert({
-      text: note || 'Finish payment to open your account. Your plan and details are already saved.',
-      type: 'error',
-    });
-    setStep('payment');
-  };
-
   /* Back or Forward changed the address: show the step it names, or the
      nearest one that is safe to show. */
   useEffect(() => {
-    /* Pricing → get-started with a Google handoff lands on account with no
-       ?step= yet. Do not yank that back to welcome. */
-    if (!stepParam && step !== 'welcome' && verifiedEmail) return;
-    if (!stepParam && incompleteResume) return;
     const target = stepParam || 'welcome';
     if (target === step) return;
     toast.dismiss();
-    setStepRaw(safeStep(target, {
-      verifiedEmail,
-      token: String(result?.token || ''),
-      incompletePayment: Boolean(incompleteResume),
-    }));
+    setStepRaw(safeStep(target, { verifiedEmail, token: String(result?.token || '') }));
   }, [stepParam]);
-  /* Put the post-pricing resume step in the address so Back/Forward stay honest. */
-  useEffect(() => {
-    if (!resumeAfterPricing) return;
-    clearPricingHandoff();
-    const search = withStep(params.toString(), stepAfterPlanPicked());
-    if (search === window.location.search) return;
-    navigate({ pathname: window.location.pathname, search }, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount after Pricing
-  }, []);
   const [companyHint, setCompanyHint] = useState('');
   const [polls, setPolls] = useState(0);
   const [status, setStatus] = useState<SignupStatus | null>(null);
@@ -569,36 +348,20 @@ const GetStarted = () => {
     [form.company_country, form.company_state],
   );
   const prevCountry = useRef(form.company_country);
-  /* Zones for the country, plus America/Los_Angeles when that is the fallback default. */
-  const zonesForCountry = useMemo(() => {
-    const base =
-      (countryListJson as any[])?.find((c) => c?.isoCode === form.company_country)?.timezones || [];
-    const chosen = chooseSignupTimezone({
-      browserZone: readBrowserZone(),
-      zones: base.map((z: { zoneName: string }) => z.zoneName),
-    });
-    return withPstOption(base, chosen);
-  }, [form.company_country]);
   useEffect(() => {
+    const zones = (countryListJson as any[])?.find((c) => c?.isoCode === form.company_country)?.timezones || [];
     const changed = prevCountry.current !== form.company_country;
     const oldCode = Country.getCountryByCode(prevCountry.current)?.phonecode;
     const newCode = Country.getCountryByCode(form.company_country)?.phonecode;
     prevCountry.current = form.company_country;
-    if (changed || !form.timezone) {
-      const chosen = chooseSignupTimezone({
-        browserZone: readBrowserZone(),
-        zones: zonesForCountry.map((z: { zoneName: string }) => z.zoneName),
-      });
-      set('timezone', chosen);
-    }
+    if (changed || !form.timezone) set('timezone', zones[0]?.zoneName || '');
     if (changed) {
       /* A restored form keeps its state and city; only a real change clears them. */
-      set('company_state', '', { live: false });
-      set('company_city', '', { live: false });
+      set('company_state', '');
+      set('company_city', '');
     }
-    /* The dialling code is filled in and follows the country; typed digits are kept.
-       Do not live-validate: the prefix alone is shorter than a real mobile. */
-    set('phone', phoneWithPrefix(form.phone, changed ? oldCode : newCode, newCode), { live: false });
+    /* The dialling code is filled in and follows the country; typed digits are kept. */
+    set('phone', phoneWithPrefix(form.phone, changed ? oldCode : newCode, newCode));
   }, [form.company_country]);
   const phoneCode = Country.getCountryByCode(form.company_country)?.phonecode;
 
@@ -665,39 +428,12 @@ const GetStarted = () => {
   };
 
   /* "Continue with Google" on the welcome gate. A NEW identity (SSO_NEW_USER)
-     is proved here, then sent to /pricing to pick a plan; get-started resumes
-     on details when Pricing returns with planId. Existing Google accounts go
-     to the sign-in page. */
-  const continueAfterIdentity = (opts: { email: string; name?: string; credential?: string }) => {
-    const email = String(opts.email || '').trim();
-    if (!email) return;
-    setVerifiedEmail(email);
-    if (opts.credential) {
-      setGoogleCredential(opts.credential);
-      setGoogleNote('Verified with Google - pick a plan to continue.');
-    } else {
-      setGoogleNote('Email verified - pick a plan to continue.');
-    }
-    savePricingHandoff({
-      email,
-      name: opts.name || `${form.first_name} ${form.last_name}`.trim(),
-      credential: opts.credential || googleCredentialRef.current || '',
-    });
-    navigate('/pricing');
-  };
-
-  /* Login (or a stale google_signup) landed here without a plan — send them to
-     the real Pricing page the same way email verify does. */
-  useEffect(() => {
-    if (!googleHandoff || planIdParam) return;
-    continueAfterIdentity({
-      email: googleHandoff.email,
-      name: googleHandoff.name,
-      credential: googleHandoff.credential,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
-  }, []);
-
+     is exactly this flow's job: the email is already Google-verified, so it
+     is carried straight into the account form and the code step is skipped.
+     An identity that already has an account is not signed in from here - this
+     screen is for new customers - it is handed off to the sign-in page instead,
+     where the same Google button completes the sign-in properly (including the
+     plan/payment branching that page already handles). */
   const googleCredentialRef = useRef('');
   const { mutate: mutateGoogleLogin, isPending: googleChecking } = useMutation({
     mutationFn: googleLogin,
@@ -709,19 +445,14 @@ const GetStarted = () => {
       const data = error?.response?.data;
       if (data?.code === 'SSO_NEW_USER') {
         const email = String(data?.email || '').trim();
-        const name = String(data?.name || '').trim();
-        const [first, ...rest] = name.split(/\s+/).filter(Boolean);
-        setForm((f) => ({
-          ...f,
-          email: email || f.email,
-          first_name: first || f.first_name,
-          last_name: rest.join(' ') || f.last_name,
-        }));
-        continueAfterIdentity({
-          email,
-          name,
-          credential: googleCredentialRef.current,
-        });
+        const [first, ...rest] = String(data?.name || '').trim().split(/\s+/).filter(Boolean);
+        setGoogleCredential(googleCredentialRef.current);
+        setForm((f) => ({ ...f, email: email || f.email, first_name: first || f.first_name, last_name: rest.join(' ') || f.last_name }));
+        if (email) setVerifiedEmail(email);
+        setGoogleNote('Verified with Google - just a few more details.');
+        /* Google has already proved the address, so the pop-up has nothing
+           left to ask: straight to the details screen. */
+        setStep('account');
         return;
       }
       handleAlert({ text: errorText(error, 'Google sign-in failed.'), type: 'error' });
@@ -734,13 +465,7 @@ const GetStarted = () => {
       return;
     }
     googleCredentialRef.current = credential;
-    mutateGoogleLogin({
-      credential,
-      intent: 'signup',
-      device_type: 'W',
-      device_id: getDeviceId(),
-      version: packageJson.version,
-    });
+    mutateGoogleLogin({ credential, device_type: 'W', device_id: getDeviceId(), version: packageJson.version });
   };
 
   /* The same server check serves both screens that can be refused: the
@@ -760,7 +485,7 @@ const GetStarted = () => {
       /* An email that already passed its code is not asked for another one
          (leaving the flow and coming back used to land on a consumed code). */
       if (verifiedEmail && form.email.trim() === verifiedEmail) {
-        continueAfterIdentity({ email: verifiedEmail, credential: googleCredential });
+        setStep('account');
         return;
       }
       /* This check has just spent the token it was given; the verifier refuses
@@ -768,12 +493,6 @@ const GetStarted = () => {
       void humanToken(true).then((fresh) => sendOtp(otpPayload(fresh)));
     },
     onError: (error: any) => {
-      const incomplete = readIncompleteSignupPayload(error);
-      if (incomplete) {
-        captchaRetried.current = false;
-        applyIncompleteResume(incomplete);
-        return;
-      }
       const message = errorText(error, 'That account could not be created.');
       /* A refused human check. The pop-up's call carries a Turnstile token now
          that the server asks a partial body for one, and that token is single
@@ -823,7 +542,7 @@ const GetStarted = () => {
       /* The email is proved. The pop-up closes and the rest of the sign-up
          begins - nothing but the email was asked for up to this point. */
       setVerifiedEmail(form.email.trim());
-      continueAfterIdentity({ email: form.email.trim() });
+      setStep('account');
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -858,38 +577,7 @@ const GetStarted = () => {
     const res = data?.data?.result || {};
     if (res?.stripe_message) {
       handleAlert({ text: res.stripe_message, type: 'error' });
-      /* Card declined after create: keep the incomplete account and stay on payment. */
-      if (res?.auth?.uuid && res?.auth?.company_uuid) {
-        const inc = parseIncompleteSignup({
-          ...res.auth,
-          plan_uuid: res.auth.plan_uuid || planUuid,
-          token: res.token,
-          is_trial: path === 'trial' ? 'Y' : 'N',
-          licenses: seats,
-          plan_duration: CYCLE_TO_DURATION[cycle],
-        });
-        if (inc) {
-          saveIncompleteSignup(inc);
-          setIncompleteResume(inc);
-          setResult(res);
-          try {
-            if (res.token) {
-              localStorage.setItem(SESSION_NAME, res.token);
-              localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
-            }
-          } catch {
-            /* private mode */
-          }
-        }
-      }
       return;
-    }
-    clearIncompleteSignup();
-    setIncompleteResume(null);
-    try {
-      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
-    } catch {
-      /* private mode */
     }
     setResult(res);
     if (res?.requires_action && paymentRef.current) {
@@ -898,24 +586,12 @@ const GetStarted = () => {
     }
     setStep('creating');
   };
-  const onSignupError = (error: any) => {
-    const incomplete = readIncompleteSignupPayload(error);
-    if (incomplete) {
-      applyIncompleteResume(incomplete);
-      return;
-    }
-    handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
-  };
+  const onSignupError = (error: any) => handleAlert({ text: errorText(error, 'The account could not be created.'), type: 'error' });
   /* The credential from "Continue with Google" rides along here as proof of
      identity, the same header the existing sign-up's payment step sends. */
   const signupConfig = useMemo(() => ({ ...QUIET, ...(googleCredential ? { headers: { 'x-google-credential': googleCredential } } : {}) }), [googleCredential]);
   const { mutate: createTrial, isPending: creatingTrial } = useMutation({ mutationFn: (p: any) => signupOnTrial(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
   const { mutate: createPaid, isPending: creatingPaid } = useMutation({ mutationFn: (p: any) => signup(p, signupConfig), onSuccess: onSignedUp, onError: onSignupError });
-  const { mutate: resumePayment, isPending: resumingPayment } = useMutation({
-    mutationFn: (p: any) => resumeSignupPayment(p, signupConfig),
-    onSuccess: onSignedUp,
-    onError: onSignupError,
-  });
 
   /* Setting things up: poll until the workspace exists, then hand over to the
      number screen. Stuck after PROVISION_MAX_POLLS; the retry button asks the
@@ -946,7 +622,7 @@ const GetStarted = () => {
     return true;
   };
   useQuery({
-    queryKey: signupStatusQueryKey(token),
+    queryKey: ['signupStatus', token, polls],
     queryFn: async () => {
       /* A failed read counts as a poll too, so a broken status route ends in
          the honest "taking longer than it should" state with the reason
@@ -965,7 +641,7 @@ const GetStarted = () => {
       }
     },
     enabled: step === 'creating' && Boolean(token) && provision === 'working' && !setupExpired,
-    refetchInterval: PROVISION_POLL_MS,
+    refetchInterval: 3000,
   });
   const { mutate: retry, isPending: retrying } = useMutation({
     mutationFn: () => retrySignupProvision(token),
@@ -1067,19 +743,6 @@ const GetStarted = () => {
       handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
       return;
     }
-    if (incompleteResume) {
-      resumePayment({
-        email: incompleteResume.email,
-        uuid: incompleteResume.uuid,
-        company_uuid: incompleteResume.company_uuid,
-        is_trial: 'Y',
-        licenses: 1,
-        tax_calculation_id: taxCalculationId,
-        payment: paymentMethodId ? { payment_method_id: paymentMethodId } : undefined,
-        device_id: getDeviceId(),
-      });
-      return;
-    }
     createTrial({
       ...signupPayload({ form, planUuid: plan.uuid, seats: 1, cycle: 'MONTHLY', isTrial: true, taxCalculationId, paymentMethodId, deviceId: getDeviceId(), websiteUuid, captchaToken }),
       otp,
@@ -1136,19 +799,6 @@ const GetStarted = () => {
     }
     if (path === 'trial') {
       submitTrial(card?.id);
-      return;
-    }
-    if (incompleteResume) {
-      resumePayment({
-        email: incompleteResume.email,
-        uuid: incompleteResume.uuid,
-        company_uuid: incompleteResume.company_uuid,
-        is_trial: 'N',
-        licenses: seats,
-        tax_calculation_id: tax?.tax_calculation_id,
-        payment: { payment_method_id: card?.id },
-        device_id: getDeviceId(),
-      });
       return;
     }
     createPaid({
@@ -1360,7 +1010,7 @@ const GetStarted = () => {
   const rail = stepsFor(path, stepOptions);
   const railIndex = railIndexFor(path, step, stepOptions);
 
-  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || resumingPayment || gettingHuman;
+  const busy = checking || sendingOtp || verifying || creatingTrial || creatingPaid || gettingHuman;
 
   return (
     <div className="mcm-page gs-page">
@@ -1480,7 +1130,7 @@ const GetStarted = () => {
             </div>
             <div className="gs-grid2">
               <label className="gs-field"><span>First name</span><input name="gs-first_name" className={fieldClass('first_name')} value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />{fieldErr('first_name')}</label>
-              <label className="gs-field"><span>Last name</span><input name="gs-last_name" className={fieldClass('last_name')} value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" />{fieldErr('last_name')}</label>
+              <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>
             </div>
             <label className="gs-field"><span>Company name</span><input name="gs-company_name" className={fieldClass('company_name')} value={form.company_name} onChange={(e) => { set('company_name', e.target.value); setCompanyHint(''); }} autoComplete="organization" />{fieldErr('company_name') || (companyHint ? <small className="gs-hint">{companyHint}</small> : null)}</label>
             <div className="gs-grid2">
@@ -1489,24 +1139,10 @@ const GetStarted = () => {
                   {countries.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
                 </select>
               </label>
-              <label className="gs-field">
-                <span>Timezone</span>
-                <select
-                  name="gs-timezone"
-                  className="mcm-field"
-                  value={form.timezone}
-                  onChange={(e) => set('timezone', e.target.value)}
-                >
-                  {zonesForCountry.map((z: { zoneName: string }) => (
-                    <option key={z.zoneName} value={z.zoneName}>{z.zoneName}</option>
-                  ))}
-                </select>
-              </label>
+              <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
             </div>
-            <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
             <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => navigate('/pricing')}>Change plan</button>
               <button type="submit" className="btn primary" disabled={busy} aria-busy={checking}>
                 {checking ? 'Checking…' : 'Continue'} <Ic n="arrow-in" size={14} />
               </button>
@@ -1529,23 +1165,10 @@ const GetStarted = () => {
                 {fieldErr('company_state')}
               </label>
               <label className="gs-field"><span>City</span>
-                {cities.length ? (
-                  <select name="gs-company_city" className={fieldClass('company_city')} value={form.company_city} onChange={(e) => set('company_city', e.target.value)} disabled={!form.company_state}>
-                    <option value="">{!form.company_state ? 'Choose a state first' : 'Choose'}</option>
-                    {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                  </select>
-                ) : (
-                  <input
-                    name="gs-company_city"
-                    className={fieldClass('company_city')}
-                    value={form.company_city}
-                    onChange={(e) => set('company_city', e.target.value)}
-                    disabled={!form.company_state}
-                    placeholder={!form.company_state ? 'Choose a state first' : 'City'}
-                    autoComplete="address-level2"
-                  />
-                )}
-                {fieldErr('company_city')}
+                <select name="gs-company_city" className="mcm-field" value={form.company_city} onChange={(e) => set('company_city', e.target.value)} disabled={!form.company_state}>
+                  <option value="">{!form.company_state ? 'Choose a state first' : cities.length ? 'Choose' : 'Not needed'}</option>
+                  {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
               </label>
               <label className="gs-field"><span>Postal code</span><input name="gs-company_postal_code" className={fieldClass('company_postal_code', 'num')} value={form.company_postal_code} onChange={(e) => set('company_postal_code', e.target.value)} autoComplete="postal-code" />{fieldErr('company_postal_code')}</label>
             </div>
@@ -1630,7 +1253,7 @@ const GetStarted = () => {
             {seatNote ? <p className="gs-warn">{seatNote}</p> : null}
             <div className="gs-total"><span>Subtotal before tax</span><strong className="num">{money(subtotal(plan, seats, cycle))}</strong></div>
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('company')}>Back</button>
+              <button type="button" className="btn ghost" onClick={() => setStep('account')}>Back</button>
               <button type="submit" className="btn primary" disabled={!plan}>Continue to payment <Ic n="arrow-in" size={14} /></button>
             </div>
           </form>
@@ -1729,7 +1352,7 @@ const GetStarted = () => {
             </p>
             <ul className="gs-progress">
               <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
-              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.round((Math.min(polls, PROVISION_MAX_POLLS) * PROVISION_POLL_MS) / 1000)}s)`}</li>
+              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.min(polls, PROVISION_MAX_POLLS) * 3}s)`}</li>
               <li className={status?.numbers ? 'done' : ''}>{status?.numbers ? <Ic n="check" size={12} /> : null} Main number {status?.numbers ? 'active' : 'next step'}</li>
             </ul>
             {pollError ? <p className="gs-fine" style={{ color: 'var(--crit)' }}>Last check: {pollError}</p> : null}

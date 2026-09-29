@@ -55,6 +55,8 @@ const AddParticipant = ({
   const { user } = useUser();
   const { users } = useUsersDirectory();
   const dialpad = useDialpad();
+  // Callers pass this, but the panel still dials directly below; not wired yet.
+  void onDialAndJoin;
   const [query, setQuery] = useState('');
   /* Keep number entry beside the call, but do not cover the live call controls
      with a full keypad. Agents can open it explicitly if they need the keys. */

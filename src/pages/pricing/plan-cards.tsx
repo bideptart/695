@@ -36,7 +36,7 @@ import {
   type PricingPlan,
   type ProductLine,
 } from '@/lib/pricing-cards';
-import { CATALOGUE_NOTE, hasComparison, isCatalogueOnly } from '@/lib/pricing-fallback';
+import { CATALOGUE_NOTE, isCatalogueOnly } from '@/lib/pricing-fallback';
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 
 type Props = {
@@ -147,7 +147,7 @@ const PriceBlock = ({ plan, cycle }: { plan: PricingPlan; cycle: Cycle }) => {
           <span className="pp-amount pp-amount--words">Let&apos;s talk</span>
         ) : (
           <>
-            <span className="pp-amount">{view.kind === 'free' ? '$0' : money(view.perMonth)}</span>
+            <span className="pp-amount">{view.kind === 'free' ? `${CURRENCY_SYMBOL}0` : money(view.perMonth)}</span>
             {view.kind === 'priced' && view.listPerMonth !== null && (
               <span className="pp-was">
                 <span className="sr-only">Usually </span>
@@ -311,7 +311,7 @@ const PlanCards = ({
         )}
       </div>
       )}
-      {priced && hasComparison(plans, product) && (
+      {priced && !catalogueOnly && (
       <p className="pp-foot">
         Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
         <button type="button" className="pp-link" onClick={onCompare}>

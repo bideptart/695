@@ -32,7 +32,6 @@ import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
-import { SERVER_CHECKS, permissionsSentence, permissionsStatus } from '@/pages/admin-settings/roles/enforcement';
 import {
   PRINCIPLES,
   SCOPE_LABEL,
@@ -93,7 +92,7 @@ const CapabilityMatrixPage = () => {
           note={
             <>
               This table is the model rather than a report on your company. What your own roles
-              hold is on the Roles screen. {permissionsSentence()}
+              hold is on the Roles screen.
             </>
           }
         >
@@ -108,11 +107,8 @@ const CapabilityMatrixPage = () => {
                   {tier.scope === 'location' || tier.scope === 'department' ? (
                     <>
                       {' '}
-                      Which {tier.scope === 'location' ? 'locations' : 'groups'} is set on the
-                      Admin scope screen.
-                      {SERVER_CHECKS.scopeReachFromRole
-                        ? ' With nothing saved, their own.'
-                        : ' With nothing saved, today this reaches all of them.'}
+                      Which {tier.scope === 'location' ? 'locations' : 'groups'} is not stored
+                      yet, so today this reaches all of them.
                     </>
                   ) : null}
                 </>

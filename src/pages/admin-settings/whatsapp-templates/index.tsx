@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import CustomSelect from '@/components/custom/custom-select';
-import type { ISELECTVALUE } from '@/types';
+import type { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import {
   Dialog,
   DialogContent,

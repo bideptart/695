@@ -2091,4 +2091,20 @@ export const routes = {
   COMPANY_ADDON_QUOTE: { METHOD: 'POST', URL: '/api/company-addon/quote' },
   COMPANY_ADDON_BUY: { METHOD: 'POST', URL: '/api/company-addon/buy' },
   COMPANY_ADDON_CANCEL: { METHOD: 'POST', URL: '/api/company-addon/cancel' },
+  SMS_TEMPLATE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/list',
+  },
+  SMS_TEMPLATE_CREATE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/create',
+  },
+  SMS_TEMPLATE_UPDATE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/update',
+  },
+  SMS_TEMPLATE_DELETE: {
+    METHOD: 'POST',
+    URL: '/api/v1/sms/template/delete',
+  },
 };

@@ -31,7 +31,6 @@ import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { ACCESS_STEPS, AreaNav, MATRIX_PATH } from '@/pages/admin-settings/roles/area-nav';
-import { permissionsSentence, scopeSentence } from '@/pages/admin-settings/roles/enforcement';
 import { SCOPE_LABEL, TIER_ORDER, tierInfo } from '@/lib/role-permission-defaults';
 
 /** What each step decides, and what goes wrong when it is skipped. */

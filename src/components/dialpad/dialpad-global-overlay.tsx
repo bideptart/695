@@ -9,10 +9,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useLocation } from 'react-router-dom';
-import {
-  decideOverlay,
-  hasLiveCall as sessionsHaveLiveCall,
-} from '@/lib/dialpad-overlay-visibility';
 import Dialpad from '.';
 import ScreenCaptureController from './screen-capture-controller';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';

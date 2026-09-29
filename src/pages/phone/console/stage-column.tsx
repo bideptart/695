@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useJoinCalls } from './use-join-calls';
+import { lineHealth } from './copilot-adapter';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
@@ -9,7 +11,6 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-import { useLiveWebRtcQuality } from '@/hooks/use-live-webrtc-quality';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { recordingControlState, willThisCallRecord } from '@/lib/recording-policy';
 import { groupLiveSessions } from '@/lib/console-live-session-groups';
@@ -491,7 +492,7 @@ const StageColumn = ({
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
-    null | 'add-user' | 'members' | 'script' | 'more'
+    null | 'add-user' | 'members' | 'script' | 'more' | 'merge'
   >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
@@ -1437,6 +1438,7 @@ const StageColumn = ({
             <AddParticipant
               session={session?.conferenceData ? session : primaryConferenceSession || session}
               onClose={closeAddPanel}
+              onDialAndJoin={joinCalls.startAdd}
             />
           ) : null}
 

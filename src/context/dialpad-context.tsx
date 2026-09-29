@@ -3742,19 +3742,6 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       let hasChanges = false;
       const nextSessions: Record<string, DialpadSession> = { ...prev };
 
-      const legMatches = (s: DialpadSession) =>
-        [s.liveCallData?.call_uuid, s.liveCallData?.b_leg_uuid, s.liveCallData?.uuid]
-          .map((v) => String(v || '').trim().toLowerCase())
-          .some((v) => v && conferenceLegIds.has(v));
-      const anyMatch = Object.values(prev).some((s) => {
-        const id = String(
-          s.conferenceData?.conference_id || s.conferenceData?.conferenceId || '',
-        )
-          .trim()
-          .toLowerCase();
-        return (normalizedConferenceId && id === normalizedConferenceId) || legMatches(s);
-      });
-
       Object.entries(prev).forEach(([sessionId, currentSession]) => {
         const live = currentSession.liveCallData;
         const matches = conferenceMatchesSession(
