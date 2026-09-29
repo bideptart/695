@@ -421,6 +421,15 @@ export const adminSettingArr = (
       enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
+    {
+      key: 'admin-settings.whatsapp_templates',
+      id: 'whatsapp_templates',
+      title: 'WhatsApp Templates',
+      path: '/admin-settings/whatsapp-templates',
+      icon: 'ShareIcon',
+      enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
+      visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
+    },
 
     {
       key: 'admin-settings.broadcasting',

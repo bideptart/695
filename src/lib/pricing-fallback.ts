@@ -26,7 +26,7 @@ export interface LadderRung {
 export const SUPPORT_LADDER: LadderRung[] = [
   { tier: 'Essentials', rank: 1, seats: 3, popular: false, salesLed: false, monthly: 95, quarterly: 285, sixMonth: 570, yearList: 1140, yearCharged: 960,
     description: "A contact centre for a team whose job is answering customers.",
-    bullets: ["Queues, routing and a live wallboard", "Domestic calling included - no per-minute meter", "Call recording, with retention set by your own policy", "Reports on queues, agents and outcomes", "HubSpot, Zoho and Zapier"] },
+    bullets: ["Queues, routing and a live wallboard", "Domestic calling included, with no per-minute meter", "Call recording, with retention set by your own policy", "Reports on queues, agents and outcomes", "HubSpot, Zoho and Zapier"] },
   { tier: 'Advanced', rank: 2, seats: 3, popular: true, salesLed: true, monthly: 135, quarterly: 405, sixMonth: 810, yearList: 1620, yearCharged: 1380,
     description: "Adds an AI agent on chat, so routine questions are answered before anyone queues.",
     bullets: ["Everything in Support Essentials", "An AI agent that answers web chat on its own", "Hands the conversation to a person the moment it should"] },
@@ -36,17 +36,19 @@ export const SUPPORT_LADDER: LadderRung[] = [
 ];
 
 /* Sell: $45 / $99 / $155 monthly, $35 / $85 / $130 on the year - under the
-   reference on every rung, with 2,000 connected minutes a seat it meters. */
+   reference on every rung, with 2,000 calling minutes a seat it meters. The
+   rungs differ by pacing mode only, because that is all the records tell
+   apart; every other campaign setting is on every rung. */
 export const SELL_LADDER: LadderRung[] = [
   { tier: 'Essentials', rank: 1, seats: 3, popular: false, salesLed: false, monthly: 45, quarterly: 135, sixMonth: 270, yearList: 540, yearCharged: 420,
-    description: "Work a list at your own pace, with the talking time and every outcome logged.",
-    bullets: ["A Business phone Pro seat included with every dialer seat", "2,000 connected minutes a seat, pooled across your account", "Preview campaigns, with preview and wrap-up timers", "Lead lists, groups and imports", "Call scripts and dispositions", "Campaign reports and call logs"] },
+    description: "Preview dialling for a sales team working a list, with the compliance rules built in.",
+    bullets: ["Preview campaigns, with preview and wrap-up timers", "Calling hours, do-not-call, attempt limits and consent rules", "Contact lists, groups and imports", "Call scripts, dispositions and callback scheduling", "Live campaign monitor, reports and call logs", "2,000 calling minutes included per seat"] },
   { tier: 'Advanced', rank: 2, seats: 3, popular: true, salesLed: true, monthly: 99, quarterly: 297, sixMonth: 594, yearList: 1188, yearCharged: 1020,
-    description: "Adds progressive pacing and the compliance rules an outbound floor is held to.",
-    bullets: ["Everything in Sell Essentials", "Progressive campaigns", "Answering machine detection", "Calling-hour compliance, do-not-call and blocked lists", "Attempt limits, retry rules and consent-only dialling"] },
+    description: "Adds progressive dialling, so the next call starts as soon as an agent is free.",
+    bullets: ["Everything in Sell Essentials", "Progressive campaigns", "Answering machine detection"] },
   { tier: 'Premium', rank: 3, seats: 5, popular: false, salesLed: true, monthly: 155, quarterly: 465, sixMonth: 930, yearList: 1860, yearCharged: 1560,
-    description: "Adds predictive pacing with abandon-rate control, and a live campaign monitor.",
-    bullets: ["Everything in Sell Advanced", "Predictive campaigns with abandon-rate control", "A floor predictive will not run below", "Live campaign monitor", "Screen capture", "Dedicated onboarding"] },
+    description: "Adds predictive dialling, paced against the abandon rate you set.",
+    bullets: ["Everything in Sell Advanced", "Predictive campaigns", "An abandon-rate target that paces the dialer", "A minimum number of agents before predictive starts"] },
 ];
 
 const LADDERS: Partial<Record<ProductLine, { name: string; rungs: LadderRung[]; inheritFrom: (tier: string) => (p: PricingPlan) => boolean; comparable: boolean }>> = {
@@ -54,10 +56,10 @@ const LADDERS: Partial<Record<ProductLine, { name: string; rungs: LadderRung[]; 
      name: that blob is what the platform enforces, so its comparison says
      what we have. Copied, never shared - no Contact centre record changes. */
   CX: { name: 'Support', rungs: SUPPORT_LADDER, inheritFrom: (tier) => (p) => productOf(p) === 'SUPPORT' && String(p.tier || '').toLowerCase() === tier.toLowerCase(), comparable: true },
-  /* A Sell seat is built on a Business phone Pro seat. There are no dialler
-     rows in the comparison yet, so Sell draws no table rather than one of
-     business-phone rows that would say nothing about dialling. */
-  SELL: { name: 'Sell', rungs: SELL_LADDER, inheritFrom: () => (p) => productOf(p) === 'BUSINESS' && String(p.tier || '').toLowerCase() === 'pro', comparable: false },
+  /* A Sell seat is built on a Business phone Pro seat, with the campaign
+     module switched on; its comparison is the dialer's own rows
+     (SELL_PARITY_SECTIONS), read off the flags below. */
+  SELL: { name: 'Sell', rungs: SELL_LADDER, inheritFrom: () => (p) => productOf(p) === 'BUSINESS' && String(p.tier || '').toLowerCase() === 'pro', comparable: true },
 };
 
 const DIALER_FLAGS: Record<number, Record<string, boolean>> = {
@@ -65,6 +67,8 @@ const DIALER_FLAGS: Record<number, Record<string, boolean>> = {
   2: { POWER_DIALER: true, PROGRESSIVE_DIALER: true, PREDICTIVE_DIALER: false },
   3: { POWER_DIALER: true, PROGRESSIVE_DIALER: true, PREDICTIVE_DIALER: true },
 };
+
+const CAMPAIGN_ACTIONS = { add: true, edit: true, view: true, pause: true, delete: true, summary: true };
 
 const INHERITED = [
   'features', 'free_calls', 'free_sms', 'free_outbound_mms', 'free_storage', 'licenses', 'did_count',
@@ -89,7 +93,9 @@ export const catalogueCards = (line: ProductLine, plans: PricingPlan[] = []): Pr
     if (line === 'SELL') {
       const f = (inherited.features as { plan_features?: Record<string, unknown> } | undefined) || {};
       const pf = { ...(f.plan_features || {}) };
-      pf.campaign = { IS_SHOW: true, access: DIALER_FLAGS[rung.rank] || DIALER_FLAGS[3] };
+      /* The same blob the Sell records carry, actions included: the sidebar
+         shows the campaign screens only where campaign.action.view is on. */
+      pf.campaign = { IS_SHOW: true, access: DIALER_FLAGS[rung.rank] || DIALER_FLAGS[3], action: { ...CAMPAIGN_ACTIONS } };
       inherited.features = { ...f, plan_features: pf };
       inherited.free_calls = 2000;
     }

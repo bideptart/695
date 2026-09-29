@@ -54,7 +54,7 @@ export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
   CX: 'A contact centre for a team whose job is answering customers, with an AI chat agent from Advanced up.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
-  SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
+  SELL: 'Outbound calling campaigns for a sales team, from preview to predictive dialling.',
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The
@@ -303,8 +303,8 @@ export const seatLine = (plan: PricingPlan): string => {
   if (billingModelOf(plan) === 'POOL') return poolLine(plan) || 'A shared monthly allowance';
   if (billingModelOf(plan) === 'QUOTE') return 'Sized with you';
   const seats = num(plan.licenses);
-  if (seats === null || seats <= 0 || seats >= UNLIMITED_THRESHOLD) return 'Unlimited users';
-  return `Up to ${seats.toLocaleString('en-US')} user${seats === 1 ? '' : 's'}`;
+  if (seats === null || seats <= 0 || seats >= UNLIMITED_THRESHOLD) return 'Unlimited seats';
+  return `Up to ${seats.toLocaleString('en-US')} seat${seats === 1 ? '' : 's'}`;
 };
 
 /** The rung this plan sits on, when the record names one. */
@@ -349,14 +349,14 @@ export const minSeats = (plan: PricingPlan): number => {
 
 export const minSeatsLine = (plan: PricingPlan): string | null => {
   const n = minSeats(plan);
-  return n > 1 ? `From ${n.toLocaleString('en-US')} users` : null;
+  return n > 1 ? `From ${n.toLocaleString('en-US')} seats` : null;
 };
 
 /* The line under the price. Only a per-seat plan says "per user": a pool is
    one monthly price for the whole company however many people use it. */
 export const priceCadence = (plan: PricingPlan, view: PriceView): string => {
   if (view.kind === 'quote') return 'Priced for your team, on a quote';
-  const per = billingModelOf(plan) === 'PER_SEAT' ? 'per user / month' : 'a month';
+  const per = billingModelOf(plan) === 'PER_SEAT' ? 'per seat / month' : 'a month';
   if (view.kind === 'free') return `${per}, pay as you go`;
   return view.cycle === 'YEARLY'
     ? `${per}, billed annually (${money(view.perYear ?? 0)} a year)`
@@ -432,7 +432,7 @@ export const bullets = (plan: PricingPlan): string[] => {
   const credit = num(plan.credits) ?? 0;
   const where = countryList(plan);
   /* Only a per-seat allowance is per user; a pool's is the company's. */
-  const perUser = model === 'PER_SEAT' ? ', per user' : '';
+  const perUser = model === 'PER_SEAT' ? ', per seat' : '';
 
   if (view.kind === 'free') {
     out.push('No monthly fee, no seat charge');
@@ -507,10 +507,17 @@ export const enterpriseCard = (product: ProductLine): PricingPlan => ({
   cost: null,
 });
 
-/* Every ladder ends on a quoted rung, the shape a business-tool pricing page is
-   read in. A published QUOTE plan always wins; this only fills the gap. */
+/* Which ladders end on a quoted Enterprise rung. Business phone only, as the
+   reference lays it out: its Sell and Support ladders stop at Premium, and
+   Advanced and Premium already carry Talk to sales, so a fourth card there
+   would be a second way to say the same thing. A published QUOTE plan on any
+   line still shows; this only decides where one is added when none is. */
+export const ENTERPRISE_LINES: ProductLine[] = ['BUSINESS'];
+
 export const withEnterprise = <T extends PricingPlan>(shown: T[], product: ProductLine): (T | PricingPlan)[] =>
-  !shown.length || shown.some((p) => billingModelOf(p) === 'QUOTE') ? shown : [...shown, enterpriseCard(product)];
+  !shown.length || !ENTERPRISE_LINES.includes(product) || shown.some((p) => billingModelOf(p) === 'QUOTE')
+    ? shown
+    : [...shown, enterpriseCard(product)];
 
 /* How many columns to lay the cards out in, given how many there are and the
    most the screen can take. Five plans across a four-column grid leaves one

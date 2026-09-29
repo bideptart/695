@@ -168,6 +168,7 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
+const WhatsappTemplates = lazy(() => import('@/pages/admin-settings/whatsapp-templates'));
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
@@ -1720,6 +1721,18 @@ export const router = createBrowserRouter([
             element: (
               <ProtectedRoute
                 element={<SocialMediaChannels />}
+                guard={{
+                  feature: 'omni_channel.IS_SHOW',
+                  permission: 'omni_channel.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'whatsapp-templates',
+            element: (
+              <ProtectedRoute
+                element={<WhatsappTemplates />}
                 guard={{
                   feature: 'omni_channel.IS_SHOW',
                   permission: 'omni_channel.action.view',

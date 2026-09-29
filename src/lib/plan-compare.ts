@@ -78,7 +78,7 @@ const num = (v: unknown): number | null => {
 export const columnPriceLine = (plan: PricingPlan, cycle: Cycle): string => {
   const view = priceView(plan, cycle);
   if (view.kind === 'quote') return 'Priced on a quote';
-  const per = billingModelOf(plan) === 'PER_SEAT' ? ' per user, per month' : ' a month';
+  const per = billingModelOf(plan) === 'PER_SEAT' ? ' per seat, per month' : ' a month';
   if (view.kind === 'free') return 'No monthly fee';
   const price = `${money(view.perMonth)}${per}`;
   return view.cycle === 'YEARLY' ? `${price}, billed annually` : price;
@@ -125,7 +125,7 @@ const countCell = (v: unknown, unlimitedWord = 'Unlimited'): CompareCell => {
 type SpecRow = { key: string; label: string; cell: (p: PricingPlan) => CompareCell; negotiable?: boolean };
 
 const SPEC_ROWS: SpecRow[] = [
-  { key: 'seats', label: 'Users on the plan', cell: seatsCell },
+  { key: 'seats', label: 'Seats on the plan', cell: seatsCell },
   {
     key: 'pool',
     label: 'Conversations included',
