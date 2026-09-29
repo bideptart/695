@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sipContactField } from './ring-contact-payload';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from './ring-contact-payload';
 
 /**
  * The old, unfixed behaviour every affected call site used to have:
@@ -49,4 +49,24 @@ test('a value with real content but incidental leading/trailing whitespace is tr
   assert.deepEqual(sipContactField('  sip:abc@x.invalid;transport=ws  '), {
     sip_contact: 'sip:abc@x.invalid;transport=ws',
   });
+});
+
+/**
+ * The old, unfixed shape every one of the four automatic call sites used to
+ * send. Kept here, not imported, for the same reason as oldUnguardedBehaviour
+ * above - to prove the control below genuinely discriminates.
+ */
+const oldAutomaticRefreshPayload = { status: 'Available', state: 'Waiting' } as const;
+
+test('CONTROL: the automatic post-call refresh never claims a status - this is the 30 Sep duty bug', () => {
+  assert.equal('status' in AUTOMATIC_AVAILABILITY_REFRESH, false, 'a disposition save or wrap-up timer must not make a duty claim');
+  assert.deepEqual(AUTOMATIC_AVAILABILITY_REFRESH, { state: 'Waiting' });
+  // Prove the control discriminates: the literal old payload shape (what all
+  // four sites sent before this fix) DOES include status, so a broken fix
+  // (one that still sends it) cannot pass this assertion by accident.
+  assert.equal('status' in oldAutomaticRefreshPayload, true);
+});
+
+test('the refresh still sends state, so the server update is never empty (it 400s on an empty update)', () => {
+  assert.equal(Object.keys(AUTOMATIC_AVAILABILITY_REFRESH).length > 0, true);
 });
