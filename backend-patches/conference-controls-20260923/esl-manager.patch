@@ -1,0 +1,130 @@
+--- /opt/esl-manager/src/controllers/CallController.ts.bak-confstate-20260923	2026-09-23 13:00:44.577469105 +0000
++++ /opt/esl-manager/src/controllers/CallController.ts	2026-09-23 13:01:21.308852043 +0000
+@@ -185,6 +185,10 @@
+     ESLController.event(event);
+   }
+ 
++  public static async conferenceMemberControl(data) {
++    return __conferenceMemberControl(data);
++  }
++
+   public static async mergeCall(data) {
+     const state = store.getState();
+     const bridgeCalls = state.bridgeCalls;
+@@ -628,6 +632,59 @@
+   ESLController.event(event);
+ };
+ 
++const __conferenceMemberControl = async (data) => {
++  const confId = String(data?.confId || '').trim();
++  const uniqueId = String(data?.uniqueId || '').trim();
++  const action = String(data?.action || '').trim().toLowerCase();
++  const requestedExtension = String(data?.requested_extension || '').trim();
++  const allowedActions = new Set(['mute', 'unmute', 'hold', 'unhold', 'drop']);
++  if (!confId || !uniqueId || !requestedExtension || !allowedActions.has(action)) {
++    console.warn('conference member control refused: invalid request', { confId, uniqueId, action });
++    return false;
++  }
++  if (!__isConferenceOwnerUniqueId(confId, requestedExtension)) {
++    console.warn('conference member control refused: requester is not owner', { confId, requestedExtension });
++    return false;
++  }
++  const member = store.getState().conferenceMembers.find(
++    (item) => item.confId === confId && item.uniqueId === uniqueId,
++  );
++  if (!member || __isConferenceOwnerUniqueId(confId, __conferenceMemberNumber(member))) {
++    console.warn('conference member control refused: member unavailable or is owner', { confId, uniqueId });
++    return false;
++  }
++  const fsServer = member.fsServer || data?.fsServer;
++  if (action === 'drop') {
++    ESLController.event({ command: 'uuid_kill', arg: `${uniqueId} NORMAL_CLEARING`, fsServer });
++    return true;
++  }
++  const memberId = String(member.memberId || '').trim();
++  if (!memberId) {
++    console.warn('conference member control refused: missing member id', { confId, uniqueId });
++    return false;
++  }
++  const commands = action === 'hold'
++    ? ['mute', 'deaf']
++    : action === 'unhold'
++      ? ['undeaf', 'unmute']
++      : [action];
++  for (const command of commands) {
++    await ESLController.api('conference', `${confId} ${command} ${memberId}`, fsServer);
++  }
++  dispatch(updateConfMember({
++    uniqueId,
++    ...(action === 'mute' ? { muted: true } : {}),
++    ...(action === 'unmute' ? { muted: false } : {}),
++    ...(action === 'hold' ? { held: true, muted: true } : {}),
++    ...(action === 'unhold' ? { held: false, muted: false } : {}),
++  }));
++  __publishConferenceMembershipUpdate(confId, undefined, {
++    conference_action: `member-${action}`,
++    changed_member: { uniqueId, action },
++  });
++  return true;
++};
++
+ const __normalizeTransferType = (value?: string | null): string => {
+   const transferType = String(value || "").trim().toUpperCase();
+   const supportedTypes = new Set([
+@@ -2290,6 +2347,8 @@
+     userNumber?: string;
+     domain?: string;
+     member_joined_timestamp?: number;
++    muted?: boolean;
++    held?: boolean;
+   },
+   overrides: Record<string, any> = {},
+ ) => {
+@@ -2319,6 +2378,8 @@
+       overrides.left !== undefined
+         ? overrides.left
+         : existingMember?.left || null,
++    muted: overrides.muted !== undefined ? overrides.muted : member?.muted ?? existingMember?.muted ?? false,
++    held: overrides.held !== undefined ? overrides.held : member?.held ?? existingMember?.held ?? false,
+   });
+ 
+   conferenceMemberTimelineMap.set(confId, conferenceTimeline);
+@@ -2344,6 +2405,8 @@
+     is_owner: __isConferenceOwnerMember(conference, member),
+     joined: member.joined,
+     left: member.left,
++    muted: Boolean(member.muted),
++    held: Boolean(member.held),
+   }));
+ };
+ 
+@@ -2608,10 +2671,10 @@
+       (externalMember ? "inbound" : "outbound"),
+     call_type: "conference",
+     domain:
++      primaryInternalMember?.domain ||
+       primarySourceCall?.domain ||
+       fallbackSnapshot.domain ||
+       externalMember?.domain ||
+-      primaryInternalMember?.domain ||
+       "",
+     company_uuid:
+       primarySourceCall?.accountcode || fallbackSnapshot.company_uuid,
+@@ -5820,5 +5883,3 @@
+ };
+ 
+ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+-
+-
+--- /opt/esl-manager/src/controllers/NatsController.ts.bak-confstate-20260923	2026-09-23 13:00:44.578469115 +0000
++++ /opt/esl-manager/src/controllers/NatsController.ts	2026-09-23 13:00:54.070568062 +0000
+@@ -154,6 +154,9 @@
+             case "remove-call-conf":
+               CallController.removeCallToConf(jsn);
+               break;
++            case "conf-member-control":
++              CallController.conferenceMemberControl(jsn);
++              break;
+             case "call-hangup":
+               CallController.hangupUuid(jsn);
+               break;
