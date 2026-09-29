@@ -134,7 +134,8 @@
           "expected": "The last save wins, the member list is exactly what the second admin saved, and no duplicate or leftover members remain.",
           "where": "Admin > Phone System > Call Queues > open the queue > Add Member"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-B",
@@ -306,7 +307,8 @@
           "expected": "A suspended seat comes back logged out rather than available, and suspending somebody does not cut off a call they are already on.",
           "where": "Admin > People > open the person"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-C",
@@ -441,7 +443,8 @@
           "expected": "The first call never reaches the queue, and the control call does.",
           "where": "Admin > Company > Holidays"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-D",
@@ -582,7 +585,8 @@
           "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
           "known": "Source note: the 8 September review says 'Queue priority. Does not exist, no field, no logic.' The field is on the screen now, so this case decides whether it acts."
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-E",
@@ -730,7 +734,8 @@
           "expected": "The after-hours recording plays before the closed-hours action runs.",
           "where": "Admin > Phone System > Call Queues > open the queue > Media"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-F",
@@ -870,7 +875,8 @@
           "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
           "known": "Known gap: 'Leave if no agent. No consumer anywhere. The screen already says so.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-G",
@@ -1009,7 +1015,8 @@
           "where": "Several mobiles dialling the queue number",
           "known": "Known behaviour: the licence figure is remembered for 60 seconds, so 'a customer who buys a licence waits up to a minute for the extra channel'."
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-H",
@@ -1120,7 +1127,8 @@
           "where": "Phone > end-of-call screen",
           "known": "Known defect: 'For a queue call, running out of time hangs up all your calls - including one you had on hold.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-I",
@@ -1265,7 +1273,8 @@
           "where": "Reports > Call recording",
           "known": "Source note: 'Call recordings are per call leg. The first leg of a warm transfer will not include the full end-to-end recording.' If that is true here, the call record must say so."
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-J",
@@ -1392,7 +1401,8 @@
           "expected": "The agent is refused, and the control proves the recording really can be played.",
           "where": "Reports > Call recording"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-K",
@@ -1555,7 +1565,8 @@
           "expected": "Each abandoned call is counted once with its own wait time, the answered calls are counted separately, and one mobile calling twice is not reported as a single call.",
           "where": "Reports > Queue"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-L",
@@ -1682,7 +1693,8 @@
           "expected": "Both are refused with a clear message while it is off, and both connect with the control.",
           "where": "Admin > Company > Calling"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-M",
@@ -1788,7 +1800,8 @@
           "expected": "Both calls reach the second queue. If the first does not, write down how long the change took to take effect.",
           "where": "Admin > Numbers > Call handling"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-N",
@@ -1888,7 +1901,8 @@
           "where": "Admin > Company > Voicemail",
           "known": "Known gap: 'Nothing ever asks for a voicemail PIN ... There is no dial-in retrieval path at all.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-O",
@@ -1976,7 +1990,8 @@
           "where": "Header > avatar presence menu",
           "known": "Known gap: 'Do-not-disturb has no timer. DND is on until it is turned off.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-P",
@@ -2085,7 +2100,8 @@
           "where": "Phone > connected call",
           "known": "Known hazard: 'Clear All Sessions ... hangs up every call you have, including a second call you might have on hold, and doesn't warn you.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-Q",
@@ -2158,7 +2174,8 @@
           "where": "Admin > Phone System > Call Queues > open the queue > Ring Strategy",
           "known": "Known gap: 'Accepted and stored today, then behaves as stored order ... the server validates no strategy names.'"
         }
-      ]
+      ],
+      "section": "Call Queues"
     },
     {
       "id": "QUE-R",
@@ -2232,7 +2249,8 @@
           "expected": "The queue screens are hidden from the menu and the pasted link does not open the editor.",
           "where": "Admin > Roles"
         }
-      ]
+      ],
+      "section": "Call Queues"
     }
   ]
 }

@@ -1,0 +1,1163 @@
+{
+  "groups": [
+    {
+      "id": "SKL-A",
+      "section": "Skills",
+      "name": "Making and changing a skill",
+      "cases": [
+        {
+          "id": "SKL-A1",
+          "title": "Add a skill",
+          "steps": [
+            "Open Skills and press the button to add one.",
+            "Type the name Renewals.",
+            "Pick a category and save."
+          ],
+          "expected": "The skill Renewals appears in the list straight away, with its category shown.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A2",
+          "title": "A skill needs a name",
+          "steps": [
+            "Start a new skill.",
+            "Leave the name empty and try to save."
+          ],
+          "expected": "It refuses to save and says the name is needed. Nothing is added to the list.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A3",
+          "title": "Two skills with the same name",
+          "steps": [
+            "Add a skill called Renewals when one already exists.",
+            "Save."
+          ],
+          "expected": "It refuses, or clearly warns, rather than quietly making a second skill with the same name.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A4",
+          "title": "A very long name",
+          "steps": [
+            "Add a skill and paste 200 characters as the name.",
+            "Save."
+          ],
+          "expected": "Either it refuses with a clear limit, or it saves and the list shows the name without breaking the layout.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A5",
+          "title": "Odd characters in the name",
+          "steps": [
+            "Add a skill named Renewals & Upgrades (EU) 50%.",
+            "Save, then reopen it."
+          ],
+          "expected": "The name is stored and shown exactly as typed, with no stray characters.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A6",
+          "title": "Language code",
+          "steps": [
+            "Add a skill and put es in Language code (optional).",
+            "Save and reopen it."
+          ],
+          "expected": "The code es is kept. Leaving it empty is also accepted.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A7",
+          "title": "A bad language code",
+          "steps": [
+            "Put not a code in Language code and save."
+          ],
+          "expected": "It refuses with a message naming the field, or accepts it and shows it back unchanged. It must not fail silently.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A8",
+          "title": "Rename a skill",
+          "steps": [
+            "Open an existing skill, change the name and save.",
+            "Go back to the list."
+          ],
+          "expected": "The list shows the new name, and anywhere the skill is used shows the new name too.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A9",
+          "title": "Describe a skill",
+          "steps": [
+            "Fill in the description with what calls this skill covers.",
+            "Save and reopen."
+          ],
+          "expected": "The description is kept and shown when the skill is opened.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-A10",
+          "title": "Delete a skill",
+          "steps": [
+            "Delete a skill that nobody is using.",
+            "Confirm."
+          ],
+          "expected": "It disappears from the list and does not come back after a refresh.",
+          "where": "Admin settings > Phone System > Skills"
+        }
+      ]
+    },
+    {
+      "id": "SKL-B",
+      "section": "Skills",
+      "name": "Skills on people and on calls",
+      "cases": [
+        {
+          "id": "SKL-B1",
+          "title": "Give a person a skill",
+          "steps": [
+            "Open a skill and add a person to it.",
+            "Save, then reopen it."
+          ],
+          "expected": "The person is listed under that skill.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B2",
+          "title": "Star rating on a skill",
+          "steps": [
+            "Give a person a star rating for the skill.",
+            "Save and reopen."
+          ],
+          "expected": "The rating is kept exactly as set.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B3",
+          "title": "One person, several skills",
+          "steps": [
+            "Add the same person to three skills.",
+            "Open their entry in each."
+          ],
+          "expected": "They appear in all three, each with its own rating.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B4",
+          "title": "Take a skill away from a person",
+          "steps": [
+            "Remove a person from a skill and save.",
+            "Reopen the skill."
+          ],
+          "expected": "They are gone from it, and their other skills are untouched.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B5",
+          "title": "A queue that asks for a skill",
+          "steps": [
+            "Open a call queue, add a skill requirement and save.",
+            "Ring the queue with one person who has the skill and one who does not."
+          ],
+          "expected": "Only the person with the skill is offered the call.",
+          "where": "Admin settings > Phone System > Skills",
+          "known": "A review on 8 September recorded skills as removed from agent selection, while the live code now shows skill rows. Write down what really happens."
+        },
+        {
+          "id": "SKL-B6",
+          "title": "Delete a skill a queue is using",
+          "steps": [
+            "Delete a skill that a call queue asks for.",
+            "Open that queue."
+          ],
+          "expected": "Either the deletion is refused with the reason, or the queue clearly shows the requirement is gone. The queue must not break.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B7",
+          "title": "Search the skills list",
+          "steps": [
+            "Type part of a skill name in the search box."
+          ],
+          "expected": "Only matching skills are listed, and clearing the box brings them all back.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B8",
+          "title": "Skills as a supervisor",
+          "steps": [
+            "Sign in as a supervisor and open Skills."
+          ],
+          "expected": "Either the page is not offered, or it is read only. A supervisor cannot add or delete skills.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B9",
+          "title": "Skills as an agent",
+          "steps": [
+            "Sign in as an agent and try the Skills address."
+          ],
+          "expected": "The page is refused, not shown empty.",
+          "where": "Admin settings > Phone System > Skills"
+        },
+        {
+          "id": "SKL-B10",
+          "title": "Save with nothing changed",
+          "steps": [
+            "Open a skill and press save without changing anything.",
+            "Reopen it."
+          ],
+          "expected": "It saves quietly and nothing about the skill changes, including its people and ratings.",
+          "where": "Admin settings > Phone System > Skills"
+        }
+      ]
+    },
+    {
+      "id": "GRP-A",
+      "section": "Groups",
+      "name": "Making and changing a group",
+      "cases": [
+        {
+          "id": "GRP-A1",
+          "title": "Add a group",
+          "steps": [
+            "Open Groups and add one.",
+            "Name it Support Floor 1, add a location and save."
+          ],
+          "expected": "The group appears in the list with its name and location.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A2",
+          "title": "A group needs a name",
+          "steps": [
+            "Add a group with the name left empty and save."
+          ],
+          "expected": "It refuses and says the name is needed.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A3",
+          "title": "Two groups with the same name",
+          "steps": [
+            "Add a second group with a name that already exists."
+          ],
+          "expected": "It refuses, or warns clearly, rather than making a confusing duplicate.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A4",
+          "title": "Description and location",
+          "steps": [
+            "Fill in the description and the location and save.",
+            "Reopen the group."
+          ],
+          "expected": "Both are shown back exactly as typed.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A5",
+          "title": "Ring time per person",
+          "steps": [
+            "Set Ring time per person to 20 seconds and save.",
+            "Reopen it."
+          ],
+          "expected": "It reads 20 seconds, and a call to the group rings each person for about that long.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A6",
+          "title": "Ring time out of range",
+          "steps": [
+            "Put 0, then a very large number, in Ring time per person."
+          ],
+          "expected": "Each is refused with a message naming the allowed range.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A7",
+          "title": "Call waiting for members",
+          "steps": [
+            "Turn Call waiting for members on and save.",
+            "Call a person in the group who is already on a call."
+          ],
+          "expected": "The behaviour matches the setting: with it on the second call is offered, with it off it is not.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A8",
+          "title": "If no one answers",
+          "steps": [
+            "Set If no one answer to voicemail and save.",
+            "Call the group and let it ring out."
+          ],
+          "expected": "The caller lands where the setting says, not on a dead line.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A9",
+          "title": "Rename a group",
+          "steps": [
+            "Rename a group and save.",
+            "Check the people page and anywhere the group is listed."
+          ],
+          "expected": "The new name shows everywhere the group appears.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-A10",
+          "title": "Delete a group",
+          "steps": [
+            "Delete a group nobody uses and confirm."
+          ],
+          "expected": "It is gone from the list and stays gone after a refresh.",
+          "where": "Admin settings > Phone System > Groups"
+        }
+      ]
+    },
+    {
+      "id": "GRP-B",
+      "section": "Groups",
+      "name": "People in a group",
+      "cases": [
+        {
+          "id": "GRP-B1",
+          "title": "Add people to a group",
+          "steps": [
+            "Open a group, add three people and save.",
+            "Reopen it."
+          ],
+          "expected": "All three are listed.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B2",
+          "title": "Remove a person",
+          "steps": [
+            "Remove one person and save."
+          ],
+          "expected": "They are gone from the group and still exist everywhere else.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B3",
+          "title": "One person in two groups",
+          "steps": [
+            "Put the same person in two groups.",
+            "Call each group."
+          ],
+          "expected": "They ring for both, and neither group shows the other's members.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B4",
+          "title": "Add the same person twice",
+          "steps": [
+            "Try to add a person who is already in the group."
+          ],
+          "expected": "They are added once only, or the second attempt is refused.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B5",
+          "title": "Call a group from an extension",
+          "steps": [
+            "From a desk phone or the browser, dial the group.",
+            "Let it ring."
+          ],
+          "expected": "The people in the group ring, in the order the settings describe.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B6",
+          "title": "Call a group from an Indian mobile",
+          "steps": [
+            "Point an incoming number at the group.",
+            "Call that number from an Indian mobile (+91)."
+          ],
+          "expected": "The group rings and the caller's number is shown to whoever answers.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B7",
+          "title": "Call a group from a United States number",
+          "steps": [
+            "Call the same number from a United States mobile (+1)."
+          ],
+          "expected": "The group rings the same way, with the caller shown in +1 form.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B8",
+          "title": "Delete a group a number points at",
+          "steps": [
+            "Delete a group that an incoming number sends calls to.",
+            "Call that number."
+          ],
+          "expected": "Either the delete is refused with the reason, or the number clearly shows it needs a new destination. Callers must not be dropped in silence.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B9",
+          "title": "Group as a supervisor",
+          "steps": [
+            "Sign in as a supervisor and open Groups."
+          ],
+          "expected": "The page is read only, or not offered at all.",
+          "where": "Admin settings > Phone System > Groups"
+        },
+        {
+          "id": "GRP-B10",
+          "title": "Save with nothing changed",
+          "steps": [
+            "Open a group and save without changing anything."
+          ],
+          "expected": "It saves with no error and the member list is unchanged.",
+          "where": "Admin settings > Phone System > Groups"
+        }
+      ]
+    },
+    {
+      "id": "CCH-A",
+      "section": "Coaching Teams",
+      "name": "Making a coaching team",
+      "cases": [
+        {
+          "id": "CCH-A1",
+          "title": "Add a coaching team",
+          "steps": [
+            "Open Coaching Teams and add one.",
+            "Name it, add one coach and two trainees, then save."
+          ],
+          "expected": "The team appears with the right coaches and trainees.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A2",
+          "title": "A team needs a name",
+          "steps": [
+            "Save a team with no name."
+          ],
+          "expected": "It refuses and says so.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A3",
+          "title": "A team needs a coach",
+          "steps": [
+            "Save a team with trainees but no coach."
+          ],
+          "expected": "It refuses, or clearly explains that a coach is needed.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A4",
+          "title": "One person as coach and trainee",
+          "steps": [
+            "Add the same person as both a coach and a trainee.",
+            "Save."
+          ],
+          "expected": "Either it is refused with a clear reason, or it saves and both lists show them. It must not silently drop one.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A5",
+          "title": "Also record the trainees",
+          "steps": [
+            "Turn on Also record the trainees and save.",
+            "Have a trainee take a call, then look for the recording."
+          ],
+          "expected": "A recording of the trainee's call exists and can be played.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A6",
+          "title": "With recording off",
+          "steps": [
+            "Turn the same setting off and save.",
+            "Have the trainee take another call."
+          ],
+          "expected": "No extra recording is made for that call.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A7",
+          "title": "Change who is in a team",
+          "steps": [
+            "Swap one trainee for another and save.",
+            "Reopen the team."
+          ],
+          "expected": "The change is kept and the person removed is no longer listed.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-A8",
+          "title": "Delete a coaching team",
+          "steps": [
+            "Delete a team and confirm."
+          ],
+          "expected": "It disappears and stays gone after a refresh. Recordings already made are untouched.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        }
+      ]
+    },
+    {
+      "id": "CCH-B",
+      "section": "Coaching Teams",
+      "name": "Coaching on a real call",
+      "cases": [
+        {
+          "id": "CCH-B1",
+          "title": "A coach listens in",
+          "steps": [
+            "As the coach, find a trainee on a live call and listen in."
+          ],
+          "expected": "The coach hears both sides and neither the customer nor the trainee hears the coach.",
+          "where": "Admin settings > Phone System > Coaching Teams",
+          "known": "A report of 12 September recorded that the live monitoring screens never show a live call. Write down what you see."
+        },
+        {
+          "id": "CCH-B2",
+          "title": "A coach whispers",
+          "steps": [
+            "While listening, switch to whisper and speak."
+          ],
+          "expected": "Only the trainee hears the coach, never the customer.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-B3",
+          "title": "A coach joins the call",
+          "steps": [
+            "Switch to joining the call and speak."
+          ],
+          "expected": "Everyone hears the coach, and the call carries on when the coach leaves.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-B4",
+          "title": "A coach cannot reach someone outside the team",
+          "steps": [
+            "As the coach, try to listen to a call of someone who is not a trainee of yours."
+          ],
+          "expected": "It is refused, with a reason, not silently allowed.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-B5",
+          "title": "A trainee cannot coach",
+          "steps": [
+            "Sign in as a trainee and try to listen to another person's call."
+          ],
+          "expected": "The controls are not offered, and the address is refused if typed in.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-B6",
+          "title": "A coach with no phone",
+          "steps": [
+            "Make somebody a coach who has no extension.",
+            "Try to listen to a call."
+          ],
+          "expected": "The screen says plainly that a phone is needed, rather than failing with nothing on screen.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        },
+        {
+          "id": "CCH-B7",
+          "title": "Coaching appears in the call history",
+          "steps": [
+            "Coach a call, then open the call history for it."
+          ],
+          "expected": "The history shows the coaching, or plainly shows nothing at all. Anything in between is a fault.",
+          "where": "Admin settings > Phone System > Coaching Teams"
+        }
+      ]
+    },
+    {
+      "id": "IVR-A",
+      "section": "IVR Menus",
+      "name": "Building a menu",
+      "cases": [
+        {
+          "id": "IVR-A1",
+          "title": "Add a menu",
+          "steps": [
+            "Open IVR Menus and add one.",
+            "Fill in Basic Information with a name and an extension, pick a site and save."
+          ],
+          "expected": "The menu is created and appears in the list with its extension.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A2",
+          "title": "Name that is too short",
+          "steps": [
+            "Type a single letter as the name and try to save."
+          ],
+          "expected": "It refuses and says the name must be at least 2 characters.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A3",
+          "title": "Name that is too long",
+          "steps": [
+            "Paste 60 characters as the name."
+          ],
+          "expected": "It refuses and says the name cannot be more than 50 characters.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A4",
+          "title": "Spaces around the name",
+          "steps": [
+            "Type a name with a space at the start and save."
+          ],
+          "expected": "It refuses with the message about spaces, rather than saving a name with an invisible space.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A5",
+          "title": "Description limit",
+          "steps": [
+            "Paste more than 500 characters in the description."
+          ],
+          "expected": "It refuses and names the 500 character limit.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A6",
+          "title": "Site is required",
+          "steps": [
+            "Leave the site empty and try to save."
+          ],
+          "expected": "It refuses and says the site is needed.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A7",
+          "title": "Extension already used",
+          "steps": [
+            "Give the menu an extension that another menu or queue already has."
+          ],
+          "expected": "It refuses and says the extension is taken.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        },
+        {
+          "id": "IVR-A8",
+          "title": "Edit a saved menu",
+          "steps": [
+            "Open a saved menu, change the description and save.",
+            "Reopen it."
+          ],
+          "expected": "The change is kept and nothing else about the menu changed.",
+          "where": "Admin settings > Phone System > IVR Menus > Basic Information"
+        }
+      ]
+    },
+    {
+      "id": "IVR-B",
+      "section": "IVR Menus",
+      "name": "What the caller hears",
+      "cases": [
+        {
+          "id": "IVR-B1",
+          "title": "Menu greeting is required",
+          "steps": [
+            "Open the audio step and leave the menu greeting empty.",
+            "Try to save."
+          ],
+          "expected": "It refuses and says the menu greeting is needed.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B2",
+          "title": "Pick a greeting from the library",
+          "steps": [
+            "Open the audio step and choose a file from the list.",
+            "Save and reopen."
+          ],
+          "expected": "The chosen file is shown, and it plays with the play button.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B3",
+          "title": "Upload a new greeting here",
+          "steps": [
+            "In the audio step, upload a new audio file.",
+            "Press the upload button."
+          ],
+          "expected": "The file uploads, a message confirms it, and the file is then selectable in the same dropdown without reloading the page.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B4",
+          "title": "Welcome message on and off",
+          "steps": [
+            "Turn the welcome message on, choose a file and save.",
+            "Call the menu.",
+            "Turn it off, save and call again."
+          ],
+          "expected": "With it on the caller hears the welcome first, then the menu. With it off they hear only the menu.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B5",
+          "title": "Welcome on with no file",
+          "steps": [
+            "Turn the welcome message on and leave the file empty.",
+            "Save."
+          ],
+          "expected": "It refuses and says the welcome greeting is needed.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B6",
+          "title": "How long it waits",
+          "steps": [
+            "Set the wait for a key press to 5 seconds and save.",
+            "Call the menu and say nothing."
+          ],
+          "expected": "It waits about 5 seconds before acting on nothing being pressed.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B7",
+          "title": "Wait out of range",
+          "steps": [
+            "Try 0 and then 90 seconds for the wait."
+          ],
+          "expected": "Both are refused, naming the range of 1 to 60 seconds.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B8",
+          "title": "How many times it repeats",
+          "steps": [
+            "Set how many times nothing pressed is allowed to 2 and save.",
+            "Call and stay silent."
+          ],
+          "expected": "The menu repeats twice, then does what the no answer setting says.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        },
+        {
+          "id": "IVR-B9",
+          "title": "Repeat count out of range",
+          "steps": [
+            "Try 0 and then 20 for the number of tries."
+          ],
+          "expected": "Both are refused, naming the range of 1 to 10.",
+          "where": "Admin settings > Phone System > IVR Menus > Greeting"
+        }
+      ]
+    },
+    {
+      "id": "IVR-C",
+      "section": "IVR Menus",
+      "name": "The keys a caller presses",
+      "cases": [
+        {
+          "id": "IVR-C1",
+          "title": "Key 1 to a person",
+          "steps": [
+            "Set key 1 to go to an extension and save.",
+            "Call the menu and press 1."
+          ],
+          "expected": "That extension rings.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C2",
+          "title": "Key 2 to a call queue",
+          "steps": [
+            "Set key 2 to a queue and save.",
+            "Call and press 2."
+          ],
+          "expected": "The caller joins that queue and hears its hold music.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C3",
+          "title": "Key 3 to another menu",
+          "steps": [
+            "Set key 3 to a second menu and save.",
+            "Call and press 3."
+          ],
+          "expected": "The second menu's greeting plays and its own keys work.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C4",
+          "title": "Key 4 to voicemail",
+          "steps": [
+            "Set key 4 to voicemail and save.",
+            "Call and press 4."
+          ],
+          "expected": "The greeting plays and a message can be left.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C5",
+          "title": "Key 5 to an outside number",
+          "steps": [
+            "Set key 5 to an outside number and save.",
+            "Call and press 5."
+          ],
+          "expected": "The call is passed to that number and audio works both ways.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C6",
+          "title": "Key 9 hangs up",
+          "steps": [
+            "Set key 9 to hang up and save.",
+            "Call and press 9."
+          ],
+          "expected": "The call ends cleanly, with no silence first.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C7",
+          "title": "Star and hash",
+          "steps": [
+            "Set the star key and the hash key to two different places.",
+            "Call and press each."
+          ],
+          "expected": "Each goes where it was set.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C8",
+          "title": "Key 0 for the operator",
+          "steps": [
+            "Set key 0 to a person or queue and save.",
+            "Call and press 0."
+          ],
+          "expected": "It goes there, which is what most callers expect from 0.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C9",
+          "title": "A key that is not set up",
+          "steps": [
+            "Set what happens when an unused key is pressed.",
+            "Call and press a key with nothing on it."
+          ],
+          "expected": "The caller hears what that setting says, then the menu again, rather than silence.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C10",
+          "title": "Nothing pressed at all",
+          "steps": [
+            "Set what happens when they press nothing.",
+            "Call and stay silent to the end."
+          ],
+          "expected": "The caller ends where the setting says, and is never left listening to silence.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C11",
+          "title": "A destination with nothing chosen",
+          "steps": [
+            "Pick a destination type but leave the value empty and save."
+          ],
+          "expected": "It refuses and names the field, rather than saving a key that leads nowhere.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        },
+        {
+          "id": "IVR-C12",
+          "title": "A key pointing at a deleted thing",
+          "steps": [
+            "Point a key at a queue, then delete that queue.",
+            "Call the menu and press the key."
+          ],
+          "expected": "The caller is handled properly with a message or an operator, not dropped.",
+          "where": "Admin settings > Phone System > IVR Menus > Key presses"
+        }
+      ]
+    },
+    {
+      "id": "IVR-D",
+      "section": "IVR Menus",
+      "name": "Menus on real calls",
+      "cases": [
+        {
+          "id": "IVR-D1",
+          "title": "Call the menu from an Indian mobile",
+          "steps": [
+            "Point an incoming number at the menu.",
+            "Call it from an Indian mobile (+91) and press a key."
+          ],
+          "expected": "The greeting is clear, the key works, and the call reaches the right place.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D2",
+          "title": "Call the menu from a United States number",
+          "steps": [
+            "Call the same number from a United States mobile (+1)."
+          ],
+          "expected": "Same result, with clear audio both ways.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D3",
+          "title": "Dial the menu from an extension",
+          "steps": [
+            "From a desk phone, dial the menu's extension."
+          ],
+          "expected": "The menu answers and the keys work the same as from outside.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D4",
+          "title": "Two menus one inside the other",
+          "steps": [
+            "Point key 1 of menu A at menu B, and key 1 of menu B at a person.",
+            "Call menu A and press 1 then 1."
+          ],
+          "expected": "The caller ends at the person, having heard both greetings.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D5",
+          "title": "A menu pointing at itself",
+          "steps": [
+            "Point a key of a menu back at the same menu.",
+            "Call and press it three times."
+          ],
+          "expected": "The menu repeats without the call breaking, and the caller can still reach a person.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D6",
+          "title": "Edit a menu a number points at",
+          "steps": [
+            "While a number points at the menu, change one of its keys and save.",
+            "Call the number again."
+          ],
+          "expected": "The new key takes effect on the next call, with no restart needed.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D7",
+          "title": "Delete a menu in use",
+          "steps": [
+            "Delete a menu that an incoming number points at.",
+            "Call that number."
+          ],
+          "expected": "Either the delete is refused with the reason, or the number clearly needs a new destination. A caller is never left in silence.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        },
+        {
+          "id": "IVR-D8",
+          "title": "Menus as a supervisor",
+          "steps": [
+            "Sign in as a supervisor and open IVR Menus."
+          ],
+          "expected": "The page is read only or not offered. Only an admin changes menus.",
+          "where": "Admin settings > Phone System > IVR Menus"
+        }
+      ]
+    },
+    {
+      "id": "MED-A",
+      "section": "Media Files",
+      "name": "The audio library",
+      "cases": [
+        {
+          "id": "MED-A1",
+          "title": "Upload a greeting",
+          "steps": [
+            "Open Media Files, choose the greetings library and upload an audio file.",
+            "Wait for it to finish."
+          ],
+          "expected": "The file appears in the list with its name, and a message confirms the upload.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A2",
+          "title": "Play a file in the browser",
+          "steps": [
+            "Press play on a file in the list."
+          ],
+          "expected": "It plays through the computer's speakers and can be stopped.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A3",
+          "title": "Upload to each library",
+          "steps": [
+            "Upload one file to greetings, one to prompts and one to voicemail."
+          ],
+          "expected": "Each file appears in its own library and not in the others.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A4",
+          "title": "A file that is not audio",
+          "steps": [
+            "Try to upload a picture or a document."
+          ],
+          "expected": "It is refused with a clear message naming the allowed kinds of file.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A5",
+          "title": "A very large file",
+          "steps": [
+            "Try to upload an audio file larger than the allowed size."
+          ],
+          "expected": "It is refused with a message naming the limit, and the page does not freeze.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A6",
+          "title": "A long or odd file name",
+          "steps": [
+            "Upload a file whose name is very long or has symbols in it."
+          ],
+          "expected": "It uploads and the list shows the name without breaking the layout.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A7",
+          "title": "Rename a file",
+          "steps": [
+            "Rename a file and save.",
+            "Reopen the library."
+          ],
+          "expected": "The new name shows here and anywhere the file is chosen.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A8",
+          "title": "Replace a file",
+          "steps": [
+            "Replace a file with a new recording, keeping the name.",
+            "Call something that uses it."
+          ],
+          "expected": "Callers hear the new recording.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A9",
+          "title": "Search the library",
+          "steps": [
+            "Type part of a file name in the search box."
+          ],
+          "expected": "Only matching files are listed, and clearing the box brings them all back.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-A10",
+          "title": "Many files",
+          "steps": [
+            "Open a library with enough files to need more than one page.",
+            "Move to the second page."
+          ],
+          "expected": "Paging works and no file is shown twice or missed.",
+          "where": "Admin settings > Phone System > Media Files"
+        }
+      ]
+    },
+    {
+      "id": "MED-B",
+      "section": "Media Files",
+      "name": "Where the audio is used",
+      "cases": [
+        {
+          "id": "MED-B1",
+          "title": "New file shows in an IVR menu",
+          "steps": [
+            "Upload a greeting, then open an IVR menu's audio step."
+          ],
+          "expected": "The new file is in the dropdown without reloading the page.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B2",
+          "title": "New file shows in a call queue",
+          "steps": [
+            "Open a queue's media step after uploading."
+          ],
+          "expected": "The new file can be chosen for hold music and for the waiting messages.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B3",
+          "title": "New file shows in a campaign",
+          "steps": [
+            "Open a campaign's message settings after uploading."
+          ],
+          "expected": "The new file can be chosen there too.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B4",
+          "title": "Delete a file a menu uses",
+          "steps": [
+            "Delete a file that an IVR greeting points at.",
+            "Call that menu."
+          ],
+          "expected": "Either the delete is refused with the reason, or the menu clearly shows it has no greeting. Callers must not hear silence.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B5",
+          "title": "Delete a file a queue uses",
+          "steps": [
+            "Delete a file used as hold music and call the queue."
+          ],
+          "expected": "The caller still hears something sensible, and the queue screen shows the file is gone.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B6",
+          "title": "Delete an unused file",
+          "steps": [
+            "Delete a file nothing points at and confirm."
+          ],
+          "expected": "It disappears and stays gone after a refresh.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B7",
+          "title": "Quality of what the caller hears",
+          "steps": [
+            "Choose an uploaded file as an IVR greeting and call in from a mobile."
+          ],
+          "expected": "The recording is clear, at a sensible volume, with no clicks or cut-off ending.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B8",
+          "title": "Media Files as a supervisor",
+          "steps": [
+            "Sign in as a supervisor and open Media Files."
+          ],
+          "expected": "The page is read only or not offered, and uploading is not possible.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B9",
+          "title": "Two people uploading at once",
+          "steps": [
+            "Have two admins upload a file at the same moment."
+          ],
+          "expected": "Both files appear, neither overwrites the other.",
+          "where": "Admin settings > Phone System > Media Files"
+        },
+        {
+          "id": "MED-B10",
+          "title": "Upload with a slow connection",
+          "steps": [
+            "Start a large upload and watch the screen."
+          ],
+          "expected": "Progress is shown and the result is stated plainly, success or failure. It never looks finished when it is not.",
+          "where": "Admin settings > Phone System > Media Files"
+        }
+      ]
+    }
+  ]
+}
