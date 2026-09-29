@@ -1041,7 +1041,12 @@ export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow |
  * passed its code; and anything after the account exists goes to "setting
  * things up", which reads the server's status and moves on by itself.
  */
-export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean }): StartStep => {
+export const safeStep = (
+  target: StartStep,
+  ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean; allowNumberPreview?: boolean },
+): StartStep => {
+  /* Local-only UI preview of the number step (no signup token required). */
+  if (ctx.allowNumberPreview && target === 'number') return 'number';
   /* Incomplete unpaid signup may hold a token but must stay on payment. */
   if (ctx.incompletePayment) return 'payment';
   /* Once the account exists (the sign-up answered with a token) there is no

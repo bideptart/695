@@ -7,11 +7,6 @@ import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import {
   buyVirtualDID,
   countryList,
-  didGroupTypes,
-  didRegionList,
-  getAvailableDid,
-  getDidGroup,
-  getDidPrefixes,
   getPlanInfo,
   getSignupStatus,
   getTaxesAndFeesQuiet,
@@ -47,13 +42,13 @@ import {
   EXISTS_COPY,
   FLOW_STORAGE_KEY,
   GOOGLE_SIGNUP_STORAGE_KEY,
-  NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS,
   PROVISION_POLL_MS,
   signupStatusQueryKey,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS,
+  SIGNUP_NUMBER_COUNTRY_FALLBACK,
   type AccountField,
   type AccountForm,
   type BillingCycle,
@@ -77,13 +72,10 @@ import {
   identifyCheckPayload,
   identifyProblem,
   isGateStep,
-  isSignupNumberType,
   money,
   nextStep,
   numberCountriesLine,
   numberCountryOptions,
-  numberListStage,
-  numberTypeLabel,
   otpErrorText,
   otpNext,
   pathFromParams,
@@ -335,7 +327,11 @@ const GetStarted = () => {
   const stepOptions = { trialNeedsCard: trialNeedsCard(plan) };
 
   const stepParam = stepFromParam(params.get('step'));
+  /* Local-only: open the number dropdown without finishing signup.
+     URL: /get-started?preview=number&step=number */
+  const numberPreview = import.meta.env.DEV && params.get('preview') === 'number';
   const [step, setStepRaw] = useState<StartStep>(() => {
+    if (numberPreview) return 'number';
     if (storedIncomplete) return 'payment';
     if (resumeAfterPricing) return stepAfterPlanPicked();
     if (googleHandoff && !planIdParam) return 'welcome';
@@ -522,6 +518,7 @@ const GetStarted = () => {
       verifiedEmail,
       token: String(result?.token || ''),
       incompletePayment: Boolean(incompleteResume),
+      allowNumberPreview: numberPreview,
     }));
   }, [stepParam]);
   /* Put the post-pricing resume step in the address so Back/Forward stay honest. */
@@ -1226,21 +1223,15 @@ const GetStarted = () => {
   };
 
   /* --- the number step ---
-     The same query chain as the old number page, in the same order: the
-     plan's countries (else the general list), the sellable number types, our
-     own stock first, and the carrier's region -> area code -> prefix group ->
-     numbers only when the shelf is empty. Every call carries the sign-up
-     token, because there is no session yet. */
+     Picking a main number is mandatory. Numbers come from Free stock as a
+     dropdown. There is no skip. Empty shelf blocks finish until stock is
+     refilled. Local DEV preview: ?preview=number&step=number */
   const onNumberStep = step === 'number';
   const auth = useMemo(() => ({ headers: token ? { Authorization: `Bearer ${token}` } : undefined, hideToastOnError: true, allowUnauthorized: true }), [token]);
   const userUuid = String(result?.auth?.uuid || '');
   const companyUuid = String(result?.auth?.company_uuid || '');
   const [country, setCountry] = useState('');
-  const [numberType, setNumberType] = useState<{ label: string; value: string } | null>(null);
-  const [regionId, setRegionId] = useState('');
-  const [areaId, setAreaId] = useState('');
-  const [group, setGroup] = useState<any>(null);
-  const [pick, setPick] = useState<any>(null);
+  const [pickId, setPickId] = useState('');
   const [buyError, setBuyError] = useState('');
   const [mainNumber, setMainNumber] = useState('');
   const [deadline, setDeadline] = useState(0);
@@ -1250,115 +1241,67 @@ const GetStarted = () => {
     queryKey: ['gsPlanInfo', plan?.uuid],
     queryFn: () => getPlanInfo(plan?.uuid || ''),
     select: (res: any) => res?.data?.data?.result,
-    enabled: onNumberStep && Boolean(plan?.uuid),
+    enabled: onNumberStep && Boolean(plan?.uuid) && !numberPreview,
   });
   const planCountries = useMemo(() => getPlanDidCountries(planInfo), [planInfo]);
   const { data: fallbackCountries = [], isLoading: fallbackLoading, error: fallbackError } = useQuery({
-    queryKey: ['gsCountryList', token],
+    queryKey: ['gsCountryList', token, numberPreview],
     queryFn: () => countryList(auth),
     select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: onNumberStep && !planInfoLoading && planCountries.length === 0 && Boolean(token),
+    enabled: onNumberStep && !numberPreview && !planInfoLoading && planCountries.length === 0 && Boolean(token),
     retry: 1,
   });
-  const countryOptions = useMemo(() => numberCountryOptions(planCountries, fallbackCountries), [planCountries, fallbackCountries]);
-  const countriesLoading = planInfoLoading || fallbackLoading;
+  const countryOptions = useMemo(() => {
+    if (numberPreview) return [{ ...SIGNUP_NUMBER_COUNTRY_FALLBACK }];
+    return numberCountryOptions(planCountries, fallbackCountries);
+  }, [numberPreview, planCountries, fallbackCountries]);
+  const countriesLoading = !numberPreview && (planInfoLoading || fallbackLoading);
   useEffect(() => {
     if (!onNumberStep || country || !countryOptions.length) return;
     setCountry((countryOptions.find((c) => c.value === 'US') || countryOptions[0]).value);
   }, [onNumberStep, country, countryOptions]);
 
-  const { data: typeRows = [], isLoading: typesLoading, error: typesError } = useQuery({
-    queryKey: ['gsNumberTypes', country],
-    queryFn: () => didGroupTypes(country, auth),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: onNumberStep && Boolean(country),
+  const {
+    data: stock,
+    isFetching: stockLoading,
+    error: stockError,
+    refetch: refetchStock,
+  } = useQuery({
+    queryKey: ['gsStockNumbers', country, numberPreview],
+    queryFn: () =>
+      lookupInventory({
+        countryIso: country || 'US',
+        numberType: { label: 'Local', value: 'local' },
+        regionName: null,
+        noTypeMeans: 'local',
+        limit: 50,
+        config: auth,
+      }),
+    enabled: onNumberStep && Boolean(country) && (Boolean(token) || numberPreview),
   });
-  const typeOptions = useMemo(
-    /* Sign-up sells local numbers only - see isSignupNumberType. The carrier
-       still lists toll-free (and Global, National, Shared Cost); none of them
-       reach this screen. */
-    () => (typeRows as any[]).filter(isSignupNumberType).map((r) => ({ label: numberTypeLabel(r?.name), value: String(r?.id) })),
-    [typeRows],
-  );
+  const stockRows = stock?.source === 'inventory' ? stock.rows : [];
+  const pick = stockRows.find((n) => String(n.id) === pickId) || null;
+  const stockEmpty = onNumberStep && Boolean(country) && !stockLoading && stockRows.length === 0;
+
   useEffect(() => {
-    if (!onNumberStep || numberType || !typeOptions.length) return;
-    setNumberType(typeOptions.find((t) => t.label === 'Local') || typeOptions[0]);
-  }, [onNumberStep, numberType, typeOptions]);
-
-  const { data: numbers, isFetching: numbersLoading, error: numbersError, refetch: refetchNumbers } = useQuery({
-    queryKey: ['gsNumbers', country, numberType?.value, regionId, areaId, group?.id],
-    queryFn: async (): Promise<{ source: 'inventory' | 'carrier' | 'empty'; rows: any[] }> => {
-      /* numberType is always set by the time this runs (the query is enabled
-         on it), but the shelf is told local anyway: if that guard is ever
-         loosened, an untyped ask would spread across toll-free stock too. */
-      const stock = await lookupInventory({ countryIso: country, numberType, regionName: null, noTypeMeans: 'local', config: auth });
-      if (stock.source === 'inventory') return { source: 'inventory', rows: stock.rows };
-      if (!group?.id) return { source: 'empty', rows: [] };
-      const res: any = await getAvailableDid(
-        { country_iso: country, region_id: regionId, group_type_id: [numberType?.value], group_id: group.id },
-        auth,
-      );
-      return { source: 'carrier', rows: res?.data?.data?.result?.rows || [] };
-    },
-    enabled: onNumberStep && Boolean(country && numberType?.value),
-  });
-  const shelfEmpty = onNumberStep && Boolean(numberType?.value) && !numbersLoading && numbers?.source !== 'inventory';
-
-  const { data: regions = [], isLoading: regionsLoading, error: regionsError } = useQuery({
-    queryKey: ['gsRegions', country],
-    queryFn: () => didRegionList({ country_iso: country }, auth),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: shelfEmpty,
-  });
-  const { data: areas = [], isLoading: areasLoading, error: areasError } = useQuery({
-    queryKey: ['gsAreaCodes', country, regionId],
-    queryFn: () => getDidPrefixes({ country_iso: country, region_id: regionId }, auth),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: shelfEmpty && Boolean(regionId),
-  });
-  const { data: groups = [], isLoading: groupsLoading, error: groupsError } = useQuery({
-    queryKey: ['gsGroups', country, numberType?.value, regionId, areaId],
-    queryFn: () => getDidGroup({ country_iso: country, group_type_id: [numberType?.value], region_id: regionId, nanpa_prefix_id: areaId }, auth),
-    select: (res: any) => res?.data?.data?.result?.rows || [],
-    enabled: shelfEmpty && Boolean(regionId && areaId),
-  });
-  /* One prefix group is the common case: it is chosen for the customer. */
-  useEffect(() => {
-    if (!group && (groups as any[]).length === 1) setGroup(groups[0]);
-  }, [groups, group]);
-
-  const stage = numberListStage({
-    typeId: numberType?.value || '',
-    loading: numbersLoading || (shelfEmpty && Boolean(areaId) && groupsLoading),
-    source: numbers?.source || null,
-    regionId,
-    areaId,
-    groupId: group?.id ? String(group.id) : '',
-    groupCount: (groups as any[]).length,
-    count: numbers?.rows?.length || 0,
-  });
-  const numberRows: any[] = numbers?.rows || [];
-
-  /* The list is only good for a while: after the window the pick is cleared
-     and the list read again, so nobody buys a number that has gone. */
-  useEffect(() => {
-    if (!numberRows.length) return;
+    if (!stockRows.length) return;
     setDeadline(Date.now() + PURCHASE_WINDOW_SECONDS * 1000);
     const id = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [numbers]);
+  }, [stock]);
   const left = deadline ? secondsLeft(deadline, clock) : PURCHASE_WINDOW_SECONDS;
   useEffect(() => {
-    if (!numberRows.length || left > 0) return;
-    setPick(null);
+    if (!stockRows.length || left > 0) return;
+    setPickId('');
     setDeadline(Date.now() + PURCHASE_WINDOW_SECONDS * 1000);
-    refetchNumbers();
+    refetchStock();
   }, [left]);
 
-  const pickCountry = (iso: string) => { setCountry(iso); setNumberType(null); setRegionId(''); setAreaId(''); setGroup(null); setPick(null); setBuyError(''); };
-  const pickType = (t: { label: string; value: string }) => { setNumberType(t); setRegionId(''); setAreaId(''); setGroup(null); setPick(null); setBuyError(''); };
-  const pickRegion = (id: string) => { setRegionId(id); setAreaId(''); setGroup(null); setPick(null); };
-  const pickArea = (id: string) => { setAreaId(id); setGroup(null); setPick(null); };
+  const pickCountry = (iso: string) => {
+    setCountry(iso);
+    setPickId('');
+    setBuyError('');
+  };
 
   const { mutate: buyNumber, isPending: buying } = useMutation({
     mutationFn: (payload: any) => buyVirtualDID(payload, auth),
@@ -1371,6 +1314,10 @@ const GetStarted = () => {
     },
   });
   const submitNumber = () => {
+    if (numberPreview) {
+      setBuyError('Preview only — finish a real signup to add a number.');
+      return;
+    }
     const input = { number: String(pick?.number || ''), didId: String(pick?.id || ''), userUuid, companyUuid };
     const problems = buyNumberProblems(input);
     if (problems.length) {
@@ -1378,9 +1325,17 @@ const GetStarted = () => {
       return;
     }
     setBuyError('');
-    buyNumber(buyNumberPayload({ ...input, deviceId: getDeviceId(), apiBase: getEnv().VITE_API_BASE_URL, features: pick?.features ?? group?.features }));
+    buyNumber(
+      buyNumberPayload({
+        ...input,
+        deviceId: getDeviceId(),
+        apiBase: getEnv().VITE_API_BASE_URL,
+        features: pick?.features,
+      }),
+    );
   };
-  const numberFault = (label: string, error: any) => (error ? <p className="gs-fault">{label}: {errorText(error, 'the request failed.')}</p> : null);
+  const numberFault = (label: string, error: any) =>
+    error ? <p className="gs-fault">{label}: {errorText(error, 'the request failed.')}</p> : null;
 
   /* --- rail --- */
   /* The two gate steps are drawn in a pop-up over the welcome screen, so the
@@ -1785,7 +1740,12 @@ const GetStarted = () => {
         {step === 'number' && !setupExpired && (
           <form className="gs-card gs-wide" onSubmit={(e) => { e.preventDefault(); if (pick && !buying) submitNumber(); }}>
             <h1>Choose your main number</h1>
-            <p className="gs-sub">The number your customers call and see. It is yours as soon as you add it, and you can add more later under Numbers.</p>
+            <p className="gs-sub">Pick a number from our stock. It is required to finish set-up — the number your customers call and see.</p>
+            {numberPreview ? (
+              <p className="gs-fault" role="status">
+                Local preview only. Buying is disabled. Opened via <code>?preview=number&amp;step=number</code>.
+              </p>
+            ) : null}
             {planCountries.length ? <p className="gs-sub">{numberCountriesLine(countryOptions.map((c) => c.label))}</p> : null}
 
             {countriesLoading ? <p className="gs-sub">Loading countries…</p> : null}
@@ -1801,85 +1761,61 @@ const GetStarted = () => {
             ) : null}
 
             {country ? (
-              <div className="gs-question">
-                <div className="gs-q">Number type{countryOptions.length === 1 ? ` · ${countryOptions[0].label}` : ''}</div>
-                {typesLoading ? <p className="gs-sub">Loading number types…</p> : null}
-                {numberFault('Number types could not be read', typesError)}
-                {!typesLoading && !typesError && !typeOptions.length ? <p className="gs-fault">No local numbers are sold in this country.</p> : null}
-                <div className="gs-picks">
-                  {typeOptions.map((t) => (
-                    <button type="button" key={t.value} className={`gs-pick${numberType?.value === t.value ? ' on' : ''}`} onClick={() => pickType(t)}>
-                      {t.label}
-                      {NUMBER_TYPE_HINT[t.label] ? <small>{NUMBER_TYPE_HINT[t.label]}</small> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {shelfEmpty && stage !== 'choose-type' ? (
-              <div className="gs-grid2">
-                <label className="gs-field"><span>State or region</span>
-                  <select className="mcm-field" value={regionId} onChange={(e) => pickRegion(e.target.value)} disabled={regionsLoading}>
-                    <option value="">{regionsLoading ? 'Loading…' : 'Choose'}</option>
-                    {(regions as any[]).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              <label className="gs-field">
+                <span>
+                  Available numbers
+                  {stockRows.length ? (
+                    <span className="gs-countdown num" style={{ marginLeft: '0.5rem' }}>
+                      List refreshes in {countdownLabel(left)}
+                    </span>
+                  ) : null}
+                </span>
+                {stockLoading ? <p className="gs-sub">Loading numbers from stock…</p> : null}
+                {numberFault('Stock could not be read', stockError)}
+                {stockEmpty ? (
+                  <p className="gs-fault">
+                    No numbers are free in stock right now. An administrator must refill Number Stock before you can finish set-up. Try refreshing in a moment.
+                  </p>
+                ) : null}
+                {!stockLoading && stockRows.length > 0 ? (
+                  <select
+                    className="mcm-field num"
+                    value={pickId}
+                    onChange={(e) => {
+                      setPickId(e.target.value);
+                      setBuyError('');
+                    }}
+                    required
+                  >
+                    <option value="">Select a number</option>
+                    {stockRows.map((n) => {
+                      const place = [n.area_name, n.region_name].filter(Boolean).join(', ');
+                      return (
+                        <option key={`${n.id}-${n.number}`} value={String(n.id)}>
+                          {prettyNumber(n.number)}{place ? ` — ${place}` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
-                  {numberFault('Regions could not be read', regionsError)}
-                </label>
-                <label className="gs-field"><span>Area code</span>
-                  <select className="mcm-field" value={areaId} onChange={(e) => pickArea(e.target.value)} disabled={!regionId || areasLoading}>
-                    <option value="">{!regionId ? 'Pick a region first' : areasLoading ? 'Loading…' : 'Choose'}</option>
-                    {(areas as any[]).map((a) => <option key={a.id} value={a.id}>{a.npanxx}</option>)}
-                  </select>
-                  {numberFault('Area codes could not be read', areasError)}
-                </label>
-              </div>
-            ) : null}
-            {numberFault('Prefixes could not be read', groupsError)}
-
-            {stage === 'choose-group' ? (
-              <div className="gs-question">
-                <div className="gs-q">Prefix</div>
-                <div className="gs-picks">
-                  {(groups as any[]).map((g) => (
-                    <button type="button" key={g.id} className={`gs-pick${group?.id === g.id ? ' on' : ''}`} onClick={() => { setGroup(g); setPick(null); }}>
-                      {g.area_name} ({g.prefix})
-                      {g.needs_registration ? <small>Needs registration papers.</small> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {stage === 'loading' ? <p className="gs-sub">Looking for numbers…</p> : null}
-            {numberFault('Numbers could not be read', numbersError)}
-            {stage === 'choose-region' ? <p className="gs-sub">Nothing in stock right now, so pick where the number should be from and we will ask the carrier.</p> : null}
-            {stage === 'none' ? <p className="gs-fault">No numbers in that area code right now. Try another area code or region.</p> : null}
-            {stage === 'stock' || stage === 'carrier' ? (
-              <div className="gs-question">
-                <div className="gs-q">
-                  {stage === 'stock' ? 'Ready now, from our own stock' : 'Available from the carrier'}
-                  <span className="gs-countdown num">List refreshes in {countdownLabel(left)}</span>
-                </div>
-                <div className="gs-numbers">
-                  {numberRows.slice(0, 10).map((n) => (
-                    <button type="button" key={`${n.id}-${n.number}`} className={`gs-number num${pick?.id === n.id ? ' on' : ''}`} onClick={() => { setPick(n); setBuyError(''); }}>
-                      {prettyNumber(n.number)}
-                      {n.area_name || n.region_name ? <small>{[n.area_name, n.region_name].filter(Boolean).join(', ')}</small> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                ) : null}
+                {!stockEmpty && stockRows.length > 0 ? (
+                  <small>Choose one number to continue. You can add more later under Numbers.</small>
+                ) : null}
+              </label>
             ) : null}
 
             {buyError ? <p className="gs-fault">{buyError}</p> : null}
             <div className="gs-actions">
-              <button type="button" className="btn ghost" onClick={() => setStep('done')}>Do this later</button>
-              <button type="submit" className="btn primary" disabled={!pick || buying} aria-busy={buying}>
+              {stockEmpty ? (
+                <button type="button" className="btn ghost" disabled={stockLoading} onClick={() => refetchStock()}>
+                  Check stock again
+                </button>
+              ) : null}
+              <button type="submit" className="btn primary" disabled={!pick || buying || stockEmpty || numberPreview} aria-busy={buying}>
                 {buying ? 'Adding…' : pick ? `Add ${prettyNumber(pick.number)} as my main number` : 'Pick a number'} <Ic n="arrow-in" size={14} />
               </button>
             </div>
-            <p className="gs-fine">Adding the number switches your company on to the phone network. Nothing else is charged on this screen.</p>
+            <p className="gs-fine">A main number is required. Adding it switches your company on to the phone network. Nothing else is charged on this screen.</p>
           </form>
         )}
 
@@ -1895,13 +1831,13 @@ const GetStarted = () => {
                 <path d="M14 27l7 7 17-17" />
               </svg>
             </div>
-            <h1>{mainNumber ? 'You are on the phone network' : 'Your workspace is ready'}</h1>
-            <p className="gs-sub">{mainNumber ? 'Your main number is live. Calls to it reach you as soon as you log in.' : 'Add your main number any time under Numbers; until then the workspace has no number to ring.'}</p>
+            <h1>You are on the phone network</h1>
+            <p className="gs-sub">Your main number is live. Calls to it reach you as soon as you log in.</p>
             {mainNumber ? <div className="gs-main-number num">{prettyNumber(mainNumber) || mainNumber}</div> : null}
             <ul className="gs-progress">
               <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
               <li className="done"><Ic n="check" size={12} /> Company workspace created</li>
-              <li className={mainNumber ? 'done' : ''}>{mainNumber ? <Ic n="check" size={12} /> : null} Main number {mainNumber ? 'active' : 'not yet chosen'}</li>
+              <li className="done"><Ic n="check" size={12} /> Main number active</li>
             </ul>
             <p className="gs-sub">Your sign-in details were emailed to <strong>{form.email.trim()}</strong>. Use them to log in; you can change the password from your profile.</p>
             <div className="gs-actions">
@@ -1909,6 +1845,7 @@ const GetStarted = () => {
             </div>
           </section>
         )}
+
       </main>
 
       {/* The pop-up. It sits over the welcome screen rather than replacing it,
