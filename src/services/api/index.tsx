@@ -2305,6 +2305,27 @@ export const resumeSignupPayment = (data: any, config: any = {}) => {
   });
 };
 
+/** Persist mid-funnel signup progress (OTP-gated draft token). */
+export const putSignupDraft = (data: any, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT.METHOD,
+    url: routes.SIGNUP_DRAFT.URL,
+    data,
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
+export const getSignupDraft = (draftToken: string, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT_GET.METHOD,
+    url: routes.SIGNUP_DRAFT_GET.URL,
+    params: { draft_token: draftToken },
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
 export const sendOtp = (data: any) => {
   return apiClient({
     method: routes.SEND_OTP.METHOD,
