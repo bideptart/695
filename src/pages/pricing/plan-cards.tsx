@@ -147,7 +147,7 @@ const PriceBlock = ({ plan, cycle }: { plan: PricingPlan; cycle: Cycle }) => {
           <span className="pp-amount pp-amount--words">Let&apos;s talk</span>
         ) : (
           <>
-            <span className="pp-amount">{view.kind === 'free' ? `${CURRENCY_SYMBOL}0` : money(view.perMonth)}</span>
+            <span className="pp-amount">{view.kind === 'free' ? '$0' : money(view.perMonth)}</span>
             {view.kind === 'priced' && view.listPerMonth !== null && (
               <span className="pp-was">
                 <span className="sr-only">Usually </span>
