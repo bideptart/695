@@ -308,6 +308,33 @@ function OAuthSuccess() {
   );
 }
 
+const AdminHubShell = lazy(() => import('@/pages/admin-settings/admin-hub-shell'));
+const Channels = lazy(() => import('@/pages/channels'));
+const AddInboxWizardShell = lazy(() => import('@/pages/channels/inboxes/wizard-shell'));
+const ChooseChannelStep = lazy(() => import('@/pages/channels/inboxes/choose-channel-step'));
+const FacebookStep = lazy(() => import('@/pages/channels/inboxes/facebook-step'));
+const InstagramStep = lazy(() => import('@/pages/channels/inboxes/instagram-step'));
+const WhatsappProviderStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-provider-step'));
+const WhatsappCloudStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-cloud-step'));
+const WhatsappInfobipStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-infobip-step'));
+const WhatsappTwilioStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-twilio-step'));
+const TelegramStep = lazy(() => import('@/pages/channels/inboxes/telegram-step'));
+const WebsiteStep = lazy(() => import('@/pages/channels/inboxes/website-step'));
+const EmailStep = lazy(() => import('@/pages/channels/inboxes/email-step'));
+const InboxSettingsRoute = lazy(() => import('@/pages/channels/inboxes/inbox-settings-route'));
+const CreateInboxStep = lazy(() => import('@/pages/channels/inboxes/create-inbox-step'));
+const AddAgentsStep = lazy(() => import('@/pages/channels/inboxes/add-agents-step'));
+const InboxDoneStep = lazy(() => import('@/pages/channels/inboxes/done-step'));
+
+const Teams = lazy(() => import('@/pages/teams'));
+const CreateTeam = lazy(() => import('@/pages/teams/create-team'));
+const EditTeam = lazy(() => import('@/pages/teams/edit-team'));
+const TeamMembersPage = lazy(() => import('@/pages/teams/team-members'));
+const RcsBroadcast = lazy(() => import('@/pages/admin-settings/broadcast/rcs'));
+const CascadeCampaignsPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/campaigns-page'));
+const CascadeBuilderPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/builder-page'));
+const CSATSurveyPage = lazy(() => import('@/pages/survey/CSATSurveyPage').then(m => ({ default: m.CSATSurveyPage })));
+
 export const router = createBrowserRouter([
   {
     // Composio OAuth popup lands here after a successful connection. Must be
@@ -491,6 +518,75 @@ export const router = createBrowserRouter([
           />
         ),
         id: 'messenger',
+      },
+      {
+        // Channels is free on every plan - no feature/permission guard.
+        path: 'channels',
+        id: 'channels',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Channels /> },
+          {
+            // Settings for an EXISTING inbox - a sibling of the wizard below,
+            // so it renders without the wizard's step rail.
+            path: 'inboxes/:inboxId/settings/:tab?',
+            id: 'channels-inbox-settings',
+            element: <InboxSettingsRoute />,
+          },
+          {
+            // Add Inbox wizard; the shell stays mounted so the in-progress
+            // draft survives moving between steps.
+            path: 'inboxes',
+            id: 'channels-inboxes',
+            element: <AddInboxWizardShell />,
+            children: [
+              { index: true, element: <Navigate to="new" replace /> },
+              { path: 'new', id: 'inboxes-new', element: <ChooseChannelStep /> },
+              { path: 'new/facebook', id: 'inboxes-new-facebook', element: <FacebookStep /> },
+              { path: 'new/instagram', id: 'inboxes-new-instagram', element: <InstagramStep /> },
+              { path: 'new/whatsapp', id: 'inboxes-new-whatsapp', element: <WhatsappProviderStep /> },
+              {
+                path: 'new/whatsapp/cloud',
+                id: 'inboxes-new-whatsapp-cloud',
+                element: <WhatsappCloudStep />,
+              },
+              {
+                path: 'new/whatsapp/infobip',
+                id: 'inboxes-new-whatsapp-infobip',
+                element: <WhatsappInfobipStep />,
+              },
+              {
+                path: 'new/whatsapp/twilio',
+                id: 'inboxes-new-whatsapp-twilio',
+                element: <WhatsappTwilioStep />,
+              },
+              { path: 'new/telegram', id: 'inboxes-new-telegram', element: <TelegramStep /> },
+              { path: 'new/website', id: 'inboxes-new-website', element: <WebsiteStep /> },
+              { path: 'new/email/:provider?', id: 'inboxes-new-email', element: <EmailStep /> },
+              { path: 'new/agents', id: 'inboxes-new-agents', element: <AddAgentsStep /> },
+              // Catch-all for the rest; the static paths above are matched first.
+              {
+                path: 'new/:channelType',
+                id: 'inboxes-new-channel-type',
+                element: <CreateInboxStep />,
+              },
+              { path: ':inboxId/done', id: 'inboxes-done', element: <InboxDoneStep /> },
+            ],
+          },
+        ],
+      },
+      {
+        // Teams is inbox-api backed like Inboxes; free on every plan, so no
+        // feature guard. Same AdminHubShell chrome as channels.
+        path: 'teams',
+        id: 'teams',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Teams /> },
+          { path: 'new', id: 'teams-new', element: <CreateTeam /> },
+          { path: ':teamId/edit', id: 'teams-edit', element: <EditTeam /> },
+          { path: ':teamId/members', id: 'teams-members', element: <TeamMembersPage /> },
+        ],
       },
       {
         path: 'agent-chat',
@@ -1732,6 +1828,38 @@ export const router = createBrowserRouter([
             ],
           },
           {
+            // Cascade keeps real sub-routes because the builder is a full
+            // standalone page, not a secondary-sidebar section.
+            path: 'broadcast',
+            children: [
+              {
+                // Old bookmarks: superseded by the broadcasting/* tabs below.
+                path: 'rcs',
+                element: <Navigate to="/admin-settings/broadcasting/send-sms?channel=rcs" replace />,
+              },
+              {
+                path: 'cascade',
+                children: [
+                  { index: true, element: <ProtectedRoute element={<CascadeCampaignsPage />} guard={{ adminOnly: true }} /> },
+                  { path: 'new', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                  { path: ':campaignId/edit', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                ],
+              },
+            ],
+          },
+          {
+            // Five real routes all rendering the same RcsBroadcast shell; it
+            // reads its active tab from the path, so a refresh stays put.
+            path: 'broadcasting',
+            children: [
+              { path: 'send-sms', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'rcs-brands', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'templates', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'delivery', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'schedule', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+            ],
+          },
+          {
             path: 'calling-rates',
             id: 'calling-rates',
             children: [
@@ -2301,6 +2429,12 @@ export const router = createBrowserRouter([
       </SocketEventsProvider>
     ),
     id: 'video-meet',
+  },
+  {
+    // Public CSAT response page - deliberately outside the app shell.
+    path: 'survey/responses/:conversationId',
+    element: <CSATSurveyPage />,
+    id: 'csat-survey',
   },
   {
     path: '*',
