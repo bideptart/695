@@ -25,5 +25,11 @@
  * calling the server, a separate defect in the opposite direction.
  */
 export function sipContactField(sipContact: string | null | undefined): { sip_contact?: string } {
-    return sipContact ? { sip_contact: sipContact } : {};
+    // Trimmed before the decision, not after: the server does
+    // sip_contact.trim().slice(0, 200), so a whitespace-only value trims to
+    // "" there too - matching that here closes the gap a second reviewer
+    // found in the first version, where '   ' slipped past a bare truthiness
+    // check and wrote an effectively-empty ring_contact anyway.
+    const trimmed = String(sipContact ?? "").trim();
+    return trimmed ? { sip_contact: trimmed } : {};
 }
