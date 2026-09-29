@@ -270,11 +270,23 @@ const GetStarted = () => {
     if (step !== 'welcome') return;
     const el = googleBtnWrapRef.current;
     if (!el) return;
-    const measure = () => setGoogleBtnWidth(Math.max(220, Math.min(400, Math.round(el.clientWidth))));
+    /* The viewport is the second bound on purpose. The wrapper clips the
+       button, so on the way down its own width is the honest number, but a
+       resize can land between the browser laying out the page and the button
+       being redrawn - and a button briefly wider than the screen pushes a
+       centred card off both edges. 200px is Google's own lower limit. */
+    const measure = () => {
+      const available = Math.min(el.clientWidth, document.documentElement.clientWidth - 32);
+      setGoogleBtnWidth(Math.max(200, Math.min(400, Math.round(available))));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, [step]);
   const [team, setTeam] = useState<Record<string, string>>(saved?.team || { size: TEAM_SIZES[1], use: TEAM_USES[0], today: TEAM_TODAY[0] });
   const [cycle, setCycle] = useState<BillingCycle>(saved?.cycle || 'YEARLY');

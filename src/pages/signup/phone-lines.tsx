@@ -688,10 +688,10 @@ const PhoneLines = () => {
   }, [locationOptions, setValue, watchLocation?.value]);
 
   return (
-    <div className="w-full flex h-full bg-gray-100">
-      <section className="w-2/5 bg-white">
-        <div className="m-auto h-full flex flex-col gap-16 items-center justify-center">
-          <form className="flex flex-col pb-8 p-8 bg-white gap-3">
+    <div className="w-full flex flex-col lg:flex-row h-full overflow-auto lg:overflow-hidden bg-gray-100">
+      <section className="w-full lg:w-2/5 bg-white">
+        <div className="m-auto h-full flex flex-col gap-8 lg:gap-16 items-center justify-center">
+          <form className="w-full flex flex-col pb-8 p-4 sm:p-8 bg-white gap-3">
             <h3 className="text-2xl font-semibold">Choose a main number for your account</h3>
             <div className={`flex flex-col border border-gray-200 bg-white rounded-xl p-3 gap-2`}>
               <div className="flex flex-col gap-4 py-4">
@@ -796,8 +796,8 @@ const PhoneLines = () => {
           </form>
         </div>
       </section>
-      <section className="w-3/5 h-full flex items-center overflow-auto">
-        <div className="p-8 flex flex-col gap-4  w-full  m-auto">
+      <section className="w-full lg:w-3/5 lg:h-full flex items-center lg:overflow-auto">
+        <div className="p-4 sm:p-8 flex flex-col gap-4  w-full  m-auto">
           <h3 className="text-xl font-semibold">Virtual DID Numbers</h3>
 
           <div className="w-full flex items-center gap-3">
@@ -1012,7 +1012,7 @@ const PhoneLines = () => {
 
       <Dialog open={isAccountCreated} onOpenChange={setIsAccountCreated}>
         <DialogContent
-          className="w-2/5 p-3"
+          className="w-full lg:w-2/5 p-3"
           showCloseButton={false}
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}

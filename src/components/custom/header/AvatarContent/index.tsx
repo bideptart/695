@@ -94,14 +94,26 @@ const AvatarContent = ({ setProfileState }: any) => {
         handleRemoveUser();
       }, 100);
     },
+    onError: () => {
+      // Still clear local session if the API fails (e.g. socket-api down locally).
+      disconnectSocket();
+      setTimeout(() => {
+        handleRemoveUser();
+      }, 100);
+    },
   });
 
   const logoutDevice = async () => {
     const payload = {
       type: 'single',
-      device_securities: [user?.device_token],
+      device_securities: [user?.device_token].filter(Boolean),
       user_uuid: user?.uuid,
     };
+    if (!payload.user_uuid || payload.device_securities.length === 0) {
+      disconnectSocket();
+      handleRemoveUser();
+      return;
+    }
     logoutMutate(payload);
   };
   const menuItem =
