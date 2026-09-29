@@ -76,7 +76,7 @@ export const contactHold = (row?: CampaignContactRow | null, now: Date = new Dat
 export type ContactStatusWords = {
   key: string;
   label: string;
-  tone: 'pos' | 'neu' | 'warn' | 'crit' | 'acc';
+  tone: 'pos' | 'neu' | 'warn' | 'neg' | 'acc';
 };
 
 const num = (value: unknown): number => {
@@ -109,14 +109,14 @@ const REQUEST_STATUS_WORDS: Record<string, ContactStatusWords> = {
   CALLBACK_SCHEDULED: { key: 'CALLBACK_SCHEDULED', label: 'Callback booked', tone: 'acc' },
   PAUSED: { key: 'PAUSED', label: 'Held', tone: 'neu' },
   CANCELLED: { key: 'CANCELLED', label: 'Cancelled', tone: 'neu' },
-  INSUFFICIENT_CREDIT: { key: 'INSUFFICIENT_CREDIT', label: 'No credit to call', tone: 'crit' },
-  ERROR: { key: 'ERROR', label: 'Could not be called', tone: 'crit' },
+  INSUFFICIENT_CREDIT: { key: 'INSUFFICIENT_CREDIT', label: 'No credit to call', tone: 'neg' },
+  ERROR: { key: 'ERROR', label: 'Could not be called', tone: 'neg' },
   NO_CONSENT: { key: 'NO_CONSENT', label: 'No consent on file', tone: 'warn' },
 };
 
 const UNKNOWN_STATUS: ContactStatusWords = { key: '', label: 'Unknown', tone: 'neu' };
 
-const DNC_STATUS: ContactStatusWords = { key: 'DNC', label: 'Do not call', tone: 'crit' };
+const DNC_STATUS: ContactStatusWords = { key: 'DNC', label: 'Do not call', tone: 'neg' };
 
 /**
  * Where this contact stands right now.

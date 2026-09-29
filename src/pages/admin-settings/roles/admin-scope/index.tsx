@@ -41,6 +41,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { SERVER_CHECKS, scopeSentence } from '@/pages/admin-settings/roles/enforcement';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
 import { ADMIN_SCOPE_RECORDED_NOTE } from '@/lib/server-enforcement-truth';
@@ -350,7 +351,9 @@ const AdminScopePage = () => {
               icon={<ShieldCheck className="h-4 w-4" />}
               description={
                 admins.length
-                  ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                  ? SERVER_CHECKS.scopeReachFromRole
+                    ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                    : 'Every administrator except the account owner, and every supervisor. The rows show the reach each one will have once reach-from-role is installed; until then, anybody without a saved scope reaches the whole company.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
               /* PE-7. This card said "a request outside somebody's scope is

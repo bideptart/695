@@ -41,7 +41,7 @@ export type OutcomeGroup =
 export type OutcomeWords = {
   group: OutcomeGroup;
   label: string;
-  tone: 'pos' | 'neu' | 'warn' | 'crit' | 'acc';
+  tone: 'pos' | 'neu' | 'warn' | 'neg' | 'acc';
 };
 
 /* ── the server's buckets, word for word ──────────────────────────────── */
@@ -88,9 +88,9 @@ export const OUTCOME_WORDS: Record<OutcomeGroup, Omit<OutcomeWords, 'group'>> = 
   no_answer: { label: 'No answer', tone: 'neu' },
   busy: { label: 'Busy', tone: 'neu' },
   machine: { label: 'Answering machine', tone: 'warn' },
-  abandoned: { label: 'Nobody free to take it', tone: 'crit' },
-  skipped: { label: 'Do-not-call skip', tone: 'crit' },
-  failed: { label: 'Failed', tone: 'crit' },
+  abandoned: { label: 'Nobody free to take it', tone: 'neg' },
+  skipped: { label: 'Do-not-call skip', tone: 'neg' },
+  failed: { label: 'Failed', tone: 'neg' },
 };
 
 export const outcomeWords = (status: unknown): OutcomeWords => {

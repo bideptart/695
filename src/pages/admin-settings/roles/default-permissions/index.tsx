@@ -27,10 +27,8 @@
  *   and dated, because both of these are server settings that can move without
  *   a website release.
  *
- *   A permission applies to the whole company. There is no column saying which
- *   office or team somebody looks after, so "manager" here means the routing of
- *   every team rather than of theirs. See Admin scope next door, which records
- *   the missing half.
+ *   A permission applies to the whole company. Which office or team somebody
+ *   looks after is the Admin scope screen's job, next door.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -44,6 +42,7 @@ import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
 import { Button } from '@/components/ui/button';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { permissionsSentence, permissionsStatus } from '@/pages/admin-settings/roles/enforcement';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
 import {

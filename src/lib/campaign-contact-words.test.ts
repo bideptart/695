@@ -24,7 +24,7 @@ test('every status the record can hold has plain words', () => {
 
 test('the do-not-call flag beats whatever status the record carries', () => {
   assert.equal(contactStatus({ requestStatus: 'SCHEDULED', isDnc: true }).label, 'Do not call');
-  assert.equal(contactStatus({ requestStatus: 'COMPLETED', isDnc: true }).tone, 'crit');
+  assert.equal(contactStatus({ requestStatus: 'COMPLETED', isDnc: true }).tone, 'neg');
 });
 
 test('an unrecognised status is still readable, never blank', () => {
