@@ -395,6 +395,9 @@ export const PLAN_PENDING_COMPANY_UUID_KEY = 'ucaas-plan-pending-company-uuid';
 /** When set, user must complete renewal before accessing any protected route */
 export const PLAN_PENDING_FLAG_KEY = 'ucaas-plan-pending';
 
+/** Incomplete signup: session exists but payment not verified — stay on payment */
+export const PAYMENT_REQUIRED_FLAG_KEY = 'ucaas-payment-required';
+
 /** Set by app when navigating to renew-plan; used to avoid treating in-app navigation as "manual refresh" */
 export const RENEW_PLAN_FROM_APP_KEY = 'ucaas-renew-plan-from-app';
 

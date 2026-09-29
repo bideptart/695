@@ -2294,6 +2294,17 @@ export const signupOnTrial = (data: any, config: any = {}) => {
     ...config,
   });
 };
+
+/** Retry card attach/charge for an incomplete signup (same company + plan). */
+export const resumeSignupPayment = (data: any, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_RESUME_PAYMENT.METHOD,
+    url: routes.SIGNUP_RESUME_PAYMENT.URL,
+    data,
+    ...config,
+  });
+};
+
 export const sendOtp = (data: any) => {
   return apiClient({
     method: routes.SEND_OTP.METHOD,

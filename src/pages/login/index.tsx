@@ -22,11 +22,13 @@ import {
   getDeviceId,
   getEnv,
   handleAlert,
+  PAYMENT_REQUIRED_FLAG_KEY,
   PLAN_PENDING_COMPANY_UUID_KEY,
   PLAN_PENDING_FLAG_KEY,
   RENEW_PLAN_FROM_APP_KEY,
   SESSION_NAME,
 } from '@/lib/utils';
+import { INCOMPLETE_SIGNUP_STORAGE_KEY } from '@/lib/get-started-flow';
 import { absorbDeviceSecret, clearDeviceSecret, readDeviceSecret } from '@/lib/device-trust';
 import packageJson from '../../../package.json';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -399,14 +401,35 @@ const Login = () => {
     const freeDID = auth?.free_did;
 
     if (!paymentVerified) {
-      navigate(`/payment`, {
-        state: {
-          isLogin: true,
-          signUpResponseData,
-          accessToken: token,
-          planUuid: auth?.plan_uuid,
-        },
-      });
+      try {
+        localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
+        sessionStorage.setItem(
+          INCOMPLETE_SIGNUP_STORAGE_KEY,
+          JSON.stringify({
+            email: auth?.email,
+            uuid: auth?.uuid,
+            company_uuid: auth?.company_uuid,
+            plan_uuid: auth?.plan_uuid,
+            token,
+            first_name: auth?.first_name,
+            last_name: auth?.last_name,
+            phone: auth?.phone,
+            company_name: auth?.company_name,
+            company_address: auth?.address || auth?.company_address,
+            company_city: auth?.city || auth?.company_city,
+            company_state: auth?.state || auth?.company_state,
+            company_country: auth?.country || auth?.company_country,
+            company_postal_code: auth?.postal_code || auth?.company_postal_code,
+            is_trial: auth?.is_trial === 'Y' || auth?.is_trial === true,
+            licenses: auth?.licenses || 1,
+            plan_duration: auth?.plan_duration || 1,
+          }),
+        );
+      } catch {
+        /* private mode */
+      }
+      navigate('/get-started?step=payment', { replace: true });
+      return;
     } else if (paymentVerified && !freeDID) {
       navigate('/phone-lines', {
         state: {

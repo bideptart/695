@@ -1237,6 +1237,10 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/signup-on-trial',
   },
+  SIGNUP_RESUME_PAYMENT: {
+    METHOD: 'POST',
+    URL: '/api/signup/resume-payment',
+  },
   SEND_OTP: {
     METHOD: 'POST',
     URL: '/api/send-otp',
