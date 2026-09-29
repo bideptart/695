@@ -1179,3 +1179,51 @@ for a 200 before believing it.
 It also states what the decision does **not** change: the backend still tracks
 the live platform, the two providers still share supplier accounts, and Acepeak
 still holds the same phone numbers as the other platform.
+
+---
+
+## 31. Master OTP on the Acepeak admin portal — 29 September
+
+Owner asked for `https://admin-ucaas2.acepeak.com/master-otp` to be built from
+unified's pages. **It is already there**, and measurement says so rather than
+assumption.
+
+| Check | Acepeak | Live | Control |
+|---|---|---|---|
+| Page's user-facing strings in the deployed build | **9 of 9** | 9 of 9 | an invented string: correctly absent |
+| `portal-access` (the IP-allowlist half) in the build | present | present | — |
+| `GET /api/admin/otp/master` | **401** | 401 | invented path: **404** |
+| `GET /api/admin/otp/portal-access` | **401** | 401 | invented path: **404** |
+| API address baked into the build | `api2.acepeak.com` | `api2.mycountrymobile.com` | — |
+| CORS for the admin origin | **allowed**, 204 | — | — |
+
+The 401 matters because the control returns 404: the routes exist and are asking
+for a login, rather than not existing.
+
+Someone had also already corrected the nginx root — the build lives at
+`/var/www/admin-unified/dist`, not `/var/www/admin-unified`, which is what the
+first version of this config pointed at.
+
+### Why it may look missing: the captcha key is the other provider's
+
+The admin portal's Turnstile site key is **byte-identical on both machines**
+(fingerprint `4e760b1936228e5c`). Turnstile keys are tied to the domains
+registered against them, so unless `acepeak.com` has been added to that key in
+Cloudflare, the login captcha will not validate on
+`admin-ucaas2.acepeak.com` — and **nobody gets as far as the page.**
+
+This is the same class of problem as section 12: a supplier key that is bound to
+a domain and cannot simply be inherited.
+
+**Not proven from here.** Whether that key accepts `acepeak.com` can only be seen
+in the Cloudflare account, or by opening the login page and watching the captcha.
+Stated as the most likely cause, not as fact.
+
+### The one page Acepeak's admin portal really is missing
+
+Comparing every route-like path in both builds: Acepeak has **26**, unified has
+**28**. The difference is `/month` (not a route) and **`/smpp-gateway`**, which
+is. Nothing else is missing, and Acepeak has nothing unified lacks.
+
+A rebuild would add `/smpp-gateway` — but it would replace a working admin
+portal and would **not** fix the captcha, so it was not done unasked.
