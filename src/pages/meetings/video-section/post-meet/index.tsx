@@ -127,6 +127,7 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
             </Button>
           </>
         )}
+        </div>
       </div>
     </MeetingShell>
   );
