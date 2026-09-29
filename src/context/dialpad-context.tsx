@@ -16,6 +16,8 @@ import { useUser } from '@/hooks/use-user';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
+import { decideRingRefresh } from '@/lib/ring-contact-refresh';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
@@ -977,55 +979,60 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
    * touched, and the resend is skipped while a call is up, because the status
    * it carries (Available / Waiting) is not true of an agent mid-call; the
    * change is remembered and sent when the line is clear.
+   *
+   * The decision itself lives in lib/ring-contact-refresh.ts, as a pure
+   * function - see its header for the 30 Sep bug this fixes (a fresh mount's
+   * empty ref was read as "the server already agrees", which is exactly the
+   * one case that cannot be known, and left every reload of an
+   * already-joined tab silently stuck on the dead pre-reload contact).
    */
   const joinedRingContactRef = useRef<string>('');
   const pendingRingRefreshRef = useRef(false);
   useEffect(() => {
-    const campaignId = String(joinedCampaignId || '').trim();
-    if (!campaignId) {
-      joinedRingContactRef.current = '';
-      pendingRingRefreshRef.current = false;
-      return;
-    }
-    /* Only the server-dialled modes are rung through the campaign queue; a
-       preview agent dials from this tab and has no stored ring target. */
-    if (!isServerDialed(activeCampaign?.dialMethod)) return;
-    if (!isRegistered || !sipContact) return;
-
-    if (!joinedRingContactRef.current) {
-      /* First sight of the contact for this join: it is what the join sent. */
-      joinedRingContactRef.current = sipContact;
-      return;
-    }
-    if (sameSipContact(joinedRingContactRef.current, sipContact)) {
-      if (!pendingRingRefreshRef.current) return;
-    }
-
     const hasLiveCall = Object.values(sessions || {}).some(
       (session: any) =>
         Boolean(session?.status) &&
         !['ended', 'failed'].includes(String(session.status).toLowerCase()),
     );
-    if (hasLiveCall) {
+    const decision = decideRingRefresh({
+      campaignId: String(joinedCampaignId || '').trim(),
+      isServerDialledCampaign: isServerDialed(activeCampaign?.dialMethod),
+      isRegistered,
+      sipContact: String(sipContact || ''),
+      rememberedContact: joinedRingContactRef.current,
+      pendingRefresh: pendingRingRefreshRef.current,
+      hasLiveCall,
+    });
+
+    if (decision.type === 'clear') {
+      joinedRingContactRef.current = '';
+      pendingRingRefreshRef.current = false;
+      return;
+    }
+    if (decision.type === 'skip') return;
+    if (decision.type === 'defer') {
       /* Remembered, not dropped: sent as soon as the call is over. */
       pendingRingRefreshRef.current = true;
       return;
     }
 
-    const previousContact = joinedRingContactRef.current;
+    const campaignId = String(joinedCampaignId || '').trim();
+    const { previousContact } = decision;
     joinedRingContactRef.current = sipContact;
     pendingRingRefreshRef.current = false;
     /* One line per change, not per tick. */
     console.log(
-      sameSipContact(previousContact, sipContact)
-        ? `[campaign] re-sending the campaign ring contact ${sipContact} now the line is clear`
-        : `[campaign] softphone re-registered; moving the campaign ring from ${previousContact} to ${sipContact}`,
+      !previousContact
+        ? `[campaign] publishing this tab's ring contact ${sipContact} on first sight of the join this session`
+        : sameSipContact(previousContact, sipContact)
+          ? `[campaign] re-sending the campaign ring contact ${sipContact} now the line is clear`
+          : `[campaign] softphone re-registered; moving the campaign ring from ${previousContact} to ${sipContact}`,
     );
     void makeCallQueueAvailable({
       campaign_uuid: campaignId,
       status: 'Available',
       state: 'Waiting',
-      sip_contact: sipContact,
+      ...sipContactField(sipContact),
     })
       .then(() => {
         writeCampaignRingContact(campaignId, sipContact);
