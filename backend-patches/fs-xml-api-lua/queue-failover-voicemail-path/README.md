@@ -97,10 +97,45 @@ or performed by this patch, or by applying it.
     collide — directly answers the security review's boundary question with
     a real filesystem check, not an assertion.
 
-## Load/stress — orchestrator-approved stage 1 (10 concurrent, 3 cycles), in progress
+## Load/stress — orchestrator-approved stage 1 (10 concurrent, 3 cycles) — done
 
-See the session report for the live numbers (before/between/after channel
-count, file descriptors, DB connections) once run. Not yet escalated past
-this stage; 50-concurrent needs the orchestrator's go-ahead after these
-results land, and — per instruction — would run in the 21:00–04:00 UTC quiet
-window measured for CA-B13, not now.
+3 cycles against a verified-safe test queue (zero on-duty agents, zero call
+history ever, in the "Unified Testing" tenant): no leaked channel across any
+cycle (all cleared within ~70s of the ~60s queue timeout each time), no
+abort condition triggered, fs-xml-api's fd/conn count rose once on the first
+burst then stayed flat across cycles 2 and 3 (a pool, not a per-call leak —
+orchestrator's own read, confirmed). This measured today's UNPATCHED
+baseline under concurrency, common to all three CA-Q39 patches, since none
+were applied to the live file for the run. 50-concurrent stage cancelled by
+the orchestrator: the tenant's own per-company channel cap limits real
+concurrency to 7 regardless of how many are fired, so a bigger run would
+prove nothing further. Full numbers in the session report.
+
+## Ships alongside patch 3 (`queue-failover-hold-no-agent`) — checked, not assumed
+
+Both patches target the same file, same pinned base md5. Verified together
+on a fresh pull of the live file, both orders (1-then-3 and 3-then-1):
+**byte-identical result regardless of order** (`465d079c...`), both markers
+present, combined file parses (`luac -p`). `--accept-md5 <intermediate-md5>`
+is now supported on `--check`/`--apply` (not just `--rollback`) specifically
+so the second patch in a sequence can chain onto the first's output
+deliberately, rather than being refused by the base-md5 gate (which is
+otherwise strict by design — this override is explicit, not a weakening of
+the anchor-text check).
+
+## Exact apply commands, ready to paste (run in order; each is its own commit point)
+
+```bash
+cd /etc/freeswitch/scripts
+python3 <path-to>/patch_voicemail_failover_path.py . --apply
+# note the resulting md5 from "APPLIED ... -> <md5>" above, then:
+python3 <path-to>/patch_hold_no_agent.py . --apply --accept-md5 <that md5>
+```
+
+Rollback (reverse order, same `--accept-md5` discipline if both are live):
+```bash
+python3 <path-to>/patch_hold_no_agent.py . --rollback --apply
+python3 <path-to>/patch_voicemail_failover_path.py . --rollback --apply
+```
+No FreeSWITCH restart at any step — confirmed, not assumed (no `cache-scripts`
+in `lua.conf.xml`).

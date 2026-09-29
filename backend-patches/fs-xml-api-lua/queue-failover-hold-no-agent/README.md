@@ -61,3 +61,39 @@ None — same file, same `lua.conf.xml` finding as the voicemail-path patch.
   proves the real file carries this exact code, unmodified, byte for byte.
   Load/stress (see the session report) is what exercises the real,
   unmodified function end to end instead.
+
+## Load/stress — orchestrator-approved stage 1 (10 concurrent, 3 cycles) — done
+
+Same run as the voicemail-path patch (both share the "no agent" condition):
+3 clean cycles, no leaked channel, no abort triggered, fs-xml-api's fd/conn
+count plateaued after the first burst rather than climbing per cycle. This
+change's own new decision path (`hold_when_no_agent`/`agents_on_duty_count`)
+introduces no shared/global mutable state — both are `local` per call — so
+concurrency was never the expected risk here; the logic test above is what
+covers correctness. Full numbers in the session report.
+
+## Ships alongside the voicemail-path patch — checked, not assumed
+
+Both patches target the same file, same pinned base md5. Verified together
+on a fresh pull of the live file, both orders: **byte-identical result
+regardless of order** (`465d079c...`), both markers present, combined file
+parses. `--accept-md5 <intermediate-md5>` is now supported on
+`--check`/`--apply` here too, for the same reason — chaining onto a known
+sibling-patched state deliberately, not weakening the base-md5 gate itself.
+
+## Exact apply commands, ready to paste
+
+```bash
+cd /etc/freeswitch/scripts
+python3 <path-to>/patch_voicemail_failover_path.py . --apply
+# note the resulting md5, then:
+python3 <path-to>/patch_hold_no_agent.py . --apply --accept-md5 <that md5>
+```
+Rollback (reverse order):
+```bash
+python3 <path-to>/patch_hold_no_agent.py . --rollback --apply --accept-md5 <combined md5>
+python3 <path-to>/patch_voicemail_failover_path.py . --rollback --apply
+```
+Full chain (apply both, rollback both, byte-exact back to the pristine base)
+proven on a scratch copy before this was written. No FreeSWITCH restart at
+any step.

@@ -88,7 +88,7 @@ def lua_check(path):
     return True, "parses"
 
 
-def do_check(root):
+def do_check(root, accepted_md5s=()):
     path = os.path.join(root, EDITED_FILE)
     if not os.path.isfile(path):
         say("REFUSED", EDITED_FILE, "does not exist under", root)
@@ -98,9 +98,15 @@ def do_check(root):
         say("OK", "ALREADY APPLIED:", EDITED_FILE, "carries", MARKER)
         return 0
     now = md5(path)
-    if now != EXPECTED_PRE:
-        say("REFUSED", EDITED_FILE, "is md5", now, "expected", EXPECTED_PRE, "- not the file this patch was written for")
+    if now != EXPECTED_PRE and now not in accepted_md5s:
+        say("REFUSED", EDITED_FILE, "is md5", now, "expected", EXPECTED_PRE,
+            "- not the file this patch was written for.")
+        say("If this is a KNOWN sibling patch already applied and you want to",
+            "chain onto it deliberately, re-run with --accept-md5", now,
+            "- this does NOT weaken the anchor-text check below, only the base-md5 gate.")
         return 3
+    if now != EXPECTED_PRE:
+        say("NOTE", EDITED_FILE, "is md5", now, "(accepted as a known sibling-patched state, not the pinned base", EXPECTED_PRE + ")")
     found = text.count(OLD)
     if found != 1:
         say("REFUSED", "anchor found %d times, expected exactly 1" % found)
@@ -110,8 +116,8 @@ def do_check(root):
     return 0
 
 
-def do_apply(root):
-    rc = do_check(root)
+def do_apply(root, accepted_md5s=()):
+    rc = do_check(root, accepted_md5s)
     if rc != 0:
         return rc
     path = os.path.join(root, EDITED_FILE)
@@ -193,8 +199,8 @@ def main():
     if rollback:
         return do_rollback(root, apply_it)
     if apply_it:
-        return do_apply(root)
-    return do_check(root)
+        return do_apply(root, accept_md5_values())
+    return do_check(root, accept_md5_values())
 
 
 if __name__ == "__main__":
