@@ -126,3 +126,48 @@ is LIVE VERIFIED; no call was placed by any of the three investigations, and
 a real test call (one agent, one deliberately-offered second call, watched on
 both the phone and the log) is the retest an auditor should run before either
 finding is treated as settled beyond today's evidence.
+
+## Addendum — deep FreeSWITCH log sweep, arrived after the above was written
+
+A third investigation (the "deep FreeSWITCH log sweep" the primary report noted was
+still running) has landed, working directly from raw FreeSWITCH `NOTICE` logs across
+five rotated files (2026-09-25 11:32 → 2026-09-29 07:49, one ~2h50m rotation gap
+2026-09-26 20:34→23:24, not covered). Its method is independent of both earlier
+investigations (neither Mongo agent-state documents nor `call_history` — raw switch
+log lines, channel-by-channel) and it caught its own false-negative trap before
+trusting a result: agent legs are named after their WebRTC registration contact
+(`sofia/internal/<contact>@<contact>.invalid`), not `<extension>@<domain>` — matching
+on the wrong name gave a clean-looking but wrong zero; the real contact↔agent mapping
+was recovered from the lua's own dial-string logging (47 mappings, 36 joinable),
+proven correct with a positive control (51 cases where a named agent's leg answered
+within 60s of being offered).
+
+**Result: 20 confirmed cases of the picker offering an agent who was already on an
+answered call** (a floor, not a total — only 47 of many more contacts could be
+mapped). **3 of the 20 are confirmed actual double-answers** — the agent's phone was
+rung and they answered a second time while the first call was still connected,
+traced second-by-second from raw log lines (e.g. one agent, `samir Shaikh`, held
+three concurrently-answered legs on one registration across a 51-minute window on
+26 Sep). This revises the earlier CDR-based count of 4 pairs — not a contradiction,
+a different, stricter method (raw log trace vs CDR join) landing close to the same
+place; 3 confirmed here, at least one of the CDR-based 4 likely overlaps with these.
+
+**Two new facts, not established by either earlier pass:**
+
+1. **The lua has NO static-agent fallback of any kind.** Every exit path in
+   `get_available_agents()` (empty response, unparseable JSON, empty list) returns
+   `nil`/`{}` and every call site treats that as "nobody" — holds the caller on
+   hold music and retries, or times out to voicemail/queue-timeout. The picker is
+   never bypassed *from inside the queue lane*. So the 20 offered-while-busy events
+   are not the lua inventing a target; the picker itself is answering "available"
+   for someone who is not.
+2. **Other, non-queue call paths ring the same extensions without ever consulting
+   the picker at all** — direct extension dial and ring-group delivery
+   (`department_bridge_target()`, `person_bridge_legs()`/`person_endpoints.py`) are
+   outside the queue lane entirely. An agent on one of THOSE calls is invisible to
+   the picker by design, not by bug — which is a second, independent route to the
+   same symptom, distinct from the misattribution hypothesis above.
+
+`mod_callcenter` is now confirmed fully inert with a strong control, not just
+"not on this path": 0 `callcenter_config`/`Application callcenter` executions across
+all five logs, against 65,806–70,755 `mod_sofia` matches in the same files.
