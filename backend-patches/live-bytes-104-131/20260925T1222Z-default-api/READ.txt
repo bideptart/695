@@ -1,0 +1,23 @@
+READ FROM 104.131.68.96 (ssh alias mcm-backend-new, hostname Unified-Backend)
+25 September 2026, 12:22:38Z. Read-only: one ssh ran md5sum over every file under
+/var/www/prod/default-api/dist, a second streamed `tar czf - dist package.json` to 215.
+Nothing was written on the host and nothing was restarted.
+
+STATE OF THE HOST AT THE READ
+  default-api  pid 138208, started 12:20:43Z (the SMS/RCS admin-routes reload), pm2 online.
+  Newest dist files: 12:20:38Z (INBOX_ADMIN_V1), 12:07:45Z (signup-email-first-104-131).
+  The read is AFTER both. It is BEFORE policyread-named-fields-104-131 (commit 60419b8c,
+  middlewares/AuthMiddleware.js), which was pushed at 12:28Z.
+
+VERIFICATION
+  488 files. MD5SUMS (computed on 215 from the unpacked tarball) equals
+  MD5SUMS.read-on-host line for line under LC_ALL=C sort; a one-character change to
+  the list is detected (control). Backups (*.bak-*) are included as they were on disk.
+
+SECRET SCAN BEFORE COMMIT
+  The ten shapes of scripts/scan-for-secrets.sh, from a pattern file that found its
+  own planted fixture, over the unpacked tree: one line, controllers/CRMController.js:70,
+  line md5 d8fc2617ae8b02eda2c8aefc8ab1d6c8 - the same line already on
+  .github/secret-scan-allowlist.txt as a refuted placeholder (dead file). No new finding.
+
+USED BY backend-patches/stage1-security-104-131 (prove-on-copy.sh).

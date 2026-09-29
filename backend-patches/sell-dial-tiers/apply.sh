@@ -12,10 +12,10 @@ MCM_PATCH_DRY='--check'
 . "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
-R=mcm-api-new
+R=${MCM_API_HOST:-mcm-backend-new}  # moved from 104.194.8.181 (mcm-api-new) to 104.131.68.96 on 2026-09-25
 D=/var/www/prod/default-api
 S=/root/patches-staged/sell-dial-tiers
-MARKERS="plan-entitlement-guard support-line-sales-led MCM_PERM_SHADOW_V2 MCM_QUEUE_SCOPE_V2 addon-list-accepts-limit"
+MARKERS="plan-entitlement-guard support-line-sales-led addon-list-accepts-limit renewal-honours-snapshot INBOX_ADMIN_V1"
 count_markers() { ssh "$R" "cd $D/dist && n=0; for m in $MARKERS; do c=\$(grep -rl \"\$m\" . --include=*.js 2>/dev/null | grep -vc '\.bak'); [ \"\$c\" -gt 0 ] && n=\$((n+1)); done; echo \$n"; }
 
 echo "== 0. stage on $R (writes only to $S)"
@@ -25,7 +25,7 @@ scp -q "$HERE/DialTierGuard.js" "$HERE/patch_dial_tier_guard.py" "$HERE/test_dia
 echo "== 1. preflight"
 ssh "$R" "cd $S && node test_dial_tier_guard.cjs | tail -1"
 ssh "$R" "python3 $S/patch_dial_tier_guard.py $D/dist $S/DialTierGuard.js --check"
-BEFORE=$(count_markers); echo "   other live patches present: $BEFORE of 5"
+BEFORE=$(count_markers); echo "   other live patches present: $BEFORE of 5 (checked before and after)"
 [ "$CHECK" = 1 ] && { echo "== --check: nothing written. Re-run with --apply."; exit 0; }
 
 echo "== 2. patch (backs up what it touches)"

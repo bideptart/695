@@ -16,7 +16,7 @@ MCM_PATCH_DRY='--check'
 . "$(p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; until [ -f "$p/patch-guard.sh" ] || [ "$p" = / ]; do p="$(dirname "$p")"; done; echo "$p/patch-guard.sh")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK_ONLY=0; [ "${1:-}" = "--check" ] && CHECK_ONLY=1
-API_HOST=mcm-api-new
+API_HOST=${MCM_API_HOST:-mcm-backend-new}  # moved from 104.194.8.181 (mcm-api-new) to 104.131.68.96 on 2026-09-25
 API_DIR=/var/www/prod/default-api
 STAGE=/root/patches-staged/support-line-sales-led
 SQL() { ssh "$API_HOST" "cd $API_DIR && set -a && . ./.env && set +a && mysql -N -B -h\"\$DB_HOST\" -P\"\${DB_PORT:-3306}\" -u\"\$DB_USER\" -p\"\$DB_PASSWORD\" \"\$DB_NAME\" -e \"$1\""; }
