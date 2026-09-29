@@ -20,6 +20,7 @@ done, when you stop. Evidence for why this exists:
 | Area | Branch | Session / who | Claimed | State |
 |---|---|---|---|---|
 | Superadmin architecture & build scope | `docs/superadmin-architecture-20260921` | mycountrymobile-web-fc | 21 Sep | in progress |
+| Phone overlay gate (off-/phone dialer visibility) | `fix/phone-overlay-gate-20260929` | mycountrymobile-web (this session) | 29 Sep | pushed, awaiting owner approval to deploy |
 | *(add yours here)* | | | | |
 
 **Unclaimed areas with known collisions** — campaign/dialler, phone & call UI,

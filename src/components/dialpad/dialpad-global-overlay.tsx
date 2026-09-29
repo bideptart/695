@@ -9,6 +9,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useLocation } from 'react-router-dom';
+import {
+  decideOverlay,
+  hasLiveCall as sessionsHaveLiveCall,
+} from '@/lib/dialpad-overlay-visibility';
 import Dialpad from '.';
 import ScreenCaptureController from './screen-capture-controller';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
@@ -59,8 +63,16 @@ const toPixelNumber = (value?: string) => {
 };
 
 const DialpadGlobalOverlay = () => {
-  const { isDialpadOpen, modalSize, activeCampaign, joinedCampaignId, campaignContactCards } =
-    useDialpad();
+  const {
+    isDialpadOpen,
+    setIsDialpadOpen,
+    modalSize,
+    setModalSize,
+    sessions,
+    activeCampaign,
+    joinedCampaignId,
+    campaignContactCards,
+  } = useDialpad();
   const location = useLocation();
   const isDialpadRoute = location.pathname.startsWith('/phone');
   const isMaxiMode = modalSize === 'maxi';
@@ -90,6 +102,31 @@ const DialpadGlobalOverlay = () => {
       campaignContactCards !== null,
   );
   const isFullPage = isMaxiMode && isCampaignDialer;
+
+  /* The rule itself lives in src/lib/dialpad-overlay-visibility.ts, with the
+     two reported faults as its first two tests. Away from /phone a call earns
+     the micro bar and nothing else earns anything. */
+  const hasLiveCall = useMemo(() => sessionsHaveLiveCall(sessions), [sessions]);
+
+  const wasDialpadRouteRef = useRef(isDialpadRoute);
+  const hadLiveCallRef = useRef(hasLiveCall);
+
+  useEffect(() => {
+    const decision = decideOverlay({
+      isDialpadRoute,
+      wasDialpadRoute: wasDialpadRouteRef.current,
+      hasLiveCall,
+      hadLiveCall: hadLiveCallRef.current,
+      isCampaignDialer,
+    });
+
+    wasDialpadRouteRef.current = isDialpadRoute;
+    hadLiveCallRef.current = hasLiveCall;
+
+    if (decision.size) setModalSize(decision.size);
+    if (decision.open !== null) setIsDialpadOpen(decision.open);
+  }, [isDialpadRoute, hasLiveCall, isCampaignDialer, setIsDialpadOpen, setModalSize]);
+
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const draggableNodeRef = useRef<HTMLDivElement | null>(null);
   const hasPositionedOnOpenRef = useRef(false);
