@@ -8,17 +8,32 @@ finished, with corrected numbers below. Components 2–5 and the
 method and the leads, written so a stranger starts here instead of
 rediscovering the traps.
 
-**The single most important trap for anyone touching this module**, named
-once here and not repeated: `campaign-api`'s own Express routes do **not**
-carry the `/api/campaign` prefix in source. They're built from
+**The single most important trap for anyone touching this module — read
+this before trusting any number below, because it governs what those
+numbers are worth.** `campaign-api`'s own Express routes do **not** carry
+the `/api/campaign` prefix in source. They're built from
 `this.path = "/api/v1/campaign/"` plus a suffix, in `src/routes/api.ts`. A
-gateway (not campaign-api itself — not yet identified which service) rewrites
-`/api/campaign/*` to that internal prefix. **Grepping a deployed bundle for
-the frontend's literal URL (`/api/campaign/list`) finds nothing whether or
-not the route exists.** You have to strip the prefix and search for the
-suffix as a template-literal fragment instead (see Component 1 method,
-below). Getting this wrong produces a report saying every route is missing,
-and it will look confident.
+gateway (not campaign-api itself — not yet identified which service) sits in
+front and rewrites `/api/campaign/*` on the way through. Grepping a
+deployed bundle for the frontend's literal URL (`/api/campaign/list`) finds
+nothing whether or not the route exists — you have to strip the prefix and
+search for the suffix as a template-literal fragment instead (Component 1's
+method, below).
+
+**That much was known before any live testing. Live testing on 29-30 Sep
+found something worse: the gateway does not only strip a prefix, it
+sometimes REWRITES A SEGMENT.** `/api/campaign/call/statistics` is served
+live (confirmed 200, six times, in a real browser session) by a route
+campaign-api registers as plain `statistics` — the gateway silently drops
+`call/` for this one path. **This means exact-suffix string matching, the
+only method available without a live browser, can be wrong in *both*
+directions: it can report a working route as missing (as it did, three
+times, corrected below), and by the same logic it could just as easily hide
+a genuinely broken route behind a name that happens to string-match.**
+Nobody should treat a "found" or "not found" result from source alone as
+final for this module. Two minutes of live testing changed three of the
+nine headline findings in this document; treat that ratio as the going rate
+for how much a static check here is worth.
 
 ---
 
@@ -55,24 +70,116 @@ section, not the earlier verbal report.
 |---|---|
 | Route suffix **found** in the deployed bundle | 36 |
 | Route suffix **not found**, and the frontend function that would call it is **dead code** (never imported/called, or the only reference is commented out) | 15 |
-| Route suffix **not found**, called by **live** UI code with no graceful handling — the control does nothing and likely shows a generic error | 9 |
+| Route suffix **not found**, called by **live** UI code | 9 |
 | Route suffix **not found**, called by live UI code, but **already gracefully labelled** ("a 404 is an answer, not a failure") | 1 |
 | **Total** | **61** |
 
-36 + 15 + 9 + 1 = 61. ✓
+36 + 15 + 9 + 1 = 61. ✓ **This table is an inventory of string matches, not a
+behaviour finding — see the correction and the behavioural-verification
+section immediately below before treating any single row as "broken."**
 
-**The 9 live, silently-broken gaps** (function name → what breaks):
-`getScriptAnswersReport` (Performance › Reports › Script Answers — this is
-old board item CC-14, still true today), `getCampaignActivtyLogs` (3 call
-sites: campaign list, report data, activity list component),
-`getCampaignChangeHistory` (a campaign's history tab),
-`getDispositionLogSingleSummary` and `getDispositionLogsSummary`
-(Disposition Logs page — old board item CC-2/CC-13's sibling, worth
-checking whether this is the same root cause), `forceWrapCampaignAgent`
-(force-ending an agent's wrap-up from the summary page),
-`campaignUserList` (the predictive campaign's contact browser),
-`resetCampaignResults` (a reset button on the campaign summary page),
-`getCampaignRetryCallLogs` (retry call log, 2 call sites).
+### CORRECTION (30 Sep, after live testing began) — the gateway does not just strip a prefix, and this static check has confirmed false positives
+
+The exact-suffix-match method above (frontend URL suffix vs. the literal
+string in the deployed bundle) assumes the gateway in front of campaign-api
+does a clean prefix swap: `/api/campaign/X` → campaign-api's own
+`/api/v1/campaign/X`. **That assumption is wrong for at least one route, and
+this was caught by live testing, not by anything in the static check.**
+
+`call/statistics` (frontend) is registered on campaign-api as plain
+`statistics` — no `call/` — confirmed in source
+(`` this.router.post(`${this.path}statistics`, ...) ``). Live network
+capture on `/campaign/all-campaigns` (the campaigns list page) showed six
+calls to `/api/campaign/call/statistics`, all **200**. So the gateway drops
+the `call/` segment for this one route on the way through, the route
+genuinely works, and the static check's "not found" result for it was
+**wrong** — not a hedge that turned out to be pessimistic, an actual false
+positive, caught only because someone pressed a button and watched the
+network tab.
+
+That is not an isolated case. Fuzzy-matching the remaining "not found"
+suffixes against every route campaign-api actually registers (92 routes, on
+the deployed lineage — see the lineage trap below the fold), ignoring
+slashes and hyphens, turns up two more exact word-for-word matches under
+different punctuation:
+
+- `retry/call-log` (frontend) vs. `retry-call-log` (backend) — this is
+  `getCampaignRetryCallLogs`.
+- `lead-list` (frontend) vs. `lead/list` (backend) — this is
+  `campaignUserList`.
+
+**Neither of these two has been live-tested.** They are not confirmed
+working the way `call/statistics` now is — they are flagged as suspects,
+because they show the identical punctuation-reorder pattern that made
+`call/statistics` a false alarm. The honest state of the "9 live" bucket is
+now:
+
+| Function | Status, 30 Sep |
+|---|---|
+| `getCampaignActivtyLogs` (campaign list "Answered" counts) | **NOT a gap.** Confirmed live: 200, six times. Remove from any "broken" list. |
+| `getCampaignRetryCallLogs` (retry call log) | **SUSPECTED FINE, UNCONFIRMED.** Fuzzy-matches a real registered route (`retry-call-log`) on the identical pattern that made `call/statistics` a confirmed false positive. Deliberately not live-tested: testing would most likely just confirm what the fuzzy match already suggests, and the owner asked this lane to stop expanding the analysis and let the queued fixes land. Recorded unconfirmed rather than assumed, on the same discipline as the rest of this document — an honest "probably fine, not checked" beats a tidy number. |
+| `campaignUserList` (predictive campaign contacts view) | **SUSPECTED FINE, UNCONFIRMED.** Same reasoning and same restriction — fuzzy-matches `lead/list`, not live-tested, not assumed either way. |
+| `getScriptAnswersReport` (Script Answers report) | UNOBSERVED. No fuzzy match found against the real route list — no reason yet to doubt it, but not tested. |
+| `getCampaignChangeHistory` (campaign History tab) | UNOBSERVED. Same. |
+| `getDispositionLogSingleSummary` / `getDispositionLogsSummary` (Disposition Logs page) | **CONFIRMED broken, live-tested — see below.** The one row in this whole document backed by an actual observation of failure. |
+| `forceWrapCampaignAgent` | UNOBSERVED — **and must stay that way without the owner.** State-changing; do not test opportunistically even though the static check calls it absent. |
+| `resetCampaignResults` | UNOBSERVED — same restriction, same reason. |
+
+**In one sentence, for whoever reads only this line:** of the nine routes
+this document originally called "live gaps," two are confirmed broken, one
+is confirmed fine, two are probably fine but unconfirmed by choice, two are
+genuine unobserved gaps, and two are destructive and cannot be tested
+without the owner. That is the version to carry forward — not "nine broken
+features."
+
+The remaining 21 entries in the original 24-item "not found" list (the ones
+not reclassified above) were checked for this same fuzzy pattern and found
+**no match** against the real route list. That is weaker evidence of
+absence than it sounds: it means this one specific failure mode (a
+punctuation-only gateway rewrite) probably doesn't apply to them, not that
+some other rewrite doesn't. Treat every one of them as needs-live-testing,
+not as confirmed.
+
+### Behavioural verification, 29-30 Sep — what was actually observed, in a real logged-in session
+
+Two of the nine original candidates were exercised in the live portal with
+network inspection attached. The rest were not, and are marked UNOBSERVED
+above and in the paths list rather than assumed either way.
+
+**Disposition Logs (`/campaign/disposition-logs`) — CONFIRMED BROKEN, and
+worse than a generic error.** Two things happen at once, observed directly:
+1. A toast: *"Something went wrong (404). Please retry in a moment."*
+2. The page body renders an empty state: *"No dispositions recorded yet."*
+
+This is actively misleading, not just missing. The toast tells the agent to
+retry, which can never succeed — the route does not exist, so every retry
+reproduces the identical 404, and a person would reasonably conclude the
+system is flaky rather than that a feature was never built. Once the toast
+is dismissed, the page reads as a legitimate, working, simply-empty screen.
+**Nobody would report this as broken. It would sit there looking fine
+indefinitely.** This is the concrete version of the hedge in the original
+draft ("likely shows a generic error") — the hedge was right to be a hedge;
+the real behaviour was worse than the guess and could not have been
+predicted from source alone.
+
+**Campaigns list (`/campaign/all-campaigns`) — used as the positive
+control, and it revealed the `call/statistics` false positive above** (six
+calls, all 200). This also means a network capture on this page is not,
+itself, evidence anything is wrong there — the visible "Answered" counts
+are fine.
+
+**The general lesson, stated for whoever inherits the remaining 36 "found"
+routes:** a route-existence inventory is not a behaviour finding, in
+*either* direction. It was wrong in the pessimistic direction three times in
+this document (three "not found" rows that are fine or likely fine) and
+right in the pessimistic direction once (Disposition Logs, confirmed
+broken, and worse than predicted). **None of the 36 "found" routes have been
+exercised at all** — existing in the bundle does not mean working
+end-to-end (wrong validator, wrong handler, a silent runtime error), and
+nobody has watched any of them succeed. Before this document is used to
+prioritise fixes, the two-minute cost of clicking through a candidate and
+reading the network tab is worth paying — it changed three of nine
+conclusions here.
 
 **The 1 gracefully-handled gap:** `getCampaignSkillCoverage`
 (`/api/campaign/:id/skill-coverage`) — the component that calls it
@@ -93,19 +200,37 @@ functioning join path is exclusively `/api/call-queue/agent/status`
 absent from the backend has no live effect and does not interact with the
 `ring_contact` fix.
 
-### Confidence, stated per number
-- **36 found**: high confidence. Direct, mechanical grep match against a
-  known-working pattern (verified with a positive control —
-  `this.path}skills/list\`` — before trusting any negative result).
-- **The 25 "not found" total**: high confidence — same mechanical check.
-- **The dead/live-9/graceful-1 split within those 25**: lower confidence
-  than the other two numbers. It required manually tracing constant → export
-  → call site across dozens of files, is the kind of check most likely to
-  contain a comment-vs-call-site error (it already did, once, caught above),
-  and I did not re-verify every one of the 36 "found" routes for the
-  opposite failure mode (a route that exists on the backend but that no
-  frontend code calls — not checked, out of scope as stated by the owner's
-  "what is missing" framing, but worth naming so nobody assumes it was).
+### Confidence, stated per number — REVISED after live testing (30 Sep)
+
+The paragraph below is what this session believed before anyone opened a
+browser. It is being left in, struck through in spirit but not in text,
+because the gap between it and what live testing found is itself the
+lesson: **a mechanical string-match check earned "high confidence" language
+it had not actually earned, and the first two minutes of live testing
+proved it wrong.**
+
+- ~~**36 found**: high confidence.~~ Still mechanically correct as a string
+  match — the bundle does contain these 36 suffixes. Not re-downgraded,
+  but see the general lesson above: containing the string is not the same
+  claim as "works," and none of the 36 have been exercised either.
+- ~~**The 25 "not found" total**: high confidence — same mechanical
+  check.~~ **This was the wrong claim.** The check is exact-string-match
+  only. It has a confirmed false positive (`call/statistics`, proven live)
+  and two more suspected on the identical pattern
+  (`retry/call-log`→`retry-call-log`, `lead-list`→`lead/list`). The real
+  count of genuinely-absent routes is somewhere between 21 and 24, not a
+  known 25 — see the correction section above for the full accounting.
+- **The dead/live/graceful split**: this classification's own reliability
+  is now doubly caveated — the comment-vs-call-site error (caught before
+  any live testing, see `upsertCampaignJoin` above) and the gateway-rewrite
+  false positives (caught only by live testing, see above) are two
+  *different* failure modes that both landed in the same bucket. Do not
+  trust any single row in that split without either tracing the call site
+  yourself or watching it fail live, ideally both.
+- I did not re-verify every one of the 36 "found" routes for the opposite
+  failure mode (a route that exists on the backend but that no frontend
+  code calls) — out of scope as stated by the owner's "what is missing"
+  framing, but worth naming so nobody assumes it was checked.
 
 ### What Component 1 did **not** cover
 - The `/api/call-queue/*` route surface. Campaign-api serves this prefix
