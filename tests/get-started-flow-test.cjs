@@ -7,6 +7,7 @@ const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL
 const pro = { uuid: 'p', plan_name: 'Pro', licenses: 50, cost: [{ type: 'MONTHLY', original_price: 30 }, { type: 'YEARLY', original_price: 360, discount_enabled: true, discount_price: 270, discount: 25 }] };
 console.log('  --- steps ---');
 t('the pop-up steps are not in any path: the rail starts after the code', f.stepsFor('trial').every((s) => !f.isGateStep(s)) && f.GATE_STEPS.join() === 'identify,verify' && f.isGateStep('identify') && f.isGateStep('verify') && !f.isGateStep('account'));
+t('after pricing returns a planId, details are next', f.stepAfterPlanPicked() === 'account');
 t('trial asks for a card after the team questions', f.stepsFor('trial').join() === 'account,company,team,payment,creating,number');
 t('a no-fee plan goes straight to setup', f.stepsFor('free').join() === 'account,company,creating,number');
 t('the admin can switch the trial card off per plan', f.stepsFor('trial', { trialNeedsCard: false }).join() === 'account,company,team,creating,number' && f.trialNeedsCard({ trial_requires_card: 'N' }) === false && f.trialNeedsCard({}) === true && f.trialNeedsCard({ trial_requires_card: 'Y' }) === true);
@@ -14,6 +15,9 @@ t('next step after verify follows the switch', f.nextStep('trial', 'team', { tri
 t('buy now goes through payment and review', f.stepsFor('buy').join() === 'account,company,plan,payment,creating,number');
 t('next and previous walk the list', f.nextStep('buy', 'company') === 'plan' && f.prevStep('buy', 'plan') === 'company' && f.nextStep('trial', 'number') === null && f.prevStep('trial', 'account') === null);
 t('the pop-up lights no dot on the rail', f.railIndexFor('buy', 'identify') === -1 && f.railIndexFor('buy', 'verify') === -1 && f.railIndexFor('buy', 'welcome') === -1 && f.railIndexFor('buy', 'company') === 1);
+t('pricing handoff needs an email', f.parsePricingHandoff(null) === null && f.parsePricingHandoff(JSON.stringify({ name: 'A' })) === null && f.PRICING_HANDOFF_STORAGE_KEY === 'gs_pricing_handoff');
+t('pricing handoff keeps email name credential', (() => { const h = f.parsePricingHandoff(JSON.stringify({ email: ' a@b.com ', name: 'C', credential: ' tok ' })); return h && h.email === 'a@b.com' && h.name === 'C' && h.credential === 'tok'; })());
+
 console.log('  --- which plans the flow can sell ---');
 const basicRow = { uuid: 'b', plan_name: 'Basic', cost: [{ type: 'MONTHLY', original_price: 0 }, { type: 'YEARLY', original_price: 0 }] };
 const brokenRow = { uuid: 'u', plan_name: 'Ultimate', cost: [{ type: 'MONTHLY', original_price: 2 }, { type: 'YEARLY', original_price: 24, discount_enabled: true, discount_price: 378 }] };
@@ -140,6 +144,11 @@ console.log('  --- back and forward ---');
 t('step from the address', f.stepFromParam('plan') === 'plan' && f.stepFromParam('exists') === null && f.stepFromParam('nope') === null && f.stepFromParam(null) === null);
 t('step written into the address, the welcome screen bare', f.withStep('planId=p&isTrial=true', 'verify') === '?planId=p&isTrial=true&step=verify' && f.withStep('planId=p&step=verify', 'account') === '?planId=p&step=account' && f.withStep('planId=p&step=verify', 'welcome') === '?planId=p' && f.withStep('', 'welcome') === '');
 t('the pop-up steps are addressable, so Back walks out of it', f.stepFromParam('identify') === 'identify' && f.stepFromParam('verify') === 'verify' && f.withStep('', 'identify') === '?step=identify');
+console.log('  --- Login Google handoff ---');
+t('parse google_signup needs a credential', f.parseGoogleSignupHandoff(null) === null && f.parseGoogleSignupHandoff('{bad') === null && f.parseGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', name: 'A B' })) === null);
+t('parse google_signup keeps email name credential', (() => { const h = f.parseGoogleSignupHandoff(JSON.stringify({ email: ' a@b.com ', name: 'C developer', credential: ' tok ' })); return h && h.email === 'a@b.com' && h.name === 'C developer' && h.credential === 'tok' && f.GOOGLE_SIGNUP_STORAGE_KEY === 'google_signup'; })());
+t('handoff applies with no saved flow or still at the gate', !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), null) && !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'welcome') && !!f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'identify'));
+t('handoff ignored once past the gate', f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'account') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'company') === null && f.resolveGoogleSignupHandoff(JSON.stringify({ email: 'a@b.com', credential: 't' }), 'payment') === null);
 console.log('  --- words ---');
 t('landline and bad email in plain words', f.accountServerError('Please use a valid mobile phone number.').includes('landline') && f.accountServerError('Please enter valid email address.').includes('email address') && f.accountServerError('Something else') === 'Something else');
 t('company hint uses the place', f.companyNameHint('QA Trial 1221', 'Pune') === 'Add a word so it is different, for example "QA Trial 1221 Pune".' && f.companyNameHint('Co', '') === 'Add a word so it is different, for example "Co HQ".');

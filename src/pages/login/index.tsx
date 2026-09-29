@@ -181,7 +181,7 @@ const Login = () => {
         handleAlert({ text: 'SSO sign-up could not be started. Please try again.', type: 'error' });
         return;
       }
-      navigate('/pricing');
+      navigate('/get-started');
       return;
     }
     if (t) {
@@ -490,14 +490,13 @@ const Login = () => {
     },
     onError: (err: any) => {
       const res = err?.response?.data;
-      if (res?.code === 'SSO_NEW_USER') {
-        try {
-          sessionStorage.setItem('google_signup', JSON.stringify({ email: res?.email || '', name: res?.name || '', credential: googleCredentialRef.current }));
-        } catch {
-          /* Storage can be unavailable (private mode, quota); sign-up still opens. */
-        }
-        handleAlert({ text: 'Let\u2019s set up your account', type: 'success' });
-        navigate('/pricing');
+      /* Dialpad-style: Google on the login page is for existing accounts only.
+         New identities must start on sign-up / get-started. */
+      if (res?.code === 'SSO_NEEDS_SIGNUP' || res?.code === 'SSO_NEW_USER') {
+        handleAlert({
+          text: res?.message || 'No account yet. Sign up first to create one.',
+          type: 'error',
+        });
         return;
       }
       handleAlert({ text: res?.message || 'Google sign-in failed', type: 'error' });
@@ -541,6 +540,7 @@ const Login = () => {
     googleCredentialRef.current = credential;
     mutateGoogleLogin({
       credential,
+      intent: 'signin',
       device_type: 'W',
       device_id: getDeviceId(),
       version: packageJson.version,
@@ -803,7 +803,7 @@ const Login = () => {
                     Don’t have an account?
                     <span
                       className="text-primary hover:text-primary/80 font-semibold cursor-pointer"
-                      onClick={() => navigate('/pricing')}
+                      onClick={() => navigate('/get-started')}
                       // onClick={() => navigate('/phone-lines')}
                     >
                       &nbsp;Sign up&nbsp;
