@@ -169,6 +169,7 @@ export type IconType =
   | 'NotificationLine'
   | 'VideoLine'
   | 'MessageLine'
+  | 'Send'
   | 'UserBlockLine'
   | 'NotebookLine'
   | 'PlainLine'
