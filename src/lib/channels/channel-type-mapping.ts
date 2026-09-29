@@ -90,40 +90,6 @@ export const CHANNEL_EXTRA_FIELDS: Partial<Record<ChannelTypeKey, ChannelExtraFi
       sensitive: true,
     },
   ],
-  sms: [
-    {
-      key: 'phone_number',
-      label: 'Phone Number',
-      placeholder: '+1 (555) 000-0000',
-      required: true,
-    },
-    {
-      key: 'provider_account_id',
-      label: 'Bandwidth Account ID',
-      placeholder: '',
-      required: true,
-    },
-    {
-      key: 'api_key',
-      label: 'Bandwidth API Key',
-      placeholder: '',
-      required: true,
-      sensitive: true,
-    },
-    {
-      key: 'api_secret',
-      label: 'Bandwidth API Secret',
-      placeholder: '',
-      required: true,
-      sensitive: true,
-    },
-    {
-      key: 'application_id',
-      label: 'Bandwidth Application ID',
-      placeholder: '',
-      required: true,
-    },
-  ],
   facebook: [
     {
       key: 'page_id',
@@ -259,17 +225,10 @@ export function buildChannelAttributes(
         provider: 'whatsapp_cloud',
         access_token: clean(fields.access_token),
       };
+    // Own-number SMS (Channel::Sms, provider "mcm"); Twilio SMS uses
+    // buildTwilioChannelAttributes. Bandwidth was removed 29 Sep 2026.
     case 'sms':
-      return {
-        phone_number: clean(fields.phone_number),
-        provider: 'default',
-        provider_config: {
-          account_id: clean(fields.provider_account_id),
-          api_key: clean(fields.api_key),
-          api_secret: clean(fields.api_secret),
-          application_id: clean(fields.application_id),
-        },
-      };
+      return buildOwnNumberSmsAttributes(fields.phone_number || '');
     case 'facebook':
       return {
         page_id: clean(fields.page_id),
@@ -337,10 +296,13 @@ export interface TwilioWhatsappFields {
   apiKeySecret: string;
 }
 
-export function buildTwilioChannelAttributes(fields: TwilioWhatsappFields): Record<string, any> {
+export function buildTwilioChannelAttributes(
+  fields: TwilioWhatsappFields,
+  medium: 'whatsapp' | 'sms' = 'whatsapp',
+): Record<string, any> {
   const clean = (v: string) => (v.trim() ? v.trim() : undefined);
   return {
-    medium: 'whatsapp',
+    medium,
     account_sid: clean(fields.accountSid),
     phone_number: fields.useMessagingService ? undefined : clean(fields.phoneNumber),
     messaging_service_sid: fields.useMessagingService
@@ -383,7 +345,9 @@ export function mapInboxApiInboxToInbox(raw: InboxApiInbox): Inbox {
     id: String(raw.id),
     channelType: getChannelTypeKeyForInbox(raw),
     name: raw.name,
-    identifier: channel?.website_url ?? undefined,
+    // Website: its URL. SMS/WhatsApp: the number, shown under the name and
+    // used by sms-numbers-step.tsx to grey out numbers already in an inbox.
+    identifier: channel?.website_url ?? channel?.phone_number ?? undefined,
     status,
     agentIds: [],
     createdAt: raw.created_at ?? new Date().toISOString(),
@@ -398,4 +362,12 @@ export function mapInboxApiInboxToInbox(raw: InboxApiInbox): Inbox {
         }
       : undefined,
   };
+}
+
+/** POST /api/inboxes' `channel_attributes` for an SMS inbox on one of the
+ * company's own numbers (Channel::Sms, provider "mcm"). No credentials:
+ * inbox-api checks with default-api that the number is the company's and can
+ * send SMS, then sends and receives through default-api/sms-api. */
+export function buildOwnNumberSmsAttributes(phoneNumber: string): Record<string, any> {
+  return { provider: 'mcm', phone_number: phoneNumber.trim() };
 }

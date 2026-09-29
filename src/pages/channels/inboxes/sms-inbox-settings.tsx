@@ -17,6 +17,7 @@ import InboxAvatar from '@/components/custom/inbox-avatar';
 import { handleAlert } from '@/lib/utils';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { getInboxApiInbox, updateInboxApiInbox, deleteInboxApiInbox, setInboxApiMembers, type InboxApiInbox } from '@/services/api/inbox-api';
+import Sms10dlcTab from './sms-10dlc-tab';
 import Loader from '@/components/custom/loader';
 
 /**
@@ -24,8 +25,10 @@ import Loader from '@/components/custom/loader';
  * both SMS-capable backends this build has (told apart by `channel_type`
  * + `channel.medium` — see inbox-settings-route.tsx and
  * channel-type-mapping.ts's getChannelTypeKeyForInbox):
- *   - Channel::Sms                      — Bandwidth (`provider_config`)
+ *   - Channel::Sms                      — one of the company's own numbers
+ *                                         (provider "mcm"; no credentials)
  *   - Channel::TwilioSms (medium: 'sms') — SMS via Twilio
+ * (Bandwidth was removed 29 Sep 2026.)
  *
  * Gap-audit build: SMS had no settings screen at all before this (every
  * SMS-backed inbox routed to a disabled "coming soon" button — see
@@ -37,8 +40,7 @@ import Loader from '@/components/custom/loader';
  * duplicated rather than extracted into a shared component, matching
  * this codebase's existing convention for these settings screens.
  *
- * Bandwidth's api_key/api_secret and Twilio's auth_token/api_key_secret
- * are write-only here, same "only touch it when the client actually
+ * Twilio's auth_token/api_key_secret are write-only here, same "only touch it when the client actually
  * typed a new value" rule email-inbox-settings.tsx's IMAP/SMTP password
  * fields already use (see Api::InboxesController#
  * update_channel_attributes!'s new Channel::Sms/TwilioSms branches).
@@ -76,6 +78,7 @@ const TABS = [
   { key: 'collaborators', label: 'Collaborators' },
   { key: 'business-hours', label: 'Business Hours' },
   { key: 'csat', label: 'CSAT' },
+  { key: '10dlc', label: '10DLC' },
 ];
 
 const TIME_OPTIONS: { value: string; label: string }[] = Array.from({ length: 48 }, (_, i) => {
@@ -143,10 +146,6 @@ const SmsInboxSettings = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [bandwidthAccountId, setBandwidthAccountId] = useState('');
-  const [bandwidthApplicationId, setBandwidthApplicationId] = useState('');
-  const [bandwidthApiKey, setBandwidthApiKey] = useState('');
-  const [bandwidthApiSecret, setBandwidthApiSecret] = useState('');
   const [twilioAccountSid, setTwilioAccountSid] = useState('');
   const [twilioApiKeySid, setTwilioApiKeySid] = useState('');
   const [twilioAuthToken, setTwilioAuthToken] = useState('');
@@ -169,8 +168,6 @@ const SmsInboxSettings = () => {
       setSelectedAgents(new Set(raw.member_uuids || []));
       const wh = Array.isArray(raw.working_hours) ? (raw.working_hours as WorkingHourRow[]) : [];
       setSchedule(workingHoursToSchedule(wh));
-      setBandwidthAccountId(raw.channel?.provider_account_id || '');
-      setBandwidthApplicationId(raw.channel?.application_id || '');
     } catch (err: any) {
       setLoadError(err?.response?.data?.error?.message || err?.message || 'Failed to load this inbox.');
     } finally {
@@ -219,18 +216,16 @@ const SmsInboxSettings = () => {
   };
 
   const isTwilio = inbox?.channel_type === 'Channel::TwilioSms';
-  const isBandwidth = inbox?.channel_type === 'Channel::Sms';
+  // Channel::Sms with provider "mcm" = one of the company's own numbers
+  // (inbox-api docs/sms-inbox-10dlc-plan.md): no credentials, number locked.
+  const isOwnNumber = inbox?.channel_type === 'Channel::Sms';
+  const providerKey: 'twilio' | 'numbers' = isTwilio ? 'twilio' : 'numbers';
 
   const saveSettings = async () => {
     const body: Record<string, any> = { name: inbox?.name };
     const channelAttrs: Record<string, any> = {};
 
-    if (isBandwidth) {
-      if (bandwidthAccountId.trim() !== (inbox?.channel?.provider_account_id || '')) channelAttrs.provider_account_id = bandwidthAccountId.trim();
-      if (bandwidthApplicationId.trim() !== (inbox?.channel?.application_id || '')) channelAttrs.application_id = bandwidthApplicationId.trim();
-      if (bandwidthApiKey.trim()) channelAttrs.api_key = bandwidthApiKey.trim();
-      if (bandwidthApiSecret.trim()) channelAttrs.api_secret = bandwidthApiSecret.trim();
-    } else if (isTwilio) {
+    if (isTwilio) {
       if (twilioAccountSid.trim()) channelAttrs.account_sid = twilioAccountSid.trim();
       if (twilioApiKeySid.trim()) channelAttrs.api_key_sid = twilioApiKeySid.trim();
       if (twilioAuthToken.trim()) channelAttrs.auth_token = twilioAuthToken.trim();
@@ -239,8 +234,6 @@ const SmsInboxSettings = () => {
 
     if (Object.keys(channelAttrs).length > 0) body.channel_attributes = channelAttrs;
     await save(body);
-    setBandwidthApiKey('');
-    setBandwidthApiSecret('');
     setTwilioAccountSid('');
     setTwilioApiKeySid('');
     setTwilioAuthToken('');
@@ -313,7 +306,7 @@ const SmsInboxSettings = () => {
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-gray-950 dark:text-white">{inbox.name}</h2>
           <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-            SMS · {isTwilio ? 'Twilio' : 'Bandwidth'}
+            SMS · {isTwilio ? 'Twilio' : 'Your number'}
           </span>
         </div>
       </div>
@@ -332,6 +325,11 @@ const SmsInboxSettings = () => {
         </TabsList>
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-6 pr-1">
+          {/* ---------------- 10DLC ---------------- */}
+          <TabsContent value="10dlc">
+            <Sms10dlcTab inboxId={inboxId as string} provider={providerKey} />
+          </TabsContent>
+
           {/* ---------------- Settings ---------------- */}
           <TabsContent value="settings" className="flex max-w-xl flex-col gap-5 pt-4">
             <div className="flex flex-col gap-1.5">
@@ -360,41 +358,12 @@ const SmsInboxSettings = () => {
                   Connected
                 </span>
               </div>
-              <p className="text-xs text-gray-400">This number is set at creation and can't be changed here.</p>
+              <p className="text-xs text-gray-400">
+                {isOwnNumber
+                  ? "One of your company's numbers. Texts to it arrive in this inbox instead of anyone's personal Inbox. It can't be changed; create a new inbox to use another number."
+                  : "This number is set at creation and can't be changed here."}
+              </p>
             </div>
-
-            {isBandwidth && (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Bandwidth Account ID</Label>
-                  <Input type="text" value={bandwidthAccountId} onChange={(e) => setBandwidthAccountId(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Bandwidth Application ID</Label>
-                  <Input type="text" value={bandwidthApplicationId} onChange={(e) => setBandwidthApplicationId(e.target.value)} />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Bandwidth API Key {inbox.channel?.api_key_set && <span className="text-gray-400">(currently set)</span>}</Label>
-                  <Input
-                    type="password"
-                    value={bandwidthApiKey}
-                    onChange={(e) => setBandwidthApiKey(e.target.value)}
-                    placeholder="Leave blank to keep the existing key"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Bandwidth API Secret {inbox.channel?.api_secret_set && <span className="text-gray-400">(currently set)</span>}</Label>
-                  <Input
-                    type="password"
-                    value={bandwidthApiSecret}
-                    onChange={(e) => setBandwidthApiSecret(e.target.value)}
-                    placeholder="Leave blank to keep the existing secret"
-                    autoComplete="off"
-                  />
-                </div>
-              </>
-            )}
 
             {isTwilio && (
               <>

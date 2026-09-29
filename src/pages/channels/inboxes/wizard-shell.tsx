@@ -32,6 +32,15 @@ const WHATSAPP_PROVIDER_STEP = {
   desc: 'Choose your WhatsApp API provider.',
 };
 
+const SMS_PROVIDER_STEP = {
+  key: 'provider' as const,
+  title: 'Select Provider',
+  desc: 'Your numbers or Twilio.',
+};
+
+/** Channels whose wizard has a provider sub-step (their own picker page). */
+const PROVIDER_CHANNELS = ['whatsapp', 'sms'] as const;
+
 /** Reads the current step from the URL rather than tracking it as local
  * state, so the rail always reflects reality even on a hard refresh or a
  * pasted deep link — the whole point of this being routed now. */
@@ -41,16 +50,26 @@ const useCurrentStepKey = (): StepKey => {
   const rest = idx === -1 ? '' : pathname.slice(idx + '/inboxes/'.length).replace(/\/+$/, '');
 
   if (rest === '' || rest === 'new') return 'channel';
-  if (rest === 'new/whatsapp') return 'provider';
+  if (rest === 'new/whatsapp' || rest === 'new/sms') return 'provider';
   if (rest === 'new/agents') return 'agents';
   if (/\/done$/.test(rest)) return 'done';
-  return 'create'; // new/:channelType, new/whatsapp/:provider
+  return 'create'; // new/:channelType, new/whatsapp/:provider, new/sms/:provider
 };
 
 const WizardShellInner = () => {
   const navigate = useNavigate();
-  const { draft, selectedProvider } = useWizard();
+  const { draft, selectedProvider, smsProvider } = useWizard();
   const currentStep = useCurrentStepKey();
+  const { pathname } = useLocation();
+  // On the picker page itself the draft's channelType isn't set yet (the
+  // provider sub-step sets it), so read the flow from the URL there.
+  const providerFlow: 'whatsapp' | 'sms' | null = /\/inboxes\/new\/sms(\/|$)/.test(pathname)
+    ? 'sms'
+    : /\/inboxes\/new\/whatsapp(\/|$)/.test(pathname)
+      ? 'whatsapp'
+      : (PROVIDER_CHANNELS as readonly string[]).includes(draft.channelType || '')
+        ? (draft.channelType as 'whatsapp' | 'sms')
+        : null;
 
   /** Where "‹ Back to Inboxes" goes — one step back within the wizard
    * while mid-flow, and only out to the all-inboxes list from the very
@@ -64,13 +83,15 @@ const WizardShellInner = () => {
       case 'provider':
         return '/channels/inboxes/new';
       case 'create':
-        return draft.channelType === 'whatsapp'
-          ? '/channels/inboxes/new/whatsapp'
-          : '/channels/inboxes/new';
+        return providerFlow ? `/channels/inboxes/new/${providerFlow}` : '/channels/inboxes/new';
       case 'agents':
-        return draft.channelType === 'whatsapp'
-          ? `/channels/inboxes/new/whatsapp/${selectedProvider || 'cloud'}`
-          : `/channels/inboxes/new/${draft.channelType}`;
+        if (draft.channelType === 'whatsapp') {
+          return `/channels/inboxes/new/whatsapp/${selectedProvider || 'cloud'}`;
+        }
+        if (draft.channelType === 'sms') {
+          return smsProvider ? `/channels/inboxes/new/sms/${smsProvider}` : '/channels/inboxes/new/sms';
+        }
+        return `/channels/inboxes/new/${draft.channelType}`;
       case 'done':
       default:
         return '/channels';
@@ -78,8 +99,8 @@ const WizardShellInner = () => {
   };
 
   const steps =
-    draft.channelType === 'whatsapp' && (currentStep === 'provider' || currentStep === 'create')
-      ? [BASE_STEPS[0], WHATSAPP_PROVIDER_STEP, ...BASE_STEPS.slice(1)]
+    providerFlow && (currentStep === 'provider' || currentStep === 'create')
+      ? [BASE_STEPS[0], providerFlow === 'sms' ? SMS_PROVIDER_STEP : WHATSAPP_PROVIDER_STEP, ...BASE_STEPS.slice(1)]
       : BASE_STEPS;
 
   const stepIndex = steps.findIndex((s) => s.key === currentStep);

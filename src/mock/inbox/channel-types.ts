@@ -32,15 +32,15 @@ export const CHANNEL_TYPE_DEFINITIONS: ChannelTypeDefinition[] = [
     available: true,
     icon: 'WhatsappIcon',
   },
-  // SMS disabled for now (not needed yet) -- uncomment to bring it back
-  // into the "Add Inbox" picker.
-  // {
-  //   key: 'sms',
-  //   label: 'SMS',
-  //   description: 'Integrate SMS channel with Twilio or bandwidth',
-  //   available: true,
-  //   icon: 'ChatLine',
-  // },
+  // SMS inboxes (inbox-api docs/sms-inbox-10dlc-plan.md): the company's own
+  // numbers or Twilio -- picked on sms-provider-step.tsx.
+  {
+    key: 'sms',
+    label: 'SMS',
+    description: 'Text customers from one of your numbers or your Twilio account',
+    available: true,
+    icon: 'ChatLine',
+  },
   {
     key: 'email',
     label: 'Email',

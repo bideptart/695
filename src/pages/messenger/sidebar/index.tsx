@@ -21,6 +21,7 @@ import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import TelegramChats from './telegram-chats';
 import WebsiteChats from './website-chats';
 import CaptainChats from './captain-chats';
+import SmsChats from './sms-chats';
 import AllChannelsChats from './all-channels-chats';
 import { Plus, Copy } from 'lucide-react';
 import { CHANNELS_ICON, ChatChannels } from '../constants';
@@ -38,7 +39,7 @@ const Sidebar = ({
 }: {
   handleChatType: any;
   setSelectedChat: any;
-  chatType: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'all_channels';
+  chatType: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'sms' | 'all_channels';
   selectedChat?: any;
   setselectedChannelType?: any;
   selectedChannelType?: any;
@@ -277,6 +278,9 @@ const Sidebar = ({
             )}
             {chatType === 'captain' && (
               <CaptainChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />
+            )}
+            {chatType === 'sms' && (
+              <SmsChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />
             )}
             {chatType === 'all_channels' && (
               <AllChannelsChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />

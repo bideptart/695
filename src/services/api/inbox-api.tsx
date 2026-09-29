@@ -181,13 +181,6 @@ export interface InboxApiInbox {
     infobip_sender_id?: string | null;
     quality_rating?: string | null;
     messaging_tier?: string | null;
-    /** Channel::Sms fields (Bandwidth -- see Inbox#channel_summary).
-     * api_key/api_secret live inside provider_config on the backend but
-     * are surfaced here as top-level *_set booleans, never their values. */
-    provider_account_id?: string | null;
-    application_id?: string | null;
-    api_key_set?: boolean;
-    api_secret_set?: boolean;
     /** Channel::TwilioSms fields (see Inbox#channel_summary) -- doubles as
      * Twilio SMS and Twilio WhatsApp, told apart by `medium`.
      * auth_token/api_key_secret ARE returned decrypted here (same
@@ -1668,3 +1661,138 @@ export const translateInboxApiMessage = (
     `/api/conversations/${conversationId}/messages/${messageId}/translate`,
     { target_language: targetLanguage },
   );
+
+// ---------------------------------------------------------------------
+// A2P 10DLC for Twilio SMS inboxes (inbox-api docs/sms-inbox-10dlc-plan.md,
+// Phase 3) -- Api::Sms10dlc::* controllers. Company admins only.
+// ---------------------------------------------------------------------
+
+export type Sms10dlcStatus = 'draft' | 'pending' | 'approved' | 'failed' | 'suspended';
+export type Sms10dlcProfileStatus =
+  | 'profile_draft'
+  | 'profile_pending'
+  | 'profile_approved'
+  | 'profile_failed';
+
+export interface Sms10dlcInboxSummary {
+  id: number;
+  uuid: string;
+  name: string;
+  channel_type: string;
+  phone_number?: string | null;
+  twilio_account_sid?: string | null;
+}
+
+export interface Sms10dlcBrand {
+  id: number;
+  provider: 'twilio';
+  status: Sms10dlcStatus;
+  failure_reason?: string | null;
+  customer_profile_status: Sms10dlcProfileStatus;
+  customer_profile_failure_reason?: string | null;
+  business_name: string;
+  inbox_id: number;
+  inbox: Sms10dlcInboxSummary | null;
+  profile_submittable: boolean;
+  submittable: boolean;
+  campaigns: { id: number; status: Sms10dlcStatus; use_case: string; twilio_campaign_sid?: string | null }[];
+  [field: string]: unknown;
+}
+
+export interface Sms10dlcPhoneAssignment {
+  id: number;
+  inbox_id: number;
+  status: 'pending' | 'assigned' | 'failed';
+  failure_reason?: string | null;
+  twilio_phone_number_sid?: string | null;
+  inbox: Sms10dlcInboxSummary | null;
+}
+
+export interface Sms10dlcCampaign {
+  id: number;
+  provider: 'twilio';
+  status: Sms10dlcStatus;
+  failure_reason?: string | null;
+  use_case: 'marketing' | 'customer_care' | 'mixed' | 'two_factor_auth' | 'transactional';
+  description: string;
+  message_flow: string;
+  sample_messages: string[];
+  privacy_policy_url?: string | null;
+  terms_and_conditions_url?: string | null;
+  sms_10dlc_brand_id: number;
+  brand: { id: number; business_name: string; status: Sms10dlcStatus } | null;
+  inbox: Sms10dlcInboxSummary | null;
+  submittable: boolean;
+  phone_assignments: Sms10dlcPhoneAssignment[];
+  [field: string]: unknown;
+}
+
+/** registration_state, from Api::Sms10dlc::RegistrationsController#show. */
+export type Sms10dlcRegistrationState =
+  | 'not_registered'
+  | 'pending_registration'
+  | 'registered'
+  | 'failed'
+  | 'campaign_verified_number_status_unknown'
+  | 'registered_outside_app'
+  | 'external_pending'
+  | 'unknown';
+
+export interface Sms10dlcRegistration {
+  inbox: Sms10dlcInboxSummary;
+  assignment:
+    | (Omit<Sms10dlcPhoneAssignment, 'inbox'> & {
+        campaign: { id: number; status: Sms10dlcStatus; use_case: string } | null;
+      })
+    | null;
+  registration_state: Sms10dlcRegistrationState;
+  campaign_sid?: string | null;
+  campaign_name?: string | null;
+  campaign_status?: string | null;
+  error?: string;
+}
+
+export const getSms10dlcRegistration = (inboxId: string | number) =>
+  inboxApiClient.get<InboxApiEnvelope<Sms10dlcRegistration>>(`/api/sms_10dlc/registrations/${inboxId}`);
+
+export const getSms10dlcTwilioAccounts = () =>
+  inboxApiClient.get<
+    InboxApiEnvelope<{ twilio_account_sid: string; inboxes: Sms10dlcInboxSummary[] }[]>
+  >('/api/sms_10dlc/registrations/twilio_accounts');
+
+export const getSms10dlcBrands = () =>
+  inboxApiClient.get<InboxApiEnvelope<Sms10dlcBrand[]>>('/api/sms_10dlc/brands');
+
+export const createSms10dlcBrand = (brand: Record<string, unknown>) =>
+  inboxApiClient.post<InboxApiEnvelope<Sms10dlcBrand>>('/api/sms_10dlc/brands', { brand });
+
+export const updateSms10dlcBrand = (id: number, brand: Record<string, unknown>) =>
+  inboxApiClient.patch<InboxApiEnvelope<Sms10dlcBrand>>(`/api/sms_10dlc/brands/${id}`, { brand });
+
+export const submitSms10dlcCustomerProfile = (id: number) =>
+  inboxApiClient.post<InboxApiEnvelope<Sms10dlcBrand>>(`/api/sms_10dlc/brands/${id}/submit_customer_profile`);
+
+export const submitSms10dlcBrand = (id: number) =>
+  inboxApiClient.post<InboxApiEnvelope<Sms10dlcBrand>>(`/api/sms_10dlc/brands/${id}/submit`);
+
+export const getSms10dlcCampaigns = (brandId?: number) =>
+  inboxApiClient.get<InboxApiEnvelope<Sms10dlcCampaign[]>>('/api/sms_10dlc/campaigns', {
+    params: brandId ? { brand_id: brandId } : undefined,
+  });
+
+export const createSms10dlcCampaign = (campaign: Record<string, unknown>) =>
+  inboxApiClient.post<InboxApiEnvelope<Sms10dlcCampaign>>('/api/sms_10dlc/campaigns', { campaign });
+
+export const updateSms10dlcCampaign = (id: number, campaign: Record<string, unknown>) =>
+  inboxApiClient.patch<InboxApiEnvelope<Sms10dlcCampaign>>(`/api/sms_10dlc/campaigns/${id}`, { campaign });
+
+export const submitSms10dlcCampaign = (id: number) =>
+  inboxApiClient.post<InboxApiEnvelope<Sms10dlcCampaign>>(`/api/sms_10dlc/campaigns/${id}/submit`);
+
+export const assignSms10dlcNumbers = (id: number, inboxIds: number[]) =>
+  inboxApiClient.post<
+    InboxApiEnvelope<{
+      assignments: { inbox_id: number; status: string; message?: string; twilio_phone_number_sid?: string }[];
+      campaign: Sms10dlcCampaign;
+    }>
+  >(`/api/sms_10dlc/campaigns/${id}/assign_numbers`, { inbox_ids: inboxIds });

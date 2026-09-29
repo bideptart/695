@@ -10,6 +10,7 @@ import { handleAlert } from '@/lib/utils';
 import {
   CHANNEL_TYPE_KEY_TO_STI,
   buildChannelAttributes,
+  buildOwnNumberSmsAttributes,
   buildInboxAttributes,
   buildTwilioChannelAttributes,
 } from '@/lib/channels/channel-type-mapping';
@@ -39,6 +40,7 @@ const AddAgentsStep = () => {
     draft,
     setDraft,
     selectedProvider,
+    smsProvider,
     twilioFields,
     setCreatedInbox,
     isSubmitting,
@@ -80,6 +82,10 @@ const AddAgentsStep = () => {
       navigate(`/channels/inboxes/new/whatsapp/${selectedProvider || 'cloud'}`);
       return;
     }
+    if (draft.channelType === 'sms') {
+      navigate(smsProvider ? `/channels/inboxes/new/sms/${smsProvider}` : '/channels/inboxes/new/sms');
+      return;
+    }
     if (draft.channelType === 'email') {
       // Google/Microsoft OAuth connects land here with
       // draft.channelFields.provider set to 'google'/'microsoft' (see
@@ -99,12 +105,21 @@ const AddAgentsStep = () => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const isTwilio = draft.channelType === 'whatsapp' && selectedProvider === 'twilio';
-      const submission = isTwilio
+      const isTwilioWhatsapp = draft.channelType === 'whatsapp' && selectedProvider === 'twilio';
+      const isTwilioSms = draft.channelType === 'sms' && smsProvider === 'twilio';
+      const isOwnNumberSms = draft.channelType === 'sms' && smsProvider === 'numbers';
+      const submission = isTwilioWhatsapp || isTwilioSms
         ? {
             name: draft.name.trim(),
             channelTypeSTI: 'Channel::TwilioSms',
-            channelAttributes: buildTwilioChannelAttributes(twilioFields),
+            channelAttributes: buildTwilioChannelAttributes(twilioFields, isTwilioSms ? 'sms' : 'whatsapp'),
+            agentIds: draft.agentIds,
+          }
+        : isOwnNumberSms
+        ? {
+            name: draft.name.trim(),
+            channelTypeSTI: 'Channel::Sms',
+            channelAttributes: buildOwnNumberSmsAttributes(draft.channelFields.phone_number || ''),
             agentIds: draft.agentIds,
           }
         : {

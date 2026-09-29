@@ -232,7 +232,7 @@ const Login = () => {
         mutateSendOtp({
           email,
           device_id: getDeviceId(),
-          remember_device: rememberDevice,
+          ...(rememberDevice ? { remember_device: true } : {}),
           /* The secret the server issued this browser last time, and ONLY when
              there is one. The sign-in validators are strict Joi objects that
              reject unknown keys outright, so a field this server has not
