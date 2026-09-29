@@ -28,6 +28,8 @@
  *     says the outcome is not known here - the page then shows what is stored.
  */
 
+import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
+
 export type DialLogPhase =
   | 'dialing'
   | 'ringing'
@@ -114,12 +116,22 @@ const finishedRow = (call: any): Pick<DialLogRow, 'label' | 'tone' | 'detail'> =
       };
     case 'BUSY':
       return { label: 'Busy', tone: 'neu', detail: join('the line was busy', attempt) };
-    case 'FAILED':
+    /* The engine's FAILED bucket is everything it could not place in the
+       other five, and over half of it is the phone network refusing to carry
+       the call - which never rang the lead and says nothing about them. It
+       used to draw as a red "Failed" with the SIP cause after it. The word
+       and the sentence now come from campaign-reach; the row is still the
+       engine's FAILED, so nothing is counted differently. */
+    case 'FAILED': {
+      const words = REACH_WORDS[reachOf({ status: cause || outcome, billsec: call?.talkSec })];
+      /* Every tone campaign-reach can return for this bucket is one the dial
+         log draws; `acc` is only used for in-progress states it never reaches. */
       return {
-        label: 'Failed',
-        tone: 'crit',
-        detail: join(cause ? `the carrier refused — ${cause}` : 'the call could not be placed', attempt),
+        label: words.short,
+        tone: (words.tone === 'acc' ? 'neu' : words.tone) as DialLogRow['tone'],
+        detail: join(words.explain, attempt),
       };
+    }
     case 'CANCEL':
       return {
         label: 'Cancelled',
@@ -132,9 +144,18 @@ const finishedRow = (call: any): Pick<DialLogRow, 'label' | 'tone' | 'detail'> =
       const talk = num(call?.talkSec);
       const agent = agentOf(call);
       /* An "ended" call with no outcome at all is not a completed one; say so
-         rather than dressing it up as a finished conversation. */
+         rather than dressing it up as a finished conversation. The cause used
+         to be printed raw here - "NO_ROUTE_DESTINATION" - which is a SIP word
+         and, in that particular case, a carrier fault rather than anything
+         the lead did. campaign-reach reads it where it can and the row falls
+         back to a plain sentence where it cannot. */
       if (!outcome && !talk && !call?.bridgedAt) {
-        return { label: 'Ended', tone: 'neu', detail: join(cause, attempt) };
+        const words = REACH_WORDS[reachOf({ status: cause })];
+        return {
+          label: 'Ended',
+          tone: 'neu',
+          detail: join(cause ? words.explain : 'the call ended before it connected', attempt),
+        };
       }
       return {
         label: 'Completed',
@@ -239,6 +260,11 @@ const rowFromEvent = (event: any): DialLogRow | null => {
 
   if (!TERMINAL_EVENT_KINDS.has(kind)) return null;
   const outcome = clean(event?.outcome).toUpperCase();
+  /* FAILED is the engine's leftover bucket. The event carries the switch's
+     own cause, so the row can say whether the network refused the call rather
+     than printing a red "Failed" the same size as a real one. Everything else
+     keeps the words it had. */
+  const failedWords = REACH_WORDS[reachOf({ status: clean(event?.hangupCause) || clean(event?.cause) })];
   const label =
     {
       CONNECTED: 'Completed',
@@ -247,11 +273,19 @@ const rowFromEvent = (event: any): DialLogRow | null => {
       MACHINE: 'Machine',
       NO_ANSWER: 'No answer',
       BUSY: 'Busy',
-      FAILED: 'Failed',
+      FAILED: failedWords.short,
       CANCEL: 'Cancelled',
     }[outcome] || 'Ended';
   const tone: DialLogRow['tone'] =
-    label === 'Completed' ? 'pos' : ['Abandoned', 'Failed'].includes(label) ? 'crit' : label === 'Machine' ? 'warn' : 'neu';
+    outcome === 'FAILED'
+      ? ((failedWords.tone === 'acc' ? 'neu' : failedWords.tone) as DialLogRow['tone'])
+      : label === 'Completed'
+        ? 'pos'
+        : label === 'Abandoned'
+          ? 'crit'
+          : label === 'Machine'
+            ? 'warn'
+            : 'neu';
   return {
     key: `evt:${ts}`,
     ts,
@@ -260,7 +294,7 @@ const rowFromEvent = (event: any): DialLogRow | null => {
     phase: 'done',
     label,
     tone,
-    detail: clean(event?.detail),
+    detail: clean(event?.detail) || (outcome === 'FAILED' ? failedWords.explain : ''),
     elapsedSec: null,
     done: true,
   };

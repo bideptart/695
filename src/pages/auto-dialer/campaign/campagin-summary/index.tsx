@@ -21,6 +21,15 @@ import {
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import { normalizeCallNumber } from '@/lib/call-number';
 import { mergeDialLogRows, quietDialLogRows, type DialLogRow } from '@/lib/campaign-dial-log';
+import {
+  NEVER_GOT_THROUGH_LABEL,
+  NEVER_GOT_THROUGH_ONE_LINER,
+  REACH_WORDS,
+  neverGotThrough,
+  reachOf,
+  reachRates,
+  storedAnswerRate,
+} from '@/lib/campaign-reach';
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
 import { dayWords, storedDay } from '@/lib/campaign-dates';
 import {
@@ -52,7 +61,6 @@ import {
   readOutcomes,
 } from '../campaign-ui';
 import {
-  rate,
   reportWindow,
   useCampaignHistory,
   useCampaignLeads,
@@ -115,7 +123,6 @@ const mmss = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 /* Times of day on this page go through lib/platform-clock in the zone the
    header clock shows (clockText, below), never the browser's own. */
-const ratePct = (value: unknown) => `${(Number(value || 0) * 100).toFixed(1)}%`;
 
 const CampaignRecord = () => {
   const navigate = useNavigate();
@@ -526,6 +533,19 @@ const CampaignRecord = () => {
   const leadWorked = Math.max(0, leadTotal - leadRemaining);
   const historyCalls = num(history?.totals?.calls);
   const historyAnswered = num(history?.totals?.answered);
+  /* Calls that never got through to a phone, and the answer rate with those
+     out of the bottom of the fraction. Both from src/lib/campaign-reach.ts,
+     which also carries the caveat about what this count can and cannot be
+     said to be. */
+  const neverThrough = neverGotThrough(history?.totals);
+  const storedRate = storedAnswerRate(history?.totals);
+  /* The same fraction for the engine's own 30-day counters, which carry their
+     own leftover bucket in `failed`. */
+  const liveConnect = reachRates({
+    placed: num(run?.dialed),
+    reached: num(run?.answeredLive),
+    network_refused: num(run?.failed),
+  });
   const leadAnswered = states ? num(states.connected) : answered;
   const leadNoAnswer = states ? num(states.DialedButNotAnswered) : noAnswer;
   /* The donut takes the same shape the stored snapshot has, filled with the
@@ -567,14 +587,31 @@ const CampaignRecord = () => {
           key: 'connected',
           label: 'Connected',
           value: fmt(run?.bridged),
-          sub: `${ratePct(run?.connectRate)} connect rate · 30 days`,
+          /* The engine's own connectRate is answeredLive / dialed, and
+             `dialed` counts every leg the phone network refused. Same
+             subtraction as everywhere else on this page: the rate is over
+             calls that got through, and the sub-line says which. */
+          sub: `${liveConnect.pct === null ? 'no rate yet' : `${liveConnect.pct}%`} answered ${liveConnect.note} · 30 days`,
           tone: 'good' as const,
         },
         {
           key: 'noanswer',
           label: 'No answer',
           value: fmt(run?.noAnswer),
-          sub: `${fmt(run?.busy)} busy · ${fmt(run?.failed)} failed`,
+          sub: `${fmt(run?.busy)} busy · rang and nobody picked up`,
+        },
+        /* The tile the strip was missing. The engine's `failed` counter used
+           to ride along in the sub-line above as "N failed", which reads as N
+           leads that went wrong. It is the leftover bucket, and on this
+           platform it is overwhelmingly the phone network refusing to carry
+           the call - so it gets its own tile, its own words, and no claim
+           beyond what the counter can support. */
+        {
+          key: 'notthrough',
+          label: NEVER_GOT_THROUGH_LABEL,
+          value: fmt(run?.failed),
+          sub: NEVER_GOT_THROUGH_ONE_LINER,
+          tone: num(run?.failed) > 0 ? ('warnv' as const) : undefined,
         },
         {
           key: 'machine',
@@ -647,8 +684,12 @@ const CampaignRecord = () => {
         {
           key: 'connected',
           label: 'Connected',
+          /* The sub-line used to read "N calls, X% of placed". "Of placed"
+             counted calls the phone network refused, which halved the figure
+             for a reason that has nothing to do with the leads. It is now the
+             share of calls that got through, and the sub-line says so. */
           value: fmt(leadAnswered),
-          sub: `leads answered · ${fmt(historyAnswered)} calls, ${rate(historyAnswered, historyCalls)}% of placed`,
+          sub: `leads answered · ${fmt(historyAnswered)} calls, ${storedRate.pct === null ? 'no rate yet' : `${storedRate.pct}%`} ${storedRate.note}`,
           tone: 'good' as const,
         },
         {
@@ -656,6 +697,13 @@ const CampaignRecord = () => {
           label: 'No answer',
           value: fmt(leadNoAnswer),
           sub: `leads not reached · ${fmt(history?.totals?.noAnswer)} no-answer, ${fmt(history?.totals?.busy)} busy calls`,
+        },
+        {
+          key: 'notthrough',
+          label: NEVER_GOT_THROUGH_LABEL,
+          value: fmt(neverThrough.count),
+          sub: NEVER_GOT_THROUGH_ONE_LINER,
+          tone: neverThrough.count > 0 ? ('warnv' as const) : undefined,
         },
         {
           key: 'machine',
@@ -1322,13 +1370,29 @@ const CampaignRecord = () => {
                       {recentEnded.length ? (
                         <div className="pc-foot">
                           Just finished:{' '}
-                          {recentEnded.slice(-4).map((call) => (
-                            <span className="tag neu" key={call.key}>
-                              {call.contactName || normalizeCallNumber(call.phone)} ·{' '}
-                              {OUTCOME_LABEL[call.outcome] || call.outcome}
-                              {call.talkSec ? ` ${mmss(call.talkSec)}` : ''}
-                            </span>
-                          ))}
+                          {recentEnded.slice(-4).map((call) => {
+                            /* OUTCOME_LABEL says "Failed" for the engine's
+                               leftover bucket. The chip has the call's own
+                               hangup cause, so it can say the network refused
+                               it instead of implying the lead did something. */
+                            const failedWords =
+                              String(call.outcome).toUpperCase() === 'FAILED'
+                                ? REACH_WORDS[
+                                    reachOf({ status: call.hangupCause, billsec: call.talkSec })
+                                  ]
+                                : null;
+                            return (
+                              <span
+                                className="tag neu"
+                                key={call.key}
+                                title={failedWords?.explain || ''}
+                              >
+                                {call.contactName || normalizeCallNumber(call.phone)} ·{' '}
+                                {failedWords?.short || OUTCOME_LABEL[call.outcome] || call.outcome}
+                                {call.talkSec ? ` ${mmss(call.talkSec)}` : ''}
+                              </span>
+                            );
+                          })}
                         </div>
                       ) : null}
                     </div>
@@ -1388,15 +1452,27 @@ const CampaignRecord = () => {
                           <span className="v num">{fmt(run?.busy)}</span>
                         </div>
                         <div className="kv">
-                          <span className="k">Failed</span>
-                          <span className="v num">{fmt(run?.failed)}</span>
+                          {/* Was "Failed". It is not the leads failing: it is
+                              the engine's leftover bucket, and on this platform
+                              it is overwhelmingly the phone network refusing to
+                              carry the call before anybody's phone rang. */}
+                          <span className="k">{NEVER_GOT_THROUGH_LABEL}</span>
+                          <span className={`v num${num(run?.failed) ? ' warnv' : ''}`}>
+                            {fmt(run?.failed)}
+                          </span>
                         </div>
                       </div>
-                      <div className="pc-foot">
+                      <div className="pc-foot" style={{ display: 'block', lineHeight: 1.5 }}>
                         Counted over the last 30 days from the campaign call log, re-read every
                         fifteen minutes — which is what keeps the abandon rate honest across a
                         restart. Skipped and the compliance count are from the engine itself and
                         cover the period since that last read.
+                        <br />
+                        <strong>{NEVER_GOT_THROUGH_LABEL}</strong> is every call the engine could
+                        place in none of the rows above. Nearly all of them are the phone network
+                        refusing the call before it could ring — not the leads, and not anything
+                        the campaign settings can change. The call log does not yet separate them,
+                        so the figure is not broken down further here.
                       </div>
                     </div>
                   </div>

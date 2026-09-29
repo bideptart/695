@@ -15,7 +15,19 @@
  * prevent. Change one, change both.
  *
  * Deliberately pure: hand it a log row, get words back. No React, no clock.
+ *
+ * WHAT CHANGED 15 Sep 2026. The grouping below still mirrors the server, and
+ * must: the tiles are built from the server's counts and the list is built
+ * from these, so they have to agree. But the server's "failed" bucket turned
+ * out to be half a different thing - calls the phone network refused, which
+ * never rang the lead at all - and this file drew them in red as "Failed"
+ * beside the contact's name. So the WORDS a person sees now come from
+ * campaign-reach.ts, which splits that residual into "the network refused"
+ * and "we do not know", while the GROUPS here stay exactly as the server
+ * counts them. One counting rule, one wording rule, and they do not fight.
  */
+
+import { REACH_WORDS, reachOf, type Reach } from '@/lib/campaign-reach';
 
 export type OutcomeGroup =
   | 'connected'
@@ -142,8 +154,41 @@ export const attemptAgentName = (row?: CampaignCallLogRow | null): string => {
   return name || extension || '';
 };
 
-export const attemptResult = (row?: CampaignCallLogRow | null): OutcomeWords =>
-  outcomeWords(row?.status ?? row?.hangupCause);
+/**
+ * The result word beside one attempt.
+ *
+ * The group is the server's - so this row is counted the same way the tile
+ * above it counts it - but where the server can only say "failed", the words
+ * come from campaign-reach, which can tell a carrier refusal from a call
+ * whose record says nothing. Those are the only two cases that change; every
+ * other row reads exactly as it did.
+ */
+export const attemptResult = (row?: CampaignCallLogRow | null): OutcomeWords => {
+  const base = outcomeWords(row?.status ?? row?.hangupCause);
+  const reach = reachOf(row as any);
+  const reword = (kind: Reach): OutcomeWords => ({
+    group: base.group,
+    label: REACH_WORDS[kind].short,
+    tone: REACH_WORDS[kind].tone,
+  });
+
+  if (base.group === 'failed') {
+    if (reach === 'network_refused' || reach === 'bad_number' || reach === 'unclear') {
+      return reword(reach);
+    }
+    return base;
+  }
+
+  /* A row whose word says SUCCESS or ANSWERED but which has no talk time at
+     all. The tile above does NOT count it as answered - campaign-api's
+     compliance report requires billsec > 0 - so calling the row "Connected"
+     made the list disagree with the tile AND claim a conversation that never
+     happened. It keeps the server's group so nothing is counted twice; only
+     the word changes. */
+  if (base.group === 'connected' && reach === 'unclear') return reword('unclear');
+
+  return base;
+};
 
 /**
  * The human sentence beside the result.
@@ -174,8 +219,11 @@ export const attemptDetail = (
   } else if (result.group === 'skipped') {
     parts.push('on the do-not-call list');
   } else if (result.group === 'failed') {
-    const cause = normalizeOutcome(row?.status ?? row?.hangupCause);
-    parts.push(cause ? `carrier refused (${cause})` : 'the carrier gave no reason');
+    /* The cause word used to be printed here - "carrier refused
+       (NORMAL_TEMPORARY_FAILURE)". Nobody outside the switch team can read
+       that, and half of these rows are not the same thing as the other half.
+       campaign-reach says which, in a sentence. */
+    parts.push(REACH_WORDS[reachOf(row as any)].explain);
   } else if (result.group === 'busy') {
     parts.push('the line was engaged');
   }
