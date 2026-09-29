@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import countries from '../assets/json/countries.json';
-import { COMMON_ZONE_BY_COUNTRY, chooseCampaignTimezone, isZoneKept } from './campaign-timezone';
+import { COMMON_ZONE_BY_COUNTRY, PST_ZONE, chooseCampaignTimezone, chooseSignupTimezone, isZoneKept } from './campaign-timezone';
 
 const zonesOf = (iso: string): string[] =>
   ((countries as any[]).find((c) => c.isoCode === iso)?.timezones || []).map((t: any) => t.zoneName);
@@ -70,6 +70,28 @@ test('no country: the browser zone, or nothing', () => {
 test('a country with several zones and no table row falls back to the browser zone', () => {
   assert.equal(
     chooseCampaignTimezone({ browserZone: 'Asia/Kolkata', countryIso: 'ZZ', zones: ['Mars/Olympus', 'Mars/Hellas'] }),
+    'Asia/Kolkata',
+  );
+});
+
+test('signup: Asia/Calcutta browser matches Asia/Kolkata in the India list', () => {
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Asia/Calcutta', zones: ['Asia/Kolkata'] }),
+    'Asia/Kolkata',
+  );
+});
+
+test('signup: unknown browser zone falls back to PST', () => {
+  assert.equal(
+    chooseSignupTimezone({ browserZone: 'Europe/London', zones: ['Asia/Kolkata'] }),
+    PST_ZONE,
+  );
+});
+
+test('an older alias is not kept: it is resolved to the name the list holds', () => {
+  assert.equal(isZoneKept('Asia/Calcutta', ['Asia/Kolkata']), false);
+  assert.equal(
+    chooseCampaignTimezone({ saved: 'Asia/Calcutta', countryIso: 'IN', zones: ['Asia/Kolkata'] }),
     'Asia/Kolkata',
   );
 });

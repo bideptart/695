@@ -36,6 +36,7 @@ import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { getDeviceId, getEnv, handleAlert } from '@/lib/utils';
 import countryListJson from '@/lib/countries.json';
+import { chooseSignupTimezone, readBrowserZone, withPstOption } from '@/lib/campaign-timezone';
 import LogoIcon from '@/assets/images/LogoIcon.svg';
 import packageJson from '../../../package.json';
 import {
@@ -348,13 +349,28 @@ const GetStarted = () => {
     [form.company_country, form.company_state],
   );
   const prevCountry = useRef(form.company_country);
+  /* Zones for the country, plus America/Los_Angeles when that is the fallback default. */
+  const zonesForCountry = useMemo(() => {
+    const base =
+      (countryListJson as any[])?.find((c) => c?.isoCode === form.company_country)?.timezones || [];
+    const chosen = chooseSignupTimezone({
+      browserZone: readBrowserZone(),
+      zones: base.map((z: { zoneName: string }) => z.zoneName),
+    });
+    return withPstOption(base, chosen);
+  }, [form.company_country]);
   useEffect(() => {
-    const zones = (countryListJson as any[])?.find((c) => c?.isoCode === form.company_country)?.timezones || [];
     const changed = prevCountry.current !== form.company_country;
     const oldCode = Country.getCountryByCode(prevCountry.current)?.phonecode;
     const newCode = Country.getCountryByCode(form.company_country)?.phonecode;
     prevCountry.current = form.company_country;
-    if (changed || !form.timezone) set('timezone', zones[0]?.zoneName || '');
+    if (changed || !form.timezone) {
+      const chosen = chooseSignupTimezone({
+        browserZone: readBrowserZone(),
+        zones: zonesForCountry.map((z: { zoneName: string }) => z.zoneName),
+      });
+      set('timezone', chosen);
+    }
     if (changed) {
       /* A restored form keeps its state and city; only a real change clears them. */
       set('company_state', '');
@@ -1139,8 +1155,21 @@ const GetStarted = () => {
                   {countries.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
                 </select>
               </label>
-              <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
+              <label className="gs-field">
+                <span>Timezone</span>
+                <select
+                  name="gs-timezone"
+                  className="mcm-field"
+                  value={form.timezone}
+                  onChange={(e) => set('timezone', e.target.value)}
+                >
+                  {zonesForCountry.map((z: { zoneName: string }) => (
+                    <option key={z.zoneName} value={z.zoneName}>{z.zoneName}</option>
+                  ))}
+                </select>
+              </label>
             </div>
+            <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
             <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
             <div className="gs-actions">
               <button type="submit" className="btn primary" disabled={busy} aria-busy={checking}>
