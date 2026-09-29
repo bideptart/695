@@ -5,6 +5,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import {
   getCampaignDetail,
   getDispositions,
@@ -1116,8 +1117,10 @@ const DialpadCampaignOverview = ({
         campaign_uuid: resolvedCampaignId,
         status: 'Available',
         state: 'Waiting',
-        /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
-        sip_contact: sipContact,
+        /* This tab's SIP identity: the queue rings this tab, not every tab
+           of the login. See lib/ring-contact-payload.ts for why the key is
+           omitted rather than sent empty. */
+        ...sipContactField(sipContact),
       });
       console.log('makeCallQueueAvailable response:', availabilityResponse);
     } catch (error) {
