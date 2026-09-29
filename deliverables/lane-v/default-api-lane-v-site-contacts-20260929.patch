@@ -1,0 +1,198 @@
+From 754081a9e9a0fa385edd00ddff422ee0d19f6898 Mon Sep 17 00:00:00 2001
+From: bideptart <bideptartment8976@gmail.com>
+Date: Tue, 29 Sep 2026 05:34:44 +0000
+Subject: [PATCH] site_contacts: a per-office billing contact and emergency
+ address. NOT RUN.
+
+Written down so the schema is on record and reviewable. Nothing runs it: the
+screen that produces this data ships against the company settings record today,
+and moving to this table is a separate, owner-approved decision.
+
+Measured on 104.131.68.96 (hostname Unified-Backend) on 29 Sep 2026 - not on
+181, which now refuses SSH:
+
+  information_schema across all 85 schemas
+    column_name LIKE '%emergency%' OR '%e911%'  ->  0
+    table_name  LIKE '%emergenc%'  OR '%e911%'  ->  0
+    CONTROL column_name LIKE '%address%'        -> 22 columns
+    CONTROL table_name  LIKE '%site%'           ->  6 tables
+
+  mycountrymobile_db.sites -> 20 columns, no billing contact, no emergency
+  address. 99 live offices, 84 companies, 0 with a NULL company_uuid.
+
+Per-tenant, not a column on sites, and the reason is measured:
+
+  schemas holding sites                ->  1  (mycountrymobile_db)
+  schemas holding user_template        -> 84
+  schemas holding call_history         -> 84  (CONTROL)
+  schemas holding site_policy_sections ->  1  (mycountrymobile_db)
+
+sites is ONE shared table for all 84 tenants, separated only by a company_uuid
+column, and the deployed SiteController on that host still resolves update and
+delete by uuid alone with no company in the WHERE - marker
+MCM_SITE_TENANT_SCOPE_V1 measured 0 there, against controls of company_uuid 6
+in the same file and an invented marker 0. A named person's email and a
+building's street address do not belong in that table while that is true.
+
+site_policy_sections has exactly the right columns and would have been the
+natural home, but it is in the shared database AND appears in ZERO deployed
+.js files on that host (control: the literal "sites" appears in 3), so nothing
+running can read or write it.
+
+The emergency columns store an address. They do NOT register it with a carrier
+and nothing in the call path reads them. emergency_routed is pinned to 0 by a
+CHECK so that the day something really does route on it, turning it on is a
+visible schema change somebody has to argue for.
+
+down() drops the table and nothing else, which is a complete undo because up()
+only adds and the backfill never consumes the JSON blob it reads from. That
+property is asserted structurally, before anything may run, by
+backend-patches/default-api/migrations-lane-v/migrate_site_contacts.py --check.
+
+node --check passes on this file, and on two existing migrations as controls.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+---
+ ...260929120000-create-site-contacts-table.js | 130 ++++++++++++++++++
+ 1 file changed, 130 insertions(+)
+ create mode 100644 migrations/tenant/20260929120000-create-site-contacts-table.js
+
+diff --git a/migrations/tenant/20260929120000-create-site-contacts-table.js b/migrations/tenant/20260929120000-create-site-contacts-table.js
+new file mode 100644
+index 0000000..b230c18
+--- /dev/null
++++ b/migrations/tenant/20260929120000-create-site-contacts-table.js
+@@ -0,0 +1,130 @@
++"use strict";
++
++/* site_contacts: a billing contact and an emergency address, per office.
++ *
++ * NOT RUN ANYWHERE. This migration is written down so the schema is on record
++ * and reviewable; the screen that produces this data ships against a different
++ * store today. Running it is a separate, owner-approved decision.
++ *
++ * WHY IT EXISTS
++ * -------------
++ * Measured on the backend host 104.131.68.96 (hostname `Unified-Backend`),
++ * 29 September 2026:
++ *
++ *   information_schema across all 85 schemas
++ *     column_name LIKE '%emergency%' OR '%e911%'  ->  0
++ *     table_name  LIKE '%emergenc%'  OR '%e911%'  ->  0
++ *     CONTROL column_name LIKE '%address%'        -> 22 columns
++ *     CONTROL table_name  LIKE '%site%'           ->  6 tables
++ *
++ *   mycountrymobile_db.sites -> 20 columns; no billing contact, no emergency
++ *   address. 99 live offices across 84 companies, 0 with a NULL company_uuid.
++ *
++ * WHY IT IS A TENANT MIGRATION AND NOT A COLUMN ON `sites`
++ * --------------------------------------------------------
++ *   schemas holding `sites`                ->  1  (mycountrymobile_db)
++ *   schemas holding `user_template`        -> 84
++ *   schemas holding `call_history`         -> 84  (CONTROL)
++ *   schemas holding `site_policy_sections` ->  1  (mycountrymobile_db)
++ *
++ * `sites` is ONE shared table for all 84 tenants, separated only by a
++ * company_uuid column - and the deployed SiteController on that host still
++ * resolves update and delete by `uuid` alone, with no company in the WHERE
++ * (marker MCM_SITE_TENANT_SCOPE_V1 measured 0 there on 29 Sep 2026; controls:
++ * the literal "company_uuid" appears 6 times in the same file, an invented
++ * marker 0 times). A named person's email and a building's street address do
++ * not belong in that table while that is true.
++ *
++ * This table is created per tenant, beside `user_template`, so one company
++ * cannot read another's at all.
++ *
++ * `site_policy_sections` would otherwise have been the natural home - right
++ * columns, versioned, carries updated_by - but it is in the shared database
++ * AND appears in ZERO deployed .js files on that host (control: the literal
++ * "sites" appears in 3), so nothing running can read or write it.
++ *
++ * THE EMERGENCY ADDRESS DOES NOT ROUTE ANYTHING
++ * ---------------------------------------------
++ * These columns store an address. They do NOT register it with a carrier and
++ * nothing in the call path reads them. Dialling an emergency number does not
++ * send responders to this address. `emergency_routed` is pinned to 0 by a
++ * CHECK constraint so that the day something really does route on it, turning
++ * it on is a visible schema change somebody has to argue for - not a value
++ * that quietly became 1. Do not remove that constraint to "make room" for a
++ * feature; add the feature and the constraint change together.
++ *
++ * `down` drops the table and nothing else, which is a complete undo, because
++ * `up` only adds. The data this table would be backfilled from is a JSON blob
++ * on user_template that is NOT consumed by the backfill - see
++ * backend-patches/default-api/migrations-lane-v/migrate_site_contacts.py,
++ * whose --check asserts exactly that property before it will let anything run.
++ */
++module.exports = {
++  async up(queryInterface, Sequelize) {
++    const tables = await queryInterface.showAllTables();
++    if (tables.map(String).includes("site_contacts")) return;
++
++    await queryInterface.createTable("site_contacts", {
++      id: { type: Sequelize.BIGINT.UNSIGNED, autoIncrement: true, allowNull: false, unique: true },
++      uuid: { type: Sequelize.STRING(36), allowNull: false, primaryKey: true },
++      company_uuid: { type: Sequelize.STRING(36), allowNull: false },
++      site_uuid: { type: Sequelize.STRING(36), allowNull: false },
++
++      /* 1 means this office is named on the COMPANY billing contact and the
++         five fields below are deliberately empty. Billing itself stays
++         company-level: this row names a person, it does not split a bill. */
++      use_company_billing: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: true },
++      billing_full_name: { type: Sequelize.STRING(80), allowNull: true },
++      billing_email: { type: Sequelize.STRING(120), allowNull: true },
++      billing_phone: { type: Sequelize.STRING(24), allowNull: true },
++      billing_job_title: { type: Sequelize.STRING(80), allowNull: true },
++      billing_po_ref: { type: Sequelize.STRING(40), allowNull: true },
++
++      emergency_address_line_1: { type: Sequelize.STRING(100), allowNull: true },
++      emergency_address_line_2: { type: Sequelize.STRING(100), allowNull: true },
++      emergency_city: { type: Sequelize.STRING(50), allowNull: true },
++      emergency_state: { type: Sequelize.STRING(50), allowNull: true },
++      emergency_postal_code: { type: Sequelize.STRING(12), allowNull: true },
++      emergency_country: { type: Sequelize.CHAR(2), allowNull: true },
++      emergency_callback_number: { type: Sequelize.STRING(24), allowNull: true },
++      /* The admin was shown, and confirmed, that this does not route. */
++      emergency_acknowledged_not_routed: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
++      /* Pinned to 0 by the CHECK added below. See the header. */
++      emergency_routed: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
++
++      /* Optimistic concurrency: a screen saves the version it loaded, and a
++         second tab holding an older copy is refused rather than allowed to
++         overwrite. The rule is already written and tested on the client, in
++         src/lib/office-contacts.ts. */
++      version: { type: Sequelize.BIGINT.UNSIGNED, allowNull: false, defaultValue: 1 },
++      updated_by: { type: Sequelize.STRING(36), allowNull: true },
++      updated_by_name: { type: Sequelize.STRING(120), allowNull: true },
++
++      created_at: { type: Sequelize.DATE, allowNull: false, defaultValue: Sequelize.literal("CURRENT_TIMESTAMP") },
++      updated_at: { type: Sequelize.DATE, allowNull: false, defaultValue: Sequelize.literal("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP") },
++    });
++
++    /* One row per office. The screen upserts on this key. */
++    await queryInterface.addIndex("site_contacts", ["site_uuid"], {
++      name: "site_contacts_site_uq",
++      unique: true,
++    });
++    await queryInterface.addIndex("site_contacts", ["company_uuid"], {
++      name: "site_contacts_company_idx",
++    });
++
++    /* The constraint that keeps the table honest. MySQL 8.0.16+ enforces
++       CHECK; on anything older it is parsed and ignored, so the application
++       must never write 1 either - see the literal 0 in the backfill. */
++    await queryInterface.sequelize.query(
++      "ALTER TABLE `site_contacts` ADD CONSTRAINT `site_contacts_not_routed_chk` CHECK (`emergency_routed` = 0)",
++    );
++  },
++
++  async down(queryInterface) {
++    /* A complete undo: `up` only adds, and the backfill never consumes the
++       JSON blob it reads from, so dropping this table restores the starting
++       state exactly. */
++    await queryInterface.dropTable("site_contacts").catch(() => {});
++  },
++};
+-- 
+2.43.0
+
