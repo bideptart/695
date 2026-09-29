@@ -6,6 +6,8 @@ import DialpadConferenceMembersList from '@/components/dialpad/components/dialpa
 import DialpadMaxiScriptSidebar from '@/components/dialpad/components/dialpad-maxi-script-sidebar';
 import { useDialpadCallerIdOptions } from '@/hooks/use-dialpad-caller-id-options';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
+import { useTransferPermissions } from '@/hooks/use-transfer-permissions';
+import { useGetDepartment, useGetIVR, useGetQueueList } from '@/hooks/common';
 import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
