@@ -40,6 +40,8 @@ console.log('  --- setting things up ---');
 t('ready when the workspace is built', f.provisionState({ workspace_ready: true, numbers: 0, is_trial: true, payment_verified: false }, 3) === 'ready');
 t('working while waiting', f.provisionState({ workspace_ready: false, numbers: 0, is_trial: true, payment_verified: false }, 3) === 'working');
 t('stuck after the limit', f.provisionState(null, f.PROVISION_MAX_POLLS) === 'stuck');
+t('the status check keeps one key however many polls have run (a moving key fires the next check at once)', JSON.stringify(f.signupStatusQueryKey('tok')) === JSON.stringify(['signupStatus', 'tok']) && f.signupStatusQueryKey('tok').length === 2);
+t('the whole allowance lasts about 90 seconds at the poll interval', f.PROVISION_POLL_MS === 3000 && f.PROVISION_MAX_POLLS * f.PROVISION_POLL_MS === 90000);
 console.log('  --- payloads ---');
 t('one name becomes first and last', f.splitName('Saurabh').last_name === 'Saurabh' && f.splitName('Saurabh Powar').last_name === 'Powar');
 t('phone is +digits', f.e164('+1 (605) 971-3935') === '+16059713935' && f.e164('') === '');

@@ -45,6 +45,8 @@ import {
   FLOW_STORAGE_KEY,
   NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS,
+  PROVISION_POLL_MS,
+  signupStatusQueryKey,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS,
@@ -622,7 +624,7 @@ const GetStarted = () => {
     return true;
   };
   useQuery({
-    queryKey: ['signupStatus', token, polls],
+    queryKey: signupStatusQueryKey(token),
     queryFn: async () => {
       /* A failed read counts as a poll too, so a broken status route ends in
          the honest "taking longer than it should" state with the reason
@@ -641,7 +643,7 @@ const GetStarted = () => {
       }
     },
     enabled: step === 'creating' && Boolean(token) && provision === 'working' && !setupExpired,
-    refetchInterval: 3000,
+    refetchInterval: PROVISION_POLL_MS,
   });
   const { mutate: retry, isPending: retrying } = useMutation({
     mutationFn: () => retrySignupProvision(token),
@@ -1352,7 +1354,7 @@ const GetStarted = () => {
             </p>
             <ul className="gs-progress">
               <li className="done"><Ic n="check" size={12} /> Account and sign-in created</li>
-              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.min(polls, PROVISION_MAX_POLLS) * 3}s)`}</li>
+              <li className={provision === 'ready' ? 'done' : provision === 'stuck' ? 'stuck' : 'busy'}>{provision === 'ready' ? <Ic n="check" size={12} /> : provision === 'working' ? <span className="gs-mini-spin" aria-hidden="true" /> : null} Company workspace {provision === 'ready' ? 'created' : provision === 'stuck' ? 'not finished' : `building… (${Math.round((Math.min(polls, PROVISION_MAX_POLLS) * PROVISION_POLL_MS) / 1000)}s)`}</li>
               <li className={status?.numbers ? 'done' : ''}>{status?.numbers ? <Ic n="check" size={12} /> : null} Main number {status?.numbers ? 'active' : 'next step'}</li>
             </ul>
             {pollError ? <p className="gs-fine" style={{ color: 'var(--crit)' }}>Last check: {pollError}</p> : null}

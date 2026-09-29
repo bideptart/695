@@ -27,6 +27,7 @@ __export(get_started_flow_exports, {
   GATE_STEPS: () => GATE_STEPS,
   NUMBER_TYPE_HINT: () => NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS: () => PROVISION_MAX_POLLS,
+  PROVISION_POLL_MS: () => PROVISION_POLL_MS,
   PURCHASE_WINDOW_SECONDS: () => PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS: () => RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS: () => RESEND_COOLDOWN_SECONDS,
@@ -89,6 +90,7 @@ __export(get_started_flow_exports, {
   secondsLeft: () => secondsLeft,
   serializeFlow: () => serializeFlow,
   signupPayload: () => signupPayload,
+  signupStatusQueryKey: () => signupStatusQueryKey,
   splitName: () => splitName,
   stepFromParam: () => stepFromParam,
   stepsFor: () => stepsFor,
@@ -281,6 +283,8 @@ var EXISTS_COPY = {
   }
 };
 var PROVISION_MAX_POLLS = 30;
+var PROVISION_POLL_MS = 3e3;
+var signupStatusQueryKey = (token) => ["signupStatus", token];
 var provisionState = (status, polls) => {
   if (status?.workspace_ready) return "ready";
   if (polls >= PROVISION_MAX_POLLS) return "stuck";
@@ -577,6 +581,7 @@ var requestErrorText = (input) => {
   GATE_STEPS,
   NUMBER_TYPE_HINT,
   PROVISION_MAX_POLLS,
+  PROVISION_POLL_MS,
   PURCHASE_WINDOW_SECONDS,
   RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS,
@@ -639,6 +644,7 @@ var requestErrorText = (input) => {
   secondsLeft,
   serializeFlow,
   signupPayload,
+  signupStatusQueryKey,
   splitName,
   stepFromParam,
   stepsFor,
