@@ -325,6 +325,20 @@ A1 on the new server) and after the staff service and its database are installed
 (sections B and C), since the gate cannot recognise anyone without them. Each of
 those steps still needs your own typed yes here, one at a time.
 
+## 29 September — what is actually dead on the new server
+
+Three things, all read-only, all for your developer:
+
+1. **The call-centre queues are empty because one service was never started** after the
+   move (`fs-configuration-manager`). Everything else the configuration expects is running.
+2. **The rates service answers the internet** on port 9004 with no firewall rule; the
+   other services are protected. One line fixes it.
+3. **Four services still point at the old managed database**, which no longer exists
+   (it does not resolve from the new server either). They should be repointed or the
+   references removed. This also answers A2: that cluster is gone.
+
+Also worth a look: one service has restarted 788 times since the move.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.

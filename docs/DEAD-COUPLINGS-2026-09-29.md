@@ -64,3 +64,40 @@ So the earlier "unverified from outside" is now answered for two of the two flag
 **9004 is reachable from another host; 3022 is not.** MySQL reachable from 215 is a separate
 finding: whether 215's address is deliberately allowed (the old host allowed 18 office IPs) or
 3306 is open to the world is for the firewall section below and the owner.
+
+## Firewall on 104.131.68.96 (read-only, `iptables -S`)
+
+- `INPUT` policy `ACCEPT`; `ufw` not installed; nftables ruleset 181 lines.
+- `--dport 3000:3022` from any source other than 127.0.0.1 → **DROP**. This is why 3022 and
+  3000 are filtered from outside. **9004 is outside that range and has no rule of its own**
+  (0 rules mention it; control: 3306 has 1) — so `call-manager-api`'s `/v1/rates` is reachable
+  from any host, confirmed by the connect from 215. Fix (owner's developer): bind it to loopback
+  via its `HTTP_LISTEN_ADDR`, or add it to the DROP range.
+- `--dport 3306` → chain `MCM_MYSQL`: a per-address allow-list (20 rules; office addresses,
+  `134.119.214.215` = 215, `104.131.68.96` itself); that is why 215's probe was OPEN. The
+  chain's tail rule is recorded below.
+- `--dport 7880` → chain `MCM_LIVEKIT`: allows 127.0.0.1, the host itself and 215, then `DROP`.
+- MySQL `bind-address` is set twice in `/etc/mysql`: `127.0.0.1` and later `0.0.0.0` (the
+  latter wins) — and 12+ `mcmuser@<office-ip>` accounts exist, so remote MySQL is by design.
+
+## The "external database" (PA-EXTDB-1), resolved
+
+The only non-local database host any service references is
+`db-mdb-sfo3-13875-ee598b11.mongo.ondigitalocean.com` — the same managed cluster whose admin
+password sits in this repository's history (decision A2). From the host itself: **DNS returns no
+address and a TCP connect fails** (control: local mongod on 127.0.0.1:27017 connects). It is
+referenced by four files: `/opt/call-manager-api/.env`, `/opt/fs-configuration-manager/.env`,
+`/opt/queue-agent-service/.env`, `/opt/fs-directory-manager/config.yaml`. Their logs show Mongo
+/ DNS errors only at boot on 25 Sep (fs-xml-api 16, last 11:32; queue-agent-service 3, last
+12:01) and none since — so these are **stale pointers to a deleted cluster**, dead but not
+currently exercised. There is no live external database; the inventory's "MongoDB Atlas
+password" was this cluster's credential. Net: A2's cluster is gone from two networks' DNS; the
+four references should be removed or repointed by their owners; the committed credential is
+dead but the repo history still needs the owner's word.
+
+## Summary for the owner
+
+Dead now: **one service never started** (`fs-configuration-manager`), which leaves the call-centre
+queues empty. Stale: **four services point at a database that no longer exists**. Exposed:
+**the rates service answers the internet on 9004** with no firewall rule. Everything else the
+configuration expects is up. `campaign-api` has restarted 788 times since the move.
