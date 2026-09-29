@@ -11,7 +11,7 @@ import { SectionActions } from './section-actions';
 import { handleAlert } from '@/lib/utils';
 import { saveSection } from '@/lib/company-settings-api';
 import { saveAgentDutyIdleSettings } from '@/services/api';
-import { clampIdleSignoutMinutes, DUTY_POLICY_SECTION, DutyPolicy, LOCKED_SENTENCE } from '@/lib/workday-permissions';
+import { clampIdleSignoutMinutes, DUTY_POLICY_SECTION, DutyPolicy } from '@/lib/workday-permissions';
 import { DUTY_POLICY_QUERY_KEY, useDutyPolicy } from '@/hooks/use-agent-duty';
 
 /* The idle-minutes field shows this the moment the switch goes on, so there
@@ -103,20 +103,15 @@ const CompanyDutyPolicy = () => {
       <SectionHeading
         icon={<ShieldCheck size={20} />}
         title="Duty policy"
-        description="Whether agents set their own duty - on duty, on a break, off duty - or somebody sets it for them, and whether a supervisor may be that somebody. Location and group admins and the account owner always can, from Performance › Agents."
+        description="Who may set an agent's duty."
       />
       <SettingCard
         icon={<ShieldCheck className="h-5 w-5" />}
         title="Who sets an agent's duty"
-        description="Both apply to every agent in the company. On, agents use the duty chip in their header. Off, the chip only shows their state and the server refuses the change."
       >
         <SettingRow
           label="Agents may change their own duty"
-          description={
-            agentsMayChange
-              ? 'Agents start and end their own shift and take their own breaks.'
-              : `Locked. Agents see "${LOCKED_SENTENCE}" and an admin sets each person's duty.`
-          }
+          description={agentsMayChange ? undefined : 'Locked. An admin sets each duty.'}
           control={
             <Switch
               checked={agentsMayChange}
@@ -129,7 +124,6 @@ const CompanyDutyPolicy = () => {
         />
         <SettingRow
           label="Supervisors may change an agent's duty"
-          description="Off by default. When on, a supervisor can set On duty, Off duty or a break for people in their groups. Location and group admins can always do this."
           control={
             <Switch
               checked={supervisorsMayChange}
@@ -144,15 +138,10 @@ const CompanyDutyPolicy = () => {
       <SettingCard
         icon={<TimerOff className="h-5 w-5" />}
         title="Sign out an idle agent"
-        description="A person whose browser has closed or lost its connection already stops being offered leads. Off by default, this also ends their shift after they have been gone this long, so they no longer sit in every duty report as if still on the clock. Never signs someone out mid-call."
       >
         <SettingRow
           label="Sign out after the browser has been gone"
-          description={
-            idleSignoutOn
-              ? 'Applies company-wide, to every agent.'
-              : 'Off. An agent who never comes back stays on duty on the dialer’s own books.'
-          }
+          description={idleSignoutOn ? 'Applies to every agent.' : undefined}
           control={
             <Switch
               checked={idleSignoutOn}
@@ -179,7 +168,6 @@ const CompanyDutyPolicy = () => {
                 setDirty(true);
               }}
             />
-            <p className="text-xs text-gray-500">Between 5 and 480 minutes (8 hours).</p>
           </div>
         ) : null}
       </SettingCard>

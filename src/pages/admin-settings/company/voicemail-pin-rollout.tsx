@@ -189,7 +189,7 @@ const VoicemailPinRollout = () => {
     <AdminPage
       section="Company"
       title="Voicemail PIN rollout"
-      description="Help every person create a private PIN, track adoption by office, then schedule mandatory phone access without a surprise lockout."
+      description="Track PIN adoption and schedule mandatory access."
     >
       {isError || !data ? (
         <div className="p-6 text-sm text-destructive">The adoption report could not be loaded.</div>
@@ -219,7 +219,7 @@ const VoicemailPinRollout = () => {
                   <h2 className="font-semibold">Mandatory access</h2>
                 </div>
                 <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                  The switch starts enforcing only at the scheduled time. Scheduling stays locked until every active extension has a {data.summary.minimum_pin_length}-digit-or-longer PIN.
+                  Needs a {data.summary.minimum_pin_length}+ digit PIN on every active extension.
                 </p>
                 <p className="mt-2 text-sm">
                   Current state: <strong>{ROLLOUT_STATE_LABEL[rolloutState(data.policy, now)]}</strong>
@@ -271,14 +271,11 @@ const VoicemailPinRollout = () => {
             <div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
               <div>
                 <h2 className="font-semibold">People</h2>
-                <p className="text-sm text-muted-foreground">
-                  The report shows readiness only. Administrators never see anyone’s PIN.
-                </p>
                 {data.summary.reminder_eligible === 0 ? (
                   <p className="mt-1 text-sm text-muted-foreground">
                     {pendingPeople.length === 0
-                      ? 'Everyone has a PIN, so there is nobody to remind.'
-                      : 'Nobody can be reminded right now. Each person’s row says why.'}
+                      ? 'Everyone has a PIN.'
+                      : 'Nobody can be reminded now. See each row.'}
                   </p>
                 ) : null}
                 {/* The server caps one request at MAX_REMINDERS_PER_REQUEST and
@@ -287,8 +284,7 @@ const VoicemailPinRollout = () => {
                     everyone selected will be emailed. */}
                 {batch.deferred.length ? (
                   <p className="mt-1 text-sm text-amber-700">
-                    {MAX_REMINDERS_PER_REQUEST} people can be reminded at a time. The other{' '}
-                    {batch.deferred.length} stay selected for a second send.
+                    Max {MAX_REMINDERS_PER_REQUEST} per send. {batch.deferred.length} stay selected.
                   </p>
                 ) : null}
               </div>
@@ -315,7 +311,7 @@ const VoicemailPinRollout = () => {
             {preview ? (
               <div className="flex flex-col gap-3 border-b bg-muted/40 p-4 md:flex-row md:items-center md:justify-between">
                 <p className="text-sm">
-                  <strong>{preview.eligible}</strong> email{preview.eligible === 1 ? '' : 's'} will be sent; {preview.skipped} selected user{preview.skipped === 1 ? '' : 's'} will be skipped. Nothing sends until you confirm.
+                  <strong>{preview.eligible}</strong> email{preview.eligible === 1 ? '' : 's'} will be sent; {preview.skipped} selected user{preview.skipped === 1 ? '' : 's'} will be skipped.
                 </p>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setPreview(null)}>Cancel</Button>

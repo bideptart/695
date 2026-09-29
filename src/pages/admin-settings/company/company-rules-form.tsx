@@ -30,12 +30,7 @@ import {
 import { buildTemplatePayload, hydrateTemplateForm } from '@/lib/user-settings-template-form';
 import { companySaveGate } from '@/lib/company-settings-save';
 import { summariseInstructions } from '@/lib/policy-instruction';
-import {
-  PHONE_RULE_CONTRACTS,
-  PHONE_RULE_SECTIONS,
-  enforcementLabel,
-  phoneRuleSaveScope,
-} from '@/lib/company-phone-rules';
+import { phoneRuleSaveScope } from '@/lib/company-phone-rules';
 
 import SettingPermission from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/settings';
 import GreetingNotification from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/greetings';
@@ -263,51 +258,10 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
         * recording 4. The three instructions are now named separately, in the
         * order an admin has to satisfy them. */}
       {isRules && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-gray-700">
-          <p className="font-semibold text-gray-900 mb-1">How these settings are used</p>
-          <p className="mb-1">
-            Each setting has <strong>two</strong> switches, and they do different jobs.{' '}
-            <strong>Give this to everyone</strong> copies your company's choice onto people.{' '}
-            <strong>Lock it</strong> stops people changing it on their own phone.
-          </p>
-          <p className="mb-1">
-            <strong>Locking on its own does not switch anything on.</strong> It freezes whatever
-            each person already has. To make a setting apply to everybody with no exceptions, turn
-            on <em>both</em> switches.
-          </p>
-          <p className="text-gray-600">
-            Saving here does not rewrite phones that are already set up.
-          </p>
-
-          {/* WHICH OF THESE THE PHONE SYSTEM ITSELF ACTS ON.
-              The five settings on this page look alike and are not alike. Three
-              are read by the call switch; two are read when a call is processed
-              afterwards, by a different service. An admin turning on AI call
-              monitoring and then listening for it on the switch would be waiting
-              for something that was never going to happen there. The list is
-              generated from the contracts in src/lib/company-phone-rules.ts, each
-              of which names the exact code the claim was read from, so this note
-              cannot quietly drift away from the truth. */}
-          <div className="mt-2 border-t border-blue-200 pt-2">
-            <p className="font-semibold text-gray-900 mb-1">What acts on each one</p>
-            <ul className="space-y-0.5">
-              {PHONE_RULE_SECTIONS.map((section) => (
-                <li key={section} className="text-gray-700">
-                  <strong>{PHONE_RULE_CONTRACTS[section].label}</strong> — {enforcementLabel(section)}
-                  {PHONE_RULE_CONTRACTS[section].dependsOn.length ? (
-                    <>
-                      {' '}It does nothing while{' '}
-                      {PHONE_RULE_CONTRACTS[
-                        PHONE_RULE_CONTRACTS[section].dependsOn[0]
-                      ].label.toLowerCase()}{' '}
-                      is off, whatever you set here.
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <p className="text-xs text-gray-600">
+          <strong>Give this to everyone</strong> copies the company choice onto people.{' '}
+          <strong>Lock it</strong> stops them changing it.
+        </p>
       )}
 
       {/* The one line worth stopping for, when there is one. */}
@@ -346,24 +300,20 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
     <div className="flex w-full flex-col">
       {isError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 mb-3">
-          Company preferences could not be loaded, so what is on screen are the built-in defaults
-          rather than your saved values. Saving is switched off until they load. Nothing has been
-          changed or lost - reload the page.
+          Could not load your saved settings. Saving is off. Reload the page.
         </div>
       )}
 
       {!isLoading && !hasCompanyDefaults && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700 mb-3">
-          <p className="font-semibold text-gray-900 mb-1">Not set up yet</p>
-          <p>Nothing has been set for your company yet. Choose what you want below and save.</p>
+          <p>Not set up yet. Choose your settings below and save.</p>
         </div>
       )}
 
       {/* Shortcut to the Calling tab, which is where the country list is set. Rules tab only. */}
       {isRules && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700 mb-3">
-          <span className="font-semibold text-gray-900">Calling other countries</span> — which
-          countries your team may phone — is set on its own page, and the call switch enforces it.{' '}
+          <span className="font-semibold text-gray-900">Calling other countries</span>{' '}
           <Link to="/admin-settings/company/calling" className="font-medium text-primary underline">
             Open Calling
           </Link>
