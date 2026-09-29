@@ -18,6 +18,9 @@
  * own - the caller passes the browser zone in, so a test can be exact.
  */
 
+/** Dialpad-style office default when nothing better fits (Pacific Time). */
+export const PST_ZONE = 'America/Los_Angeles';
+
 /** The zone most of a country's population keeps, for countries with several. */
 export const COMMON_ZONE_BY_COUNTRY: Record<string, string> = {
   AQ: 'Antarctica/McMurdo',
@@ -96,6 +99,54 @@ export const chooseCampaignTimezone = ({
   if (common && names.includes(common)) return common;
   if (names.length === 1) return names[0];
   return local;
+};
+
+/**
+ * Sign-up / office default (Dialpad-like):
+ *   1. Browser zone if it appears in the country's list (exact name —
+ *      whatever Intl reports; no rewriting)
+ *   2. Otherwise PST (America/Los_Angeles) — even when that country
+ *      does not list PST (PST is not a zone of every country; we still
+ *      use it as the fallback office clock and surface it in the picker)
+ */
+export const chooseSignupTimezone = ({
+  browserZone,
+  zones,
+}: {
+  browserZone?: string | null;
+  zones: ReadonlyArray<string>;
+}): string => {
+  const names = (Array.isArray(zones) ? zones : []).map(clean).filter(Boolean);
+  const local = clean(browserZone);
+  if (local && names.includes(local)) return local;
+  return PST_ZONE;
+};
+
+/** Country zones for a picker, plus PST when the chosen default is PST but the list lacks it. */
+export type SignupZoneOption = {
+  zoneName: string;
+  gmtOffset?: number;
+  gmtOffsetName?: string;
+  abbreviation?: string;
+  tzName?: string;
+};
+
+export const withPstOption = (
+  zones: ReadonlyArray<SignupZoneOption>,
+  chosen: string,
+): SignupZoneOption[] => {
+  const list = [...(Array.isArray(zones) ? zones : [])];
+  const picked = clean(chosen);
+  if (picked === PST_ZONE && !list.some((z) => clean(z.zoneName) === PST_ZONE)) {
+    list.push({
+      zoneName: PST_ZONE,
+      gmtOffset: -28800,
+      gmtOffsetName: 'UTC-08:00',
+      abbreviation: 'PST',
+      tzName: 'Pacific Standard Time (fallback)',
+    });
+  }
+  return list;
 };
 
 /** True when the zone on the form is already a valid answer for the country. */
