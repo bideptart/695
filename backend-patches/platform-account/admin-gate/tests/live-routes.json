@@ -1,0 +1,747 @@
+[
+ {
+  "method": "PUT",
+  "path": "/addon/change-status/:uuid/:status",
+  "file": "addonRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/addon/delete/:uuid",
+  "file": "addonRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/addon/list",
+  "file": "addonRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/addon/upsert",
+  "file": "addonRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/active-agents-list",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/company-usages",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/update-chat-prompt",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/update-voice-prompt",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/update-welcome-greeting",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/voice-enabled",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/voice-list",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/ai/voice-preview",
+  "file": "aiRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/alerts/:uuid",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/alerts/:uuid/acknowledge",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/alerts/:uuid/release-block",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/alerts/:uuid/resolve",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/alerts/list",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/alerts/recipients",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/alerts/recipients",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/alerts/rules",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/alerts/rules",
+  "file": "alertRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/billing/list",
+  "file": "billingsRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/campaign/dnc/add",
+  "file": "campaignRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/campaign/dnc/list",
+  "file": "campaignRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/campaign/dnc/remove",
+  "file": "campaignRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/campaign/dnc/upload",
+  "file": "campaignRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/carrier/list",
+  "file": "carrierRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/action",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/billing",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/call-history",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/create",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/company/info/:uuid",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/list",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/company/list-sms",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/company/list-tenant",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/company/list-video",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/member/list",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/plan-update",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/settings",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/site-list",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/company/site/delete/:uuid",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/site/upsert/:uuid?",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/upsert",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/company/verify-payment",
+  "file": "companyRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/customer/delete/:uuid",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/customer/delete/invited/:uuid",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/customer/info/:uuid",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/customer/invited",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/customer/list",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/customer/upsert",
+  "file": "customersRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/dashboard",
+  "file": "dashboardRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/action/:uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/add-did-country",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/countries/list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/country-list-V2",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/did/country/remove/:uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/did/delete/:uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/did/inventory/levels",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/did/inventory/list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/did/list/:company_uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/package/add",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/package/is_exists",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/package/list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/did/package/status/:uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/did/package/update/:uuid",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/released-number-list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/unassigned/list",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/did/update-did-country",
+  "file": "didRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/login",
+  "file": "index.js"
+ },
+ {
+  "method": "GET",
+  "path": "/login-with-token/:uuid",
+  "file": "index.js"
+ },
+ {
+  "method": "GET",
+  "path": "/meeting/dashboard",
+  "file": "meetRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/meeting/listing",
+  "file": "meetRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/notifications/create",
+  "file": "notificationsRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/notifications/list",
+  "file": "notificationsRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/notifications/update",
+  "file": "notificationsRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-ai-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-azure-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-domain-source",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/organisation/add-email-preferences/:uuid",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-google-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-hubspot-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-monday-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-omni-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-pipedrive-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-salesforce-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-stripe-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-telnyx-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-zenddesk-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/add-zoho-details",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/get-meta-data",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/organisation/get/:uuid",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/list",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/organisation/toggle-status",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/organisation/update-domain-source/:uuid",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/organisation/update/:uuid",
+  "file": "organisationRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/otp/countries",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/otp/countries",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/otp/master",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/otp/master",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/otp/portal-access",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/otp/portal-access",
+  "file": "otpRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/calculate-tax",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/plan/change-status/:uuid/:status",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/create",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/customize-plan",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/customize-plan-reply",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/plan/customize-plan-view",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/plan/delete/:uuid",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/get-rate",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/plan/info/:uuid",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/list",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/plan/role-features",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/plan/role-features",
+  "file": "plansRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/rate/call-detail/:prefix",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/rate/call-rate/delete/:uuid",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/call-rate/increase-decrease",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/call-rate/list",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/call-rate/upsert",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/rate/delete/:uuid",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/insert",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/list",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rate/update/:uuid",
+  "file": "ratesRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rcs-compliance/senders/:id/approve",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rcs-compliance/senders/:id/reject",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/rcs-compliance/senders/list",
+  "file": "rcsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/site/site-list",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/site/site/delete/:uuid",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/site/site/upsert/:uuid?",
+  "file": "siteRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/create",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "DELETE",
+  "path": "/smpp-gateway/delete/:id",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/list",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/smpp-gateway/status",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/smpp-gateway/test",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "PUT",
+  "path": "/smpp-gateway/update/:id",
+  "file": "smppGatewayRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "GET",
+  "path": "/sms-compliance/entities/:id/documents/:documentId",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/entities/list",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/senders/list",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/:id/approve",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/:id/reject",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms-compliance/templates/list",
+  "file": "smsComplianceRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/sms/list",
+  "file": "smsV1Route.js"
+ },
+ {
+  "method": "POST",
+  "path": "/user/add-member/:company_uuid",
+  "file": "userRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/user/assign-did",
+  "file": "userRoute.js"
+ },
+ {
+  "method": "POST",
+  "path": "/user/role-list",
+  "file": "userRoute.js"
+ }
+]

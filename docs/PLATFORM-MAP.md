@@ -85,7 +85,7 @@ anyone is.**
 |---|---|---|---|
 | **134.119.214.215** ("215") | Canonical source checkout: `/home/ucaas/mycountrymobile-web`. This repo. | Working directory of the session; `git remote -v`; `AGENTS.md`. | 18 Sep |
 | **215** | Deployed frontend artifacts: `/home/mycountrymobile-web/dist` | `AGENTS.md`, verified 16 Sep. Not readable by `ucaas` (root-owned) — see P0-8. | 16 Sep |
-| **104.194.8.181** ("181"), hostname `reliablesite` | API runtime: `/var/www/prod/default-api` | `AGENTS.md`, verified 16 Sep. | 16 Sep |
+| **104.194.8.181** ("181"), hostname `reliablesite` — **RUNTIME UNTIL 25 SEP 2026; now retired** | API runtime: `/var/www/prod/default-api` (true until 25 Sep; now on 104.131.68.96) | `AGENTS.md`, verified 16 Sep. | 16 Sep |
 | **104.194.8.181** | **The live switch. FreeSWITCH runs HERE, on the same box as the API.** | Confirmed behaviourally by the VoIP engineer: `hostname` = `reliablesite`; container `mcm-freeswitch` up 8 days; **16 live channels**; 1 registration; 5,915 `New Channel` log lines. | 18 Sep |
 | **181** | Recording pipeline: `/opt/call-recordings`, host-side `/opt/recording-upload.sh` on a 60 s timer (replaced the in-container uploader on 13 Sep). | Same diagnosis. 666 recordings uploaded and linked in 14 days, 124 on 18 Sep. | 18 Sep |
 | **181** | Disk: 935 G total, **826 G free (8% used)**, inodes 1%. | `df`; zero `no space left` against a control of 5,915 `New Channel` lines. | 18 Sep |
