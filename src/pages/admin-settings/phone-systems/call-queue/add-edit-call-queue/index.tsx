@@ -99,6 +99,10 @@ const schemaIndex = {
    a ring time is never touched either way. That is also why no company settings
    are needed here: a stored value is returned exactly as stored, so this cannot
    depend on whether the company record has loaded yet. */
+/* One shared empty list. A fresh [] on every render would change the edit
+   effect's dependencies each time and re-fill the form under the user. */
+const NO_SCRIPTS: any[] = [];
+
 const hydrateMemberRingTime = (stored: any) =>
   hasStoredRingTime(stored) ? seedDeviceRingTime(stored, undefined) : undefined;
 
@@ -163,7 +167,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   const { settings = {} } = queueDetails || {};
 
-  const { data: scriptList = [] } = useQuery({
+  const { data: scriptList = NO_SCRIPTS } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
     /* Queue scripts only. status is not a filter key campaign-api accepts, and
        asking for it failed the request outright, leaving this list empty. */
@@ -194,6 +198,8 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
      the whole form is snapshotted here instead, once it has actually
      settled, and compared against the live value on every render. */
   const openedQueueSnapshotRef = useRef<string | null>(null);
+  /* The queue whose saved values are already in the form. */
+  const hydratedQueueIdRef = useRef<string | null>(null);
   const formValues = useWatch({ control });
   const hasUnsavedChanges =
     openedQueueSnapshotRef.current !== null &&
@@ -630,6 +636,8 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   useEffect(() => {
     if (!isEditMode || !isFetched || !getObjectLength(queueInfo)) return;
+    if (hydratedQueueIdRef.current === queueDetails?._id) return;
+    hydratedQueueIdRef.current = queueDetails?._id || null;
 
     const media = queueInfo?.settings?.media;
     setValue('name', queueInfo?.name);
@@ -853,7 +861,17 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       openedQueueSnapshotRef.current = JSON.stringify(formInstance.getValues());
     }, 300);
     return () => window.clearTimeout(settle);
-  }, [isEditMode, isFetched, queueInfo, scriptList, setValue]);
+  }, [isEditMode, isFetched, queueInfo, queueDetails?._id, setValue]);
+
+  /* The script list often arrives after the form is filled, and only its name
+     is missing until then. Just that one label is completed here. */
+  useEffect(() => {
+    if (!isEditMode || !queueInfo?.script || !scriptList.length) return;
+    if (formInstance.getValues('script')?.label) return;
+    const name = scriptList.find((item: any) => item?._id === queueInfo.script)?.name;
+    if (name) setValue('script', { label: name, value: queueInfo.script });
+  }, [isEditMode, queueInfo?.script, scriptList, setValue]);
+
   return (
     <>
       <FormProvider {...formInstance}>
