@@ -34,7 +34,7 @@ const getDocumentIcon = (filename: string) => {
   const ext = getExtension(filename);
   if (!ext) return null;
   return (
-    <div className="w-full h-full rounded bg-gray-100 text-gray-500 flex items-center justify-center text-[10px] uppercase">
+    <div className="w-full h-full rounded bg-gray-100 dark:bg-muted text-gray-500 dark:text-muted-foreground flex items-center justify-center text-[10px] uppercase">
       {ext.slice(0, 3)}
     </div>
   );
@@ -112,14 +112,14 @@ const FilePreview = ({
                 loading="lazy"
               />
             ) : (
-              <div className="w-full h-full rounded bg-gray-100 text-gray-500 flex items-center justify-center">
+              <div className="w-full h-full rounded bg-gray-100 dark:bg-muted text-gray-500 dark:text-muted-foreground flex items-center justify-center">
                 <ImageIcon size={Math.max(14, size - 8)} />
               </div>
             )
           ) : docIcon ? (
             <div className="w-full h-full p-0">{docIcon}</div>
           ) : mapping?.label === 'Video' ? (
-            <VideoIcon size={size} className="text-gray-500" />
+            <VideoIcon size={size} className="text-gray-500 dark:text-muted-foreground" />
           ) : (
             <File size={size} />
           )}

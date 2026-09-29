@@ -3,7 +3,7 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { cn, formatFileSize, MEDIA_URL } from '@/lib/utils';
+import { cn, formatFileSize, handleAlert, MEDIA_URL } from '@/lib/utils';
 import {
   ArrowLeft,
   Camera,
@@ -43,7 +43,6 @@ import { useMediaBlob } from '@/pages/messenger/chat/message-item/use-media-blob
 import { FILE_TYPES, getFileType, isImageFile, isVideoFile } from '@/pages/messenger/chat/utils';
 import moment from 'moment';
 import { extractLinksFromMessage } from '@/pages/messenger/chat/message-item/helpers';
-import { toast } from 'react-toastify';
 
 type InfoTab = 'members' | 'media' | 'files' | 'links' | 'calls';
 type MediaViewMode = 'grid' | 'list' | 'table';
@@ -654,18 +653,18 @@ const DescriptionModal = ({
     if (!selectedChat?.chatId) return;
 
     if (isMeOnCall) {
-      toast.info('You are currently on another call');
+      handleAlert({ type: 'info', text: 'You are currently on another call' });
       return;
     }
 
     if (!selectedChat?.isGroupChat && otherUserData) {
       if (otherUserOnlineStatus?.onCall) {
-        toast.info('User is currently on another call');
+        handleAlert({ type: 'info', text: 'User is currently on another call' });
         return;
       }
 
       if (!otherUserOnlineStatus?.online) {
-        toast.info('User is unavailable');
+        handleAlert({ type: 'info', text: 'User is unavailable' });
         return;
       }
     }
@@ -692,25 +691,25 @@ const DescriptionModal = ({
 
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      toast.error('Please select a valid image file');
+      handleAlert({ type: 'error', text: 'Please select a valid image file' });
       return;
     }
     if (file.size >= MAX_TEAM_AVATAR_BYTES) {
-      toast.error('Team image must be smaller than 2 MB');
+      handleAlert({ type: 'error', text: 'Team image must be smaller than 2 MB' });
       return;
     }
 
     try {
       const avatarDataUrl = await resizeImageFileToDataUrl(file);
       if (getDataUrlByteSize(avatarDataUrl) >= MAX_TEAM_AVATAR_BYTES) {
-        toast.error('Compressed team image must be smaller than 2 MB');
+        handleAlert({ type: 'error', text: 'Compressed team image must be smaller than 2 MB' });
         return;
       }
       setAvatarDraft(avatarDataUrl);
       setIsEditingInfo(true);
     } catch (error: any) {
       console.error('Failed to prepare team image:', error);
-      toast.error(error?.message || 'Unable to prepare this image');
+      handleAlert({ type: 'error', text: error?.message || 'Unable to prepare this image' });
     }
   };
 
@@ -729,17 +728,17 @@ const DescriptionModal = ({
     const hasInfoChanges = nameChanged || descriptionChanged;
 
     if (!trimmedName) {
-      toast.error('Team name is required');
+      handleAlert({ type: 'error', text: 'Team name is required' });
       return;
     }
 
     if (trimmedName.length > 50) {
-      toast.error('Team name must not exceed 50 characters');
+      handleAlert({ type: 'error', text: 'Team name must not exceed 50 characters' });
       return;
     }
 
     if (trimmedDescription.length > 255) {
-      toast.error('Description must not exceed 255 characters');
+      handleAlert({ type: 'error', text: 'Description must not exceed 255 characters' });
       return;
     }
 
@@ -793,11 +792,11 @@ const DescriptionModal = ({
         }
       }
 
-      toast.success('Team info updated successfully');
+      handleAlert({ type: 'success', text: 'Team info updated successfully' });
       setIsEditingInfo(false);
     } catch (error: any) {
       console.error('Failed to update team info:', error);
-      toast.error(error?.message || 'Failed to update team info');
+      handleAlert({ type: 'error', text: error?.message || 'Failed to update team info' });
     } finally {
       setIsSavingInfo(false);
     }
@@ -831,13 +830,13 @@ const DescriptionModal = ({
           }}
         />
       ) : null}
-      <div className="h-full w-full overflow-y-auto bg-white">
+      <div className="h-full w-full overflow-y-auto bg-white dark:bg-card">
         <Tabs
           value={activeTab}
           onValueChange={(value) => setActiveTab(value as InfoTab)}
           className="min-h-full w-full gap-0"
         >
-          <div className="shrink-0 border-b border-gray-200 bg-white">
+          <div className="shrink-0 border-b border-gray-200 dark:border-border bg-white dark:bg-card">
             <div className="relative flex flex-col items-center px-4 pb-4 pt-5 text-center">
               <input
                 ref={fileInputRef}
@@ -848,7 +847,7 @@ const DescriptionModal = ({
               />
               <button
                 type="button"
-                className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+                className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-slate-500 dark:text-muted-foreground transition-colors hover:bg-slate-100 dark:hover:bg-muted hover:text-slate-800 dark:hover:text-foreground"
                 onClick={() => setActiveState(null)}
                 aria-label="Back to messages"
               >
@@ -867,7 +866,7 @@ const DescriptionModal = ({
                 {selectedChat?.isGroupChat && canEditTeam ? (
                   <button
                     type="button"
-                    className="absolute bottom-1 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-white text-slate-400 shadow-sm hover:bg-slate-50 hover:text-primary"
+                    className="absolute bottom-1 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white dark:border-white/10 bg-white dark:bg-card text-slate-400 dark:text-muted-foreground shadow-sm hover:bg-slate-50 dark:hover:bg-muted hover:text-primary dark:hover:text-primary"
                     onClick={() => {
                       startEditingTeamInfo();
                       fileInputRef.current?.click();
@@ -885,19 +884,19 @@ const DescriptionModal = ({
                     value={teamNameDraft}
                     onChange={(event) => setTeamNameDraft(event.target.value)}
                     maxLength={50}
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-center text-lg font-semibold text-slate-900 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card px-3 text-center text-lg font-semibold text-slate-900 dark:text-foreground outline-none transition focus:border-primary dark:focus:border-primary focus:ring-2 focus:ring-primary/15"
                     placeholder="Team name"
                   />
                 </div>
               ) : (
                 <div className="mt-3 flex max-w-full items-center justify-center gap-2">
-                  <h2 className="truncate text-lg font-semibold text-slate-900">
+                  <h2 className="truncate text-lg font-semibold text-slate-900 dark:text-foreground">
                     {teamDisplayName || 'Team'}
                   </h2>
                   {canEditTeam ? (
                     <button
                       type="button"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-primary"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 dark:text-muted-foreground hover:bg-slate-100 dark:hover:bg-muted hover:text-primary dark:hover:text-primary"
                       onClick={startEditingTeamInfo}
                       aria-label="Edit team info"
                     >
@@ -915,7 +914,7 @@ const DescriptionModal = ({
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                     onClick={handleSaveTeamInfo}
                     disabled={isSavingInfo}
                   >
@@ -928,7 +927,7 @@ const DescriptionModal = ({
                   </button>
                   <button
                     type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 dark:border-border bg-white dark:bg-card px-3 text-xs font-semibold text-slate-600 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-muted"
                     onClick={handleCancelTeamInfoEdit}
                     disabled={isSavingInfo}
                   >
@@ -955,7 +954,7 @@ const DescriptionModal = ({
                   <HeaderActionButton
                     label="Add"
                     icon={<UserPlus className="h-5 w-5" />}
-                    iconClassName="bg-slate-100 text-blue-500"
+                    iconClassName="bg-slate-100 dark:bg-muted text-blue-500"
                     onClick={() => setActiveState('members')}
                   />
                 ) : null}
@@ -963,8 +962,8 @@ const DescriptionModal = ({
             </div>
 
             <div className="px-3 pb-4">
-              <div className="relative rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-left">
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+              <div className="relative rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted px-4 py-3 text-left">
+                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400 dark:text-muted-foreground">
                   Description
                 </div>
                 {isEditingInfo && canEditTeam ? (
@@ -973,18 +972,18 @@ const DescriptionModal = ({
                     onChange={(event) => setDescriptionDraft(event.target.value)}
                     maxLength={255}
                     rows={3}
-                    className="w-full resize-none rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium leading-5 text-slate-700 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    className="w-full resize-none rounded-md border border-slate-200 dark:border-border bg-white dark:bg-card px-3 py-2 text-xs font-medium leading-5 text-slate-700 dark:text-foreground outline-none transition focus:border-primary dark:focus:border-primary focus:ring-2 focus:ring-primary/15"
                     placeholder="Add a team description"
                   />
                 ) : (
-                  <p className="pr-7 text-xs font-medium leading-5 text-slate-700">
+                  <p className="pr-7 text-xs font-medium leading-5 text-slate-700 dark:text-foreground">
                     {descriptionDisplay || 'No description added.'}
                   </p>
                 )}
                 {canEditTeam && !isEditingInfo ? (
                   <button
                     type="button"
-                    className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-white hover:text-primary"
+                    className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full text-slate-400 dark:text-muted-foreground hover:bg-white dark:hover:bg-card hover:text-primary dark:hover:text-primary"
                     onClick={startEditingTeamInfo}
                     aria-label="Edit description"
                   >
@@ -994,7 +993,7 @@ const DescriptionModal = ({
               </div>
             </div>
 
-            <TabsList className="flex h-12 w-full rounded-none border-t border-slate-100 bg-white p-0">
+            <TabsList className="flex h-12 w-full rounded-none border-t border-slate-100 dark:border-border bg-white dark:bg-card p-0">
               {selectedChat?.isGroupChat ? (
                 <InfoTabTrigger value="members">Members</InfoTabTrigger>
               ) : null}
@@ -1075,7 +1074,7 @@ const HeaderActionButton = ({
 }) => (
   <button
     type="button"
-    className="flex min-w-12 flex-col items-center gap-2 text-xs font-medium text-slate-600"
+    className="flex min-w-12 flex-col items-center gap-2 text-xs font-medium text-slate-600 dark:text-muted-foreground"
     onClick={onClick}
   >
     <span
@@ -1093,7 +1092,7 @@ const HeaderActionButton = ({
 const InfoTabTrigger = ({ value, children }: { value: InfoTab; children: ReactNode }) => (
   <TabsTrigger
     value={value}
-    className="h-full flex-1 rounded-none border-0 px-2 text-xs font-semibold text-slate-500 shadow-none transition-colors data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-none"
+    className="h-full flex-1 rounded-none border-0 px-2 text-xs font-semibold text-slate-500 dark:text-muted-foreground shadow-none transition-colors data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-white dark:data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-none"
   >
     {children}
   </TabsTrigger>
@@ -1109,19 +1108,19 @@ const SearchBar = ({
   onChange: (value: string) => void;
 }) => (
   <div className="relative">
-    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
+    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300 dark:text-muted-foreground" />
     <input
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
-      className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-xs font-medium text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-primary/50 focus:bg-white"
+      className="h-10 w-full rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted pl-10 pr-3 text-xs font-medium text-slate-700 dark:text-foreground outline-none transition-colors placeholder:text-slate-400 dark:placeholder:text-muted-foreground focus:border-primary/50 dark:focus:border-primary/50 focus:bg-white dark:focus:bg-card"
     />
   </div>
 );
 
 const EmptyState = ({ label }: { label: string }) => (
-  <div className="mx-3 mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-12 text-center">
-    <p className="text-sm font-medium text-slate-500">{label}</p>
+  <div className="mx-3 mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 dark:border-border bg-slate-50/70 dark:bg-muted/70 px-4 py-12 text-center">
+    <p className="text-sm font-medium text-slate-500 dark:text-muted-foreground">{label}</p>
   </div>
 );
 
@@ -1173,7 +1172,7 @@ const MediaTab = ({
   };
 
   return (
-    <div className="bg-white">
+    <div className="bg-white dark:bg-card">
       <div className="shrink-0 px-3 py-3">
         <SearchBar
           placeholder="Search media by name, type, size or date"
@@ -1183,7 +1182,7 @@ const MediaTab = ({
       </div>
       <div className="pb-4">
         <div className="flex items-center justify-between px-3 pb-3 pt-1">
-          <p className="text-xs font-semibold text-slate-500">Sort: recent</p>
+          <p className="text-xs font-semibold text-slate-500 dark:text-muted-foreground">Sort: recent</p>
           <ViewToggle value={viewMode} onChange={setViewMode} />
         </div>
 
@@ -1233,7 +1232,7 @@ const ViewToggle = ({
           aria-label={option.label}
           onClick={() => onChange(option.value)}
           className={cn(
-            'flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-blue-50 hover:text-primary',
+            'flex h-8 w-8 items-center justify-center rounded-md text-slate-400 dark:text-muted-foreground transition-colors hover:bg-blue-50 hover:text-primary dark:hover:text-primary',
             value === option.value && 'bg-blue-50 text-primary ring-1 ring-blue-100',
           )}
         >
@@ -1286,13 +1285,13 @@ const MediaList = ({
             <button
               key={item.id}
               type="button"
-              className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-slate-50"
+              className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-muted"
               onClick={() => onPreview(item.serverFileName)}
             >
               <MediaThumb item={item} className="h-11 w-11 rounded-md" onPreview={onPreview} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-slate-700">{item.fileName}</p>
-                <p className="mt-0.5 truncate text-xs font-medium text-slate-400">
+                <p className="truncate text-xs font-semibold text-slate-700 dark:text-foreground">{item.fileName}</p>
+                <p className="mt-0.5 truncate text-xs font-medium text-slate-400 dark:text-muted-foreground">
                   {item.fileType} - {item.fileSizeLabel} - {formatCompactDate(item.createdAt)}
                 </p>
               </div>
@@ -1314,7 +1313,7 @@ const MediaTable = ({
   <div className="overflow-x-auto pb-4">
     <table className="w-full min-w-[620px] border-collapse text-left">
       <thead>
-        <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400">
+        <tr className="border-b border-slate-200 dark:border-border text-[11px] font-bold uppercase text-slate-400 dark:text-muted-foreground">
           <th className="px-3 py-2">Name</th>
           <th className="px-3 py-2">Type</th>
           <th className="px-3 py-2">Size</th>
@@ -1326,7 +1325,7 @@ const MediaTable = ({
           group.items.map((item) => (
             <tr
               key={item.id}
-              className="cursor-pointer border-b border-slate-100 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="cursor-pointer border-b border-slate-100 dark:border-border text-xs font-medium text-slate-600 dark:text-muted-foreground hover:bg-slate-50 dark:hover:bg-muted"
               onClick={() => onPreview(item.serverFileName)}
             >
               <td className="px-3 py-2">
@@ -1443,7 +1442,7 @@ const FilesTab = ({
   const groups = useMemo(() => groupByMonth(filteredItems), [filteredItems]);
 
   return (
-    <div className="bg-white">
+    <div className="bg-white dark:bg-card">
       <div className="shrink-0 px-3 py-3">
         <SearchBar
           placeholder="Search files by name, type, sender or date"
@@ -1462,14 +1461,14 @@ const FilesTab = ({
                 {group.items.map((item) => (
                   <div
                     key={item.id}
-                    className="flex min-h-14 items-center gap-3 border-b border-slate-100 px-3 py-2"
+                    className="flex min-h-14 items-center gap-3 border-b border-slate-100 dark:border-border px-3 py-2"
                   >
                     <FileIconBadge item={item} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-slate-700">
+                      <p className="truncate text-xs font-semibold text-slate-700 dark:text-foreground">
                         {item.fileName}
                       </p>
-                      <p className="mt-0.5 truncate text-xs font-medium text-slate-400">
+                      <p className="mt-0.5 truncate text-xs font-medium text-slate-400 dark:text-muted-foreground">
                         {item.fileType} - {item.fileSizeLabel} - {item.senderName} -{' '}
                         {formatCompactDate(item.createdAt)}
                       </p>
@@ -1479,7 +1478,7 @@ const FilesTab = ({
                       file_name={item.serverFileName}
                       company_uuid={item.company_uuid}
                       type="chat"
-                      className="text-slate-300 hover:text-primary"
+                      className="text-slate-300 dark:text-muted-foreground hover:text-primary dark:hover:text-primary"
                       size="h-4 w-4"
                     />
                   </div>
@@ -1516,7 +1515,7 @@ const LinksTab = ({
   const groups = useMemo(() => groupByMonth(filteredLinks), [filteredLinks]);
 
   return (
-    <div className="bg-white">
+    <div className="bg-white dark:bg-card">
       <div className="shrink-0 px-3 py-3">
         <SearchBar
           placeholder="Search links by URL or domain"
@@ -1541,7 +1540,7 @@ const LinksTab = ({
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex min-h-14 items-center gap-3 border-b border-slate-100 px-3 py-2 transition-colors hover:bg-slate-50"
+                      className="flex min-h-14 items-center gap-3 border-b border-slate-100 dark:border-border px-3 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-muted"
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-500">
                         <Link2 className="h-4 w-4" />
@@ -1550,11 +1549,11 @@ const LinksTab = ({
                         <span className="block truncate text-xs font-semibold text-blue-500">
                           {item.url}
                         </span>
-                        <span className="mt-0.5 block truncate text-xs font-medium text-slate-400">
+                        <span className="mt-0.5 block truncate text-xs font-medium text-slate-400 dark:text-muted-foreground">
                           {item.domain}
                         </span>
                       </span>
-                      <ExternalLink className="h-4 w-4 shrink-0 text-slate-300" />
+                      <ExternalLink className="h-4 w-4 shrink-0 text-slate-300 dark:text-muted-foreground" />
                     </a>
                   );
                 })}
@@ -1583,7 +1582,7 @@ const CallsTab = ({
   }, [callsList, searchQuery]);
 
   return (
-    <div className="bg-white">
+    <div className="bg-white dark:bg-card">
       <div className="shrink-0 px-3 py-3">
         <SearchBar
           placeholder="Search calls by type, status or date"
@@ -1601,7 +1600,7 @@ const CallsTab = ({
             return (
               <div
                 key={item.id}
-                className="flex min-h-16 items-center gap-3 border-b border-slate-100 px-3 py-2 transition-colors hover:bg-slate-50"
+                className="flex min-h-16 items-center gap-3 border-b border-slate-100 dark:border-border px-3 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-muted"
               >
                 <span
                   className={cn(
@@ -1619,21 +1618,21 @@ const CallsTab = ({
                   <p
                     className={cn(
                       'truncate text-sm font-semibold',
-                      isMissed ? 'text-red-500' : 'text-slate-700',
+                      isMissed ? 'text-red-500' : 'text-slate-700 dark:text-foreground',
                     )}
                   >
                     {item.title}
                   </p>
-                  <p className="mt-0.5 truncate text-xs font-medium text-slate-400">
+                  <p className="mt-0.5 truncate text-xs font-medium text-slate-400 dark:text-muted-foreground">
                     {item.subtitle}
                   </p>
                 </div>
                 {item.durationLabel ? (
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-500">
+                  <span className="rounded-full bg-slate-100 dark:bg-muted px-2 py-1 text-xs font-semibold text-slate-500 dark:text-muted-foreground">
                     {item.durationLabel}
                   </span>
                 ) : null}
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 dark:text-muted-foreground" />
               </div>
             );
           })
@@ -1680,7 +1679,7 @@ const MembersTab = ({
   }, [members, searchQuery]);
 
   return (
-    <div className="bg-white">
+    <div className="bg-white dark:bg-card">
       <div className="shrink-0 px-3 py-3">
         <SearchBar
           placeholder="Search members by name, email or ext..."
@@ -1689,7 +1688,7 @@ const MembersTab = ({
         />
       </div>
       <div className="flex items-center justify-between px-3 pb-2 text-xs font-semibold">
-        <span className="text-slate-400">
+        <span className="text-slate-400 dark:text-muted-foreground">
           {members.length} {members.length === 1 ? 'participant' : 'participants'}
         </span>
         <span className="text-emerald-500">{onlineCount} online</span>
@@ -1719,7 +1718,7 @@ const MembersTab = ({
             return (
               <div
                 key={member?.uuid}
-                className="flex min-h-14 items-center gap-3 px-3 py-2 transition-colors hover:bg-slate-50"
+                className="flex min-h-14 items-center gap-3 px-3 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-muted"
               >
                 <div className="relative shrink-0">
                   <CustomAvatar
@@ -1732,19 +1731,19 @@ const MembersTab = ({
                   />
                   <span
                     className={cn(
-                      'absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white',
-                      isOnline ? 'bg-emerald-500' : 'bg-slate-300',
+                      'absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-white/10',
+                      isOnline ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-muted',
                     )}
                   />
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-700">{displayName}</p>
+                  <p className="truncate text-sm font-semibold text-slate-700 dark:text-foreground">{displayName}</p>
                   {member?.email ? (
-                    <p className="truncate text-xs font-medium text-slate-400">{member.email}</p>
+                    <p className="truncate text-xs font-medium text-slate-400 dark:text-muted-foreground">{member.email}</p>
                   ) : null}
                   {member?.extension ? (
-                    <div className="mt-0.5 flex items-center gap-2 text-xs font-medium text-slate-400">
+                    <div className="mt-0.5 flex items-center gap-2 text-xs font-medium text-slate-400 dark:text-muted-foreground">
                       <span>Ext: {member.extension}</span>
                       {!isMe ? (
                         <button
@@ -1753,7 +1752,7 @@ const MembersTab = ({
                             'flex h-5 w-5 items-center justify-center rounded-full',
                             canCall
                               ? 'bg-emerald-50 text-emerald-500'
-                              : 'bg-slate-100 text-slate-300',
+                              : 'bg-slate-100 dark:bg-muted text-slate-300 dark:text-muted-foreground',
                           )}
                           disabled={!canCall}
                           onClick={() => onCall(member)}
@@ -1782,7 +1781,7 @@ const MembersTab = ({
                 {!isMe ? (
                   <button
                     type="button"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-blue-500 transition-colors hover:bg-blue-50"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-muted text-blue-500 transition-colors hover:bg-blue-50 dark:hover:bg-blue-50"
                     onClick={() => onDirectChat(member)}
                     title="Direct message"
                   >
@@ -1799,7 +1798,7 @@ const MembersTab = ({
 };
 
 const MonthLabel = ({ children }: { children: ReactNode }) => (
-  <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+  <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wide text-slate-400 dark:text-muted-foreground">
     {children}
   </div>
 );
