@@ -3530,7 +3530,7 @@ def ondemand_actions(company_uuid, dtmf_leg="peer"):
     return [
         {"application": "set", "data": "recording_follow_transfer=true"},
         {"application": "set",
-         "data": "api_hangup_hook=lua %supload_recording.lua ${uuid} %s" % (FS_SCRIPTS, company_uuid)},
+         "data": "api_hangup_hook=bgapi lua %supload_recording.lua ${uuid} %s" % (FS_SCRIPTS, company_uuid)},
         {"application": "bind_digit_action",
          "data": "ondrec,*2,exec:lua,%sondemand_record.lua start,%s,self" % (FS_SCRIPTS, dtmf_leg)},
         {"application": "bind_digit_action",
@@ -3849,7 +3849,7 @@ def recording_actions(company_uuid, direction="inbound", caller_number=None):
     return [
         {"application": "set", "data": "recording_follow_transfer=true"},
         {"application": "set",
-         "data": "api_hangup_hook=lua %supload_recording.lua ${uuid} %s" % (FS_SCRIPTS, company_uuid)},
+         "data": "api_hangup_hook=bgapi lua %supload_recording.lua ${uuid} %s" % (FS_SCRIPTS, company_uuid)},
         {"application": "lua", "data": FS_SCRIPTS + "start_record.lua"},
     ] + company_recording_notice_actions(company_uuid, direction, notice, caller_number)
 

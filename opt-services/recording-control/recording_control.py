@@ -15,7 +15,7 @@ are BATCHED — one exec to list channels, one to read sip_call_id + company_uui
 for all of them, one to run the record commands (announcement first, so it is
 heard immediately).
 """
-import base64, hashlib, hmac, json, subprocess, time
+import base64, hashlib, hmac, json, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ENV_PATH = "/var/www/prod/default-api/.env"
@@ -88,20 +88,25 @@ def find_call(sip_call_id):
     uuids = [r.get("uuid") for r in rows if r.get("uuid")]
     if not uuids:
         return None, None
-    # one exec: "uuid|sip_call_id|company_uuid" per channel
+    # one exec: "uuid|sip_call_id|company_uuid|user_uuid" per channel (MCM_RECORDING_CONTROL_TENANT_GATE_V1)
     parts = []
     for u in uuids:
         parts.append(
             "printf '%s|' '{u}'; fs_cli -x 'uuid_getvar {u} sip_call_id' | tr -d '\\n'; "
-            "printf '|'; fs_cli -x 'uuid_getvar {u} company_uuid'".format(u=u)
+            "printf '|'; fs_cli -x 'uuid_getvar {u} company_uuid' | tr -d '\\n'; "
+            "printf '|'; fs_cli -x 'uuid_getvar {u} user_uuid'".format(u=u)
         )
     out = fs_script(" ; ".join(parts))
     for line in out.splitlines():
         bits = line.split("|")
         if len(bits) >= 2 and bits[1].strip() == sip_call_id:
             company = bits[2].strip() if len(bits) >= 3 else ""
+            owner = bits[3].strip() if len(bits) >= 4 else ""
             if company in ("_undef_",):
                 company = ""
+            if owner in ("_undef_",):
+                owner = ""
+            CHANNEL_OWNER[bits[0].strip()] = owner
             return bits[0].strip(), company
     return None, None
 
@@ -116,7 +121,7 @@ def start_recording(uuid, company):
         "fs_cli -x 'uuid_setvar {u} ondemand_recording true'".format(u=uuid),
     ]
     if company:
-        cmds.insert(2, "fs_cli -x 'uuid_setvar {u} api_hangup_hook \"lua upload_recording.lua {u} {c}\"'".format(u=uuid, c=company))
+        cmds.insert(2, "fs_cli -x \"uuid_setvar {u} api_hangup_hook 'bgapi lua /etc/freeswitch/scripts/upload_recording.lua {u} {c}'\"".format(u=uuid, c=company))
     fs_script(" ; ".join(cmds))
     return {"path": path, "company": company}
 
@@ -153,6 +158,74 @@ def call_status(uuid):
     return {"recording": recording, "locked": locked}
 
 
+# ---- MCM_RECORDING_CONTROL_TENANT_GATE_V1: who is asking, and is it their call? ----------------------
+# find_call() is unchanged in shape (uuid, company); the channel's user_uuid is
+# parked here by uuid so the two-tuple callers keep working.
+CHANNEL_OWNER = {}
+GATE_ENV = "RECORDING_CONTROL_TENANT_GATE"
+
+
+def gate_mode():
+    """unset -> report (log and proceed). 'enforce' -> refuse. Anything else -> report."""
+    import os as _os
+    value = (_os.environ.get(GATE_ENV) or read_env(GATE_ENV) or "report").strip().lower()
+    return "enforce" if value == "enforce" else "report"
+
+
+def caller_company(user_uuid):
+    """users.company_uuid for the JWT's uuid, from the same DB default-api uses.
+    Returns "" when the row has none and None when the lookup itself failed."""
+    if not user_uuid:
+        return None
+    try:
+        import pymysql
+        conn = pymysql.connect(host=read_env("DB_HOST") or "127.0.0.1",
+                               port=int(read_env("DB_PORT") or 3306),
+                               user=read_env("DB_USER"), password=read_env("DB_PASSWORD"),
+                               database=read_env("DB_NAME") or "mycountrymobile_db",
+                               connect_timeout=3, read_timeout=3)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT company_uuid FROM users WHERE uuid=%s LIMIT 1", (user_uuid,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return (row[0] or "") if row else ""
+    except Exception:
+        return None
+
+
+def tenant_gate(claims, uuid, channel_company, action, sip_call_id):
+    """Returns (decision, rule, detail). decision: allow | refuse | unresolved."""
+    caller_uuid = str((claims or {}).get("uuid") or "").strip()
+    owner = CHANNEL_OWNER.get(uuid, "")
+    company = None
+    if caller_uuid and owner and caller_uuid == owner:
+        decision, rule = "allow", "own-call"
+    else:
+        company = caller_company(caller_uuid)
+        if company is None:
+            decision, rule = "unresolved", "caller-company-lookup-failed"
+        elif not channel_company and not owner:
+            decision, rule = "refuse", "channel-tenant-unknown"
+        elif company and channel_company and company == channel_company:
+            decision, rule = "allow", "company"
+        else:
+            decision, rule = "refuse", "cross-tenant"
+    line = {"kind": "recording-control-gate", "mode": gate_mode(), "decision": decision,
+            "rule": rule, "action": action, "sip_call_id": sip_call_id, "channel": uuid,
+            "caller_uuid": caller_uuid, "caller_company": company, "channel_company": channel_company,
+            "channel_user": owner}
+    if gate_mode() == "report" and decision != "allow":
+        line["decision"] = "would-" + decision
+    try:
+        sys.stderr.write(json.dumps(line) + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+    return decision, rule, line
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -170,7 +243,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"success": False, "message": "not found"})
         auth = self.headers.get("Authorization", "")
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-        if not token or verify_jwt(token) is None:
+        claims = verify_jwt(token) if token else None  # MCM_RECORDING_CONTROL_TENANT_GATE_V1
+        if not token or claims is None:
             return self._send(401, {"success": False, "message": "unauthorized"})
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -186,6 +260,11 @@ class Handler(BaseHTTPRequestHandler):
             if action == "status":
                 return self._send(200, {"success": True, "recording": False, "locked": False})
             return self._send(404, {"success": False, "message": "no live call for that id"})
+        decision, rule, _ = tenant_gate(claims, uuid, company, action, sip_call_id)  # MCM_RECORDING_CONTROL_TENANT_GATE_V1
+        if decision != "allow" and gate_mode() == "enforce":
+            if decision == "unresolved":
+                return self._send(503, {"success": False, "code": "tenant-unresolved", "message": "could not confirm this call is yours"})
+            return self._send(403, {"success": False, "code": "tenant", "message": "this call is not yours to record"})
         if action == "status":
             return self._send(200, dict({"success": True}, **call_status(uuid)))
         result = start_recording(uuid, company) if action == "start" else stop_recording(uuid)
