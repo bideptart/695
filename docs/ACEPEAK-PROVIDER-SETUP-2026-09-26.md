@@ -1039,3 +1039,92 @@ what an off-machine backup exists to survive.
 
 `scripts/acepeak/pull-acepeak-backups.sh` still exists on 215 as a manual
 fallback. It is no longer scheduled.
+
+---
+
+## 29. Bringing unified's updates into Acepeak — 29 September
+
+Owner asked for "all the updated things from unified". Measured first, because
+the two halves turned out to be very different problems.
+
+### The backend — DONE and verified
+
+46 files the live backend changed after Acepeak was cloned: **18 updated, 28
+new**. The new ones are real features — C12 permissions and audit rules,
+`CompanyOpsController`, `NumberPurchaseController`, `CallQueueControllerNew`,
+`DidStockLifecycle`, `TelnyxWebhookVerifier`, caller-ID name, contact-centre
+licences.
+
+| Step | Result |
+|---|---|
+| Every staged file parses | **46 of 46** |
+| Existing files backed up | 18, to `/root/acepeak-setup/backend-backup-*` |
+| Hard-coded domain rewritten | 3 files |
+| Installed | 46 |
+| Services after restart | **23 of 23 steady** |
+| Process newer than the patched file | **06:25:58 vs 06:25:56 — yes, it is running** |
+| API and portal after | `/Organisations` 301, org metadata succeeds, portal 200 |
+
+**One of those files was building SIP domains wrongly.** `DidController.js`
+composes a customer's SIP domain as the database name plus a **hard-coded**
+`".mycountrymobile.com"`. Rewritten to `.acepeak.com` as part of the install —
+verified 1 occurrence of the new value, 0 of the old.
+
+That fault **already existed on Acepeak**, inherited from the clone. It was not
+introduced by this update.
+
+### A new finding: 25 files still name the other provider
+
+`grep` across every running service's compiled code finds **25 files containing
+`mycountrymobile.com`**, control returns 0. Some are harmless build comments;
+others are not, and the names suggest real ones:
+
+```
+default-api/dist/helpers/websiteHelper.js
+default-api/dist/helpers/personNotify.js
+default-api/dist/helpers/DidwwHelper.js
+default-api/dist/lib/sipDeviceLogic.js
+default-api/dist/controllers/AuthController.js
+default-api/dist/routers/scimRoute.js
+```
+
+**This is not a search-and-replace job.** At least one known pattern is a
+legitimate comparison — `mainSiteInfo?.domain === 'mycountrymobile.com'` chooses
+between two brands and must keep the literal. Each one needs reading before it
+is touched. Recorded, not acted on.
+
+### The portal — it is a fork, not a stale copy
+
+This is the part that cannot be done as asked, and the numbers say why.
+
+Acepeak's portal was compared against three different unified versions:
+
+| Compared with | Shared files | Of those, differing |
+|---|---|---|
+| What unified runs (`c3cc5477`) | 970 | **573** |
+| Unified at 21 Sep (`12131280`) | 970 | **571** |
+| `main` | 927 | **559** |
+
+**About 560 files differ whichever version it is compared against.** A snapshot
+would match one of them closely. Acepeak matches none, so it is not a stale copy
+of unified — it is a long-diverged fork, the same pattern as
+`captain-frontend-is-a-fork`.
+
+The divergence is deliberate: **483 lines of functional Acepeak branding** —
+terms and privacy links, the Acepeak wordmark logo, video-meeting URLs
+(`ucaas.acepeak.com/j/…`), the red brand accent, tooltip classes, demo data and
+social handles.
+
+Taking the 71 files unified changed between 21 September and what it now runs,
+and asking which could be applied safely:
+
+| | |
+|---|---|
+| **Safe** — Acepeak never touched them | **2** |
+| **Clash** — Acepeak changed them too | **35** |
+| **New** — Acepeak does not have them | **34** |
+
+**Copying unified over Acepeak would overwrite about 560 files of its own work
+and destroy the branding.** So it was not done. The owner needs to choose between
+a 35-file merge done by hand, taking only the additive parts, or accepting that
+Acepeak is now its own product line.
