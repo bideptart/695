@@ -421,6 +421,17 @@ export type ProvisionState = 'working' | 'ready' | 'stuck';
 /** How long to keep polling before saying it is stuck: about 90 seconds at 3 s. */
 export const PROVISION_MAX_POLLS = 30;
 
+/** The seconds between two checks of the server. */
+export const PROVISION_POLL_MS = 3000;
+
+/**
+ * The cache key for the status check. It names the sign-up and nothing else.
+ * It must NOT carry the poll count: a key that changes after every answer makes
+ * the query fetch again at once, so the checks run back to back and the
+ * PROVISION_MAX_POLLS allowance is spent in seconds, not in about 90.
+ */
+export const signupStatusQueryKey = (token: string) => ['signupStatus', token] as const;
+
 /** What the "Setting things up" screen shows, from the status and how long it has waited. */
 export const provisionState = (status: SignupStatus | null, polls: number): ProvisionState => {
   if (status?.workspace_ready) return 'ready';
