@@ -26,6 +26,7 @@ __export(get_started_flow_exports, {
   FLOW_STORAGE_KEY: () => FLOW_STORAGE_KEY,
   GATE_STEPS: () => GATE_STEPS,
   GOOGLE_SIGNUP_STORAGE_KEY: () => GOOGLE_SIGNUP_STORAGE_KEY,
+  INCOMPLETE_SIGNUP_STORAGE_KEY: () => INCOMPLETE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT: () => NUMBER_TYPE_HINT,
   PRICING_HANDOFF_STORAGE_KEY: () => PRICING_HANDOFF_STORAGE_KEY,
   PROVISION_MAX_POLLS: () => PROVISION_MAX_POLLS,
@@ -51,6 +52,7 @@ __export(get_started_flow_exports, {
   effectivePath: () => effectivePath,
   emailLooksValid: () => emailLooksValid,
   existsReason: () => existsReason,
+  formFromIncompleteSignup: () => formFromIncompleteSignup,
   identifyCheckPayload: () => identifyCheckPayload,
   identifyProblem: () => identifyProblem,
   isFreePlan: () => isFreePlan,
@@ -70,6 +72,7 @@ __export(get_started_flow_exports, {
   otpErrorText: () => otpErrorText,
   otpNext: () => otpNext,
   parseGoogleSignupHandoff: () => parseGoogleSignupHandoff,
+  parseIncompleteSignup: () => parseIncompleteSignup,
   parsePricingHandoff: () => parsePricingHandoff,
   passwordProblems: () => passwordProblems,
   pathFromParams: () => pathFromParams,
@@ -83,6 +86,7 @@ __export(get_started_flow_exports, {
   prevStep: () => prevStep,
   provisionState: () => provisionState,
   railIndexFor: () => railIndexFor,
+  readIncompleteSignupPayload: () => readIncompleteSignupPayload,
   requestErrorText: () => requestErrorText,
   resolveGoogleSignupHandoff: () => resolveGoogleSignupHandoff,
   restoreFlow: () => restoreFlow,
@@ -166,6 +170,59 @@ var parsePricingHandoff = (raw) => {
     return null;
   }
 };
+var INCOMPLETE_SIGNUP_STORAGE_KEY = "gs_incomplete_signup";
+var parseIncompleteSignup = (raw) => {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw;
+  const email = String(o.email || "").trim();
+  const uuid = String(o.uuid || "").trim();
+  const company_uuid = String(o.company_uuid || "").trim();
+  const plan_uuid = String(o.plan_uuid || "").trim();
+  if (!email || !uuid || !company_uuid || !plan_uuid) return null;
+  return {
+    email,
+    uuid,
+    company_uuid,
+    plan_uuid,
+    token: String(o.token || "").trim(),
+    first_name: String(o.first_name || "").trim(),
+    last_name: String(o.last_name || "").trim(),
+    phone: String(o.phone || "").trim(),
+    company_name: String(o.company_name || "").trim(),
+    company_address: String(o.company_address || "").trim(),
+    company_city: String(o.company_city || "").trim(),
+    company_state: String(o.company_state || "").trim(),
+    company_country: String(o.company_country || "").trim(),
+    company_postal_code: String(o.company_postal_code || "").trim(),
+    is_trial: o.is_trial === "Y" || o.is_trial === true,
+    licenses: Number(o.licenses || 1) || 1,
+    plan_duration: Number(o.plan_duration || 1) || 1
+  };
+};
+var readIncompleteSignupPayload = (errorOrData) => {
+  const res = errorOrData;
+  const data = res?.response?.data ?? res?.data ?? res;
+  const inner = data?.data ?? data;
+  const code = String(data?.code || inner?.code || "").trim();
+  const message = String(data?.message || inner?.message || "").toLowerCase();
+  const isIncomplete = code === "SIGNUP_PAYMENT_INCOMPLETE" || message.includes("signup payment incomplete") || message.includes("finish payment");
+  if (!isIncomplete) return null;
+  return parseIncompleteSignup({ ...inner, ...data, ...inner?.result || {} });
+};
+var formFromIncompleteSignup = (inc) => ({
+  first_name: inc.first_name,
+  last_name: inc.last_name,
+  email: inc.email,
+  phone: inc.phone,
+  company_name: inc.company_name,
+  password: "",
+  company_address: inc.company_address,
+  company_city: inc.company_city,
+  company_state: inc.company_state,
+  company_country: inc.company_country,
+  company_postal_code: inc.company_postal_code,
+  timezone: ""
+});
 var stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
@@ -569,6 +626,7 @@ var restoreFlow = (raw, now = Date.now()) => {
   }
 };
 var safeStep = (target, ctx) => {
+  if (ctx.incompletePayment) return "payment";
   if (ctx.token) return target === "done" ? "done" : "creating";
   if (target === "welcome") return "welcome";
   if (isGateStep(target) || target === "exists") return "identify";
@@ -621,6 +679,7 @@ var requestErrorText = (input) => {
   FLOW_STORAGE_KEY,
   GATE_STEPS,
   GOOGLE_SIGNUP_STORAGE_KEY,
+  INCOMPLETE_SIGNUP_STORAGE_KEY,
   NUMBER_TYPE_HINT,
   PRICING_HANDOFF_STORAGE_KEY,
   PROVISION_MAX_POLLS,
@@ -646,6 +705,7 @@ var requestErrorText = (input) => {
   effectivePath,
   emailLooksValid,
   existsReason,
+  formFromIncompleteSignup,
   identifyCheckPayload,
   identifyProblem,
   isFreePlan,
@@ -665,6 +725,7 @@ var requestErrorText = (input) => {
   otpErrorText,
   otpNext,
   parseGoogleSignupHandoff,
+  parseIncompleteSignup,
   parsePricingHandoff,
   passwordProblems,
   pathFromParams,
@@ -678,6 +739,7 @@ var requestErrorText = (input) => {
   prevStep,
   provisionState,
   railIndexFor,
+  readIncompleteSignupPayload,
   requestErrorText,
   resolveGoogleSignupHandoff,
   restoreFlow,

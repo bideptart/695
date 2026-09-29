@@ -73,6 +73,88 @@ export const parsePricingHandoff = (raw: unknown): PricingHandoff | null => {
   }
 };
 
+/** Session key: incomplete unpaid signup — resume directly on payment (plan already chosen). */
+export const INCOMPLETE_SIGNUP_STORAGE_KEY = 'gs_incomplete_signup';
+
+export type IncompleteSignupResume = {
+  email: string;
+  uuid: string;
+  company_uuid: string;
+  plan_uuid: string;
+  token: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  company_name: string;
+  company_address: string;
+  company_city: string;
+  company_state: string;
+  company_country: string;
+  company_postal_code: string;
+  is_trial: boolean;
+  licenses: number;
+  plan_duration: number;
+};
+
+export const parseIncompleteSignup = (raw: unknown): IncompleteSignupResume | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const email = String(o.email || '').trim();
+  const uuid = String(o.uuid || '').trim();
+  const company_uuid = String(o.company_uuid || '').trim();
+  const plan_uuid = String(o.plan_uuid || '').trim();
+  if (!email || !uuid || !company_uuid || !plan_uuid) return null;
+  return {
+    email,
+    uuid,
+    company_uuid,
+    plan_uuid,
+    token: String(o.token || '').trim(),
+    first_name: String(o.first_name || '').trim(),
+    last_name: String(o.last_name || '').trim(),
+    phone: String(o.phone || '').trim(),
+    company_name: String(o.company_name || '').trim(),
+    company_address: String(o.company_address || '').trim(),
+    company_city: String(o.company_city || '').trim(),
+    company_state: String(o.company_state || '').trim(),
+    company_country: String(o.company_country || '').trim(),
+    company_postal_code: String(o.company_postal_code || '').trim(),
+    is_trial: o.is_trial === 'Y' || o.is_trial === true,
+    licenses: Number(o.licenses || 1) || 1,
+    plan_duration: Number(o.plan_duration || 1) || 1,
+  };
+};
+
+export const readIncompleteSignupPayload = (errorOrData: unknown): IncompleteSignupResume | null => {
+  const res = errorOrData as any;
+  const data = res?.response?.data ?? res?.data ?? res;
+  const inner = data?.data ?? data;
+  const code = String(data?.code || inner?.code || '').trim();
+  const message = String(data?.message || inner?.message || '').toLowerCase();
+  const isIncomplete =
+    code === 'SIGNUP_PAYMENT_INCOMPLETE' ||
+    message.includes('signup payment incomplete') ||
+    message.includes('finish payment');
+  if (!isIncomplete) return null;
+  return parseIncompleteSignup({ ...inner, ...data, ...(inner?.result || {}) });
+};
+
+/** Form fields restored from an incomplete signup row. */
+export const formFromIncompleteSignup = (inc: IncompleteSignupResume) => ({
+  first_name: inc.first_name,
+  last_name: inc.last_name,
+  email: inc.email,
+  phone: inc.phone,
+  company_name: inc.company_name,
+  password: '',
+  company_address: inc.company_address,
+  company_city: inc.company_city,
+  company_state: inc.company_state,
+  company_country: inc.company_country,
+  company_postal_code: inc.company_postal_code,
+  timezone: '',
+});
+
 /** The steps a path walks once the email has passed its code, in order.
     "exists" is a detour, never in the list, and neither are the gate steps. */
 export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
@@ -857,7 +939,9 @@ export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow |
  * passed its code; and anything after the account exists goes to "setting
  * things up", which reads the server's status and moves on by itself.
  */
-export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string }): StartStep => {
+export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean }): StartStep => {
+  /* Incomplete unpaid signup may hold a token but must stay on payment. */
+  if (ctx.incompletePayment) return 'payment';
   /* Once the account exists (the sign-up answered with a token) there is no
      way back to the form or the plan: the only steps left are setting up,
      which reads the server's status and moves on, and the finished screen. */
