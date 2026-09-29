@@ -1,5 +1,6 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -491,7 +492,7 @@ const DialpadEndedScreen = ({
             campaign_uuid: normalizedCampaignId,
             status: 'Available',
             state: 'Waiting',
-            sip_contact: sipContact,
+            ...sipContactField(sipContact),
           });
           console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {
