@@ -3,17 +3,15 @@
 
 import type { Assistant, CustomTool, WidgetConfig } from './types';
 
-import { CAPTAIN_API_BASE as BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE as BASE, captainFetch } from '@/lib/captain-api';
 
 async function jsonOrThrow(res: Response) {
   const text = await res.text();
   const body = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    /* A rejected request from FastAPI carries `detail`, and for a validation
-       failure that is an array of objects — printing it raw gave the reader a
-       wall of JSON. captainErrorMessage turns it into a sentence and still
-       falls back to whatever the body does carry. */
-    throw new Error(captainErrorMessage(body, body?.error || `Request failed (${res.status})`));
+    const message =
+      body?.detail || body?.message || body?.error || `Request failed (${res.status})`;
+    throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
   }
   return body;
 }

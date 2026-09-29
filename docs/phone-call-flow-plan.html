@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phone Call Flow Plan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700;900&family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root{
+    color-scheme:light dark;
+    --paper:#F1F2F0; --card:#FAFBFA; --sunken:#E5E8E5; --rule:#CBD1CC; --rule-soft:#DEE3DF;
+    --ink:#18201C; --ink-soft:#404A44; --ink-faint:#6D7A72;
+    --signal:#1F5F6B; --signal-dim:#D8E8EA;
+    --stop:#963025; --stop-dim:#F3DEDA;
+    --hold:#8A5E10; --hold-dim:#F4E8CF;
+    --clear:#2F6340; --clear-dim:#DCE9DE;
+    --miss:#5B4A8A; --miss-dim:#E6E1F2;
+    --code-bg:#18201D; --code-fg:#D6DFDA;
+    --f-display:'Chivo','Helvetica Neue',Arial,sans-serif;
+    --f-body:'Literata',Georgia,'Times New Roman',serif;
+    --f-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#111513; --card:#1A201C; --sunken:#151A17; --rule:#2B342E; --rule-soft:#222A25;
+      --ink:#E5EAE6; --ink-soft:#B1BCB5; --ink-faint:#7D8A82;
+      --signal:#6BB6C2; --signal-dim:#122E33;
+      --stop:#E08074; --stop-dim:#2E1A17;
+      --hold:#D3A548; --hold-dim:#2B2213;
+      --clear:#7FBB91; --clear-dim:#17271A;
+      --miss:#A897D8; --miss-dim:#221D33;
+      --code-bg:#0A0E0C; --code-fg:#CFD9D3;
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#111513; --card:#1A201C; --sunken:#151A17; --rule:#2B342E; --rule-soft:#222A25;
+    --ink:#E5EAE6; --ink-soft:#B1BCB5; --ink-faint:#7D8A82;
+    --signal:#6BB6C2; --signal-dim:#122E33;
+    --stop:#E08074; --stop-dim:#2E1A17;
+    --hold:#D3A548; --hold-dim:#2B2213;
+    --clear:#7FBB91; --clear-dim:#17271A;
+    --miss:#A897D8; --miss-dim:#221D33;
+    --code-bg:#0A0E0C; --code-fg:#CFD9D3;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:16.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  [hidden]{display:none!important}
+  .wrap{max-width:1040px;margin:0 auto;padding-inline:20px;padding-block:0 80px}
+  h1,h2,h3,h4{font-family:var(--f-display);text-wrap:balance;margin:0}
+  a{color:var(--signal);word-break:break-word}
+  code{font-family:var(--f-mono);font-size:.86em}
+  .mast{border-bottom:2px solid var(--ink);padding-block:44px 22px;margin-bottom:30px}
+  .kicker{font-family:var(--f-mono);font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--signal);margin:0 0 14px}
+  h1{font-weight:900;font-size:clamp(34px,6.5vw,58px);line-height:.96;letter-spacing:-.03em;margin-bottom:16px}
+  .standfirst{font-size:19px;line-height:1.5;color:var(--ink-soft);max-width:62ch;margin:0 0 20px}
+  .stamp{display:flex;flex-wrap:wrap;gap:6px 24px;font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint)}
+  .stamp b{color:var(--ink-soft);font-weight:600}
+  section{margin-block:48px}
+  h2{font-size:clamp(23px,3.6vw,31px);font-weight:800;letter-spacing:-.02em;margin-bottom:6px}
+  h2 .num{font-family:var(--f-mono);font-size:12px;font-weight:600;color:var(--signal);display:block;letter-spacing:.14em;margin-bottom:8px}
+  h3.sub{font-size:19px;font-weight:700;margin:26px 0 8px}
+  .lede{color:var(--ink-soft);max-width:68ch;margin:0 0 20px}
+  p{max-width:70ch}
+  .panel{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:20px 22px}
+  .panel.note{border-left:5px solid var(--signal)}
+  .panel.alarm{border-left:5px solid var(--stop)}
+  .panel h3{font-size:18px;font-weight:700;margin-bottom:8px}
+  .panel p:last-child{margin-bottom:0}
+  .grid{display:grid;gap:14px}
+  @media(min-width:760px){.grid.two{grid-template-columns:1fr 1fr}}
+  /* screenshot callouts */
+  .callouts{counter-reset:c;display:grid;gap:10px;margin:0;padding:0;list-style:none}
+  .callouts li{display:grid;grid-template-columns:34px 1fr;gap:12px;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:12px 14px}
+  .callouts li::before{counter-increment:c;content:counter(c);font-family:var(--f-mono);font-weight:600;font-size:13px;color:var(--paper);background:var(--ink);border-radius:50%;width:26px;height:26px;display:grid;place-items:center}
+  .callouts b{font-family:var(--f-display)}
+  .callouts .v{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-left:6px}
+  /* story */
+  .story{display:grid;gap:0;border:1px solid var(--rule);border-radius:4px;overflow:hidden;background:var(--card)}
+  .story .row{display:grid;grid-template-columns:1fr;border-bottom:1px solid var(--rule-soft)}
+  .story .row:last-child{border-bottom:none}
+  @media(min-width:760px){.story .row{grid-template-columns:150px 1fr 1fr}}
+  .story .row>div{padding:12px 16px}
+  .story .moment{font-family:var(--f-display);font-weight:700;font-size:14.5px;background:var(--sunken)}
+  .story .now{color:var(--ink-soft);font-size:14.5px}
+  .story .next{font-size:14.5px}
+  .story .head{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:600}
+  .story .now::before,.story .next::before{display:block;font-family:var(--f-mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:3px}
+  @media(max-width:759px){.story .now::before{content:"Today"}.story .next::before{content:"After the fix"}.story .row.hdr{display:none}}
+  /* register */
+  .controls{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--rule);padding-block:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px}
+  button.f{font-family:var(--f-mono);font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);background:var(--sunken);border:1px solid var(--rule);border-radius:999px;padding:7px 13px;cursor:pointer}
+  button.f[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  button.f:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+  .count{font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint);margin-left:auto}
+  .fn{background:var(--card);border:1px solid var(--rule);border-radius:4px;margin-bottom:14px;overflow:hidden}
+  .fn>header{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:14px 18px;border-bottom:1px solid var(--rule-soft)}
+  .fn h3{font-size:19px;font-weight:800;letter-spacing:-.01em}
+  .fn .fid{font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint);font-weight:600}
+  .verdict{font-family:var(--f-mono);font-size:10px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;padding:3px 8px;border-radius:3px}
+  .verdict.works{background:var(--clear-dim);color:var(--clear)}
+  .verdict.partly{background:var(--hold-dim);color:var(--hold)}
+  .verdict.broken{background:var(--stop-dim);color:var(--stop)}
+  .verdict.missing{background:var(--miss-dim);color:var(--miss)}
+  .fn .body{display:grid;grid-template-columns:1fr;gap:0}
+  @media(min-width:760px){.fn .body{grid-template-columns:1fr 1fr}}
+  .fn .cell{padding:12px 18px;border-bottom:1px solid var(--rule-soft);font-size:14.5px}
+  @media(min-width:760px){.fn .cell:nth-child(odd){border-right:1px solid var(--rule-soft)}}
+  .fn .cell h4{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;margin-bottom:5px}
+  .fn .cell.after{background:var(--signal-dim)}
+  .fn .cell.after h4{color:var(--signal)}
+  .fn .cell ul{margin:0;padding-left:18px}
+  .fn .cell li{margin-bottom:4px}
+  .fn .refs{padding:10px 18px;font-size:12.5px;color:var(--ink-faint);font-family:var(--f-mono)}
+  .fn .refs a{margin-right:12px}
+  /* tables */
+  .scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:4px;background:var(--card);margin:14px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+  th{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);background:var(--sunken);white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td b{font-weight:600}
+  .p{font-family:var(--f-mono);font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:3px;white-space:nowrap}
+  .p0{background:var(--stop-dim);color:var(--stop)}
+  .p1{background:var(--hold-dim);color:var(--hold)}
+  .p2{background:var(--sunken);color:var(--ink-soft)}
+  .wave{margin-top:28px}
+  .wave h3{font-size:20px;font-weight:800;border-bottom:1px solid var(--rule);padding-bottom:8px;margin-bottom:4px}
+  .wave h3 span{font-family:var(--f-mono);font-size:12px;color:var(--signal);font-weight:600;margin-right:8px}
+  .wave>p{color:var(--ink-soft);font-size:15px;margin:8px 0}
+  .decision{background:var(--card);border:1px solid var(--rule);border-left:5px solid var(--hold);border-radius:4px;padding:16px 18px;margin-bottom:12px}
+  .decision h3{font-size:17px;font-weight:700;margin-bottom:6px}
+  .decision p{margin:6px 0;font-size:15px}
+  .decision .rec{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--signal);font-weight:600}
+  .reflist{columns:1;column-gap:28px;font-size:14px;padding-left:18px}
+  @media(min-width:760px){.reflist{columns:2}}
+  .reflist li{break-inside:avoid;margin-bottom:6px}
+  .foot{border-top:2px solid var(--ink);margin-top:50px;padding-top:18px;font-family:var(--f-mono);font-size:11.5px;color:var(--ink-faint)}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <p class="kicker">Interactions · Phone · Flow review and fix plan</p>
+    <h1>Phone Call Flow Plan</h1>
+    <p class="standfirst">How a call moves through the Phone screen today, how two mature products handle the same moments, and the order to fix ours — for every calling function from answering to wrap-up.</p>
+    <div class="stamp">
+      <span><b>For</b> the owner, then the developers</span>
+      <span><b>Built from</b> the screen code, the phone switch code, and 1,400 reference help articles, 21 Sep 2026</span>
+      <span><b>Status of every fix below</b> OPEN — nothing has been changed</span>
+    </div>
+  </header>
+
+  <section>
+    <h2><span class="num">00</span>Your screenshot, explained</h2>
+    <p class="lede">You were looking at the screen that appears after an outgoing call ends. Here is what each part really is, top to bottom.</p>
+    <ol class="callouts">
+      <li><div><b>"Dispositions — No dispositions found for this session."</b><span class="v" style="color:var(--hold)">Misleading</span><br>Dispositions (the "how did the call go?" labels) come only from a call queue or a campaign. You made a direct call, so there can never be any. The box should not be shown at all for a direct call.</div></li>
+      <li><div><b>"Unknown Contact"</b><span class="v" style="color:var(--hold)">Inconsistent</span><br>This card uses a simpler name lookup than the rest of the screen. The same call can show a real name at the top and "Unknown Contact" here.</div></li>
+      <li><div><b>"Call Ended"</b><span class="v" style="color:var(--hold)">Inconsistent</span><br>This card has its own words for how a call ended. Elsewhere the product says "They hung up" or "You hung up". Two vocabularies for one event.</div></li>
+      <li><div><b>"Cause: Terminated"</b><span class="v" style="color:var(--hold)">Raw wording</span><br>This is not an error. "Terminated" is simply the calling library's word for "the other side hung up normally". The product already has a table of plain-English reasons — this card just doesn't use it.</div></li>
+      <li><div><b>"Duration 03:31"</b><span class="v" style="color:var(--clear)">Correct</span><br>How long the call lasted, from answer to hang-up.</div></li>
+      <li><div><b>"Schedule Callback"</b><span class="v" style="color:var(--hold)">Only a reminder</span><br>Creates a calendar task that pops a reminder for you. Nobody is dialled and no queue gets the work. If you book one for later today it may not pop up at all until you reload the page.</div></li>
+      <li><div><b>"Add Notes"</b><span class="v" style="color:var(--stop)">Does nothing</span><br>On this screen the button is wired to an empty action. (The same button works on the small floating dialpad.) Notes do work from the Notes tab on the right.</div></li>
+      <li><div><b>"Call Again"</b><span class="v" style="color:var(--clear)">Works</span><br>Redials the same number. Shown only for outgoing direct calls.</div></li>
+      <li><div><b>"Clear All Sessions"</b><span class="v" style="color:var(--stop)">Dangerous</span><br>Developer wording. It hangs up <em>every</em> call you have, including a second call you might have on hold, and doesn't warn you.</div></li>
+      <li><div><b>"Close" and "Close wrap-up"</b><span class="v" style="color:var(--hold)">Duplicate</span><br>Two buttons, two labels, the same action.</div></li>
+      <li><div><b>"You stay in wrap-up until the timer ends or you save a disposition."</b><span class="v" style="color:var(--stop)">Untrue here</span><br>A direct call has no wrap-up timer and no dispositions. The sentence is only partly true even for queue calls.</div></li>
+      <li><div><b>Right panel: "No recap yet", Sentiment "—", Checklist "0/5"</b><span class="v" style="color:var(--hold)">Browser guesses</span><br>These measures are worked out in the browser from the live transcript. No transcript was captured, so they are empty. No saved summary is ever loaded for a finished call.</div></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2><span class="num">01</span>The one idea behind the fix</h2>
+    <p class="lede">Both reference products organise every calling decision around a single question: <b>is this my own call, or is it work I'm doing for a queue or a campaign?</b></p>
+    <div class="grid two">
+      <div class="panel note">
+        <h3>A personal call</h3>
+        <p>A call to or from your own number. You control it: you can record it yourself, merge calls, park it, send it to voicemail. When it ends you go straight back to ready. There is no wrap-up and no disposition, because nobody is measuring it as work.</p>
+      </div>
+      <div class="panel note">
+        <h3>A queue or campaign call</h3>
+        <p>Work you're doing for the company. The company's rules apply: recording is decided by policy (you may only pause it), a declined call goes back to the queue rather than being lost, and when it ends you enter wrap-up — pick an outcome, add a note, then take the next call.</p>
+      </div>
+    </div>
+    <p style="margin-top:16px">Our phone screen doesn't make this split cleanly. It shows the same after-call screen for both, with queue-only pieces left empty for a personal call. That one gap causes most of what looks wrong in your screenshot. <b>The first thing to build is a label on every call saying which kind it is</b>; nearly every other fix hangs off it.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>One call, today and after the fix</h2>
+    <p class="lede">A single call told as the moments an agent lives through.</p>
+    <div class="story">
+      <div class="row hdr"><div class="head">Moment</div><div class="head">Today</div><div class="head">After the fix</div></div>
+      <div class="row"><div class="moment">The phone rings</div><div class="now">Rings on the Phone screen; on other pages a banner appears. Auto-answer does not work while you are on the Phone screen. If your browser has an old, dead connection the switch may ring that instead and you never hear it.</div><div class="next">Rings wherever you are, auto-answer works everywhere, and the switch only rings connections that are alive. The banner says whether it is a personal, queue or campaign call.</div></div>
+      <div class="row"><div class="moment">You decline</div><div class="now">The call is rejected and counted as a missed call against you, whatever kind it was.</div><div class="next">A queue call goes back to the queue for someone else, and you are asked whether to stay on duty. A personal call goes to your voicemail.</div></div>
+      <div class="row"><div class="moment">A second call arrives</div><div class="now">It appears in a strip; answering holds the first. There is no Merge option, and this has never been tested with a real second call.</div><div class="next">Three clear choices: Answer (holds the first), Merge (join both), or Decline (to voicemail). Proven with two phones.</div></div>
+      <div class="row"><div class="moment">You need a colleague</div><div class="now">"Ask first" holds the caller and rings them. If you started it from the Add button, the Complete and Cancel buttons are hidden. If your colleague doesn't answer, nothing brings you back.</div><div class="next">Two rows of controls — one for the caller, one for your colleague — always visible. If your colleague doesn't answer, you're returned to the caller automatically.</div></div>
+      <div class="row"><div class="moment">You transfer</div><div class="now">The transfer goes, but nothing tells you it worked. If the company doesn't allow that destination, <b>the switch hangs up on the customer</b>.</div><div class="next">You see who is free before you choose. A refused transfer comes back to you with the reason. A successful one confirms, then moves you into wrap-up if it was queue work.</div></div>
+      <div class="row"><div class="moment">The customer reads a card number</div><div class="now">You can stop the recording, but starting again probably overwrites the first part. There is no pause.</div><div class="next">A Pause button keeps one recording with a marked gap, pauses the transcript too, and logs who paused and when.</div></div>
+      <div class="row"><div class="moment">The call ends</div><div class="now">The same after-call screen for every call, with empty queue boxes, a dead Add Notes button, three overlapping close buttons and a raw "Terminated".</div><div class="next">A personal call gets a small summary: how it ended in plain words, Call again, Add note, Schedule callback, Done. A queue call gets wrap-up: a countdown, outcomes, notes, one Done button.</div></div>
+      <div class="row"><div class="moment">Wrap-up runs out</div><div class="now">For a queue call, running out of time hangs up <em>all</em> your calls — including one you had on hold.</div><div class="next">Running out only ends wrap-up. Your other calls are never touched.</div></div>
+      <div class="row"><div class="moment">You promise a callback</div><div class="now">A calendar reminder for you alone. Nobody is dialled.</div><div class="next">At the chosen time it arrives as queue work — offered to you first, then to the team — and it needs an outcome to close.</div></div>
+      <div class="row"><div class="moment">A voicemail comes in</div><div class="now">Personal voicemail works. There is no team voicemail — routing a caller there drops the call. You can't mark messages read, delete or forward them.</div><div class="next">"My voicemail" and "Team voicemail". Team messages are work items: assigned, resolved with a note. Read, delete and forward on every message.</div></div>
+    </div>
+  </section>
+
+  <section id="register">
+    <h2><span class="num">03</span>Every calling function</h2>
+    <p class="lede">For each function: what happens today (on the screen and on the phone switch), what the two reference products do, and how ours will work after the fix. The verdict colour is how it works today.</p>
+    <div class="controls">
+      <button class="f" data-filter="all" aria-pressed="true">All</button>
+      <button class="f" data-filter="works" aria-pressed="false">Works</button>
+      <button class="f" data-filter="partly" aria-pressed="false">Partly</button>
+      <button class="f" data-filter="broken" aria-pressed="false">Broken</button>
+      <button class="f" data-filter="missing" aria-pressed="false">Missing</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div id="fns"></div>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>How a call will move after the fix</h2>
+    <p class="lede">The states a call passes through, and what the agent may do in each. Anything not listed is greyed out rather than hidden, so the controls never jump around.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>State</th><th>What the agent can do</th><th>How it ends</th></tr></thead>
+        <tbody>
+          <tr><td><b>Ringing</b></td><td>Answer · Decline · auto-answer if the queue or campaign asks for it</td><td>Answer → Connected. Declined queue call → back to the queue and a duty question. Declined personal call → voicemail.</td></tr>
+          <tr><td><b>Connected</b></td><td>Mute · Hold · Keypad · Transfer · Ask first · Add · Park · To voicemail · Record or Pause recording · Notes · Schedule callback · End</td><td>—</td></tr>
+          <tr><td><b>On hold</b></td><td>Resume · End · Transfer · Merge with another call</td><td>Only one call is ever live; every other call is on hold.</td></tr>
+          <tr><td><b>Asking first</b> (caller held, talking to a colleague)</td><td>Swap between them · Join all three · Complete transfer · Cancel back to the caller · Mute · Pause recording</td><td>No keypad and no second "ask first" in this state. If the colleague doesn't answer, the agent returns to the caller automatically.</td></tr>
+          <tr><td><b>Conference</b></td><td>See who is on · mute or remove a colleague · add more people · Leave</td><td>Depends on decision 1: whether the customer stays when the agent leaves.</td></tr>
+          <tr><td><b>Parked</b></td><td>Anyone allowed to see the parking lot can pick it up</td><td>After the park time, it rings the person who parked it, then the line's fallback.</td></tr>
+          <tr><td><b>Ended — personal call</b></td><td>Call again · Add note · Schedule callback · Done</td><td>Done → Ready.</td></tr>
+          <tr><td><b>Wrap-up — queue or campaign call</b></td><td>Pick an outcome · Add note · Schedule callback · Done (when the rule allows)</td><td>Done, or the wrap-up time runs out → Ready. Other calls are never touched.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Two things run alongside the call, not as states of it: the <b>recording</b> (off, recording, or paused — the screen shows what the switch is really doing) and the agent's <b>duty</b> (a change asked for during a call waits and applies after wrap-up).</p>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>What to build, in order</h2>
+    <p class="lede">Ordered by what depends on what, and by priority — <span class="p p0">P0</span> stops calls or data being lost or exposed, <span class="p p1">P1</span> is needed for the screen to be believable, <span class="p p2">P2</span> can follow. No time estimates, by your instruction. Every item is <b>OPEN</b>.</p>
+
+    <div class="wave">
+      <h3><span>First wave</span>Stop losing callers and stop leaking</h3>
+      <p>These come first because each one can drop a real customer, place a real charge, or let one company touch another's calls. None depends on anything else.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Fix</th><th>Where</th><th>How we prove it</th></tr></thead>
+        <tbody>
+          <tr><td>1.1 <span class="p p0">P0</span></td><td>A refused transfer returns the caller to the agent with a reason, instead of the switch hanging up on the customer. Same for a refused international call during a transfer.</td><td>Phone switch</td><td>Block outside transfers, then transfer a real call outside: the caller stays connected and the agent sees why. Control: an allowed transfer still goes through.</td></tr>
+          <tr><td>1.2 <span class="p p0">P0</span></td><td>Every hang-up, remove-from-conference and record on/off request checks that the call belongs to the requester's company.</td><td>Call events service, recording service</td><td>From company A, send a hang-up for a company B call: refused. Control: hanging up your own call still works.</td></tr>
+          <tr><td>1.3 <span class="p p0">P0</span></td><td>Save the live-only server code — Park button, supervisor takeover fix, held-calls list — into the source repository. Today a normal rebuild would delete them.</td><td>Call events service source</td><td>Build from the repository and compare with what runs: Park, takeover and held calls all present.</td></tr>
+          <tr><td>1.4 <span class="p p0">P0</span></td><td>Wrap-up running out, and every close button, end only the finished call — never another live or held call.</td><td>Phone screen</td><td>Hold call A, finish call B as queue work, let wrap-up run out: call A is still there.</td></tr>
+          <tr><td>1.5 <span class="p p0">P0</span></td><td>Star codes the switch doesn't recognise are refused instead of being sent to the carrier as a billable call.</td><td>Phone switch</td><td>Dial an unused star code: a refusal tone, and no outgoing carrier leg in the log.</td></tr>
+          <tr><td>1.6 <span class="p p0">P0</span></td><td>The voicemail list shows each person only their own messages (and team messages they belong to).</td><td>Reports service</td><td>Two people, one voicemail each: each sees only their own.</td></tr>
+          <tr><td>1.7 <span class="p p0">P0</span></td><td>People with a desk phone as well as a browser still ring when one browser connection is dead (already fixed for browser-only people on 19 Sep).</td><td>Phone switch</td><td>Leave a dead browser tab behind, then call someone with a desk phone: both live devices ring.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="wave">
+      <h3><span>Second wave</span>Make the screen tell the truth</h3>
+      <p>2.1 comes first; most of the rest of this wave reads the label it adds.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Fix</th><th>Needs first</th><th>How we prove it</th></tr></thead>
+        <tbody>
+          <tr><td>2.1 <span class="p p1">P1</span></td><td>Every call carries a label: personal, queue, or campaign.</td><td>—</td><td>Place one of each; the label is correct on all three, including after a transfer.</td></tr>
+          <tr><td>2.2 <span class="p p1">P1</span></td><td>Split the after-call screen: a short summary for personal calls, wrap-up for queue and campaign calls. One Done button. Remove "Clear All Sessions" from this screen. Fix Add Notes. Show how the call ended in plain words. Use one name lookup everywhere. The header timer shows wrap-up time, not the call length.</td><td>2.1</td><td>Your screenshot's call again: no empty dispositions box, a real name, "They hung up", a working Add note, one Done.</td></tr>
+          <tr><td>2.3 <span class="p p1">P1</span></td><td>The Recording indicator shows what the switch is really doing, including automatic recording. One recording path, used by both the Phone screen and the floating dialpad.</td><td>—</td><td>With automatic recording on, the indicator says On from the first second. Control: with it off, Off.</td></tr>
+          <tr><td>2.4 <span class="p p1">P1</span></td><td>Transfer: show who is free before choosing, confirm success, move to wrap-up after a queue transfer. "Ask first" always shows both control rows, including when started from Add, and returns automatically to the caller if the colleague doesn't answer.</td><td>2.1, 1.1</td><td>Two-person test of every path, including the colleague not answering.</td></tr>
+          <tr><td>2.5 <span class="p p1">P1</span></td><td>Declining: a queue call goes back to the queue and asks the agent about duty; a personal call goes to voicemail. Neither is counted as missed.</td><td>2.1</td><td>Decline one of each; follow each call to where it lands.</td></tr>
+          <tr><td>2.6 <span class="p p1">P1</span></td><td>Auto-answer works on the Phone screen, not only on the floating dialpad.</td><td>—</td><td>A campaign with auto-answer connects on its own while the agent is on the Phone screen.</td></tr>
+          <tr><td>2.7 <span class="p p1">P1</span></td><td>Keypad tones sent in the way the switch expects, with the pressed digits shown back to the agent.</td><td>—</td><td>Get through a real outside menu and a voicemail PIN using the keypad.</td></tr>
+          <tr><td>2.8 <span class="p p1">P1</span></td><td>Parked calls are visible whenever the agent is on the Phone screen, not only mid-call. A parked call rings the parker again after the park time, then the fallback.</td><td>1.3</td><td>Park a call, finish your work, see it waiting, leave it: it comes back to you.</td></tr>
+          <tr><td>2.9 <span class="p p2">P2</span></td><td>The transcript Start button actually asks the server to transcribe. A finished call loads its saved summary instead of browser guesses.</td><td>—</td><td>Press Start, speak, see real text. Open yesterday's call: its summary appears.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="wave">
+      <h3><span>Third wave</span>Build what's missing</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Fix</th><th>Needs first</th><th>How we prove it</th></tr></thead>
+        <tbody>
+          <tr><td>3.1 <span class="p p1">P1</span></td><td><b>Pause recording</b> for sensitive details: its own permission, one recording with a marked gap, transcript paused too, logged.</td><td>2.3</td><td>Pause for ten seconds while reading digits aloud: the recording has a marked gap and no digits; the transcript has none either; the log names who paused.</td></tr>
+          <tr><td>3.2 <span class="p p1">P1</span></td><td><b>Callbacks as real work.</b> A scheduled callback becomes a queue item at its time, offered to its owner first, then the team; it needs an outcome to close; supervisors can see and cancel the list.</td><td>2.1, 2.2</td><td>Book a callback for a few minutes ahead: it rings the agent as queue work at that time, and cannot be closed without an outcome.</td></tr>
+          <tr><td>3.3 <span class="p p1">P1</span></td><td><b>Team voicemail</b>, and voicemail actions: mark read, delete, download, forward. Team messages can be assigned and resolved with a note.</td><td>1.6</td><td>Route a caller to team voicemail: the message arrives, one person takes it, resolves it, and the others see it resolved.</td></tr>
+          <tr><td>3.4 <span class="p p1">P1</span></td><td><b>Conferences as real objects</b>: recorded in call history, a participant list with mute and remove, and the leaving rule from decision 1.</td><td>1.2</td><td>Three real phones: add, merge, mute one, remove one, agent leaves — and the history shows all of it.</td></tr>
+          <tr><td>3.5 <span class="p p2">P2</span></td><td><b>Call pickup</b>: answer a colleague's ringing phone from your own.</td><td>1.5</td><td>Colleague's phone rings; you dial the pickup code; you get the call.</td></tr>
+          <tr><td>3.6 <span class="p p2">P2</span></td><td><b>Merge from call waiting</b>, and Merge in the held call's menu.</td><td>3.4</td><td>Second call arrives, press Merge: all three talk.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="wave">
+      <h3><span>Fourth wave</span>Prove it and tidy up</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Fix</th><th>How we prove it</th></tr></thead>
+        <tbody>
+          <tr><td>4.1 <span class="p p1">P1</span></td><td>Run the two-phone tests that have never been done: consult transfer, call waiting with a real second call, three-way merge, the queue "press 1 for a callback", voicemail email since the switch to the new mail service.</td><td>Each passes on the live switch, by someone other than the builder.</td></tr>
+          <tr><td>4.2 <span class="p p2">P2</span></td><td>Record how long each wrap-up took, so reports can show it (board item CC-16).</td><td>Finish three calls with known wrap-up lengths; the report matches.</td></tr>
+          <tr><td>4.3 <span class="p p2">P2</span></td><td>Remove dead screens and the debug line that runs on every render; correct the stale helper text and comments.</td><td>The build is smaller and no screen changes.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>Decisions for you</h2>
+    <p class="lede">The two reference products disagree on these. Each needs your yes or no before the matching fix is built.</p>
+    <div class="decision"><h3>1. When the agent leaves a conference, does the customer stay?</h3><p>Genesys: the conference continues without the agent. Dialpad: when the person who set it up hangs up, everyone is disconnected.</p><p class="rec">Recommended: the customer stays. Dropping a customer because an agent left is the worse failure.</p></div>
+    <div class="decision"><h3>2. Should a declined queue call ask the agent about duty, or take them off duty automatically?</h3><p>Genesys asks. Dialpad switches them off duty.</p><p class="rec">Recommended: ask. It respects the agent, and a supervisor still sees the decline.</p></div>
+    <div class="decision"><h3>3. Pausing a recording: one file with a marked gap, or separate files?</h3><p>Genesys keeps one recording with the pause marked — the approach that has been assessed for card payments. Dialpad makes a new file each time.</p><p class="rec">Recommended: one file with a marked gap.</p></div>
+    <div class="decision"><h3>4. On queue calls, may the agent start and stop recording, or only pause it?</h3><p>Genesys blocks the Record button on queue calls; the company's policy decides, and the agent may only pause. Dialpad lets the admin choose per line.</p><p class="rec">Recommended: policy decides on queue calls; the agent may pause. Personal calls keep the Record button.</p></div>
+    <div class="decision"><h3>5. Is a scheduled callback a reminder or routed work?</h3><p>Genesys makes it queue work with an owner and an outcome. Dialpad has no agent-scheduled callbacks at all — only the queue's "press 1".</p><p class="rec">Recommended: routed work, as in fix 3.2.</p></div>
+    <div class="decision"><h3>6. Keep call park, and how long before a parked call comes back?</h3><p>Dialpad parks voice calls and returns them to a fallback after a set time. Genesys doesn't park voice calls at all.</p><p class="rec">Recommended: keep park (people using desk phones expect it); you choose the return time.</p></div>
+    <div class="decision"><h3>7. Must the agent pick an outcome before the next queue call?</h3><p>Genesys can block the next call until the outcome is chosen. Dialpad only holds the agent for the wrap-up time; the outcome is optional. Our queue settings already offer both styles.</p><p class="rec">Recommended: keep both as queue settings; default to time only.</p></div>
+  </section>
+
+  <section>
+    <h2><span class="num">07</span>References</h2>
+    <h3 class="sub">The links you supplied</h3>
+    <p>All eight were read. Every <code>help.mypurecloud.com</code> address now forwards to <code>help.genesys.cloud</code> with the same ending. "Receive calls" appeared twice in your list.</p>
+    <ul class="reflist">
+      <li><a href="https://help.mypurecloud.com/articles/receive-calls/">Receive calls</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/record-a-call/">Record a call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/respond-to-callback-interactions/">Respond to callback interactions</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/access-personal-and-group-voicemail/">Access personal and group voicemail</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/make-a-call-in-the-client/">Make a call in the client</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/add-participants-to-an-acd-call/">Add participants to an ACD call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/blind-transfer-an-interaction/">Blind transfer an interaction</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/pause-call-recording-protect-sensitive-data/">Pause call recording to protect sensitive data</a></li>
+    </ul>
+
+    <h3 class="sub">Genesys articles that were missing — the most important first</h3>
+    <ul class="reflist">
+      <li><a href="https://help.genesys.cloud/articles/wrap-up-an-interaction/">Wrap up an interaction</a> — how after-call work behaves</li>
+      <li><a href="https://help.genesys.cloud/articles/configure-call-work-settings/">Configure after-call work settings</a> — the five wrap-up modes</li>
+      <li><a href="https://help.mypurecloud.com/articles/consult-intended-recipient-transferring-call/">Consult before transferring an ACD call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/transfer-call-without-speaking-intended-recipient/">Transfer without speaking to the recipient</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/transfer-non-acd-call/">Transfer a non-ACD call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/manage-transfer-permissions-for-agents/">Manage transfer permissions for agents</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/call-controls/">Call controls</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/mute-hold-call/">Mute or hold a call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/place-an-interaction-on-hold/">Place a call on hold</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/enter-numbers-dialpad-interaction/">Enter numbers with the dialpad</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/pick-up-an-interaction/">Pick up an interaction</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/auto-answer-incoming-interactions/">Auto-answer incoming interactions</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/make-a-conference-call/">Make a conference call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/schedule-a-callback/">Schedule a callback</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/place-transfer-dismiss-callback/">Place, transfer, and dismiss a callback</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/callbacks-overview/">Callbacks overview</a></li>
+      <li><a href="https://help.genesys.cloud/articles/scheduled-callbacks-view/">Scheduled callbacks view</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/about-wrap-up-codes/">About wrap-up codes</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/configure-after-call-work-for-agent-requests/">After-call work for agent requests</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/recording-in-genesys-cloud/">Call recording overview</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/record-a-snippet-of-an-acd-call/">Record a snippet of an ACD call</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/record-acd-agent-consult-calls/">Record ACD agent consult calls</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/work-secure-call-and-bot-flows/">Work with secure call flows</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/access-voicemail-box/">Access your voicemail</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/forward-a-voicemail/">Forward a voicemail</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/enable-voicemail-notifications/">Enable voicemail notifications</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/enable-voicemail-transcription/">Enable voicemail transcription</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/transfer-voicemail-action/">Transfer to voicemail action</a></li>
+      <li><a href="https://help.mypurecloud.com/articles/park-and-resume-a-message-interaction/">Park and resume a message</a> — Genesys parks messages only, not calls</li>
+    </ul>
+
+    <h3 class="sub">Dialpad articles</h3>
+    <ul class="reflist">
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54743394977435-Active-Call-Controls">Active call controls</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55344463241755-Streamlined-Call-Controls">Streamlined call controls</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54750508459035-Transfer-a-Call">Transfer a call (and merge)</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55351538195867-Improved-Call-Transfer-Experience">Improved call transfer experience</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54950128321307-Call-Waiting">Call waiting</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54746593952155-Make-a-Call">Make a call</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54738969843099-Working-as-a-Contact-Center-Agent">Working as a contact centre agent</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54950072277147-Call-Parking">Call parking</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55006057326363-Individual-Call-Queues">Individual call queues (hold for one person)</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54748420739739-Record-a-Call">Record a call</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54911518842779-Set-Up-Call-Recording-for-a-Contact-Center">Call recording for a contact centre</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55080005342491-PII-Redaction">Removing personal data from recordings</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54930348296859-Call-Dispositions">Call dispositions</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54758798654747-Log-a-Disposition">Log a disposition</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54921859369499-Post-Call-Wrap-Up-Time">Post-call wrap-up time</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54929003760795-In-Queue-Callback">In-queue callback</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55062262580379-Manage-Your-Voicemail">Manage your voicemail</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54949296238875-Department-Voicemail-Access">Team (department) voicemail</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54844420734363-Voicemail-Management">Voicemail management</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/54756759398683-Call-Monitoring-Features">Call monitoring</a></li>
+      <li><a href="https://help.dialpad.com/hc/en-us/articles/55028030876187-AI-Recaps">AI recaps</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">08</span>How sure we are</h2>
+    <div class="panel alarm">
+      <h3>Everything here was read from code and notes — nothing was re-checked on the live phone switch today</h3>
+      <p>The screen findings come from the current source on server 215. The switch findings come from saved copies of the switch's code and from dated notes of earlier tests on server 181. Where a note says something worked on, say, 5 September, it has not been re-proven since. Anything marked "suspected" was inferred from the code and still needs a real call to confirm. Every fix above is <b>OPEN</b>; nothing has been changed, saved to a branch, or deployed.</p>
+    </div>
+  </section>
+
+  <p class="foot">Phone Call Flow Plan · 21 September 2026 · references: Genesys Cloud help centre (local mirror of 357 articles plus 6 fetched), Dialpad help centre (1,039 articles)</p>
+</div>
+
+<script>
+const G='https://help.mypurecloud.com/articles/', GL='https://help.genesys.cloud/articles/', D='https://help.dialpad.com/hc/en-us/articles/';
+const FNS=[
+ {id:'F1',n:'Receiving a call',v:'partly',
+  now:['Rings on the Phone screen with Answer and Decline; a banner on other pages.','Decline rejects the call and counts it as missed, whatever kind of call it was.','Auto-answer only works on the floating dialpad, not on the Phone screen.','A dead browser connection can be rung instead of the live one, so the agent never hears it (fixed 19 Sep for people without a desk phone only).'],
+  g:'A declined queue call goes back to the queue; a declined direct call goes to voicemail. A missed queue call asks the agent whether to stay on duty. Only one call alerts at a time.',
+  d:'A declined or missed contact-centre call takes the agent off duty automatically. Availability cannot be changed while a call rings.',
+  after:['Decline follows the call type: queue → back to the queue, personal → voicemail.','A missed queue call asks the agent about duty (decision 2).','Auto-answer works on every screen.','Only live connections ring.'],
+  refs:[[G+'receive-calls/','Receive calls'],[G+'pick-up-an-interaction/','Pick up'],[D+'54738969843099-Working-as-a-Contact-Center-Agent','Agent work']]},
+ {id:'F2',n:'Making a call',v:'works',
+  now:['Search-or-dial box with contact suggestions; a "Calling as" chip for caller ID.','Changing caller ID here changes it permanently, not just for this call.','Adds "+" to any number longer than four digits; no country check.','Clicking a whole contact row in the call list dials straight away.'],
+  g:'The agent can call "on behalf of" a queue, which decides caller ID, reporting and wrap-up. Starting a call holds the current one; only one call is live.',
+  d:'"New call from" picks the contact-centre line. A call on it marks the agent Occupied; a personal call marks them Busy but keeps their place.',
+  after:['Choose who the call is from: me, a queue, or a campaign — it sets caller ID, reporting and whether wrap-up follows.','Caller ID changes apply to this call unless the agent asks to keep them.','Country-aware number formatting.','Only the phone icon dials; a row click opens the contact.'],
+  refs:[[G+'make-a-call-in-the-client/','Make a call'],[D+'54746593952155-Make-a-Call','Make a call']]},
+ {id:'F3',n:'Mute',v:'works',
+  now:['Mute and Unmute on the call bar. The browser stops sending the microphone; the switch is not involved.'],
+  g:'Mute stops only the agent\'s voice; the agent still hears. In a conference the agent can mute other internal people, never the customer.',
+  d:'A Mute toggle; in a group call, individual people can be muted from the participant list.',
+  after:['Unchanged for one-to-one calls.','In a conference, mute colleagues from the participant list (never the customer).'],
+  refs:[[G+'mute-hold-call/','Mute or hold'],[D+'54743394977435-Active-Call-Controls','Call controls']]},
+ {id:'F4',n:'Hold',v:'partly',
+  now:['Hold and Resume work.','Suspected: the company or personal hold music may not play when the agent holds — the switch may use the default instead.','Only the low-quality version of the default hold music is installed.'],
+  g:'Hold stops both sides hearing. The call timer keeps running. Picking up another call holds the current one automatically.',
+  d:'Hold and Resume; the caller hears the line\'s hold music.',
+  after:['The chosen hold music always plays when the agent holds.','The screen shows how long the caller has been on hold.'],
+  refs:[[G+'place-an-interaction-on-hold/','Hold'],[D+'55006092073115-Hold-Music-FAQs','Hold music']]},
+ {id:'F5',n:'Keypad tones during a call',v:'partly',
+  now:['A Keypad button sends tones.','They are sent in a form the switch is not set up to expect, and a note in the code says tones do not survive this browser path. Getting through an outside menu is unproven.','No read-back of the digits pressed.'],
+  g:'A keypad toggle; the keyboard also works. The keypad is not available during a consult.',
+  d:'A Keypad button, and tones can be pre-set in the dialled number.',
+  after:['Tones sent in the form the switch expects, proven on a real outside menu.','Digits shown back to the agent.','Keypad greyed out while asking a colleague first.'],
+  refs:[[G+'enter-numbers-dialpad-interaction/','Dialpad in a call'],[D+'54747240426395-Post-Dial-DTMF-Strings','Tones in the number']]},
+ {id:'F6',n:'Transfer (straight away)',v:'broken',
+  now:['Transfer panel: people, departments, queues, menus or a number. Worked in a 5 Sep test.','No confirmation that it worked; the agent is not moved to wrap-up.','If the company does not allow that destination, the switch hangs up on the customer.','The permission check on screen is only a hint; attended and server-side transfers skip it altogether.'],
+  g:'The picker shows each person\'s status and load, and each queue\'s waiting calls. After a blind transfer the agent goes into after-call work. Transferring with nobody selected can lose the call.',
+  d:'"Transfer Now". What happens if nobody answers is set by the destination. Transfers to agents in wrap-up are never allowed; a transfer back to the sender drops the call.',
+  after:['The picker shows who is free, on a call or in wrap-up.','A refused transfer returns the caller to the agent with the reason (fix 1.1).','Success is confirmed, then the agent moves to wrap-up for queue work.','One permission rule for every kind of transfer.'],
+  refs:[[G+'blind-transfer-an-interaction/','Blind transfer'],[G+'transfer-call-without-speaking-intended-recipient/','Without speaking'],[D+'54750508459035-Transfer-a-Call','Transfer a call']]},
+ {id:'F7',n:'Ask first (consult transfer)',v:'partly',
+  now:['"Ask first" holds the caller and rings the colleague; Complete and Cancel are wired.','Never tested end to end with two real people.','Started from the Add button, the Complete and Cancel controls are hidden.','If the colleague does not answer, nothing brings the agent back to the caller.','"Caller to voicemail" from this bar is marked unverified.'],
+  g:'Two rows of controls: top for the caller, bottom for the colleague. Swap hold, join all three, complete, or disconnect the colleague. At most three people; once per call. No keypad during a consult.',
+  d:'"Ask First" then Transfer to complete, or send the caller to voicemail. If the colleague does not answer, a message plays and the agent returns to the caller.',
+  after:['Both control rows always visible, whichever button started it.','Automatic return to the caller if the colleague does not answer.','Join all three with one button.','Proven with two real people (fix 4.1).'],
+  refs:[[G+'consult-intended-recipient-transferring-call/','Consult first'],[D+'55351538195867-Improved-Call-Transfer-Experience','Improved transfer']]},
+ {id:'F8',n:'Transfer to voicemail',v:'partly',
+  now:['"To voicemail" in the transfer panel sends the caller to a person\'s own mailbox. Works in the code.','There is no team mailbox; routing to one drops the call.'],
+  g:'A direct call can be blind-transferred to another person\'s voicemail. Call flows can send callers to a person\'s, queue\'s or group\'s voicemail.',
+  d:'"Transfer to voicemail" is its own option for people, departments and the main line.',
+  after:['Personal and team mailboxes are both valid targets (fix 3.3).'],
+  refs:[[G+'transfer-non-acd-call/','Transfer a direct call'],[D+'54750508459035-Transfer-a-Call','Transfer a call']]},
+ {id:'F9',n:'Add someone / conference',v:'partly',
+  now:['Add works; up to five people (a limit set only in the browser).','Merging was fixed on 5 Sep but no real three-person test since.','Conferences are not saved in call history.','Any signed-in browser could hang up or remove any call by its id, with no company check.'],
+  g:'Up to 20 people. Once a conference, always a conference. The agent leaving does not end it for others; it ends when one person is left. No consult while in a conference.',
+  d:'"Add+" then enter a name or number. Manage participants to mute, record or remove. If the host hangs up, everyone is disconnected.',
+  after:['A company check on every hang-up and remove (fix 1.2).','A participant list with mute and remove.','Conferences recorded in call history.','Leaving follows decision 1.'],
+  refs:[[G+'add-participants-to-an-acd-call/','Add participants'],[G+'make-a-conference-call/','Conference call'],[D+'55344463241755-Streamlined-Call-Controls','Manage participants']]},
+ {id:'F10',n:'Merge two calls',v:'partly',
+  now:['A prompt offers "Merge into one call" when the agent has two calls; also in the More menu.','A second call arriving has no Merge option.'],
+  g:'"Merge Calls" after consulting a participant; in lighter clients, drag one call onto another.',
+  d:'A second incoming call offers Answer or Merge; an outgoing merge is done from the held call\'s menu.',
+  after:['Merge offered when a second call arrives and on any held call (fix 3.6).'],
+  refs:[[G+'add-participants-to-an-acd-call/','Merge calls'],[D+'54750508459035-Transfer-a-Call','Merge']]},
+ {id:'F11',n:'Park and pick up',v:'partly',
+  now:['Park button and *70 park the call; *71 to *79 pick it up. Worked on 5 Sep.','The parked-calls list only appears while the agent is already on a call.','A parked caller can wait forever — there is no time-out.','The Park button\'s server code exists only on the live server, not in the source, so a rebuild would remove it.'],
+  g:'Voice calls cannot be parked; only emails and messages. Hold or a transfer to a queue is used instead.',
+  d:'Park into the line\'s parking lot; anyone on that line can take it. Up to 50 per line. After the maximum time the call goes to the line\'s fallback.',
+  after:['The parking lot is always visible on the Phone screen.','A parked call rings the parker again after a set time, then the fallback (decision 6).','Server code saved in the source (fix 1.3).'],
+  refs:[[D+'54950072277147-Call-Parking','Call parking'],[G+'park-and-resume-a-message-interaction/','Genesys parks messages only']]},
+ {id:'F12',n:'Pick up a colleague\'s ringing phone',v:'missing',
+  now:['Does not exist.','Unrecognised star codes are sent to the carrier as a real, billable call.'],
+  g:'Not a documented agent control; queues cover the need.',
+  d:'Handled through parking and shared lines rather than a pickup code.',
+  after:['A pickup code for your group (fix 3.5).','Unknown star codes refused, never billed (fix 1.5).'],
+  refs:[]},
+ {id:'F13',n:'Recording on demand',v:'broken',
+  now:['The Phone screen records through a web request; the floating dialpad uses a keypad code that a note in the code says does not work.','The Recording indicator reads Off during automatic recording, because it only knows about the button (board item P1-11).','Stopping and restarting probably overwrites the first part.','No company check on who may switch recording on or off.'],
+  g:'The Record button is for direct calls only; the recording goes to the user\'s own inbox. Queue calls are recorded by policy; agents may add short snippets.',
+  d:'A one-click Record toggle; each start and stop makes a new file. On contact-centre lines the admin decides whether agents may record.',
+  after:['One recording path for every screen (fix 2.3).','The indicator shows what the switch is really doing.','Every segment kept.','Queue calls follow decision 4.'],
+  refs:[[G+'record-a-call/','Record a call'],[D+'54748420739739-Record-a-Call','Record a call']]},
+ {id:'F14',n:'Pause recording for sensitive details',v:'missing',
+  now:['Does not exist anywhere — screen or switch.'],
+  g:'A Secure Pause toggle with its own permission. The agent still hears the customer; nothing is recorded; the playback shows where the pause was; transcription and AI pause too. Assessed for card payments.',
+  d:'An admin setting lets agents pause; pausing also stops company-level recording. Each pause and resume makes a new file.',
+  after:['Pause and Resume with their own permission (fix 3.1).','One recording with a marked gap (decision 3).','Transcript paused too; logged who and when.'],
+  refs:[[G+'pause-call-recording-protect-sensitive-data/','Pause recording'],[D+'54911518842779-Set-Up-Call-Recording-for-a-Contact-Center','Contact centre recording']]},
+ {id:'F15',n:'Callbacks',v:'partly',
+  now:['"Schedule Callback" creates a calendar reminder for the agent. Nobody is dialled, except for campaign leads.','A callback booked for later today may never pop up without a page reload.','The queue\'s "press 1 to be called back" is built and switched on, but never tested with two phones.'],
+  g:'A callback is queue work: it alerts like a call, the agent picks the number and dials, and it cannot close without a wrap-up code. Up to 30 days ahead; can be owned by the agent; supervisors see the list.',
+  d:'Only the queue\'s "press 1". The system rings the customer first and checks they are ready before connecting the agent.',
+  after:['A scheduled callback becomes queue work at its time — owner first, then the team (fix 3.2, decision 5).','It needs an outcome to close; supervisors can see and cancel them.','The customer is checked before the agent is connected.'],
+  refs:[[G+'respond-to-callback-interactions/','Respond to callbacks'],[G+'schedule-a-callback/','Schedule a callback'],[D+'54929003760795-In-Queue-Callback','In-queue callback']]},
+ {id:'F16',n:'Voicemail',v:'partly',
+  now:['Personal voicemail records and plays; *97 works from a phone.','No team voicemail — a caller routed there is dropped.','No mark read, delete or forward.','Suspected: everyone in a company can see everyone\'s voicemail.','Voicemail by email has not been re-proven since the change of mail service on 18 Sep.'],
+  g:'One inbox for personal and group voicemail; new messages stand out; play, mark read or unread, download, delete, call back — each with its own permission.',
+  d:'Personal voicemail with transcript, forward, flag and delete. Team voicemail is work: assign, resolve with a note, unresolve with a reason, full history.',
+  after:['"My voicemail" and "Team voicemail" (fix 3.3).','Each person sees only their own and their teams\' (fix 1.6).','Read, delete, download and forward on every message; team messages assigned and resolved.'],
+  refs:[[G+'access-personal-and-group-voicemail/','Personal and group voicemail'],[D+'54949296238875-Department-Voicemail-Access','Team voicemail']]},
+ {id:'F17',n:'Wrap-up and outcomes (dispositions)',v:'broken',
+  now:['The same after-call screen for every call, with an empty dispositions box on personal calls.','The timer at the top shows the call\'s length, not wrap-up time.','When a queue wrap-up runs out, every call is hung up, including one on hold.','Suspected: saving an outcome sends the queue\'s id instead of the outcome\'s id.','How long wrap-up took is not recorded anywhere (board item CC-16).'],
+  g:'Wrap-up opens only for queue work. Five modes, from optional to a compulsory cool-down. The next queue call waits until wrap-up is done or runs out; a timeout code is saved if nothing was chosen.',
+  d:'Outcomes exist only for contact centres; up to two per call; optional. A wrap-up timer of 10 seconds to 20 minutes holds the agent; not choosing an outcome never blocks the next call.',
+  after:['Wrap-up only for queue and campaign calls (fix 2.2).','A countdown of the real wrap-up time; outcomes, notes, one Done.','Running out never touches other calls (fix 1.4).','Wrap-up time recorded for reports (fix 4.2).'],
+  refs:[[GL+'wrap-up-an-interaction/','Wrap up'],[GL+'configure-call-work-settings/','Wrap-up modes'],[D+'54921859369499-Post-Call-Wrap-Up-Time','Wrap-up time'],[D+'54758798654747-Log-a-Disposition','Log a disposition']]},
+ {id:'F18',n:'Notes',v:'partly',
+  now:['The Notes tab on the right works during and after a call.','The "Add Notes" button on the after-call card does nothing on the Phone screen.'],
+  g:'Notes are written in wrap-up and belong to the interaction; the call\'s record stays open briefly after hang-up so notes can be finished.',
+  d:'Outcome notes in wrap-up; separate contact notes stay with the customer beyond the call.',
+  after:['"Add note" opens the notes field straight away.','Call notes and contact notes kept apart, and labelled as such.'],
+  refs:[[D+'54774077181211-View-Contact-Information','Contact notes']]},
+ {id:'F19',n:'How the call ended',v:'broken',
+  now:['"Cause: Terminated" is the calling library\'s raw word for a normal hang-up.','The same card uses "Call Ended" and "Remote Hung Up"; the rest of the product says "They hung up" and "You hung up".'],
+  g:'The interaction shows how it ended in plain terms, with a separate control to flag a poor-quality call.',
+  d:'The call record shows the outcome and who ended it.',
+  after:['One vocabulary everywhere: "They hung up", "You hung up", "Busy", "No answer", "Couldn\'t connect", using the table that already exists.'],
+  refs:[[G+'call-controls/','Call controls']]},
+ {id:'F20',n:'Live transcript and call summary',v:'partly',
+  now:['The Start button on the Phone screen only changes the badge — it never asks the server to transcribe.','The measures on the right are worked out in the browser; a finished call never loads a saved summary.'],
+  g:'Transcription and AI pause during a secure pause; summaries are stored with the interaction.',
+  d:'AI recaps are stored with the call and shown afterwards.',
+  after:['Start really starts transcription (fix 2.9).','A finished call shows its saved summary.'],
+  refs:[[D+'55028030876187-AI-Recaps','AI recaps']]},
+ {id:'F21',n:'Supervisor listening in',v:'works',
+  now:['Listen, whisper, barge and take-over work from the monitoring pages (live since 10 Sep).','The agent is not told a supervisor is listening.','The take-over fix exists only on the live server, not in the source.'],
+  g:'Monitoring and coaching are supervisor tools; merge is disabled while an agent is being coached.',
+  d:'The agent gets a notice when a supervisor is listening in.',
+  after:['Server code saved in the source (fix 1.3).','An optional notice to the agent — your choice.'],
+  refs:[[D+'54756759398683-Call-Monitoring-Features','Call monitoring']]}
+];
+const LBL={works:'Works',partly:'Partly',broken:'Broken',missing:'Missing'};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const root=document.getElementById('fns');
+FNS.forEach(f=>{
+  const el=document.createElement('article');
+  el.className='fn'; el.dataset.v=f.v;
+  const li=a=>'<ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+  el.innerHTML='<header><span class="fid">'+f.id+'</span><h3>'+esc(f.n)+'</h3><span class="verdict '+f.v+'">'+LBL[f.v]+'</span></header>'+
+   '<div class="body"><div class="cell"><h4>Today</h4>'+li(f.now)+'</div>'+
+   '<div class="cell after"><h4>After the fix</h4>'+li(f.after)+'</div>'+
+   '<div class="cell"><h4>Genesys</h4>'+esc(f.g)+'</div>'+
+   '<div class="cell"><h4>Dialpad</h4>'+esc(f.d)+'</div></div>'+
+   (f.refs.length?'<div class="refs">'+f.refs.map(r=>'<a href="'+r[0]+'" target="_blank" rel="noopener">'+esc(r[1])+'</a>').join('')+'</div>':'');
+  root.appendChild(el);
+});
+const btns=[...document.querySelectorAll('button.f')], countEl=document.getElementById('count');
+function apply(v){
+  let n=0;
+  document.querySelectorAll('.fn').forEach(e=>{const on=v==='all'||e.dataset.v===v;e.hidden=!on;if(on)n++;});
+  btns.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===v)));
+  countEl.textContent=n+' of '+FNS.length+' functions';
+}
+btns.forEach(b=>b.addEventListener('click',()=>apply(b.dataset.filter)));
+apply('all');
+</script>
+</body>
+</html>

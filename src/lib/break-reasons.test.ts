@@ -15,16 +15,24 @@ import {
   normaliseBreakReasons,
 } from './break-reasons';
 
-test('built-ins: Break 15 min, Lunch 30 min once a day, both built_in, section name fixed', () => {
+test('built-ins: Break 15 min, Lunch 30 min once a day, Busy with no allowance, section name fixed', () => {
   assert.equal(BREAK_REASONS_SECTION, 'break_reasons');
   assert.deepEqual(BUILT_IN_REASONS.map((r) => [r.id, r.name, r.limit_minutes, r.max_per_day, r.built_in]), [
     ['break', 'Break', 15, null, true],
     ['lunch', 'Lunch', 30, 1, true],
+    /* Busy is work away from the queues, not rest: no allowance to run over
+       and no daily cap, because neither would mean anything for it. */
+    ['busy', 'Busy', null, null, true],
   ]);
+  const busy = BUILT_IN_REASONS.find((r) => r.id === 'busy')!;
+  assert.equal(busy.category, 'off_queue_work');
+  assert.equal(busy.counts_as_work, true, 'Busy is time worked, so it is not shrinkage');
+  assert.equal(busy.shrinkage, null);
+  assert.equal(busy.agent_may_pick, true, 'the chip offers it beside Break and Lunch');
   assert.deepEqual(LIMIT_RANGE, { min: 1, max: 240 });
 });
 
-test('nothing stored: the two built-ins, in order, schema_version 2', () => {
+test('nothing stored: the built-ins, in order, schema_version 2', () => {
   for (const raw of [undefined, null, {}, { reasons: 'x' }, { reasons: [] }, 'junk', 42]) {
     const out = normaliseBreakReasons(raw);
     assert.equal(out.schema_version, 2);
@@ -40,7 +48,7 @@ test('a stored built-in may be renamed and re-limited but never removed or un-bu
       { id: 'coffee', name: 'Coffee', limit_minutes: 10, max_per_day: null },
     ],
   });
-  assert.deepEqual(out.reasons.map((r) => r.id), ['break', 'lunch', 'coffee'], 'built-ins first, in their fixed order, then custom');
+  assert.deepEqual(out.reasons.map((r) => r.id), ['break', 'lunch', 'busy', 'coffee'], 'built-ins first, in their fixed order, then custom');
   const lunch = out.reasons.find((r) => r.id === 'lunch')!;
   assert.equal(lunch.name, 'Dinner');
   assert.equal(lunch.limit_minutes, 45);
@@ -98,7 +106,7 @@ test('rows without an id or a name, and duplicate ids, are dropped; names are tr
       { id: 'break', name: 'Break' }, // duplicate of the built-in: ignored the second time
     ],
   });
-  assert.deepEqual(out.reasons.map((r) => r.id), ['break', 'lunch', 'dup', 'long']);
+  assert.deepEqual(out.reasons.map((r) => r.id), ['break', 'lunch', 'busy', 'dup', 'long']);
   assert.equal(out.reasons.find((r) => r.id === 'dup')!.name, 'First', 'the first of two duplicates wins');
   assert.equal(out.reasons.find((r) => r.id === 'long')!.name.length, 50);
 });
