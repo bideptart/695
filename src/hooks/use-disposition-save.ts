@@ -2,7 +2,7 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { hasAnyAnswer, validateScriptAnswers, type ScriptAnswerProblem } from '@/lib/script-inputs';
 import { callbackRequirement } from '@/lib/campaign-callback';
-import { sipContactField } from '@/lib/ring-contact-payload';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -249,8 +249,7 @@ export const useDispositionSave = () => {
           patchSession(sessionId, { dispositionSaved: true });
           await makeCallQueueAvailable({
             queue_uuid: queueId,
-            status: 'Available',
-            state: 'Waiting',
+            ...AUTOMATIC_AVAILABILITY_REFRESH,
           });
           console.log('Queue disposition saved', queuePayload);
         } else if (isCampaignCallSession) {
@@ -360,8 +359,7 @@ export const useDispositionSave = () => {
 
                 const availabilityResponse = await makeCallQueueAvailable({
                   campaign_uuid: campaignId,
-                  status: 'Available',
-                  state: 'Waiting',
+                  ...AUTOMATIC_AVAILABILITY_REFRESH,
                   ...sipContactField(sipContact),
                 });
                 console.log('makeCallQueueAvailable response:', availabilityResponse);

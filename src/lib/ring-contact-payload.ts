@@ -33,3 +33,46 @@ export function sipContactField(sipContact: string | null | undefined): { sip_co
     const trimmed = String(sipContact ?? "").trim();
     return trimmed ? { sip_contact: trimmed } : {};
 }
+
+/**
+ * What to spread into a `makeCallQueueAvailable` body for the paths that are
+ * only refreshing a queue row after a call ends - a disposition save, a
+ * wrap-up timer expiring - not declaring the agent's availability.
+ *
+ * Bug found 30 Sep 2026: `duty` is not a stored field. campaign-api computes
+ * it fresh on every read from the `status` string on each of a person's
+ * queue-agent rows (`QueueRepository.dutyOfRow`: "Available" -> on_duty, "On
+ * Break" -> on_break). `setAgentQueueStatus` writes `status` unconditionally
+ * whenever it is sent, with no awareness that doing so can BE a duty change,
+ * and does not touch `last_status_change` - so for an agent on more than one
+ * queue a real break (which updates every row and the timestamp) correctly
+ * wins the multi-row tiebreak, but an agent whose only queue membership is
+ * one campaign has no tiebreak to win: that single row's status is their
+ * whole computed duty. Four call sites sent `status: 'Available'`
+ * unconditionally on every call-completion, with no idea that could flip
+ * someone's duty back from break/off-duty to on_duty mid-shift, with no
+ * human action in between - reported as "off-duty and on-break agents keep
+ * receiving queue calls, and are moved to on-duty automatically."
+ *
+ * None of these four call sites mean to say anything about availability -
+ * their job is saving a disposition or ending a wrap-up timer. So `status`
+ * is never sent from here, only `state`, which keeps updateData non-empty
+ * (the server 400s on an empty update) without touching duty at all -
+ * `dutyOfRow` never reads `state` except to detect "logged out", which
+ * "Waiting" never matches. The same omit-vs-send distinction as
+ * `sipContactField` above, and the same reason: the server treats "sent" and
+ * "not sent" as different claims, so a path making no claim should send
+ * neither field it has no claim about.
+ *
+ * Deliberately UNCHANGED: every call site where a human is deliberately
+ * joining or asking to ring here (handleRingThisTab, launchCampaign,
+ * runAutoJoin, the ring-claim effects) - those genuinely mean "I am
+ * available," and still send status.
+ *
+ * Does NOT fix: the underlying design debt, that duty has no field of its
+ * own and any caller can change it by accident. Recorded as debt, not fixed
+ * here - a blanket duty check inside setAgentQueueStatus would block the
+ * legitimate case of someone on break deliberately joining a campaign, and
+ * that endpoint cannot currently tell the two apart.
+ */
+export const AUTOMATIC_AVAILABILITY_REFRESH = { state: "Waiting" } as const;
