@@ -1,0 +1,47 @@
+{
+  "field": "external_transfer_scope",
+  "namedCases": [
+    {
+      "name": "nothing set anywhere",
+      "company": null,
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": null,
+        "source": "none",
+        "lockedBy": null
+      }
+    },
+    {
+      "name": "company applies",
+      "company": {
+        "apply": true,
+        "value": "X"
+      },
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": {
+          "value": "X"
+        },
+        "source": "company",
+        "lockedBy": null
+      }
+    },
+    {
+      "name": "company does not apply - no value in force",
+      "company": {
+        "apply": false,
+        "value": "X"
+      },
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": null,
+        "source": "none",
+        "lockedBy": null
+      }
+    }
+  ],
+  "gridCases": []
+}

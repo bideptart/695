@@ -1,0 +1,64 @@
+{
+  "field": "recording_on_conference",
+  "namedCases": [
+    {
+      "name": "nothing set anywhere",
+      "company": null,
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": null,
+        "source": "none",
+        "lockedBy": null
+      }
+    },
+    {
+      "name": "company applies",
+      "company": {
+        "apply": true,
+        "value": "X"
+      },
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": {
+          "value": "X"
+        },
+        "source": "company",
+        "lockedBy": null
+      }
+    },
+    {
+      "name": "company does not apply - no value in force",
+      "company": {
+        "apply": false,
+        "value": "X"
+      },
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": null,
+        "source": "none",
+        "lockedBy": null
+      }
+    },
+    {
+      "name": "company applies AND locks - both resolvers agree it is locked",
+      "company": {
+        "apply": true,
+        "locked": true,
+        "value": "C"
+      },
+      "office": null,
+      "user": null,
+      "expect": {
+        "value": {
+          "value": "C"
+        },
+        "source": "company",
+        "lockedBy": "company"
+      }
+    }
+  ],
+  "gridCases": []
+}

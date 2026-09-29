@@ -507,6 +507,84 @@ exits **3** naming both missing predecessors. Both refusals were exercised.
 `backend-patches/c10-voicemail-levels/exercise/run-switch-chain.sh` reproduces
 hops 1–3.5 independently, and `scripts/prove-deploy-chains.sh` §5 runs it.
 
+### 1a. DATED SECOND BASE — 23 September 2026, after S8-2 (`69b9ca1d`)
+
+Section 8's S8-2 deploy rewrote the live router at 12:35:45 on 23 Sep 2026
+(`MCM_RECORDING_NOTICE_ASYNC` x2, fs-xml-api restarted 12:35:56). A read-only
+copy is committed at
+`backend-patches/live-bytes-181/20260923T1330Z/opt/fs-xml-api-1.2.5/dialplan_service.py`,
+md5 `69b9ca1d144406ed910f73a1755da0c0`, 311,269 bytes. The table above is the
+**21 September base and stays as history** — nothing about it is wrong, it is
+just no longer what is on 181. This is a second, dated base for the same six
+packages, not a replacement of the first.
+
+All six packages were re-run against this base, in the documented order, each
+on the previous one's output. **Every anchor still matched exactly the
+documented number of times — all six are PIN-ONLY on this base.** No dialplan
+text S8-2 touched overlaps any of the six packages' anchors.
+
+| # | Package | Entry point | md5 before | md5 produced |
+|---|---|---|---|---|
+| 0 | — | live on 181, 23 Sep 13:30 read | — | `69b9ca1d144406ed910f73a1755da0c0` |
+| 1 | `switch/c4-office-hours-resolved` | `patch_office_hours_resolved.py <file> --apply --accept-md5 69b9ca1d...` | `69b9ca1d144406ed910f73a1755da0c0` | `bf9ddb871fb049181b7df631a59bf788` |
+| 2 | `switch/c13-open-closed-routing` | `patch_routing_options.py <file> --apply --accept-md5 bf9ddb87...` | `bf9ddb871fb049181b7df631a59bf788` | `165470a717e65155eba650f839153e5b` |
+| 3 | `switch/c14-switch-policy-parity` | `patch_switch_policy_parity.py --root <dir> --apply --accept-md5 165470a7...` | `165470a717e65155eba650f839153e5b` | `39e302a36d06c276309f4bce43464de5` |
+| **3.5** | `c10-voicemail-levels` group mailbox | `patch_fs_xml_api_group_mailbox.py --root <dir> --apply --accept-md5 39e302a3...` | `39e302a36d06c276309f4bce43464de5` | `66b01c614799065be3bc5e003bb4b804` |
+| 4 | `fs-xml-api/c12-caller-id-name` | `apply-c12-caller-id-name.py --target <file> --apply` | anchor-matched, no pin | `a3aa955c3efbe4cc899db741f6889307` |
+| 5 | `fs-xml-api/c12-room-operators` | `apply-c12-room-operators.py --target <file> --apply` | anchor-matched, no pin | `17ebc9121fc1a6817864fb111f89fbb5` |
+| **6** | **`switch/caller-id-policy`** — CA-B2/CA-Q10, new 24 Sep 2026 | `patch_caller_id_policy.py --root <dir> --apply --accept-md5 17ebc912...` | `17ebc9121fc1a6817864fb111f89fbb5` | `a4a70acb3f78c45e77a3da9b6cf5ab63` |
+
+Hop 3.5 still installs `group_mailbox.py`, md5 `5ba26a208410abab84eed735f340877c`
+(unchanged — it is a fresh file, not derived from the router's bytes). Hop 6
+installs no sibling file; it edits `dialplan_service.py` only.
+
+**Row 5's output is what is live on 181 right now.** CA-D4 (PROGRAM-BOARD)
+records Stage 3 (hops 1–5) deployed 23 Sep 14:13:19 UTC. Read read-only from
+104.194.8.181 again on 24 Sep ~06:41 UTC while building hop 6: md5 still
+`17ebc9121fc1a6817864fb111f89fbb5`, file mtime unchanged at 14:12:40 UTC 23
+Sep, process pid 4052165 started 14:13:18 UTC (18 s after the file — the
+running process serves these bytes). Nothing has moved since Stage 3.
+
+`python3 -m py_compile` passes on the router at every hop, including the final,
+fully-chained file. `scripts/prove-deploy-chains.sh` §5 now runs this base by
+default (`run-switch-chain.sh` picks the **newest** dated
+`live-bytes-181/*/opt/fs-xml-api-1.2.5/dialplan_service.py` on disk, same rule
+the script already uses for the other services; `MCM_SWITCH_LIVE_SRC` overrides
+it), applies all seven packages, then **rolls all seven back in exact reverse**
+(6 → 5 → 4 → 3.5 → 3 → 2 → 1) and asserts the file is back to `69b9ca1d`
+byte-for-byte. That run is what `LADDER RESTORED to base: yes` in
+`switch-chain.log` proves.
+
+**No new dated `live-bytes-181/` snapshot was added for the 24 Sep read.**
+`run-switch-chain.sh` picks the *newest* dated copy as its base, and 181's
+current bytes are already the hop-5 OUTPUT (Stage 3 is live) — pointing the
+ladder's base at them would make hops 1–5 permanent no-ops (marker already
+present, nothing to roll back) and silently stop exercising them. The existing
+`20260923T1330Z` (pre-Stage-3) copy stays the base so hops 1–5 keep applying
+and rolling back for real; the 24 Sep read is recorded here as prose evidence
+that 181 has not moved, not as a new snapshot directory.
+
+**Hop 6's own rule for "office/group" and "own":** `company_owns_did` (the
+same ownership test `display_number`'s `R` rule and the campaign caller-ID
+override already use — a `did_numbers` row for this company) is "office/group
+number"; `users.caller_id` — the column `build_user_dialplan` itself reads
+first, before any fallback — is "own". No `users.caller_id` on the person
+means nothing to fall back to, so the office/group check is skipped rather
+than forced; the hidden check needs no own-DID at all, since dropping the
+BLANK rule reveals whatever the number already resolved to.
+
+**A bug found and fixed doing this**: `c14`'s `--rollback` did not accept
+`--accept-md5`, unlike `c4`, `c13` and `c10`'s. Its `KNOWN_GOOD_MD5S` was a
+single hardcoded tuple, so a hop applied against ANY re-cut base (this one
+included) could never be rolled back through the patcher's own `--rollback` —
+it refused every backup whose md5 was not the original 21-Sep pin
+(`4fee6366...`), exit 3, even though the backup was exactly the file this
+patcher itself had just replaced. Fixed in
+`backend-patches/switch/c14-switch-policy-parity/patch_switch_policy_parity.py`:
+`rollback()` now takes the same `--accept-md5` escape hatch its siblings have.
+`test_patcher_contract.py` and `test_switch_policy_parity.py` (110 checks, both
+files unmodified elsewhere) still pass, exit 0.
+
 ---
 
 ## 2. `socket-api/dist/src/index.js` — the WHOLE ladder is replayed, e09 → e30
@@ -542,7 +620,7 @@ The socket-api and esl-manager ladders are therefore:
 | Service | Ladder, in deploy order |
 |---|---|
 | default-api | **e20 socket internal sender FIRST** — it mints the identity the others read |
-| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → e21 → e22 → e23 → e26 → e27 → e30 |
+| `socket-api/dist/src/index.js` | e09 → e14 **V2** → e16 → e18 → **e31** → e21 → e22 → e23 → e26 → e27 → e30 |
 | `esl-manager/lib/index.js` | e10 → e15 **V2** → e17 → e19 |
 | chat-api, default-api | e28, e29 — the two D-R2 log fixes, BEFORE the rotation |
 | default-api, tenant-api | e24, e25 — dual-secret `PrivateCallAuth`, BEFORE the rotation |
@@ -562,12 +640,22 @@ below); the ladder starts on `22228aaa`, not on the live `93518945`.
 | e14 V2 | `apply-socket-hangup-identity.sh` | `e6dcc452` | `bfaeb7a0` |
 | e16 | `apply-socket-callctl-identity.sh` | `bfaeb7a0` | `9355ece3` |
 | e18 | `apply-socket-transcript-identity.sh` | `9355ece3` | `e2df35f7` |
-| e21 | `apply-socket-internal-call-auth.sh` | `e2df35f7` | `9d2f6b7f` |
-| e22 | `apply-socket-internal-secret-source.sh` | `9d2f6b7f` | `496973a5` |
-| e23 | `apply-socket-transcribe-login.sh` | `496973a5` | `5523f251` |
-| **e26** | `apply-socket-relay-field-allowlist.sh` | `5523f251` | `4035c7bf` |
-| **e27** | `apply-socket-internal-gate-fail-closed.sh` | `4035c7bf` | `e9567674` |
-| **e30** | `apply-socket-transcribe-login-removed.sh` | `e9567674` | `c52078cf` |
+
+
+> **Twins, 24 Sep:** every socket-api ladder value has two md5s — the one on the committed **redacted** replica (259-byte placeholder for the internal secret), which is what this table prints, and the one on the **live** file. Pairs measured on 181 on 23–24 Sep: e18's output `e2df35f7` redacted = **`176612e0` live**; e31's output `1b629677` redacted = **`337429be` live** (reproduced locally on the unredacted base; e21's pin set names both). **On deploy day compare against the LIVE twin.** (A first version of this note paired the values wrongly; corrected 24 Sep 08:3x.)
+| **e31** | `apply-socket-incall-audit.sh` (24 Sep 2026) | `e2df35f7` | `1b629677` (redacted) / **`337429be` LIVE** |
+| e21 | `apply-socket-internal-call-auth.sh` | `1b629677` | `6cd81c9e` |
+| e22 | `apply-socket-internal-secret-source.sh` | `6cd81c9e` | `24b366a4` |
+| e23 | `apply-socket-transcribe-login.sh` | `24b366a4` | `0cc86c4b` |
+| **e26** | `apply-socket-relay-field-allowlist.sh` | `0cc86c4b` | `0f9a115c` |
+| **e27** | `apply-socket-internal-gate-fail-closed.sh` | `0f9a115c` | `21d8f6fa` |
+| **e30** | `apply-socket-transcribe-login-removed.sh` | `21d8f6fa` | `d349a295` |
+
+e21 through e30's md5s above moved on 24 Sep 2026 because e31 now sits between
+e18 and e21 — the edits themselves are unchanged, only what precedes them in
+the file. Every `require_md5` was re-measured for real (not derived) and the
+pre-24-Sep values are kept in each edit's `require_md5_notes` as history, not
+as accepted bases. See `backend-patches/c1-guard-dist/edits/e31_socket_incall_audit.py`.
 
 **esl-manager — `lib/index.js`.** This replica carries no secret and is not
 redacted, so these are the live md5s.

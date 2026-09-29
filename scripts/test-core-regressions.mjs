@@ -30,6 +30,17 @@ try {
   for (const name of ['product-plans-live-test.cjs', 'plan-catalogue-test.cjs', 'plan-compare-test.cjs', 'plan-parity-test.cjs', 'pricing-cards-test.cjs', 'sell-line-test.cjs', 'connect-plans-test.cjs', 'dnd-regression.test.cjs', 'person-profile-fields-test.cjs', 'recording-policy-test.cjs', 'conference-association-test.cjs', 'console-wrapup-sessions-test.cjs', 'console-live-session-groups-test.cjs', 'office-contacts-test.cjs']) {
     run(process.execPath, [join(tests, name)]);
   }
+  // CA-B6: the five supervision/recording/transfer-scope policy fields and
+  // their enforcement gate. This one has @/lib imports (settings-resolver,
+  // company-rule-flags), unlike its neighbours in the loop above, so it is
+  // bundled on its own with the alias those need.
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/supervision-recording-policy.ts', '--bundle', '--platform=node', '--format=cjs',
+    '--alias:@=./src', `--outfile=${join(tests, 'supervision-recording-policy.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'supervision-recording-policy-test.cjs'), join(tests, 'supervision-recording-policy-test.cjs'));
+  run(process.execPath, [join(tests, 'supervision-recording-policy-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

@@ -542,6 +542,23 @@ def md5_of(path):
         return hashlib.md5(fh.read()).hexdigest()
 
 
+def md5_of_text(text):
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def patched_text(original):
+    """The patched source, or SystemExit naming the anchor that moved. Only
+    used by rollback()'s CA-Q13 live-file check, to predict the md5 --apply
+    would have produced from a given (backup) source -- the same 6 edits
+    main() applies, factored out so rollback need not duplicate them."""
+    out = original
+    for old, new in EDITS:
+        if out.count(old) != 1:
+            raise SystemExit("REFUSING: anchor mismatch computing the expected live md5.")
+        out = out.replace(old, new, 1)
+    return out
+
+
 def compile_quietly(path):
     """py_compile with the .pyc sent to a temp directory.
 
@@ -652,7 +669,29 @@ def rollback(target, argv):
             "  Restoring it would put bytes nobody has checked onto the switch.\n"
             % (backup, backup_md5, ", ".join(allowed)))
         raise SystemExit(EXIT_WRONG_TARGET)
-    before = md5_of(target)
+
+    # CA-Q13: the LIVE file must still be what this patcher left behind. A
+    # foreign edit made after --apply is refused, never silently overwritten;
+    # --accept-md5 naming the live md5 is the deliberate override.
+    live_md5 = md5_of(target)
+    if live_md5 == backup_md5:
+        print("already rolled back: the live file is the backup (md5 %s). Nothing written." % live_md5)
+        return
+    accept_extra = tuple(md5 for md5 in allowed if md5 not in EXPECTED_MD5S)
+    try:
+        with io.open(backup, "r", encoding="utf-8") as fh:
+            expected_live = md5_of_text(patched_text(fh.read()))
+    except SystemExit:
+        expected_live = None
+    if live_md5 != expected_live and live_md5 not in accept_extra:
+        sys.stderr.write(
+            "ABORT: the live file is %s, not the %s this patch produced from that backup.\n"
+            "  Something else changed it after --apply; rolling back now would destroy that\n"
+            "  change. Read the file, then re-run with --accept-md5 %s if the difference is\n"
+            "  understood.\n" % (live_md5, expected_live, live_md5))
+        raise SystemExit(EXIT_WRONG_TARGET)
+
+    before = live_md5
     shutil.copy2(backup, target)
     after = md5_of(target)
     with io.open(target, "r", encoding="utf-8") as fh:
