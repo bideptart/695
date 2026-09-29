@@ -1,5 +1,6 @@
 import { SearchLine } from '@/assets/icons';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import {
   CAMPAIGN_RING_STORAGE_KEY,
   clearCampaignRingContact,
@@ -773,8 +774,13 @@ const MyCampaignListStandalone = () => {
           campaign_uuid: _id,
           status: 'Available',
           state: 'Waiting',
-          /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
-          sip_contact: sipContact,
+          /* This tab's SIP identity: the queue rings this tab, not every tab
+             of the login. launchCampaign has two callers, and only one of
+             them (handleJoinCampaign) checks isRegistered first - found
+             30 Sep, tracing all eight sip_contact send sites function by
+             function after a partial-guard report. Omit rather than send
+             empty so this call site is safe regardless of which caller. */
+          ...sipContactField(sipContact),
         });
         console.log('makeCallQueueAvailable response:', availabilityResponse);
         recordRingHere(_id);
