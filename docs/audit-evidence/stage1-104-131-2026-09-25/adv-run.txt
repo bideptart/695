@@ -1,0 +1,61 @@
+
+== A. controls on the UNPATCHED host bytes, through the real HTTP stack (proves the harness can see each hole) ==
+  ok    bare /update-user-setting: agent writes admin_scope (hole open)
+  ok    bare /logout: agent ends a colleague's sessions (hole open)
+  ok    bare list: agent receives the SCIM token hash (hole open)
+  ok    bare get company_security: agent receives it (hole open)
+
+== B. D-1 adversarial (patched) ==
+  ok    baseline: admin_scope stripped over HTTP, ringtone saved
+  ok    control: the host reader scopeFromSettings DOES read a top-level admin_scope
+  GAP   case/whitespace variants (Admin_Scope, IS_ADMIN, "admin_scope ") are NOT stripped - stored as sent
+  ok    ... but the host reader ignores them: scopeFromSettings(stored) is null
+  ok    nested admin_scope is stored nested and the reader ignores it
+  ok    __proto__ smuggling via /update-user-setting: nothing privileged reaches the stored blob
+  GAP   ... and the attempt is NOT logged (stripped list is empty, no settingsPrivilege warn)
+  ok    ... and Object.prototype is not polluted process-wide
+  ok    __proto__ smuggling via /api/user/update: nothing privileged stored
+  ok    constructor.prototype key: stored as a plain nested object, reader ignores it
+  ok    settings as a JSON STRING: admin_scope stripped, ringtone saved
+  ok    double-encoded string: privileged key does not get through
+  GAP   ... but the person's own settings are replaced by {} (a malformed save wipes the blob)
+  ok    urlencoded body (the host also mounts urlencoded): admin_scope stripped
+  GAP   a scope ALREADY planted before D-1 (no granted_by) is preserved by every later save
+  ok    key "Settings" (case variant of the column) is refused by the host validator
+
+== C. logout gate adversarial (patched) ==
+  ok    baseline: agent -> colleague 403, nobody signed out
+  ok    own uuid with surrounding whitespace: allowed, acts on self only
+  ok    own uuid in UPPER case: refused 403 (fail closed; a false refusal, not a bypass)
+  ok    colleague uuid in UPPER case by an agent: 403
+  ok    user_uuid as an array: refused by the host validator 422
+  ok    type single with a colleague's device id but own uuid: the destroy is scoped to the caller
+  ok    owner -> other company uuid in UPPER case (MySQL ci lookup): 403
+  ok    control: owner -> colleague in own company 200
+  ok    users.role says ADMIN but the resolver says AGENT: 403 (resolver wins)
+  ok    manager -> colleague: 403
+  GAP   users.role = "GLOBAL" (free text, resolver says AGENT) ends sessions in ANOTHER company: 200
+  ok    resolver throws: 403 (fail closed)
+
+== D. read guard adversarial (patched; tenant-api's real controller behind it) ==
+  ok    get section " company_security" by an agent: no secret returned (status 403)
+  ok    get section "company_security\n" by an agent: no secret returned (status 403)
+  ok    get section "COMPANY_SECURITY" by an agent: no secret returned (status 400)
+  ok    get section "Company_Security" by an agent: no secret returned (status 400)
+  ok    get section "company_security\u0000" by an agent: no secret returned (status 400)
+  ok    get section "company_security " by an agent: no secret returned (status 403)
+  ok    section as an array: 403 at the guard
+  ok    history via urlencoded body: 403
+  ok    list with a section in the body: still redacted to idle_timeout
+  ok    policy (real tenant-api shape): company_security reduced to idle_timeout
+  ok    policy: rules summary carries no secret
+  ok    control: desk_phones admin_password still redacted by tenant-api for an agent
+  GAP   a MANAGER (not the owner) receives the full company_security incl. the SCIM token hash
+  GAP   ... and via get
+  ok    resolver throws for the owner: list redacted (fail closed), not a 500
+  ok    resolver throws for the owner: get company_security 403
+  GAP   if tenant-api ever returns sections as an ARRAY, redaction fails OPEN (secret passes through)
+  ok    company_security stored as a JSON STRING: still redacted
+  ok    save with an upper-case section: never reaches a write (tenant-api refuses a non-admin first)
+
+43 holds, 8 gaps demonstrated, 0 unexpected
