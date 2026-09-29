@@ -71,6 +71,28 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       ],
     },
     {
+      // Teams is inbox-api backed like Inboxes; free on every plan.
+      key: 'admin-settings.teams',
+      id: 'teams',
+      title: 'Teams',
+      type: 'accordion',
+      value: 'teams',
+      icon: 'UsersIcon',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Teams', path: '/teams', icon: 'UsersIcon', enabled: true },
+        {
+          // extraActiveTab keeps this lit through new / edit / members.
+          title: 'New Team',
+          path: '/teams/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/teams/new'],
+          enabled: true,
+        },
+      ],
+    },
+    {
       /* Company-wide phone rules used to sit under Phone System, so an admin
          looking for company settings found a name and a list of locations and
          concluded there were none. Established systems keep organisation
@@ -418,6 +440,45 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
 
+    {
+      key: 'admin-settings.broadcasting',
+      id: 'broadcasting',
+      title: 'Broadcasting',
+      icon: 'SoundWave',
+      type: 'accordion',
+      value: 'broadcasting',
+      visible: true,
+      enabled: true,
+      children: [
+        {
+          key: 'admin-settings.broadcasting.rcs',
+          id: 'broadcasting_rcs',
+          title: 'RCS',
+          path: '/admin-settings/broadcasting/send-sms',
+          icon: 'MessageLine',
+          extraActiveTab: [
+            '/admin-settings/broadcasting/rcs-brands',
+            '/admin-settings/broadcasting/templates',
+            '/admin-settings/broadcasting/delivery',
+            '/admin-settings/broadcasting/schedule',
+          ],
+          enabled: true,
+        },
+        {
+          key: 'admin-settings.broadcasting.cascade',
+          id: 'broadcasting_cascade',
+          title: 'Cascade',
+          path: '/admin-settings/broadcast/cascade',
+          icon: 'SoundWave',
+          enabled: true,
+        },
+        // These three need the templates screens, which are not ported yet.
+        // Shown disabled rather than linking to a route that does not exist.
+        { id: 'broadcasting_sms', title: 'SMS', icon: 'SMSLogIcon', path: '', enabled: false },
+        { id: 'broadcasting_whatsapp', title: 'WhatsApp', icon: 'WhatsappIcon', path: '', enabled: false },
+        { id: 'broadcasting_email', title: 'Email', icon: 'MessageLine', path: '', enabled: false },
+      ],
+    },
     {
       key: 'admin-settings.calling_rates',
       id: 'calling_rates',

@@ -326,6 +326,15 @@ const CreateInboxStep = lazy(() => import('@/pages/channels/inboxes/create-inbox
 const AddAgentsStep = lazy(() => import('@/pages/channels/inboxes/add-agents-step'));
 const InboxDoneStep = lazy(() => import('@/pages/channels/inboxes/done-step'));
 
+const Teams = lazy(() => import('@/pages/teams'));
+const CreateTeam = lazy(() => import('@/pages/teams/create-team'));
+const EditTeam = lazy(() => import('@/pages/teams/edit-team'));
+const TeamMembersPage = lazy(() => import('@/pages/teams/team-members'));
+const RcsBroadcast = lazy(() => import('@/pages/admin-settings/broadcast/rcs'));
+const CascadeCampaignsPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/campaigns-page'));
+const CascadeBuilderPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/builder-page'));
+const CSATSurveyPage = lazy(() => import('@/pages/survey/CSATSurveyPage').then(m => ({ default: m.CSATSurveyPage })));
+
 export const router = createBrowserRouter([
   {
     // Composio OAuth popup lands here after a successful connection. Must be
@@ -564,6 +573,19 @@ export const router = createBrowserRouter([
               { path: ':inboxId/done', id: 'inboxes-done', element: <InboxDoneStep /> },
             ],
           },
+        ],
+      },
+      {
+        // Teams is inbox-api backed like Inboxes; free on every plan, so no
+        // feature guard. Same AdminHubShell chrome as channels.
+        path: 'teams',
+        id: 'teams',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Teams /> },
+          { path: 'new', id: 'teams-new', element: <CreateTeam /> },
+          { path: ':teamId/edit', id: 'teams-edit', element: <EditTeam /> },
+          { path: ':teamId/members', id: 'teams-members', element: <TeamMembersPage /> },
         ],
       },
       {
@@ -1806,6 +1828,38 @@ export const router = createBrowserRouter([
             ],
           },
           {
+            // Cascade keeps real sub-routes because the builder is a full
+            // standalone page, not a secondary-sidebar section.
+            path: 'broadcast',
+            children: [
+              {
+                // Old bookmarks: superseded by the broadcasting/* tabs below.
+                path: 'rcs',
+                element: <Navigate to="/admin-settings/broadcasting/send-sms?channel=rcs" replace />,
+              },
+              {
+                path: 'cascade',
+                children: [
+                  { index: true, element: <ProtectedRoute element={<CascadeCampaignsPage />} guard={{ adminOnly: true }} /> },
+                  { path: 'new', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                  { path: ':campaignId/edit', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                ],
+              },
+            ],
+          },
+          {
+            // Five real routes all rendering the same RcsBroadcast shell; it
+            // reads its active tab from the path, so a refresh stays put.
+            path: 'broadcasting',
+            children: [
+              { path: 'send-sms', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'rcs-brands', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'templates', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'delivery', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'schedule', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+            ],
+          },
+          {
             path: 'calling-rates',
             id: 'calling-rates',
             children: [
@@ -2375,6 +2429,12 @@ export const router = createBrowserRouter([
       </SocketEventsProvider>
     ),
     id: 'video-meet',
+  },
+  {
+    // Public CSAT response page - deliberately outside the app shell.
+    path: 'survey/responses/:conversationId',
+    element: <CSATSurveyPage />,
+    id: 'csat-survey',
   },
   {
     path: '*',
