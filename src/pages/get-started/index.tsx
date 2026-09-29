@@ -66,6 +66,7 @@ import {
   countdownLabel,
   detailsProblems,
   existsReason,
+  fieldProblem,
   identifyCheckPayload,
   identifyProblem,
   isGateStep,
@@ -206,9 +207,45 @@ const GetStarted = () => {
   const [step, setStepRaw] = useState<StartStep>(saved ? resumeStep({ ...saved, step: stepParam || saved.step }) : 'welcome');
   const [form, setForm] = useState<AccountForm>(saved?.form ? { ...EMPTY_FORM, ...saved.form } : EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AccountField, string>>>({});
-  const set = <K extends keyof AccountForm>(key: K, value: AccountForm[K]) => {
-    setForm((f) => ({ ...f, [key]: value }));
-    setFieldErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+  const formRef = useRef(form);
+  formRef.current = form;
+  /* Phone is auto-filled with the dialling code, so live checks wait until
+     the person has focused that box. Other fields validate after typing. */
+  const touchedFields = useRef<Partial<Record<AccountField, boolean>>>({});
+  const fieldValidateTimers = useRef<Partial<Record<AccountField, ReturnType<typeof setTimeout>>>>({});
+  useEffect(() => () => {
+    Object.values(fieldValidateTimers.current).forEach((id) => id && clearTimeout(id));
+  }, []);
+  const set = <K extends keyof AccountForm>(
+    key: K,
+    value: AccountForm[K],
+    opts?: { live?: boolean },
+  ) => {
+    const field = key as AccountField;
+    setForm((f) => {
+      const next = { ...f, [key]: value };
+      formRef.current = next;
+      return next;
+    });
+    /* Clear the old error immediately so it does not stick while they type. */
+    setFieldErrors((e) => (e[field] ? { ...e, [field]: undefined } : e));
+    const prior = fieldValidateTimers.current[field];
+    if (prior) clearTimeout(prior);
+    /* Programmatic fills (country → dialling code) and untouched phone skip live checks. */
+    const allowLive =
+      opts?.live !== false && (field !== 'phone' || Boolean(touchedFields.current.phone));
+    if (!allowLive) return;
+    fieldValidateTimers.current[field] = setTimeout(() => {
+      const msg = fieldProblem(formRef.current, field, { requirePresence: false });
+      setFieldErrors((e) => {
+        if (!msg && !e[field]) return e;
+        if (msg === e[field]) return e;
+        return { ...e, [field]: msg || undefined };
+      });
+    }, 800);
+  };
+  const touchField = (field: AccountField) => {
+    touchedFields.current[field] = true;
   };
   const [captchaToken, setCaptchaToken] = useState('');
   /* A human-check token is single-use at the verifier and dies after five
@@ -354,14 +391,15 @@ const GetStarted = () => {
     const oldCode = Country.getCountryByCode(prevCountry.current)?.phonecode;
     const newCode = Country.getCountryByCode(form.company_country)?.phonecode;
     prevCountry.current = form.company_country;
-    if (changed || !form.timezone) set('timezone', zones[0]?.zoneName || '');
+    if (changed || !form.timezone) set('timezone', zones[0]?.zoneName || '', { live: false });
     if (changed) {
       /* A restored form keeps its state and city; only a real change clears them. */
-      set('company_state', '');
-      set('company_city', '');
+      set('company_state', '', { live: false });
+      set('company_city', '', { live: false });
     }
-    /* The dialling code is filled in and follows the country; typed digits are kept. */
-    set('phone', phoneWithPrefix(form.phone, changed ? oldCode : newCode, newCode));
+    /* The dialling code is filled in and follows the country; typed digits are kept.
+       Do not live-validate: the prefix alone is shorter than a real mobile. */
+    set('phone', phoneWithPrefix(form.phone, changed ? oldCode : newCode, newCode), { live: false });
   }, [form.company_country]);
   const phoneCode = Country.getCountryByCode(form.company_country)?.phonecode;
 
@@ -1130,7 +1168,7 @@ const GetStarted = () => {
             </div>
             <div className="gs-grid2">
               <label className="gs-field"><span>First name</span><input name="gs-first_name" className={fieldClass('first_name')} value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />{fieldErr('first_name')}</label>
-              <label className="gs-field"><span>Last name</span><input name="gs-last_name" className="mcm-field" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" /></label>
+              <label className="gs-field"><span>Last name</span><input name="gs-last_name" className={fieldClass('last_name')} value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" />{fieldErr('last_name')}</label>
             </div>
             <label className="gs-field"><span>Company name</span><input name="gs-company_name" className={fieldClass('company_name')} value={form.company_name} onChange={(e) => { set('company_name', e.target.value); setCompanyHint(''); }} autoComplete="organization" />{fieldErr('company_name') || (companyHint ? <small className="gs-hint">{companyHint}</small> : null)}</label>
             <div className="gs-grid2">
@@ -1139,7 +1177,7 @@ const GetStarted = () => {
                   {countries.map((c) => <option key={c.isoCode} value={c.isoCode}>{c.name}</option>)}
                 </select>
               </label>
-              <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
+              <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onFocus={() => touchField('phone')} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
             </div>
             <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
             <div className="gs-actions">
@@ -1165,10 +1203,23 @@ const GetStarted = () => {
                 {fieldErr('company_state')}
               </label>
               <label className="gs-field"><span>City</span>
-                <select name="gs-company_city" className="mcm-field" value={form.company_city} onChange={(e) => set('company_city', e.target.value)} disabled={!form.company_state}>
-                  <option value="">{!form.company_state ? 'Choose a state first' : cities.length ? 'Choose' : 'Not needed'}</option>
-                  {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                </select>
+                {cities.length ? (
+                  <select name="gs-company_city" className={fieldClass('company_city')} value={form.company_city} onChange={(e) => set('company_city', e.target.value)} disabled={!form.company_state}>
+                    <option value="">{!form.company_state ? 'Choose a state first' : 'Choose'}</option>
+                    {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    name="gs-company_city"
+                    className={fieldClass('company_city')}
+                    value={form.company_city}
+                    onChange={(e) => set('company_city', e.target.value)}
+                    disabled={!form.company_state}
+                    placeholder={!form.company_state ? 'Choose a state first' : 'City'}
+                    autoComplete="address-level2"
+                  />
+                )}
+                {fieldErr('company_city')}
               </label>
               <label className="gs-field"><span>Postal code</span><input name="gs-company_postal_code" className={fieldClass('company_postal_code', 'num')} value={form.company_postal_code} onChange={(e) => set('company_postal_code', e.target.value)} autoComplete="postal-code" />{fieldErr('company_postal_code')}</label>
             </div>
