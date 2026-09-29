@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Auditor CLI for the developer dashboard.
+  devdash status <ID> <STATUS> --by NAME [--note TEXT]   move a work item (OPEN CLAIMED TESTED CONFIRMED MERGED DEPLOYED "LIVE VERIFIED")
+  devdash add <ID> <module> <P0|P1|P2> <title> [--todo T] [--proof P]
+  devdash import-audit <audit_dir> <YYYY-MM-DD>           add a new audit snapshot (module scores)
+  devdash sync                                             read the repos now
+  devdash due <ID> <YYYY-MM-DD|none>                      set or clear a planned due date
+  devdash list [STATUS]"""
+import json,os,sys,datetime,argparse,glob,urllib.request
+DATA=os.environ.get("DEVDASH_DATA","/var/lib/mcm-devdash"); ST=os.path.join(DATA,"state.json")
+STAT=["OPEN","CLAIMED","TESTED","CONFIRMED","MERGED","DEPLOYED","LIVE VERIFIED"]
+def load(): return json.load(open(ST))
+def save(s):
+    s["rev"]=s.get("rev",0)+1; json.dump(s,open(ST+".tmp","w")); os.replace(ST+".tmp",ST)
+now=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+ap=argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("args",nargs="*"); ap.add_argument("--by"); ap.add_argument("--note",default=""); ap.add_argument("--todo",default=""); ap.add_argument("--proof",default="")
+a=ap.parse_args(); s=load() if a.cmd!="sync" else None
+if a.cmd=="status":
+    i,st=a.args[0],a.args[1].upper()
+    assert st in STAT, "status must be one of "+", ".join(STAT)
+    assert a.by, "--by is required"
+    it=s["items"][i]; it["status"]=st; it["history"].append(dict(at=now(),status=st,by=a.by,note=a.note))
+    s["events"].append(dict(at=now(),type="status",id=i,text=f"{a.by} set {i} to {st}"+(f": {a.note}" if a.note else ""))); save(s); print(i,"->",st)
+elif a.cmd=="add":
+    i,m,p,t=a.args[:4]; assert i not in s["items"]
+    s["items"][i]=dict(id=i,module=m,priority=p,title=t,todo=a.todo,proof=a.proof,status="OPEN",note=a.note,history=[dict(at=now(),status="OPEN",by=a.by or "auditor",note=a.note)])
+    save(s); print("added",i)
+elif a.cmd=="import-audit":
+    d,date=a.args; MODS=[]
+    def mod(key,name,ready,purpose,readywhy,short,rows,p0,p1,group="product"):
+        MODS.append(dict(key=key,name=name,ready=ready,purpose=purpose,why=readywhy,short=short,group=group,p0=p0,p1=p1,features=[dict(name=r[0],fe=r[1],be=r[2],w=r[3],state=r[4],missing=r[5],change=r[6] if len(r)>6 else "") for r in rows]))
+    for f in sorted(glob.glob(os.path.join(d,"g*.py"))): exec(open(f).read(),{"mod":mod,"N":None})
+    sec=[]
+    if os.path.exists(os.path.join(d,"sec_findings.py")):
+        ns={}; exec(open(os.path.join(d,"sec_findings.py")).read(),ns); sec=[dict(sev=x[0],title=x[1],detail=x[2],change=x[3],fix=x[4]) for x in ns["SEC"]]
+    prev={m["key"]:m for m in s["audits"][-1]["modules"]}
+    for k,m in prev.items():
+        if k not in {x["key"] for x in MODS}: MODS.append(m)
+    A=dict(date=date,modules=MODS,security=sec or s["audits"][-1].get("security",[]))
+    for extra,key in (("inventory.json","inventory"),("apimap.json","apimap")):
+        p=os.path.join(d,extra)
+        if os.path.exists(p): A[key]=json.load(open(p))
+    s["audits"].append(A)
+    s["events"].append(dict(at=now(),type="audit",text=f"New audit {date} imported ({len(MODS)} modules)")); save(s); print("imported",date,len(MODS))
+elif a.cmd=="due":
+    i,d=a.args; it=s["items"][i]
+    if d=="none": it.pop("due",None)
+    else: datetime.date.fromisoformat(d); it["due"]=d
+    s["events"].append(dict(at=now(),type="due",id=i,text=f"Due date for {i} set to {d}")); save(s); print(i,"due",d)
+elif a.cmd=="list":
+    for i,it in s["items"].items():
+        if not a.args or it["status"]==a.args[0].upper(): print(f'{i:6} {it["status"]:13} {it["priority"]} {it["module"]:8} {it["title"]}')
+elif a.cmd=="sync":
+    r=urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8973/sync",method="POST"),timeout=600); print(r.read().decode())
+else: print(__doc__)
