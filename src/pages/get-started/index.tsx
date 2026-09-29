@@ -21,6 +21,7 @@ import {
   signup,
   signupOnTrial,
   resumeSignupPayment,
+  putSignupDraft,
   validateAccountQuiet,
   verifyOtpQuiet,
 } from '@/services/api';
@@ -121,6 +122,11 @@ import {
   INCOMPLETE_SIGNUP_STORAGE_KEY,
   parseIncompleteSignup,
   readIncompleteSignupPayload,
+  SIGNUP_DRAFT_TOKEN_KEY,
+  buildSignupDraftBody,
+  formFromSignupDraft,
+  readSignupDraftFromVerify,
+  type SignupDraftView,
 } from '@/lib/get-started-flow';
 import './get-started.css';
 
@@ -252,6 +258,31 @@ const clearIncompleteSignup = () => {
   }
 };
 
+const readStoredDraftToken = (): string => {
+  try {
+    return String(sessionStorage.getItem(SIGNUP_DRAFT_TOKEN_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+};
+
+const saveDraftToken = (token: string) => {
+  try {
+    if (token) sessionStorage.setItem(SIGNUP_DRAFT_TOKEN_KEY, token);
+    else sessionStorage.removeItem(SIGNUP_DRAFT_TOKEN_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
+const clearDraftToken = () => {
+  try {
+    sessionStorage.removeItem(SIGNUP_DRAFT_TOKEN_KEY);
+  } catch {
+    /* private mode */
+  }
+};
+
 /** Put the cursor in a form field by name, once the screen has drawn it. */
 const focusField = (name: string, mode: 'plain' | 'select' | 'end' = 'plain') =>
   window.setTimeout(() => {
@@ -281,11 +312,15 @@ const GetStarted = () => {
      Incomplete unpaid signup resumes on payment with the plan already chosen. */
   const resumeAfterPricing = Boolean(planIdParam && (pricingHandoff || saved?.verifiedEmail));
   const identityHandoff = pricingHandoff || googleHandoff;
-  const linkPath: StartPath = params.has('isTrial')
-    ? pathFromParams(params.get('isTrial'))
-    : storedIncomplete?.is_trial
-      ? 'trial'
-      : saved?.path || 'buy';
+  const [resumedPath, setResumedPath] = useState<StartPath | null>(null);
+  const [draftToken, setDraftToken] = useState(() => readStoredDraftToken());
+  const linkPath: StartPath = resumedPath
+    ? resumedPath
+    : params.has('isTrial')
+      ? pathFromParams(params.get('isTrial'))
+      : storedIncomplete?.is_trial
+        ? 'trial'
+        : saved?.path || 'buy';
 
   const { data: plans = [], isPending: plansPending } = useGetPlans();
   /* Every plan the super-admin publishes with a real price is sellable here;
@@ -419,6 +454,8 @@ const GetStarted = () => {
   /** Jump straight to payment with the existing incomplete account + plan. */
   const applyIncompleteResume = (inc: IncompleteSignupResume, note?: string) => {
     saveIncompleteSignup(inc);
+    clearDraftToken();
+    setDraftToken('');
     setIncompleteResume(inc);
     setForm(formFromIncompleteSignup(inc));
     setPlanUuid(inc.plan_uuid);
@@ -449,6 +486,25 @@ const GetStarted = () => {
       type: 'error',
     });
     setStep('payment');
+  };
+
+  /** Restore mid-funnel progress from a server draft after OTP on this or another device. */
+  const applySignupDraft = (draft: SignupDraftView, email: string, token: string) => {
+    if (token) {
+      saveDraftToken(token);
+      setDraftToken(token);
+    }
+    setVerifiedEmail(email);
+    setResumedPath(draft.path);
+    setForm(formFromSignupDraft(draft, email));
+    if (draft.payload?.planUuid) setPlanUuid(String(draft.payload.planUuid));
+    if (draft.payload?.cycle) setCycle(String(draft.payload.cycle) as BillingCycle);
+    if (draft.payload?.seats) setSeats(Number(draft.payload.seats) || 1);
+    if (draft.payload?.team && typeof draft.payload.team === 'object') {
+      setTeam((t) => ({ ...t, ...draft.payload.team }));
+    }
+    const next = safeStep(draft.step, { verifiedEmail: email });
+    setStep(next);
   };
 
   /* Back or Forward changed the address: show the step it names, or the
@@ -502,12 +558,39 @@ const GetStarted = () => {
       /* storage unavailable: the flow still works, it just cannot survive a reload */
     }
   }, [step, path, form, planUuid, plan, cycle, seats, team, verifiedEmail, result]);
+
+  /* Cross-device draft: after OTP, push step/form to the server (debounced). */
+  useEffect(() => {
+    if (!draftToken || !verifiedEmail) return;
+    if (isGateStep(step) || step === 'welcome' || step === 'exists' || step === 'creating' || step === 'number' || step === 'done') return;
+    if (incompleteResume) return;
+    const handle = window.setTimeout(() => {
+      void putSignupDraft(
+        buildSignupDraftBody({
+          draftToken,
+          step,
+          path,
+          form,
+          planUuid: plan?.uuid || planUuid,
+          cycle,
+          seats,
+          team,
+        }),
+      ).catch(() => {
+        /* draft sync is best-effort; local sessionStorage still works */
+      });
+    }, 600);
+    return () => window.clearTimeout(handle);
+  }, [draftToken, verifiedEmail, step, path, form, planUuid, plan, cycle, seats, team, incompleteResume]);
+
   const leaveForLogin = () => {
     try {
       sessionStorage.removeItem(FLOW_STORAGE_KEY);
     } catch {
       /* nothing to clear */
     }
+    clearDraftToken();
+    setDraftToken('');
     toast.dismiss();
     navigate('/', { state: { email: form.email.trim() } });
   };
@@ -754,11 +837,31 @@ const GetStarted = () => {
 
   const { mutate: verify, isPending: verifying } = useMutation({
     mutationFn: verifyOtpQuiet,
-    onSuccess: () => {
-      /* The email is proved. The pop-up closes and the rest of the sign-up
-         begins - nothing but the email was asked for up to this point. */
-      setVerifiedEmail(form.email.trim());
-      continueAfterIdentity({ email: form.email.trim() });
+    onSuccess: (response: any) => {
+      const email = form.email.trim();
+      const { draftToken: nextToken, draft, incomplete } = readSignupDraftFromVerify(response);
+      if (incomplete) {
+        applyIncompleteResume(incomplete);
+        return;
+      }
+      if (nextToken) {
+        saveDraftToken(nextToken);
+        setDraftToken(nextToken);
+      }
+      /* Cross-device / returning visitor: restore the saved mid-funnel step. */
+      if (draft) {
+        applySignupDraft(draft, email, nextToken);
+        return;
+      }
+      /* Email proved. If a plan is already chosen (link or prior handoff), continue
+         the form — do not bounce them through pricing again. */
+      setVerifiedEmail(email);
+      const alreadyHasPlan = Boolean(planIdParam || planUuid || plan?.uuid || saved?.planUuid);
+      if (alreadyHasPlan) {
+        setStep(stepAfterPlanPicked());
+        return;
+      }
+      continueAfterIdentity({ email });
     },
     onError: (error: any) => {
       setOtpError(otpErrorText(errorText(error, 'That code did not match.')));
@@ -821,6 +924,8 @@ const GetStarted = () => {
     }
     clearIncompleteSignup();
     setIncompleteResume(null);
+    clearDraftToken();
+    setDraftToken('');
     try {
       localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
     } catch {

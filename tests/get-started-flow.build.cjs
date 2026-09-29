@@ -35,12 +35,14 @@ __export(get_started_flow_exports, {
   RAIL_LABELS: () => RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS: () => RESEND_COOLDOWN_SECONDS,
   SIGNUP_CYCLES: () => SIGNUP_CYCLES,
+  SIGNUP_DRAFT_TOKEN_KEY: () => SIGNUP_DRAFT_TOKEN_KEY,
   SIGNUP_NUMBER_COUNTRIES: () => SIGNUP_NUMBER_COUNTRIES,
   SIGNUP_NUMBER_COUNTRY_FALLBACK: () => SIGNUP_NUMBER_COUNTRY_FALLBACK,
   accountCheckPayload: () => accountCheckPayload,
   accountProblems: () => accountProblems,
   accountServerError: () => accountServerError,
   addressProblems: () => addressProblems,
+  buildSignupDraftBody: () => buildSignupDraftBody,
   buyNumberPayload: () => buyNumberPayload,
   buyNumberProblems: () => buyNumberProblems,
   choosePlan: () => choosePlan,
@@ -54,6 +56,7 @@ __export(get_started_flow_exports, {
   emailLooksValid: () => emailLooksValid,
   existsReason: () => existsReason,
   formFromIncompleteSignup: () => formFromIncompleteSignup,
+  formFromSignupDraft: () => formFromSignupDraft,
   identifyCheckPayload: () => identifyCheckPayload,
   identifyProblem: () => identifyProblem,
   isFreePlan: () => isFreePlan,
@@ -75,6 +78,7 @@ __export(get_started_flow_exports, {
   parseGoogleSignupHandoff: () => parseGoogleSignupHandoff,
   parseIncompleteSignup: () => parseIncompleteSignup,
   parsePricingHandoff: () => parsePricingHandoff,
+  parseSignupDraft: () => parseSignupDraft,
   passwordProblems: () => passwordProblems,
   pathFromParams: () => pathFromParams,
   phonePlaceholder: () => phonePlaceholder,
@@ -88,6 +92,7 @@ __export(get_started_flow_exports, {
   provisionState: () => provisionState,
   railIndexFor: () => railIndexFor,
   readIncompleteSignupPayload: () => readIncompleteSignupPayload,
+  readSignupDraftFromVerify: () => readSignupDraftFromVerify,
   requestErrorText: () => requestErrorText,
   resolveGoogleSignupHandoff: () => resolveGoogleSignupHandoff,
   restoreFlow: () => restoreFlow,
@@ -225,6 +230,60 @@ var formFromIncompleteSignup = (inc) => ({
   company_postal_code: inc.company_postal_code,
   timezone: ""
 });
+var SIGNUP_DRAFT_TOKEN_KEY = "gs_draft_token";
+var parseSignupDraft = (raw) => {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw;
+  const step = String(o.step || "").trim();
+  const path = String(o.path || "").trim();
+  if (!["account", "company", "team", "plan", "payment"].includes(step)) return null;
+  if (!["buy", "trial", "free"].includes(path)) return null;
+  const payload = o.payload && typeof o.payload === "object" ? o.payload : {};
+  return {
+    step,
+    path,
+    payload,
+    expires_at: o.expires_at ? String(o.expires_at) : void 0,
+    updated_at: o.updated_at ? String(o.updated_at) : void 0
+  };
+};
+var readSignupDraftFromVerify = (response) => {
+  const res = response;
+  const result = res?.data?.result ?? res?.result ?? res?.data?.data?.result ?? {};
+  const incomplete = result?.signup_payment_incomplete || result?.code === "SIGNUP_PAYMENT_INCOMPLETE" ? parseIncompleteSignup(result) : readIncompleteSignupPayload(response);
+  const draftToken = String(result?.draft_token || "").trim();
+  const draft = parseSignupDraft(result?.signup_draft);
+  return { draftToken, draft, incomplete };
+};
+var buildSignupDraftBody = (opts) => ({
+  draft_token: opts.draftToken,
+  step: opts.step,
+  path: opts.path,
+  payload: {
+    form: { ...opts.form, password: "" },
+    planUuid: opts.planUuid,
+    cycle: opts.cycle,
+    seats: opts.seats,
+    team: opts.team
+  }
+});
+var formFromSignupDraft = (draft, emailFallback = "") => {
+  const f = draft.payload?.form || {};
+  return {
+    first_name: String(f.first_name || ""),
+    last_name: String(f.last_name || ""),
+    email: String(f.email || emailFallback || ""),
+    phone: String(f.phone || ""),
+    company_name: String(f.company_name || ""),
+    password: "",
+    company_country: String(f.company_country || ""),
+    company_state: String(f.company_state || ""),
+    company_city: String(f.company_city || ""),
+    company_address: String(f.company_address || ""),
+    company_postal_code: String(f.company_postal_code || ""),
+    timezone: String(f.timezone || "")
+  };
+};
 var stepsFor = (path, options = {}) => path === "trial" ? (
   /* A card is asked for before the trial starts (saved, not charged) so the
      plan carries on by itself when the trial ends - the shape most paid
@@ -692,12 +751,14 @@ var requestErrorText = (input) => {
   RAIL_LABELS,
   RESEND_COOLDOWN_SECONDS,
   SIGNUP_CYCLES,
+  SIGNUP_DRAFT_TOKEN_KEY,
   SIGNUP_NUMBER_COUNTRIES,
   SIGNUP_NUMBER_COUNTRY_FALLBACK,
   accountCheckPayload,
   accountProblems,
   accountServerError,
   addressProblems,
+  buildSignupDraftBody,
   buyNumberPayload,
   buyNumberProblems,
   choosePlan,
@@ -711,6 +772,7 @@ var requestErrorText = (input) => {
   emailLooksValid,
   existsReason,
   formFromIncompleteSignup,
+  formFromSignupDraft,
   identifyCheckPayload,
   identifyProblem,
   isFreePlan,
@@ -732,6 +794,7 @@ var requestErrorText = (input) => {
   parseGoogleSignupHandoff,
   parseIncompleteSignup,
   parsePricingHandoff,
+  parseSignupDraft,
   passwordProblems,
   pathFromParams,
   phonePlaceholder,
@@ -745,6 +808,7 @@ var requestErrorText = (input) => {
   provisionState,
   railIndexFor,
   readIncompleteSignupPayload,
+  readSignupDraftFromVerify,
   requestErrorText,
   resolveGoogleSignupHandoff,
   restoreFlow,
