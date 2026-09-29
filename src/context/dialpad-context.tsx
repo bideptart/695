@@ -1825,6 +1825,25 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             // Allow a later SIP end/failure or pagehide signal to retry when
             // the server did not confirm that it handled the hangup.
             serverHangupRequestedRef.current.delete(sipCallId);
+            return;
+          }
+
+          // The switch may successfully end a channel without JsSIP receiving
+          // a final BYE (for example after a merge, transport loss, or a stale
+          // browser dialog). The server response is authoritative: remove the
+          // call from the live UI immediately so the surviving call becomes
+          // the active card instead of leaving the ended caller on screen.
+          if (result?.ended === true) {
+            patchSession(sessionId, {
+              status: 'ended',
+              isOnHold: false,
+              isMuted: false,
+              isRecording: false,
+              endedAt: Date.now(),
+              cause: 'NORMAL_CLEARING',
+              eventOriginator: 'local',
+            });
+            stopIncomingRingtone(sessionId);
           }
         })
         .catch(() => {
@@ -1834,7 +1853,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     } catch {
       serverHangupRequestedRef.current.delete(sipCallId);
     }
-  }, []);
+  }, [patchSession, stopIncomingRingtone]);
 
   const hangupLiveSessions = useCallback(() => {
     Object.entries(sessionsStateRef.current).forEach(([sessionId, sessionState]) => {
