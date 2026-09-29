@@ -34,3 +34,19 @@ test('undefined is omitted (the softphone has never registered yet)', () => {
 test('null is omitted', () => {
   assert.deepEqual(sipContactField(null), {});
 });
+
+test('CONTROL: whitespace-only is OMITTED too, not sent as a value that trims to empty', () => {
+  // Found by an independent reviewer: a bare `sipContact ? ... : {}` truthiness
+  // check treats '   ' as truthy and lets it through, but the server does
+  // sip_contact.trim().slice(0,200) - so a whitespace value writes an
+  // effectively-empty ring_contact through the guard meant to stop exactly that.
+  const result = sipContactField('   ');
+  assert.deepEqual(result, {});
+  assert.equal('sip_contact' in result, false);
+});
+
+test('a value with real content but incidental leading/trailing whitespace is trimmed, not rejected', () => {
+  assert.deepEqual(sipContactField('  sip:abc@x.invalid;transport=ws  '), {
+    sip_contact: 'sip:abc@x.invalid;transport=ws',
+  });
+});
