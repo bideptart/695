@@ -477,6 +477,9 @@ interface SocketEventsType {
   threadsManager: Array<any>;
   setThreadsManager: any;
   typingList: any;
+  // Per-conversation 'the contact is typing' flags, keyed by chat id.
+  // Populated by a 'contact-typing' socket event - see the note in the chat port.
+  contactTypingList: Record<string, boolean>;
   chatPageList: any;
   isFetchingMessages: any;
   hasMessagesTopNextPage: any;
@@ -687,6 +690,7 @@ export const SocketEvents = createContext<SocketEventsType>({
   threadsManager: [],
   setThreadsManager: () => void 0,
   typingList: {},
+  contactTypingList: {},
   chatPageList: {},
   isFetchingMessages: {},
   hasMessagesTopNextPage: {},
@@ -869,6 +873,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const [notesList, setNotesList] = useState<any>([]);
   const [folderList, setFolderList] = useState<any>([]);
   const [typingList, setTypingList] = useState<any>({});
+  const [contactTypingList] = useState<Record<string, boolean>>({});
   const [chatPageList, setChatPageList] = useState<any>({});
   const [isFetchingMessages, setIsFetchingMessages] = useState<any>({});
   const [hasMessagesTopNextPage, setHasMessagesTopNextPage] = useState<any>({});
@@ -4834,6 +4839,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         threadsManager,
         setThreadsManager,
         typingList,
+        contactTypingList,
         chatPageList,
         isFetchingMessages,
         hasMessagesTopNextPage,
