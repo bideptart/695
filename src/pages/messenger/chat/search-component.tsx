@@ -230,7 +230,7 @@ const SearchComponent = ({
 
   return (
     <div className="w-full search-component-main relative">
-      <div className="absolute left-3 top-1/2 -translate-y-1/2 z-10 flex justify-center items-center text-gray-500">
+      <div className="absolute left-3 top-1/2 -translate-y-1/2 z-10 flex justify-center items-center text-gray-500 dark:text-muted-foreground">
         <SearchIcon width={18} height={18} />
       </div>
       <input
@@ -238,7 +238,7 @@ const SearchComponent = ({
         value={inputValue}
         autoFocus
         placeholder="Search messages..."
-        className="w-full h-9 pl-9 pr-3 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+        className="w-full h-9 pl-9 pr-3 text-sm border border-gray-200 dark:border-border rounded-lg bg-gray-50 dark:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary dark:focus:border-primary transition-all"
         onChange={(e) => {
           const val = e.target.value;
           setInputValue(val);
@@ -252,11 +252,11 @@ const SearchComponent = ({
 
       {/* Dropdown results */}
       {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white dark:bg-card border border-gray-200 dark:border-border rounded-xl shadow-xl overflow-hidden">
           {isLoading ? (
-            <div className="py-6 text-center text-sm text-gray-500">Searching...</div>
+            <div className="py-6 text-center text-sm text-gray-500 dark:text-muted-foreground">Searching...</div>
           ) : results?.length === 0 ? (
-            <div className="py-6 text-center text-sm text-gray-400">No messages found</div>
+            <div className="py-6 text-center text-sm text-gray-400 dark:text-muted-foreground">No messages found</div>
           ) : (
             <div className="overflow-y-auto max-h-80">
               {results?.map((option: any, index: number) => {
@@ -267,17 +267,17 @@ const SearchComponent = ({
                 return (
                   <div
                     key={option?.messageId || index}
-                    className="flex flex-col gap-1 px-4 py-3 hover:bg-ucass-active-bg cursor-pointer border-b border-gray-100 last:border-0 transition-colors"
+                    className="flex flex-col gap-1 px-4 py-3 hover:bg-ucass-active-bg cursor-pointer border-b border-gray-100 dark:border-border last:border-0 transition-colors"
                     onClick={() => handleClickResult(option)}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-gray-700 truncate">{sender}</span>
+                      <span className="text-xs font-semibold text-gray-700 dark:text-foreground truncate">{sender}</span>
                       {time && (
-                        <span className="text-[11px] text-gray-400 shrink-0 ml-2">{time}</span>
+                        <span className="text-[11px] text-gray-400 dark:text-muted-foreground shrink-0 ml-2">{time}</span>
                       )}
                     </div>
                     {preview ? (
-                      <div className="text-sm text-gray-600 line-clamp-2">{preview}</div>
+                      <div className="text-sm text-gray-600 dark:text-muted-foreground line-clamp-2">{preview}</div>
                     ) : null}
                   </div>
                 );
