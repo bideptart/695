@@ -13,7 +13,7 @@ MCM_PATCH_DRY='--check'
 CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
 R=${MCM_API_HOST:-mcm-backend-new}; LIVE=/var/www/admin-unified/dist
 BUILD=${PORTAL_BUILD:-/home/ucaas/wt-portal-support-line/dist}
-EXPECT_LIVE=1752d3ee1ee0   # the live portal this build was superset-checked against (28 Sep, Buy numbers build)
+EXPECT_LIVE=2b26bc4aa2c4   # the live portal the Number Stock purchase build (f6558dd) was superset-checked against (28 Sep)
 tree() { find . -type f | LC_ALL=C sort | xargs md5sum | md5sum | cut -c1-12; }
 echo "== 1. preflight"
 [ -f "$BUILD/index.html" ] || { echo "no build at $BUILD"; exit 1; }
