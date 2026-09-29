@@ -172,6 +172,18 @@ fi
 } > "$MARK" 2>/dev/null
 chmod 0644 "$MARK" 2>/dev/null || true
 
+# The marker a deploy script checks for. scripts/deploy-frontend.sh refuses
+# --apply without it, so this wrapper is the only way in.
+export MCM_DEPLOY_LOCK_HELD="$$"
+export MCM_DEPLOY_LOCK_FILE="$LOCK"
+
+# sudo resets the environment, which would throw the marker away on the very
+# invocation this was written for. Ask sudo to keep those two and nothing else.
+if [ "$1" = sudo ]; then
+  shift
+  set -- sudo --preserve-env=MCM_DEPLOY_LOCK_HELD,MCM_DEPLOY_LOCK_FILE "$@"
+fi
+
 "$@"
 rc=$?
 
