@@ -32,9 +32,26 @@ const NO_ANSWER = ["NO_ANSWER", "NO ANSWER", "NO_USER_RESPONSE", "ORIGINATOR_CAN
 
 const flag = (field: string, values: string[]) => ({ $cond: [{ $in: [{ $toUpper: { $ifNull: [field, ""] } }, values] }, 1, 0] });
 
+/* A handful of old IANA zone names are still returned by the country/timezone
+   pickers callers use (e.g. India as "Asia/Calcutta") and dayjs' own tz
+   plugin still resolves them, so the 422 check below never catches them.
+   MongoDB's aggregation optimizer is stricter: it only knows the *current*
+   IANA identifier and fails the whole pipeline with "Failed to optimize
+   pipeline :: caused by :: unrecognized time zone identifier" for the old
+   name. Canonicalize before either check, not just before the query. */
+const LEGACY_TIMEZONE_ALIASES: Record<string, string> = {
+    "Asia/Calcutta": "Asia/Kolkata",
+    "Asia/Saigon": "Asia/Ho_Chi_Minh",
+    "Asia/Rangoon": "Asia/Yangon",
+    "Asia/Katmandu": "Asia/Kathmandu",
+    "Europe/Kiev": "Europe/Kyiv",
+    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+};
+const canonicalTimezone = (tz: string): string => LEGACY_TIMEZONE_ALIASES[tz] || tz;
+
 export class ComplianceRepository extends BaseTenantRepository {
     public static async complianceReport(request: IComplianceReportRequest, userData: IUser): Promise<object> {
-        const timezone = String(request?.timezone || "UTC").trim() || "UTC";
+        const timezone = canonicalTimezone(String(request?.timezone || "UTC").trim() || "UTC");
         try {
             dayjs().tz?.(timezone);
         } catch {

@@ -5,6 +5,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { useFormContext } from 'react-hook-form';
 import { getBelongsToIcons } from '@/pages/integration/constant';
 import { useOrganization } from '@/hooks/use-organisation';
+import RequiredMark from '@/components/custom/required-mark';
 const LeadGroupOptionView = ({ option, context }: any) => {
   const isMenu = context === 'menu';
   if (!isMenu) {
@@ -89,7 +90,11 @@ const BasicInformation: FC<any> = ({
       <div className="flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           <Input
-            label="Name"
+            label={
+              <>
+                Name <RequiredMark />
+              </>
+            }
             placeholder="Enter campaign name"
             {...register('name')}
             error={(errors as any)?.name?.message}
@@ -98,7 +103,11 @@ const BasicInformation: FC<any> = ({
         </div>
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
-            label={'Site'}
+            label={
+              <>
+                Site <RequiredMark />
+              </>
+            }
             placeholder="Select Option"
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             options={dataSiteList?.map((site: { name: string; uuid: string }) => ({
@@ -118,7 +127,11 @@ const BasicInformation: FC<any> = ({
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
             placeholder="Select Option"
-            label={'Select Caller IDs'}
+            label={
+              <>
+                Select Caller IDs <RequiredMark />
+              </>
+            }
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             options={
               inventoryNumberList?.length > 0
@@ -145,7 +158,11 @@ const BasicInformation: FC<any> = ({
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
             placeholder="Select Option"
-            label={'Leads'}
+            label={
+              <>
+                Leads <RequiredMark />
+              </>
+            }
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             options={leadGroupOptions}
             handleChange={(e: ISELECTVALUE | null) => {

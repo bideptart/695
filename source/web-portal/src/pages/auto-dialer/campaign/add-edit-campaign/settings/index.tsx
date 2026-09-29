@@ -12,6 +12,7 @@ import { useFormContext } from 'react-hook-form';
 import { DEFAULT_RETRY_PERIOD_TYPE, DIALER_TYPE, MAX_ATTEMPTS, TIME_LIST } from '../consts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import RequiredMark from '@/components/custom/required-mark';
 
 const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
   const { data: voicemailList = [] } = useQuery({
@@ -67,7 +68,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           {dialMethod === DIALER_TYPE.PREVIEW ? (
             <CustomSelect
               isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
-              label={'Preview Time'}
+              label={
+                <>
+                  Preview Time <RequiredMark />
+                </>
+              }
               placeholder="Select Option"
               options={TIME_LIST.map((item) => ({
                 label: item,
@@ -87,7 +92,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             />
           ) : dialMethod === DIALER_TYPE.PREDICTIVE ? (
             <CustomSelect
-              label={'Ringing Agent Time'}
+              label={
+                <>
+                  Ringing Agent Time <RequiredMark />
+                </>
+              }
               placeholder="Select Option"
               isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
               options={TIME_LIST.map((item) => ({
@@ -109,7 +118,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           ) : null}
 
           <CustomSelect
-            label={'Wrap-up time'}
+            label={
+              <>
+                Wrap-up time <RequiredMark />
+              </>
+            }
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             placeholder="Select Option"
             options={TIME_LIST.map((item) => ({
@@ -131,7 +144,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
 
           {dialMethod === DIALER_TYPE.PREDICTIVE ? (
             <CustomSelect
-              label={'Max ring time'}
+              label={
+                <>
+                  Max ring time <RequiredMark />
+                </>
+              }
               placeholder="Select Option"
               isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
               options={TIME_LIST.map((item) => ({
@@ -152,7 +169,9 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             />
           ) : null}
           <div className="relative flex flex-col gap-1.5 w-full">
-            <Label className="text-sm font-medium leading-none">Default retry period</Label>
+            <Label className="text-sm font-medium leading-none">
+              Default retry period <RequiredMark />
+            </Label>
             <div className="flex gap-1">
               <div className="w-full relative">
                 <Input
@@ -194,7 +213,11 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
           </div>
 
           <CustomSelect
-            label={'Max attempts per record'}
+            label={
+              <>
+                Max attempts per record <RequiredMark />
+              </>
+            }
             placeholder="Select Option"
             isDisabled={campaignStatus !== '' && campaignStatus !== 'NEW'}
             options={MAX_ATTEMPTS.map((item) => ({
@@ -327,7 +350,9 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             <div className="w-full flex items-center gap-2 mb-2">
               <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-1">
-                  <h3 className="text-gray-900 font-semibold text-md">Agent Disposition</h3>
+                  <h3 className="text-gray-900 font-semibold text-md">
+                    Agent Disposition <RequiredMark />
+                  </h3>
                   {(errors as any)?.agentDisposition?.message && (
                     <ErrorTooltip text={(errors as any)?.agentDisposition?.message} />
                   )}

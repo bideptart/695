@@ -44,6 +44,12 @@ export const addNumberToDncValidation = Joi.object({
       "string.empty": "Source cannot be empty",
       "any.only": "Source must be one of CALL, SMS, CAMPAIGN, or ALL"
     }),
+  /* Optional: the entry lapses on this day. The form sends an ISO string, or
+     null/omits it for a permanent entry. */
+  expires_at: Joi.date().iso().allow(null).optional().messages({
+    "date.base": "Expiry date must be a valid date",
+    "date.format": "Expiry date must be an ISO date",
+  }),
   userDetail: userDetailSchema,
 });
 

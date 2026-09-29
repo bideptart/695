@@ -13,6 +13,7 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import moment from 'moment';
 import { Switch } from '@/components/ui/switch';
 import { X } from 'lucide-react';
+import RequiredMark from '@/components/custom/required-mark';
 
 const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) => {
   const {
@@ -155,7 +156,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
       <div className="flex h-full w-full flex-col gap-4 xl:w-[70%]">
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <CustomSelect
-            label={'Country'}
+            label={
+              <>
+                Country <RequiredMark />
+              </>
+            }
             isDisabled={campaignStatus == 'PROCESSING'}
             placeholder="Select Country"
             options={countriesData.map((country: { name: string; isoCode: string }) => ({
@@ -169,7 +174,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
             error={(errors.settings as any)?.operational_hours?.regional?.country?.value?.message}
           />
           <CustomSelect
-            label={'Timezone'}
+            label={
+              <>
+                Timezone <RequiredMark />
+              </>
+            }
             isDisabled={campaignStatus == 'PROCESSING'}
             placeholder="Select Timezone"
             options={timezonesList.map((timezone: { zoneName: string }) => ({
@@ -189,7 +198,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
           <div className="flex flex-col gap-1.5 w-full">
             <Input
               disabled={campaignStatus === 'PROCESSING'}
-              label="Start Date"
+              label={
+                <>
+                  Start Date <RequiredMark />
+                </>
+              }
               placeholder="Enter start date"
               type="date"
               {...register('startDate', {
@@ -209,7 +222,11 @@ const SettingsAndPermission = ({ campaignStatus }: { campaignStatus: string }) =
 
           <div className="flex items-end gap-1.5 w-full">
             <Input
-              label="End Date"
+              label={
+                <>
+                  End Date <RequiredMark />
+                </>
+              }
               disabled={campaignStatus === 'PROCESSING'}
               placeholder="Enter end date"
               type="date"

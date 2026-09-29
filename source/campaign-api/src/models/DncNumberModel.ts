@@ -34,6 +34,12 @@ export const DncNumberSchema: Schema<IDncNumber> = new Schema(
             enum: ['SYSTEM', 'PERSONAL'],
             default: "PERSONAL",
         },
+        // Optional: the entry lapses on this day. Null/unset means permanent.
+        expires_at: {
+            type: Date,
+            required: false,
+            default: null,
+        },
     },
     {
         timestamps: true,

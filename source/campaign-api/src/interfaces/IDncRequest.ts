@@ -25,6 +25,8 @@ export interface IAddNumberToDNCRequest {
   email: string;
   phone: string;
   source: "ALL" | "SMS" | "CALL" | "CAMPAIGN";
+  /* Optional: the entry lapses on this day (null/omitted = permanent). */
+  expires_at?: string | null;
 }
 
 export interface IVerifyDncRequest {

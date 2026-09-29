@@ -14,6 +14,7 @@ import { Search } from 'lucide-react';
 import useDebounce from '@/hooks/use-debounce';
 import { DIALER_TYPE } from '../consts';
 import { useUser } from '@/hooks/use-user';
+import RequiredMark from '@/components/custom/required-mark';
 
 interface IMEMBER {
   first_name: string;
@@ -185,7 +186,9 @@ const SelectAllHeader = ({ currentMembers }: { currentMembers: IMEMBER[] }) => {
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <span className="text-xs font-semibold text-gray-500">Members</span>
+      <span className="text-xs font-semibold text-gray-500">
+        Members <RequiredMark />
+      </span>
       <div className="flex justify-center text-primary">
         <Checkbox
           checked={isAllChecked ? true : isIndeterminate ? 'indeterminate' : false}

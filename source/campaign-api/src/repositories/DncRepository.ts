@@ -187,7 +187,7 @@ export class DncRepository extends BaseTenantRepository {
     try {
       const { company_uuid, user_uuid } = userData;
 
-      const { name, email, phone, source } = request;
+      const { name, email, phone, source, expires_at } = request;
 
       const DncNumberModel = await this.getDncModel();
 
@@ -214,6 +214,7 @@ export class DncRepository extends BaseTenantRepository {
           source: source,
           email: email?.trim().toLowerCase() || null,
           phone: normalizedContactNumber,
+          expires_at: expires_at ? new Date(expires_at) : null,
         });
       } catch (error: any) {
         if (error?.code === 11000) {
