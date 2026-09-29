@@ -155,6 +155,10 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/ai/call/recap/update',
   },
+  AI_QUALITY_REPORT: {
+    METHOD: 'POST',
+    URL: '/api/ai/quality/report',
+  },
   GET_URL_TYPE_LIST: {
     METHOD: 'POST',
     URL: '/api/ai/agent/list',

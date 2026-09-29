@@ -27,7 +27,7 @@ export type ReportDef = {
   build?: (context: ReportContext) => ReportTable;
   /** A report with its own screen and its own server query, instead of a
       table built from the fetched call-log rows. */
-  custom?: 'queue-series' | 'script-answers';
+  custom?: 'queue-series' | 'script-answers' | 'ai-quality';
   /** Why it can't be built, shown instead of fake numbers. */
   unavailableReason?: string;
 };
@@ -212,10 +212,34 @@ export const REPORT_CATALOG: ReportGroup[] = [
         build: sentimentTopics,
       },
       {
-        id: 'evaluation-summary',
-        title: 'Evaluation Summary',
-        description: 'Evaluations, average score and critical fails per agent',
-        unavailableReason: 'No quality-management module is connected to this account.',
+        id: 'ai-quality-scorecard',
+        title: 'AI Quality Scorecard',
+        description: 'Resolution, policy, factual consistency, escalation risk and predicted CSAT per interaction',
+        custom: 'ai-quality',
+      },
+      {
+        id: 'ai-sentiment-csat',
+        title: 'Sentiment & Predicted CSAT',
+        description: 'Closing sentiment and predicted satisfaction with model confidence',
+        custom: 'ai-quality',
+      },
+      {
+        id: 'ai-escalation-risk',
+        title: 'Escalation Risk',
+        description: 'Interactions needing supervisor follow-up, alongside resolution status',
+        custom: 'ai-quality',
+      },
+      {
+        id: 'ai-policy-consistency',
+        title: 'Policy & Factual Consistency',
+        description: 'Whether agent actions followed policy and statements match supplied evidence',
+        custom: 'ai-quality',
+      },
+      {
+        id: 'ai-interaction-tags',
+        title: 'AI Interaction Tags',
+        description: 'Structured topic and intent labels for filtering interaction trends',
+        custom: 'ai-quality',
       },
       {
         id: 'adherence-summary',
