@@ -344,6 +344,17 @@ address, and this unstarted service — and all four have now been found, so thi
 bounded list, not an open one. Open questions for the external team, not for now:
 three services have restarted many times since the move (788, 314 and 48 times).
 
+### Later on 29 September — the phone and campaign chains, file by file
+
+I was wrong yesterday that the old cluster was the only outside database: the SMS service
+also uses a managed MySQL at the hosting provider, and since the move it cannot reach it
+(44 errors); the likely fix is adding the new server's address to that database's allowed
+list in the provider console. Three services have a configuration file that disagrees with
+what the running program is actually using — harmless until a restart re-reads the file, and
+then a live fault; one of them would put the retired server's address into phone-call
+headers. The unstarted queue service must have its database address fixed before anyone
+starts it. Full table: `docs/CHAIN-TARGETS-2026-09-29.md`. Nothing changed by me.
+
 ## What happens next
 
 1. The audit finishes and marks each row CONFIRMED (staging) or sends it back.
