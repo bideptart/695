@@ -33,7 +33,7 @@ MCM_PATCH_DRY='native'  # S0-6: dry run is the default; applying needs --apply
 
 APP=/var/www/prod/default-api
 F="$APP/dist/controllers/Stripe/PaymentController.js"
-EXPECTED_MD5=1887f93fc0ddb45b6914d773214bd913
+EXPECTED_MD5=8f63cacd500ad295f2f006185317b3a1
 MARKER="did-purchase-failure-email"
 APPLY=""
 [ "${1:-}" = "--apply" ] && APPLY=1

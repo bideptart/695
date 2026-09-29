@@ -48,8 +48,8 @@ FAX_ROUTE="$APP/dist/routers/faxRoute.js"
 VERIFIER="$APP/dist/helpers/TelnyxWebhookVerifier.js"
 MIDDLEWARE="$APP/dist/middlewares/TelnyxWebhookAuth.js"
 
-APP_JS_MD5=948ccecd2a1b37efe5fbdf06a1e46abf
-FAX_ROUTE_MD5=624680b80d5d3362c2c68cec51784061
+APP_JS_MD5=87d16b63b16baca61bd27b9a5cb30a2e
+FAX_ROUTE_MD5=fe9b537f75a91448c1db085c1ae2f712
 
 APPLY=""
 [ "${1:-}" = "--apply" ] && APPLY=1
