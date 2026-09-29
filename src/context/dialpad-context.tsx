@@ -239,6 +239,8 @@ export type DialpadSession = {
      collapsed into a single "Call Failed" before these were recorded. */
   sipStatusCode?: number;
   sipReasonPhrase?: string;
+  // The Reason header's text on its own, since sipReasonPhrase prefers the response phrase.
+  sipReasonHeaderText?: string;
   /* Set when the failure arrived on a Reason header rather than a response. */
   q850Cause?: number;
   q850Protocol?: string;
@@ -2235,6 +2237,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sipStatusCode: event?.message?.status_code,
           sipReasonPhrase:
             event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          sipReasonHeaderText: readReasonHeader(event?.message).text,
           q850Cause: readReasonHeader(event?.message).code,
           q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
@@ -2295,6 +2298,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sipStatusCode: event?.message?.status_code,
           sipReasonPhrase:
             event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          sipReasonHeaderText: readReasonHeader(event?.message).text,
           q850Cause: readReasonHeader(event?.message).code,
           q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
