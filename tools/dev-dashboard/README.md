@@ -33,3 +33,7 @@ explicit decision. Until then the deep audit runs on request in a Claude session
 `merge.py`, which merges them with the 26 Sep audit into `audit-2026-09-28/` (29 modules, 448 features, 224 API/screen groups).
 Missing P0 features count double and P1 once in a module's Built %; P2 features are listed but not counted. New modules
 (qm, devapi, partner, support) are grouped as "not built yet" and kept out of the averages.
+
+## Architecture tab
+Shows the AWS production design (docs/AWS-PRODUCTION-1000-CALLS-2026-09-30.*) and the complete-application diagrams.
+Files are copied to /var/www/mcm-devdash/architecture/ (same password as the dashboard).

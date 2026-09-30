@@ -82,7 +82,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['architecture','Architecture'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -376,6 +376,32 @@ function superadminTab(){
  return h;
 }
 
+// ---- architecture
+function architectureTab(){
+ const A='architecture/';
+ const dl=(f,l,s)=>`<a class="pill" style="background:var(--blubg);color:var(--blu);padding:6px 12px;font-size:12.5px;text-decoration:none" href="${A+f}" download>${l}</a> <span class="small">${s}</span>`;
+ const rows=[['SIP edge','mcm-prod-use1-sip-a-01, -sip-b-01','c7i.xlarge','2 (1 per AZ)','~2,000 registrations, 60 CPS'],
+  ['FreeSWITCH media','mcm-prod-use1-fs-a-01..03, -fs-b-01..03','c7i.4xlarge','6 (3 per AZ)','≤ 400 calls each; one AZ alone carries 1,200'],
+  ['Call-event (ESL)','mcm-prod-use1-callevt-a-01, -b-01','c7i.large','2','hang-up, transfer, park, monitor events'],
+  ['APIs (containers)','ECS cluster mcm-prod-use1-ecs','Fargate 2 vCPU / 4 GB','6 → 18 core, 4 → 8 realtime','1,500 agents, dialler, webhooks'],
+  ['Call router','fs-xml-api behind mcm-prod-use1-alb-voice','Fargate','4 → 8','~60 lookups/s peak'],
+  ['MySQL','mcm-prod-use1-rds-mysql','db.r7g.2xlarge Multi-AZ + read replica','1 + standby + replica','≈ 5 M call records/month'],
+  ['MongoDB / Redis / Queue','-mongo · -redis · -mq','Atlas M40 · cache.r7g.large · mq.m7g.large','3 · 2 · 3','chat/AI, sessions, call events'],
+  ['Recordings','mcm-prod-use1-recordings (S3)','Standard → Glacier after 90 days','—','≈ 115 GB/day as MP3'],
+  ['Carrier trunks','DIDWW / Telnyx','≥ 1,200 channels, ≥ 60 CPS','2 carriers','today: 5 inbound channels in total']];
+ const p0=['Carrier trunks for 1,200 channels and 60 CPS (today 5 inbound channels)','Load test at 1,200 calls (the live switch has peaked at 24)','The audit blockers: security holes, code not in git, SMS and phone menus broken','911 / E911: routing, caller location, on-site alert','Kamailio health-checked routing to FreeSWITCH; a public IP per FreeSWITCH'];
+ return `<div class="card note"><b>AWS production design for 1,000 concurrent calls</b> (proposal, 30 Sep 2026). Two copies of every tier in two Availability Zones; losing a whole zone still leaves capacity for 1,200 calls. Names follow <code>mcm-prod-use1-&lt;role&gt;-&lt;az&gt;-&lt;nn&gt;</code> (use1 = us-east-1; aps1 if Mumbai). Sizes are planning figures to be proven by a load test.</div>
+ <div class="card"><b>Downloads</b><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.drawio','Production design (.drawio)','editable in app.diagrams.net · 4 pages: diagram, sizing, naming & network, readiness')}
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.pdf','Production design (PDF)','all 4 pages')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.drawio','Complete application + flows (.drawio)','9 pages: complete application, five layers, 7 call/data flows')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.pdf','Complete application + flows (PDF)','all 9 pages')}</div></div>
+ <h2>Production diagram</h2><div class="card" style="padding:8px"><a href="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" target="_blank" title="Open full size"><img src="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" alt="AWS production diagram for 1,000 concurrent calls" style="width:100%;height:auto;display:block;border-radius:6px"></a><div class="small" style="margin-top:6px">Click the image to open it full size.</div></div>
+ <h2>Sizing at a glance</h2><div class="tbl"><table><thead><tr><th>Tier</th><th>Names</th><th>Instance / plan</th><th>Count</th><th>Load</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td><code>${r[1]}</code></td><td>${r[2]}</td><td>${r[3]}</td><td class="small">${r[4]}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Before live production (P0)</h2><div class="tbl"><table><tbody>${p0.map((x,i)=>`<tr><td class="n">${i+1}</td><td>${x}</td><td>${ppill('P0')}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Complete application (current design)</h2><div class="card" style="padding:8px"><a href="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" target="_blank"><img src="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" alt="Complete application on AWS" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>`;
+}
+
 function security(){
  const A=audit(),sec=A.security||[],its=items().filter(i=>/^S\d/.test(i.id)||['sec','hostsec'].includes(i.module));
  const cnt=s=>sec.filter(x=>x.sev===s).length;
@@ -417,7 +443,7 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,checks:checksTab,superadmin:superadminTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,checks:checksTab,superadmin:superadminTab,architecture:architectureTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
