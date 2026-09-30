@@ -38,13 +38,14 @@ class Page:
         s.add('<mxCell id="%s" value=%s style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=%s;strokeWidth=1.5;%sverticalAlign=top;align=left;spacingLeft=12;spacingTop=4;fontSize=12;fontStyle=1;fontColor=%s;" vertex="1" parent="1"><mxGeometry x="%d" y="%d" width="%d" height="%d" as="geometry"/></mxCell>' % (s.id(), quoteattr(html.escape(label)), st, "dashed=1;dashPattern=6 4;" if dash else "", st, x, y, w, h))
     def text(s, x, y, w, t, size=11, color="#6B6B66", align="left", bold=False):
         s.add('<mxCell id="%s" value=%s style="text;html=1;whiteSpace=wrap;align=%s;verticalAlign=top;fontSize=%d;fontColor=%s;%s" vertex="1" parent="1"><mxGeometry x="%d" y="%d" width="%d" height="%d" as="geometry"/></mxCell>' % (s.id(), quoteattr(t), align, size, color, "fontStyle=1;" if bold else "", x, y, w, size + 10))
-    def edge(s, a, b, kind="ln", label=None, ex=None, en=None, dashed=False):
+    def edge(s, a, b, kind="ln", label=None, ex=None, en=None, dashed=False, pts=None):
         col = {"ln": "#55544F", "web": "#2C5D8F", "sip": "#B7791F", "bus": "#B0306F", "db": "#6A4C93", "ai": "#1F7A85"}[kind]
         st = "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=%s;strokeWidth=2;fontSize=10;fontColor=%s;fontStyle=1;labelBackgroundColor=#ffffff;" % (col, col)
         if dashed: st += "dashed=1;"
         if ex: st += "exitX=%s;exitY=%s;exitDx=0;exitDy=0;" % ex
         if en: st += "entryX=%s;entryY=%s;entryDx=0;entryDy=0;" % en
-        s.add('<mxCell id="%s" value=%s style="%s" edge="1" parent="1" source="%s" target="%s"><mxGeometry relative="1" as="geometry"/></mxCell>' % (s.id(), quoteattr(label or ""), st, a, b))
+        geo = '<mxGeometry relative="1" as="geometry"><Array as="points">%s</Array></mxGeometry>' % "".join('<mxPoint x="%d" y="%d"/>' % q for q in pts) if pts else '<mxGeometry relative="1" as="geometry"/>'
+        s.add('<mxCell id="%s" value=%s style="%s" edge="1" parent="1" source="%s" target="%s">%s</mxCell>' % (s.id(), quoteattr(label or ""), st, a, b, geo))
     def arrow(s, x1, y, x2, kind, label):
         col = {"ln": "#55544F", "web": "#2C5D8F", "sip": "#B7791F", "bus": "#B0306F", "db": "#6A4C93", "back": "#55544F"}[kind]
         st = "html=1;endArrow=block;endFill=1;strokeColor=%s;strokeWidth=2;fontSize=11;fontColor=#2C5D8F;fontStyle=1;verticalAlign=bottom;labelBackgroundColor=none;%s" % (col, "dashed=1;" if kind == "back" else "")
