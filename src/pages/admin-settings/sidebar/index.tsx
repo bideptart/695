@@ -237,6 +237,15 @@ export const adminSettingArr = (
            in the order they happened to be built. The reference table sits last:
            it explains the model but decides nothing. */
         {
+          /* The front door: what the four screens below are for and the order to
+             use them in. Decides nothing itself. */
+          title: 'How access works',
+          icon: 'RoleIcon',
+          path: '/admin-settings/access-control',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
           /* What a role can do. */
           title: 'Roles',
           icon: 'RoleIcon',
@@ -264,6 +273,24 @@ export const adminSettingArr = (
           title: 'Authentication',
           icon: 'RoleIcon',
           path: '/admin-settings/authentication',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          /* What a brand new person gets before anybody edits them. */
+          title: 'Default permissions',
+          icon: 'RoleIcon',
+          path: '/admin-settings/default-permissions',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          /* The reference table the comment above promises: every capability
+             against every kind of person. Explains the model, saves nothing, so
+             it sits last. */
+          title: 'What each role can do',
+          icon: 'RoleIcon',
+          path: '/admin-settings/capability-matrix',
           enabled: IS_ADMIN,
           visible: IS_ADMIN,
         },
@@ -431,6 +458,47 @@ export const adminSettingArr = (
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
 
+    {
+      /* Saved replies agents reuse. Removed with AI Tools on 19 Sep, brought
+         back on 30 Sep: it is a messaging feature, not an AI one. */
+      key: 'admin-settings.canned_messages',
+      id: 'canned_messages',
+      title: 'Canned Messages',
+      path: '/admin-settings/canned-responses',
+      icon: 'ChatLine',
+      enabled: IS_ADMIN,
+      visible: IS_ADMIN,
+    },
+    {
+      /* The two company-wide defaults applied to people and to departments.
+         Both screens already existed and were routed; only the way in from the
+         menu was missing. */
+      key: 'admin-settings.template',
+      id: 'template',
+      title: 'Templates',
+      icon: 'Templates',
+      type: 'accordion',
+      value: 'template',
+      visible: IS_ADMIN,
+      enabled: IS_ADMIN,
+      children: [
+        {
+          title: 'User Settings',
+          icon: 'RoleIcon',
+          path: '/admin-settings/templates/user-settings',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          title: 'Call Handling',
+          icon: 'RoleIcon',
+          path: '/admin-settings/templates/call-handling',
+          enabled:
+            IS_ADMIN && Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
+          visible: IS_ADMIN,
+        },
+      ].filter(Boolean),
+    },
     {
       key: 'admin-settings.broadcasting',
       id: 'broadcasting',

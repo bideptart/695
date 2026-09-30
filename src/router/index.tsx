@@ -152,6 +152,7 @@ const DepartmentDetails = lazy(
   () => import('@/pages/departments/department-list/department-details'),
 );
 const UserDetails = lazy(() => import('@/pages/departments/users-list/user-details'));
+const CannedResponsesPage = lazy(() => import('@/pages/admin-settings/canned-responses'));
 const UserSettings = lazy(() => import('@/pages/admin-settings/templates/user-settings'));
 const OutboundRates = lazy(() => import('@/pages/admin-settings/calling-rates/outbound-rates'));
 const Destinations = lazy(() => import('@/pages/admin-settings/calling-rates/destinations'));
@@ -1319,6 +1320,19 @@ export const router = createBrowserRouter([
             path: 'roles',
             id: 'roles',
             element: <ProtectedRoute element={<DirectoryRoles />} guard={{ adminOnly: true }} />,
+          },
+          {
+            /* Saved replies agents reuse. Came back from Captain on 30 Sep: the
+               screen was removed with AI Tools on 19 Sep but the feature is a
+               messaging one, not an AI one. */
+            path: 'canned-responses',
+            id: 'canned-responses',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'canned-responses/new',
+            id: 'canned-responses-new',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
           },
           {
             /* The front door to the four screens that decide access, and the
