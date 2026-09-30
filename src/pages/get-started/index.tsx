@@ -1515,7 +1515,7 @@ const GetStarted = () => {
               </label>
             </div>
             <label className="gs-field"><span>Mobile number</span><input name="gs-phone" className={fieldClass('phone', 'num')} inputMode="tel" placeholder={phonePlaceholder(phoneCode)} value={form.phone} onChange={(e) => set('phone', e.target.value)} autoComplete="tel" />{fieldErr('phone') || <small>A mobile, not a landline: it is your second sign-in factor.</small>}</label>
-            <p className="gs-sub">Your sign-in details are emailed to you once the account exists. You can change the password from your profile.</p>
+            <p className="gs-sub">Your sign-in details are emailed to you once you have your main number. You can change the password from your profile.</p>
             <div className="gs-actions">
               <button type="button" className="btn ghost" onClick={() => navigate('/pricing')}>Change plan</button>
               <button type="submit" className="btn primary" disabled={busy} aria-busy={checking}>
@@ -1883,7 +1883,7 @@ const GetStarted = () => {
                     value={form.email}
                     onChange={(e) => { set('email', e.target.value); setIdentifyError(''); }}
                   />
-                  {identifyError ? <small className="gs-err" role="alert">{identifyError}</small> : <small>Your sign-in details are emailed here once the account exists.</small>}
+                  {identifyError ? <small className="gs-err" role="alert">{identifyError}</small> : <small>Your sign-in details are emailed here once you have your main number.</small>}
                 </label>
                 <div className="gs-captcha"><Turnstile ref={turnstileRef} key={captchaKey} action="signup" onVerify={setCaptchaToken} onExpire={() => setCaptchaToken('')} /></div>
                 <div className="gs-actions">
