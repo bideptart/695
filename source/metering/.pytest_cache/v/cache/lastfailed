@@ -1,0 +1,14 @@
+{
+  "tests/test_option_a_charging.py::test_the_unique_key_alone_stops_a_double_charge": true,
+  "tests/test_option_a_charging.py::test_f9_the_company_lock_does_not_block_other_companies": true,
+  "tests/test_zz_audit_adversarial.py::test_overlap_two_real_timer_processes_same_lock_dir": true,
+  "tests/test_zz_audit_adversarial.py::test_rerated_after_charge_difference_is_silently_ignored": true,
+  "tests/test_zz_audit_adversarial.py::test_rerated_between_scan_and_charge_uses_stale_scan_amount": true,
+  "tests/test_zz_audit_adversarial.py::test_company_hard_deleted_between_scan_and_charge": true,
+  "tests/test_zz_audit_adversarial.py::test_company_soft_deleted_between_scan_and_charge_is_still_charged": true,
+  "tests/test_zz_audit_adversarial.py::test_null_credits_flagged_in_dry_run_and_zeroed_in_enforce": true,
+  "tests/test_zz_audit_adversarial.py::test_billings_insert_failure_rolls_back_and_poisons_the_batch": true,
+  "tests/test_zz_audit_adversarial.py::test_reverse_all_without_apply_writes_when_env_says_enforce": true,
+  "tests/test_zz_audit_adversarial.py::test_enroll_without_apply_writes_when_env_says_enforce": true,
+  "tests/test_zz_audit_adversarial.py::test_company_created_after_enroll_all_is_not_charged": true
+}

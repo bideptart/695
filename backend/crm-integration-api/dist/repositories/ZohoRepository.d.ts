@@ -1,0 +1,30 @@
+import { IUser } from "@/RequestWithUser";
+export declare class ZohoRepository {
+    private static readonly TYPE;
+    private static getZohoCredentials;
+    static Auth(requestData?: any): Promise<string>;
+    static getToken(requestData: any, userData: IUser): Promise<any>;
+    static createContact(requestData: any, userData: IUser): Promise<any>;
+    static updateContact(requestData: any, userData: IUser): Promise<any>;
+    static deleteContact(requestData: any, userData: IUser): Promise<any>;
+    static getZohoContactByPhone(phone: string, accessToken: string): Promise<string | null>;
+    static createCallLog(requestData: any, userData: IUser): Promise<any>;
+    static getUserZOHOToken(userId: string, requestData?: any): Promise<string | null>;
+    static accountDetail(requestData: any, userData: IUser): Promise<any>;
+    static webhook(requestData: any, userData?: IUser): Promise<any>;
+    static renewWebhookSubscriptions(): Promise<any>;
+    static isConnected(userData: IUser): Promise<any>;
+    static disconnect(userData: IUser): Promise<string>;
+    private static resolveContactPayload;
+    private static resolveContactId;
+    private static cleanUndefined;
+    private static resolveWebhookContact;
+    private static resolveZohoWebhookEvent;
+    private static uniqueValues;
+    private static setupWebhook;
+    private static getZohoAccountsUrl;
+    private static getZohoApiBaseUrl;
+    private static getZohoApiV8BaseUrl;
+    private static getZohoWebhookUrl;
+    private static throwAxiosError;
+}

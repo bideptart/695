@@ -1,0 +1,10 @@
+import Joi from "joi";
+export declare const salesforceAuthValidation: Joi.ObjectSchema<any>;
+export declare const salesforceTokenValidation: Joi.ObjectSchema<any>;
+export declare const salesforceCallbackValidation: Joi.ObjectSchema<any>;
+export declare const salesforceCreateContactValidation: Joi.ObjectSchema<any>;
+export declare const salesforceSearchContactValidation: Joi.ObjectSchema<any>;
+export declare const salesforceGetContactValidation: Joi.ObjectSchema<any>;
+export declare const salesforceListContactsValidation: Joi.ObjectSchema<any>;
+export declare const salesforceRemoveContactValidation: Joi.ObjectSchema<any>;
+export declare const salesforceDisconnectValidation: Joi.ObjectSchema<any>;

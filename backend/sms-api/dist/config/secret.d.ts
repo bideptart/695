@@ -1,0 +1,35 @@
+interface Config {
+    [x: string]: any;
+    NODE_ENV: string | undefined;
+    API_NAME: string | undefined;
+    PORT: string | undefined;
+    DB_CONNECTION_STR: string | undefined;
+    DB_NAME: string | undefined;
+    MAIN_API_URL: string | undefined;
+    SECURITY_ALERT_API_URL: string | undefined;
+    NOTIFICATION_API_URL: string | undefined;
+    SOCKET_API_URL: string | undefined;
+    TELNYX_SEND_SMS_URL: string | undefined;
+    TELNYX_SEND_SMS_API_KEY: string | undefined;
+    TELNYX_SMS_PROFILE_ID: string | undefined;
+    DIDWW_SMS_API_URL: string | undefined;
+    DIDWW_SMS_USER_NAME: string | undefined;
+    DIDWW_SMS_PASSWORD: string | undefined;
+    SMS_NOTIFICATION_FROM: string | undefined;
+    SMS_SERVICE_API_URL: string | undefined;
+    SMS_SERVICE_API_SECRET: string | undefined;
+    SMS_SERVICE_SENDER_ID: string | undefined;
+    GRAPH_API_URL: string | undefined;
+    INSTAGRAM_API_URL: string | undefined;
+    TELEGRAM_API_URL: string | undefined;
+    GRAPH_SECRET: string | undefined;
+    FACEBOOK_PAGE_SECRET: string | undefined;
+    INSTAGRAM_PAGE_SECRET: string | undefined;
+    AI_API_URL: string | undefined;
+    TEN_DLC_API_PATH: string | undefined;
+    CSP_API_KEY: string | undefined;
+    CSP_SECRET_KEY: string | undefined;
+    PRIVATE_CALL_SECRET: string | undefined;
+}
+declare const config: Config;
+export default config;

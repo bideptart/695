@@ -1,0 +1,34 @@
+import { UpdateInboundSMSCountNew } from "@/interfaces/SmsInterface";
+export declare class AuthRepository {
+    static handleQueueTask(): Promise<any>;
+    static publishGeneralEvent(doc: any): Promise<any>;
+    static roleChangeEvent(doc: any): Promise<any>;
+    static prosodyEvents(request: any): Promise<any>;
+    static saveVideoTranscription(doc: any): Promise<any>;
+    static validateActiveConnection(doc: any): Promise<any>;
+    static socketConnectQueue(doc: any): Promise<any>;
+    static socketDisconnectQueue(doc: any): Promise<any>;
+    static socketConnect(doc: any): Promise<unknown>;
+    static socketDisconnect(doc: any): Promise<any>;
+    static userActivityListNew(doc: any): Promise<any>;
+    static calculateOnlinePercentage(days: any, hours: any, seconds: any): Promise<unknown>;
+    static arraySum(array: any): Promise<unknown>;
+    static calculateCallDuration(seconds: any): Promise<unknown>;
+    static userPresenceList(doc: any): Promise<any>;
+    static userPresenceEmit(doc: any): Promise<any>;
+    static userPresenceUpdate(doc: any): Promise<any>;
+    static userMeetStatusUpdate(doc: any): Promise<any>;
+    static departmentActivityList(doc: any): Promise<any>;
+    static callActivityOld(doc: any): Promise<any>;
+    static callActivityLegacy(doc: any): Promise<any>;
+    static callActivity(doc: any): Promise<any>;
+    static voicemailActivity(doc: any): Promise<any>;
+    static getInboundSMSCountNew(doc: any): Promise<any>;
+    static updateInboundSMSCountNew(doc: UpdateInboundSMSCountNew): Promise<any>;
+    static accountDelete(doc: any): Promise<any>;
+    static campaignEventLogs(req: any, res: Response): Promise<object | Array<Object>>;
+    static getRunningCampaignLogs(req: any, res: Response): Promise<object | Array<Object>>;
+    static userMeetingParticipantUpdate(req: any, res: Response): Promise<object | Array<Object>>;
+    static userLiveCall(req: any, res: Response): Promise<object | Array<Object>>;
+    static userSessionInfo(req: any): Promise<any>;
+}

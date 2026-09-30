@@ -1,0 +1,32 @@
+import { Request, Response } from "express";
+import { BaseController } from "@/base/BaseController";
+export declare class CRMController extends BaseController {
+    serverVersion: (request: Request, response: Response) => Promise<any>;
+    getToken: (request: Request, response: Response) => Promise<any>;
+    callback: (request: Request, response: Response) => Promise<any>;
+    salesforceCallback: (request: Request, response: Response) => Promise<any>;
+    getMondayToken: (request: Request, response: Response) => Promise<any>;
+    getPipedriveToken: (request: Request, response: Response) => Promise<any>;
+    settings: (request: Request, response: Response) => Promise<any>;
+    settingsGet: (request: Request, response: Response) => Promise<any>;
+    settingsGetAll: (request: Request, response: Response) => Promise<any>;
+    createCallLog: (request: Request, response: Response) => Promise<any>;
+    createContactZoho: (request: Request, response: Response) => Promise<any>;
+    accountDetail: (request: Request, response: Response) => Promise<any>;
+    createContactMonday: (request: Request, response: Response) => Promise<any>;
+    fetchMondayContacts: (request: Request, response: Response) => Promise<any>;
+    isConnected: (request: Request, response: Response) => Promise<any>;
+    findContactByPhone: (request: Request, response: Response) => Promise<any>;
+    logCall: (request: Request, response: Response) => Promise<any>;
+    accountDetailHubspot: (request: Request, response: Response) => Promise<any>;
+    webhookZoho: (request: Request, response: Response) => Promise<any>;
+    webhookPipeDrive: (request: Request, response: Response) => Promise<any>;
+    disconnect: (request: any, response: Response) => Promise<any>;
+    createContactIntegratedCRM: (request: any, response: Response) => Promise<any>;
+    getAllCRMTokens: (request: any, response: Response) => Promise<any>;
+    refreshToken: (request: any, response: Response) => Promise<any>;
+    viewLogs: (request: any, response: Response) => Promise<any>;
+    deleteLogs: (request: any, response: Response) => Promise<any>;
+    callLogs: (request: any, response: Response) => Promise<any>;
+    callLogsAll: (request: any, response: Response) => Promise<any>;
+}

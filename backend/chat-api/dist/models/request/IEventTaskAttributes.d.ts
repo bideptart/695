@@ -1,0 +1,34 @@
+export interface IEventTaskAttributes {
+    _id: string;
+    companyId: string;
+    siteId: string;
+    createdById: string;
+    name: string;
+    startTime: Date;
+    startTimeUtc: Date;
+    endTime: Date;
+    endTimeUtc: Date;
+    timeRange: number;
+    description?: string;
+    category: "EVENT" | "TASK";
+    source: "CONTACT" | "LEAD";
+    mode: "CHAT" | "CALL" | "CALENDAR | VIDEO | CAMPAIGN";
+    callerId?: string;
+    number?: string;
+    didNumber?: string;
+    sipCallId?: string;
+    contactId?: string;
+    reminder: boolean;
+    assignTo: Array<object>;
+    timezone: string;
+    duration: number;
+    meetingId: string;
+    reminderStatus: "PENDING" | "SENT";
+    reminderMode: Array<string>;
+    status: "not_started" | "pending" | "completed";
+    priority: "low" | "medium" | "high";
+    repeat: Record<string, any>;
+    isDeleted: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+}

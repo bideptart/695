@@ -1,0 +1,10 @@
+import Joi from "joi";
+export declare const validateSendInvite: Joi.ObjectSchema<any>;
+export declare const validateUpdateStatusInvite: Joi.ObjectSchema<any>;
+export declare const validateActivityList: Joi.ObjectSchema<any>;
+export declare const validateUpdateUserData: Joi.ObjectSchema<any>;
+export declare const validateCreateChannel: Joi.ObjectSchema<any>;
+export declare const validateUpdateChannel: Joi.ObjectSchema<any>;
+export declare const validateDeleteChannel: Joi.ObjectSchema<any>;
+export declare const prosodyEvents: Joi.ObjectSchema<any>;
+export declare const chatGlobalSearch: Joi.ObjectSchema<any>;

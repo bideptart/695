@@ -1,0 +1,11 @@
+import Joi from "joi";
+export declare const createSkillValidation: Joi.ObjectSchema<any>;
+export declare const skillCategoryUpsertValidation: Joi.ObjectSchema<any>;
+export declare const skillCategoryListValidation: Joi.ObjectSchema<any>;
+export declare const skillUuidValidation: Joi.ObjectSchema<any>;
+export declare const SkillPaginationSchema: Joi.ObjectSchema<any>;
+export declare const userSkillsGetValidation: Joi.ObjectSchema<any>;
+export declare const userSkillsSetValidation: Joi.ObjectSchema<any>;
+export declare const usersSkillsGetValidation: Joi.ObjectSchema<any>;
+export declare const skillPeopleGetValidation: Joi.ObjectSchema<any>;
+export declare const skillPeopleSetValidation: Joi.ObjectSchema<any>;

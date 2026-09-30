@@ -1,0 +1,32 @@
+import { AiAgentInterface, AiAgentInterfaceAttributes } from "./modelInterfaces/AiReceptionistInterface";
+import { Model, Sequelize } from "sequelize";
+declare class AiAgent extends Model<AiAgentInterface, AiAgentInterfaceAttributes> implements AiAgentInterface {
+    id: number;
+    uuid: string;
+    company_uuid: string;
+    agent_uuid: string | null;
+    widgetKey: string | null;
+    agentName: string | null;
+    agentType: string | null;
+    company: string | null;
+    role: string | null;
+    description: string | null;
+    status: "active" | "inactive";
+    systemPrompt: string | null;
+    firstMessage: string | null;
+    additionalSystemPrompt: string | null;
+    language: string | null;
+    agentVoice: string | null;
+    useMessageExactly: boolean;
+    text_uuid: JSON | null;
+    url_uuid: JSON | null;
+    pdf_uuid: JSON | null;
+    site_uuid: string;
+    did_uuid: JSON | null;
+    forward_call_actions: JSON | null;
+    readonly created_at: Date;
+    readonly updated_at: Date;
+    readonly deleted_at: Date | null;
+}
+export declare const initAiAgentModel: (sequelizeInstance: Sequelize) => typeof AiAgent;
+export default AiAgent;

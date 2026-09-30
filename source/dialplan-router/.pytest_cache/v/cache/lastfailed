@@ -1,0 +1,3 @@
+{
+  "tests/test_admission.py::test_these_are_emergency_numbers[+61000]": true
+}

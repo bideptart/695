@@ -1,0 +1,33 @@
+import { IUser } from "@/RequestWithUser";
+export declare class HubspotRepository {
+    private static readonly TYPE;
+    private static getHubspotCredentials;
+    private static getUserHubspotToken;
+    static Auth(requestData: any, userData: IUser): Promise<any>;
+    static getToken(requestData: any, userData: IUser): Promise<any>;
+    static createContact(requestData: any, userData: IUser): Promise<any>;
+    static updateContact(requestData: any, userData: IUser): Promise<any>;
+    static removeContact(requestData: any, userData: IUser): Promise<any>;
+    static searchContact(requestData: any, userData: IUser): Promise<any>;
+    static searchContactMultiple(requestData: any, userData: IUser): Promise<any>;
+    static searchContactByObjectId(requestData: any, userData: IUser): Promise<any>;
+    static contactInfo(requestData: any, userData: IUser): Promise<any>;
+    static logCall(requestData: any, userData: IUser): Promise<any>;
+    static createMultipleContacts(requestData: any, userData: IUser): Promise<any>;
+    static accountDetail(requestData: any, userData: IUser): Promise<any>;
+    static accountDetailByToken(requestData: any): Promise<any>;
+    static isConnected(userData: IUser): Promise<any>;
+    static disconnect(userData: IUser): Promise<any>;
+    static webhook(requestData: any): Promise<any>;
+    static findContactByPhone(requestData: any, userData: IUser): Promise<any>;
+    static dialerConfiguration(requestData: any, userData: IUser): Promise<any>;
+    static dialerConfigurationDelete(requestData: any, userData: IUser): Promise<any>;
+    static uploadCallRecord(requestData: any, userData: IUser): Promise<any>;
+    static createCallLog(requestData: any, userData: IUser): Promise<any>;
+    private static getTokenInfo;
+    private static checkHubspotConnection;
+    private static resolveContactId;
+    private static resolveContactProperties;
+    private static cleanUndefined;
+    private static findContactIdByPhone;
+}

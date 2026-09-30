@@ -1,0 +1,34 @@
+export interface IBrandAttributes {
+    uuid: string;
+    companyUuid?: string;
+    siteUuid?: string;
+    creatorUuid?: string;
+    firstName: string;
+    lastName: string;
+    entityType: string;
+    companyName?: string;
+    displayName: string;
+    brandId: string;
+    cspId: string;
+    website: string;
+    ein: string;
+    einIssuingCountry: string;
+    phone: string;
+    street: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country?: string;
+    email: string;
+    brandRelationship?: string;
+    vertical?: string;
+    universalEin: string;
+    mobilePhone: string;
+    businessContactEmail: string;
+    stockExchange: string;
+    status: string;
+    identityStatus: string;
+    stockSymbol: string;
+    createdAt?: Date;
+    updatedAt?: Date;
+}

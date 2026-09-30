@@ -1,0 +1,16 @@
+import Joi from "joi";
+export declare const saveEventTaskValidation: Joi.ObjectSchema<any>;
+export declare const eventTaskRemoveValidation: Joi.ObjectSchema<any>;
+export declare const eventTaskUpdateStatusValidation: Joi.ObjectSchema<any>;
+export declare const eventTaskAssignMembersValidation: Joi.ObjectSchema<any>;
+export declare const eventTaskSummaryValidation: Joi.ObjectSchema<any>;
+export declare const clientTaskCountValidation: Joi.ObjectSchema<any>;
+export declare const saveAccessToken: Joi.ObjectSchema<any>;
+export declare const calendarDisconnectValidation: Joi.ObjectSchema<any>;
+export declare const calendarEventCreateValidation: Joi.ObjectSchema<any>;
+export declare const calendarEventUpdateValidation: Joi.ObjectSchema<any>;
+export declare const calendarEventDeleteValidation: Joi.ObjectSchema<any>;
+export declare const calendarEventListValidation: Joi.ObjectSchema<any>;
+export declare const calendarEventUpdateUserDataValidation: Joi.ObjectSchema<any>;
+export declare const calendarConnectValidation: Joi.ObjectSchema<any>;
+export declare const calenderAccessTokenValidation: Joi.ObjectSchema<any>;

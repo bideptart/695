@@ -1,0 +1,30 @@
+interface Config {
+    NODE_ENV: string | undefined;
+    API_NAME: string | undefined;
+    PORT: string | undefined;
+    MAIN_API_URL: string | undefined;
+    TENANT_API_URL: string | undefined;
+    NOTIFICATION_API_URL: string | undefined;
+    SMS_API_URL: string | undefined;
+    SOCKET_API_URL: string | undefined;
+    PRIVATE_CALL_SECRET: string | undefined;
+    SMTP_FROM: string | undefined;
+    SMTP_HOST: string | undefined;
+    SMTP_PORT: string | undefined;
+    SMTP_USERNAME: string | undefined;
+    SMTP_PASSWORD: string | undefined;
+    SMTP_FROM_UCASS: string | undefined;
+    SMTP_USERNAME_UCASS: string | undefined;
+    SMTP_PASSWORD_UCASS: string | undefined;
+    VOIP_URL: string | undefined;
+    VOIP_APNS_TOPIC: string | undefined;
+    VOIP_PUSH_API_URL: string | undefined;
+    VOIP_PEM_FILE_NAME: string | undefined;
+    FCM_PROJECT_ID: string | undefined;
+    FCM_SERVICE_ACCOUNT_FILE_NAME: string | undefined;
+    SENDGRID_FROM: string | undefined;
+    SENDGRID_SECRET: string | undefined;
+    SUPPORT_EMAIL_UCASS?: string | undefined;
+}
+declare const config: Config;
+export default config;

@@ -1,0 +1,36 @@
+import { Request, Response } from "express";
+import { BaseController } from "@/base/BaseController";
+export declare class SmsController extends BaseController {
+    serverVersion: (request: Request, response: Response) => Promise<any>;
+    sendSmsByDidww: (request: Request, response: Response) => Promise<any>;
+    smsCompanyList: (request: Request, response: Response) => Promise<any>;
+    sendSmsByTelnyx: (request: Request, response: Response) => Promise<any>;
+    sendOTP: (request: Request, response: Response) => Promise<any>;
+    verifyOTP: (request: Request, response: Response) => Promise<any>;
+    sendSmsByOmni: (request: Request, response: Response) => Promise<any>;
+    sendSmsNotificationDidww: (request: Request, response: Response) => Promise<any>;
+    sendSmsNotificationTelnyx: (request: Request, response: Response) => Promise<any>;
+    didSmsList: (request: Request, response: Response) => Promise<any>;
+    didOmniSmsList: (request: Request, response: Response) => Promise<any>;
+    smsList: (request: Request, response: Response) => Promise<any>;
+    smsListForAdmin: (request: Request, response: Response) => Promise<any>;
+    smsListForAdminLatest: (request: Request, response: Response) => Promise<any>;
+    smsOmniList: (request: Request, response: Response) => Promise<any>;
+    deleteSmsHistory: (request: Request, response: Response) => Promise<any>;
+    overviewStats: (request: Request, response: Response) => Promise<any>;
+    smsLogs: (request: Request, response: Response) => Promise<any>;
+    smsGraph: (request: Request, response: Response) => Promise<any>;
+    integrateSocialMediaChannel: (request: Request, response: Response) => Promise<any>;
+    omniChannelList: (request: Request, response: Response) => Promise<any>;
+    getInboundSmsByDidww: (request: Request, response: Response) => Promise<any>;
+    getInboundSmsByTelnyx: (request: Request, response: Response) => Promise<any>;
+    getOmniInboundSms: (request: Request, response: Response) => Promise<any>;
+    reportSummarySMS: (request: Request, response: Response) => Promise<any>;
+    smsWebhook: (request: Request, response: Response) => Promise<any>;
+    checkGoodAndBadWord: (request: Request, response: Response) => Promise<any>;
+    smsTemplateList: (request: Request, response: Response) => Promise<any>;
+    smsTemplateGet: (request: Request, response: Response) => Promise<any>;
+    smsTemplateCreate: (request: Request, response: Response) => Promise<any>;
+    smsTemplateUpdate: (request: Request, response: Response) => Promise<any>;
+    smsTemplateDelete: (request: Request, response: Response) => Promise<any>;
+}

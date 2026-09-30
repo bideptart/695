@@ -1,0 +1,13 @@
+import Joi from "joi";
+export declare const updateUserDataValidation: Joi.ObjectSchema<any>;
+export declare const roomValidation: Joi.ObjectSchema<any>;
+export declare const meetingEntryValidation: Joi.ObjectSchema<any>;
+export declare const meetingPasswordValidation: Joi.ObjectSchema<any>;
+export declare const sendMeetingInvites: Joi.ObjectSchema<any>;
+export declare const endOngoingMeeting: Joi.ObjectSchema<any>;
+export declare const hashDecodeUserInfoValidation: Joi.ObjectSchema<any>;
+export declare const saveAccessToken: Joi.ObjectSchema<any>;
+export declare const recordMeeting: Joi.ObjectSchema<any>;
+export declare const meetingFeedbackSaveValidation: Joi.ObjectSchema<any>;
+export declare const meetingSharedVideoValidation: Joi.ObjectSchema<any>;
+export declare const leaveMeetingValidator: Joi.ObjectSchema<any>;

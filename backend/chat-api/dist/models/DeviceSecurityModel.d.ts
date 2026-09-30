@@ -1,0 +1,41 @@
+import { Model } from "sequelize";
+import { IDeviceSecurityAttributes, DeviceSecurityAttributes } from "./request/IDeviceSecurityAttributes";
+declare class DeviceSecurity extends Model<IDeviceSecurityAttributes, DeviceSecurityAttributes> implements IDeviceSecurityAttributes {
+    id: number;
+    uuid: string | null;
+    company_uuid: string | null;
+    user_uuid: string | null;
+    domain: string | null;
+    extension: string | null;
+    ip_address: string | null;
+    user_agent: string | null;
+    version: string | null;
+    token: string | null;
+    source: string | null;
+    device_id: string | null;
+    device_token: string | null;
+    device_type: "A" | "I" | "W" | "D";
+    device_token_voip: string | null;
+    readonly created_at: Date;
+    readonly updated_at: Date;
+    toJSON(): {
+        id?: number;
+        uuid?: string | null;
+        company_uuid: string | null;
+        user_uuid: string | null;
+        domain: string | null;
+        extension: string | null;
+        ip_address: string | null;
+        user_agent: string | null;
+        version: string | null;
+        token: string | null;
+        source: string | null;
+        device_id: string | null;
+        device_token: string | null;
+        device_type: "A" | "I" | "W" | "D";
+        device_token_voip: string | null;
+        created_at: Date;
+        updated_at: Date;
+    };
+}
+export default DeviceSecurity;
