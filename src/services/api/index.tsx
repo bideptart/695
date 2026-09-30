@@ -28,9 +28,9 @@ export const login = (data: any) => {
   });
 };
 export const googleLogin = (data: any) => {
-  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP are expected 404s the page handles itself
-     (get-started continues signup; login asks them to sign up). Do not toast
-     the server message — especially "No account yet - let's set one up." */
+  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP / SIGNUP_PAYMENT_INCOMPLETE are expected
+     answers the page handles itself (continue signup, ask them to sign up,
+     or resume unpaid payment). Do not toast the server message. */
   return apiClient({
     method: routes.GOOGLE_LOGIN.METHOD,
     url: routes.GOOGLE_LOGIN.URL,
