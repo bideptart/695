@@ -36,7 +36,7 @@ var SIGNUP_SESSION_EXPIRED_CODE = "SIGNUP_SESSION_EXPIRED";
 var SIGNUP_SESSION_MAX_AGE_MS = 2 * 60 * 60 * 1e3;
 var SIGNUP_SESSION_EXPIRED_TEXT = {
   title: "Your set-up session has expired",
-  body: "Your account is already created and your sign-in details were emailed to you. Log in, and add your main number under Numbers.",
+  body: "Your account is already created. Use Log in (reset your password if you have not received sign-in details yet), then add your main number under Numbers.",
   button: "Log in"
 };
 var fromBase64Url = (text) => {
