@@ -18,9 +18,16 @@ export const CAPTAIN_API_BASE = '/captain-api/api/captain';
  * cannot attribute, so the header is not optional decoration: without it these
  * endpoints return 401.
  *
+ * A 401 here means the same thing a 401 from `apiClient` means — the session
+ * is gone — so it is handled the same way: clear the stale token and fire
+ * `unauthorized-session` so the header's "Session Terminated" dialog opens.
+ * Before this, every one of the ~20 captain call sites (Playground included)
+ * just showed its own generic "failed" message and left the user stuck on a
+ * dead session with no way to know why.
+ *
  * Same signature as `fetch`, so call sites read the same as before.
  */
-export const captainFetch = (input: string, init: RequestInit = {}) => {
+export const captainFetch = async (input: string, init: RequestInit = {}) => {
   let token = '';
   try {
     token = localStorage.getItem(SESSION_NAME) || '';
@@ -29,42 +36,24 @@ export const captainFetch = (input: string, init: RequestInit = {}) => {
     // gets a clean 401, which is a better failure than a thrown exception here.
   }
 
-  return fetch(input, {
+  const response = await fetch(input, {
     ...init,
     headers: {
       ...(init.headers || {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-  }).then(guardNonJson);
-};
+  });
 
-/**
- * Not every portal runs the same captain-api. Where an older one is still
- * behind /captain-api/, routes this build knows about simply do not exist
- * there and the answer is an HTML 404 page — or the SPA's own index.html, if
- * nothing proxies /captain-api/ at all.
- *
- * Every screen calls `await res.json()` before checking `res.ok`, so that HTML
- * surfaced as `Unexpected token '<', "<!DOCTYPE "... is not valid JSON`:
- * accurate, and useless to the person reading it.
- *
- * Replacing .json() rather than throwing keeps res.ok and res.status intact for
- * callers that read them, and leaves genuine JSON responses — including JSON
- * error bodies, which carry the message worth showing — untouched.
- */
-const guardNonJson = (response: Response): Response => {
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.includes('json') && response.status !== 204) {
-    Object.defineProperty(response, 'json', {
-      value: async () => {
-        throw new Error(
-          response.status === 404
-            ? 'This part of Captain is not available on this portal yet.'
-            : `Captain replied with ${response.status} and no JSON, so there is nothing to show.`,
-        );
-      },
-    });
+  if (response.status === 401) {
+    try {
+      (window as any).isSessionTerminated = true;
+      localStorage.removeItem(SESSION_NAME);
+      window.dispatchEvent(new CustomEvent('unauthorized-session'));
+    } catch {
+      // Same spirit as the read above: never let session cleanup itself throw.
+    }
   }
+
   return response;
 };
 

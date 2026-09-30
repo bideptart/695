@@ -30,7 +30,7 @@ export default function WidgetSection({
   tool: SectionTool;
   assistantId?: number | string | null;
   onEditWidget: () => void;
-  onApplyWidget: (payload: { widget: WidgetConfig; sourceWidgetId: number }) => void;
+  onApplyWidget: (widget: WidgetConfig) => void;
   onResetWidget: () => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);

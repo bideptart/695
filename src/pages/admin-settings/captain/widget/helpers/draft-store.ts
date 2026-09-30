@@ -37,4 +37,14 @@ export const draftStore = {
   clear() {
     draft = null;
   },
+  // Takes ownership of a pending create without dropping the config. A remount
+  // while the request is in flight sees pendingCreate=false and skips, so we
+  // don't POST twice. On failure the caller should put the snapshot back with
+  // pendingCreate: true so a later visit can retry.
+  claimPendingCreate(): WidgetDraft | null {
+    if (!draft?.pendingCreate || !draft.config?.widget) return null;
+    const snapshot = draft;
+    draft = { ...draft, pendingCreate: false };
+    return snapshot;
+  },
 };

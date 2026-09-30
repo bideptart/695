@@ -120,6 +120,20 @@ export default defineConfig({
           'Cross-Origin-Opener-Policy': 'same-origin',
         }
       : undefined,
+    proxy: {
+      '/captain-api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        // The widget and the agent console both open a WebSocket under this
+        // prefix. Without `ws`, the dev server answers the upgrade itself
+        // instead of forwarding it, so the socket never reaches captain-api and
+        // both clients sit on their fallback poll — which looks exactly like
+        // the feature not working. nginx already forwards the upgrade in
+        // production; this is the dev server catching up.
+        ws: true,
+        rewrite: (path) => path.replace(/^\/captain-api/, ''),
+      },
+    },
   },
   build: {
     rollupOptions: {

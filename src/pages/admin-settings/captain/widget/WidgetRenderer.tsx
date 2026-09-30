@@ -189,14 +189,17 @@ function WidgetNode({ node }: { node: TWidgetNode }) {
     return (
       <button
         type="button"
-        className={`flex h-9 items-center justify-center rounded-lg px-4 text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-50 ${
-          node.textColor ? '' : 'text-white'
-        }`}
+        className="flex h-9 items-center justify-center rounded-lg px-4 text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-50"
         disabled={disabled && isSubmit}
         style={{
           ...customStyle(node.style),
           background: node.color || widgetColor,
-          ...(node.textColor ? { color: node.textColor } : {}),
+          // Always set explicitly (not just via the `text-white` class) so a
+          // stray `color` in node.style — a generic cosmetic bag that's meant
+          // for properties other than the three dedicated ones (color/
+          // borderColor/textColor) — can never silently win over it and make
+          // the label unreadable against the button's background.
+          color: node.textColor || '#ffffff',
           ...(node.width ? { width: resolveWidth(node.width), flexShrink: 0 } : {}),
           ...(node.align ? { alignSelf: BUTTON_ALIGN_STYLES[node.align] } : {}),
           ...(node.borderColor

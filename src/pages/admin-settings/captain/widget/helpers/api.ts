@@ -18,18 +18,22 @@ async function jsonOrThrow(res: Response) {
 
 export type WidgetListResult = { items: CustomTool[]; totalCount: number; currentPage: number };
 
-export async function listWidgets(params: {
-  page?: number;
-  searchKey?: string;
-} = {}): Promise<WidgetListResult> {
-  const qs = new URLSearchParams({ kind: 'widget', page: String(params.page || 1) });
-  if (params.searchKey) qs.set('searchKey', params.searchKey);
-  const body = await jsonOrThrow(await captainFetch(`${BASE}/custom_tools?${qs.toString()}`));
-  return {
-    items: body.payload || body.data || [],
-    totalCount: body.meta?.total_count ?? (body.payload || []).length,
-    currentPage: body.meta?.current_page ?? (params.page || 1),
-  };
+// The Widgets library page shows every widget-capable tool for the account —
+// like Chatwoot's account-wide custom_tools listing, which comes back in one
+// unpaginated response. Our list endpoint paginates at 25, so pull every page
+// and let the caller filter to WIDGET_CAPABLE_KINDS and paginate on the client.
+// No `kind` filter is sent: lead / form / button / api_widget tools carry a
+// widget too and must be included.
+export async function listWidgets(): Promise<WidgetListResult> {
+  const items: CustomTool[] = [];
+  for (let page = 1; page <= 200; page += 1) {
+    const body = await jsonOrThrow(await captainFetch(`${BASE}/custom_tools?page=${page}`));
+    const batch: CustomTool[] = body.payload || body.data || [];
+    items.push(...batch);
+    const total = body.meta?.total_count ?? items.length;
+    if (batch.length === 0 || items.length >= total) break;
+  }
+  return { items, totalCount: items.length, currentPage: 1 };
 }
 
 export async function getWidget(id: number): Promise<CustomTool> {
@@ -124,33 +128,4 @@ const ASSIGNABLE_KINDS = ['lead', 'form', 'button', 'api_widget'];
 export async function listAssignableTools(): Promise<CustomTool[]> {
   const body = await jsonOrThrow(await captainFetch(`${BASE}/custom_tools?page=1`));
   return (body.payload || body.data || []).filter((t: CustomTool) => ASSIGNABLE_KINDS.includes(t.kind));
-}
-
-// After saving a tool's widget, write the same design back to the library widget
-// it was copied from (its `config.source_widget_id`), so the next copy made from
-// that library widget is current. Ported from Chatwoot's syncSourceWidget:
-//   - does NOT fan out — other tools copied from the same source keep their own
-//     snapshots
-//   - a source that was deleted, isn't a genuine `kind: 'widget'`, or is the
-//     tool itself is a silent no-op, never an error
-export async function syncSourceWidget(opts: {
-  sourceWidgetId: number | null | undefined;
-  currentToolId: number;
-  widgetConfig: WidgetConfig;
-}): Promise<void> {
-  const { sourceWidgetId, currentToolId, widgetConfig } = opts;
-  if (!sourceWidgetId || !widgetConfig) return;
-  if (Number(sourceWidgetId) === Number(currentToolId)) return;
-
-  let source: CustomTool;
-  try {
-    source = await getWidget(Number(sourceWidgetId));
-  } catch {
-    return; // library widget was deleted — the tool's own copy is already saved
-  }
-  if (!source?.id || source.kind !== 'widget') return;
-
-  await updateWidget(source.id, {
-    config: { ...(source.config || {}), widget: widgetConfig },
-  });
 }

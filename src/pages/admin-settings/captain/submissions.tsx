@@ -3,10 +3,12 @@
 // Chatwoot's captain/pages/SubmissionsIndex.vue + SubmissionDetailDialog.vue.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, Download, Inbox, User, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, Download, Inbox, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { handleAlert } from '@/lib/utils';
+import Loader from '@/components/custom/loader';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 const PER_PAGE = 25;
@@ -64,7 +66,7 @@ const SubmissionDetailDialog = ({
   onOpenChange: (open: boolean) => void;
 }) => (
   <Dialog open={!!submission} onOpenChange={onOpenChange}>
-    <DialogContent className="max-w-lg bg-white dark:bg-neutral-900">
+    <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-neutral-900">
       {submission && (
         <div className="flex flex-col gap-4 py-1">
           <div className="flex items-start justify-between gap-3">
@@ -83,9 +85,6 @@ const SubmissionDetailDialog = ({
                 )}
               </div>
             </div>
-            <button type="button" onClick={() => onOpenChange(false)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800">
-              <X className="size-4" />
-            </button>
           </div>
 
           <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-800/40">
@@ -240,10 +239,31 @@ export default function CaptainSubmissions() {
             className="h-9 rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-sm text-gray-900 outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
           />
         </div>
-        <Button type="button" variant="outline" onClick={exportCsv} disabled={isExporting || (!isLoading && totalCount === 0)}>
-          <Download className="size-4" />
-          {isExporting ? 'Exporting…' : 'Export CSV'}
-        </Button>
+        {isExporting || (!isLoading && totalCount === 0) ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-block cursor-not-allowed">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled
+                  className="pointer-events-none"
+                >
+                  <Download className="size-4" />
+                  {isExporting ? 'Exporting…' : 'Export CSV'}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {isExporting ? 'Exporting in progress…' : 'No activity to export'}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <Button type="button" variant="outline" onClick={exportCsv}>
+            <Download className="size-4" />
+            Export CSV
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -254,7 +274,7 @@ export default function CaptainSubmissions() {
 
       <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-gray-200 dark:border-neutral-800">
         {isLoading ? (
-          <div className="py-16 text-center text-sm text-gray-400">Loading…</div>
+          <div className="flex items-center justify-center py-16"><Loader variant="blue" size="md" /></div>
         ) : submissions.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-center">
             <Inbox className="size-9 text-gray-300 dark:text-neutral-700" />
