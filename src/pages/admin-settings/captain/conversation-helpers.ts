@@ -11,6 +11,8 @@ export type MessageType = 'text' | 'note' | 'activity';
  */
 export type ConversationStatus = 'open' | 'resolved' | 'pending' | 'snoozed';
 
+export type MessageRole = 'visitor' | 'assistant' | 'agent' | 'note' | 'activity';
+
 export type Conversation = {
   id: string;
   inbox_id?: string | null;
@@ -31,6 +33,8 @@ export type Conversation = {
   blocked?: boolean;
   last_message: string | null;
   last_message_at: string | null;
+  last_message_role?: MessageRole | null;
+  unread_count?: number;
   created_at: string | null;
 };
 
@@ -49,7 +53,7 @@ export const priorityMeta = (p: Priority) => PRIORITY_OPTS.find((o) => o.v === p
 
 export type ThreadMessage = {
   id: string;
-  role: 'visitor' | 'assistant' | 'agent' | 'note' | 'activity';
+  role: MessageRole;
   content: string;
   message_type: MessageType;
   author_name?: string | null;
@@ -128,3 +132,14 @@ export const isOnline = (iso: string | null | undefined): boolean => {
 
 export const agentName = (user: any): string =>
   `${user?.first_name || ''} ${user?.last_name || ''}`.trim() || user?.email || 'Agent';
+
+/** Sidebar preview: latest chat line, with a You/AI prefix when it isn't the visitor. */
+export const lastMessagePreview = (c: Conversation): string => {
+  const text = (c.last_message || '').replace(/\s+/g, ' ').trim();
+  if (!text) return 'No messages yet';
+  if (c.last_message_role === 'agent') return `You: ${text}`;
+  if (c.last_message_role === 'assistant') return `AI: ${text}`;
+  return text;
+};
+
+export const unreadLabel = (n: number): string => (n > 99 ? '99+' : String(n));

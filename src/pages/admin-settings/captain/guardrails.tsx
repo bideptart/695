@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Plus, X, Check } from 'lucide-react';
 
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import Loader from '@/components/custom/loader';
+import { useCaptainAssistant } from '@/context/captain-assistant-context';
 
 const EXAMPLES = [
   'Block queries that share or request sensitive personal information (e.g. phone numbers, passwords).',
@@ -12,9 +14,12 @@ const EXAMPLES = [
 
 const Guardrails = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { selectedAssistantId, setSelectedAssistantId } = useCaptainAssistant();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [assistantId, setAssistantId] = useState<string>('');
+  const [assistantName, setAssistantName] = useState<string>('');
   const [items, setItems] = useState<string[]>([]);
   const [showExamples, setShowExamples] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -24,16 +29,31 @@ const Guardrails = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // A response that lands after the admin left this page must not move the
+    // shared assistant selection.
+    let active = true;
     captainFetch(`${CAPTAIN_API_BASE}/assistants`)
       .then((r) => r.json())
       .then((j) => {
-        const first = (j.data || [])[0];
-        if (!first) return;
-        setAssistantId(first.id);
-        setItems(first.guardrails || []);
+        if (!active) return;
+        // Edit the assistant chosen on Captain Settings (passed in the URL, or
+        // the one selected in this session) — not always the first one.
+        const list = j.data || [];
+        const wanted = searchParams.get('assistantId') || selectedAssistantId;
+        const target = list.find((a: any) => String(a.id) === wanted) ?? list[0];
+        if (!target) return;
+        setAssistantId(String(target.id));
+        setSelectedAssistantId(String(target.id));
+        setAssistantName(target.name || '');
+        setItems(target.guardrails || []);
       })
       .catch(() => {})
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -81,13 +101,13 @@ const Guardrails = () => {
   };
 
   if (isLoading) {
-    return <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-muted-foreground">Loading...</div>;
+    return <div className="flex h-full w-full items-center justify-center text-sm text-gray-500 dark:text-muted-foreground"><Loader variant="blue" size="md" /></div>;
   }
 
   return (
     <div className="flex h-full w-full flex-col gap-6 overflow-y-auto p-6">
       {/* Back + title */}
-      <div className="flex items-center gap-3">
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
         <button
           type="button"
           onClick={() => navigate('/admin-settings/captain/settings')}
@@ -96,10 +116,13 @@ const Guardrails = () => {
           <ArrowLeft className="size-4" />
           Back
         </button>
-        <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Guardrails</h1>
+        <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+          Guardrails
+          {assistantName && <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">· {assistantName}</span>}
+        </h1>
       </div>
 
-      <div className="max-w-3xl">
+      <div className="mx-auto w-full max-w-3xl">
         {/* Description */}
         <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
           Keeps things on track — only the kinds of questions you want your assistant to answer, nothing off-limits or off-topic.
@@ -126,14 +149,20 @@ const Guardrails = () => {
             {EXAMPLES.map((ex, i) => (
               <div key={i} className="flex items-center justify-between gap-4 border-b border-gray-100 px-4 py-3 last:border-0 dark:border-gray-700/60">
                 <span className="text-sm text-gray-700 dark:text-gray-300">{ex}</span>
-                <button
-                  type="button"
-                  onClick={() => addExample(ex)}
-                  disabled={items.includes(ex)}
-                  className="shrink-0 text-sm font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {items.includes(ex) ? 'Added' : 'Add this'}
-                </button>
+                {items.includes(ex) ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <Check className="size-3.5" />
+                    Added
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => addExample(ex)}
+                    className="shrink-0 text-sm font-medium text-primary hover:underline cursor-pointer"
+                  >
+                    Add this
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -194,7 +223,8 @@ const Guardrails = () => {
                 type="button"
                 onClick={() => addItem(draft)}
                 disabled={!draft.trim() || isSaving}
-                className="rounded-lg bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+                className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
               >
                 Create
               </button>

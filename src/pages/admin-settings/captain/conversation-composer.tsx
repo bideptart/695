@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Smile, Paperclip, PenLine, Maximize2, Minimize2, Sparkles, Loader2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Smile, Paperclip, PenLine, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import EmojiPicker, { EmojiStyle, Theme } from 'emoji-picker-react';
-import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 
@@ -11,46 +10,17 @@ type Props = {
   disabled?: boolean;
   onSend: (message: string, isPrivate: boolean) => Promise<void> | void;
   signatureName?: string;
-  draft?: { text: string; key: number } | null;
-  onSuggest?: () => Promise<string | null>;
 };
 
-const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSuggest }: Props) => {
+const ConversationComposer = ({ disabled, onSend, signatureName }: Props) => {
   const [mode, setMode] = useState<Mode>('reply');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [useSignature, setUseSignature] = useState(false);
-  const [suggesting, setSuggesting] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const isNote = mode === 'note';
-
-  const fillReply = (value: string) => {
-    setMode('reply');
-    setText(value);
-    requestAnimationFrame(() => {
-      const ta = taRef.current;
-      if (!ta) return;
-      ta.focus();
-      ta.setSelectionRange(value.length, value.length);
-    });
-  };
-
-  useEffect(() => {
-    if (draft?.text) fillReply(draft.text);
-  }, [draft?.key]);
-
-  const suggestReply = async () => {
-    if (!onSuggest || suggesting) return;
-    setSuggesting(true);
-    try {
-      const reply = await onSuggest();
-      if (reply) fillReply(reply);
-    } finally {
-      setSuggesting(false);
-    }
-  };
 
   const submit = async () => {
     const body = useSignature && signatureName && !isNote ? `${text.trim()}\n\n— ${signatureName}` : text.trim();
@@ -88,7 +58,7 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
   };
 
   return (
-    <div className={`shrink-0 border-t ${isNote ? 'border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20' : 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800'}`}>
+    <div className={`shrink-0 border-t ${isNote ? 'border-amber-300/60 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-950/20' : 'border-gray-200 bg-gray-50/80 dark:border-gray-700 dark:bg-gray-900'}`}>
       {/* tabs + tools */}
       <div className="flex items-center justify-between px-3 pt-2.5">
         <div className="flex items-center gap-4">
@@ -97,11 +67,11 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
               key={m}
               type="button"
               onClick={() => setMode(m)}
-              className={`border-b-2 pb-1.5 text-xs font-semibold transition-colors ${
+              className={`border-b-2 pb-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 mode === m
                   ? isNote
-                    ? 'border-amber-500 text-amber-600'
-                    : 'border-primary text-primary'
+                    ? 'border-amber-500 text-amber-600 dark:text-amber-400'
+                    : 'border-primary text-primary dark:text-blue-400'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -113,23 +83,17 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={suggestReply}
-                  disabled={!onSuggest || suggesting || disabled}
-                  aria-label="Suggest a reply"
-                  className="rounded-md p-1 text-violet-500 hover:bg-violet-500/10 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {suggesting ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-                </button>
+                <span className="inline-flex cursor-not-allowed rounded-md p-1 text-violet-400 opacity-60">
+                  <Sparkles className="size-4" />
+                </span>
               </TooltipTrigger>
-              <TooltipContent>{suggesting ? 'Drafting a reply…' : 'Suggest a reply'}</TooltipContent>
+              <TooltipContent>AI assist — coming soon</TooltipContent>
             </Tooltip>
           </TooltipProvider>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="rounded-md p-1 hover:bg-accent hover:text-foreground"
+            className="rounded-md p-1 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-foreground cursor-pointer"
             title={expanded ? 'Shrink' : 'Expand'}
           >
             {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
@@ -146,10 +110,10 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
           onKeyDown={onKeyDown}
           rows={expanded ? 10 : 3}
           placeholder="Shift + enter for new line. Start with '/' to select a Canned Response."
-          className={`w-full resize-none rounded-xl border bg-gray-50 px-3 py-2.5 text-sm text-foreground shadow-sm outline-none transition-all placeholder:text-muted-foreground focus:ring-4 dark:bg-gray-700 ${
+          className={`w-full resize-none rounded-xl border bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-2xs outline-none transition-all placeholder:text-gray-400 focus:ring-2 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500 ${
             isNote
-              ? 'border-amber-400/60 focus:border-amber-400 focus:ring-amber-500/10'
-              : 'border-border focus:border-primary focus:ring-primary/10'
+              ? 'border-amber-400/60 focus:border-amber-500 focus:ring-amber-500/20'
+              : 'border-gray-200 dark:border-gray-700 focus:border-primary focus:ring-primary/20'
           }`}
         />
 
@@ -159,7 +123,7 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
             <button
               type="button"
               onClick={() => setUseSignature((v) => !v)}
-              className="font-medium text-primary hover:underline"
+              className="font-medium text-primary dark:text-blue-400 hover:underline cursor-pointer"
             >
               {useSignature ? 'Signature on — click to turn off' : 'Add a one-off signature'}
             </button>
@@ -170,7 +134,7 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
           <TooltipProvider>
             <div className="flex items-center gap-1 text-muted-foreground">
               <Popover>
-                <PopoverTrigger className="rounded-md p-1.5 hover:bg-accent hover:text-foreground" title="Emoji">
+                <PopoverTrigger className="rounded-md p-1.5 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-foreground cursor-pointer" title="Emoji">
                   <Smile className="size-4" />
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-auto border-none p-0 shadow-lg">
@@ -186,9 +150,9 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
               </Popover>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button type="button" disabled className="cursor-not-allowed rounded-md p-1.5 opacity-50">
+                  <span className="inline-flex cursor-not-allowed rounded-md p-1.5 opacity-40 text-muted-foreground">
                     <Paperclip className="size-4" />
-                  </button>
+                  </span>
                 </TooltipTrigger>
                 <TooltipContent>Attachments aren&apos;t supported yet</TooltipContent>
               </Tooltip>
@@ -198,7 +162,7 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
                     <button
                       type="button"
                       onClick={() => setUseSignature((v) => !v)}
-                      className={`rounded-md p-1.5 hover:bg-accent hover:text-foreground ${useSignature ? 'text-primary' : ''}`}
+                      className={`rounded-md p-1.5 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-foreground cursor-pointer ${useSignature ? 'text-primary dark:text-blue-400' : ''}`}
                     >
                       <PenLine className="size-4" />
                     </button>
@@ -209,15 +173,26 @@ const ConversationComposer = ({ disabled, onSend, signatureName, draft, onSugges
             </div>
           </TooltipProvider>
 
-          <Button
-            type="button"
-            variant={isNote ? 'outline' : 'primary'}
-            size="sm"
-            disabled={sending || disabled || !text.trim()}
-            onClick={submit}
-          >
-            {sending ? 'Sending...' : isNote ? 'Add note (CTRL + ↵)' : 'Send (CTRL + ↵)'}
-          </Button>
+          {isNote ? (
+            <button
+              type="button"
+              disabled={sending || disabled || !text.trim()}
+              onClick={submit}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed bg-amber-500 hover:bg-amber-600 text-gray-950 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-gray-950 disabled:opacity-40 disabled:hover:bg-amber-500"
+            >
+              {sending ? 'Adding note...' : 'Add note (CTRL + ↵)'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={sending || disabled || !text.trim()}
+              onClick={submit}
+              className="btn primary inline-flex items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-xs transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+              style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+            >
+              {sending ? 'Sending...' : 'Send (CTRL + ↵)'}
+            </button>
+          )}
         </div>
       </div>
     </div>
