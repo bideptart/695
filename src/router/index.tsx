@@ -169,7 +169,13 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
-const WhatsappTemplates = lazy(() => import('@/pages/admin-settings/whatsapp-templates'));
+/* Points at the templates-view screen, which talks to inbox-api through
+   whatsapp-broadcast-api. The older page under admin-settings/whatsapp-templates
+   called /api/omni/whatsapp-templates/* on default-api - seven endpoints that
+   have never existed, so every request 404'd. */
+const WhatsappTemplates = lazy(
+  () => import('@/pages/admin-settings/templates/whatsapp/templates-view'),
+);
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
