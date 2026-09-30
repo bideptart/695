@@ -496,12 +496,8 @@ const WebsiteInboxSettings = () => {
   const embedOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   // This screen manages native inbox-api Website inboxes; Captain-widget
   // inboxes have their own screen (admin-settings/captain/inbox-detail.tsx).
-  // The inbox-api build of sdk.js is written but deployed nowhere: its chat
-  // page /widget/inbox-widget.html is not served, so the embed below uses the
-  // captain-api id until that ships.
-  // The deployed sdk.js talks to captain-api, which keys inboxes by its own
-  // numeric id; website_token is inbox-api's and captain-api rejects it (422).
-  const embedToken = inbox?.captain_assistant_id ?? null;
+  // sdk.js is the inbox-api build, so website_token is the right key here.
+  const embedToken = inbox?.channel?.website_token ?? null;
   const embedSnippet =
     embedToken
       ? `<script>
