@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getInboxApiInboxes, getInboxApiLabels, getInboxApiTeams } from '@/services/api/inbox-api';
 import { buildChatNavChannels, mapLabel, mapTeam } from '@/lib/messenger/inbox-mappers';
-import { CONVERSATION_FILTERS } from '@/mock/messenger/chat-nav';
+import { CONVERSATION_FILTERS, CHAT_NAV_CANNED_MESSAGES } from '@/mock/messenger/chat-nav';
 import type {
   ChatNavSelection,
   ChatNavSelectionType,
@@ -37,6 +37,7 @@ export function useChatNav() {
     channels: true,
     teams: true,
     labels: true,
+    cannedMessages: true,
   });
   // Keyed by the real group id (the channel_type STI string, e.g.
   // 'Channel::WebWidget') and only ever holds explicit overrides — a
@@ -105,6 +106,7 @@ export function useChatNav() {
       channels,
       teams,
       labels,
+      cannedMessages: CHAT_NAV_CANNED_MESSAGES,
       // Raw inbox rows, so useConversationList can resolve a CHANNELS
       // selection (a group id or a specific inbox id) to the real inbox
       // id(s) it needs for its own query — see

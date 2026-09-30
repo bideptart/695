@@ -218,4 +218,32 @@ put("B10", bool(env(PROD + "/notification-api/.env", "EMAIL_PROVIDER")), "notifi
 jb = sh("dpkg -s jibri 2>/dev/null | grep -c 'Status: install ok'") == "1"
 put("B8", jb, "meeting recorder (jibri) %s" % ("installed" if jb else "not installed"))
 
-print(json.dumps({"host": sh("hostname"), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "results": R}))
+# ---- backups: last result of every backup job (read-only: log tails, file ages, timers)
+def last(log, pat):
+    try:
+        lines = [l.strip() for l in open(log, errors="ignore") if re.search(pat, l)]
+        return lines[-1] if lines else ""
+    except Exception:
+        return ""
+def cron(path):
+    try:
+        return [l.split()[:5] for l in open(path) if l.strip() and not l.startswith("#") and not l.startswith("SHELL")][0]
+    except Exception:
+        return None
+def age_h(t): return round((now - t) / 3600, 1) if t else None
+BK = []
+l = last("/var/log/mcm-live-snapshot.log", r" (done|FAILED|dry-run OK)")
+m = re.search(r"commit ([0-9a-f]{7,})", l)
+BK.append({"id": "snapshot", "ok": ("status=OK" in l or "no changes" in l), "last": l[:20], "detail": l[21:220], "commit": m.group(1) if m else "", "cron": cron("/etc/cron.d/mcm-live-snapshot")})
+l = last("/var/log/mcm-db-backup.log", r" done ")
+BK.append({"id": "db", "ok": "status=OK" in l, "last": l[:20], "detail": l[21:220], "cron": cron("/etc/cron.d/mcm-db-backup")})
+l = last("/var/log/mcm-secrets-backup.log", r" done ")
+BK.append({"id": "secrets", "ok": "status=OK" in l, "last": l[:20], "detail": l[21:220], "cron": cron("/etc/cron.d/mcm-secrets-backup")})
+l = last("/var/log/mcm-db-to-drive.log", r"done\.")
+BK.append({"id": "drive", "ok": "failed=-" in l, "last": l[:20], "detail": l[21:220], "cron": ["30", "22", "*", "*", "*"]})
+l = last("/var/log/mcm-code-backup.log", r"run end|FATAL|ERROR|failed")
+BK.append({"id": "code", "ok": "run end" in l, "last": l[:20], "detail": l[21:220], "cron": ["20", "*/2", "*", "*", "*"]})
+st = sh("systemctl show recording-upload.service -p ExecMainExitTimestamp -p Result --value").split("\n")
+pend = len([f for f in glob.glob("/opt/call-recordings/tmp/*") if now - os.path.getmtime(f) > 3600])
+BK.append({"id": "recordings", "ok": timer("recording-upload.timer") and pend == 0, "last": st[-1] if st else "", "detail": "timer %s; %d recordings waiting over 1 h" % ("active" if timer("recording-upload.timer") else "NOT active", pend), "cron": ["*/5", "*", "*", "*", "*"]})
+print(json.dumps({"host": sh("hostname"), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "results": R, "backups": BK}))

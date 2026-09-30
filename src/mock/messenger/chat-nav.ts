@@ -1,3 +1,4 @@
+import type { ChatNavCannedMessageItem } from '@/interfaces/chat-nav-interface';
 import type {
   ChatNavChannelItem,
   ChatNavLabelItem,
@@ -72,4 +73,10 @@ export const CHAT_NAV_LABELS: ChatNavLabelItem[] = [
   { id: 'demo', name: 'Demo', color: '#3B82F6', count: 8 },
   { id: 'integration', name: 'Integration', color: '#8B5CF6', count: 2 },
   { id: 'follow-up', name: 'Follow Up', color: '#F59E0B', count: 6 },
+];
+
+export const CHAT_NAV_CANNED_MESSAGES: ChatNavCannedMessageItem[] = [
+  { id: 'greeting', name: 'Greeting', count: 12 },
+  { id: 'goodbye', name: 'Goodbye', count: 5 },
+  { id: 'pricing', name: 'Pricing Info', count: 23 },
 ];

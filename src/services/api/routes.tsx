@@ -1241,6 +1241,14 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/signup/resume-payment',
   },
+  SIGNUP_DRAFT: {
+    METHOD: 'PUT',
+    URL: '/api/signup/draft',
+  },
+  SIGNUP_DRAFT_GET: {
+    METHOD: 'GET',
+    URL: '/api/signup/draft',
+  },
   SEND_OTP: {
     METHOD: 'POST',
     URL: '/api/send-otp',
@@ -1961,34 +1969,6 @@ export const routes = {
   OMNI_DELETE: {
     METHOD: 'DELETE',
     URL: '/api/omni/delete',
-  },
-  WHATSAPP_NUMBERS: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-numbers',
-  },
-  WHATSAPP_TEMPLATE_LIST: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-templates/list',
-  },
-  WHATSAPP_TEMPLATE_CREATE: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-templates',
-  },
-  WHATSAPP_TEMPLATE_UPDATE: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-templates/update',
-  },
-  WHATSAPP_TEMPLATE_SUBMIT: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-templates/submit',
-  },
-  WHATSAPP_TEMPLATE_SYNC: {
-    METHOD: 'POST',
-    URL: '/api/omni/whatsapp-templates/sync',
-  },
-  WHATSAPP_TEMPLATE_DELETE: {
-    METHOD: 'DELETE',
-    URL: '/api/omni/whatsapp-templates/delete',
   },
   GET_NUMBERS_COUNT: {
     METHOD: 'GET',

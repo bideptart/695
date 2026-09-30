@@ -90,6 +90,7 @@ except Exception as e:
 
 # the read-only checker on 96
 err = ""
+BK = []
 try:
     out = subprocess.run(["ssh", "-i", "/root/.ssh/mcm_livecheck", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
                           "-o", "ControlPath=none", "root@" + HOST96], capture_output=True, text=True, timeout=120)
@@ -97,7 +98,18 @@ try:
     for k, v in data["results"].items():
         v["from"] = "96"
         R[k] = v
+    BK = data.get("backups", [])
 except Exception as e:
     err = "server checker failed: %s" % (str(e)[:120])
 
-print(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "results": R, "error": err}))
+# copies that must have arrived on 215
+import glob, os
+def newest(pat):
+    fs = sorted(glob.glob(pat), key=os.path.getmtime)
+    return (os.path.basename(fs[-1]), round((time.time() - os.path.getmtime(fs[-1])) / 3600, 1)) if fs else (None, None)
+off = {}
+for k, pat in (("db", "/home/mcm-offsite-backups/20*"), ("secrets", "/home/mcm-offsite-backups/secrets/secrets-*.age"), ("mongo", "/home/mcm-offsite-backups/mongo-*")):
+    n, a = newest(pat); off[k] = {"newest": n, "age_h": a}
+for b in BK:
+    if b["id"] in off: b["offsite_215"] = off[b["id"]]
+print(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "results": R, "error": err, "backups": BK}))

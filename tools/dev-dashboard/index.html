@@ -82,7 +82,7 @@ const API='api/';
 const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
 const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
 const PW={P0:3,P1:2,P2:1};
-const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['architecture','Architecture'],['backups','Backups'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
 let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
 const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
 const $=s=>document.querySelector(s);
@@ -376,6 +376,60 @@ function superadminTab(){
  return h;
 }
 
+// ---- backups
+const BK_INFO={
+ snapshot:{name:'Settings + live code → GitHub',what:'Kamailio, FreeSWITCH (config, dialplan, Lua scripts), /opt services (call router, directory, queue agent, jobs, LiveKit), live API code, super-admin + web-portal builds, systemd services, nginx, firewall, fail2ban, Jitsi/TURN, server scripts, Kamailio carrier allow-list, FreeSWITCH docker-compose, pm2 list, .env key names (no values)',where:'GitHub floatchatai/unified (private) · branch main · servers/Unified-Backend/',how:'Secrets blanked; a secret-value check and gitleaks must both pass, or nothing is pushed',link:'https://github.com/floatchatai/unified'},
+ db:{name:'Databases',what:'MySQL (all 86 databases incl. users), MongoDB (all), Redis',where:'Live server /home/mysql, /home/mongo, /home/redis (14 days) + copy on server 215 /home/mcm-offsite-backups (30 days)',how:'Each dump is checked after writing; the copy to 215 must succeed'},
+ secrets:{name:'Secrets + small state (encrypted)',what:'All .env values, TLS certificates and keys, Kamailio key + DB, LiveKit / Firebase keys, SSH keys, Jitsi accounts, live call state',where:'Live server /home/mcm-secrets (14 days) + server 215 /home/mcm-offsite-backups/secrets',how:'Encrypted with age; only the key on 215 can open it (keep an offline copy)'},
+ drive:{name:'Database archives → Google Drive',what:'Database archives for unified, 695, acepeak, india',where:'Google Drive shared folder',how:'Set up by another session (mcm-db-to-drive.py)'},
+ code:{name:'Git repositories → GitHub',what:'Every git repository on the servers, including uncommitted work (secrets dropped)',where:'GitHub bideptart/mcm-backend (branches server-96/…)',how:'Set up by another session (mcm-code-backup.sh)'},
+ recordings:{name:'Call recordings',what:'Recorded calls and voicemail from FreeSWITCH',where:'Media storage via media-api (object storage)',how:'Uploaded every 5 minutes; local copy deleted after a confirmed upload'}};
+function cronIST(c){if(!c)return '–';const[m,h]=c;const f=(H,M)=>{let t=(+H)*60+(+M)+330;t%=1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+ if(m.startsWith('*/'))return `every ${m.slice(2)} min`; if(h.startsWith('*/'))return `every ${h.slice(2)} h (at :${m.padStart(2,'0')} UTC)`;
+ return `daily ${f(h,m)} IST <span class="small">(${h.padStart(2,'0')}:${m.padStart(2,'0')} UTC)</span>`}
+function backupsTab(){
+ const B=(S.checks&&S.checks.backups)||[]; const ok=B.filter(b=>b.ok).length;
+ const ist=t=>{if(!t)return '–';const d=new Date(t.replace(' UTC','Z'));return isNaN(d)?esc(t):d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' IST'};
+ let h=`<div class="kpis"><div class="kpi"><b class="${ok===B.length?'hi':'lo'}">${ok}/${B.length}</b><span>Backup jobs healthy (last run)</span></div><div class="kpi"><b>20:00 IST</b><span>Daily GitHub backup to floatchatai/unified</span></div><div class="kpi"><b class="small" style="font-size:15px">${S.checks&&S.checks.at?ist(S.checks.at):'–'}</b><span>Status checked (every 3 h, or "Run live checks now")</span></div></div>
+ <div class="card note">Everything on the live server (104.131.68.96) is covered by the jobs below. <b>Code and settings</b> go to GitHub every day at <b>8:00 PM IST</b>; <b>databases</b> and <b>secrets</b> never go to GitHub. They are copied to server 215 (secrets encrypted), and databases also to Google Drive.</div>`;
+ h+=`<div class="tbl"><table><thead><tr><th>Backup</th><th>What is included</th><th>Where it goes</th><th>When</th><th>Last run</th><th>Status</th></tr></thead><tbody>${Object.keys(BK_INFO).map(id=>{const i=BK_INFO[id],b=B.find(x=>x.id===id)||{};const off=b.offsite_215;return `<tr><td><b>${esc(i.name)}</b><br><span class="small">${esc(i.how)}</span></td><td class="small">${esc(i.what)}</td><td class="small">${esc(i.where)}${i.link?`<br><a href="${i.link}" target="_blank" rel="noopener">open on GitHub</a>`:''}${off&&off.newest?`<br>215 copy: <code>${esc(off.newest)}</code> (${off.age_h} h old)`:''}</td><td>${cronIST(b.cron)}</td><td class="small">${ist(b.last)}</td><td>${b.ok===undefined?'<span class="pill ck-na">not checked yet</span>':b.ok?'<span class="pill ck-ok">✓ OK</span>':'<span class="pill ck-bad">✗ problem</span>'}<br><span class="small">${esc(b.detail||'')}${b.commit?` · commit <code>${esc(b.commit)}</code>`:''}</span></td></tr>`}).join('')}</tbody></table></div>`;
+ h+=`<h2>Never sent to GitHub (by design)</h2><div class="card small">.env values · TLS / SSH private keys · Firebase and service-account keys · databases · call records · recordings · sound files · node_modules · logs. These are in the database and encrypted secrets backups above.</div>
+ <h2>How to restore a server</h2><div class="card"><ol>
+ <li>New Ubuntu server; install the packages listed in <code>_inventory/packages.txt</code> (GitHub).</li>
+ <li>Copy settings and code from GitHub <code>servers/Unified-Backend/</code> into place (<code>etc/</code>, <code>opt/</code>, <code>var/www/</code>).</li>
+ <li>Decrypt the latest secrets archive on 215: <code>age -d -i age-key.txt secrets-&lt;date&gt;.tar.gz.age | tar xzf - -C /</code> (puts .env files, keys, certificates back).</li>
+ <li>Restore MySQL, MongoDB and Redis from the latest database backup.</li>
+ <li>Start FreeSWITCH with <code>_inventory/docker-compose.freeswitch.yml</code>, then Kamailio, then the pm2 services (<code>_inventory/pm2-processes.json</code>) and timers.</li>
+ <li>Prove it: a phone registers, one inbound and one outbound call connect, the web app logs in.</li></ol></div>`;
+ return h;
+}
+
+// ---- architecture
+function architectureTab(){
+ const A='architecture/';
+ const dl=(f,l,s)=>`<a class="pill" style="background:var(--blubg);color:var(--blu);padding:6px 12px;font-size:12.5px;text-decoration:none" href="${A+f}" download>${l}</a> <span class="small">${s}</span>`;
+ const rows=[['SIP edge','mcm-prod-use1-sip-a-01, -sip-b-01','c7i.xlarge','2 (1 per AZ)','~2,000 registrations, 60 CPS'],
+  ['FreeSWITCH media','mcm-prod-use1-fs-a-01..03, -fs-b-01..03','c7i.4xlarge','6 (3 per AZ)','≤ 400 calls each; one AZ alone carries 1,200'],
+  ['Call-event (ESL)','mcm-prod-use1-callevt-a-01, -b-01','c7i.large','2','hang-up, transfer, park, monitor events'],
+  ['APIs (containers)','ECS cluster mcm-prod-use1-ecs','Fargate 2 vCPU / 4 GB','6 → 18 core, 4 → 8 realtime','1,500 agents, dialler, webhooks'],
+  ['Call router','fs-xml-api behind mcm-prod-use1-alb-voice','Fargate','4 → 8','~60 lookups/s peak'],
+  ['MySQL','mcm-prod-use1-rds-mysql','db.r7g.2xlarge Multi-AZ + read replica','1 + standby + replica','≈ 5 M call records/month'],
+  ['MongoDB / Redis / Queue','-mongo · -redis · -mq','Atlas M40 · cache.r7g.large · mq.m7g.large','3 · 2 · 3','chat/AI, sessions, call events'],
+  ['Recordings','mcm-prod-use1-recordings (S3)','Standard → Glacier after 90 days','—','≈ 115 GB/day as MP3'],
+  ['Carrier trunks','DIDWW / Telnyx','≥ 1,200 channels, ≥ 60 CPS','2 carriers','today: 5 inbound channels in total']];
+ const p0=['Carrier trunks for 1,200 channels and 60 CPS (today 5 inbound channels)','Load test at 1,200 calls (the live switch has peaked at 24)','The audit blockers: security holes, code not in git, SMS and phone menus broken','911 / E911: routing, caller location, on-site alert','Kamailio health-checked routing to FreeSWITCH; a public IP per FreeSWITCH'];
+ return `<div class="card note"><b>AWS production design for 1,000 concurrent calls</b> (proposal, 30 Sep 2026). Two copies of every tier in two Availability Zones; losing a whole zone still leaves capacity for 1,200 calls. Names follow <code>mcm-prod-use1-&lt;role&gt;-&lt;az&gt;-&lt;nn&gt;</code> (use1 = us-east-1; aps1 if Mumbai). Sizes are planning figures to be proven by a load test.</div>
+ <div class="card"><b>Downloads</b><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.drawio','Production design (.drawio)','editable in app.diagrams.net · 4 pages: diagram, sizing, naming & network, readiness')}
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.pdf','Production design (PDF)','all 4 pages')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.drawio','Complete application + flows (.drawio)','9 pages: complete application, five layers, 7 call/data flows')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.pdf','Complete application + flows (PDF)','all 9 pages')}</div></div>
+ <h2>Production diagram</h2><div class="card" style="padding:8px"><a href="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" target="_blank" title="Open full size"><img src="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" alt="AWS production diagram for 1,000 concurrent calls" style="width:100%;height:auto;display:block;border-radius:6px"></a><div class="small" style="margin-top:6px">Click the image to open it full size.</div></div>
+ <h2>Sizing at a glance</h2><div class="tbl"><table><thead><tr><th>Tier</th><th>Names</th><th>Instance / plan</th><th>Count</th><th>Load</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td><code>${r[1]}</code></td><td>${r[2]}</td><td>${r[3]}</td><td class="small">${r[4]}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Before live production (P0)</h2><div class="tbl"><table><tbody>${p0.map((x,i)=>`<tr><td class="n">${i+1}</td><td>${x}</td><td>${ppill('P0')}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Complete application (current design)</h2><div class="card" style="padding:8px"><a href="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" target="_blank"><img src="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" alt="Complete application on AWS" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>`;
+}
+
 function security(){
  const A=audit(),sec=A.security||[],its=items().filter(i=>/^S\d/.test(i.id)||['sec','hostsec'].includes(i.module));
  const cnt=s=>sec.filter(x=>x.sev===s).length;
@@ -417,7 +471,7 @@ Agent: Codex</pre>
 function render(){
  if(!S)return;
  const v=$('#view');
- const fn={overview,checks:checksTab,superadmin:superadminTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ const fn={overview,checks:checksTab,superadmin:superadminTab,architecture:architectureTab,backups:backupsTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
  v.innerHTML=fn();
  const ls=S.lastSync?fmtD(S.lastSync):'never';
  $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;

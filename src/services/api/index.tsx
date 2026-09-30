@@ -2305,6 +2305,27 @@ export const resumeSignupPayment = (data: any, config: any = {}) => {
   });
 };
 
+/** Persist mid-funnel signup progress (OTP-gated draft token). */
+export const putSignupDraft = (data: any, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT.METHOD,
+    url: routes.SIGNUP_DRAFT.URL,
+    data,
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
+export const getSignupDraft = (draftToken: string, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT_GET.METHOD,
+    url: routes.SIGNUP_DRAFT_GET.URL,
+    params: { draft_token: draftToken },
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
 export const sendOtp = (data: any) => {
   return apiClient({
     method: routes.SEND_OTP.METHOD,
@@ -3984,56 +4005,6 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
   });
 };
 
-/* WhatsApp message templates. Meta must approve a template before it can be sent,
-   so these are draft-then-submit rather than save-and-use. */
-export const getWhatsappNumbers = () => {
-  return apiClient({
-    method: routes.WHATSAPP_NUMBERS.METHOD,
-    url: routes.WHATSAPP_NUMBERS.URL,
-  });
-};
-export const getWhatsappTemplateList = (data?: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_LIST.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_LIST.URL,
-    data,
-  });
-};
-export const createWhatsappTemplate = (data: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_CREATE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_CREATE.URL,
-    data,
-  });
-};
-export const updateWhatsappTemplate = (data: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_UPDATE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_UPDATE.URL,
-    data,
-  });
-};
-export const submitWhatsappTemplate = (data: { uuid: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_SUBMIT.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_SUBMIT.URL,
-    data,
-  });
-};
-export const syncWhatsappTemplates = (data: { omni_channel_uuid?: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_SYNC.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_SYNC.URL,
-    data,
-  });
-};
-export const deleteWhatsappTemplate = (data: { uuid: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_DELETE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_DELETE.URL,
-    data,
-  });
-};
 
 export const getNumbersCount = (data?: any) => {
   return apiClient({

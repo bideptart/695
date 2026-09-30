@@ -52,3 +52,9 @@ export interface ChatNavLabelItem {
   color: string;
   count?: number;
 }
+
+export interface ChatNavCannedMessageItem {
+  id: string;
+  name: string;
+  count?: number;
+}

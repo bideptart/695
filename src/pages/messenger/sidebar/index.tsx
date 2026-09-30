@@ -1,4 +1,5 @@
 import { FilterIcon, UserLine, UsersGroupLine } from '@/assets/icons';
+import SmsChats from './sms-chats';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +22,6 @@ import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import TelegramChats from './telegram-chats';
 import WebsiteChats from './website-chats';
 import CaptainChats from './captain-chats';
-import SmsChats from './sms-chats';
 import AllChannelsChats from './all-channels-chats';
 import { Plus, Copy } from 'lucide-react';
 import { CHANNELS_ICON, ChatChannels } from '../constants';

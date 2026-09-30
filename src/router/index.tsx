@@ -152,6 +152,7 @@ const DepartmentDetails = lazy(
   () => import('@/pages/departments/department-list/department-details'),
 );
 const UserDetails = lazy(() => import('@/pages/departments/users-list/user-details'));
+const CannedResponsesPage = lazy(() => import('@/pages/admin-settings/canned-responses'));
 const UserSettings = lazy(() => import('@/pages/admin-settings/templates/user-settings'));
 const OutboundRates = lazy(() => import('@/pages/admin-settings/calling-rates/outbound-rates'));
 const Destinations = lazy(() => import('@/pages/admin-settings/calling-rates/destinations'));
@@ -168,7 +169,13 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
-const WhatsappTemplates = lazy(() => import('@/pages/admin-settings/whatsapp-templates'));
+/* Points at the templates-view screen, which talks to inbox-api through
+   whatsapp-broadcast-api. The older page under admin-settings/whatsapp-templates
+   called /api/omni/whatsapp-templates/* on default-api - seven endpoints that
+   have never existed, so every request 404'd. */
+const WhatsappTemplates = lazy(
+  () => import('@/pages/admin-settings/templates/whatsapp/templates-view'),
+);
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
@@ -1321,6 +1328,19 @@ export const router = createBrowserRouter([
             element: <ProtectedRoute element={<DirectoryRoles />} guard={{ adminOnly: true }} />,
           },
           {
+            /* Saved replies agents reuse. Came back from Captain on 30 Sep: the
+               screen was removed with AI Tools on 19 Sep but the feature is a
+               messaging one, not an AI one. */
+            path: 'canned-responses',
+            id: 'canned-responses',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'canned-responses/new',
+            id: 'canned-responses-new',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
+          },
+          {
             /* The front door to the four screens that decide access, and the
                only one that says what order they go in. */
             path: 'access-control',
@@ -1732,18 +1752,6 @@ export const router = createBrowserRouter([
             ),
           },
           {
-            path: 'whatsapp-templates',
-            element: (
-              <ProtectedRoute
-                element={<WhatsappTemplates />}
-                guard={{
-                  feature: 'omni_channel.IS_SHOW',
-                  permission: 'omni_channel.action.view',
-                }}
-              />
-            ),
-          },
-          {
             /* Billing's children are generated from the one shared list, so a
                screen cannot exist in the menu and be missing here, or the other
                way round. Each section names the page it renders in
@@ -1825,6 +1833,20 @@ export const router = createBrowserRouter([
                 index: true,
                 path: 'user-settings',
                 element: <ProtectedRoute element={<UserSettings />} guard={{ adminOnly: true }} />,
+              },
+              {
+                /* Moved here from /admin-settings/whatsapp-templates on 30 Sep so the
+                   template screens sit together, as they do on Captain. */
+                path: 'whatsapp',
+                element: (
+                  <ProtectedRoute
+                    element={<WhatsappTemplates />}
+                    guard={{
+                      feature: 'omni_channel.IS_SHOW',
+                      permission: 'omni_channel.action.view',
+                    }}
+                  />
+                ),
               },
               {
                 path: 'call-handling',

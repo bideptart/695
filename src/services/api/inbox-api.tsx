@@ -1796,3 +1796,73 @@ export const assignSms10dlcNumbers = (id: number, inboxIds: number[]) =>
       campaign: Sms10dlcCampaign;
     }>
   >(`/api/sms_10dlc/campaigns/${id}/assign_numbers`, { inbox_ids: inboxIds });
+
+export interface InboxApiSearchMessage {
+  id: number | string;
+  conversation_id: number | string;
+  conversation_display_id?: number | string;
+  inbox_name?: string;
+  sender_type?: string;
+  content: string;
+  created_at: string;
+}
+
+export interface InboxApiTranslationStatus {
+  configured: boolean;
+  provider: 'google' | 'openai' | null;
+}
+
+export const getInboxApiConversationById = (id: string) =>
+  inboxApiClient.get<InboxApiEnvelope<InboxApiConversation>>(`/api/conversations/${id}`);
+
+/** The Messages group of the conversation-list search box --
+ * Api::ConversationsController#search_messages. Unlike getInboxApiConversations'
+ * own `q` param (which narrows conversation ROWS to ones with a match,
+ * without saying which message matched), this returns the matching
+ * Message rows themselves so the search UI can show "Bot wrote: ..." style
+ * result rows, same as the reference's own grouped search results. */
+
+export const searchInboxApiMessages = (q: string) =>
+  inboxApiClient.get<InboxApiEnvelope<InboxApiSearchMessage[]>>('/api/conversations/search_messages', {
+    params: { q },
+  });
+
+/** POST /api/conversations/:id/update_last_seen —
+ * Api::ConversationsController#update_last_seen. Bumps the agent's (and,
+ * if they're the assignee, the assignee's) last-seen watermark on the
+ * conversation to now — this is what Conversation#unread_count is
+ * computed from server-side (messages created since that watermark), so
+ * it's the real "mark as read" call, same as Chatwoot fires the moment a
+ * conversation is opened (see use-conversation-list.ts, which calls this
+ * whenever `selectedConversationId` changes). Empty response body
+ * (`render_success(nil)` on the backend) — the caller only needs to know
+ * the call didn't fail, then refetches/overrides `unreadCount` itself. */
+
+export const markInboxApiConversationUnread = (conversationId: number | string) =>
+  inboxApiClient.post<InboxApiEnvelope<InboxApiConversation>>(
+    `/api/conversations/${conversationId}/unread`,
+  );
+
+/** POST /api/conversations/:id/toggle_typing_status --
+ * Api::ConversationsController#toggle_typing_status. Broadcasts this
+ * agent's typing on/off state to the rest of the company over inbox-api's
+ * existing NATS -> socket-api pipeline (see EventPublisher#conversation_typing
+ * on the backend); the frontend picks it back up via the already-existing
+ * `typingList` in socket-events-context.tsx, keyed by this same
+ * conversation's `id`. Empty response body, fire-and-forget from the
+ * caller's side same as markInboxApiConversationSeen above -- see
+ * use-conversation-list.ts's `sendTypingStatus`. */
+
+export const getInboxApiTranslationStatus = () =>
+  inboxApiClient.get<InboxApiEnvelope<InboxApiTranslationStatus>>('/api/translation/status');
+
+/** POST .../messages/:id/translate — Api::Conversations::
+ * MessagesController#translate (body: `target_language`, an ISO 639-1
+ * code like "es"/"fr"). Calls MessageTranslationService server-side
+ * (Google Translate if configured, otherwise OpenAI) and caches the
+ * result under content_attributes.translations[target_language] — a repeat request
+ * for the same message+language is then served from that cache instead
+ * of calling Google again. The response is the full message row plus the
+ * two fields below, which is what the caller actually wants to show
+ * immediately, without waiting on a separate messages refetch to pick up
+ * the newly-cached translation. */
