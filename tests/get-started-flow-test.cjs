@@ -76,6 +76,7 @@ t('pretty numbers', f.prettyNumber('16055550100') === '+1 (605) 555-0100' && f.p
 const bp = f.buyNumberPayload({ number: '16055550100', didId: 'd1', userUuid: 'u', companyUuid: 'c', deviceId: 'dev', apiBase: 'https://api2.example', features: null });
 t('buy payload matches the old screen', bp.caller_id === '16055550100' && bp.did_id.join() === 'd1' && bp.type === 'signup' && bp.callback_url === 'https://api2.example/api/didw/callback' && Array.isArray(bp.features) && bp.features.length === 0 && bp.company_uuid === 'c');
 t('buy problems name what is missing', f.buyNumberProblems({ number: '', didId: '', userUuid: 'u', companyUuid: '' }).join('; ') === 'pick a number first; the sign-up did not return your company id' && f.buyNumberProblems({ number: 'n', didId: 'd', userUuid: 'u', companyUuid: 'c' }).length === 0);
+t('credentials sent only when the buy answer says so', f.credentialsSentFromBuyResult({ credentials_sent: true }) === true && f.credentialsSentFromBuyResult({ credentials_sent: false }) === false && f.credentialsSentFromBuyResult({}) === false && f.credentialsSentFromBuyResult(null) === false);
 console.log('  --- account form checks ---');
 t('email format', f.emailLooksValid('adnan@mcmbpo.com') && !f.emailLooksValid('adnan@mcmbpo') && !f.emailLooksValid('') && !f.emailLooksValid('a b@c.com'));
 const empty = { first_name: '', last_name: '', email: '', phone: '', company_name: '', password: '', company_country: 'US', company_state: '', company_city: '', company_address: '', company_postal_code: '', timezone: '' };
