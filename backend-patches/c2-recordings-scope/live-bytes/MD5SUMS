@@ -1,8 +1,0 @@
-eb9fa8e50c391ece50389f571e32fbf2  ./default-api/controllers/Media/MediaController.js
-460c4100ae346bbf650509a31f8d818e  ./default-api/routers/mediaRoute.js
-4e12491549d4f16622cdbd3f34e25424  ./default-api/services/TenantApiService.js
-0559caf508bbab0ae4079e3a081359a1  ./tenant-api/controllers/ReportController.js
-c163590ec9ebda5265fe1082d3ba325c  ./tenant-api/middlewares/TenantAuthMiddleware.js
-018c9bfc17970ce8bdbe86dd783aca03  ./tenant-api/repositories/CallListRepository.js
-aeb73ddae0b79504cbbef0cb0e0af088  ./tenant-api/routers/api.js
-5f4416880d92af59014dea4f93f38528  ./tenant-api/utils/callHistoryFilter.js

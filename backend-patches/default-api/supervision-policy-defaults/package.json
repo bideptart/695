@@ -1,5 +1,0 @@
-{
-  "private": true,
-  "description": "Mirrors default-api's own dist tree (CommonJS, no bundler) even though this frontend repo's own package.json says type:module.",
-  "type": "commonjs"
-}

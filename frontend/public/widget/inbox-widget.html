@@ -1,0 +1,3222 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+  <title>Chat</title>
+  <!-- libphonenumber-js max bundle: includes getExampleNumber + AsYouType for
+       per-country digit constraints and live formatting. Same library that
+       react-phone-number-input uses internally. -->
+  <script src="https://unpkg.com/libphonenumber-js@1.11.13/bundle/libphonenumber-max.js"></script>
+  <style>
+    /*
+    Website-widget-consolidation -- the chat UI loaded in the SDK's
+    iframe when floatchatSDK.run({ backend: 'inbox-api', ... }) is used
+    (see ../../src/sdk/iframe-helper.js's getUrl()). This is the inbox-api
+    counterpart to captain-api's own WIDGET_HTML constant in
+    mcm-repos/captain-api/app/routers/widget_public.py -- deliberately NOT a
+    line-for-line port of that ~1600-line file.
+
+    Phase 1 scope was: Website Widget -> Inbox API -> Conversation ->
+    Message over HTTP, working end-to-end (config, send, poll, session
+    continuity). This revision (Phase A of the consolidation follow-up)
+    adds the remaining native-widget features, all driven by existing
+    inbox-api config/endpoints -- no new backend concepts invented:
+      - identity/HMAC: `set-identity` postMessage -> widget_auth_token
+        sent on every request (Api::WebhooksController#web_widget /
+        #verified_widget_identity_contact_uuid).
+      - pre-chat form: rendered from `pre_chat_form_options.fields`
+        (same shape website-inbox-settings.tsx's admin UI writes), only
+        for a brand-new session, only when pre_chat_form_enabled.
+      - business hours: `out_of_office_message` from config instead of a
+        hardcoded string.
+      - CSAT: renders a rating card for a `content_type: "input_csat"`
+        template message, POSTs to the existing public
+        /api/conversations/:id/csat_response endpoint (no new backend).
+      - attachments: multipart POST (`attachments[]`) to the SAME
+        send-message endpoint InboundMessageBuilder already accepts
+        uploads on; inbound attachments rendered from #web_widget_poll's
+        now-included `attachments[].file_url` (Attachment#file_url --
+        the existing signed public-download token).
+      - end conversation: POSTs to #web_widget_end_conversation, gated
+        client-side (and server-side) by `allow_end_conversation`.
+
+    Plain static HTML/CSS/JS (no build step, no framework) on purpose --
+    this mirrors captain-api's own architecture for this exact piece (a
+    statically-served page loaded in a cross-origin iframe, not a
+    React-Router route), and sidesteps this app's authenticated-dashboard
+    route wrappers (AuthProvider/AuthRemover in src/router/index.tsx)
+    entirely, which a visitor-facing, unauthenticated widget has no
+    business going through. Vite's `public/` dir is copied to the build
+    output as-is, so this file is served at /widget/inbox-widget.html --
+    same-origin with /packs/js/sdk.js, no new routing or server code
+    needed on the frontend side.
+  */
+    :root {
+      color-scheme: light only;
+      --brand: #1f2d3d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      margin: 0;
+      background: #fff;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      color: #1f2937;
+    }
+
+    #head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid #f1f5f9;
+      background: #fff;
+      min-height: 56px;
+      flex-shrink: 0;
+    }
+
+    #head-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--brand);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    #head-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #head-titles {
+      min-width: 0;
+      flex: 1;
+    }
+
+    #heading {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #tagline {
+      margin: 2px 0 0;
+      font-size: 11.5px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #end-btn {
+      border: 1px solid #e2e8f0;
+      background: #fff;
+      color: #64748b;
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 100px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    #end-btn:hover {
+      background: #f8fafc;
+    }
+
+    #end-btn[hidden] {
+      display: none;
+    }
+
+    #back-btn {
+      border: none;
+      background: none;
+      color: #64748b;
+      width: 30px;
+      height: 30px;
+      margin-right: 2px;
+      border-radius: 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #back-btn:hover {
+      background: #f1f5f9;
+    }
+
+    #back-btn[hidden] {
+      display: none;
+    }
+
+    #back-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    #hours-banner {
+      display: none;
+      font-size: 11px;
+      color: #92400e;
+      background: #fef3c7;
+      padding: 6px 16px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    #hours-banner.show {
+      display: block;
+    }
+
+    #log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #f8fafc;
+    }
+
+    .status-text {
+      align-self: center;
+      background: #e2e8f0;
+      color: #64748b;
+      font-size: 11px;
+      padding: 4px 12px;
+      border-radius: 100px;
+      max-width: 92%;
+      text-align: center;
+    }
+
+    .row {
+      display: flex;
+      max-width: 82%;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .row.out {
+      align-self: flex-end;
+    }
+
+    .row.in {
+      align-self: flex-start;
+      display: flex;
+      flex-direction: row;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .row.in>.bubble-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 100%;
+    }
+
+    .sender-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #e8ebf0;
+      color: #1f2937;
+      font-size: 10px;
+      font-weight: 600;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+
+    .sender-avatar img,
+    .sender-avatar svg {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .sender-name {
+      font-size: 10px;
+      color: #6b7280;
+      margin-left: 2px;
+      margin-top: 2px;
+    }
+
+    .bubble {
+      padding: 9px 12px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .row.out .bubble {
+      background: var(--brand);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+      align-self: flex-end;
+    }
+
+    .row.in .bubble {
+      background: #fff;
+      color: #1f2937;
+      border: 1px solid #e8ebf0;
+      border-bottom-left-radius: 4px;
+    }
+
+    .bubble,
+    .bubble * {
+      text-decoration: none;
+    }
+
+    /* Typing indicator, agent -> contact direction -- see
+     Api::WebhooksController#web_widget_poll's `agent_typing` field
+     (EventPublisher#agent_typing?'s own comment explains why this is a
+     poll-response field rather than a live push: the widget has no
+     socket connection to push to). Same .row.in/.bubble shell every
+     other inbound message uses, just with three bouncing dots instead
+     of text -- so it sits in the log exactly where the agent's next
+     real reply will land. */
+    .typing-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 1px;
+    }
+
+    .typing-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #94a3b8;
+      animation: typing-bounce 1.2s infinite ease-in-out;
+    }
+
+    .typing-dots span:nth-child(2) {
+      animation-delay: .15s;
+    }
+
+    .typing-dots span:nth-child(3) {
+      animation-delay: .3s;
+    }
+
+    @keyframes typing-bounce {
+
+      0%,
+      60%,
+      100% {
+        transform: translateY(0);
+        opacity: .5;
+      }
+
+      30% {
+        transform: translateY(-4px);
+        opacity: 1;
+      }
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .btn-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, .4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .msg-time {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10.5px;
+      color: #94a3b8;
+      padding: 0 2px;
+    }
+
+    .row.out .msg-time {
+      justify-content: flex-end;
+    }
+
+    .row.in .msg-time {
+      justify-content: flex-start;
+    }
+
+    .msg-receipt {
+      line-height: 1;
+      letter-spacing: -2px;
+    }
+
+    .msg-receipt.read {
+      color: #3b82f6;
+    }
+
+    .att-chip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, .15);
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .row.in .att-chip {
+      background: #f1f5f9;
+      color: #1f2937;
+      border: 1px solid #e8ebf0;
+    }
+
+    .att-chip svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      fill: currentColor;
+    }
+
+    .att-chip .att-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 180px;
+    }
+
+    .att-img {
+      max-width: 200px;
+      border-radius: 10px;
+      display: block;
+    }
+
+    /* Pre-chat form */
+    #prechat {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 16px;
+      background: #f8fafc;
+    }
+
+    #prechat.show {
+      display: block;
+    }
+
+    #prechat.show~#log {
+      display: none;
+    }
+
+    #prechat-message {
+      font-size: 13px;
+      color: #334155;
+      margin: 0 0 14px;
+      line-height: 1.5;
+    }
+
+    .pc-field {
+      margin-bottom: 12px;
+    }
+
+    .pc-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 5px;
+    }
+
+    .pc-field input,
+    .pc-field textarea {
+      width: 100%;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+      resize: none;
+    }
+
+    .pc-field input:focus,
+    .pc-field textarea:focus {
+      border-color: var(--brand);
+    }
+
+    /* Phone composite widget: country-code picker + local number side-by-side */
+    .pc-phone-wrap {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    /* Relative wrapper so the transparent <select> can sit exactly over the display div */
+    .pc-phone-country-wrap {
+      position: relative;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+    }
+
+    /* Visible label: flag + dial code e.g. "🇺🇸 +1" */
+    .pc-phone-country-display {
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 9px 22px 9px 10px;
+      font-size: 13.5px;
+      font-family: inherit;
+      background: #f8fafc;
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* Native <select>: transparent, sits on top, captures all clicks */
+    .pc-phone-country {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      font-size: inherit;
+    }
+
+    /* Focus ring on the wrapper when the hidden select is focused */
+    .pc-phone-country-wrap:focus-within .pc-phone-country-display {
+      border-color: var(--brand);
+      outline: 2px solid color-mix(in srgb, var(--brand) 25%, transparent);
+      outline-offset: -1px;
+    }
+
+    .pc-phone-local {
+      flex: 1 1 0;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+      min-width: 0;
+    }
+
+    .pc-phone-local:focus {
+      border-color: var(--brand);
+    }
+
+    .pc-phone-error {
+      color: #b91c1c;
+      font-size: 11px;
+      margin-top: 4px;
+      display: block;
+    }
+
+    .pc-phone-error[hidden] {
+      display: none;
+    }
+
+    #prechat-error {
+      color: #b91c1c;
+      font-size: 12px;
+      margin: 0 0 10px;
+      display: none;
+    }
+
+    #prechat-error.show {
+      display: block;
+    }
+
+    #prechat-submit {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      background: var(--brand);
+      color: #fff;
+      padding: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Home screen -- Start/Continue Conversation (Floatchat-web-app parity:
+     widget/views/Home.vue + components/TeamAvailability.vue). This is the
+     widget's default landing screen on every fresh load, shown BEFORE the
+     pre-chat form / message log, exactly like Chatwoot's own router
+     defaulting to the `home` route. Reuses the same show/hide-siblings
+     pattern #prechat already uses (`#home.show ~ #log` etc.) rather than
+     inventing a second mechanism. */
+    #home {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 16px;
+      background: #f8fafc;
+    }
+
+    #home.show {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      justify-content: flex-end;
+    }
+
+    #home.show~#prechat {
+      display: none;
+    }
+
+    #home.show~#log {
+      display: none;
+    }
+
+    #home.show~#composer {
+      display: none;
+    }
+
+    #home.show~#pending-files {
+      display: none;
+    }
+
+    .home-card {
+      background: #fff;
+      border: 1px solid #e8ebf0;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .home-status {
+      display: flex;
+      align-items: center;
+      font-size: 12.5px;
+      color: #64748b;
+      margin: 0;
+    }
+
+    .home-status .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      margin-right: 7px;
+      flex-shrink: 0;
+    }
+
+    #home-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      border: none;
+      background: none;
+      padding: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--brand);
+      cursor: pointer;
+      align-self: flex-start;
+    }
+
+    #home-cta svg {
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+      margin-top: 1px;
+    }
+
+    /* CSAT card */
+    .csat-card {
+      align-self: stretch;
+      max-width: 92%;
+      background: #fff;
+      border: 1px solid #e8ebf0;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 12.5px;
+    }
+
+    .csat-card p {
+      margin: 0 0 8px;
+      color: #334155;
+    }
+
+    .csat-stars {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .csat-stars button,
+    .csat-emojis button {
+      border: none;
+      background: none;
+      cursor: pointer;
+      font-size: 20px;
+      padding: 2px;
+      opacity: .45;
+      line-height: 1;
+    }
+
+    .csat-stars button.picked,
+    .csat-emojis button.picked,
+    .csat-stars button:hover,
+    .csat-emojis button:hover {
+      opacity: 1;
+    }
+
+    .csat-emojis {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .csat-card textarea {
+      width: 100%;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12.5px;
+      font-family: inherit;
+      resize: none;
+      margin-bottom: 8px;
+      outline: none;
+    }
+
+    .csat-card button.submit {
+      border: none;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .csat-card button.submit:disabled {
+      opacity: .5;
+      cursor: default;
+    }
+
+    .csat-card .done {
+      color: #16a34a;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Custom-action widget (content_type: "widget" -- {schema, layout} tree
+     rendered by renderWidgetTree() below). Own namespace since layout nodes
+     nest cards/forms/options/buttons more deeply than the CSAT card ever
+     does, and each node can carry its own inline style/color/width. */
+    .tpl-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-self: stretch;
+      max-width: 92%;
+      background: #fff;
+      border: 1px solid #e8ebf0;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 12.5px;
+    }
+
+    .tpl-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: #1f2937;
+    }
+
+    .tpl-text {
+      margin: 0;
+      color: #334155;
+      white-space: pre-wrap;
+    }
+
+    .tpl-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .tpl-field label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #334155;
+    }
+
+    .tpl-field input,
+    .tpl-field textarea,
+    .tpl-field select {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      box-sizing: border-box;
+    }
+
+    .tpl-field textarea {
+      resize: none;
+      min-height: 70px;
+    }
+
+    .tpl-field input:focus,
+    .tpl-field textarea:focus,
+    .tpl-field select:focus {
+      border-color: var(--brand);
+    }
+
+    .tpl-field input:disabled,
+    .tpl-field textarea:disabled,
+    .tpl-field select:disabled {
+      opacity: .6;
+    }
+
+    .tpl-btn {
+      border: none;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tpl-btn:disabled {
+      opacity: .5;
+      cursor: default;
+    }
+
+    .tpl-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tpl-opt {
+      border: 1px solid #e2e8f0;
+      border-radius: 999px;
+      background: #fff;
+      color: #1f2937;
+      padding: 5px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .tpl-opt.selected {
+      border-color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 12%, #fff);
+      color: var(--brand);
+    }
+
+    .tpl-note {
+      margin: 0;
+      font-size: 12px;
+      font-style: italic;
+      color: #94a3b8;
+    }
+
+    #composer {
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      padding: 6px 8px 6px 12px;
+      margin: 8px 10px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      background: #fff;
+      flex-shrink: 0;
+    }
+
+    #composer:focus-within {
+      border-color: var(--brand);
+    }
+
+    #composer[hidden] {
+      display: none;
+    }
+
+    #file-input {
+      display: none;
+    }
+
+    #pending-files {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 12px 8px;
+    }
+
+    #pending-files.show {
+      display: flex;
+    }
+
+    .pf-chip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: #f1f5f9;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      color: #334155;
+    }
+
+    .pf-chip button {
+      border: none;
+      background: none;
+      cursor: pointer;
+      color: #94a3b8;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+    }
+
+    #input {
+      flex: 1;
+      resize: none;
+      border: none;
+      outline: none;
+      background: transparent;
+      padding: 9px 2px;
+      font-size: 13.5px;
+      font-family: inherit;
+      max-height: 90px;
+    }
+
+    #composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      padding-bottom: 4px;
+    }
+
+    #attach-btn,
+    #emoji-btn,
+    #send-btn {
+      border: none;
+      background: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #64748b;
+    }
+
+    #attach-btn:hover,
+    #emoji-btn:hover {
+      background: #f1f5f9;
+    }
+
+    #attach-btn svg,
+    #emoji-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    #send-btn {
+      background: var(--brand);
+      color: #fff;
+    }
+
+    #send-btn[hidden] {
+      display: none;
+    }
+
+    #send-btn:disabled {
+      opacity: .5;
+      cursor: default;
+    }
+
+    #send-btn svg {
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+    }
+
+    /* Categorized + searchable, same shape of experience as the dashboard's
+     own composer emoji picker (emoji-picker-react: search box, category
+     tabs, scrollable grid) -- the widget can't literally embed that React
+     component (it's a plain static HTML/JS page with no React runtime),
+     so this is a hand-built equivalent over EMOJI_CATEGORIES below,
+     replacing the old unsearchable 24-emoji grid. */
+    #emoji-picker {
+      position: absolute;
+      right: 4px;
+      bottom: calc(100% + 8px);
+      background: #fff;
+      border: 1px solid #e8ebf0;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, .14);
+      z-index: 5;
+      width: 280px;
+      max-width: calc(100vw - 24px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #emoji-picker[hidden] {
+      display: none;
+    }
+
+    #emoji-search {
+      border: none;
+      border-bottom: 1px solid #e8ebf0;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      flex-shrink: 0;
+    }
+
+    #emoji-tabs {
+      display: flex;
+      border-bottom: 1px solid #e8ebf0;
+      flex-shrink: 0;
+      overflow-x: auto;
+    }
+
+    #emoji-tabs button {
+      border: none;
+      background: none;
+      flex-shrink: 0;
+      padding: 6px 9px;
+      font-size: 15px;
+      cursor: pointer;
+      opacity: .5;
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+    }
+
+    #emoji-tabs button.active {
+      opacity: 1;
+      border-bottom-color: var(--brand);
+    }
+
+    #emoji-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 1px;
+      padding: 6px;
+      max-height: 208px;
+      overflow-y: auto;
+    }
+
+    #emoji-grid button {
+      border: none;
+      background: none;
+      font-size: 18px;
+      line-height: 1;
+      padding: 5px;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+
+    #emoji-grid button:hover {
+      background: #f1f5f9;
+    }
+
+    #emoji-empty {
+      display: none;
+      padding: 18px 10px;
+      text-align: center;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    #error {
+      display: none;
+      padding: 16px;
+      font-size: 13px;
+      color: #b91c1c;
+      text-align: center;
+    }
+
+    #error.show {
+      display: block;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="head">
+    <button id="back-btn" type="button" hidden aria-label="Back">
+      <svg viewBox="0 0 24 24">
+        <path d="M14.71 6.71a1 1 0 0 0-1.42-1.42l-5.29 5.3a1 1 0 0 0 0 1.42l5.29 5.29a1 1 0 0 0 1.42-1.41L10.12 12z" />
+      </svg>
+    </button>
+    <div id="head-avatar">?</div>
+    <div id="head-titles">
+      <p id="heading">Chat</p>
+      <p id="tagline"></p>
+    </div>
+    <button id="end-btn" type="button" hidden>End chat</button>
+  </div>
+  <div id="hours-banner"></div>
+  <div id="error"></div>
+
+  <div id="home">
+    <div class="home-card">
+      <p class="home-status" id="home-status"><span class="dot"></span><span id="home-status-text"></span></p>
+      <button id="home-cta" type="button">
+        <span id="home-cta-label">Start Conversation</span>
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.42 1.41l4.58-4.58a1 1 0 0 0 0-1.42L10.71 6.7a1 1 0 0 0-1.42 0z" />
+        </svg>
+      </button>
+    </div>
+  </div>
+  <div id="prechat">
+    <p id="prechat-message"></p>
+    <p id="prechat-error"></p>
+    <form id="prechat-form"></form>
+  </div>
+  <div id="log"></div>
+
+  <div id="pending-files"></div>
+  <div id="composer">
+    <input id="file-input" type="file" multiple />
+    <textarea id="input" rows="1" placeholder="Type a message..."></textarea>
+    <div id="composer-actions">
+      <button id="attach-btn" type="button" aria-label="Attach file">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z" />
+        </svg>
+      </button>
+      <button id="emoji-btn" type="button" aria-label="Emoji">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM8.5 10.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5zm7 0a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5zM12 17c2.03 0 3.8-1.18 4.6-2.9.14-.3-.1-.6-.42-.6H7.82c-.32 0-.56.3-.42.6.8 1.72 2.57 2.9 4.6 2.9z" />
+        </svg>
+      </button>
+      <button id="send-btn" type="button" aria-label="Send" hidden>
+        <svg viewBox="0 0 24 24">
+          <path d="M2 21l21-9L2 3v7l15 2-15 2z" />
+        </svg>
+      </button>
+    </div>
+    <div id="emoji-picker" hidden>
+      <input id="emoji-search" type="text" placeholder="Search emoji" autocomplete="off" />
+      <div id="emoji-tabs"></div>
+      <div id="emoji-grid"></div>
+      <p id="emoji-empty">No emoji found.</p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var MSG_PREFIX = "floatchat-widget:";
+      // Delivery Reports feature -- this drives BOTH how quickly a new
+      // agent message appears here AND how quickly the agent's own
+      // dashboard sees "delivered"/"read" update (every poll tick is that
+      // signal -- see web_widget_poll's own comment). Lowered from 4000ms:
+      // at 4s, a visitor reading a message the instant it arrives could
+      // still take up to 4s to register as "read" on the agent's screen.
+      // 500ms is a genuine trade (this endpoint now gets hit roughly 2x/sec
+      // per open widget) -- true instant delivery would mean giving the
+      // widget an actual socket connection instead of polling at all, a
+      // real architecture change (this widget deliberately has none
+      // today, see this file's own and web_widget_poll's comments on
+      // why), not a constant tweak.
+      var POLL_INTERVAL_MS = 500;
+      // Only these pre-chat field keys map to something inbox-api's contact
+      // bootstrap actually persists today (Api::WebhooksController#web_widget_
+      // contacts / #web_widget's `collected_email`/`collected_name`, and
+      // ContactApiService's phone-keyed contact resolution). Per the explicit
+      // "support only currently-supported fields" scope: any OTHER field key
+      // an admin adds in website-inbox-settings.tsx's Pre Chat Form tab is
+      // still rendered and validated client-side (so the form doesn't silently
+      // drop a configured field), but is intentionally NOT sent to the backend
+      // -- there is no attribute for it to land on yet.
+      var SUPPORTED_PRECHAT_KEYS = { emailAddress: "email", name: "name", phoneNumber: "phone" };
+
+      function qs(name) {
+        return new URLSearchParams(window.location.search).get(name) || "";
+      }
+
+      function escapeHtml(s) {
+        var d = document.createElement("div");
+        d.textContent = s == null ? "" : String(s);
+        return d.innerHTML;
+      }
+
+      var websiteToken = qs("website_token");
+      var sessionKey = qs("session_key");
+      var inboxApiUrl = qs("inbox_api_url").replace(/\/+$/, "");
+      var hostParam = qs("host");
+
+      var storageKey = "floatchat_inbox_widget:" + websiteToken + ":" + sessionKey;
+      var state = {
+        contactUuid: null, conversationId: null, lastMessageId: 0,
+        identityToken: null, collected: {}, conversationEnded: false,
+        csatDoneFor: {}, emailCollectedFor: {}, interactiveDoneFor: {},
+      };
+      try {
+        var saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+        if (saved && typeof saved === "object") state = Object.assign(state, saved);
+      } catch (e) { /* sessionStorage unavailable/corrupt -- start fresh, non-fatal */ }
+
+      function persistState() {
+        try { sessionStorage.setItem(storageKey, JSON.stringify(state)); } catch (e) { /* non-fatal */ }
+      }
+
+      function postToParent(event, extra) {
+        try {
+          window.parent.postMessage(MSG_PREFIX + JSON.stringify(Object.assign({ event: event }, extra || {})), "*");
+        } catch (e) { /* no parent (e.g. opened directly for testing) -- non-fatal */ }
+      }
+
+      var logEl = document.getElementById("log");
+      var inputEl = document.getElementById("input");
+      var sendBtnEl = document.getElementById("send-btn");
+      var headingEl = document.getElementById("heading");
+      var taglineEl = document.getElementById("tagline");
+      var avatarEl = document.getElementById("head-avatar");
+      var hoursBannerEl = document.getElementById("hours-banner");
+      var errorEl = document.getElementById("error");
+      var endBtnEl = document.getElementById("end-btn");
+      var backBtnEl = document.getElementById("back-btn");
+      var composerEl = document.getElementById("composer");
+      var homeEl = document.getElementById("home");
+      var homeStatusEl = document.getElementById("home-status");
+      var homeStatusTextEl = document.getElementById("home-status-text");
+      var homeCtaEl = document.getElementById("home-cta");
+      var homeCtaLabelEl = document.getElementById("home-cta-label");
+      var prechatEl = document.getElementById("prechat");
+      var prechatMessageEl = document.getElementById("prechat-message");
+      var prechatFormEl = document.getElementById("prechat-form");
+      var prechatErrorEl = document.getElementById("prechat-error");
+      var fileInputEl = document.getElementById("file-input");
+      var attachBtnEl = document.getElementById("attach-btn");
+      var pendingFilesEl = document.getElementById("pending-files");
+      var emojiBtnEl = document.getElementById("emoji-btn");
+      var emojiPickerEl = document.getElementById("emoji-picker");
+      var emojiSearchEl = document.getElementById("emoji-search");
+      var emojiTabsEl = document.getElementById("emoji-tabs");
+      var emojiGridEl = document.getElementById("emoji-grid");
+      var emojiEmptyEl = document.getElementById("emoji-empty");
+
+      function scrollToBottom() { logEl.scrollTop = logEl.scrollHeight; }
+
+      function attachmentNode(att, direction) {
+        var isImage = att.file_type === "image";
+        if (isImage && att.file_url) {
+          var img = document.createElement("img");
+          img.className = "att-img";
+          img.src = att.file_url;
+          img.alt = att.filename || "attachment";
+          return img;
+        }
+        if (att.file_type === "video" && att.file_url) {
+          var video = document.createElement("video");
+          video.className = "att-img";
+          video.src = att.file_url;
+          video.controls = true;
+          return video;
+        }
+        if (att.file_type === "audio" && att.file_url) {
+          var audio = document.createElement("audio");
+          audio.style.cssText = "max-width:220px;";
+          audio.src = att.file_url;
+          audio.controls = true;
+          return audio;
+        }
+        var a = document.createElement("a");
+        a.className = "att-chip";
+        a.href = att.file_url || "#";
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z"/></svg>' +
+          '<span class="att-name"></span>';
+        a.querySelector(".att-name").textContent = att.filename || "Attachment";
+        return a;
+      }
+
+      var MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      function formatTimestamp(input) {
+        var d = input ? new Date(input) : new Date();
+        if (isNaN(d.getTime())) d = new Date();
+        var h = d.getHours();
+        var ampm = h >= 12 ? "PM" : "AM";
+        var h12 = h % 12;
+        if (h12 === 0) h12 = 12;
+        var mins = d.getMinutes();
+        var minsStr = mins < 10 ? "0" + mins : String(mins);
+        return MONTH_NAMES[d.getMonth()] + " " + d.getDate() + ", " + h12 + ":" + minsStr + " " + ampm;
+      }
+
+      var sentReceipts = [];
+      var agentLastSeenAtMs = 0;
+      // Delivery Reports feature -- this used to be a two-state receipt
+      // (single tick = sent, double blue tick = read), skipping the
+      // "delivered" state entirely. The visitor's own outgoing message
+      // reaches the agent's dashboard the instant the send POST succeeds
+      // (no separate delivery step to wait on, unlike a provider channel),
+      // so `entry.delivered` is set true right in sendMessage's own
+      // success handler below -- this just adds the middle state (double
+      // GREY tick) between single tick and double BLUE, matching the
+      // sent/delivered/read progression every other channel now shows on
+      // the agent side.
+      function updateReadReceipts() {
+        sentReceipts.forEach(function (entry) {
+          var isRead = agentLastSeenAtMs && entry.createdAt <= agentLastSeenAtMs;
+          if (isRead) {
+            entry.el.textContent = "\u2713\u2713";
+            entry.el.className = "msg-receipt read";
+          } else if (entry.delivered) {
+            entry.el.textContent = "\u2713\u2713";
+            entry.el.className = "msg-receipt";
+          } else {
+            entry.el.textContent = "\u2713";
+            entry.el.className = "msg-receipt";
+          }
+        });
+      }
+
+      function appendBubble(direction, content, attachments, createdAt, messageId, senderType, contentAttributes) {
+        var row = document.createElement("div");
+        row.className = "row " + direction;
+        if (messageId != null) row.setAttribute("data-mid", String(messageId));
+        var bubbleCol = document.createElement("div");
+        bubbleCol.className = "bubble-col";
+
+        if (direction === "in") {
+          var avatarNode = document.createElement("div");
+          avatarNode.className = "sender-avatar";
+          var nameStr = "Agent";
+          var botSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="10" x="3" y="11" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" x2="8" y1="16" y2="16"/><line x1="16" x2="16" y1="16" y2="16"/></svg>';
+
+          if (senderType === "agent_bot") {
+            nameStr = "Captain";
+            avatarNode.innerHTML = botSvg;
+          } else {
+            if (contentAttributes && contentAttributes.sender_name) {
+              nameStr = contentAttributes.sender_name;
+            }
+            if (contentAttributes && contentAttributes.sender_avatar) {
+              var img = document.createElement("img");
+              img.src = contentAttributes.sender_avatar;
+              avatarNode.appendChild(img);
+            } else {
+              avatarNode.textContent = nameStr.charAt(0).toUpperCase();
+            }
+          }
+          row.appendChild(avatarNode);
+        }
+
+        if (content) {
+          var bubble = document.createElement("div");
+          bubble.className = "bubble";
+          var textEl = document.createElement("div");
+          textEl.textContent = content;
+          bubble.appendChild(textEl);
+          bubbleCol.appendChild(bubble);
+        }
+        (attachments || []).forEach(function (att) { bubbleCol.appendChild(attachmentNode(att, direction)); });
+
+        var receiptEl = null;
+        if (direction === "out") {
+          var meta = document.createElement("div");
+          meta.className = "msg-time";
+          receiptEl = document.createElement("span");
+          receiptEl.className = "msg-receipt";
+          receiptEl.textContent = "\u2713";
+          meta.appendChild(receiptEl);
+
+          bubbleCol.appendChild(meta);
+        }
+
+        if (direction === "in") {
+          var nameNode = document.createElement("div");
+          nameNode.className = "sender-name";
+          nameNode.textContent = nameStr || "Agent";
+          bubbleCol.appendChild(nameNode);
+        }
+
+        row.appendChild(bubbleCol);
+
+        logEl.appendChild(row);
+        scrollToBottom();
+
+        if (direction === "out" && receiptEl) {
+          var receiptEntry = { createdAt: createdAt ? new Date(createdAt).getTime() : Date.now(), el: receiptEl, delivered: false };
+          sentReceipts.push(receiptEntry);
+          // Exposed on the row so sendMessage's own success handler (the
+          // only place that actually knows the send succeeded) can flip
+          // `delivered` without appendBubble needing to know anything
+          // about the send request itself.
+          row._receiptEntry = receiptEntry;
+          updateReadReceipts();
+        }
+        return row;
+      }
+
+      // Typing indicator, agent -> contact direction -- see this file's own
+      // CSS comment on .typing-dots and Api::WebhooksController#web_widget_poll's
+      // `agent_typing` field. Reuses the exact same .row.in/.bubble shell
+      // appendBubble builds (so it looks like any other inbound message, per
+      // the CSS comment), just holding three animated dots instead of text --
+      // kept as its own element (not routed through appendBubble, which
+      // assumes a text/attachments message) so pollOnce can add/remove it
+      // idempotently on every tick without leaving stray duplicates or
+      // fighting appendBubble's own read-receipt bookkeeping.
+      var typingBubbleEl = null;
+      function setAgentTypingIndicator(isTyping) {
+        if (isTyping) {
+          if (typingBubbleEl) return;
+          var row = document.createElement("div");
+          row.className = "row in";
+
+          var avatarNode = document.createElement("div");
+          avatarNode.className = "sender-avatar";
+          avatarNode.textContent = "A";
+          row.appendChild(avatarNode);
+
+          var bubbleCol = document.createElement("div");
+          bubbleCol.className = "bubble-col";
+
+          var bubble = document.createElement("div");
+          bubble.className = "bubble";
+          var dots = document.createElement("span");
+          dots.className = "typing-dots";
+          dots.innerHTML = "<span></span><span></span><span></span>";
+          bubble.appendChild(dots);
+          bubbleCol.appendChild(bubble);
+
+          row.appendChild(bubbleCol);
+          logEl.appendChild(row);
+          typingBubbleEl = row;
+          scrollToBottom();
+        } else if (typingBubbleEl) {
+          typingBubbleEl.remove();
+          typingBubbleEl = null;
+        }
+      }
+
+      function appendStatus(text) {
+        var el = document.createElement("div");
+        el.className = "status-text";
+        el.textContent = text;
+        logEl.appendChild(el);
+        scrollToBottom();
+        return el;
+      }
+
+      function showError(text) {
+        errorEl.textContent = text;
+        errorEl.className = "show";
+      }
+
+      function apiUrl(path) {
+        return inboxApiUrl + "/api/webhooks/web-widget/" + encodeURIComponent(websiteToken) + path;
+      }
+
+      function conversationApiUrl(path) {
+        return inboxApiUrl + "/api/conversations/" + encodeURIComponent(state.conversationId) + path;
+      }
+
+      var config = null;
+
+      function loadConfig() {
+        if (!websiteToken || !inboxApiUrl) {
+          showError("This chat widget is not configured correctly.");
+          postToParent("loaded", {});
+          return;
+        }
+        var url = apiUrl("") + "?host=" + encodeURIComponent(hostParam || "");
+        fetch(url)
+          .then(function (r) { return r.json().then(function (json) { return { ok: r.ok, json: json }; }); })
+          .then(function (result) {
+            if (!result.ok || !result.json || result.json.success === false) {
+              var message = (result.json && result.json.error && result.json.error.message) || "This chat widget is unavailable.";
+              showError(message);
+              postToParent("loaded", {});
+              return;
+            }
+            config = result.json.data || {};
+            applyConfig(config);
+            postToParent("loaded", { config: { widgetColor: config.widget_color || "#000000" } });
+            if (config.name) postToParent("setBubbleLabel", { label: config.name });
+
+            // Home screen first, every fresh load -- Floatchat-web-app's
+            // widget/router.js defaults to the `home` route (TeamAvailability's
+            // Start/Continue Conversation card) rather than jumping straight
+            // into the pre-chat form or message log; #home-cta below re-runs
+            // the exact same pre-chat/log branch this used to run inline here.
+            showHome(config);
+          })
+          .catch(function () {
+            showError("This chat widget is unavailable.");
+            postToParent("loaded", {});
+          });
+      }
+
+      function applyConfig(cfg) {
+        document.documentElement.style.setProperty("--brand", cfg.widget_color || "#1f2d3d");
+        headingEl.textContent = cfg.welcome_title || cfg.name || "Chat";
+        taglineEl.textContent = cfg.welcome_tagline || "";
+        // Widget avatar -- if the inbox has a real avatar configured
+        // (Api::WebhooksController#web_widget_config's new has_avatar flag),
+        // show it as an image; otherwise fall back to the initial-letter
+        // avatar exactly as before. A broken/failed image load also falls
+        // back rather than leaving an empty circle.
+        var initial = (cfg.name || "?").trim().charAt(0).toUpperCase() || "?";
+        if (cfg.has_avatar) {
+          avatarEl.innerHTML = "";
+          var avatarImg = document.createElement("img");
+          avatarImg.src = apiUrl("/avatar");
+          avatarImg.alt = "";
+          avatarImg.addEventListener("error", function () { avatarEl.textContent = initial; });
+          avatarEl.appendChild(avatarImg);
+        } else {
+          avatarEl.textContent = initial;
+        }
+        if (cfg.business_hours_enabled && cfg.business_hours_open === false) {
+          hoursBannerEl.textContent = cfg.out_of_office_message ||
+            "We're away right now. Leave a message and we'll get back to you.";
+          hoursBannerEl.className = "show";
+        }
+        // Default true server-side too (Api::WebhooksController#web_widget_config)
+        // when the flag was never set -- keep both sides in agreement so an
+        // older/blank config response doesn't hide the button unexpectedly.
+        endBtnEl.hidden = cfg.allow_end_conversation === false;
+        updateEndButtonVisibility();
+      }
+
+      function updateEndButtonVisibility() {
+        var allowed = !config || config.allow_end_conversation !== false;
+        endBtnEl.hidden = !allowed || !state.conversationId || state.conversationEnded;
+      }
+
+      // ---- Home screen (Start / Continue Conversation) ----------------------
+
+      // Same enum Floatchat-web-app's REPLY_TIME.* i18n keys cover
+      // (AvailabilityText.vue) -- kept to the ones inbox-api's
+      // #web_widget_config actually returns in `reply_time` (Channel::
+      // WebWidget's reply_time column), no working-hours math ported (that
+      // needs the full business-hours schedule that's genuinely out of this
+      // pass's scope, see this file's header comment).
+      var REPLY_TIME_LABELS = {
+        in_a_few_minutes: "Typically replies in a few minutes",
+        in_a_few_hours: "Typically replies in a few hours",
+        in_a_day: "Typically replies in a day",
+      };
+
+      function showHome(cfg) {
+        backBtnEl.hidden = true;
+        var hasConversation = !!state.conversationId;
+        homeCtaLabelEl.textContent = hasConversation ? "Continue Conversation" : "Start Conversation";
+
+        var isClosed = !!(cfg.business_hours_enabled && cfg.business_hours_open === false);
+        homeStatusTextEl.textContent = isClosed
+          ? (cfg.out_of_office_message || "We're away right now. Leave a message and we'll get back to you.")
+          : (REPLY_TIME_LABELS[cfg.reply_time] || "Typically replies in a few hours");
+        homeStatusEl.querySelector(".dot").style.background = isClosed ? "#f59e0b" : "#22c55e";
+
+        homeEl.className = "show";
+      }
+
+      function proceedFromHome() {
+        homeEl.className = "";
+        backBtnEl.hidden = false;
+        // Pre-chat form: only for a session that hasn't started a
+        // conversation yet -- an existing session (reload, or a second
+        // browser tab with the same sessionStorage) must never re-show it,
+        // matching Chatwoot's own "only before the first message" behavior
+        // and the explicit "don't re-show for existing sessions" requirement.
+        if (config.pre_chat_form_enabled && !state.conversationId) {
+          showPrechatForm(config);
+        } else {
+          enableComposer();
+          startPolling();
+        }
+      }
+
+      homeCtaEl.addEventListener("click", proceedFromHome);
+
+      function goBackToHome() {
+        prechatEl.className = "";
+        showHome(config);
+      }
+      backBtnEl.addEventListener("click", goBackToHome);
+
+      // ---- Pre-chat form ----------------------------------------------------
+
+      function fieldsFor(cfg) {
+        var opts = cfg.pre_chat_form_options || {};
+        var fields = (opts.fields || []).filter(function (f) { return f && f.enabled; });
+        return fields;
+      }
+
+      function showPrechatForm(cfg) {
+        var opts = cfg.pre_chat_form_options || {};
+        prechatMessageEl.textContent = opts.message || "Please fill in the form below to start the chat.";
+        var fields = fieldsFor(cfg);
+
+        prechatFormEl.innerHTML = "";
+        fields.forEach(function (f) {
+          var wrap = document.createElement("div");
+          wrap.className = "pc-field";
+          var label = document.createElement("label");
+          label.textContent = f.label + (f.required ? " *" : "");
+          label.setAttribute("for", "pc-" + f.key);
+          var input = document.createElement("input");
+          input.type = f.type === "email" ? "email" : "text";
+          input.id = "pc-" + f.key;
+          input.name = f.key;
+          input.placeholder = f.placeholder || "";
+          if (f.required) input.required = true;
+
+          // Phone field: country-code picker + libphonenumber-js validation.
+          // The <input> is hidden; the visible composite widget is built below
+          // and writes the final E.164 value into input.value on submit so the
+          // rest of the form submission code reads it from the same element.
+          if (f.key === "phoneNumber") {
+            // Hide the raw input — the composite widget below replaces it visually.
+            input.type = "hidden";
+            input.id = "pc-" + f.key; // keep the id so submit code still finds it
+
+            // ---- Build the composite widget ------------------------------------
+            var phoneWrap = document.createElement("div");
+            phoneWrap.className = "pc-phone-wrap";
+
+            // Country selector (transparent native <select> layered over display div)
+            var countrySelect = document.createElement("select");
+            countrySelect.className = "pc-phone-country";
+            countrySelect.setAttribute("aria-label", "Country code");
+
+            // Display div: shows flag emoji + calling code
+            var countryDisplay = document.createElement("div");
+            countryDisplay.className = "pc-phone-country-display";
+
+            var asYouType = null;
+
+            function applyCountryConstraints(cc) {
+              if (!window.libphonenumber || !window.libphonenumber.getExampleNumber) return;
+              try {
+                var example = window.libphonenumber.getExampleNumber(cc);
+                if (example) {
+                  var nat = example.formatNational();
+                  localInput.placeholder = nat;
+                }
+              } catch (e) { /* ignore unknown country */ }
+              if (window.libphonenumber && window.libphonenumber.AsYouType) {
+                asYouType = new window.libphonenumber.AsYouType(cc);
+              }
+            }
+
+            function updateCountryDisplay() {
+              var cc = countrySelect.value;
+              var callingCode = window.libphonenumber && window.libphonenumber.getCountryCallingCode
+                ? "+" + window.libphonenumber.getCountryCallingCode(cc)
+                : "";
+              // Flag emoji from country code (e.g. 'US' → '🇺🇸')
+              var flag = cc.toUpperCase().replace(/./g, function (c) {
+                return String.fromCodePoint(c.charCodeAt(0) + 127397);
+              });
+              countryDisplay.textContent = flag + " " + callingCode;
+            }
+
+            // Populate country list from libphonenumber-js
+            var countries = (window.libphonenumber && window.libphonenumber.getCountries
+              ? window.libphonenumber.getCountries()
+              : ["US", "GB", "IN", "AU", "CA"]);
+            countries.forEach(function (cc) {
+              var callingCode = window.libphonenumber && window.libphonenumber.getCountryCallingCode
+                ? "+" + window.libphonenumber.getCountryCallingCode(cc)
+                : "";
+              var opt = document.createElement("option");
+              opt.value = cc;
+              opt.textContent = cc + " " + callingCode;
+              countrySelect.appendChild(opt);
+            });
+            // Default to US
+            countrySelect.value = "US";
+            updateCountryDisplay();
+            applyCountryConstraints("US");
+
+            // Local number input
+            var localInput = document.createElement("input");
+            localInput.type = "tel";
+            localInput.className = "pc-phone-local";
+            localInput.setAttribute("aria-label", "Phone number");
+            localInput.placeholder = "(201) 555-0123";
+            if (f.required) localInput.required = true;
+
+            var phoneErr = document.createElement("span");
+            phoneErr.className = "pc-phone-error";
+            phoneErr.hidden = true;
+
+            function showPhoneError(msg) {
+              localInput.style.borderColor = "#b91c1c";
+              localInput.style.backgroundColor = "#fff5f5";
+              phoneErr.textContent = msg;
+              phoneErr.hidden = false;
+            }
+
+            function clearPhoneError() {
+              localInput.style.borderColor = "";
+              localInput.style.backgroundColor = "";
+              phoneErr.hidden = true;
+              phoneErr.textContent = ""; // Fix CSS overriding hidden attribute
+            }
+
+            // Compose E.164 — strips formatting chars the AsYouType formatter
+            // may have inserted, then prefixes the country calling code.
+            function composePhone() {
+              var cc = countrySelect.value;
+              var local = localInput.value.trim();
+              if (!local) { input.value = ""; return; }
+              // Strip spaces/dashes/dots/parens the formatter added
+              var digits = local.replace(/[\s\-\.\(\)]/g, "");
+              var callingCode = (window.libphonenumber && window.libphonenumber.getCountryCallingCode)
+                ? window.libphonenumber.getCountryCallingCode(cc)
+                : "";
+              // If visitor typed a leading +, use as-is; otherwise prepend calling code
+              var candidate = digits.startsWith("+") ? digits : ("+" + callingCode + digits.replace(/^0+/, ""));
+              input.value = candidate;
+            }
+
+            // Format as you type using AsYouType
+            localInput.addEventListener("input", function () {
+              clearPhoneError();
+
+              // Always extract just the digits first
+              var raw = localInput.value.replace(/[^\d]/g, "");
+              var cc = countrySelect.value;
+
+              if (window.libphonenumber) {
+                // Check if the user pasted/typed the country calling code by prepending '+' and parsing it
+                var expectedCC = window.libphonenumber.getCountryCallingCode(cc);
+                var parsed = window.libphonenumber.parsePhoneNumberFromString("+" + raw);
+                if (parsed && parsed.countryCallingCode === expectedCC) {
+                  raw = parsed.nationalNumber;
+                }
+
+                // Truncate dynamically if it exceeds the exact max length for this country
+                if (window.libphonenumber.validatePhoneNumberLength) {
+                  while (raw.length > 0 && window.libphonenumber.validatePhoneNumberLength(raw, cc) === "TOO_LONG") {
+                    raw = raw.slice(0, -1);
+                  }
+                }
+              }
+
+              if (!asYouType) {
+                localInput.value = raw;
+                return;
+              }
+
+              asYouType.reset();
+              var formatted = "";
+              for (var i = 0; i < raw.length; i++) {
+                formatted = asYouType.input(raw[i]);
+              }
+
+              // Unconditionally update the value so that if a user types a letter,
+              // it gets immediately wiped out (formatted will be empty/digits).
+              localInput.value = formatted || raw;
+            });
+
+            // Validate on blur using libphonenumber-js isPossiblePhoneNumber
+            localInput.addEventListener("blur", function () {
+              composePhone();
+              var val = input.value;
+              if (!val) {
+                if (f.required) showPhoneError("Phone number is required.");
+                return;
+              }
+              var isValid = window.libphonenumber && window.libphonenumber.isPossiblePhoneNumber
+                ? window.libphonenumber.isPossiblePhoneNumber(val)
+                : /^\+?\d{7,15}$/.test(val.replace(/[\s\-\.\(\)]/g, ""));
+              if (!isValid) {
+                showPhoneError("Invalid phone number for the selected country.");
+              } else {
+                clearPhoneError();
+              }
+            });
+
+            // When country changes: update display, refresh constraints, clear field
+            countrySelect.addEventListener("change", function () {
+              updateCountryDisplay();
+              var newCc = countrySelect.value;
+              applyCountryConstraints(newCc);
+              localInput.value = "";
+              input.value = "";
+              clearPhoneError();
+              localInput.focus();
+            });
+
+            // Wrap <select> + display overlay in a relative container.
+            var countryWrap = document.createElement("div");
+            countryWrap.className = "pc-phone-country-wrap";
+            countryWrap.appendChild(countryDisplay);
+            countryWrap.appendChild(countrySelect);
+
+            phoneWrap.appendChild(countryWrap);
+            phoneWrap.appendChild(localInput);
+            wrap.appendChild(label);
+            wrap.appendChild(input); // hidden E.164 value holder
+            wrap.appendChild(phoneErr);
+            wrap.appendChild(phoneWrap);
+            prechatFormEl.appendChild(wrap);
+            return; // skip the generic appendChild(input) at the bottom
+          }
+
+          wrap.appendChild(label);
+          wrap.appendChild(input);
+          prechatFormEl.appendChild(wrap);
+        });
+
+        // Always add a "Your message" textarea at the bottom of the pre-chat
+        // form so the visitor can send their first message in one step,
+        // without having to fill the form and then type again in the chat box.
+        var msgWrap = document.createElement("div");
+        msgWrap.className = "pc-field";
+        var msgLabel = document.createElement("label");
+        msgLabel.textContent = "Your message *";
+        msgLabel.setAttribute("for", "pc-initial-message");
+        var msgTextarea = document.createElement("textarea");
+        msgTextarea.id = "pc-initial-message";
+        msgTextarea.name = "initialMessage";
+        msgTextarea.rows = 3;
+        msgTextarea.placeholder = "How can we help you?";
+        msgTextarea.required = true;
+        msgWrap.appendChild(msgLabel);
+        msgWrap.appendChild(msgTextarea);
+        prechatFormEl.appendChild(msgWrap);
+
+        var submit = document.createElement("button");
+        submit.type = "submit";
+        submit.id = "prechat-submit";
+        submit.textContent = "Send message";
+        prechatFormEl.appendChild(submit);
+
+        prechatEl.className = "show";
+        composerEl.hidden = true;
+      }
+
+      function hidePrechatForm() {
+        prechatEl.className = "";
+        composerEl.hidden = false;
+      }
+
+      prechatFormEl.addEventListener("submit", function (e) {
+        e.preventDefault();
+        prechatErrorEl.className = "";
+        var fields = fieldsFor(config);
+        var values = {};
+        for (var i = 0; i < fields.length; i++) {
+          var f = fields[i];
+          var el = document.getElementById("pc-" + f.key);
+          if (!el) continue;
+
+          if (f.key === "phoneNumber") {
+            // For the phone field, the hidden input holds the composed E.164 value.
+            // Trigger composePhone by dispatching a blur on the visible local input
+            // so the value is up-to-date even if the user never left the field.
+            var localEl = prechatFormEl.querySelector(".pc-phone-local");
+            if (localEl) localEl.dispatchEvent(new Event("blur"));
+
+            var phoneVal = el.value.trim();
+            if (f.required && !phoneVal) {
+              prechatErrorEl.textContent = f.label + " is required.";
+              prechatErrorEl.className = "show";
+              if (localEl) localEl.focus();
+              return;
+            }
+            if (phoneVal) {
+              var isValid = window.libphonenumber && window.libphonenumber.isPossiblePhoneNumber
+                ? window.libphonenumber.isPossiblePhoneNumber(phoneVal)
+                : /^\+?\d{7,15}$/.test(phoneVal.replace(/[\s\-\.\(\)]/g, ""));
+              if (!isValid) {
+                prechatErrorEl.textContent = "Invalid phone number for the selected country.";
+                prechatErrorEl.className = "show";
+                if (localEl) localEl.focus();
+                return;
+              }
+            }
+            values[f.key] = phoneVal;
+            continue;
+          }
+
+          var val = el.value.trim();
+          if (f.required && !val) {
+            prechatErrorEl.textContent = f.label + " is required.";
+            prechatErrorEl.className = "show";
+            el.focus();
+            return;
+          }
+          values[f.key] = val;
+        }
+
+        // Validate the initial message textarea (always required).
+        var initialMessageEl = document.getElementById("pc-initial-message");
+        var initialMessage = initialMessageEl ? initialMessageEl.value.trim() : "";
+        if (!initialMessage) {
+          prechatErrorEl.textContent = "Please enter a message before starting the chat.";
+          prechatErrorEl.className = "show";
+          if (initialMessageEl) initialMessageEl.focus();
+          return;
+        }
+
+        var payload = {};
+        Object.keys(values).forEach(function (key) {
+          var backendKey = SUPPORTED_PRECHAT_KEYS[key];
+          if (backendKey && values[key]) payload[backendKey] = values[key];
+        });
+        state.collected = payload;
+
+        var submitBtn = document.getElementById("prechat-submit");
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending...";
+
+        fetch(apiUrl("/contacts"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (json && json.success !== false && json.data) {
+              state.contactUuid = json.data.contact_uuid;
+              persistState();
+            }
+            // Hide form and show chat BEFORE sending, so the outgoing bubble
+            // appears immediately and the transition feels instant.
+            hidePrechatForm();
+            startPolling();
+            // Pre-fill the input and trigger send so the initial message
+            // goes out automatically without the visitor needing to retype it.
+            inputEl.value = initialMessage;
+            autoGrow();
+            sendMessage();
+          })
+          .catch(function () {
+            // Bootstrap failing shouldn't block the visitor from chatting.
+            // Show the chat, pre-fill the message so they can retry manually.
+            hidePrechatForm();
+            startPolling();
+            inputEl.value = initialMessage;
+            autoGrow();
+            inputEl.focus();
+          })
+          .finally(function () {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Send message";
+          });
+      });
+
+      function enableComposer() {
+        hidePrechatForm();
+      }
+
+      // ---- Sending ------------------------------------------------------------
+
+      var isSending = false;
+      var pendingFiles = [];
+
+      function setSending(sending) {
+        isSending = sending;
+        sendBtnEl.disabled = sending || (!inputEl.value.trim() && !pendingFiles.length);
+        updateComposerButtons();
+      }
+
+      function updateComposerButtons() {
+        var hasText = inputEl.value.trim().length > 0;
+        var hasFiles = pendingFiles.length > 0;
+        attachBtnEl.style.display = hasText ? "none" : "flex";
+        sendBtnEl.hidden = !(hasText || hasFiles);
+      }
+
+      function renderPendingFiles() {
+        pendingFilesEl.innerHTML = "";
+        pendingFilesEl.className = pendingFiles.length ? "show" : "";
+        pendingFiles.forEach(function (file, idx) {
+          var chip = document.createElement("div");
+          chip.className = "pf-chip";
+          var name = document.createElement("span");
+          name.textContent = file.name;
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "✕";
+          remove.setAttribute("aria-label", "Remove " + file.name);
+          remove.addEventListener("click", function () {
+            pendingFiles.splice(idx, 1);
+            renderPendingFiles();
+            setSending(false);
+          });
+          chip.appendChild(name);
+          chip.appendChild(remove);
+          pendingFilesEl.appendChild(chip);
+        });
+      }
+
+      attachBtnEl.addEventListener("click", function () { fileInputEl.click(); });
+      fileInputEl.addEventListener("change", function () {
+        pendingFiles = pendingFiles.concat(Array.prototype.slice.call(fileInputEl.files || []));
+        fileInputEl.value = "";
+        renderPendingFiles();
+        setSending(false);
+      });
+
+      // Typing indicator, contact -> agent direction -- see
+      // Api::WebhooksController#web_widget_typing / EventPublisher#contact_typing's
+      // own comments on the backend. Same on/1200ms-idle-off debounce shape
+      // the dashboard's own composer uses (message-thread.tsx's emitTyping),
+      // just POSTing instead of a socket emit -- the widget has no socket
+      // connection to emit over at all (see this file's own header comment
+      // on #pollOnce/POLL_INTERVAL_MS).
+      var isContactTypingSent = false;
+      var contactTypingTimer = null;
+      function sendContactTyping(isTyping) {
+        if (isContactTypingSent === isTyping || !state.conversationId) return;
+        isContactTypingSent = isTyping;
+        fetch(apiUrl("/typing"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversation_id: state.conversationId, typing_status: isTyping ? "on" : "off" }),
+        }).catch(function () { /* best-effort -- see header comment */ });
+      }
+      function onComposerInputForTyping() {
+        if (!state.conversationId) return;
+        var hasText = inputEl.value.trim().length > 0;
+        sendContactTyping(hasText);
+        if (contactTypingTimer) window.clearTimeout(contactTypingTimer);
+        if (hasText) {
+          contactTypingTimer = window.setTimeout(function () { sendContactTyping(false); }, 1200);
+        }
+      }
+
+      function sendMessage() {
+        if (isSending) return;
+        var content = inputEl.value.trim();
+        if ((!content && !pendingFiles.length) || !config) return;
+
+        var filesToSend = pendingFiles;
+        pendingFiles = [];
+        renderPendingFiles();
+
+        inputEl.value = "";
+        autoGrow();
+        setSending(true);
+        if (contactTypingTimer) { window.clearTimeout(contactTypingTimer); contactTypingTimer = null; }
+        sendContactTyping(false);
+        // Local blob: preview for the just-sent attachment(s), same approach
+        // Floatchat-web-app's own widget uses (ChatAttachment.vue's
+        // getLocalFileAttributes -> window.URL.createObjectURL(file.file) as
+        // thumbUrl) -- #web_widget_poll is deliberately scoped to
+        // VISITOR_VISIBLE_MESSAGE_TYPES and never echoes the visitor's own
+        // just-sent message back (see loadHistory's header comment), so
+        // without a local file_url here this bubble would otherwise stay a
+        // bare "attachment name" chip forever, never becoming an inline
+        // image/video/audio player -- that was the exact bug reported
+        // (a sent image showing only as a filename link). Classifies
+        // video/audio (not just image/file) so those also get the real
+        // inline player immediately instead of falling through to the
+        // generic file-chip branch in attachmentNode.
+        var sentRow = appendBubble("out", content, filesToSend.map(function (f) {
+          var type = f.type.indexOf("image") === 0 ? "image" : f.type.indexOf("video") === 0 ? "video" : f.type.indexOf("audio") === 0 ? "audio" : "file";
+          return { filename: f.name, file_type: type, file_url: window.URL.createObjectURL(f) };
+        }), new Date().toISOString());
+
+        var identityToken = state.identityToken;
+        var extra = Object.assign({}, state.collected || {});
+
+        var requestPromise;
+        if (filesToSend.length) {
+          var form = new FormData();
+          if (content) form.append("content", content);
+          if (sessionKey) form.append("session_key", sessionKey);
+          if (state.contactUuid) form.append("contact_uuid", state.contactUuid);
+          if (identityToken) form.append("widget_auth_token", identityToken);
+          Object.keys(extra).forEach(function (k) { if (extra[k]) form.append(k, extra[k]); });
+          filesToSend.forEach(function (f) { form.append("attachments[]", f, f.name); });
+          requestPromise = fetch(apiUrl(""), { method: "POST", body: form });
+        } else {
+          var body = { content: content, session_key: sessionKey };
+          if (state.contactUuid) body.contact_uuid = state.contactUuid;
+          if (identityToken) body.widget_auth_token = identityToken;
+          Object.keys(extra).forEach(function (k) { if (extra[k]) body[k] = extra[k]; });
+          requestPromise = fetch(apiUrl(""), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        }
+
+        requestPromise
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (!json || json.success === false) {
+              appendStatus((json && json.error && json.error.message) || "Message failed to send.");
+              return;
+            }
+            state.contactUuid = json.data.contact_uuid;
+            state.conversationId = json.data.conversation_id;
+            state.conversationEnded = false;
+            if (sentRow && json.data.message_id != null) sentRow.setAttribute("data-mid", String(json.data.message_id));
+            // Delivery Reports feature -- the send POST succeeding IS the
+            // delivery confirmation for this direction (the agent's
+            // dashboard already has the row the instant the create
+            // transaction commits), so this is the "delivered" tick, not
+            // just an id backfill. `read` still waits on the agent's own
+            // last-seen watermark via updateReadReceipts.
+            if (sentRow && sentRow._receiptEntry) {
+              sentRow._receiptEntry.delivered = true;
+              updateReadReceipts();
+            }
+            persistState();
+            updateEndButtonVisibility();
+            if (!pollTimer) startPolling();
+          })
+          .catch(function () {
+            appendStatus("Message failed to send. Check your connection and try again.");
+          })
+          .finally(function () { setSending(false); });
+      }
+
+      // ---- End conversation -----------------------------------------------
+
+      endBtnEl.addEventListener("click", function () {
+        if (!state.conversationId || state.conversationEnded) return;
+        endBtnEl.disabled = true;
+        fetch(apiUrl("/end-conversation"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversation_id: state.conversationId }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (json && json.success !== false) {
+              state.conversationEnded = true;
+              persistState();
+              appendStatus("Conversation ended. Sending a new message will start a new one.");
+              updateEndButtonVisibility();
+            }
+          })
+          .finally(function () { endBtnEl.disabled = false; });
+      });
+
+      // ---- CSAT ---------------------------------------------------------------
+
+      function renderCsat(message) {
+        if (state.csatDoneFor[message.id]) return;
+        var displayType = (config && config.csat_config && config.csat_config.display_type) || "star";
+        var card = document.createElement("div");
+        card.className = "csat-card";
+        var p = document.createElement("p");
+        p.textContent = (config && config.csat_config && config.csat_config.message) || message.content || "How would you rate this conversation?";
+        card.appendChild(p);
+
+        var picked = 0;
+        var optionsWrap = document.createElement("div");
+        optionsWrap.className = displayType === "emoji" ? "csat-emojis" : "csat-stars";
+        var emojiSet = ["😡", "😕", "😐", "🙂", "😍"];
+        for (var i = 1; i <= 5; i++) {
+          (function (val) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = displayType === "emoji" ? emojiSet[val - 1] : "★";
+            btn.addEventListener("click", function () {
+              picked = val;
+              Array.prototype.forEach.call(optionsWrap.children, function (c, idx) {
+                c.className = idx < val ? "picked" : "";
+              });
+            });
+            optionsWrap.appendChild(btn);
+          })(i);
+        }
+        card.appendChild(optionsWrap);
+
+        var feedback = document.createElement("textarea");
+        feedback.rows = 2;
+        feedback.placeholder = "Additional feedback (optional)";
+        card.appendChild(feedback);
+
+        var submit = document.createElement("button");
+        submit.className = "submit";
+        submit.type = "button";
+        submit.textContent = "Submit";
+        submit.addEventListener("click", function () {
+          if (!picked) return;
+          submit.disabled = true;
+          fetch(conversationApiUrl("/csat_response"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rating: picked, feedback_message: feedback.value.trim() || undefined }),
+          })
+            .then(function (r) { return r.json(); })
+            .then(function (json) {
+              if (json && json.success !== false) {
+                state.csatDoneFor[message.id] = true;
+                persistState();
+                card.innerHTML = "";
+                var done = document.createElement("p");
+                done.className = "done";
+                done.textContent = "Thanks for your feedback!";
+                card.appendChild(done);
+              } else {
+                submit.disabled = false;
+              }
+            })
+            .catch(function () { submit.disabled = false; });
+        });
+        card.appendChild(submit);
+
+        logEl.appendChild(card);
+        scrollToBottom();
+      }
+
+      function renderEmailCollect(message) {
+        var submittedEmail = (message.content_attributes && message.content_attributes.submitted_email) || (state.emailCollectedFor[message.id] ? "Email submitted" : null);
+
+        var card = document.createElement("div");
+        card.className = "csat-card";
+        var p = document.createElement("p");
+        p.textContent = message.content || "Could you share your email so we can follow up?";
+        card.appendChild(p);
+
+        if (submittedEmail) {
+          var done = document.createElement("div");
+          done.style.cssText = "background: #f8fafc; padding: 8px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 13px; color: #0f172a; word-break: break-all; margin-top: 8px;";
+          done.textContent = submittedEmail;
+          card.appendChild(done);
+          logEl.appendChild(card);
+          scrollToBottom();
+          return;
+        }
+
+        var row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:6px;";
+        var input = document.createElement("input");
+        input.type = "email";
+        input.placeholder = "you@example.com";
+        input.style.cssText = "flex:1;min-width:0;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;" +
+          "font-size:12.5px;font-family:inherit;outline:none;";
+        row.appendChild(input);
+
+        var submit = document.createElement("button");
+        submit.className = "submit";
+        submit.type = "button";
+        submit.textContent = "Submit";
+        submit.addEventListener("click", function () {
+          var email = input.value.trim();
+          if (!email || !input.checkValidity()) {
+            input.focus();
+            return;
+          }
+          
+          // Immediately hide form and show the submitted email text
+          card.innerHTML = "";
+          var p = document.createElement("p");
+          p.textContent = message.content || "Could you share your email so we can follow up?";
+          card.appendChild(p);
+
+          var done = document.createElement("div");
+          done.style.cssText = "background: #f8fafc; padding: 8px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 13px; color: #0f172a; word-break: break-all; margin-top: 8px;";
+          done.textContent = email;
+          card.appendChild(done);
+          scrollToBottom();
+
+          var body = { content: email, email: email, session_key: sessionKey };
+          if (state.contactUuid) body.contact_uuid = state.contactUuid;
+          if (state.identityToken) body.widget_auth_token = state.identityToken;
+          fetch(apiUrl(""), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          })
+            .then(function (r) { return r.json(); })
+            .then(function (json) {
+              if (!json || json.success === false) {
+                return;
+              }
+              state.contactUuid = json.data.contact_uuid;
+              state.conversationId = json.data.conversation_id;
+              state.emailCollectedFor[message.id] = true;
+
+              // Save the submitted email locally so it persists across refreshes
+              message.content_attributes = message.content_attributes || {};
+              message.content_attributes.submitted_email = email;
+              persistState();
+
+              updateEndButtonVisibility();
+              if (!pollTimer) startPolling();
+            })
+            .catch(function () {
+              // Ignore failure visually since it's already transitioned
+            });
+        });
+        row.appendChild(submit);
+        card.appendChild(row);
+
+        logEl.appendChild(card);
+        scrollToBottom();
+      }
+
+      function sendReplyContent(content) {
+        if (!content) return;
+        appendBubble("out", content, [], new Date().toISOString());
+        var body = { content: content, session_key: sessionKey };
+        if (state.contactUuid) body.contact_uuid = state.contactUuid;
+        if (state.identityToken) body.widget_auth_token = state.identityToken;
+        fetch(apiUrl(""), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (!json || json.success === false) return;
+            state.contactUuid = json.data.contact_uuid;
+            state.conversationId = json.data.conversation_id;
+            persistState();
+            updateEndButtonVisibility();
+            if (!pollTimer) startPolling();
+          })
+          .catch(function () { /* the visitor can just retype it as a normal message */ });
+      }
+
+      // Chatwoot input_select shape: { items: [{ title, value }, ...] }.
+      function renderInputSelect(message) {
+        var items = (message.content_attributes && message.content_attributes.items) || [];
+        if (state.interactiveDoneFor[message.id] || !items.length) {
+          if (message.content) appendBubble("in", message.content, message.attachments, message.created_at, null, message.sender_type, message.content_attributes);
+          return;
+        }
+        var card = document.createElement("div");
+        card.className = "csat-card";
+        if (message.content) {
+          var p = document.createElement("p");
+          p.textContent = message.content;
+          card.appendChild(p);
+        }
+        var list = document.createElement("div");
+        list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+        items.forEach(function (item) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "submit";
+          btn.style.cssText = "text-align:left;";
+          btn.textContent = item.title || item.value || "";
+          btn.addEventListener("click", function () {
+            if (state.interactiveDoneFor[message.id]) return;
+            state.interactiveDoneFor[message.id] = true;
+            persistState();
+            Array.prototype.forEach.call(list.children, function (b) { b.disabled = true; });
+            sendReplyContent(item.value != null ? String(item.value) : (item.title || ""));
+          });
+          list.appendChild(btn);
+        });
+        card.appendChild(list);
+        logEl.appendChild(card);
+        scrollToBottom();
+      }
+
+      // Chatwoot cards shape: { items: [{ title, description, media_url, actions: [...] }, ...] }.
+      // `actions[].uri`/`url` renders as a real link (opens in a new tab);
+      // anything else renders as a button that sends its label/value as a
+      // normal reply, same as an input_select item.
+      function renderCards(message) {
+        var items = (message.content_attributes && message.content_attributes.items) || [];
+        if (state.interactiveDoneFor[message.id] || !items.length) {
+          if (message.content) appendBubble("in", message.content, message.attachments, message.created_at, null, message.sender_type, message.content_attributes);
+          return;
+        }
+        var wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;max-width:92%;align-self:flex-start;";
+        items.forEach(function (item) {
+          var card = document.createElement("div");
+          card.className = "csat-card";
+          if (item.media_url) {
+            var img = document.createElement("img");
+            img.src = item.media_url;
+            img.style.cssText = "width:100%;border-radius:8px;display:block;margin-bottom:8px;";
+            card.appendChild(img);
+          }
+          if (item.title) {
+            var t = document.createElement("p");
+            t.style.cssText = "font-weight:600;margin:0 0 4px;";
+            t.textContent = item.title;
+            card.appendChild(t);
+          }
+          if (item.description) {
+            var d = document.createElement("p");
+            d.textContent = item.description;
+            card.appendChild(d);
+          }
+          (Array.isArray(item.actions) ? item.actions : []).forEach(function (action) {
+            var label = action.text || action.label || action.title || action.value || "Open";
+            if (action.uri || action.url) {
+              var a = document.createElement("a");
+              a.href = action.uri || action.url;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              a.className = "submit";
+              a.style.cssText = "display:inline-block;text-decoration:none;margin-top:6px;margin-right:6px;";
+              a.textContent = label;
+              card.appendChild(a);
+            } else {
+              var btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "submit";
+              btn.style.cssText = "margin-top:6px;margin-right:6px;";
+              btn.textContent = label;
+              btn.addEventListener("click", function () {
+                if (state.interactiveDoneFor[message.id]) return;
+                state.interactiveDoneFor[message.id] = true;
+                persistState();
+                // Captain "postback" actions carry the configured message in
+                // `payload` (label is display-only); Chatwoot-style actions use `value`.
+                var reply = action.payload != null && action.payload !== "" ? action.payload : action.value;
+                sendReplyContent(reply != null && reply !== "" ? String(reply) : label);
+              });
+              card.appendChild(btn);
+            }
+          });
+          wrap.appendChild(card);
+        });
+        logEl.appendChild(wrap);
+        scrollToBottom();
+      }
+
+      // Chatwoot form shape: { items: [{ type, label, name, required }, ...] }.
+      // Submitted as one reply message ("Label: value, Label: value") --
+      // #web_widget has no structured field-by-field param, same reasoning
+      // as sendReplyContent()'s header comment above.
+      function renderForm(message) {
+        var items = (message.content_attributes && message.content_attributes.items) || [];
+        if (state.interactiveDoneFor[message.id] || !items.length) {
+          if (message.content) appendBubble("in", message.content, message.attachments, message.created_at, null, message.sender_type, message.content_attributes);
+          return;
+        }
+        var card = document.createElement("div");
+        card.className = "csat-card";
+        if (message.content) {
+          var intro = document.createElement("p");
+          intro.textContent = message.content;
+          card.appendChild(intro);
+        }
+        var fields = [];
+        items.forEach(function (field) {
+          var fieldWrap = document.createElement("div");
+          fieldWrap.style.cssText = "margin-bottom:8px;";
+          var label = document.createElement("label");
+          label.style.cssText = "display:block;font-size:11.5px;font-weight:600;color:#334155;margin-bottom:4px;";
+          label.textContent = field.label + (field.required ? " *" : "");
+          fieldWrap.appendChild(label);
+          var input = document.createElement("input");
+          input.type = field.type === "email" ? "email" : field.type === "number" ? "number" : "text";
+          input.style.cssText = "width:100%;border:1px solid #e2e8f0;border-radius:8px;padding:7px 9px;" +
+            "font-size:12.5px;font-family:inherit;outline:none;box-sizing:border-box;";
+          if (field.required) input.required = true;
+          fieldWrap.appendChild(input);
+          card.appendChild(fieldWrap);
+          fields.push({ input: input, field: field });
+        });
+        var submit = document.createElement("button");
+        submit.type = "button";
+        submit.className = "submit";
+        submit.textContent = "Submit";
+        submit.addEventListener("click", function () {
+          var parts = [];
+          for (var i = 0; i < fields.length; i++) {
+            var entry = fields[i];
+            var val = entry.input.value.trim();
+            if (entry.field.required && !val) {
+              entry.input.focus();
+              return;
+            }
+            if (val) parts.push(entry.field.label + ": " + val);
+          }
+          if (!parts.length) return;
+          submit.disabled = true;
+          state.interactiveDoneFor[message.id] = true;
+          persistState();
+          sendReplyContent(parts.join(", "));
+          card.innerHTML = "";
+          var done = document.createElement("p");
+          done.className = "done";
+          done.textContent = "Thanks!";
+          card.appendChild(done);
+        });
+        card.appendChild(submit);
+        logEl.appendChild(card);
+        scrollToBottom();
+      }
+
+      // ---- Custom-action widget (content_type: "widget") -------------------
+      // Ported from captain-api's own (now-orphaned, pre-consolidation)
+      // mcm-repos/captain-api/app/routers/widget_public.py -- that file's
+      // renderWidgetTree() already implements this exact {schema, layout} node
+      // grammar in plain JS, just against captain-api's own legacy widget
+      // backend. Logic ported verbatim; two adaptations for this file's own
+      // conventions: doInvoke's send_message case uses sendReplyContent() (this
+      // file's own reply helper) instead of a nonexistent global `text`/`submit`,
+      // and submitTemplate() posts to inbox-api (this file's own apiUrl()/
+      // sessionKey) instead of captain-api's old /submissions endpoint.
+
+      // visibleWhen conditions, same operator set the widget builder produces
+      // (frontend/src/pages/admin-settings/captain/widget/helpers/visibility.ts),
+      // evaluated here against what the customer has typed so far in this card.
+      function evalVisibility(rule, values) {
+        if (!rule) return true;
+        if (rule.combinator) {
+          var conds = rule.conditions || [], i, results = [];
+          for (i = 0; i < conds.length; i++) results.push(evalVisibility(conds[i], values));
+          if (rule.combinator === "or") { for (i = 0; i < results.length; i++) { if (results[i]) return true; } return false; }
+          for (i = 0; i < results.length; i++) { if (!results[i]) return false; } return true;
+        }
+        var cur = values[rule.field];
+        var blank = cur === undefined || cur === null || cur === "";
+        switch (rule.op) {
+          case "neq": return cur !== rule.value;
+          case "gt": return Number(cur) > Number(rule.value);
+          case "lt": return Number(cur) < Number(rule.value);
+          case "contains": return String(cur == null ? "" : cur).indexOf(String(rule.value == null ? "" : rule.value)) !== -1;
+          case "not_contains": return String(cur == null ? "" : cur).indexOf(String(rule.value == null ? "" : rule.value)) === -1;
+          case "is_empty": return blank;
+          case "is_not_empty": return !blank;
+          default: return cur === rule.value;
+        }
+      }
+      function isNodeVisible(node, values) { return evalVisibility(node && node.visibleWhen, values); }
+
+      function applyTplStyle(el, style) {
+        if (!style) return;
+        for (var k in style) {
+          if (Object.prototype.hasOwnProperty.call(style, k)) { try { el.style[k] = style[k]; } catch (e) { } }
+        }
+        if (style.borderColor && !style.borderStyle) el.style.borderStyle = "solid";
+      }
+      function resolveTplWidth(w) { return w === "full" ? "100%" : w; }
+
+      // Ported from shared/helpers/widgetNavigateURL.js -- a scheme-less base
+      // ("www.example.com") defaults to https, every filled value is percent-
+      // encoded, and only http/https/mailto/tel URLs are ever returned.
+      var NAV_SAFE_PROTOCOLS = ["http:", "https:", "mailto:", "tel:"];
+      function navIsFilled(v) { return v !== undefined && v !== null && String(v).trim() !== ""; }
+      function navEncode(v) { return encodeURIComponent(String(v).trim()); }
+      function buildNavigateUrl(url, values, keys) {
+        var base = String(url || "").trim();
+        if (!base) return null;
+        var tokenRe = /\{\{\s*([\w.-]+)\s*\}\}/g;
+        var resolved;
+        if (/\{\{\s*[\w.-]+\s*\}\}/.test(base)) {
+          resolved = base.replace(tokenRe, function (_m, key) { return navIsFilled(values[key]) ? navEncode(values[key]) : ""; });
+        } else {
+          var ks = keys || Object.keys(values || {});
+          var filled = ks.filter(function (k) { return navIsFilled(values[k]); });
+          if (!filled.length) {
+            resolved = base;
+          } else {
+            var sep = /[=?&]$/.test(base) ? "" : "/";
+            var trimmed = sep === "/" ? base.replace(/\/+$/, "") : base;
+            resolved = trimmed + sep + filled.map(function (k) { return navEncode(values[k]); }).join("/");
+          }
+        }
+        var candidate = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(resolved) ? resolved : ("https://" + resolved);
+        try {
+          var protocol = new URL(candidate).protocol;
+          return NAV_SAFE_PROTOCOLS.indexOf(protocol) !== -1 ? candidate : null;
+        } catch (e) { return null; }
+      }
+
+      function submitTemplate(customToolId, msgId, values, invokedToolSlug) {
+        var body = { session_key: sessionKey, message_id: parseInt(msgId, 10), custom_tool_id: customToolId, values: values || {} };
+        if (invokedToolSlug) body.invoked_tool_slug = invokedToolSlug;
+        if (state.contactUuid) body.contact_uuid = state.contactUuid;
+        if (state.identityToken) body.widget_auth_token = state.identityToken;
+        // Fire-and-forget -- captain-api's business logic (submission record,
+        // webhook delivery, call_tool invocation) runs async on inbox-api's
+        // side; any resulting message (a success message, a call_tool reply)
+        // arrives through the widget's own existing poll loop like any other
+        // server-initiated message, not from this response.
+        fetch(apiUrl("/submissions"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }).catch(function () { /* non-fatal -- the widget is left in its submitted/locked state either way */ });
+      }
+
+      // Full {schema, layout} widget renderer -- a widget/api_widget action, or
+      // a lead/form/button action carrying its own widget override. `values`
+      // accumulates as the customer types; visibility/submit/call_tool all read
+      // it live. `forceSubmitted` renders straight into the locked/disabled
+      // state (a message already interacted with in an earlier session/reopen);
+      // `onFirstInteraction` fires once, the first time this render session's
+      // own submit/dismiss/call_tool actually commits.
+      function renderWidgetTree(root, schema, layout, customToolId, msgId, prefilledValues, forceSubmitted, onFirstInteraction) {
+        var values = {};
+        // "Sync inputs with widget schema" -- the model's own collected input for
+        // a field pre-fills it, still editable by the customer (unlike a
+        // submitted form, which locks).
+        (prefilledValues || []).forEach(function (item) {
+          if (item && item.name) values[item.name] = item.value;
+        });
+        var schemaByKey = {};
+        (schema || []).forEach(function (f) { schemaByKey[f.key] = f; });
+        var submitted = !!forceSubmitted;
+
+        function fieldEl(field) {
+          var wrap = document.createElement("div");
+          wrap.className = "tpl-field";
+          var label = document.createElement("label");
+          label.textContent = field.label || field.key;
+          applyTplStyle(label, field.labelStyle);
+          wrap.appendChild(label);
+          var input;
+          if (field.type === "text_area") {
+            input = document.createElement("textarea");
+          } else if (field.type === "select") {
+            input = document.createElement("select");
+            var blank = document.createElement("option");
+            blank.value = ""; blank.textContent = field.placeholder || "Select…";
+            input.appendChild(blank);
+            (field.options || []).forEach(function (o) {
+              var opt = document.createElement("option");
+              opt.value = o.value; opt.textContent = o.label || o.value;
+              input.appendChild(opt);
+            });
+          } else {
+            input = document.createElement("input");
+            input.type = field.type === "email" ? "email" : "text";
+            if (field.placeholder) input.placeholder = field.placeholder;
+          }
+          input.setAttribute("data-field-key", field.key);
+          // rerender() below tears this element down and recreates it on every
+          // keystroke (a field's visibleWhen can depend on another field's
+          // value) -- so the value just typed has to be carried onto the
+          // freshly created element, or it visually snaps back to empty.
+          if (values[field.key] != null) input.value = values[field.key];
+          if (field.inputWidth) input.style.width = resolveTplWidth(field.inputWidth);
+          applyTplStyle(input, field.style);
+          if (submitted) input.disabled = true;
+          input.addEventListener("input", function () {
+            values[field.key] = input.value;
+            rerender();
+          });
+          input.addEventListener("change", function () {
+            values[field.key] = input.value;
+            rerender();
+          });
+          wrap.appendChild(input);
+          return wrap;
+        }
+
+        function optionsEl(field) {
+          var wrap = document.createElement("div");
+          wrap.className = "tpl-options";
+          (field.options || []).forEach(function (o) {
+            var chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "tpl-opt" + (values[field.key] === o.value ? " selected" : "");
+            chip.textContent = o.label || o.value;
+            chip.disabled = submitted;
+            chip.addEventListener("click", function () {
+              values[field.key] = o.value;
+              rerender();
+            });
+            wrap.appendChild(chip);
+          });
+          return wrap;
+        }
+
+        function doSubmit() {
+          submitted = true;
+          rerender();
+          submitTemplate(customToolId, msgId, values, null);
+          if (onFirstInteraction) onFirstInteraction();
+        }
+
+        function doInvoke(payload) {
+          if (payload.type === "navigate") {
+            var target = buildNavigateUrl(payload.url, values, null);
+            if (target) window.open(target, "_blank", "noopener,noreferrer");
+            return;
+          }
+          if (payload.type === "dismiss") {
+            submitted = true;
+            rerender();
+            if (onFirstInteraction) onFirstInteraction();
+            return;
+          }
+          if (payload.type === "send_message") {
+            submitted = true;
+            rerender();
+            sendReplyContent(payload.message || "");
+            if (onFirstInteraction) onFirstInteraction();
+            return;
+          }
+          if (payload.type === "call_tool") {
+            submitted = true;
+            rerender();
+            submitTemplate(customToolId, msgId, values, payload.tool_slug);
+            if (onFirstInteraction) onFirstInteraction();
+          }
+        }
+
+        function buttonEl(node) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tpl-btn";
+          btn.textContent = node.label || "Submit";
+          // Generic cosmetic style first -- the three dedicated properties below
+          // (background/border/text) must always win over it, so a stray `color`
+          // in node.style (not meant to carry text color; see textColor) can
+          // never silently make the label unreadable against the background.
+          applyTplStyle(btn, node.style);
+          if (node.width) btn.style.width = resolveTplWidth(node.width);
+          if (node.align === "left") btn.style.marginRight = "auto";
+          if (node.align === "right") btn.style.marginLeft = "auto";
+          if (node.align === "center") { btn.style.marginLeft = "auto"; btn.style.marginRight = "auto"; }
+          if (node.color) btn.style.background = node.color;
+          if (node.borderColor) { btn.style.border = "1px solid " + node.borderColor; }
+          btn.style.color = node.textColor || "#fff";
+          btn.disabled = submitted;
+          btn.addEventListener("click", function () {
+            var onClick = node.onClick || {};
+            if (onClick.type === "submit") doSubmit();
+            else doInvoke(onClick);
+          });
+          return btn;
+        }
+
+        function renderNode(node) {
+          if (!isNodeVisible(node, values)) return null;
+          if (node.type === "text") {
+            var p = document.createElement("p");
+            p.className = "tpl-text";
+            p.textContent = node.content || "";
+            return p;
+          }
+          if (node.type === "form") {
+            var formWrap = document.createElement("div");
+            formWrap.style.display = "flex"; formWrap.style.flexDirection = "column"; formWrap.style.gap = "10px";
+            applyTplStyle(formWrap, node.style);
+            (node.fields || []).forEach(function (key) {
+              var field = schemaByKey[key];
+              if (!field || !isNodeVisible(field, values)) return;
+              formWrap.appendChild(fieldEl(field));
+            });
+            return formWrap;
+          }
+          if (node.type === "options") {
+            var key = (node.fields || [])[0];
+            var field = schemaByKey[key];
+            if (!field) return null;
+            return optionsEl(field);
+          }
+          if (node.type === "button") {
+            return buttonEl(node);
+          }
+          if (node.type === "card") {
+            var card = document.createElement("div");
+            card.className = "tpl-card";
+            if (node.width) card.style.maxWidth = resolveTplWidth(node.width);
+            applyTplStyle(card, node.style);
+            if (node.title) {
+              var title = document.createElement("p");
+              title.className = "tpl-title";
+              title.textContent = node.title;
+              applyTplStyle(title, node.titleStyle);
+              card.appendChild(title);
+            }
+            (node.children || []).forEach(function (child) {
+              var el = renderNode(child);
+              if (el) card.appendChild(el);
+            });
+            if (submitted) {
+              var note = document.createElement("p");
+              note.className = "tpl-note";
+              note.textContent = "Submitted — thanks!";
+              card.appendChild(note);
+            }
+            return card;
+          }
+          return null;
+        }
+
+        function rerender() {
+          // A full innerHTML rebuild on every keystroke drops browser focus, so
+          // capture it (by field key, not DOM node -- the node is about to be
+          // destroyed) and restore it after the rebuild.
+          var active = document.activeElement;
+          var focusKey = active && active.getAttribute ? active.getAttribute("data-field-key") : null;
+          var selStart = null, selEnd = null;
+          if (focusKey && typeof active.selectionStart === "number") {
+            selStart = active.selectionStart; selEnd = active.selectionEnd;
+          }
+          root.innerHTML = "";
+          (layout || []).forEach(function (n) { var el = renderNode(n); if (el) root.appendChild(el); });
+          if (focusKey) {
+            var toFocus = root.querySelector('[data-field-key="' + focusKey.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]');
+            if (toFocus) {
+              toFocus.focus();
+              if (selStart !== null && toFocus.setSelectionRange) {
+                try { toFocus.setSelectionRange(selStart, selEnd); } catch (e) { }
+              }
+            }
+          }
+        }
+
+        rerender();
+      }
+
+      // Dispatch-level renderer for a content_type: "widget" message. Reopening
+      // the widget replays every past message through renderPolledMessages() ->
+      // here (see loadHistory()/pollOnce()), so state.interactiveDoneFor is the
+      // same coarse, persisted, once-only gate renderForm/renderCards/
+      // renderInputSelect already use for exactly that replay problem --
+      // renderWidgetTree's own richer live model (per-keystroke visibility,
+      // submitted-disables-not-hides, independent buttons) stays intact inside
+      // a single render, this only decides forceSubmitted for the outer render.
+      function renderWidget(message) {
+        var attrs = message.content_attributes || {};
+        var holder = document.createElement("div");
+        if (state.interactiveDoneFor[message.id]) {
+          renderWidgetTree(holder, attrs.schema, attrs.layout, attrs.custom_tool_id, message.id, attrs.prefilled_values, true);
+        } else {
+          renderWidgetTree(holder, attrs.schema, attrs.layout, attrs.custom_tool_id, message.id, attrs.prefilled_values, false, function () {
+            state.interactiveDoneFor[message.id] = true;
+            persistState();
+          });
+        }
+        logEl.appendChild(holder);
+        scrollToBottom();
+      }
+
+      // ---- Polling --------------------------------------------------------
+
+      var pollTimer = null;
+      var isOpen = true; // parent sends an initial toggle-open shortly after 'loaded'; poll by default until then.
+      var pollInFlight = false;
+
+      function renderPolledMessages(messages) {
+        (messages || []).forEach(function (m) {
+          if (m.content_type === "input_csat") {
+            renderCsat(m);
+          } else if (m.content_type === "input_email") {
+            renderEmailCollect(m);
+          } else if (m.content_type === "input_select") {
+            renderInputSelect(m);
+          } else if (m.content_type === "cards") {
+            renderCards(m);
+          } else if (m.content_type === "form") {
+            renderForm(m);
+          } else if (m.content_type === "widget") {
+            renderWidget(m);
+          } else {
+            appendBubble("in", m.content, m.attachments, m.created_at, m.id, m.sender_type, m.content_attributes);
+          }
+          if (m.id > state.lastMessageId) state.lastMessageId = m.id;
+        });
+      }
+
+      // Delivery Reports feature -- "read" on the agent side (see
+      // web_widget_poll's own comment) means "the visitor's tab is
+      // actually visible AND the widget panel is open", not merely that
+      // a poll landed: `isOpen` alone doesn't rule out the visitor having
+      // switched to a different browser tab entirely while this one kept
+      // polling in the background.
+      function isWidgetVisible() {
+        return isOpen && document.visibilityState === "visible";
+      }
+
+      function pollOnce() {
+        if (!state.conversationId || pollInFlight) return;
+        pollInFlight = true;
+        var url = apiUrl("/poll") + "?conversation_id=" + encodeURIComponent(state.conversationId) +
+          "&after_id=" + encodeURIComponent(state.lastMessageId) +
+          "&visible=" + (isWidgetVisible() ? "1" : "0");
+        fetch(url)
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (!json || json.success === false || !json.data) return;
+            // The typing-dots bubble has to stay the LAST element in #log --
+            // pull it out before inserting any real new messages (so they
+            // never land underneath it) and only re-add it after, per this
+            // poll tick's own current agent_typing value. See
+            // setAgentTypingIndicator's own comment.
+            setAgentTypingIndicator(false);
+            renderPolledMessages(json.data.messages);
+            if (json.data.agent_last_seen_at) {
+              agentLastSeenAtMs = new Date(json.data.agent_last_seen_at).getTime();
+              updateReadReceipts();
+            }
+            if (json.data.status === "resolved") {
+              state.conversationEnded = true;
+              updateEndButtonVisibility();
+            }
+            setAgentTypingIndicator(!!json.data.agent_typing);
+            if (json.data.messages && json.data.messages.length) persistState();
+          })
+          .catch(function () { /* transient poll failure -- silently retry next tick */ })
+          .finally(function () { pollInFlight = false; });
+      }
+
+      // Verification fix (live-tested): reloading the widget page on an
+      // EXISTING session (state.conversationId already set from
+      // sessionStorage) restored the session correctly server-side, but the
+      // visible log started completely blank -- #pollOnce only ever asks for
+      // messages newer than state.lastMessageId, which is already at (or
+      // past) the end of history for a returning session, so it legitimately
+      // returns nothing. Fixed by fetching once from after_id=0 before
+      // starting the normal incremental poll, so the log repopulates on load
+      // exactly like reopening any other chat thread.
+      //
+      // Known, real limitation (not silently papered over): #web_widget_poll
+      // is scoped to VISITOR_VISIBLE_MESSAGE_TYPES (agent/agent_bot/template
+      // replies) -- by design, so a normal poll tick never echoes the
+      // visitor's OWN just-sent message back as a second, wrongly-directed
+      // bubble. That means this history reload restores every agent/AI/
+      // template message correctly, but NOT the visitor's own prior
+      // messages (this endpoint was never the visitor's own message store).
+      // Widening it to include the visitor's own messages too would need
+      // client-side de-duplication against locally-echoed sends and a
+      // direction (in/out) derived from sender_type rather than assumed --
+      // a real, separate follow-up, not something to fold in silently here.
+      function loadHistory() {
+        if (!state.conversationId) return;
+        var url = apiUrl("/poll") + "?conversation_id=" + encodeURIComponent(state.conversationId) + "&after_id=0&visible=" + (isWidgetVisible() ? "1" : "0");
+        return fetch(url)
+          .then(function (r) { return r.json(); })
+          .then(function (json) {
+            if (!json || json.success === false || !json.data) return;
+            renderPolledMessages(json.data.messages);
+            if (json.data.agent_last_seen_at) {
+              agentLastSeenAtMs = new Date(json.data.agent_last_seen_at).getTime();
+              updateReadReceipts();
+            }
+            if (json.data.status === "resolved") {
+              state.conversationEnded = true;
+              updateEndButtonVisibility();
+            }
+          })
+          .catch(function () { /* history load failed -- normal incremental polling still proceeds */ });
+      }
+
+      function startPolling() {
+        updateEndButtonVisibility();
+        if (pollTimer) return;
+        var isExistingSession = state.conversationId && state.lastMessageId > 0;
+        var ready = isExistingSession ? loadHistory() : Promise.resolve();
+        ready.then(function () {
+          pollOnce();
+          pollTimer = window.setInterval(function () { if (isOpen) pollOnce(); }, POLL_INTERVAL_MS);
+        });
+      }
+
+      // Delivery Reports feature -- without this, switching back to this
+      // tab only reported "visible" on the NEXT scheduled poll tick, up to
+      // POLL_INTERVAL_MS late. Firing one immediately keeps the agent-side
+      // read marker from lagging behind the visitor actually looking at
+      // the conversation again.
+      document.addEventListener("visibilitychange", function () {
+        if (isWidgetVisible()) pollOnce();
+      });
+
+      function autoGrow() {
+        inputEl.style.height = "auto";
+        inputEl.style.height = Math.min(inputEl.scrollHeight, 90) + "px";
+      }
+
+      inputEl.addEventListener("input", function () { autoGrow(); setSending(false); onComposerInputForTyping(); });
+      inputEl.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendMessage();
+        }
+      });
+      sendBtnEl.addEventListener("click", sendMessage);
+      setSending(false);
+
+      // Categorized + searchable emoji set -- gives the widget's picker the
+      // same kind of experience as the dashboard composer's own
+      // emoji-picker-react (search box, category tabs, scrollable grid)
+      // instead of the old flat, unsearchable 24-emoji grid. Each entry is
+      // [emoji, keywords] so the search box can match on a plain-English
+      // word, not just the raw character. Kept as a hand-picked ~140-emoji
+      // set (not a full emoji database) so this stays a lightweight,
+      // dependency-free static file embeddable on any customer's site --
+      // pulling in React + emoji-picker-react's own data file here would
+      // add real weight to every page that embeds this widget for a picker
+      // most visitors open once per conversation.
+      var EMOJI_CATEGORIES = [
+        {
+          tab: "\ud83d\ude00", name: "Smileys", emojis: [
+            ["\ud83d\ude00", "grinning happy"], ["\ud83d\ude03", "smile happy"], ["\ud83d\ude04", "smile happy grin"],
+            ["\ud83d\ude01", "grin happy"], ["\ud83d\ude06", "laugh happy"], ["\ud83d\ude05", "sweat smile"],
+            ["\ud83d\ude02", "joy laugh tears"], ["\ud83e\udd23", "rofl laugh"], ["\ud83d\ude42", "slight smile"],
+            ["\ud83d\ude43", "upside down"], ["\ud83d\ude09", "wink"], ["\ud83d\ude0a", "smile blush"],
+            ["\ud83d\ude07", "halo angel"], ["\ud83d\ude0d", "heart eyes love"], ["\ud83e\udd70", "smiling hearts"],
+            ["\ud83d\ude18", "kiss heart"], ["\ud83d\ude17", "kiss"], ["\ud83d\ude19", "kiss smile"],
+            ["\ud83d\ude1a", "kiss closed eyes"], ["\ud83d\ude0b", "yum tongue"], ["\ud83d\ude1c", "wink tongue"],
+            ["\ud83e\udd2a", "zany crazy"], ["\ud83d\ude1d", "tongue closed eyes"], ["\ud83e\udd11", "money mouth"],
+            ["\ud83e\udd17", "hug hands"], ["\ud83e\udd2d", "hand over mouth laugh"], ["\ud83e\udd2b", "shh quiet"],
+            ["\ud83e\udd14", "thinking"], ["\ud83e\udd10", "zipper mouth"], ["\ud83e\udd28", "raised eyebrow"],
+            ["\ud83d\ude10", "neutral"], ["\ud83d\ude11", "expressionless"], ["\ud83d\ude36", "no mouth"],
+            ["\ud83d\ude44", "eye roll"], ["\ud83d\ude0f", "smirk"], ["\ud83d\ude12", "unamused"],
+            ["\ud83d\ude44", "eye roll annoyed"], ["\ud83d\ude2c", "grimace awkward"], ["\ud83e\udd25", "flushed relieved"],
+            ["\ud83d\ude14", "pensive sad"], ["\ud83d\ude1e", "disappointed sad"], ["\ud83d\ude1f", "worried"],
+            ["\ud83d\ude15", "confused"], ["\ud83d\ude41", "slight frown"], ["\u2639\ufe0f", "frown sad"],
+            ["\ud83d\ude23", "persevere struggle"], ["\ud83d\ude16", "confounded"], ["\ud83d\ude2b", "tired weary"],
+            ["\ud83d\ude29", "weary exhausted"], ["\ud83d\ude22", "cry sad"], ["\ud83d\ude2d", "sob crying"],
+            ["\ud83d\ude31", "scream shocked"], ["\ud83d\ude28", "fearful"], ["\ud83d\ude30", "cold sweat anxious"],
+            ["\ud83d\ude25", "sad relieved"], ["\ud83d\ude13", "sweat nervous"], ["\ud83e\udd17", "hugging"],
+            ["\ud83e\udd14", "thinking hmm"], ["\ud83d\ude21", "angry mad"], ["\ud83d\ude20", "angry frown"],
+            ["\ud83e\udd2c", "cursing swearing"], ["\ud83d\udc80", "skull dead"],
+          ]
+        },
+        {
+          tab: "\ud83d\udc4d", name: "Gestures", emojis: [
+            ["\ud83d\udc4d", "thumbs up good yes"], ["\ud83d\udc4e", "thumbs down bad no"], ["\ud83d\udc4f", "clap applause"],
+            ["\ud83d\ude4c", "raised hands yay"], ["\ud83d\udc4c", "ok hand"], ["\u270c\ufe0f", "peace victory"],
+            ["\ud83e\udd1e", "fingers crossed"], ["\ud83e\udd1f", "love hand sign"], ["\ud83e\udd18", "rock on"],
+            ["\ud83d\udc4b", "wave hello bye"], ["\ud83e\udd1a", "raised back hand"], ["\ud83d\udc4a", "fist bump"],
+            ["\u270b", "raised hand stop"], ["\ud83d\ude4f", "pray thanks please"], ["\ud83d\udcaa", "muscle strong"],
+            ["\ud83d\udc46", "point up"], ["\ud83d\udc47", "point down"], ["\ud83d\udc48", "point left"],
+            ["\ud83d\udc49", "point right"], ["\u261d\ufe0f", "point up finger"], ["\ud83e\udd1d", "handshake deal"],
+            ["\ud83d\udc40", "eyes look"], ["\ud83e\udd33", "selfie"],
+          ]
+        },
+        {
+          tab: "\u2764\ufe0f", name: "Hearts", emojis: [
+            ["\u2764\ufe0f", "red heart love"], ["\ud83e\udde1", "orange heart"], ["\ud83d\udc9b", "yellow heart"],
+            ["\ud83d\udc9a", "green heart"], ["\ud83d\udc99", "blue heart"], ["\ud83d\udc9c", "purple heart"],
+            ["\ud83d\udda4", "black heart"], ["\ud83e\udd0d", "white heart"], ["\ud83d\udc94", "broken heart"],
+            ["\ud83d\udc95", "two hearts"], ["\ud83d\udc96", "sparkling heart"], ["\ud83d\udc97", "growing heart"],
+            ["\ud83d\udc9e", "revolving hearts"], ["\ud83d\udc93", "beating heart"], ["\u2728", "sparkles"],
+            ["\ud83c\udf89", "party celebrate"], ["\ud83c\udf8a", "confetti party"], ["\ud83d\udd25", "fire lit"],
+            ["\ud83c\udf1f", "star glow"], ["\u2b50", "star"],
+          ]
+        },
+        {
+          tab: "\ud83d\udc36", name: "Animals", emojis: [
+            ["\ud83d\udc36", "dog puppy"], ["\ud83d\udc31", "cat kitten"], ["\ud83d\udc2d", "mouse"],
+            ["\ud83d\udc39", "hamster"], ["\ud83d\udc30", "rabbit bunny"], ["\ud83e\udd8a", "fox"],
+            ["\ud83d\udc3b", "bear"], ["\ud83d\udc3c", "panda"], ["\ud83d\udc28", "koala"],
+            ["\ud83d\udc2f", "tiger"], ["\ud83e\udd81", "lion"], ["\ud83d\udc2e", "cow"],
+            ["\ud83d\udc37", "pig"], ["\ud83d\udc38", "frog"], ["\ud83d\udc19", "octopus"],
+            ["\ud83d\udc0c", "snail"], ["\ud83d\udc1d", "bee bug"], ["\ud83e\udd8b", "butterfly"],
+            ["\ud83d\udc26", "bird"], ["\ud83e\udd85", "eagle"], ["\ud83d\udc27", "penguin"],
+            ["\ud83d\udc0e", "horse"], ["\ud83e\udd84", "unicorn"], ["\ud83d\udc0b", "whale"],
+            ["\ud83d\udc2c", "dolphin"], ["\ud83d\udc20", "fish"],
+          ]
+        },
+        {
+          tab: "\ud83c\udf55", name: "Food", emojis: [
+            ["\ud83c\udf4e", "apple"], ["\ud83c\udf4c", "banana"], ["\ud83c\udf47", "grapes"],
+            ["\ud83c\udf49", "watermelon"], ["\ud83c\udf53", "strawberry"], ["\ud83c\udf51", "peach"],
+            ["\ud83c\udf4b", "lemon"], ["\ud83c\udf4d", "pineapple"], ["\ud83e\udd51", "avocado"],
+            ["\ud83c\udf55", "pizza"], ["\ud83c\udf54", "burger"], ["\ud83c\udf5f", "fries"],
+            ["\ud83c\udf2d", "hotdog"], ["\ud83c\udf2e", "taco"], ["\ud83c\udf5c", "ramen noodles"],
+            ["\ud83c\udf63", "sushi"], ["\ud83c\udf66", "ice cream"], ["\ud83c\udf70", "cake"],
+            ["\ud83c\udf82", "birthday cake"], ["\ud83c\udf6b", "chocolate"], ["\ud83c\udf6d", "candy lollipop"],
+            ["\u2615", "coffee"], ["\ud83c\udf75", "tea"], ["\ud83c\udf7a", "beer"],
+            ["\ud83c\udf77", "wine"], ["\ud83e\udd64", "drink cup"],
+          ]
+        },
+        {
+          tab: "\u26bd", name: "Activities", emojis: [
+            ["\u26bd", "soccer football"], ["\ud83c\udfc0", "basketball"], ["\ud83c\udfc8", "american football"],
+            ["\u26be", "baseball"], ["\ud83c\udfbe", "tennis"], ["\ud83c\udfd0", "volleyball"],
+            ["\ud83c\udfb1", "pool billiards"], ["\ud83c\udfb3", "bowling"], ["\u26f3", "golf"],
+            ["\ud83c\udfc6", "trophy win"], ["\ud83c\udfc5", "medal"], ["\ud83c\udfaf", "target dart bullseye"],
+            ["\ud83c\udfae", "video game controller"], ["\ud83c\udfb2", "dice game"], ["\ud83c\udfb8", "guitar music"],
+            ["\ud83c\udfa4", "microphone sing"], ["\ud83c\udfa7", "headphones music"], ["\ud83c\udfa8", "art paint"],
+            ["\ud83d\udcda", "books read"], ["\u270f\ufe0f", "write pencil"],
+          ]
+        },
+        {
+          tab: "\u2708\ufe0f", name: "Travel", emojis: [
+            ["\u2708\ufe0f", "plane flight travel"], ["\ud83d\ude97", "car"], ["\ud83d\ude95", "taxi"],
+            ["\ud83d\ude8c", "bus"], ["\ud83d\ude82", "train"], ["\ud83d\udea2", "boat ship"],
+            ["\ud83d\udea3", "row boat"], ["\ud83d\udea4", "sailboat"], ["\ud83d\ude80", "rocket launch"],
+            ["\ud83c\udfe0", "house home"], ["\ud83c\udfe2", "office building"], ["\ud83c\udfd6\ufe0f", "beach"],
+            ["\ud83c\udfd4\ufe0f", "mountain"], ["\ud83c\udf04", "sunrise mountain"], ["\ud83c\udf05", "sunrise"],
+            ["\ud83c\udf19", "moon night"], ["\u2600\ufe0f", "sun sunny"], ["\u26c5", "cloud partly sunny"],
+            ["\ud83c\udf27\ufe0f", "rain"], ["\u2744\ufe0f", "snowflake snow"],
+          ]
+        },
+        {
+          tab: "\ud83d\udca1", name: "Objects", emojis: [
+            ["\ud83d\udca1", "idea lightbulb"], ["\ud83d\udcf1", "phone mobile"], ["\ud83d\udcbb", "laptop computer"],
+            ["\u2328\ufe0f", "keyboard"], ["\ud83d\udda5\ufe0f", "desktop computer"], ["\ud83d\udcf7", "camera photo"],
+            ["\ud83c\udfa5", "video camera"], ["\ud83d\udcfa", "tv television"], ["\ud83d\udcbe", "save disk"],
+            ["\ud83d\udcc1", "folder file"], ["\ud83d\udcc4", "document page"], ["\ud83d\udcce", "paperclip attach"],
+            ["\u270d\ufe0f", "writing hand"], ["\ud83d\udcda", "books"], ["\ud83d\udd0d", "search magnify"],
+            ["\ud83d\udd12", "lock secure"], ["\ud83d\udd11", "key"], ["\u23f0", "alarm clock"],
+            ["\ud83d\udcb0", "money bag"], ["\ud83d\udcb3", "credit card"], ["\ud83c\udf81", "gift present"],
+            ["\ud83d\udce6", "package box"], ["\u2699\ufe0f", "gear settings"], ["\ud83d\udd27", "wrench tool"],
+          ]
+        },
+        {
+          tab: "\u2705", name: "Symbols", emojis: [
+            ["\u2705", "check yes done"], ["\u2714\ufe0f", "check mark"], ["\u274c", "cross no wrong"],
+            ["\u2757", "exclamation important"], ["\u2753", "question mark"], ["\u26a0\ufe0f", "warning alert"],
+            ["\ud83d\udd34", "red circle"], ["\ud83d\udfe0", "orange circle"], ["\ud83d\udfe1", "yellow circle"],
+            ["\ud83d\udfe2", "green circle"], ["\ud83d\udd35", "blue circle"], ["\u26aa", "white circle"],
+            ["\u26ab", "black circle"], ["\ud83d\udcaf", "hundred points perfect"], ["\ud83d\udd1d", "top new"],
+            ["\u267b\ufe0f", "recycle"], ["\ud83c\udd93", "free"], ["\ud83c\udd95", "new"],
+          ]
+        },
+      ];
+      var ALL_EMOJIS = [];
+      EMOJI_CATEGORIES.forEach(function (cat) { ALL_EMOJIS = ALL_EMOJIS.concat(cat.emojis); });
+
+      var activeEmojiCategory = 0;
+
+      function insertEmoji(emoji) {
+        inputEl.value += emoji;
+        autoGrow();
+        setSending(false);
+        inputEl.focus();
+      }
+
+      function renderEmojiGrid() {
+        var query = emojiSearchEl.value.trim().toLowerCase();
+        var list = query
+          ? ALL_EMOJIS.filter(function (entry) { return entry[1].indexOf(query) !== -1; })
+          : EMOJI_CATEGORIES[activeEmojiCategory].emojis;
+
+        emojiGridEl.innerHTML = "";
+        emojiEmptyEl.style.display = list.length ? "none" : "block";
+        list.forEach(function (entry) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = entry[0];
+          btn.title = entry[1];
+          btn.addEventListener("click", function () { insertEmoji(entry[0]); });
+          emojiGridEl.appendChild(btn);
+        });
+      }
+
+      function buildEmojiTabs() {
+        EMOJI_CATEGORIES.forEach(function (cat, idx) {
+          var tabBtn = document.createElement("button");
+          tabBtn.type = "button";
+          tabBtn.textContent = cat.tab;
+          tabBtn.title = cat.name;
+          tabBtn.className = idx === activeEmojiCategory ? "active" : "";
+          tabBtn.addEventListener("click", function () {
+            activeEmojiCategory = idx;
+            emojiSearchEl.value = "";
+            Array.prototype.forEach.call(emojiTabsEl.children, function (t, i) {
+              t.className = i === idx ? "active" : "";
+            });
+            renderEmojiGrid();
+          });
+          emojiTabsEl.appendChild(tabBtn);
+        });
+      }
+
+      emojiSearchEl.addEventListener("input", renderEmojiGrid);
+
+      emojiBtnEl.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (!emojiPickerEl.hidden) {
+          emojiPickerEl.hidden = true;
+          return;
+        }
+        if (!emojiTabsEl.childElementCount) {
+          buildEmojiTabs();
+          renderEmojiGrid();
+        }
+        emojiPickerEl.hidden = false;
+      });
+      document.addEventListener("click", function (e) {
+        if (!emojiPickerEl.hidden && e.target !== emojiBtnEl && !emojiPickerEl.contains(e.target)) {
+          emojiPickerEl.hidden = true;
+        }
+      });
+
+      // Parent -> iframe protocol (see src/sdk/iframe-helper.js's IFrameHelper.sendMessage/events).
+      // `toggle-open` pauses/resumes polling while the widget is closed.
+      // `set-identity` carries the HMAC-verified widget_auth_token minted by
+      // sdk/index.js's setUser() -> POST .../identity-token (see this file's
+      // header comment) -- stored and sent on every subsequent request so
+      // Api::WebhooksController#verified_widget_identity_contact_uuid can
+      // resolve the real, verified contact instead of an anonymous one.
+      // `config-set`/`toggle-close-button`/`change-url` remain out of this
+      // page's scope (responsive-header/host-page concerns, not chat state).
+      window.addEventListener("message", function (e) {
+        if (typeof e.data !== "string" || e.data.indexOf(MSG_PREFIX) !== 0) return;
+        var message;
+        try { message = JSON.parse(e.data.slice(MSG_PREFIX.length)); } catch (err) { return; }
+        if (message.event === "toggle-open") {
+          isOpen = !!message.isOpen;
+          if (isOpen) pollOnce();
+        } else if (message.event === "set-identity") {
+          if (message.widget_auth_token) {
+            state.identityToken = message.widget_auth_token;
+            persistState();
+          }
+        }
+      });
+
+      loadConfig();
+    })();
+  </script>
+</body>
+
+</html>
