@@ -6,10 +6,6 @@ import {
   buyVirtualDID,
   countryList,
   didGroupTypes,
-  didRegionList,
-  getAvailableDid,
-  getDidGroup,
-  getDidPrefixes,
   getPlanInfo,
   reserveDid,
   reserveDidQuantity,
@@ -23,26 +19,16 @@ import * as yup from 'yup';
 import AccountCreatedPopup from './account-created-popup';
 import { getDeviceId, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { featuresLookUp, featuresObj } from '../admin-settings/numbers/all-numbers/constants';
-import TableManager from '@/components/custom/table-manager';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 import { getPlanDidCountries, normalizeDidCountries } from '@/lib/did-countries';
 import {
   isSignupNumberCountry,
   isSignupNumberType,
+  prettyNumber,
   SIGNUP_NUMBER_COUNTRY_FALLBACK,
 } from '@/lib/get-started-flow';
 import { lookupInventory } from '@/lib/did-inventory';
-import NumberPicker from '@/components/numbers/number-picker';
 
 const PURCHASE_WINDOW_SECONDS = 2 * 60;
-
-/* The shelf hands out five, so five is the most sign-up can take in one pass.
-   Same number as `lookupInventory`'s default limit and the picker's - if one of
-   them moves they all have to, which is why it is named in each place rather
-   than left as a bare 5 in a JSX prop. */
-const MAX_SIGNUP_NUMBERS = 5;
 
 export const phoneLinesValidationSchema = yup.object({
   did_type: yup
@@ -301,28 +287,6 @@ const PhoneLines = () => {
     setValue('did_type', defaultType, { shouldValidate: false });
   }, [didTypeOptions, setValue, watchDIDType?.value]);
 
-  const { data: dataRegionList, isLoading: regionListLoading } = useQuery({
-    queryKey: ['regionList', selectedCountryIso, watchDIDType?.value],
-    queryFn: () => didRegionList({ country_iso: selectedCountryIso }, onboardingRequestConfig),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
-    /* Country is enough to show a sample; the type narrows it. */
-    enabled: Boolean(selectedCountryIso),
-  });
-
-  const { data: dataCityList, isLoading: cityListLoading } = useQuery({
-    queryKey: ['cityList', selectedCountryIso, watchRegion?.value],
-    queryFn: () =>
-      getDidPrefixes(
-        {
-          country_iso: selectedCountryIso,
-          region_id: watchRegion?.value,
-        },
-        onboardingRequestConfig,
-      ),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
-    enabled: Boolean(selectedCountryIso && watchRegion?.value),
-  });
-
   const {
     data: didAvailableData,
     isPending: isPendingAvailableDID,
@@ -362,6 +326,7 @@ const PhoneLines = () => {
            shelf would answer with a spread across every kind we hold, and
            sign-up no longer sells toll-free - so say local. */
         noTypeMeans: 'local',
+        limit: 50,
         config: onboardingRequestConfig,
       });
       if (stock.source === 'inventory') {
@@ -369,20 +334,8 @@ const PhoneLines = () => {
            stay unchanged - a row is a row whichever shelf it came from. */
         return { data: { data: { result: { rows: stock.rows } } } };
       }
-      /* Nothing in stock. The carrier search is keyed on an area code, so
-         without one there is nothing to ask for yet. */
-      if (!watchGroupId?.value) {
-        return { data: { data: { result: { rows: [] } } } };
-      }
-      return getAvailableDid(
-        {
-          country_iso: selectedCountryIso,
-          region_id: watchRegion?.value,
-          group_type_id: [watchDIDType?.value],
-          group_id: watchGroupId?.value,
-        },
-        onboardingRequestConfig,
-      );
+      /* Onboarding requires Free stock. No carrier fallback and no skip. */
+      return { data: { data: { result: { rows: [] } } } };
     },
     select: (data: any) => data?.data?.data?.result?.rows || [],
     /* Stock is held per state, not per area code, so this can now answer before
@@ -422,21 +375,20 @@ const PhoneLines = () => {
       }));
   }, [inventoryOptions]);
 
-  const hasUsStock = Boolean(
-    (inventoryOptions?.types || []).some((t: any) => Number(t?.total || 0) > 0),
-  );
   const usCountryOption = useMemo(
     () => (locationOptions || []).find((o: any) => o?.value === 'US'),
     [locationOptions],
   );
   useEffect(() => {
-    if (!hasUsStock || !usCountryOption || watchLocation?.value) return;
+    if (!usCountryOption || watchLocation?.value) return;
     setValue('location', usCountryOption, { shouldValidate: true });
-  }, [hasUsStock, usCountryOption, watchLocation?.value, setValue]);
-  const hideCountryPicker = hasUsStock && watchLocation?.value === 'US';
+  }, [usCountryOption, watchLocation?.value, setValue]);
+  const hideCountryPicker = watchLocation?.value === 'US';
 
-  const servedFromStock = Boolean((didAvailableData || [])[0]?.from_inventory);
   const hasAvailableDidNumbers = Boolean(didAvailableData?.length);
+  const stockListLoading = Boolean(selectedCountryIso) && (isPendingAvailableDID || isFetchingAvailableDID);
+  const stockShelfEmpty =
+    Boolean(selectedCountryIso) && !stockListLoading && !hasAvailableDidNumbers;
   /* The countdown is no longer shown - the picker has no "complete within"
      header - but the timer itself stays: it refreshes the offered numbers every
      two minutes, which keeps a lapsed hold from being presented as available. */
@@ -548,116 +500,12 @@ const PhoneLines = () => {
     }
   };
 
-  /* Adding and removing from the chosen list, and keeping `did_number` pointed
-     at whichever one is currently first. Dropping the main number promotes the
-     next one rather than leaving the account without a caller ID. */
-  const toggleNumber = (item: { id: string; number: string }) => {
-    const id = String(item.id);
-    const already = selectedNumbers.some((n) => String(n.value) === id);
-    const next = already
-      ? selectedNumbers.filter((n) => String(n.value) !== id)
-      : selectedNumbers.length >= MAX_SIGNUP_NUMBERS
-        ? selectedNumbers
-        : [...selectedNumbers, { label: String(item.number), value: id }];
-
-    if (next === selectedNumbers) return;
-
-    setValue('did_numbers', next, { shouldValidate: true });
-    setValue('did_number', next[0] ?? { label: '', value: '' }, { shouldValidate: true });
-  };
-
-  const columns = [
-    {
-      header: 'Select',
-      accessorKey: 'prefix',
-      cell: ({ row: { original } = {} }: any) => {
-        const features = original?.features;
-        const radioValue = {
-          name: original?.prefix,
-          value: original?.id,
-          sku_id: original?.sku_id,
-        };
-        return (
-          <div className=" flex justify-center items-center">
-            <RadioGroup
-              value={JSON.stringify(watchGroupId)}
-              onValueChange={(val) => {
-                const parsed = JSON.parse(val);
-                setValue('groupId', parsed, { shouldValidate: true });
-                setFeatures(features);
-              }}
-            >
-              <div className="flex items-center justify-center">
-                <RadioGroupItem
-                  value={JSON.stringify(radioValue)}
-                  className="peer cursor-pointer  "
-                />
-              </div>
-            </RadioGroup>
-          </div>
-        );
-      },
-      meta: {
-        textAlign: 'center',
-      },
-    },
-    {
-      header: 'Prefix',
-      accessorKey: 'prefix',
-      cell: ({ row }: any) => {
-        const elem = row?.original;
-        return (
-          <div>
-            {elem?.area_name} ({elem?.prefix})
-          </div>
-        );
-      },
-    },
-
-    {
-      header: 'Features',
-      accessorKey: 'features',
-      cell: ({ getValue }: any) => {
-        const features = getValue();
-        return (
-          <div className="flex justify-center items-center gap-2 px-4">
-            {features?.map((v: any) => {
-              if (!featuresLookUp[v]) return;
-              return (
-                <CustomTooltip text={featuresObj[v]}>
-                  <img
-                    key={v}
-                    src={featuresLookUp[v]}
-                    alt={`${featuresLookUp[v]}`}
-                    width={24}
-                    height={24}
-                  />
-                </CustomTooltip>
-              );
-            })}
-          </div>
-        );
-      },
-      meta: {
-        textAlign: 'center',
-      },
-    },
-    {
-      header: 'Is Registration',
-      accessorKey: 'needs_registration',
-      cell: ({ getValue }: any) => {
-        return <div>{getValue() ? 'Yes' : 'No'}</div>;
-      },
-    },
-  ];
-
-  const isShowTable = selectedCountryIso && watchRegion?.value && watchCity?.value;
   /* One chosen number is enough to continue. The old gate also opened on the
      quantity path, whose button could never be pressed because it required a
      `did_number` that path never sets - so it only ever rendered a dead
      control. It is gone; the quantity reservation is unreachable from this
      screen and is not what "take five numbers" means here. */
-  const showSubmitBtn = selectedNumbers.length > 0;
+    const showSubmitBtn = selectedNumbers.length > 0;
 
   useEffect(() => {
     setValue('did_number', { label: '', value: '' });
@@ -688,10 +536,10 @@ const PhoneLines = () => {
   }, [locationOptions, setValue, watchLocation?.value]);
 
   return (
-    <div className="w-full flex flex-col lg:flex-row h-full overflow-auto lg:overflow-hidden bg-gray-100">
-      <section className="w-full lg:w-2/5 bg-white">
-        <div className="m-auto h-full flex flex-col gap-8 lg:gap-16 items-center justify-center">
-          <form className="w-full flex flex-col pb-8 p-4 sm:p-8 bg-white gap-3">
+    <div className="w-full flex h-full bg-gray-100">
+      <section className="w-2/5 bg-white">
+        <div className="m-auto h-full flex flex-col gap-16 items-center justify-center">
+          <form className="flex flex-col pb-8 p-8 bg-white gap-3">
             <h3 className="text-2xl font-semibold">Choose a main number for your account</h3>
             <div className={`flex flex-col border border-gray-200 bg-white rounded-xl p-3 gap-2`}>
               <div className="flex flex-col gap-4 py-4">
@@ -739,206 +587,120 @@ const PhoneLines = () => {
                 />
                 </div>
 
-                {!servedFromStock && (
-                <>
-                <CustomSelect
-                  label="Region"
-                  placeholder="Select Region"
-                  options={dataRegionList?.map((item: any) => ({
-                    label: item?.name,
-                    value: item?.id,
-                  }))}
-                  handleChange={(val) => {
-                    setValue('region', val, {
-                      shouldValidate: true,
-                    });
-                    setValue('city', { label: 'Select', value: '' });
-                    setValue('groupId', { label: '', value: '', sku_id: '' });
-                    setValue('did_number', { label: '', value: '' });
-                    setValue('did_numbers', []);
-                    setFeatures([]);
-                  }}
-                  error={errors?.region?.message || errors?.region?.value?.message}
-                  isLoading={regionListLoading}
-                  isDisabled={!selectedCountryIso || !watchDIDType?.value}
-                  value={watchRegion}
-                />
-
-                {watchRegion?.value && (
+                {stockRegionOptions.length > 0 ? (
                   <CustomSelect
-                    label={'Area Code'}
-                    placeholder="Select Area Code"
-                    options={dataCityList?.map((item: any) => ({
-                      label: item?.npanxx,
-                      value: item?.id,
-                    }))}
+                    label="State"
+                    placeholder="All states"
+                    options={[{ label: 'All states', value: '' }, ...stockRegionOptions]}
                     handleChange={(val) => {
-                      setValue('city', val, {
-                        shouldValidate: true,
-                      });
-
-                      setValue('groupId', { label: '', value: '', sku_id: '' });
-                      setValue('did_number', { label: '', value: '' });
+                      setValue('stock_region', val?.value || '');
                       setValue('did_numbers', []);
+                      setValue('did_number', { label: '', value: '' });
                     }}
-                    error={errors?.city?.message || errors?.city?.value?.message}
-                    value={watchCity}
-                    isLoading={cityListLoading}
+                    value={
+                      watchStockRegion
+                        ? stockRegionOptions.find((r: any) => r.value === watchStockRegion) || {
+                            label: watchStockRegion,
+                            value: watchStockRegion,
+                          }
+                        : { label: 'All states', value: '' }
+                    }
                   />
-                )}
-                </>
-                )}
+                ) : null}
               </div>
             </div>
-            {/* <p className="text-sm text-gray-800 font-normal">
-              Once your account is activated, you can transfer existing phone number.
-            </p> */}
           </form>
         </div>
       </section>
-      <section className="w-full lg:w-3/5 lg:h-full flex items-center lg:overflow-auto">
-        <div className="p-4 sm:p-8 flex flex-col gap-4  w-full  m-auto">
-          <h3 className="text-xl font-semibold">Virtual DID Numbers</h3>
+      <section className="w-3/5 h-full flex items-center overflow-auto">
+        <div className="p-8 flex flex-col gap-4  w-full  m-auto">
+          <h3 className="text-xl font-semibold">Choose your main number</h3>
+          <p className="text-sm text-gray-600">
+            Pick a number from our stock. It is required to finish set-up — you cannot skip this step.
+          </p>
 
-          <div className="w-full flex items-center gap-3">
-            <div className="flex  flex-col gap-4 w-full">
-              {isShowTable ? (
-                <div className="w-full relative bg-white rounded-xl p-3">
-                  {errors?.groupId?.value?.message && (
-                    <div className="text-red-500 font-medium text-xs pb-1 absolute top-2">
-                      {errors?.groupId?.value?.message}
-                    </div>
-                  )}
-                  <TableManager
-                    {...{
-                      fetcherKey: [
-                        'getDidGroup',
-                        selectedCountryIso,
-                        watchDIDType?.value,
-                        watchRegion?.value,
-                        watchCity?.value,
-                      ],
-                      fetcherFn: () =>
-                        getDidGroup(
-                          {
-                            country_iso: selectedCountryIso,
-                            group_type_id: [watchDIDType?.value],
-                            region_id: watchRegion?.value,
-                            nanpa_prefix_id: watchCity?.value,
-                          },
-                          onboardingRequestConfig,
-                        ),
-                      enabled: Boolean(isShowTable),
-                      columns,
-                      showPagination: false,
-                      customClass: 'min-h-44',
-                    }}
-                  />
-                </div>
-              ) : null}
+          <div className="w-full flex flex-col gap-4">
+            {errors?.did_number?.value?.message ? (
+              <p className="text-xs font-medium text-red-500">{errors.did_number.value.message}</p>
+            ) : null}
 
-              <div className="w-full">
-                {/* Stock has no area-code group to pick, so the list cannot wait
-                    for one. Both of these gates were written for the carrier
-                    flow, where a group and a region are how a number is found;
-                    from our own shelf the numbers are already in hand. */}
-                {(watchGroupId?.value || servedFromStock) && (
-                  <>
-                    <div className="flex flex-wrap mx-auto w-full gap-5">
-                      {servedFromStock || (watchCity?.value && watchRegion?.value) ? (
-                        <div className="w-full">
-                          {errors?.did_number?.value?.message && (
-                            <p className="pb-2 text-center text-xs font-medium text-red-500">
-                              {errors.did_number.value.message}
-                            </p>
-                          )}
-                          {/* The same picker the Add Number wizard uses, so
-                              somebody buying their second number recognises the
-                              screen they signed up on. */}
-                          <NumberPicker
-                            loading={isPendingAvailableDID || isFetchingAvailableDID}
-                            heading="Choose your numbers"
-                            subheadings={[
-                              `Pick up to ${MAX_SIGNUP_NUMBERS}. They are yours as soon as you add them, and you can add more later under Numbers.`,
-                              'The first one you pick is your main number - the one your customers see when you call out.',
-                            ]}
-                            numbers={(didAvailableData || []).map((item: any) => ({
-                              id: String(item?.id),
-                              number: String(item?.number),
-                              area_code: item?.area_code ?? null,
-                              area_name: item?.area_name ?? null,
-                              region_name: item?.region_name ?? null,
-                              from_inventory: Boolean(item?.from_inventory),
-                            }))}
-                            selectedIds={selectedNumbers.map((n) => String(n.value))}
-                            maxSelectable={MAX_SIGNUP_NUMBERS}
-                            onToggle={(item) => toggleNumber({ id: String(item.id), number: String(item.number) })}
-                            /* Required by the picker's single-select contract and
-                               unused while `selectedIds` is passed. */
-                            onSelect={(item) => {
-                              toggleNumber({ id: String(item.id), number: String(item.number) });
-                            }}
-                            /* The United States only - we hold stock nowhere
-                               else, and a list of countries we cannot fill is a
-                               list of dead ends. */
-                            countries={
-                              usCountryOption
-                                ? [{ label: usCountryOption.label, value: usCountryOption.value }]
-                                : []
-                            }
-                            regions={stockRegionOptions}
-                            selectedRegion={String(watchStockRegion || '')}
-                            onRegionChange={(value) => {
-                              setValue('stock_region', value);
-                              /* The list is about to be replaced, so anything
-                                 picked from the old one has to go with it -
-                                 otherwise the confirm dialog charges for numbers
-                                 that are no longer on screen. */
-                              setValue('did_numbers', []);
-                              setValue('did_number', { label: '', value: '' });
-                            }}
-                            selectedCountry={selectedCountryIso}
-                            onCountryChange={(value) => {
-                              const next = (locationOptions as any[]).find((c) => c.value === value);
-                              if (next) setValue('location', next, { shouldValidate: true });
-                            }}
-                            types={didTypeOptions.map((t: any) => ({ label: t.label, value: t.value }))}
-                            selectedType={watchDIDType?.value ? watchDIDType : null}
-                            onTypeChange={(t) => {
-                              setValue('did_type', t, { shouldValidate: true });
-                              setValue('did_number', { label: '', value: '' });
-                            }}
-                            /* There is no second number type to fall back on
-                               since toll-free came off sign-up, so the way out
-                               of an empty list is a different area - say so
-                               rather than just "try again". */
-                            emptyMessage="No number is free in that area right now. Try another state or area code."
-                          />
-                        </div>
-                      ) : (
-                        <div className="rounded-lg m-auto border border-gray-200 bg-white p-3 text-center">
-                          <h5 className="text-base text-gray-800 font-normal w-full text-center flex justify-center">
-                            Choose a number for your account
-                          </h5>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
+            {stockListLoading ? (
+              <p className="text-sm text-gray-600">Loading numbers from stock…</p>
+            ) : null}
+
+            {stockShelfEmpty ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p>
+                  No numbers are free in stock right now. An administrator must refill Number Stock
+                  before you can finish set-up.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={() => refetchAvailableDids()}
+                  disabled={stockListLoading}
+                >
+                  Check stock again
+                </Button>
               </div>
-            </div>
+            ) : null}
+
+            {!stockListLoading && hasAvailableDidNumbers ? (
+              <label className="flex flex-col gap-2 text-sm font-medium text-gray-800">
+                <span>Available numbers</span>
+                <select
+                  className="h-10 rounded-md border border-gray-300 bg-white px-3 text-sm font-normal"
+                  value={watchDIDNumber?.value || ''}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const row = (didAvailableData || []).find((n: any) => String(n.id) === id);
+                    if (!row) {
+                      setValue('did_numbers', []);
+                      setValue('did_number', { label: '', value: '' });
+                      return;
+                    }
+                    setValue(
+                      'did_numbers',
+                      [{ label: String(row.number), value: String(row.id) }],
+                      { shouldValidate: true },
+                    );
+                    setValue(
+                      'did_number',
+                      { label: String(row.number), value: String(row.id) },
+                      { shouldValidate: true },
+                    );
+                  }}
+                  required
+                >
+                  <option value="">Select a number</option>
+                  {(didAvailableData || []).map((item: any) => {
+                    const place = [item?.area_name, item?.region_name].filter(Boolean).join(', ');
+                    return (
+                      <option key={`${item.id}-${item.number}`} value={String(item.id)}>
+                        {prettyNumber(String(item.number))}
+                        {place ? ` — ${place}` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <span className="text-xs font-normal text-gray-500">
+                  Choose one number to continue. You can add more later under Numbers.
+                </span>
+              </label>
+            ) : null}
           </div>
 
           {showSubmitBtn && (
             <Button
               onClick={() => onSubmit()}
               className="m"
-              disabled={isLoading || selectedNumbers.length === 0}
+              disabled={isLoading || selectedNumbers.length === 0 || stockShelfEmpty}
               variant={'outline'}
             >
-              {selectedNumbers.length > 1
-                ? `Add ${selectedNumbers.length} numbers`
-                : 'Add number'}
+              {selectedNumbers.length > 0
+                ? `Add ${prettyNumber(String(selectedNumbers[0]?.label || ''))} as my main number`
+                : 'Pick a number'}
             </Button>
           )}
         </div>
@@ -1012,7 +774,7 @@ const PhoneLines = () => {
 
       <Dialog open={isAccountCreated} onOpenChange={setIsAccountCreated}>
         <DialogContent
-          className="w-full lg:w-2/5 p-3"
+          className="w-2/5 p-3"
           showCloseButton={false}
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}

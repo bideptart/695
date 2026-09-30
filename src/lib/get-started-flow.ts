@@ -155,6 +155,97 @@ export const formFromIncompleteSignup = (inc: IncompleteSignupResume) => ({
   timezone: '',
 });
 
+/** Session key for the OTP-issued draft token (same browser only; new device re-verifies). */
+export const SIGNUP_DRAFT_TOKEN_KEY = 'gs_draft_token';
+
+export type SignupDraftView = {
+  step: StartStep;
+  path: StartPath;
+  payload: {
+    form?: Partial<AccountForm>;
+    planUuid?: string;
+    cycle?: string;
+    seats?: number;
+    team?: Record<string, string>;
+  };
+  expires_at?: string;
+  updated_at?: string;
+};
+
+export const parseSignupDraft = (raw: unknown): SignupDraftView | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const step = String(o.step || '').trim() as StartStep;
+  const path = String(o.path || '').trim() as StartPath;
+  if (!['account', 'company', 'team', 'plan', 'payment'].includes(step)) return null;
+  if (!['buy', 'trial', 'free'].includes(path)) return null;
+  const payload = (o.payload && typeof o.payload === 'object' ? o.payload : {}) as SignupDraftView['payload'];
+  return {
+    step,
+    path,
+    payload,
+    expires_at: o.expires_at ? String(o.expires_at) : undefined,
+    updated_at: o.updated_at ? String(o.updated_at) : undefined,
+  };
+};
+
+/** Read draft + token from a verify-otp success body. */
+export const readSignupDraftFromVerify = (
+  response: unknown,
+): { draftToken: string; draft: SignupDraftView | null; incomplete: IncompleteSignupResume | null } => {
+  const res = response as any;
+  const result = res?.data?.result ?? res?.result ?? res?.data?.data?.result ?? {};
+  const incomplete =
+    result?.signup_payment_incomplete || result?.code === 'SIGNUP_PAYMENT_INCOMPLETE'
+      ? parseIncompleteSignup(result)
+      : readIncompleteSignupPayload(response);
+  const draftToken = String(result?.draft_token || '').trim();
+  const draft = parseSignupDraft(result?.signup_draft);
+  return { draftToken, draft, incomplete };
+};
+
+/** Build the body for PUT /api/signup/draft (never includes password). */
+export const buildSignupDraftBody = (opts: {
+  draftToken: string;
+  step: StartStep;
+  path: StartPath;
+  form: AccountForm;
+  planUuid: string;
+  cycle: string;
+  seats: number;
+  team: Record<string, string>;
+}) => ({
+  draft_token: opts.draftToken,
+  step: opts.step,
+  path: opts.path,
+  payload: {
+    form: { ...opts.form, password: '' },
+    planUuid: opts.planUuid,
+    cycle: opts.cycle,
+    seats: opts.seats,
+    team: opts.team,
+  },
+});
+
+/** Merge a server draft into local form fields (password never restored). */
+export const formFromSignupDraft = (draft: SignupDraftView, emailFallback = ''): AccountForm => {
+  const f = draft.payload?.form || {};
+  return {
+    first_name: String(f.first_name || ''),
+    last_name: String(f.last_name || ''),
+    email: String(f.email || emailFallback || ''),
+    phone: String(f.phone || ''),
+    company_name: String(f.company_name || ''),
+    password: '',
+    company_country: String(f.company_country || ''),
+    company_state: String(f.company_state || ''),
+    company_city: String(f.company_city || ''),
+    company_address: String(f.company_address || ''),
+    company_postal_code: String(f.company_postal_code || ''),
+    timezone: String(f.timezone || ''),
+  };
+};
+
 /** The steps a path walks once the email has passed its code, in order.
     "exists" is a detour, never in the list, and neither are the gate steps. */
 export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
@@ -1035,7 +1126,12 @@ export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow |
  * passed its code; and anything after the account exists goes to "setting
  * things up", which reads the server's status and moves on by itself.
  */
-export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean }): StartStep => {
+export const safeStep = (
+  target: StartStep,
+  ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean; allowNumberPreview?: boolean },
+): StartStep => {
+  /* Local-only UI preview of the number step (no signup token required). */
+  if (ctx.allowNumberPreview && target === 'number') return 'number';
   /* Incomplete unpaid signup may hold a token but must stay on payment. */
   if (ctx.incompletePayment) return 'payment';
   /* Once the account exists (the sign-up answered with a token) there is no

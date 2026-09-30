@@ -1241,6 +1241,14 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/signup/resume-payment',
   },
+  SIGNUP_DRAFT: {
+    METHOD: 'PUT',
+    URL: '/api/signup/draft',
+  },
+  SIGNUP_DRAFT_GET: {
+    METHOD: 'GET',
+    URL: '/api/signup/draft',
+  },
   SEND_OTP: {
     METHOD: 'POST',
     URL: '/api/send-otp',
