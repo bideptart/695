@@ -154,6 +154,9 @@ export const askAiAssistant = async ({
 }: {
   question: string;
   conversation?: any;
+  /* Which Captain assistant answers. Optional: the messenger panel picks one,
+     other callers let the service choose. */
+  assistantId?: string;
   context?: string;
   /** The Captain assistant currently selected in the AI Assist panel's
    * switcher (see admin-settings/captain/assistant-switcher.tsx's

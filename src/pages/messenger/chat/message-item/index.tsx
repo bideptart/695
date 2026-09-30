@@ -189,6 +189,7 @@ const MessageItem = ({
     () => hasVisibleSlateContent(renderableMessageNodes),
     [renderableMessageNodes],
   );
+
   const messageLinks = useMemo(
     () => extractLinksFromMessage(msgObj?.message || []),
     [msgObj?.message],

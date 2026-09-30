@@ -1,0 +1,871 @@
+{
+ "api_groups": [
+  {
+   "service": "socket-api",
+   "group": "client socket events (inbound)",
+   "mount": "wss socket2.mycountrymobile.com -> :3003 /socket.io",
+   "routes": 42,
+   "no_login": 0,
+   "requests_7d": 198064,
+   "purpose": "Live two-way channel between the web app and the backend. Handles 42 event names from the browser: presence, activity lists, notifications, contacts, campaign live screens, call monitor, held calls, park lots, transcription, meetings. nginx socket_access.log lines since ~26 Sep = 198,064.",
+   "module": "cc",
+   "frontend_used": "yes",
+   "features": [
+    "user-presence-update",
+    "user-presence-list",
+    "user-activity-list",
+    "department-activity-list",
+    "notification-list",
+    "notification-status",
+    "delete-notification",
+    "admin-notification-status",
+    "contact-add",
+    "contact-detail",
+    "contact-note",
+    "contact-activity",
+    "campaign-agent-activity-action",
+    "campaign-ai-live-wallboard",
+    "campaign-contact-details",
+    "campaign-event-logs",
+    "campaign-lead-wrap",
+    "campaign-live-calls",
+    "campaign-preview-contact-list",
+    "campaign-random-contact",
+    "campaign-running-members",
+    "campaign-skip-lead",
+    "campaign-system-events",
+    "call-monitor",
+    "call-queue-monitoring",
+    "held-calls",
+    "park-lots",
+    "phone-info",
+    "dialer-phone-info",
+    "transcribe-con",
+    "transcribe-detail",
+    "save-video-transcription",
+    "meeting-participant-user-insert",
+    "nats-meet-initiate",
+    "get-inbound-sms-count-new",
+    "update-inbound-sms-count-new",
+    "con",
+    "connection",
+    "disconnect"
+   ]
+  },
+  {
+   "service": "socket-api",
+   "group": "server push relay (NATS socket.emitRoom / emitSocket / emitSocketId)",
+   "mount": "NATS subject socket.>",
+   "routes": 3,
+   "no_login": 0,
+   "requests_7d": null,
+   "purpose": "Other services publish {room|socketId, emitter, payload} on NATS and socket-api pushes it to browsers; the event name is chosen by the publisher. Events the web app listens for include agent-duty-update, call-history-updated, campaign-live-stats, campaign-state-update, campaign-contact-assignments, campaign-analytics-updated, conf-upd, copilot.suggestion, inbound-sms, sms-notification, meeting_reminder, note-*/folder-*, notification-unread, omni-channel, role-change-event, storage-limit, task-count-update, transcript, wallet-updated, admin-notification, user-publish-general-event.",
+   "module": "notif",
+   "frontend_used": "yes",
+   "features": [
+    "socket.emitRoom",
+    "socket.emitSocket",
+    "socket.emitSocketId",
+    "publishes: callfsevents, cacheevents, campaign, transcript.request, asr.update, sip.domain.oncall.user, sip.zoho.user.lookup, zoho.user.info"
+   ]
+  },
+  {
+   "service": "socket-api",
+   "group": "internal HTTP push routes",
+   "mount": "/api/v1/* on :3003",
+   "routes": 22,
+   "no_login": 22,
+   "requests_7d": null,
+   "purpose": "Internal HTTP hooks other services call to push to browsers: admin-notification, notification-send, push-inbound-sms, push-voicemail-notification, role-changed, user/role-update, user/wallet-updated, storage-limit-data, meeting/update, change-video-status, video-recording-file, event-task/count|update, chat-update-user-data, callcenter-update-webhook, monitor-call, transfer-call, publish-event, account-delete, notificationStatus, notification-setting-update, update-asr. Guarded by an internal-call middleware, not a user login.",
+   "module": "notif",
+   "frontend_used": "no",
+   "features": [
+    "push notification to user",
+    "voicemail notification push",
+    "inbound SMS push",
+    "role change push",
+    "wallet update push",
+    "monitor-call relay",
+    "transfer-call relay",
+    "account-delete relay"
+   ]
+  },
+  {
+   "service": "socket-presence-api",
+   "group": "presence and live-call consumer",
+   "mount": "NATS domainpresence, fsevents, presence, user.>; POST /api/v1/user-activity-list",
+   "routes": 1,
+   "no_login": 0,
+   "requests_7d": null,
+   "purpose": "Listens to switch and presence events on NATS and keeps user sessions, live calls, queue-agent state, user activity and meeting logs in the database; one HTTP route returns the activity list.",
+   "module": "ppl",
+   "frontend_used": "yes",
+   "features": [
+    "presence tracking",
+    "live call table",
+    "user activity log",
+    "queue agent state mirror",
+    "meeting participant log",
+    "campaign event log"
+   ]
+  },
+  {
+   "service": "fs-xml-api",
+   "group": "dialplan router",
+   "mount": "POST 127.0.0.1:9000/v1/dialplan (+ GET /health)",
+   "routes": 2,
+   "no_login": 2,
+   "requests_7d": 441,
+   "purpose": "The call-routing brain: FreeSWITCH asks it how to route every call. 441 routed calls logged since 25 Sep on 96 (142 inbound: QUEUE 120, EXTENSION 20, AI 2; 294 outbound; 5 internal). Local-only port.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "inbound DID routing (EXTENSION, QUEUE, IVR, DEPARTMENT, VOICEMAIL, PHONE, AI, HANGUP, GREETING)",
+    "business/closed hours per company, location, number, queue, menu",
+    "holidays",
+    "person ring plan (busy, no-answer, failure, DND, forwarding)",
+    "simultaneous/sequential ring of person devices and outside number",
+    "desk phone multi-handset legs",
+    "room phones",
+    "call waiting on/off",
+    "park *70 and pickup *71-*79 (valet)",
+    "voicemail deposit and dial-in (PIN)",
+    "MWI lights",
+    "call recording policy (company/location/user/campaign/coaching)",
+    "on-demand record *2/*3",
+    "recording consent notice",
+    "display-number / caller-ID masking and location caller-ID",
+    "campaign caller ID and callbacks",
+    "queue callbacks",
+    "geographic routing by caller prefix",
+    "blocked callers (company, personal, shared line)",
+    "international permission and toll-fraud ceiling",
+    "channel (licence) limit",
+    "on-net shortcut",
+    "outbound carrier and failover",
+    "codec / SRTP per leg",
+    "transfer contexts (menu keys, transfer guard)",
+    "campaign dialplan, AMD, auto-answer"
+   ]
+  },
+  {
+   "service": "fs-directory-manager",
+   "group": "SIP directory",
+   "mount": "127.0.0.1:9001/v1/directory",
+   "routes": 1,
+   "no_login": 1,
+   "requests_7d": 30835,
+   "purpose": "Answers FreeSWITCH user lookups (SIP sign-in and dial strings) from MySQL. 30,835 log lines since 25 Sep.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "SIP registration auth lookup",
+    "user dial-string fan-out"
+   ]
+  },
+  {
+   "service": "callcenter-config-shim",
+   "group": "FreeSWITCH configuration",
+   "mount": "127.0.0.1:9002/v1/configuration",
+   "routes": 1,
+   "no_login": 1,
+   "requests_7d": 73,
+   "purpose": "Answers callcenter.conf itself and forwards every other config request (ivr.conf, etc.) to fs-configuration-manager on :9012. Nothing listens on :9012 on 96, so 68 requests since 26 Sep were answered 'not found'.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "callcenter.conf (empty queue list)",
+    "ivr.conf pass-through (BROKEN on 96)"
+   ]
+  },
+  {
+   "service": "fs-configuration-manager",
+   "group": "IVR menu config (ivr.conf)",
+   "mount": "127.0.0.1:9012 (NOT RUNNING on 96)",
+   "routes": 1,
+   "no_login": 1,
+   "requests_7d": 0,
+   "purpose": "Stripped Go binary with ivr.conf and callcenter.conf templates. Not started by pm2 or systemd on 96, so FreeSWITCH cannot load any IVR menu: 'Open of ivr.conf failed' on 26 Sep and 28 Sep, the only 2 IVR attempts.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "IVR menu definitions"
+   ]
+  },
+  {
+   "service": "queue-agent-service",
+   "group": "queue agent picker",
+   "mount": "127.0.0.1:9006 /api/callcenter/*",
+   "routes": 5,
+   "no_login": 0,
+   "requests_7d": 1038,
+   "purpose": "Decides which agent rings next for a waiting caller and handles queue callbacks. Routes: GET queues/:id/agents, queues/:id/callbacks, POST callbacks/:id/outcome, agents/:name, health. 653 queue lookups + 385 agent updates since 25 Sep.",
+   "module": "cc",
+   "frontend_used": "no",
+   "features": [
+    "ring strategies",
+    "skills-based routing with stars",
+    "caller priority and escalation",
+    "sticky last agent",
+    "agent rating threshold",
+    "wrap-up time",
+    "missed-call limit",
+    "queue callbacks with scheduler",
+    "wait estimate and callers ahead",
+    "duty state (on/off duty)"
+   ]
+  },
+  {
+   "service": "call-manager-api",
+   "group": "route-and-rate lookup",
+   "mount": "*:9004 (rates handler, probes)",
+   "routes": 3,
+   "no_login": 3,
+   "requests_7d": null,
+   "purpose": "Go binary: carrier and rate-card lookup for a dialled number (CallRouteAndRate, allowed destination/country, plan via company). Also on :45334. Listens on all interfaces (hostsec H2).",
+   "module": "bill",
+   "frontend_used": "no",
+   "features": [
+    "destination allowed check",
+    "carrier pick",
+    "per-call rate lookup"
+   ]
+  },
+  {
+   "service": "recording-control",
+   "group": "on-demand recording toggle",
+   "mount": "api2 /api/internal/recording-control/toggle -> 127.0.0.1:9100",
+   "routes": 2,
+   "no_login": 0,
+   "requests_7d": 691,
+   "purpose": "Softphone Record button: start/stop/status of recording on a live call through docker exec into FreeSWITCH. Access gate runs in REPORT mode (logs allow/deny, does not block). 691 nginx hits in the kept logs.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "record start",
+    "record stop",
+    "record status",
+    "ownership gate (report mode)"
+   ]
+  },
+  {
+   "service": "esl-manager",
+   "group": "FreeSWITCH event bridge",
+   "mount": "127.0.0.1:5555 HTTP + NATS callfsevents / transcript.request / cacheevents",
+   "routes": 4,
+   "no_login": 4,
+   "requests_7d": null,
+   "purpose": "Listens to every switch event and turns it into app events (call start/answer/hold/transfer/end, queue member events, agent state). Also starts live transcription (Azure/Deepgram) and sentiment, merges calls into conferences, parks calls, and serves /queue-stats and /registrations. Restarted today 10:52 UTC.",
+   "module": "pbx",
+   "frontend_used": "yes",
+   "features": [
+    "call events to app",
+    "queue stats",
+    "device registrations list and flush",
+    "live transcription",
+    "live sentiment",
+    "merge call (conference)",
+    "park-call",
+    "campaign originate",
+    "call-human-handoff"
+   ]
+  },
+  {
+   "service": "kamailio",
+   "group": "SIP edge",
+   "mount": "udp/tcp 5060, tls 5061, ws 8080 (WSS for browsers)",
+   "routes": 0,
+   "no_login": 0,
+   "requests_7d": null,
+   "purpose": "Front door for SIP: registrations, WebSocket SIP for the web phone, TLS, carrier IP allowlist, dispatcher to FreeSWITCH, NAT fix, user-agent drop list, failover routes, siptrace. Rate limits are defined but never called; pike not loaded.",
+   "module": "pbx",
+   "frontend_used": "no",
+   "features": [
+    "registrar",
+    "WebSocket SIP",
+    "TLS",
+    "carrier IP allowlist",
+    "dispatcher to FreeSWITCH",
+    "dialog/outbound failover",
+    "NAT handling",
+    "scanner user-agent drop",
+    "SIP trace"
+   ]
+  },
+  {
+   "service": "kamailio-live-calls",
+   "group": "live calls / registrations viewer",
+   "mount": "/api/calls, /api/registrations (NOT RUNNING on 96)",
+   "routes": 3,
+   "no_login": 3,
+   "requests_7d": 0,
+   "purpose": "Python viewer on disk only; no process on 96.",
+   "module": "relia",
+   "frontend_used": "no",
+   "features": [
+    "live call list",
+    "registration list"
+   ]
+  },
+  {
+   "service": "chat-agent (mcm-livekit)",
+   "group": "AI chat widget embed",
+   "mount": "ai2.mycountrymobile.com /api/embed/session, /embed/*, /chat/ws -> :8095",
+   "routes": 4,
+   "no_login": 4,
+   "requests_7d": 2,
+   "purpose": "Serves the embeddable AI chat widget and its WebSocket. Only 2 nginx hits in kept logs; pm2 log last written 25 Sep.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "widget session",
+    "widget chat websocket"
+   ]
+  },
+  {
+   "service": "mcm-livekit",
+   "group": "LiveKit media + SIP bridge",
+   "mount": "ai2 / -> livekit-server :7880; livekit-sip :6060",
+   "routes": 0,
+   "no_login": 0,
+   "requests_7d": null,
+   "purpose": "Self-hosted LiveKit for AI voice calls. The call-agent (voice AI worker) is on disk in /opt/mcm-livekit/services/call-agent but NOT running on 96; AI voice workers run on 215 (pm2 livekit-agent, livekit-agent-104).",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "AI voice media server",
+    "SIP to LiveKit bridge"
+   ]
+  },
+  {
+   "service": "unified3-ai-service",
+   "group": "AI assistants / inbox / widget API",
+   "mount": "*:4500 /api/assistants, /api/conversations, /api/settings, /api/inboxes, /api/tools, /api/widget",
+   "routes": 37,
+   "no_login": 6,
+   "requests_7d": 0,
+   "purpose": "Newer AI assistant service: assistants CRUD + chat, conversations with pause/resume AI, documents (knowledge), inboxes with widget tokens, tools, widget public API with CSAT. No nginx route, frontend never calls it, pm2 log untouched since 25 Sep: unused.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "assistants",
+    "knowledge documents",
+    "conversations pause/resume AI",
+    "inboxes and widget tokens",
+    "custom tools",
+    "widget CSAT"
+   ]
+  },
+  {
+   "service": "captain-api (215)",
+   "group": "Captain AI (public widget)",
+   "mount": "215 pm2 captain-api /public/*",
+   "routes": 13,
+   "no_login": 13,
+   "requests_7d": 3159,
+   "purpose": "Public chat widget API used by embedded widgets (inbox messages polling). Counts are from the whole kept log (since ~21 Sep), host 215.",
+   "module": "ai",
+   "frontend_used": "yes",
+   "features": [
+    "widget config",
+    "widget conversation messages",
+    "widget send message"
+   ]
+  },
+  {
+   "service": "captain-api (215)",
+   "group": "Captain AI (customer app)",
+   "mount": "215 /api/captain/{assistants,documents,faqs,scenarios,custom-tools,template_submissions,composio,inboxes,copilot,voice,settings,copilot_assist,conversation_assist,compat}",
+   "routes": 140,
+   "no_login": 0,
+   "requests_7d": 5000,
+   "purpose": "Assistant set-up, knowledge base, FAQs, scenarios, custom tools, Composio actions, inboxes, widget conversations (reply, assign, snooze, labels, resolve, block, hand back to AI), Copilot, voice channels. About 5,000 requests in kept log, host 215.",
+   "module": "ai",
+   "frontend_used": "yes",
+   "features": [
+    "assistants",
+    "knowledge docs + FAQ generation",
+    "scenarios",
+    "custom tools",
+    "Composio toolkits",
+    "widget inbox (assign, labels, snooze, resolve, block)",
+    "hand back to AI",
+    "Copilot ask/suggest",
+    "voice channels"
+   ]
+  },
+  {
+   "service": "captain-api (215)",
+   "group": "Captain voice internal",
+   "mount": "215 /internal/captain/voice/*",
+   "routes": 11,
+   "no_login": 11,
+   "requests_7d": 3538,
+   "purpose": "Called by the AI voice agent during a phone call: resolve assistant for a number (3,538 calls in kept log), context, FAQ search, run a tool, send/verify OTP, verify a field, save recording, transfer via FreeSWITCH, hand off to a human.",
+   "module": "ai",
+   "frontend_used": "no",
+   "features": [
+    "resolve assistant by number",
+    "caller OTP verification",
+    "tool execution",
+    "transfer to FreeSWITCH",
+    "human handoff",
+    "save recording"
+   ]
+  },
+  {
+   "service": "captain-api (215)",
+   "group": "Captain super-admin",
+   "mount": "215 /api/captain/admin/*",
+   "routes": 23,
+   "no_login": 0,
+   "requests_7d": null,
+   "purpose": "Admin console routes: login, overview, companies (suspend/unsuspend), assistants, inboxes, voice channels, conversations, voice calls, users, audit.",
+   "module": "sa",
+   "frontend_used": "admin-only",
+   "features": [
+    "Captain admin login",
+    "company suspend",
+    "voice call log",
+    "admin audit"
+   ]
+  }
+ ],
+ "new_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call waiting (on/off per person)",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Router checks whether the person is already on a call and whether call waiting is off, then sends the new call to the busy route instead of beeping in.",
+   "missing": "Setting screen check, real two-call proof.",
+   "evidence": "104.131.68.96 /opt/fs-xml-api-1.2.5/call_waiting.py; dialplan_service.py line 3175 and 5675"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail light on desk phones (MWI)",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "A watcher tells handsets how many unread voicemails a mailbox has; 19,818 'voicemail light answered' log lines since 25 Sep. Sweep failed 8 times with a MySQL access-denied error.",
+   "missing": "Fix the sweep's DB login; prove a light turns on and off on a real handset.",
+   "evidence": "104.131.68.96 /opt/fs-xml-api-1.2.5/mwi.py; pm2 fs-xml-api-out.log counts"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail PIN and dial-in mailbox",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Dial-in checks a hashed PIN (verify-voicemail-pin.lua) with a company minimum length, then plays messages (read-voicemail.lua).",
+   "missing": "No use seen in logs; needs a live dial-in test.",
+   "evidence": "104.131.68.96 dialplan_service.py voicemail_pin_digest, company_voicemail_pin_min_length; /etc/freeswitch/scripts/read-voicemail.lua"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail to email with transcript",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "recording-upload.sh hands each voicemail to voicemail-process.py to transcribe and mail it. 6 'emailed' in 7 days; 2 voicemails keep failing every run.",
+   "missing": "Fix the 2 stuck voicemails; prove one email end-to-end.",
+   "evidence": "104.131.68.96 /opt/voicemail-process.py; journalctl recording-upload 'voicemails: ok=0 skipped=0 failed=2'"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Do Not Disturb diverts calls",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "If a person's presence or forwarding says DND the router sends the call to their DND route or voicemail.",
+   "missing": "Real call proof.",
+   "evidence": "104.131.68.96 dialplan_service.py PRESENCE_DND lines 2642-2893"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Personal ring plan: busy / no-answer / unreachable routes and outside-number ring",
+   "fe": null,
+   "be": 75,
+   "weight": 2,
+   "state": "Each person's call handling picks where a call goes when busy, unanswered or offline, and can ring an outside mobile at the same time. 'person rule applied' 40 times since 25 Sep.",
+   "missing": "Away-dates (closed_hour_action) still not read for a person.",
+   "evidence": "104.131.68.96 dialplan_service.py person_call_plan, person_after_ring_actions, person_external_leg"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Multiple handsets per person (browser + desk phones _p1/_p2)",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "Router rings each handset login separately so browser and desk phone ring together. 'person devices' 20 times since 25 Sep.",
+   "missing": "",
+   "evidence": "104.131.68.96 dialplan_service.py desk_logins; person_endpoints.py"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Room / common-area phones",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Phones that belong to a room rather than a person can be dialled and show their own caller ID.",
+   "missing": "No traffic seen; no evidence of a screen on 96.",
+   "evidence": "104.131.68.96 dialplan_service.py room_phone_user, room_phone_by_extension"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Geographic routing by caller area code",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "A number can send callers whose number starts with a prefix to a different queue/person/menu.",
+   "missing": "0 matches in logs since 25 Sep; needs a screen check and a real call.",
+   "evidence": "104.131.68.96 dialplan_service.py geographic_route line 5254"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Custom hold music and welcome greetings",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "Company, number and queue greetings and hold music are played; 'greeting applied' 14 and 'cached queue greeting' 11 since 25 Sep. Falls back to local_stream://moh.",
+   "missing": "",
+   "evidence": "104.131.68.96 dialplan_service.py call_audio_actions, company_greetings; queue_media.py"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "On-demand record button (start/stop mid-call)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Softphone Record button calls recording-control (691 hits); *2/*3 keys also start/stop. Access gate is in report mode only.",
+   "missing": "Turn the gate from report to enforce.",
+   "evidence": "104.131.68.96 /opt/recording-control/recording_control.py; nginx api2 location /api/internal/recording-control/"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Concurrent-call limit per company (licence channels)",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "Every call is counted against the company's channel limit; 'channel limit applied' 140 times since 25 Sep.",
+   "missing": "",
+   "evidence": "104.131.68.96 /opt/fs-xml-api-1.2.5/channel_limit.py"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Codec control (G.729, Opus, PCMA/PCMU) and SRTP per leg",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "Router sets explicit codec lists for desk phones and browsers; G.729 and Opus modules loaded; SRTP optional for handsets.",
+   "missing": "No transcoding between G.729 carrier legs and browser legs (router avoids it).",
+   "evidence": "104.131.68.96 fs_cli show modules: mod_g729, mod_opus; dialplan_service.py DESK_LEG_OPTS"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Outbound carrier failover",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Router picks an outbound provider and a failover provider; the carrier-trunk watchdog that un-sticks the carrier profile is installed but its timer is DISABLED on 96.",
+   "missing": "Enable the watchdog; prove failover with a real failed carrier.",
+   "evidence": "104.131.68.96 dialplan_service.py get_failover_provider; systemctl is-enabled carrier-trunk-watchdog.timer = disabled"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "On-net calls stay inside the platform",
+   "fe": null,
+   "be": 75,
+   "weight": 1,
+   "state": "A call to a number owned by another company on the platform is connected inside the switch instead of going out to the carrier. 130 times since 25 Sep.",
+   "missing": "",
+   "evidence": "104.131.68.96 dialplan_service.py onnet_destination; log 'on-net call, staying inside the platform' 130"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Skills-based queue routing",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Queue agent picker scores agents on skill stars and caller's chosen skill from a menu key.",
+   "missing": "Real call proof with two skills.",
+   "evidence": "104.131.68.96 /opt/queue-agent-service/queue_agent_service.py skill_score, skill_stages; dialplan split_menu_skill"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Queue callback (keep my place, call me back)",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Caller can leave a callback; scheduler re-dials via NATS originate. No callbacks created since 25 Sep ('callback sweep skipped' 7).",
+   "missing": "Real call proof; screen check.",
+   "evidence": "104.131.68.96 queue_agent_service.py create_callback, sweep_callbacks; dialplan build_queue_callback_dialplan"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Queue position and wait-time announcements",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Tells callers how many are ahead and the expected wait, repeated at intervals.",
+   "missing": "Real call proof.",
+   "evidence": "104.131.68.96 queue_agent_service.py wait_estimate, callers_ahead; /opt/fs-xml-api-1.2.5/queue_media.py"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Sticky agent (last agent who helped) and agent rating threshold",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Queue can prefer the agent who last spoke to the caller and skip agents below a minimum rating.",
+   "missing": "Screen and real call proof.",
+   "evidence": "104.131.68.96 queue_agent_service.py remember_last_agent, queue_min_rating"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Caller priority and escalation in queue",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Queue can move priority callers ahead and escalate long waits.",
+   "missing": "Real call proof.",
+   "evidence": "104.131.68.96 queue_agent_service.py apply_priority, queue_escalation"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Live sentiment on calls",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "esl-manager can run sentiment (Azure) alongside live transcription and emits call-sentiment-partial/final.",
+   "missing": "Transcript linking timer disabled on 96 (81 transcripts queued unlinked).",
+   "evidence": "104.131.68.96 /opt/esl-manager/src/controllers/AzureTranscriptController.ts"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Device registration list and flush",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "esl-manager serves /registrations and /registrations/flush for signed-in phones.",
+   "missing": "No screen found using it.",
+   "evidence": "104.131.68.96 /opt/esl-manager/src/app.ts lines 41-47"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Agent auto-answer on campaign calls",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "Campaign calls can be auto-answered on the agent's phone after a timeout (auto_answering setting).",
+   "missing": "Real call proof.",
+   "evidence": "104.131.68.96 /opt/fs-xml-api-1.2.5/campaign_connect.py campaign_auto_answer_actions; campaign-api model auto_answering"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI voice caller verification (OTP / field check)",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "During an AI phone call the agent can send and check a one-time code or verify a field.",
+   "missing": "No evidence of real use.",
+   "evidence": "215 /root/captain-api-py/app/routers/voice_internal.py /voice/send_otp, /voice/verify_otp, /voice/verify_field"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI voice hand-off to a human / FreeSWITCH transfer",
+   "fe": null,
+   "be": 50,
+   "weight": 2,
+   "state": "AI agent can transfer the caller through FreeSWITCH or hand off to a person.",
+   "missing": "Missing transfer numbers drop callers (22 Sep finding); prove on 96.",
+   "evidence": "215 captain-api /internal/captain/voice/freeswitch_transfer, /voice/handoff; 96 esl-manager 'call-human-handoff'"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Chat CSAT survey and human take-over (pause AI)",
+   "fe": null,
+   "be": 25,
+   "weight": 1,
+   "state": "Built in unified3-ai-service (widget csat, pause-ai/resume-ai) and in captain-api (hand-back-to-ai).",
+   "missing": "unified3-ai-service has zero traffic and no route from the web app.",
+   "evidence": "104.131.68.96 /opt/mcm-repos/unified3-ai-service/src/routes/widget.ts, conversations.ts; 215 captain-api compat.py"
+  },
+  {
+   "module": "relia",
+   "new_module_name": "",
+   "feature": "SIP trace capture at the edge",
+   "fe": null,
+   "be": 25,
+   "weight": 1,
+   "state": "Kamailio siptrace module is loaded and called in routing.",
+   "missing": "Where traces go and whether anyone can read them is unknown.",
+   "evidence": "104.131.68.96 /etc/kamailio/include/modules.cfg, routing.cfg"
+  }
+ ],
+ "missing_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Paging and intercom (auto-answer page to phones/groups)",
+   "priority": "P1",
+   "why": "Offices use overhead paging and one-to-one intercom; no Call-Info/auto-answer header, no page group, no conference-based page anywhere in the router.",
+   "reference": "RingCentral, Dialpad, 8x8, Zoom Phone, 3CX all have it"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Busy Lamp Field (BLF) on desk phones",
+   "priority": "P1",
+   "why": "Receptionists need to see who is on a call; Kamailio main.cfg does not load presence, the router emits no dialog presence.",
+   "reference": "RingCentral, 3CX, Zoom Phone, Yealink/Polycom BLF"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call pickup (group and directed *8)",
+   "priority": "P1",
+   "why": "Picking up a colleague's ringing phone is basic PBX; mod_dptools has intercept/pickup but the router never uses them (only park pickup exists).",
+   "reference": "3CX, FreePBX, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Shared line appearance / shared line groups",
+   "priority": "P2",
+   "why": "Assistants answering for a manager; sofia_sla available but unused; only 'shared line' block lists exist.",
+   "reference": "Zoom Phone, Webex Calling, RingCentral"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Hot desking (sign in to any desk phone)",
+   "priority": "P2",
+   "why": "Shared desks; handsets are fixed per person (desk_logins), no login/logout code.",
+   "reference": "Zoom Phone, Webex, 8x8, 3CX"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call flip (move a live call between devices)",
+   "priority": "P1",
+   "why": "Move a call from browser to mobile or desk phone without hanging up; no code anywhere.",
+   "reference": "Dialpad, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Listen / whisper / barge at the switch",
+   "priority": "P1",
+   "why": "Socket event call-monitor exists and mod_spy/eavesdrop are loaded, but no service anywhere sends eavesdrop/three_way to FreeSWITCH; the supervisor controls cannot act on a call.",
+   "reference": "Five9, Talkdesk, RingCentral Contact Center, 3CX"
+  },
+  {
+   "module": "sms",
+   "new_module_name": "",
+   "feature": "Fax and T.38",
+   "priority": "P2",
+   "why": "mod_spandsp is loaded (rxfax/txfax/t38_gateway available) but no route or service uses it.",
+   "reference": "RingCentral Fax, Dialpad, 8x8"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Emergency 911/112 routing with location",
+   "priority": "P0",
+   "why": "No special handling of 911/933/112/999 in the router (only one comment line matches 911).",
+   "reference": "FCC Kari's Law / RAY BAUM'S Act; all US UCaaS vendors"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Dial-by-name directory in IVR",
+   "priority": "P2",
+   "why": "No directory app or dial-by-name in the router.",
+   "reference": "3CX, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "STIR/SHAKEN signing of outbound calls",
+   "priority": "P1",
+   "why": "sofia_stir_shaken_vs exists in the switch but nothing uses it; carriers may mark calls as spam.",
+   "reference": "FCC STIR/SHAKEN mandate"
+  }
+ ],
+ "new_modules": [],
+ "findings": [
+  {
+   "severity": "P0",
+   "host": "104.131.68.96",
+   "finding": "IVR menus cannot load on the live switch: callcenter-config-shim forwards ivr.conf to :9012 where fs-configuration-manager is not running. FreeSWITCH log: 'Open of ivr.conf failed' 26 Sep 06:13 and 28 Sep 06:11; shim log 68 'upstream unreachable'."
+  },
+  {
+   "severity": "P1",
+   "host": "104.131.68.96",
+   "finding": "usage-meter.timer, asr-transcript-link.timer and carrier-trunk-watchdog.timer are installed but disabled/inactive: no usage metering, live transcripts not linked (81 queued in /opt/call-json-cdr/failed_transcription), no carrier auto-recovery."
+  },
+  {
+   "severity": "P1",
+   "host": "104.131.68.96",
+   "finding": "Post-call transcription failing: 68 'transcription step failed: HTTP Error 404' in recording-upload journal over 7 days; 2 voicemails fail every run."
+  },
+  {
+   "severity": "P1",
+   "host": "104.131.68.96",
+   "finding": "Kamailio ratelimit values are defined (include/ratelimit.cfg) but no rl_check/pl_check is called and pike is not loaded: no SIP flood protection."
+  },
+  {
+   "severity": "P2",
+   "host": "104.131.68.96",
+   "finding": "nginx ucaas2 /captain-api/ -> 127.0.0.1:4502 and /socket.io/ -> :39001: nothing listens on either port on 96."
+  },
+  {
+   "severity": "P2",
+   "host": "104.131.68.96",
+   "finding": "mod_callcenter is loaded with 0 queues; real queues run through callcenter-queue.lua + queue-agent-service. mod_conference loaded, no conferences; mod_voicemail not loaded (voicemail is Lua)."
+  },
+  {
+   "severity": "P2",
+   "host": "104.131.68.96",
+   "finding": "socket access log records the login JWT in the query string (?token=...) for every socket connection."
+  },
+  {
+   "severity": "info",
+   "host": "104.131.68.96",
+   "finding": "esl-manager pm2 process was (re)created 2026-09-28 10:52 UTC by someone else during this audit."
+  },
+  {
+   "severity": "info",
+   "host": "104.131.68.96",
+   "finding": "MWI sweep and user lookups hit MySQL 1045 access-denied a few times since 25 Sep (password rotation 25 Sep 18:45)."
+  }
+ ]
+}

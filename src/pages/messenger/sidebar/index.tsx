@@ -1,4 +1,5 @@
 import { FilterIcon, UserLine, UsersGroupLine } from '@/assets/icons';
+import SmsChats from './sms-chats';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,7 +39,7 @@ const Sidebar = ({
 }: {
   handleChatType: any;
   setSelectedChat: any;
-  chatType: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'all_channels';
+  chatType: '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'sms' | 'all_channels';
   selectedChat?: any;
   setselectedChannelType?: any;
   selectedChannelType?: any;
@@ -96,7 +97,7 @@ const Sidebar = ({
       title={
         ['whatsapp', 'instagram', 'facebook', 'messenger', 'telegram'].includes(chatType) ? (
           <div className="flex flex-col gap-1">
-            <p className="text-gray-900 font-semibold text-lg leading-5 capitalize">
+            <p className="text-gray-900 dark:text-foreground font-semibold text-lg leading-5 capitalize">
               {selectedChannelType?.name || ''}
             </p>
             {chatType === 'facebook' || chatType === 'messenger' ? (
@@ -111,7 +112,7 @@ const Sidebar = ({
                 >
                   Click here
                 </span>
-                <span className="text-gray-300 text-xs">|</span>
+                <span className="text-gray-300 dark:text-muted-foreground text-xs">|</span>
                 <button
                   type="button"
                   onClick={async (e) => {
@@ -124,7 +125,7 @@ const Sidebar = ({
                       console.error('Failed to copy link: ', err);
                     }
                   }}
-                  className="text-gray-500 hover:text-primary transition-colors inline-flex items-center gap-1 cursor-pointer bg-transparent border-0 p-0"
+                  className="text-gray-500 dark:text-muted-foreground hover:text-primary dark:hover:text-primary transition-colors inline-flex items-center gap-1 cursor-pointer bg-transparent border-0 p-0"
                   title="Copy Link"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -164,7 +165,7 @@ const Sidebar = ({
                 {
                   <div
                     className={
-                      'cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white'
+                      'cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 dark:bg-muted text-gray-900/80 dark:text-foreground/80 hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground'
                     }
                     onClick={handleAddButtonClick}
                   >
@@ -181,7 +182,7 @@ const Sidebar = ({
                         setShowCreateChatModal('direct');
                       }}
                     >
-                      <UserLine className="text-gray-900 w-8 h-8" /> Direct Message
+                      <UserLine className="text-gray-900 dark:text-foreground w-8 h-8" /> Direct Message
                     </DropdownMenuItem>
                   )}
                   {chatAccess?.access?.TEAM_MESSAGE && (
@@ -191,7 +192,7 @@ const Sidebar = ({
                         setShowCreateChatModal('team');
                       }}
                     >
-                      <UsersGroupLine className="text-gray-900 w-8 h-8" />
+                      <UsersGroupLine className="text-gray-900 dark:text-foreground w-8 h-8" />
                       Create New Team
                     </DropdownMenuItem>
                   )}
@@ -202,7 +203,7 @@ const Sidebar = ({
 
           <DropdownMenu>
             <DropdownMenuTrigger>
-              <div className="cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white">
+              <div className="cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 dark:bg-muted text-gray-900/80 dark:text-foreground/80 hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground">
                 <FilterIcon className="w-6 h-6" />
               </div>
             </DropdownMenuTrigger>
@@ -277,6 +278,9 @@ const Sidebar = ({
             )}
             {chatType === 'captain' && (
               <CaptainChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />
+            )}
+            {chatType === 'sms' && (
+              <SmsChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />
             )}
             {chatType === 'all_channels' && (
               <AllChannelsChats setSelectedChat={setSelectedChat} selectedChat={selectedChat} isCompactLayout={isCompactLayout} />

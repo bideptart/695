@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Developer Progress Dashboard</title>
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1c1c1a;--muted:#6b6b66;--line:#e3e2dd;--soft:#efeee9;--red:#c0392b;--redbg:#fbe9e7;--amb:#b7791f;--ambbg:#fdf3e1;--grn:#2e7d4f;--grnbg:#e6f4ec;--blu:#2c5d8f;--blubg:#e8f0f8;--vio:#6a4c93;--viobg:#f1ecf8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151514;--card:#1f1f1d;--ink:#ecebe6;--muted:#a09f99;--line:#34332f;--soft:#2a2927;--red:#ef7b6e;--redbg:#3a1f1c;--amb:#e3b25c;--ambbg:#3a2f1a;--grn:#6fc493;--grnbg:#1b3326;--blu:#86b4e3;--blubg:#1c2a3a;--vio:#b89be0;--viobg:#2c2238}}
+:root[data-theme="dark"]{--bg:#151514;--card:#1f1f1d;--ink:#ecebe6;--muted:#a09f99;--line:#34332f;--soft:#2a2927;--red:#ef7b6e;--redbg:#3a1f1c;--amb:#e3b25c;--ambbg:#3a2f1a;--grn:#6fc493;--grnbg:#1b3326;--blu:#86b4e3;--blubg:#1c2a3a;--vio:#b89be0;--viobg:#2c2238}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.hwrap{max-width:1200px;margin:0 auto;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0;flex:1;min-width:200px}
+.meta{font-size:12px;color:var(--muted)}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:7px;padding:6px 12px;cursor:pointer}
+button:hover{background:var(--soft)}
+nav{max-width:1200px;margin:0 auto;padding:0 16px;display:flex;gap:4px;overflow-x:auto}
+nav button{border:none;border-bottom:2px solid transparent;border-radius:0;padding:9px 12px;white-space:nowrap;background:none}
+nav button.on{border-bottom-color:var(--ink);font-weight:650}
+main{max-width:1200px;margin:0 auto;padding:18px 16px 60px}
+h2{font-size:18px;margin:26px 0 10px}h2:first-child{margin-top:0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums}.kpi span{font-size:12.5px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.tbl{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.lo{color:var(--red)}.mid{color:var(--amb)}.hi{color:var(--grn)}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:10px;white-space:nowrap}
+.s-OPEN{background:var(--soft);color:var(--muted)}.s-CLAIMED{background:var(--ambbg);color:var(--amb)}.s-TESTED{background:var(--blubg);color:var(--blu)}
+.s-CONFIRMED,.s-MERGED{background:var(--grnbg);color:var(--grn)}.s-DEPLOYED,.s-LIVE{background:var(--grn);color:#fff}
+.p-P0{background:var(--redbg);color:var(--red)}.p-P1{background:var(--ambbg);color:var(--amb)}.p-P2{background:var(--blubg);color:var(--blu)}
+.sev-Critical{background:var(--red);color:#fff}.sev-High{background:var(--redbg);color:var(--red)}.sev-Medium{background:var(--ambbg);color:var(--amb)}.sev-Low{background:var(--blubg);color:var(--blu)}
+.ag{background:var(--viobg);color:var(--vio)}
+.ck-ok{background:var(--grnbg);color:var(--grn)}.ck-bad{background:var(--redbg);color:var(--red)}.ck-na{background:var(--soft);color:var(--muted)}.ck-reg{background:var(--red);color:#fff}
+.stack{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--soft);min-width:90px}
+.stack i{display:block;height:100%}
+.bar{height:8px;border-radius:4px;background:var(--soft);position:relative;min-width:80px}.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+select,input{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:7px;padding:5px 8px}
+input[type=search]{min-width:200px;flex:1}
+.detail{background:var(--soft);font-size:13px}
+.detail dl{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:4px 0}
+.detail dt{color:var(--muted)}.detail dd{margin:0}
+.small{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}h1{font-size:16px}}
+code{font-size:12.5px;background:var(--soft);padding:1px 5px;border-radius:4px}
+pre{background:var(--soft);padding:10px 12px;border-radius:8px;overflow-x:auto;font-size:12.5px}
+.warn{border-left:4px solid var(--amb);background:var(--ambbg)}
+.empty{color:var(--muted);padding:14px;text-align:center}
+.rng{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.chart svg{width:100%;height:auto;display:block}
+.heat td.n{min-width:34px}
+.forecast b.big{font-size:22px}
+</style>
+</head>
+<body>
+<header>
+ <div class="hwrap">
+  <h1>Developer progress · MyCountryMobile go-live</h1>
+  <span class="meta" id="meta">Loading…</span>
+  <span class="rng"><select id="range" title="Date range for commits, daily work and developer figures"><option value="all">All dates</option><option value="1">Today</option><option value="2">Last 2 days</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="custom">Custom range…</option></select><span id="custom" hidden><input type="date" id="from"> – <input type="date" id="to"></span></span>
+  <button id="sync" title="Read the repositories now">Check for new commits</button>
+ </div>
+ <nav id="tabs"></nav>
+</header>
+<main id="view"><div class="empty">Loading…</div></main>
+<script>
+const API='api/';
+const STATUS=['OPEN','CLAIMED','TESTED','CONFIRMED','MERGED','DEPLOYED','LIVE VERIFIED'];
+const RANK=Object.fromEntries(STATUS.map((s,i)=>[s,i]));
+const PW={P0:3,P1:2,P2:1};
+const TABS=[['overview','Overview'],['checks','Live checks'],['daily','Daily work'],['timeline','Timeline & forecast'],['modules','Modules'],['missing','Missing features'],['apimap','API map'],['items','Work items'],['people','Developers & AI'],['superadmin','Super Admin'],['architecture','Architecture'],['backups','Backups'],['security','Security'],['activity','Activity'],['howto','How to tag commits']];
+let S=null, tab=(()=>{try{return localStorage.getItem('dd-tab')||'overview'}catch(e){return 'overview'}})(), selMod=null, openItem=null;
+const F={status:'',module:'',priority:'',who:'',agent:'',q:''};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cls=v=>v==null?'':v<40?'lo':v<70?'mid':'hi';
+const pct=v=>v==null?'–':v+'%';
+const col=v=>v<40?'var(--red)':v<70?'var(--amb)':'var(--grn)';
+const fmtD=d=>d?new Date(d).toLocaleString([], {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const day=d=>d?d.slice(0,10):'';
+const spill=s=>`<span class="pill s-${s.split(' ')[0]}">${esc(s)}</span>`;
+const ppill=p=>`<span class="pill p-${p}">${p}</span>`;
+const done=it=>RANK[it.status]>=RANK.CONFIRMED, prog=it=>it.status==='CLAIMED'||it.status==='TESTED';
+function wavg(fs,k){const v=fs.filter(f=>f[k]!=null);if(!v.length)return null;return Math.round(v.reduce((a,f)=>a+f[k]*f.w,0)/v.reduce((a,f)=>a+f.w,0))}
+function audit(){return S.audits[S.audits.length-1]}
+function prevAudit(){return S.audits.length>1?S.audits[S.audits.length-2]:null}
+function mods(group){return audit().modules.filter(m=>!group||m.group===group)}
+function modName(k){const m=audit().modules.find(m=>m.key===k);return m?m.name:k}
+function items(){return Object.values(S.items)}
+function itemStats(list){const w=list.reduce((a,i)=>a+PW[i.priority],0)||1;const d=list.filter(done).reduce((a,i)=>a+PW[i.priority],0),p=list.filter(prog).reduce((a,i)=>a+PW[i.priority],0);return{n:list.length,done:Math.round(d/w*100),prog:Math.round(p/w*100),open:100-Math.round(d/w*100)-Math.round(p/w*100),nd:list.filter(done).length,np:list.filter(prog).length,no:list.filter(i=>i.status==='OPEN').length}}
+function stack(st){return `<div class="stack" title="${st.done}% done · ${st.prog}% in progress · ${st.open}% open"><i style="width:${st.done}%;background:var(--grn)"></i><i style="width:${st.prog}%;background:var(--amb)"></i></div>`}
+function bar(v){return `<div class="bar"><i style="width:${v||0}%;background:${col(v||0)}"></i></div>`}
+function legend(){return `<div class="legend"><span><i style="background:var(--grn)"></i>Done (confirmed by auditor or later)</span><span><i style="background:var(--amb)"></i>In progress (claimed / tested)</span><span><i style="background:var(--soft);border:1px solid var(--line)"></i>Open</span></div>`}
+
+// ---- dates
+const RG=(()=>{try{return JSON.parse(localStorage.getItem('dd-range'))||{p:'all'}}catch(e){return {p:'all'}}})();
+const DAY=864e5;
+const isoDay=t=>new Date(t).toISOString().slice(0,10);
+function rangeBounds(){
+ const now=Date.now(), today0=Date.parse(isoDay(now));
+ if(RG.p==='all')return [0,Infinity];
+ if(RG.p==='custom')return [RG.from?Date.parse(RG.from):0, RG.to?Date.parse(RG.to)+DAY:Infinity];
+ return [today0-(Number(RG.p)-1)*DAY, Infinity];
+}
+function inR(d){if(!d)return false;const t=Date.parse(d),[a,b]=rangeBounds();return t>=a&&t<b}
+function rangeLabel(){return RG.p==='all'?'all dates':RG.p==='custom'?`${RG.from||'start'} to ${RG.to||'today'}`:RG.p==='1'?'today':`the last ${RG.p} days`}
+const isBase=h=>/^audit /.test(h.by||'');
+function reached(it,rank){const h=it.history.find(h=>RANK[h.status]>=rank);return h||null}
+const claimedAt=it=>{const h=reached(it,RANK.CLAIMED);return h&&!isBase(h)?h.at:null};
+const doneAt=it=>{const h=reached(it,RANK.CONFIRMED);return h?h.at:null};
+const doneWork=it=>{const h=reached(it,RANK.CONFIRMED);return h&&!isBase(h)?h.at:null};
+const fmtDay=d=>d?new Date(d).toLocaleDateString([], {day:'2-digit',month:'short'}):'';
+function commitsR(){return S.commits.filter(c=>inR(c.date))}
+
+// ---- live checks
+function chk(id){return S.checks&&S.checks.results?S.checks.results[id]:null}
+function chkBadge(it,long){const c=chk(it.id);if(!c)return '<span class="small">–</span>';
+ if(c.pass===true)return `<span class="pill ck-ok" title="${esc(c.evidence)}">✓ ${long?'Live check passed':'passed'}</span>`;
+ if(c.pass===false&&done(it))return `<span class="pill ck-reg" title="${esc(c.evidence)}">⚠ ${long?'Confirmed earlier, now failing':'regressed'}</span>`;
+ if(c.pass===false)return `<span class="pill ck-bad" title="${esc(c.evidence)}">✗ ${long?'Live check failing':'failing'}</span>`;
+ return `<span class="pill ck-na" title="${esc(c.evidence)}">? ${long?'Could not check':'n/a'}</span>`}
+function checksTab(){
+ const C=S.checks||{results:{}},res=Object.entries(C.results||{}),ok=res.filter(([,r])=>r.pass===true).length,bad=res.filter(([,r])=>r.pass===false).length;
+ const reg=res.filter(([id,r])=>r.pass===false&&S.items[id]&&done(S.items[id]));
+ const covered=new Set(res.map(([id])=>id)),notCov=items().filter(i=>!covered.has(i.id)&&!done(i));
+ const D=S.deep||{};
+ let h=`<div class="kpis"><div class="kpi"><b class="${cls(res.length?Math.round(ok/res.length*100):0)}">${ok}/${res.length}</b><span>Live checks passing</span></div><div class="kpi"><b class="lo">${bad}</b><span>Failing</span></div><div class="kpi"><b class="${reg.length?'lo':'hi'}">${reg.length}</b><span>Regressions (confirmed before, failing now)</span></div><div class="kpi"><b>${covered.size}</b><span>Work items with an automatic check (${notCov.length} open items need the deep audit)</span></div></div>`;
+ h+=`<div class="card"><b>Quick live check</b>: fixed, read-only tests against the live server (104.131.68.96) and from outside it. Takes about 10 seconds. No AI, no cost. A pass only adds a green badge; it never marks an item CONFIRMED.<br>
+ Last run: <b>${C.at?fmtD(C.at):'never'}</b>${C.by?` (${esc(C.by)})`:''}${C.error?` · <span class="lo">${esc(C.error)}</span>`:''} · runs automatically every 3 hours.
+ <div style="margin-top:8px"><button id="runcheck">Run live checks now</button></div></div>`;
+ h+=`<div class="card"><b>Deep audit (Claude)</b>: the full 8-auditor audit. It finds new problems, reads new code and updates every module's %. It takes about 15–25 minutes and uses Claude credits.<br>
+ ${D.configured?`Status: <b>${D.running?'running since '+fmtD(D.startedAt):'idle'}</b> · last run: ${D.lastAt?fmtD(D.lastAt)+' ('+esc(D.lastResult||'')+')':'never'} · runs automatically every night at ${esc(D.nightly||'19:00 UTC')} · the button can be used once a day.<div style="margin-top:8px"><button id="rundeep" ${D.running?'disabled':''}>Run deep audit now</button></div>`:`<span class="small">Not switched on. Running an AI unattended with access to the live server needs the owner's explicit approval. Until then the deep audit is run on request in a Claude session and loaded here.</span>`}</div>`;
+ const rows=res.sort((a,b)=>(a[1].pass===b[1].pass?0:a[1].pass===false?-1:b[1].pass===false?1:0)||a[0].localeCompare(b[0],undefined,{numeric:true}));
+ h+=`<h2>All checks</h2><div class="tbl"><table><thead><tr><th>Item</th><th>Work item</th><th>Result</th><th>Evidence</th><th>Checked from</th><th>Same result since</th></tr></thead><tbody>${rows.map(([id,r])=>{const it=S.items[id];return `<tr><td><b>${esc(id)}</b></td><td>${it?esc(it.title)+' '+spill(it.status):'<span class="small">no work item</span>'}</td><td>${it?chkBadge(it,true):(r.pass?'<span class="pill ck-ok">✓ passed</span>':r.pass===false?'<span class="pill ck-bad">✗ failing</span>':'<span class="pill ck-na">?</span>')}</td><td class="small">${esc(r.evidence)}</td><td class="small">${r.from==='96'?'live server':r.from==='215'?'source server':'outside (internet)'}</td><td class="small">${fmtD(r.since)}</td></tr>`}).join('')||'<tr><td class="empty" colspan="6">No check has run yet</td></tr>'}</tbody></table></div>`;
+ if(notCov.length)h+=`<h2>Open items without an automatic check</h2><p class="small">These need a real login, a real call, a decision or reading new code, so only the deep audit or a person can verify them.</p><div class="tbl"><table><tbody>${notCov.map(i=>`<tr><td><b>${esc(i.id)}</b></td><td>${esc(i.title)}</td><td>${ppill(i.priority)}</td><td>${spill(i.status)}</td></tr>`).join('')}</tbody></table></div>`;
+ const runs=(S.checkRuns||[]).slice(-30).reverse();
+ if(runs.length)h+=`<h2>Recent runs</h2><div class="tbl"><table><thead><tr><th>When</th><th>Started by</th><th>Passing</th></tr></thead><tbody>${runs.map(r=>`<tr><td class="small">${fmtD(r.at)}</td><td class="small">${esc(r.by)}</td><td class="n">${r.pass}/${r.total}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+
+function renderTabs(){$('#tabs').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
+$('#tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;try{localStorage.setItem('dd-tab',t)}catch(_){}renderTabs();render()};
+
+function overview(){
+ const A=audit(),P=prevAudit(),prod=mods('product'),fnd=mods('found');
+ const avg=(xs)=>Math.round(xs.reduce((a,m)=>a+m.ready,0)/xs.length);
+ const r=avg(prod),rf=avg(fnd),its=items(),st=itemStats(its);
+ const p0open=its.filter(i=>i.priority==='P0'&&!done(i)).length;
+ const today=new Date().toISOString().slice(0,10);
+ const tc=RG.p==='all'?S.commits.filter(c=>day(c.date)===today):commitsR();
+ const prevR=P?Math.round(P.modules.filter(m=>m.group==='product').reduce((a,m)=>a+m.ready,0)/P.modules.filter(m=>m.group==='product').length):null;
+ let h=`<div class="kpis">
+ <div class="kpi"><b class="${cls(r)}">${r}%</b><span>Go-live ready, product modules (auditor score, ${A.date})${prevR!=null?` · was ${prevR}%`:''}</span></div>
+ <div class="kpi"><b class="lo">${100-r}%</b><span>Still pending before go-live</span></div>
+ <div class="kpi"><b class="${cls(rf)}">${rf}%</b><span>Foundations ready (security, backups, releases, monitoring, legal)</span></div>
+ <div class="kpi"><b class="${cls(st.done)}">${st.done}%</b><span>Work items done (${st.nd} of ${st.n}, weighted by priority)</span></div>
+ <div class="kpi"><b class="mid">${st.np}</b><span>Items claimed by developers, waiting for auditor check</span></div>
+ <div class="kpi"><b class="lo">${p0open}</b><span>P0 items (block go-live) not done</span></div>
+ ${(()=>{const r=Object.entries((S.checks||{}).results||{}),ok=r.filter(([,x])=>x.pass===true).length,rg=r.filter(([id,x])=>x.pass===false&&S.items[id]&&done(S.items[id])).length;return r.length?`<div class="kpi" data-goto="checks" style="cursor:pointer"><b class="${cls(Math.round(ok/r.length*100))}">${ok}/${r.length}</b><span>Live checks passing${rg?` · <b class="lo">${rg} regression${rg>1?'s':''}</b>`:''} (${fmtD(S.checks.at)})</span></div>`:''})()}
+ <div class="kpi"><b>${tc.length}</b><span>Commits ${RG.p==='all'?'today':'in '+rangeLabel()} by ${new Set(tc.map(c=>c.who)).size} people</span></div>
+ </div>`;
+ {const w=paceWindow(),P=pace(its,w),e=eta(remaining(its),P.done),e0=eta(remaining(its.filter(i=>i.priority==='P0')),pace(its.filter(i=>i.priority==='P0'),w).done);h+=`<div class="card"><b>Forecast</b> (not a promise, at the confirmed pace of the last ${w} day${w>1?'s':''}): P0 go-live items ${etaTxt(e0)} · everything ${etaTxt(e)}. <a href="#" data-goto="timeline">See the timeline</a></div>`;}
+ h+=`<h2>Module by module</h2>${legend()}<div class="tbl"><table><thead><tr><th>Module</th><th>Go-live ready</th><th></th><th>Pending</th><th>Frontend</th><th>Backend</th><th>Work items</th><th>Item progress</th><th>Who is working on it</th></tr></thead><tbody>`;
+ for(const m of [...prod,...fnd,...mods('new')]){
+  const mi=its.filter(i=>i.module===m.key),ms=itemStats(mi);
+  const ppl=[...new Set(mi.flatMap(i=>i.people||[]))];
+  const pm=P&&P.modules.find(x=>x.key===m.key);
+  const d=pm?m.ready-pm.ready:null;
+  h+=`<tr class="click" data-mod="${m.key}"><td>${esc(m.name)}${m.group==='found'?' <span class="small">(foundation)</span>':m.group==='new'?' <span class="pill p-P2">not built yet</span>':''}</td><td class="n ${cls(m.ready)}"><b>${m.ready}%</b>${d?` <span class="small ${d>0?'hi':'lo'}">${d>0?'+':''}${d}</span>`:''}</td><td>${bar(m.ready)}</td><td class="n">${100-m.ready}%</td><td class="n ${cls(wavg(m.features,'fe'))}">${pct(wavg(m.features,'fe'))}</td><td class="n ${cls(wavg(m.features,'be'))}">${pct(wavg(m.features,'be'))}</td><td class="n">${ms.nd}/${mi.length}</td><td>${mi.length?stack(ms):'<span class="small">none</span>'}</td><td>${ppl.length?esc(ppl.join(', ')):'<span class="small">nobody yet</span>'}</td></tr>`;
+ }
+ h+=`</tbody></table></div><p class="small">Go-live ready % is the auditor's score from the last audit (${A.date}). It moves when the auditor re-checks the live server after developers push work. Item progress moves as soon as a developer pushes a tagged commit. Modules marked <i>not built yet</i> were proposed from the comparison with competitors and are not in the averages.</p>`;
+ const recent=[...S.events].sort((a,b)=>a.at<b.at?1:-1).slice(0,8);
+ h+=`<h2>Latest activity</h2><div class="tbl"><table><tbody>${recent.map(e=>`<tr><td class="small" style="white-space:nowrap">${fmtD(e.at)}</td><td>${esc(e.text)}</td></tr>`).join('')||'<tr><td class="empty">Nothing yet</td></tr>'}</tbody></table></div>`;
+ return h;
+}
+
+
+// ---- daily work
+function dayList(){
+ const [a,b]=rangeBounds(); const cs=S.commits.map(c=>Date.parse(c.date)); const evs=items().flatMap(i=>i.history.filter(h=>!isBase(h)).map(h=>Date.parse(h.at)));
+ const first=Math.max(a, Date.parse(isoDay(Math.min(...cs,...evs,Date.now())))), last=Math.min(b-1, Date.now());
+ const out=[]; for(let t=Date.parse(isoDay(last)); t>=Date.parse(isoDay(first)); t-=DAY) out.push(isoDay(t)); return out;
+}
+function daily(){
+ const days=dayList(), its=items();
+ const rows=days.map(d=>{
+  const cs=S.commits.filter(c=>day(c.date)===d);
+  const cl=its.filter(i=>day(claimedAt(i))===d), dn=its.filter(i=>day(doneWork(i))===d);
+  return {d,cs,people:[...new Set(cs.map(c=>c.who))],tagged:cs.filter(c=>c.ids.length).length,cl,dn,pts:dn.reduce((x,i)=>x+PW[i.priority],0),mods:[...new Set([...cl,...dn].map(i=>i.module).concat(cs.flatMap(c=>c.ids.map(id=>S.items[id]?.module))).filter(Boolean))],agents:[...new Set(cs.map(c=>c.agent))]};
+ });
+ const tot=k=>rows.reduce((x,r)=>x+(Array.isArray(r[k])?r[k].length:r[k]),0);
+ let h=`<div class="kpis"><div class="kpi"><b>${tot('cs')}</b><span>Commits in ${rangeLabel()}</span></div><div class="kpi"><b>${tot('tagged')}</b><span>Commits tagged with a work item</span></div><div class="kpi"><b class="mid">${tot('cl')}</b><span>Items claimed by developers</span></div><div class="kpi"><b class="hi">${tot('dn')}</b><span>Items confirmed done by the auditor</span></div><div class="kpi"><b>${tot('pts')}</b><span>Work points done (P0 = 3, P1 = 2, P2 = 1)</span></div></div>`;
+ h+=`<h2>Day by day (${rangeLabel()})</h2><div class="tbl"><table><thead><tr><th>Date</th><th>Commits</th><th>Tagged</th><th>Developers</th><th>AI agents</th><th>Items claimed</th><th>Items done</th><th>Points done</th><th>Modules touched</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${fmtDay(r.d)}</b> <span class="small">${new Date(r.d).toLocaleDateString([], {weekday:'short'})}</span></td><td class="n">${r.cs.length}</td><td class="n">${r.tagged}</td><td>${esc(r.people.join(', '))||'–'}</td><td>${r.agents.map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'–'}</td><td>${r.cl.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td>${r.dn.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td class="n">${r.pts||'–'}</td><td class="small">${r.mods.map(modName).join(', ')||'–'}</td></tr>`).join('')||'<tr><td class="empty" colspan="9">No days in this range</td></tr>'}</tbody></table></div>`;
+ const ppl=[...new Set(S.commits.filter(c=>days.includes(day(c.date))).map(c=>c.who))];
+ if(ppl.length){
+  h+=`<h2>Commits per developer per day</h2><div class="tbl heat"><table><thead><tr><th>Developer</th>${days.map(d=>`<th>${fmtDay(d)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${ppl.map(p=>{const n=days.map(d=>S.commits.filter(c=>c.who===p&&day(c.date)===d).length);return `<tr><td>${esc(p)}</td>${n.map(x=>`<td class="n" style="${x?`background:color-mix(in srgb,var(--grn) ${Math.min(15+x*8,70)}%,transparent)`:''}">${x||''}</td>`).join('')}<td class="n"><b>${n.reduce((a,b)=>a+b,0)}</b></td></tr>`}).join('')}</tbody></table></div>`;
+ }
+ return h;
+}
+
+// ---- timeline & forecast
+function pace(list,windowDays){
+ const since=Date.now()-windowDays*DAY;
+ const pts=list.filter(i=>{const t=doneWork(i);return t&&Date.parse(t)>=since}).reduce((x,i)=>x+PW[i.priority],0);
+ const cpts=list.filter(i=>{const t=claimedAt(i);return t&&Date.parse(t)>=since}).reduce((x,i)=>x+PW[i.priority],0);
+ return {done:pts/windowDays, claimed:cpts/windowDays};
+}
+function paceWindow(){const base=Math.min(...items().flatMap(i=>i.history.map(h=>Date.parse(h.at))));return Math.max(1,Math.min(7,Math.ceil((Date.now()-base)/DAY)))}
+const remaining=list=>list.filter(i=>!done(i)).reduce((x,i)=>x+PW[i.priority],0);
+function eta(rem,perDay){if(!rem)return {txt:'Done',t:Date.now()};if(!perDay)return null;const d=Math.ceil(rem/perDay);return {days:d,t:Date.now()+d*DAY}}
+const etaTxt=e=>!e?'<span class="small">not enough progress yet to estimate</span>':e.txt?'<b class="hi">Done</b>':`<b>${new Date(e.t).toLocaleDateString([], {day:'2-digit',month:'short',year:'numeric'})}</b> <span class="small">(~${e.days} day${e.days>1?'s':''})</span>`;
+function burnSeries(list){
+ const base=Math.min(...list.flatMap(i=>i.history.map(h=>Date.parse(h.at))));
+ const start=Date.parse(isoDay(base)), end=Date.parse(isoDay(Date.now()));
+ const out=[];for(let t=start;t<=end;t+=DAY){const e=t+DAY;out.push({t,rem:list.filter(i=>{const h=reached(i,RANK.CONFIRMED);return !(h&&Date.parse(h.at)<e)}).reduce((x,i)=>x+PW[i.priority],0)})}
+ return out;
+}
+function burnChart(list,perDay){
+ const ser=burnSeries(list); if(!ser.length)return '';
+ const rem=ser[ser.length-1].rem, e=eta(rem,perDay);
+ const tEnd=e&&!e.txt?e.t:ser[ser.length-1].t+14*DAY, t0=ser[0].t;
+ const maxY=Math.max(...ser.map(p=>p.rem),1), W=760,H=240,L=44,B=28,T=12,Rr=14;
+ const x=t=>L+(t-t0)/(tEnd-t0||1)*(W-L-Rr), y=v=>T+(1-v/maxY)*(H-T-B);
+ const path=ser.map((p,i)=>`${i?'L':'M'}${x(p.t).toFixed(1)},${y(p.rem).toFixed(1)}`).join('');
+ const last=ser[ser.length-1];
+ const proj=e&&!e.txt?`<path d="M${x(last.t)},${y(last.rem)}L${x(tEnd)},${y(0)}" stroke="var(--amb)" stroke-width="2" stroke-dasharray="6 5" fill="none"/><circle cx="${x(tEnd)}" cy="${y(0)}" r="4" fill="var(--amb)"/><text x="${x(tEnd)-4}" y="${y(0)-8}" text-anchor="end" font-size="12" fill="var(--amb)">forecast ${new Date(tEnd).toLocaleDateString([], {day:'2-digit',month:'short'})}</text>`:'';
+ const ticks=[];const step=Math.max(1,Math.round((tEnd-t0)/DAY/8));for(let t=t0;t<=tEnd;t+=step*DAY)ticks.push(t);
+ return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Remaining work over time">
+ ${[0,.5,1].map(f=>`<line x1="${L}" x2="${W-Rr}" y1="${y(maxY*f)}" y2="${y(maxY*f)}" stroke="var(--line)"/><text x="${L-6}" y="${y(maxY*f)+4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(maxY*f)}</text>`).join('')}
+ ${ticks.map(t=>`<text x="${x(t)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${new Date(t).toLocaleDateString([], {day:'2-digit',month:'short'})}</text>`).join('')}
+ <line x1="${x(Date.now())}" x2="${x(Date.now())}" y1="${T}" y2="${H-B}" stroke="var(--muted)" stroke-dasharray="2 3"/><text x="${x(Date.now())+4}" y="${T+10}" font-size="11" fill="var(--muted)">today</text>
+ <path d="${path}" stroke="var(--grn)" stroke-width="2.5" fill="none"/>${ser.map(p=>`<circle cx="${x(p.t)}" cy="${y(p.rem)}" r="3" fill="var(--grn)"><title>${new Date(p.t).toLocaleDateString()}: ${p.rem} points left</title></circle>`).join('')}${proj}
+ </svg><div class="legend"><span><i style="background:var(--grn)"></i>Work points still left (actual)</span><span><i style="background:var(--amb)"></i>Forecast at the current confirmed pace</span></div></div>`;
+}
+function timeline(){
+ const its=items(), w=paceWindow(), P=pace(its,w);
+ const groups=[['Everything',its],['P0: blocks go-live',its.filter(i=>i.priority==='P0')],['P1',its.filter(i=>i.priority==='P1')],['P2',its.filter(i=>i.priority==='P2')],['Security items',its.filter(i=>/^S\d/.test(i.id))]];
+ let h=`<div class="card warn"><b>How the forecast works.</b> It is <b>not a promise</b>. It takes the work the auditor confirmed in the last ${w} day${w>1?'s':''} (${P.done.toFixed(1)} points a day; P0 = 3 points, P1 = 2, P2 = 1) and assumes the same pace continues. A second column uses the pace of developer claims (${P.claimed.toFixed(1)} points a day), which is faster but unproven. Both update themselves every day.</div>`;
+ h+=`<div class="tbl"><table class="forecast"><thead><tr><th>Scope</th><th>Items left</th><th>Points left</th><th>Estimated finish (confirmed pace)</th><th>If every claim is right (claim pace)</th><th>Latest due date set</th></tr></thead><tbody>${groups.map(([n,l])=>{const rem=remaining(l),pl=pace(l,w),dues=l.filter(i=>i.due&&!done(i)).map(i=>i.due).sort();return `<tr><td><b>${n}</b></td><td class="n">${l.filter(i=>!done(i)).length} of ${l.length}</td><td class="n">${rem}</td><td>${etaTxt(eta(rem,pl.done))}</td><td>${etaTxt(eta(l.filter(i=>RANK[i.status]<RANK.CLAIMED).reduce((x,i)=>x+PW[i.priority],0),pl.claimed||P.claimed))}</td><td class="small">${dues.length?fmtDay(dues[dues.length-1]):'–'}</td></tr>`}).join('')}</tbody></table></div>`;
+ h+=`<h2>Remaining work over time</h2>${burnChart(its,P.done)}`;
+ h+=`<h2>Per module</h2><div class="tbl"><table><thead><tr><th>Module</th><th>Go-live ready now</th><th>Items left</th><th>Points left</th><th>Confirmed in last ${w} days</th><th>Estimated finish</th><th>Next item</th></tr></thead><tbody>${audit().modules.map(m=>{const l=its.filter(i=>i.module===m.key);if(!l.length)return '';const rem=remaining(l),pl=pace(l,w),nx=l.filter(i=>!done(i)).sort((a,b)=>(a.priority>b.priority)-(a.priority<b.priority))[0];return `<tr class="click" data-mod="${m.key}"><td>${esc(m.name)}</td><td class="n ${cls(m.ready)}">${m.ready}%</td><td class="n">${l.filter(i=>!done(i)).length}</td><td class="n">${rem}</td><td class="n">${Math.round(pl.done*w)}</td><td>${etaTxt(eta(rem,pl.done))}</td><td class="small">${nx?`<code>${esc(nx.id)}</code> ${esc(nx.title)}`:'–'}</td></tr>`}).join('')}</tbody></table></div><p class="small">A module shows an estimate once at least one of its items has been confirmed in the pace window. Due dates can be set per item by the auditor: <code>devdash due S1 2026-10-02</code>.</p>`;
+ return h;
+}
+
+// ---- inventory helpers
+function inv(){return audit().inventory||{}}
+function missingRows(){const out=[];for(const m of audit().modules){for(const f of m.features)if(/^MISSING/.test(f.change||''))out.push({m,name:f.name,pr:(f.change.split(' ')[1]||'P1'),why:f.missing,w:f.w});for(const x of (inv().missing_p2||{})[m.key]||[])out.push({m,name:x.feature,pr:'P2',why:x.why+(x.reference?' · Ref: '+x.reference:'')})}return out}
+function missingTab(){
+ const rows=missingRows(),by=p=>rows.filter(r=>r.pr===p).length;
+ const mk=[...new Set(rows.map(r=>r.m.key))];
+ let h=`<div class="kpis"><div class="kpi"><b class="lo">${by('P0')}</b><span>Missing, needed at launch (P0), counted double in %</span></div><div class="kpi"><b class="mid">${by('P1')}</b><span>Missing, needed soon (P1), counted in %</span></div><div class="kpi"><b>${by('P2')}</b><span>Missing, later (P2), listed but not counted</span></div><div class="kpi"><b>${mk.length}</b><span>Modules with missing features</span></div></div>
+ <div class="card">Features that <b>do not exist at all</b> in the product. They were found by comparing with RingCentral, Dialpad, Aircall, Zoom Phone, Five9, Talkdesk, Genesys and reseller consoles, and by the API and screen inventory (${esc(audit().date)}). P0 and P1 rows lower the module's Built %; P2 rows are for later and do not.</div>
+ <div class="filters"><select id="misspr"><option value="">All priorities</option><option>P0</option><option>P1</option><option>P2</option></select></div>`;
+ const pf=(window._misspr||'');
+ h+=`<div class="tbl"><table><thead><tr><th>Module</th><th>Missing feature</th><th>Priority</th><th>Why it's needed / reference</th></tr></thead><tbody>${rows.filter(r=>!pf||r.pr===pf).sort((a,b)=>a.pr.localeCompare(b.pr)||a.m.name.localeCompare(b.m.name)).map(r=>`<tr class="click" data-mod="${r.m.key}"><td class="small">${esc(r.m.name)}</td><td><b>${esc(r.name)}</b></td><td>${ppill(r.pr)}</td><td class="small">${r.why}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+function apimapTab(){
+ const A=audit().apimap||[]; if(!A.length)return '<div class="card empty">No API inventory in this audit.</div>';
+ const api=A.filter(g=>!['frontend','admin-console'].includes(g.service)), scr=A.filter(g=>['frontend','admin-console'].includes(g.service));
+ const svc={};for(const g of api){const v=svc[g.service]||(svc[g.service]={g:0,r:0,n:0,q:0});v.g++;v.r+=+g.routes||0;v.n+=+g.no_login||0;v.q+=+g.requests||0}
+ const fm=window._apimod||'', fs=window._apisvc||'';
+ let h=`<div class="kpis"><div class="kpi"><b>${Object.keys(svc).length}</b><span>Backend services</span></div><div class="kpi"><b>${api.length}</b><span>API route groups</span></div><div class="kpi"><b>${api.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Routes</span></div><div class="kpi"><b class="lo">${api.reduce((a,g)=>a+(+g.no_login||0),0)}</b><span>Routes with no user login (many are webhooks or sign-in)</span></div><div class="kpi"><b>${scr.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Screens (website + admin console)</span></div></div>
+ <div class="card small">Real usage counts come from the live server's request logs for 25–28 Sep (the server has only been live since 25 Sep, so about 3.5 days). Routes with 0 requests are built but unused in that window.</div>
+ <h2>By service</h2><div class="tbl"><table><thead><tr><th>Service</th><th>Groups</th><th>Routes</th><th>No login</th><th>Requests 25–28 Sep</th></tr></thead><tbody>${Object.entries(svc).sort((a,b)=>b[1].q-a[1].q).map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td class="n">${v.g}</td><td class="n">${v.r}</td><td class="n ${v.n?'mid':''}">${v.n}</td><td class="n">${v.q.toLocaleString()}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Every route group</h2><div class="filters"><select id="apimod"><option value="">All modules</option>${audit().modules.map(m=>`<option value="${m.key}" ${fm===m.key?'selected':''}>${esc(m.name)}</option>`).join('')}</select><select id="apisvc"><option value="">All services</option>${Object.keys(svc).sort().map(k=>`<option ${fs===k?'selected':''}>${esc(k)}</option>`).join('')}<option ${fs==='frontend'?'selected':''} value="frontend">frontend (screens)</option><option ${fs==='admin-console'?'selected':''} value="admin-console">admin-console (screens)</option></select></div>
+ <div class="tbl"><table><thead><tr><th>Service</th><th>Group / path</th><th>Module</th><th>Routes</th><th>No login</th><th>Requests</th><th>Used by a screen</th><th>What it does</th></tr></thead><tbody>${A.filter(g=>(!fm||g.module===fm)&&(!fs||g.service===fs)).sort((a,b)=>(+b.requests||0)-(+a.requests||0)).map(g=>`<tr><td class="small">${esc(g.service)}</td><td><b>${esc(g.group||'')}</b><br><code>${esc(g.mount||'')}</code></td><td class="small">${esc(modName(g.module))}</td><td class="n">${g.routes??'–'}</td><td class="n ${g.no_login?'mid':''}">${g.no_login??'–'}</td><td class="n ${g.requests===0?'lo':''}">${g.requests==null?'–':(+g.requests).toLocaleString()}</td><td class="small">${esc(g.frontend||'')}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div>`;
+ return h;
+}
+
+function modules(){
+ const all=audit().modules; if(!selMod)selMod=all[0].key;
+ const m=all.find(x=>x.key===selMod)||all[0];
+ const mi=items().filter(i=>i.module===m.key),ms=itemStats(mi);
+ const fe=wavg(m.features,'fe'),be=wavg(m.features,'be');
+ let h=`<div class="filters"><select id="modsel">${all.map(x=>`<option value="${x.key}" ${x.key===m.key?'selected':''}>${esc(x.name)} (${x.ready}%)</option>`).join('')}</select></div>
+ <div class="kpis"><div class="kpi"><b class="${cls(m.ready)}">${m.ready}%</b><span>Go-live ready</span></div><div class="kpi"><b class="lo">${100-m.ready}%</b><span>Pending</span></div>
+ <div class="kpi"><b class="${cls(fe)}">${pct(fe)}</b><span>Frontend built</span></div><div class="kpi"><b class="${cls(be)}">${pct(be)}</b><span>Backend built</span></div>
+ <div class="kpi"><b>${ms.nd}/${mi.length}</b><span>Work items done</span></div></div>
+ <div class="card"><b>What it should do:</b> ${esc(m.purpose)}<br><b>Why ${m.ready}%:</b> ${esc(m.why)}</div>
+ ${(()=>{const a=(inv().api||{})[m.key],sc=(inv().screens||{})[m.key];if(!a&&!sc)return '';return `<div class="card"><b>API footprint</b> (live server, 25–28 Sep): ${a?`${a.groups} route groups · ${a.routes} routes · <span class="${a.no_login?'mid':''}">${a.no_login} with no user login</span> · ${(+a.requests).toLocaleString()} real requests · services: ${esc((a.services||[]).join(', '))}`:'no backend routes mapped'}${sc?` · ${sc} screens`:''}${a&&a.unused&&a.unused.length?`<br><span class="small">Built but unused in the window: ${esc(a.unused.slice(0,8).join('; '))}${a.unused.length>8?' …':''}</span>`:''} · <a href="#" data-goto="apimap" data-apimod="${m.key}">see its routes</a></div>`})()}
+ <h2>Work items for this module</h2>${itemTable(mi)}
+ <h2>Every feature: what is done and what is missing</h2><div class="tbl"><table><thead><tr><th>Feature</th><th>FE</th><th>BE</th><th>Change</th><th>State now</th><th>Missing to reach 100%</th></tr></thead><tbody>
+ ${m.features.map(f=>`<tr><td>${esc(f.name)}${f.w===2?' <span class="small">×2</span>':''}</td><td class="n ${cls(f.fe)}">${pct(f.fe)}</td><td class="n ${cls(f.be)}">${pct(f.be)}</td><td class="small">${esc(f.change||'')}</td><td>${f.state}</td><td>${f.missing}</td></tr>`).join('')}
+ </tbody></table></div>${(()=>{const p2=(inv().missing_p2||{})[m.key]||[];return p2.length?`<h2>Missing, for later (P2): not counted in the %</h2><div class="tbl"><table><tbody>${p2.map(x=>`<tr><td><b>${esc(x.feature)}</b></td><td class="small">${esc(x.why)}${x.reference?' · Ref: '+esc(x.reference):''}</td></tr>`).join('')}</tbody></table></div>`:''})()}`;
+ return h;
+}
+
+function itemTable(list){
+ if(!list.length)return '<div class="card empty">No work items.</div>';
+ list=[...list].sort((a,b)=>(a.priority>b.priority)-(a.priority<b.priority)||RANK[a.status]-RANK[b.status]||a.id.localeCompare(b.id,undefined,{numeric:true}));
+ return `<div class="tbl"><table><thead><tr><th>ID</th><th>Work item</th><th>Module</th><th>Priority</th><th>Status</th><th>Live check</th><th>Who</th><th>AI agent</th><th>Claimed on</th><th>Done on</th><th>Due</th></tr></thead><tbody>${list.map(it=>{
+    let r=`<tr class="click" data-item="${esc(it.id)}"><td><b>${esc(it.id)}</b></td><td>${esc(it.title)}</td><td class="small">${esc(modName(it.module))}</td><td>${ppill(it.priority)}</td><td>${spill(it.status)}</td><td>${chkBadge(it)}</td><td>${esc((it.people||[]).join(', '))||'<span class="small">–</span>'}</td><td>${(it.agents||[]).map(a=>`<span class="pill ag">${esc(a)}</span>`).join(' ')||'<span class="small">–</span>'}</td><td class="small">${fmtDay(claimedAt(it))||'–'}</td><td class="small">${doneAt(it)?fmtDay(doneAt(it))+(isBase(reached(it,RANK.CONFIRMED))?' <span title="Already done at the audit">(audit)</span>':''):'–'}</td><td class="small ${it.due&&!done(it)&&Date.parse(it.due)<Date.now()?'lo':''}">${it.due?fmtDay(it.due):'–'}</td></tr>`;
+  if(openItem===it.id) r+=`<tr class="detail"><td colspan="11"><dl><dt>What to do</dt><dd>${esc(it.todo)}</dd><dt>How it's proven</dt><dd>${esc(it.proof)}</dd>${chk(it.id)?`<dt>Live check</dt><dd>${chkBadge(it,true)} ${esc(chk(it.id).evidence)} · ${fmtD(S.checks.at)}</dd>`:''}${it.note?`<dt>Note</dt><dd>${esc(it.note)}</dd>`:''}<dt>Commits</dt><dd>${(it.commits||[]).map(c=>`<code>${esc(c)}</code>`).join(' ')||'none yet'}</dd><dt>History</dt><dd>${it.history.map(h=>`${fmtD(h.at)} · ${spill(h.status)} · ${esc(h.by)}${h.note?' · '+esc(h.note):''}`).join('<br>')}</dd></dl></td></tr>`;
+  return r;}).join('')}</tbody></table></div>`;
+}
+
+function itemsTab(){
+ const its=items(),people=[...new Set(its.flatMap(i=>i.people||[]))].sort(),agents=[...new Set(its.flatMap(i=>i.agents||[]))].sort();
+ const opt=(k,vals,label,fmt=v=>v)=>`<select data-f="${k}"><option value="">${label}</option>${vals.map(v=>`<option value="${esc(v)}" ${F[k]===v?'selected':''}>${esc(fmt(v))}</option>`).join('')}</select>`;
+ let list=its.filter(i=>(!F.status||i.status===F.status)&&(!F.module||i.module===F.module)&&(!F.priority||i.priority===F.priority)&&(!F.who||(i.people||[]).includes(F.who))&&(!F.agent||(i.agents||[]).includes(F.agent))&&(!F.q||(i.id+' '+i.title+' '+i.todo+' '+(i.note||'')).toLowerCase().includes(F.q.toLowerCase())));
+ const st=itemStats(list);
+ return `<div class="filters">${opt('status',STATUS,'All statuses')}${opt('module',audit().modules.map(m=>m.key),'All modules',modName)}${opt('priority',['P0','P1','P2'],'All priorities')}${opt('who',people,'All people')}${opt('agent',agents,'All AI agents')}<input type="search" data-f="q" placeholder="Search items…" value="${esc(F.q)}"></div>
+ ${legend()}<div class="card"><b>${list.length} items</b> · ${st.nd} done · ${st.np} in progress · ${st.no} open · ${st.done}% done by priority weight ${stack(st)}</div>${itemTable(list)}<p class="small">Click a row to see what to do, how it is proven, its commits and its full history.</p>`;
+}
+
+function people(){
+ const byP={};
+ for(const c of commitsR()){const p=byP[c.who]||(byP[c.who]={who:c.who,commits:0,tagged:0,today:0,week:0,agents:{},mods:new Set(),items:new Set(),last:null});p.commits++;if(c.ids.length){p.tagged++;c.ids.forEach(i=>{p.items.add(i);p.mods.add(S.items[i]?.module)})}p.agents[c.agent]=(p.agents[c.agent]||0)+1;const d=(Date.now()-new Date(c.date))/864e5;if(d<1)p.today++;if(d<7)p.week++;if(!p.last||c.date>p.last)p.last=c.date}
+ const rows=Object.values(byP).sort((a,b)=>b.commits-a.commits);
+ const byA={};for(const c of commitsR()){const a=byA[c.agent]||(byA[c.agent]={n:0,items:new Set(),people:new Set()});a.n++;c.ids.forEach(i=>a.items.add(i));a.people.add(c.who)}
+ let h=`<h2>Developers (${rangeLabel()})</h2>`;
+ h+=rows.length?`<div class="tbl"><table><thead><tr><th>Developer</th><th>Commits</th><th>Last 24 h</th><th>Last 7 days</th><th>Tagged with a fix ID</th><th>Items worked on</th><th>Done (confirmed)</th><th>Modules</th><th>AI agents used</th><th>Last commit</th></tr></thead><tbody>${rows.map(p=>{const its=[...p.items].map(i=>S.items[i]).filter(Boolean);return `<tr><td><b>${esc(p.who)}</b></td><td class="n">${p.commits}</td><td class="n">${p.today}</td><td class="n">${p.week}</td><td class="n ${p.tagged/p.commits<.5?'lo':''}">${p.tagged} (${Math.round(p.tagged/p.commits*100)}%)</td><td>${its.map(i=>`<code title="${esc(i.title)}">${esc(i.id)}</code>`).join(' ')||'–'}</td><td class="n">${its.filter(done).length}</td><td class="small">${[...p.mods].filter(Boolean).map(modName).join(', ')||'–'}</td><td>${Object.entries(p.agents).map(([a,n])=>`<span class="pill ag">${esc(a)} ${n}</span>`).join(' ')}</td><td class="small">${fmtD(p.last)}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="card empty">No commits since the audit yet. When developers push commits tagged with a fix ID, they appear here.</div>`;
+ h+=`<h2>By AI agent</h2>`+(Object.keys(byA).length?`<div class="tbl"><table><thead><tr><th>Agent</th><th>Commits</th><th>Work items</th><th>People using it</th></tr></thead><tbody>${Object.entries(byA).map(([a,v])=>`<tr><td><span class="pill ag">${esc(a)}</span></td><td class="n">${v.n}</td><td>${[...v.items].map(i=>`<code>${esc(i)}</code>`).join(' ')||'–'}</td><td>${esc([...v.people].join(', '))}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>');
+ const un=S.commits.filter(c=>!c.ids.length).slice(0,40);
+ h+=`<h2>Commits in ${rangeLabel()}</h2>`+(commitsR().length?`<div class="tbl"><table><thead><tr><th>When</th><th>Who</th><th>Repo</th><th>Items</th><th>Agent</th><th>Message</th></tr></thead><tbody>${commitsR().slice(0,150).map(c=>`<tr><td class="small" style="white-space:nowrap">${fmtD(c.date)}</td><td>${esc(c.who)}</td><td class="small">${esc(c.repo)} <code>${esc(c.sha.slice(0,8))}</code></td><td>${c.ids.map(i=>`<code>${esc(i)}</code>`).join(' ')||'<span class="pill s-OPEN">no tag</span>'}</td><td><span class="pill ag">${esc(c.agent)}</span></td><td>${esc(c.subject)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>');
+ if(un.length)h+=`<p class="small">${S.commits.filter(c=>!c.ids.length).length} commits have no fix ID, so they can't be counted against any item. See "How to tag commits".</p>`;
+ return h;
+}
+
+// ---- super admin
+const SA_AREAS=[
+ ['Access & admin security','Who can get into the console and what is recorded',/login|session|allowlist|master otp|staff|action log|log in as|admin api|admin build|2-step|two-step/i],
+ ['Companies (tenants)','Open, view, change, suspend and close customer companies',/company|companies|provision|suspend|trial|users across|white-label|organisation|leads review|feature toggle|feature set|360/i],
+ ['Plans & pricing','Plans, add-ons and custom plan requests',/plan|add-on|addon|package/i],
+ ['Numbers, carriers & rates','Number stock, carriers, trunks and call rates',/did|number stock|carrier|trunk|rate|cost per country/i],
+ ['Money','Billing, invoices, chasing failed payments, credits and margin',/billing|invoice|dunning|credit|margin|usage/i],
+ ['Messaging & compliance','SMS/RCS/WhatsApp gateways, 10DLC, sender approval, do-not-call',/smpp|sms|rcs|whatsapp|10dlc|stir|sender|compliance|do-not-call|dnc/i],
+ ['AI & meetings','AI settings, AI usage and meetings across companies',/\bai\b|meeting/i],
+ ['Operations & support','Dashboards, alerts, fraud, status page, backups, support, platform service',/./]];
+const SA_RULES=[[/360/i,1],[/\bai\b|meeting/i,6],[/smpp|\bsms\b|rcs|whatsapp|10dlc|stir|sender|do-not-call|dnc/i,5],[/login|session|allowlist|master otp|staff|action log|log in as|admin api|admin build|2-step|two-step/i,0],
+ [/did|number stock|carrier|trunk|rate|cost per country/i,3],[/dashboard|report|announcement|email|alert|fraud|status page|support|backup|platform service|org settings|vendor keys/i,7],
+ [/trial|feature set|feature toggle|company|companies|provision|suspend|users across|white-label|organisation|leads review|360/i,1],[/plan|add-on|addon|package/i,2],[/billing|invoice|dunning|credit|margin|usage/i,4]];
+function saArea(name){for(const [re,i] of SA_RULES)if(re.test(name))return SA_AREAS[i][0];return SA_AREAS[7][0]}
+function superadminTab(){
+ const m=audit().modules.find(x=>x.key==='sa'); if(!m)return '<div class="card empty">No super-admin module in this audit.</div>';
+ const P=prevAudit()&&prevAudit().modules.find(x=>x.key==='sa');
+ const fe=wavg(m.features,'fe'),be=wavg(m.features,'be');
+ const AM=(audit().apimap||[]), api=AM.filter(g=>g.module==='sa'&&g.service!=='admin-console'&&g.service!=='frontend'), scr=AM.filter(g=>g.service==='admin-console');
+ const its=items().filter(i=>i.module==='sa'||['S13','S29','A7','C6','D2','D3','D4','B19'].includes(i.id)), st=itemStats(its);
+ const miss=m.features.filter(f=>/^MISSING/.test(f.change||'')||(f.fe===0&&f.be===0));
+ const part=audit().modules.filter(x=>['partner','support'].includes(x.key));
+ let h=`<div class="kpis">
+ <div class="kpi"><b class="${cls(m.ready)}">${m.ready}%</b><span>Super admin go-live ready${P?` (was ${P.ready}%)`:''}</span></div>
+ <div class="kpi"><b class="lo">${100-m.ready}%</b><span>Pending</span></div>
+ <div class="kpi"><b class="${cls(fe)}">${pct(fe)}</b><span>Console screens built</span></div>
+ <div class="kpi"><b class="${cls(be)}">${pct(be)}</b><span>Admin backend built</span></div>
+ <div class="kpi"><b>${api.length}</b><span>Admin API groups · ${api.reduce((a,g)=>a+(+g.routes||0),0)} routes · ${api.reduce((a,g)=>a+(+g.requests||0),0).toLocaleString()} requests (25–28 Sep)</span></div>
+ <div class="kpi"><b>${scr.reduce((a,g)=>a+(+g.routes||0),0)}</b><span>Admin console pages in ${scr.length} areas</span></div>
+ <div class="kpi"><b class="${cls(st.done)}">${st.nd}/${its.length}</b><span>Super-admin work items done</span></div>
+ <div class="kpi"><b class="lo">${miss.length}</b><span>Features missing entirely</span></div></div>
+ <div class="card"><b>What it should do:</b> ${esc(m.purpose)}<br><b>Why ${m.ready}%:</b> ${esc(m.why)}<br><span class="small">Console: admin-unified.mycountrymobile.com (served from 104.131.68.96, talks to api2 /api/admin/*).</span></div>`;
+ h+=`<h2>By area</h2>${legend()}<div class="tbl"><table><thead><tr><th>Area</th><th>What it covers</th><th>Features</th><th>Screens built</th><th>Backend built</th><th></th><th>Missing entirely</th></tr></thead><tbody>${SA_AREAS.map(([n,d])=>{const fs=m.features.filter(f=>saArea(f.name)===n);if(!fs.length)return '';const a=wavg(fs,'fe'),b=wavg(fs,'be');return `<tr class="click" data-saarea="${esc(n)}"><td><b>${esc(n)}</b></td><td class="small">${esc(d)}</td><td class="n">${fs.length}</td><td class="n ${cls(a)}">${pct(a)}</td><td class="n ${cls(b)}">${pct(b)}</td><td>${bar(b)}</td><td class="n ${fs.filter(f=>f.fe===0&&f.be===0).length?'lo':''}">${fs.filter(f=>(f.fe===0||f.fe==null)&&f.be===0).length}</td></tr>`}).join('')}</tbody></table></div>`;
+ const sel=window._saarea||'';
+ h+=`<h2>Features${sel?' · '+esc(sel)+' <a href="#" data-saarea="">(show all)</a>':''}</h2><div class="tbl"><table><thead><tr><th>Area</th><th>Feature</th><th>FE</th><th>BE</th><th>Change</th><th>State now</th><th>Missing to reach 100%</th></tr></thead><tbody>${m.features.filter(f=>!sel||saArea(f.name)===sel).map(f=>`<tr><td class="small">${esc(saArea(f.name))}</td><td>${esc(f.name)}${f.w===2?' <span class="small">×2</span>':''}</td><td class="n ${cls(f.fe)}">${pct(f.fe)}</td><td class="n ${cls(f.be)}">${pct(f.be)}</td><td class="small">${esc(f.change||'')}</td><td>${f.state}</td><td>${f.missing}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>Admin API (live server)</h2><div class="tbl"><table><thead><tr><th>Service</th><th>Group</th><th>Path</th><th>Routes</th><th>No login</th><th>Requests 25–28 Sep</th><th>What it does</th></tr></thead><tbody>${api.sort((a,b)=>(+b.requests||0)-(+a.requests||0)).map(g=>`<tr><td class="small">${esc(g.service)}</td><td><b>${esc(g.group)}</b></td><td><code>${esc(g.mount||'')}</code></td><td class="n">${g.routes??'–'}</td><td class="n ${g.no_login?'mid':''}">${g.no_login??'–'}</td><td class="n ${g.requests===0?'lo':''}">${g.requests==null?'–':(+g.requests).toLocaleString()}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div><p class="small">0 requests = built but not used in the window. Routes marked "no login" in the admin API are the branding lookup for the login page and the admin sign-in itself.</p>`;
+ h+=`<h2>Admin console screens</h2><div class="tbl"><table><thead><tr><th>Area</th><th>Paths</th><th>Pages</th><th>Module</th><th>Notes</th></tr></thead><tbody>${scr.map(g=>`<tr><td><b>${esc(g.group)}</b></td><td><code>${esc(g.mount||'')}</code></td><td class="n">${g.routes??'–'}</td><td class="small">${esc(modName(g.module))}</td><td class="small">${esc(g.purpose||'')}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>Super-admin work items</h2>${itemTable(its)}`;
+ const ck=['A7','C6','S13'].map(i=>[i,chk(i)]).filter(x=>x[1]);
+ if(ck.length)h+=`<h2>Live checks for the console</h2><div class="tbl"><table><tbody>${ck.map(([i,c])=>`<tr><td><b>${i}</b></td><td>${S.items[i]?esc(S.items[i].title):''}</td><td>${S.items[i]?chkBadge(S.items[i],true):''}</td><td class="small">${esc(c.evidence)}</td></tr>`).join('')}</tbody></table></div>`;
+ h+=`<h2>What a platform owner needs that is missing entirely</h2><div class="tbl"><table><thead><tr><th>Feature</th><th>Area</th><th>Why</th></tr></thead><tbody>${miss.map(f=>`<tr><td><b>${esc(f.name)}</b></td><td class="small">${esc(saArea(f.name))}</td><td class="small">${f.missing}</td></tr>`).join('')}${part.flatMap(x=>x.features.map(f=>`<tr><td><b>${esc(f.name)}</b></td><td class="small">${esc(x.name)} (new module)</td><td class="small">${f.missing}</td></tr>`)).join('')}${part.flatMap(x=>((inv().missing_p2||{})[x.key]||[]).map(p=>`<tr><td>${esc(p.feature)} <span class="pill p-P2">P2</span></td><td class="small">${esc(x.name)} (new module)</td><td class="small">${esc(p.why)}</td></tr>`)).join('')}</tbody></table></div>`;
+ return h;
+}
+
+// ---- backups
+const BK_INFO={
+ snapshot:{name:'Settings + live code → GitHub',what:'Kamailio, FreeSWITCH (config, dialplan, Lua scripts), /opt services (call router, directory, queue agent, jobs, LiveKit), live API code, super-admin + web-portal builds, systemd services, nginx, firewall, fail2ban, Jitsi/TURN, server scripts, Kamailio carrier allow-list, FreeSWITCH docker-compose, pm2 list, .env key names (no values)',where:'GitHub floatchatai/unified (private) · branch main · servers/Unified-Backend/',how:'Secrets blanked; a secret-value check and gitleaks must both pass, or nothing is pushed',link:'https://github.com/floatchatai/unified'},
+ db:{name:'Databases',what:'MySQL (all 86 databases incl. users), MongoDB (all), Redis',where:'Live server /home/mysql, /home/mongo, /home/redis (14 days) + copy on server 215 /home/mcm-offsite-backups (30 days)',how:'Each dump is checked after writing; the copy to 215 must succeed'},
+ secrets:{name:'Secrets + small state (encrypted)',what:'All .env values, TLS certificates and keys, Kamailio key + DB, LiveKit / Firebase keys, SSH keys, Jitsi accounts, live call state',where:'Live server /home/mcm-secrets (14 days) + server 215 /home/mcm-offsite-backups/secrets',how:'Encrypted with age; only the key on 215 can open it (keep an offline copy)'},
+ drive:{name:'Database archives → Google Drive',what:'Database archives for unified, 695, acepeak, india',where:'Google Drive shared folder',how:'Set up by another session (mcm-db-to-drive.py)'},
+ code:{name:'Git repositories → GitHub',what:'Every git repository on the servers, including uncommitted work (secrets dropped)',where:'GitHub bideptart/mcm-backend (branches server-96/…)',how:'Set up by another session (mcm-code-backup.sh)'},
+ recordings:{name:'Call recordings',what:'Recorded calls and voicemail from FreeSWITCH',where:'Media storage via media-api (object storage)',how:'Uploaded every 5 minutes; local copy deleted after a confirmed upload'}};
+function cronIST(c){if(!c)return '–';const[m,h]=c;const f=(H,M)=>{let t=(+H)*60+(+M)+330;t%=1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+ if(m.startsWith('*/'))return `every ${m.slice(2)} min`; if(h.startsWith('*/'))return `every ${h.slice(2)} h (at :${m.padStart(2,'0')} UTC)`;
+ return `daily ${f(h,m)} IST <span class="small">(${h.padStart(2,'0')}:${m.padStart(2,'0')} UTC)</span>`}
+function backupsTab(){
+ const B=(S.checks&&S.checks.backups)||[]; const ok=B.filter(b=>b.ok).length;
+ const ist=t=>{if(!t)return '–';const d=new Date(t.replace(' UTC','Z'));return isNaN(d)?esc(t):d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' IST'};
+ let h=`<div class="kpis"><div class="kpi"><b class="${ok===B.length?'hi':'lo'}">${ok}/${B.length}</b><span>Backup jobs healthy (last run)</span></div><div class="kpi"><b>20:00 IST</b><span>Daily GitHub backup to floatchatai/unified</span></div><div class="kpi"><b class="small" style="font-size:15px">${S.checks&&S.checks.at?ist(S.checks.at):'–'}</b><span>Status checked (every 3 h, or "Run live checks now")</span></div></div>
+ <div class="card note">Everything on the live server (104.131.68.96) is covered by the jobs below. <b>Code and settings</b> go to GitHub every day at <b>8:00 PM IST</b>; <b>databases</b> and <b>secrets</b> never go to GitHub. They are copied to server 215 (secrets encrypted), and databases also to Google Drive.</div>`;
+ h+=`<div class="tbl"><table><thead><tr><th>Backup</th><th>What is included</th><th>Where it goes</th><th>When</th><th>Last run</th><th>Status</th></tr></thead><tbody>${Object.keys(BK_INFO).map(id=>{const i=BK_INFO[id],b=B.find(x=>x.id===id)||{};const off=b.offsite_215;return `<tr><td><b>${esc(i.name)}</b><br><span class="small">${esc(i.how)}</span></td><td class="small">${esc(i.what)}</td><td class="small">${esc(i.where)}${i.link?`<br><a href="${i.link}" target="_blank" rel="noopener">open on GitHub</a>`:''}${off&&off.newest?`<br>215 copy: <code>${esc(off.newest)}</code> (${off.age_h} h old)`:''}</td><td>${cronIST(b.cron)}</td><td class="small">${ist(b.last)}</td><td>${b.ok===undefined?'<span class="pill ck-na">not checked yet</span>':b.ok?'<span class="pill ck-ok">✓ OK</span>':'<span class="pill ck-bad">✗ problem</span>'}<br><span class="small">${esc(b.detail||'')}${b.commit?` · commit <code>${esc(b.commit)}</code>`:''}</span></td></tr>`}).join('')}</tbody></table></div>`;
+ h+=`<h2>Never sent to GitHub (by design)</h2><div class="card small">.env values · TLS / SSH private keys · Firebase and service-account keys · databases · call records · recordings · sound files · node_modules · logs. These are in the database and encrypted secrets backups above.</div>
+ <h2>How to restore a server</h2><div class="card"><ol>
+ <li>New Ubuntu server; install the packages listed in <code>_inventory/packages.txt</code> (GitHub).</li>
+ <li>Copy settings and code from GitHub <code>servers/Unified-Backend/</code> into place (<code>etc/</code>, <code>opt/</code>, <code>var/www/</code>).</li>
+ <li>Decrypt the latest secrets archive on 215: <code>age -d -i age-key.txt secrets-&lt;date&gt;.tar.gz.age | tar xzf - -C /</code> (puts .env files, keys, certificates back).</li>
+ <li>Restore MySQL, MongoDB and Redis from the latest database backup.</li>
+ <li>Start FreeSWITCH with <code>_inventory/docker-compose.freeswitch.yml</code>, then Kamailio, then the pm2 services (<code>_inventory/pm2-processes.json</code>) and timers.</li>
+ <li>Prove it: a phone registers, one inbound and one outbound call connect, the web app logs in.</li></ol></div>`;
+ return h;
+}
+
+// ---- architecture
+let CMP=null;
+function loadCmp(){if(CMP)return;CMP=[];fetch('architecture/CALL-CONTROL-COMPARISON-2026-09-30.json').then(r=>r.json()).then(j=>{CMP=j;if(tab==='architecture')render()}).catch(()=>{})}
+function cmpTable(){if(!CMP||!CMP.length)return '';const col={MATCH:'ck-ok',PARTLY:'ck-na',BEHIND:'ck-bad'};const n=v=>CMP.filter(r=>r[4]===v).length;
+ return `<div class="kpis" style="margin:10px 0"><div class="kpi"><b class="hi">${n('MATCH')}</b><span>Same as the market</span></div><div class="kpi"><b class="mid">${n('PARTLY')}</b><span>Right idea, with gaps</span></div><div class="kpi"><b class="lo">${n('BEHIND')}</b><span>Behind the market</span></div></div>
+ <div class="tbl"><table><thead><tr><th>Area</th><th>Ours today</th><th>Market practice</th><th>Who does it</th><th>Verdict</th><th>What to do</th></tr></thead><tbody>${CMP.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="small">${esc(r[3])}</td><td><span class="pill ${col[r[4]]}">${r[4]}</span></td><td class="small">${esc(r[5])}</td></tr>`).join('')}</tbody></table></div>`}
+function architectureTab(){ loadCmp();
+ const A='architecture/';
+ const dl=(f,l,s)=>`<a class="pill" style="background:var(--blubg);color:var(--blu);padding:6px 12px;font-size:12.5px;text-decoration:none" href="${A+f}" download>${l}</a> <span class="small">${s}</span>`;
+ const rows=[['SIP edge','mcm-prod-use1-sip-a-01, -sip-b-01','c7i.xlarge','2 (1 per AZ)','~2,000 registrations, 60 CPS'],
+  ['FreeSWITCH media','mcm-prod-use1-fs-a-01..03, -fs-b-01..03','c7i.4xlarge','6 (3 per AZ)','≤ 400 calls each; one AZ alone carries 1,200'],
+  ['Call-event (ESL)','mcm-prod-use1-callevt-a-01, -b-01','c7i.large','2','hang-up, transfer, park, monitor events'],
+  ['APIs (containers)','ECS cluster mcm-prod-use1-ecs','Fargate 2 vCPU / 4 GB','6 → 18 core, 4 → 8 realtime','1,500 agents, dialler, webhooks'],
+  ['Call router','fs-xml-api behind mcm-prod-use1-alb-voice','Fargate','4 → 8','~60 lookups/s peak'],
+  ['MySQL','mcm-prod-use1-rds-mysql','db.r7g.2xlarge Multi-AZ + read replica','1 + standby + replica','≈ 5 M call records/month'],
+  ['MongoDB / Redis / Queue','-mongo · -redis · -mq','Atlas M40 · cache.r7g.large · mq.m7g.large','3 · 2 · 3','chat/AI, sessions, call events'],
+  ['Recordings','mcm-prod-use1-recordings (S3)','Standard → Glacier after 90 days','—','≈ 115 GB/day as MP3'],
+  ['Carrier trunks','DIDWW / Telnyx','≥ 1,200 channels, ≥ 60 CPS','2 carriers','today: 5 inbound channels in total']];
+ const p0=['Carrier trunks for 1,200 channels and 60 CPS (today 5 inbound channels)','Load test at 1,200 calls (the live switch has peaked at 24)','The audit blockers: security holes, code not in git, SMS and phone menus broken','911 / E911: routing, caller location, on-site alert','Kamailio health-checked routing to FreeSWITCH; a public IP per FreeSWITCH'];
+ return `<div class="card note"><b>AWS production design for 1,000 concurrent calls</b> (proposal, 30 Sep 2026). Two copies of every tier in two Availability Zones; losing a whole zone still leaves capacity for 1,200 calls. Names follow <code>mcm-prod-use1-&lt;role&gt;-&lt;az&gt;-&lt;nn&gt;</code> (use1 = us-east-1; aps1 if Mumbai). Sizes are planning figures to be proven by a load test.</div>
+ <div class="card"><b>Downloads</b><div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.drawio','Production design (.drawio)','editable in app.diagrams.net · 4 pages: diagram, sizing, naming & network, readiness')}
+ ${dl('AWS-PRODUCTION-1000-CALLS-2026-09-30.pdf','Production design (PDF)','all 4 pages')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.drawio','Complete application + flows (.drawio)','9 pages: complete application, five layers, 7 call/data flows')}
+ ${dl('AWS-ARCHITECTURE-2026-09-30.pdf','Complete application + flows (PDF)','all 9 pages')}</div></div>
+ <h2>Production diagram</h2><div class="card" style="padding:8px"><a href="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" target="_blank" title="Open full size"><img src="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" alt="AWS production diagram for 1,000 concurrent calls" style="width:100%;height:auto;display:block;border-radius:6px"></a><div class="small" style="margin-top:6px">Click the image to open it full size.</div></div>
+ <h2>Sizing at a glance</h2><div class="tbl"><table><thead><tr><th>Tier</th><th>Names</th><th>Instance / plan</th><th>Count</th><th>Load</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td><code>${r[1]}</code></td><td>${r[2]}</td><td>${r[3]}</td><td class="small">${r[4]}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Before live production (P0)</h2><div class="tbl"><table><tbody>${p0.map((x,i)=>`<tr><td class="n">${i+1}</td><td>${x}</td><td>${ppill('P0')}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Call control: our platform vs market practice</h2>
+ <div class="card"><div style="display:flex;flex-direction:column;gap:8px">
+ ${dl('CALL-CONTROL-COMPARISON-2026-09-30.drawio','Comparison (.drawio)','2 pages: side-by-side diagram and 16-area table')}
+ ${dl('CALL-CONTROL-COMPARISON-2026-09-30.pdf','Comparison (PDF)','both pages')}</div></div>
+ <div class="card" style="padding:8px"><a href="${A}CALL-CONTROL-COMPARISON-2026-09-30.png" target="_blank"><img src="${A}CALL-CONTROL-COMPARISON-2026-09-30.png" alt="Call control comparison" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>
+ ${cmpTable()||'<div class="small">Loading comparison table…</div>'}
+ <h2>Complete application (current design)</h2><div class="card" style="padding:8px"><a href="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" target="_blank"><img src="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" alt="Complete application on AWS" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>`;
+}
+
+function security(){
+ const A=audit(),sec=A.security||[],its=items().filter(i=>/^S\d/.test(i.id)||['sec','hostsec'].includes(i.module));
+ const cnt=s=>sec.filter(x=>x.sev===s).length;
+ const sm=mods('found').filter(m=>['sec','hostsec'].includes(m.key));
+ let h=`<div class="kpis">${sm.map(m=>`<div class="kpi"><b class="${cls(m.ready)}">${m.ready}%</b><span>${esc(m.name)} ready</span></div>`).join('')}<div class="kpi"><b class="lo">${cnt('Critical')}</b><span>Critical findings (audit ${A.date})</span></div><div class="kpi"><b class="lo">${cnt('High')}</b><span>High findings</span></div><div class="kpi"><b class="${cls(itemStats(its).done)}">${its.filter(done).length}/${its.length}</b><span>Security work items done</span></div></div>`;
+ h+=`<h2>Security work items</h2>${itemTable(its)}`;
+ h+=`<h2>Findings from the last audit (${A.date})</h2><div class="tbl"><table><thead><tr><th>#</th><th>Severity</th><th>Finding</th><th>vs previous</th><th>Fix</th></tr></thead><tbody>${sec.map((s,i)=>`<tr><td>S${i+1}</td><td><span class="pill sev-${s.sev}">${s.sev}</span></td><td><b>${s.title}</b><br><span class="small">${s.detail}</span></td><td class="small">${esc(s.change)}</td><td class="small">${s.fix}</td></tr>`).join('')}</tbody></table></div><p class="small">The findings list is fixed at audit time. The work-item statuses above move as developers push and the auditor confirms.</p>`;
+ return h;
+}
+
+function activity(){
+ const byDay={};for(const c of S.commits){const d=day(c.date);(byDay[d]=byDay[d]||{c:0,p:new Set(),i:new Set()});byDay[d].c++;byDay[d].p.add(c.who);c.ids.forEach(i=>byDay[d].i.add(i))}
+ const ev=[...S.events].sort((a,b)=>a.at<b.at?1:-1);
+ return `<h2>Per day</h2>`+(Object.keys(byDay).length?`<div class="tbl"><table><thead><tr><th>Day</th><th>Commits</th><th>People</th><th>Items touched</th></tr></thead><tbody>${Object.entries(byDay).sort((a,b)=>a[0]<b[0]?1:-1).map(([d,v])=>`<tr><td>${d}</td><td class="n">${v.c}</td><td>${esc([...v.p].join(', '))}</td><td>${[...v.i].map(i=>`<code>${esc(i)}</code>`).join(' ')||'–'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">No commits yet.</div>')
+ +`<h2>Audits</h2><div class="tbl"><table><thead><tr><th>Date</th><th>Product ready</th><th>Foundations ready</th></tr></thead><tbody>${S.audits.map(a=>{const av=g=>{const x=a.modules.filter(m=>m.group===g);return Math.round(x.reduce((s,m)=>s+m.ready,0)/x.length)};return `<tr><td>${a.date}</td><td class="n ${cls(av('product'))}">${av('product')}%</td><td class="n ${cls(av('found'))}">${av('found')}%</td></tr>`}).join('')}</tbody></table></div>`
+ +`<h2>All events</h2><div class="tbl"><table><tbody>${ev.map(e=>`<tr><td class="small" style="white-space:nowrap">${fmtD(e.at)}</td><td>${esc(e.text)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function howto(){
+ const cfg=(S.repos||[]).map(r=>`<li><code>${esc(r)}</code></li>`).join('');
+ return `<div class="card"><h2>How developers get credit for their work</h2>
+ <p>Put the <b>work item ID</b> at the start of the commit message, then push as usual. The dashboard reads the repositories every 30 minutes (or when someone presses <b>Check for new commits</b>) and moves that item to <span class="pill s-CLAIMED">CLAIMED</span> with your name.</p>
+ <pre>S1: rotate the JWT signing key on default-api
+
+Agent: Codex</pre>
+ <ul><li>One or more IDs: <code>B5 N1: start menu service and fix SMS secret</code> or <code>[C3] queue save accepts display_name</code>. A line <code>Fix: S5, S6</code> in the body also works.</li>
+ <li><b>AI agent:</b> add a line <code>Agent: Claude</code>, <code>Agent: Codex</code> or <code>Agent: Cursor</code>. Claude Code's <code>Co-Authored-By: Claude</code> line is detected automatically. With no agent line, the commit counts as <b>By hand</b>.</li>
+ <li>Your name comes from your git author name. Please use the same name on every machine.</li>
+ <li>Find the IDs on the <b>Work items</b> tab. If your work has no ID, ask the auditor to add one.</li></ul>
+ <h2>What happens next</h2>
+ <ol><li><span class="pill s-CLAIMED">CLAIMED</span>: you pushed a tagged commit. Nothing is proven yet.</li>
+ <li><span class="pill s-TESTED">TESTED</span>: automated checks passed.</li>
+ <li><span class="pill s-CONFIRMED">CONFIRMED</span>: the auditor re-checked it on the real system. Only the auditor sets this, never the developer.</li>
+ <li><span class="pill s-MERGED">MERGED</span> → <span class="pill s-DEPLOYED">DEPLOYED</span> → <span class="pill s-LIVE">LIVE VERIFIED</span>: accepted into main, installed live, and proven through the real website or a real call.</li></ol>
+ <p>The module <b>Go-live ready %</b> changes when the auditor re-audits the live server, usually in the evening after the day's pushes.</p></div>
+ <div class="card warn"><b>Note for the backend:</b> the Bitbucket repositories (default-api, campaign-api and others) can't be read from this server yet, because the access key is refused. Until a read-only access key is added, only commits in the repositories below are counted:<ul>${cfg||'<li>(none configured)</li>'}</ul></div>`;
+}
+
+function render(){
+ if(!S)return;
+ const v=$('#view');
+ const fn={overview,checks:checksTab,superadmin:superadminTab,architecture:architectureTab,backups:backupsTab,daily,timeline,modules,missing:missingTab,apimap:apimapTab,items:itemsTab,people,security,activity,howto}[tab]||overview;
+ v.innerHTML=fn();
+ const ls=S.lastSync?fmtD(S.lastSync):'never';
+ $('#meta').innerHTML=`Audit ${audit().date} · commits read ${ls}${S.syncErrors&&S.syncErrors.length?` · <span class="lo" title="${esc(S.syncErrors.join('\n'))}">${S.syncErrors.length} repo error(s)</span>`:''}`;
+}
+$('#view').addEventListener('click',e=>{
+ if(e.target.id==='runcheck'){runAction('check',e.target,'Checking… (about 10 s)');return}
+ if(e.target.id==='rundeep'){if(confirm('Start a deep audit now? It takes about 15–25 minutes and uses Claude credits. It can run once a day.'))runAction('deep-audit',e.target,'Starting…');return}
+ const sa=e.target.closest('[data-saarea]');if(sa){e.preventDefault();window._saarea=sa.dataset.saarea;render();return}
+ const g=e.target.closest('[data-goto]');if(g){e.preventDefault();if(g.dataset.apimod)window._apimod=g.dataset.apimod;tab=g.dataset.goto;renderTabs();render();return}
+ const m=e.target.closest('[data-mod]');if(m){selMod=m.dataset.mod;tab='modules';renderTabs();render();window.scrollTo(0,0);return}
+ const it=e.target.closest('[data-item]');if(it){openItem=openItem===it.dataset.item?null:it.dataset.item;render();}
+});
+$('#view').addEventListener('change',e=>{if(e.target.id==='misspr'){window._misspr=e.target.value;render();return}if(e.target.id==='apimod'){window._apimod=e.target.value;render();return}if(e.target.id==='apisvc'){window._apisvc=e.target.value;render();return}if(e.target.id==='modsel'){selMod=e.target.value;render()}else if(e.target.dataset.f){F[e.target.dataset.f]=e.target.value;render()}});
+$('#view').addEventListener('input',e=>{if(e.target.dataset.f==='q'){F.q=e.target.value;const pos=e.target.selectionStart;render();const i=document.querySelector('input[data-f=q]');if(i){i.focus();i.setSelectionRange(pos,pos)}}});
+$('#sync').onclick=async()=>{const b=$('#sync');b.disabled=true;b.textContent='Checking…';try{const r=await fetch(API+'sync',{method:'POST'});const j=await r.json();b.textContent=r.ok?`${j.newCommits} new commit(s)`:(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent='Check for new commits'},4000)};
+async function runAction(what,b,label){b.disabled=true;const t=b.textContent;b.textContent=label;try{const r=await fetch(API+what,{method:'POST'});const j=await r.json().catch(()=>({}));b.textContent=r.ok?(what==='check'?`Done: ${j.pass}/${j.total} passing`:'Started'):(j.error||'Try again later');await load(true)}catch(e){b.textContent='Failed'}setTimeout(()=>{b.disabled=false;b.textContent=t},5000)}
+async function load(force){
+ try{const r=await fetch(API+'state'+(S&&!force?'?rev='+S.rev:''),{cache:'no-store'});if(r.status===204)return;if(!r.ok)throw 0;S=await r.json();render()}catch(e){if(!S)$('#view').innerHTML='<div class="card empty">Could not load the dashboard data.</div>'}
+}
+function syncRangeUI(){$('#range').value=RG.p;$('#custom').hidden=RG.p!=='custom';$('#from').value=RG.from||'';$('#to').value=RG.to||''}
+function saveRange(){try{localStorage.setItem('dd-range',JSON.stringify(RG))}catch(e){}syncRangeUI();render()}
+$('#range').onchange=e=>{RG.p=e.target.value;saveRange()};
+$('#from').onchange=e=>{RG.from=e.target.value;saveRange()};
+$('#to').onchange=e=>{RG.to=e.target.value;saveRange()};
+syncRangeUI();renderTabs();load();setInterval(load,30000);
+</script>
+</body>
+</html>

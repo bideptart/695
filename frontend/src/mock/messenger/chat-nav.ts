@@ -1,3 +1,4 @@
+import type { ChatNavCannedMessageItem } from '@/interfaces/chat-nav-interface';
 import type {
   ChatNavChannelItem,
   ChatNavLabelItem,
