@@ -732,15 +732,52 @@ const GetStarted = () => {
   const googleCredentialRef = useRef('');
   const { mutate: mutateGoogleLogin, isPending: googleChecking } = useMutation({
     mutationFn: googleLogin,
-    onSuccess: () => {
+    onSuccess: (response: any) => {
+      /* Same shapes verify-otp returns: unpaid resume, mid-funnel draft, or a
+         finished account (send them to sign-in). */
+      const { draftToken: nextToken, draft, incomplete } = readSignupDraftFromVerify(response);
+      if (incomplete) {
+        if (googleCredentialRef.current) setGoogleCredential(googleCredentialRef.current);
+        applyIncompleteResume(incomplete);
+        return;
+      }
+      if (draft) {
+        const result = response?.data?.result ?? response?.data?.data?.result ?? {};
+        const email = String(result?.email || form.email || '').trim();
+        const name = String(result?.name || '').trim();
+        if (googleCredentialRef.current) {
+          setGoogleCredential(googleCredentialRef.current);
+          setGoogleNote('Verified with Google — pick up where you left off.');
+        }
+        if (name) {
+          const [first, ...rest] = name.split(/\s+/).filter(Boolean);
+          setForm((f) => ({
+            ...f,
+            email: email || f.email,
+            first_name: f.first_name || first || '',
+            last_name: f.last_name || rest.join(' ') || '',
+          }));
+        }
+        applySignupDraft(draft, email, nextToken);
+        return;
+      }
       handleAlert({ text: 'That Google account already has a sign-in. Continue there.', type: 'success' });
       navigate('/');
     },
     onError: (error: any) => {
+      const incomplete = readIncompleteSignupPayload(error);
+      if (incomplete) {
+        if (googleCredentialRef.current) {
+          setGoogleCredential(googleCredentialRef.current);
+        }
+        applyIncompleteResume(incomplete);
+        return;
+      }
       const data = error?.response?.data;
       if (data?.code === 'SSO_NEW_USER') {
         const email = String(data?.email || '').trim();
         const name = String(data?.name || '').trim();
+        const nextDraftToken = String(data?.draft_token || '').trim();
         const [first, ...rest] = name.split(/\s+/).filter(Boolean);
         setForm((f) => ({
           ...f,
@@ -748,6 +785,12 @@ const GetStarted = () => {
           first_name: first || f.first_name,
           last_name: rest.join(' ') || f.last_name,
         }));
+        /* OTP verify always mints a draft token; Google must too or later
+           steps never PUT /signup/draft and resume has nothing to find. */
+        if (nextDraftToken) {
+          saveDraftToken(nextDraftToken);
+          setDraftToken(nextDraftToken);
+        }
         continueAfterIdentity({
           email,
           name,
