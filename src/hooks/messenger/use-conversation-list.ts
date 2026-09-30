@@ -437,7 +437,8 @@ export function useConversationList(
   const contactQueries = useQueries({
     queries: distinctContactUuids.map((uuid) => ({
       queryKey: ['contact-detail', uuid],
-      queryFn: () => getContactDetail({ contact_uuid: uuid }),
+      queryFn: () => getContactDetail({ contact_uuid: uuid }, { hideToastOnError: true }),
+      retry: false,
       staleTime: 5 * 60_000, // contact details change rarely; avoid refetching per conversation-list re-render
     })),
   });
