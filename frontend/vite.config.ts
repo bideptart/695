@@ -38,6 +38,11 @@ export default defineConfig({
         }
       : undefined,
     proxy: {
+      // Same-origin /api during local dev when VITE_API_BASE_URL is unset.
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
       '/captain-api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
