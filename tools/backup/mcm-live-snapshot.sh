@@ -50,8 +50,15 @@ cp_tree /etc/nginx --exclude=ssl
 cp_tree /etc/cron.d; cp_tree /etc/iptables; cp_tree /etc/fail2ban/jail.d; cp_tree /etc/fail2ban/filter.d; cp_tree /etc/fail2ban/jail.local
 cp_tree /etc/prosody; cp_tree /etc/jitsi; cp_tree /etc/turnserver.conf; cp_tree /etc/redis/redis.conf; cp_tree /etc/mongod.conf; cp_tree /etc/mysql/mysql.conf.d
 [ -d /etc/letsencrypt/renewal ] && cp_tree /etc/letsencrypt/renewal
-mkdir -p "$ROOT/usr/local/sbin"; find /usr/local/sbin -maxdepth 1 -type f -size -1M -exec cp -p {} "$ROOT/usr/local/sbin/" \;
-mkdir -p "$ROOT/root-scripts"; find /root -maxdepth 1 -type f -name '*.sh' -size -1M -exec cp -p {} "$ROOT/root-scripts/" \;
+mkdir -p "$ROOT/usr/local/sbin"; find /usr/local/sbin -maxdepth 1 -type f -size -1024k ! -name "*.bak*" -exec cp -p {} "$ROOT/usr/local/sbin/" \;
+mkdir -p "$ROOT/root-scripts"; find /root -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.js' \) -size -1024k -exec cp -p {} "$ROOT/root-scripts/" \;
+# built web apps served from this server (current build only)
+for w in /var/www/admin-unified /var/www/web-portal /var/www/html; do [ -d "$w/dist" ] && cp_tree "$w/dist" || { [ -d "$w" ] && [ "$w" = /var/www/html ] && cp_tree "$w"; }; done
+# git-backed service run from mcm-repos (also pushed by mcm-code-backup.sh)
+cp_tree /opt/mcm-repos/unified3-ai-service
+# LiveKit (keys are blanked below), VPC peering, notes
+cp_tree /etc/livekit; cp_tree /var/lib/cloud/scripts
+for h in /home/*/README*; do [ -f "$h" ] && cp_tree "$h"; done
 
 # generated inventories (no secrets)
 M="$ROOT/_inventory"; mkdir -p "$M"
@@ -84,8 +91,13 @@ services:
 %s
 """ % (d["name"],d["image"],d["image_id"],d["name"],d["network_mode"],(d["restart"] or {}).get("Name") or "unless-stopped",vols))
 PY
-{ for f in $(find /var/www/prod /opt -maxdepth 2 -name '.env' -type f 2>/dev/null | grep -v mcm-repos); do echo "## $f"; grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$f" | tr -d '=' ; done; } > "$M/env-key-names.txt"
+{ for f in $(find /var/www/prod /opt /etc/livekit -maxdepth 2 \( -name '.env' -o -name '*.env' \) -type f ! -name '*.bak*' 2>/dev/null | grep -v mcm-repos); do echo "## $f"; grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$f" | tr -d '=' ; done; } > "$M/env-key-names.txt"
 dpkg-query -W -f='${Package} ${Version}\n' > "$M/packages.txt" 2>/dev/null
+# Kamailio's own database (carrier IP allow-list: address + trusted tables) as text
+[ -f /etc/kamailio/kamailio.db ] && python3 -c "import sqlite3,sys;c=sqlite3.connect('file:/etc/kamailio/kamailio.db?mode=ro',uri=True);print('\n'.join(c.iterdump()))" > "$M/kamailio.db.sql" 2>>"$LOG"
+# third-party binaries: versions only (reinstall from their releases)
+{ for b in /usr/local/bin/*; do [ -f "$b" ] || continue; case "$(basename "$b")" in gitleaks) v=$($b version);; livekit-server) v=$($b --version 2>&1|head -1);; nats-server) v=$($b --version 2>&1);; lk|livekit-cli) v=$($b --version 2>&1|head -1);; *) v="";; esac; echo "$b $(sha256sum "$b"|cut -c1-16) $v"; done; } > "$M/usr-local-bin.txt" 2>/dev/null
+for i in $(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null); do echo "$i $(docker image inspect --format '{{index .RepoDigests 0}}' $i 2>/dev/null)"; done > "$M/docker-images.txt"
 { kamailio -v 2>/dev/null | head -1; docker exec mcm-freeswitch fs_cli -x version 2>/dev/null; node -v; python3 -V; nginx -v 2>&1; } > "$M/versions.txt"
 uname -a > "$M/uname.txt"; ss -lntup 2>/dev/null | awk '{print $1,$5,$7}' | sed -E 's/pid=[0-9]+,//g' > "$M/listening-ports.txt"
 cat > "$ROOT/README.md" <<EOF
@@ -100,7 +112,7 @@ EOF
 python3 - "$ROOT" <<'PY' 2>>"$LOG"
 import os,re,sys,glob
 root=sys.argv[1]; vals=set()
-for f in glob.glob('/var/www/prod/*/.env')+glob.glob('/opt/*/.env')+glob.glob('/opt/*/*/.env')+glob.glob('/opt/*.env'):
+for f in glob.glob('/var/www/prod/*/.env')+glob.glob('/opt/*/.env')+glob.glob('/opt/*/*/.env')+glob.glob('/opt/*.env')+glob.glob('/etc/livekit/*.env'):
     for line in open(f,errors='ignore'):
         m=re.match(r'\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$',line)
         if m:
@@ -113,6 +125,13 @@ pats=[(re.compile(r'(name\s*=\s*"[^"]*%s[^"]*"\s+value\s*=\s*")[^"]*(")'%KEY,re.
       (re.compile(r'(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}'),r'\1REDACTED'),(re.compile(r'(Basic\s+)[A-Za-z0-9+/=]{12,}'),r'\1REDACTED'),
       (re.compile(r'(mongodb(\+srv)?://[^:/\s]+:)[^@\s]+@'),r'\1REDACTED@'),(re.compile(r'(mysql://[^:/\s]+:)[^@\s]+@'),r'\1REDACTED@'),
       (re.compile(r'(amqps?://[^:/\s]+:)[^@\s]+@'),r'\1REDACTED@'),(re.compile(r'(redis://[^:/\s]*:)[^@\s]+@'),r'\1REDACTED@')]
+for yml in glob.glob('/etc/livekit/*.yaml'):
+    blk=False
+    for line in open(yml,errors='ignore'):
+        if re.match(r'^\w',line): blk=line.startswith('keys:')
+        m=re.match(r'\s*([A-Za-z0-9_]+)\s*:\s*["\']?([A-Za-z0-9+/=_-]{16,})',line) if blk else re.match(r'\s*(api_key|api_secret|secret|password|key)\s*:\s*["\']?([^"\'\s]{8,})',line)
+        if m: vals.append(m.group(2)); vals.append(m.group(1)) if blk and len(m.group(1))>=10 else None
+vals=sorted(set(vals),key=len,reverse=True)
 n=0
 for dp,dn,fn in os.walk(root):
     for x in fn:
@@ -133,7 +152,13 @@ PY
 python3 - "$ROOT" <<'PY' >>"$LOG" 2>&1 || { say "FAILED secret-value check (see log)"; exit 2; }
 import os,re,sys,glob
 root=sys.argv[1]; vals={}
-for f in glob.glob('/var/www/prod/*/.env')+glob.glob('/opt/*/.env')+glob.glob('/opt/*/*/.env')+glob.glob('/opt/*.env'):
+for yml in glob.glob('/etc/livekit/*.yaml'):
+    blk=False
+    for line in open(yml,errors='ignore'):
+        if re.match(r'^\w',line): blk=line.startswith('keys:')
+        m=re.match(r'\s*([A-Za-z0-9_]+)\s*:\s*["\']?([A-Za-z0-9+/=_-]{16,})',line) if blk else None
+        if m: vals[m.group(2)]='livekit key'
+for f in glob.glob('/var/www/prod/*/.env')+glob.glob('/opt/*/.env')+glob.glob('/opt/*/*/.env')+glob.glob('/opt/*.env')+glob.glob('/etc/livekit/*.env'):
     for line in open(f,errors='ignore'):
         m=re.match(r'\s*([A-Za-z_]\w*)\s*=\s*(.*)$',line)
         if not m: continue
@@ -154,7 +179,7 @@ PY
 # size guard
 big=$(find "$ROOT" -type f -size +${MAXMB}M | head -5); [ -n "$big" ] && { say "FAILED files over ${MAXMB} MB: $big"; exit 1; }
 # secret scan: nothing is pushed unless this passes
-if ! gitleaks dir "$ROOT" --redact --no-banner --exit-code 1 -r "$WORK/gitleaks-report.json" >>"$LOG" 2>&1; then
+if ! gitleaks dir "$ROOT" -c /etc/mcm-live-snapshot/gitleaks.toml --redact --no-banner --exit-code 1 -r "$WORK/gitleaks-report.json" >>"$LOG" 2>&1; then
   say "FAILED secret scan: $(python3 -c "import json;r=json.load(open('$WORK/gitleaks-report.json'));print(len(r),'findings:',sorted({(x['RuleID'],x['File'].replace('$ROOT/','')) for x in r})[:12])")"
   exit 2
 fi
