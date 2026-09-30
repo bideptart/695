@@ -1,0 +1,129 @@
+/* ============================================================
+   Inbox — visual polish (loaded after inbox-theme.css).
+   Styling only: the same classes the theme already uses, matched to the
+   phone console so Interactions reads as one product.
+   ============================================================ */
+
+.mcm-inbox .mcm-col-stage {
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgba(37, 99, 235, 0.06), transparent 70%),
+    var(--mcm-ground);
+}
+.mcm-inbox .mcm-col-title h2 {
+  font-size: 16px;
+}
+
+/* empty states: the icon sits in a soft tile instead of a faded outline */
+.mcm-inbox .mcm-empty {
+  gap: 8px;
+}
+.mcm-inbox .mcm-empty-ic {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 11px;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: var(--mcm-accent-wash);
+  color: var(--mcm-accent);
+  opacity: 1;
+  box-shadow: 0 8px 20px -12px rgba(37, 99, 235, 0.55);
+}
+.mcm-inbox .mcm-empty-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mcm-ink);
+}
+.mcm-inbox .mcm-empty p {
+  max-width: 280px;
+  color: var(--mcm-ink-3);
+}
+
+/* segmented SMS / Fax */
+.mcm-inbox .mcm-seg {
+  padding: 3px;
+  border-radius: 11px;
+}
+.mcm-inbox .mcm-seg button {
+  border-radius: 8px;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-inbox .mcm-seg button[data-state='active'] {
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.1),
+    0 0 0 1px rgba(13, 21, 38, 0.03);
+}
+
+/* search */
+.mcm-inbox .mcm-search input {
+  height: 36px;
+  border-radius: 10px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+.mcm-inbox .mcm-search input:focus {
+  border-color: var(--mcm-accent);
+  background: var(--mcm-surface);
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash);
+}
+
+/* conversation rows float as soft cards */
+.mcm-inbox .mcm-list {
+  padding: 6px 6px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mcm-line) transparent;
+}
+.mcm-inbox .mcm-row {
+  margin-bottom: 2px;
+  padding: 11px 8px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.mcm-inbox .mcm-row:hover {
+  border-color: var(--mcm-line-2);
+}
+.mcm-inbox .mcm-row.is-active {
+  border-color: var(--mcm-accent-edge);
+}
+.mcm-inbox .mcm-row.is-active::before {
+  top: 12px;
+  bottom: 12px;
+  left: -1px;
+  border-radius: 0 3px 3px 0;
+}
+.mcm-inbox .mcm-row:focus-visible {
+  outline: 2px solid var(--mcm-accent);
+  outline-offset: -2px;
+}
+
+/* thread */
+.mcm-inbox .mcm-daychip {
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+}
+.mcm-inbox .mcm-bub {
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+}
+.mcm-inbox .mcm-bub-out {
+  background: linear-gradient(180deg, #3b74f0, var(--mcm-accent));
+}
+
+/* composer */
+.mcm-inbox .mcm-composer-shell {
+  border-radius: 16px;
+  box-shadow: 0 10px 26px -18px rgba(13, 21, 38, 0.3);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-inbox .mcm-composer-shell:focus-within {
+  box-shadow:
+    0 0 0 4px var(--mcm-accent-wash),
+    0 10px 26px -18px rgba(13, 21, 38, 0.3);
+}

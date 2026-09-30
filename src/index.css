@@ -1,0 +1,2404 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+/* Loaded once here rather than from each page. Every rule in it is scoped to
+   an .mcm- class, so it changes nothing on pages that do not use them, and it
+   means a shared class like .mcm-stickyfoot works wherever it is applied
+   instead of only on the 31 files that happened to import the stylesheet. */
+@import './components/mcm/mcm-page.css';
+
+/* MCM Unified Console typeface pair. Plus Jakarta Sans for UI, IBM Plex
+   Mono for anything numeric — durations, counts, timestamps — so digits
+   stay tabular and stop jittering as they tick. */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+@theme {
+  --color-ucass-gray: oklch(0.9612 0 0);
+  --color-ucass-orange: oklch(0.7652 0.1752 62.57);
+  --color-ucass-black: oklch(0.23 0 0);
+  /* --color-ucass-primary-100: oklch(0.92 0.06 215.08); blue*/
+  --color-ucass-primary-100: #e8efff;
+  /* --color-ucass-primary-200: set dynamically from mainSiteInfo.secondary_color (fallback below) */
+  --color-ucass-primary-200: #2563eb;
+  /* --color-ucass-active: set dynamically from mainSiteInfo.active_sidebar_color (fallback below) */
+  --color-ucass-active: #1d4ed8;
+  --color-ucass-active-bg: #e8efff;
+  --color-ucass-login-bg: #eef1f8;
+  --color-ucass-green: oklch(0.96 0.1 125.78);
+  --color-ucass-red: oklch(0.6 0.22 25);
+
+  --breakpoint-*: initial;
+  --breakpoint-xs: 17.5rem;
+  --breakpoint-sm: 48rem;
+  --breakpoint-md: 64rem;
+  --breakpoint-lg: 80rem;
+  --breakpoint-xl: 93.75rem;
+  --breakpoint-xxl: 100rem;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* MCM Unified Console design system. Values live on :root/.dark below so
+     dark mode swaps them; these aliases are what turn them into utilities
+     (bg-mcm-surface, text-mcm-ink-3, border-mcm-line, shadow-mcm, ...). */
+  --color-mcm-ground: var(--mcm-ground);
+  --color-mcm-surface: var(--mcm-surface);
+  --color-mcm-surface-2: var(--mcm-surface-2);
+  --color-mcm-surface-3: var(--mcm-surface-3);
+  --color-mcm-ink: var(--mcm-ink);
+  --color-mcm-ink-2: var(--mcm-ink-2);
+  --color-mcm-ink-3: var(--mcm-ink-3);
+  --color-mcm-ink-4: var(--mcm-ink-4);
+  --color-mcm-line: var(--mcm-line);
+  --color-mcm-line-2: var(--mcm-line-2);
+
+  --color-mcm-accent: var(--mcm-accent);
+  --color-mcm-accent-ink: var(--mcm-accent-ink);
+  --color-mcm-accent-wash: var(--mcm-accent-wash);
+  --color-mcm-accent-edge: var(--mcm-accent-edge);
+
+  --color-mcm-ai: var(--mcm-ai);
+  --color-mcm-ai-ink: var(--mcm-ai-ink);
+  --color-mcm-ai-wash: var(--mcm-ai-wash);
+  --color-mcm-ai-edge: var(--mcm-ai-edge);
+
+  --color-mcm-live: var(--mcm-live);
+  --color-mcm-live-wash: var(--mcm-live-wash);
+  --color-mcm-warn: var(--mcm-warn);
+  --color-mcm-warn-wash: var(--mcm-warn-wash);
+  --color-mcm-crit: var(--mcm-crit);
+  --color-mcm-crit-wash: var(--mcm-crit-wash);
+  --color-mcm-hold: var(--mcm-hold);
+  --color-mcm-hold-wash: var(--mcm-hold-wash);
+
+  --shadow-mcm-sm: var(--mcm-shadow-sm);
+  --shadow-mcm: var(--mcm-shadow);
+  --shadow-mcm-lg: var(--mcm-shadow-lg);
+
+  --radius-mcm-sm: var(--mcm-r-sm);
+  --radius-mcm: var(--mcm-r);
+  --radius-mcm-lg: var(--mcm-r-lg);
+
+  --font-sans: var(--mcm-sans);
+  --font-mono: var(--mcm-mono);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  /* ---- MCM Unified Console tokens (light is the base) ---------------- */
+  --mcm-ground: #eef1f8;
+  --mcm-surface: #ffffff;
+  --mcm-surface-2: #f6f8fc;
+  --mcm-surface-3: #eaeef7;
+  --mcm-ink: #0d1526;
+  --mcm-ink-2: #3d4a63;
+  --mcm-ink-3: #6b7891;
+  --mcm-ink-4: #93a0b8;
+  --mcm-line: #dfe5f0;
+  --mcm-line-2: #eaeef6;
+
+  --mcm-accent: #2563eb;
+  --mcm-accent-ink: #1d4ed8;
+  --mcm-accent-wash: #e8efff;
+  --mcm-accent-edge: #c3d6ff;
+
+  /* AI gets its own hue on purpose: machine output must never be mistaken
+     for system truth. Violet reads as "generated, verify me". */
+  --mcm-ai: #7c3aed;
+  --mcm-ai-ink: #6428d4;
+  --mcm-ai-wash: #f2ecff;
+  --mcm-ai-edge: #ddccff;
+
+  --mcm-live: #0d9488;
+  --mcm-live-wash: #dcf5f1;
+  --mcm-warn: #c2670a;
+  --mcm-warn-wash: #fdf0dc;
+  --mcm-crit: #d32f2f;
+  --mcm-crit-wash: #fde9e9;
+  --mcm-hold: #0e7490;
+  --mcm-hold-wash: #dcf1f7;
+
+  --mcm-shadow-sm: 0 1px 2px rgba(13, 21, 38, 0.06), 0 1px 1px rgba(13, 21, 38, 0.04);
+  --mcm-shadow: 0 4px 14px rgba(13, 21, 38, 0.07), 0 1px 3px rgba(13, 21, 38, 0.05);
+  --mcm-shadow-lg: 0 18px 44px rgba(13, 21, 38, 0.14), 0 3px 10px rgba(13, 21, 38, 0.07);
+
+  --mcm-r: 12px;
+  --mcm-r-sm: 8px;
+  --mcm-r-lg: 18px;
+
+  --mcm-sans:
+    'Plus Jakarta Sans', 'Twemoji Country Flags', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+  /* 'Twemoji Country Flags' belongs in the MONO stack too, not only the sans
+     one. Phone numbers are rendered in monospace (`.num`), and that is exactly
+     where the country flags sit — so a stack without it fell back to the bare
+     regional-indicator letters and every number read "IN +91 90045 83988" or
+     "US +1 605 971 3935" instead of showing a flag. Windows has no flag emoji
+     font of its own, so the webfont the polyfill injects is the only thing that
+     draws them; its @font-face carries a unicode-range covering nothing but
+     those codepoints, so listing it first cannot affect the digits. */
+  --mcm-mono: 'Twemoji Country Flags', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  /* --primary: set dynamically from mainSiteInfo.primary_color (fallback below) */
+  --primary: oklch(0.18 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  /* ---- MCM Unified Console tokens (dark redefines values only) ------- */
+  --mcm-ground: #0a0f1a;
+  --mcm-surface: #111827;
+  --mcm-surface-2: #161f31;
+  --mcm-surface-3: #1e293e;
+  --mcm-ink: #eef2f9;
+  --mcm-ink-2: #c3cddf;
+  --mcm-ink-3: #93a1ba;
+  --mcm-ink-4: #6b7a96;
+  --mcm-line: #26314a;
+  --mcm-line-2: #1c2537;
+
+  --mcm-accent: #5b8dff;
+  --mcm-accent-ink: #87aaff;
+  --mcm-accent-wash: #16223d;
+  --mcm-accent-edge: #2c3f68;
+
+  --mcm-ai: #a97fff;
+  --mcm-ai-ink: #c0a3ff;
+  --mcm-ai-wash: #231a3d;
+  --mcm-ai-edge: #3c2d66;
+
+  --mcm-live: #2dd4bf;
+  --mcm-live-wash: #0f2f2c;
+  --mcm-warn: #f0a24b;
+  --mcm-warn-wash: #33240f;
+  --mcm-crit: #f87171;
+  --mcm-crit-wash: #361618;
+  --mcm-hold: #38bdf8;
+  --mcm-hold-wash: #0d2a3a;
+
+  --mcm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --mcm-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --mcm-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.6536 0.124 225.17);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    height: 100%;
+    font-family: var(--mcm-sans);
+    @apply bg-background text-foreground;
+  }
+
+  #root,
+  html {
+    height: 100%;
+    background-color: var(--color-gray-100);
+  }
+
+  input,
+  textarea,
+  select,
+  radio,
+  checkbox,
+  label {
+    color: var(--color-black);
+  }
+
+  html {
+    overflow: hidden;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 3px;
+  }
+
+  ::-webkit-scrollbar-track {
+    border-radius: 100%;
+    background: #f4fcff;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #cdcdcd;
+    border-radius: 100vh;
+    border: 3px solid #cdcdcd;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #baf1ff;
+  }
+
+  .tableSelect .custom-react-select__control {
+    height: 32px !important;
+  }
+
+  .custom-react-select__control {
+    display: flex !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    border-radius: 0.8rem !important;
+    border-width: 1px !important;
+    width: 100% !important;
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+    background-color: var(--color-white) !important;
+    min-height: 10px !important;
+    box-shadow: none !important;
+    height: 2.5rem !important;
+    border-color: var(--color-gray-300) !important;
+    overflow: auto !important;
+  }
+
+  .filters .custom-react-select__control {
+    height: 36px !important;
+    border-radius: 10px !important;
+  }
+
+  .filters .react-datepicker-wrapper input {
+    min-height: 36px !important;
+    border-radius: 10px !important;
+  }
+
+  .filters .selectBox .custom-react-select__control {
+    min-height: 36px !important;
+    height: 36px !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+  }
+
+  /* The Phone console's date range sits in a column heading next to "Phone",
+     not on a filter bar, so the full-size field read as the loudest thing on
+     the screen. It has to live in this layer: the base rule above pins the
+     field at 2.5rem with !important, and a layered !important beats an
+     unlayered one, so the same override written in console.css never applied. */
+  .mcm-console .col-title .console-datefilter {
+    max-width: 138px !important;
+  }
+
+  /* Same reason as the block above: the Contacts toolbar's Group and Tag
+     pickers have to be sized from inside this layer, or the 2.5rem base rule
+     wins and they stand 10px taller than the chips beside them. */
+  .mcm-page .contacts-toolbar .custom-react-select__control {
+    min-height: 30px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
+    padding-left: 8px !important;
+    padding-right: 4px !important;
+    font-size: 12px !important;
+    /* The base rule leaves these fields scrollable. At the app's 40px that
+       never showed; at 30px the field's own contents are taller than the box,
+       so each picker grew a scrollbar down its right edge. */
+    overflow: hidden !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__value-container {
+    padding: 0 !important;
+    font-size: 12px !important;
+    line-height: 1.1 !important;
+    /* react-select lays this out as a grid, and at this height the value and
+       the hidden input took a row each - so "Group" and "Tag" sat on the
+       second row with a band of empty space above them. One row, centred. */
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__input-container {
+    position: absolute !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__input-container,
+  .mcm-page .contacts-toolbar .custom-react-select__input {
+    margin: 0 !important;
+    padding: 0 !important;
+    line-height: 1.1 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__single-value,
+  .mcm-page .contacts-toolbar .custom-react-select__placeholder {
+    margin: 0 !important;
+    line-height: 1.1 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__indicator {
+    padding: 0 !important;
+  }
+
+  .mcm-page .contacts-toolbar .custom-react-select__indicator svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__control {
+    min-height: 28px !important;
+    height: 28px !important;
+    border-radius: 8px !important;
+    padding-left: 8px !important;
+    padding-right: 4px !important;
+    font-size: 12px !important;
+    line-height: 1rem !important;
+    overflow: hidden !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__value-container {
+    padding: 0 !important;
+    font-size: 12px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__single-value {
+    font-size: 12px !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator {
+    padding: 0 !important;
+  }
+
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .custom-react-select__control:hover {
+    border-color: var(--primary) !important;
+  }
+
+  .react-select-error .custom-react-select__control {
+    border-color: var(--color-red-500) !important;
+  }
+
+  .custom-react-select__value-container {
+    text-align: left !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    padding: 0 !important;
+    gap: 3px !important;
+
+    @media (min-width: 640px) {
+      width: 9vw;
+    }
+
+    @media (min-width: 768px) {
+      width: 10vw;
+    }
+
+    @media (min-width: 1024px) {
+      width: 11vw;
+    }
+
+    @media (min-width: 1280px) {
+      width: 12vw;
+    }
+  }
+
+  .filters .custom-react-select__value-container {
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  .filters .react-datepicker__input-container input[placeholder='Select date'],
+  .filters .react-datepicker__input-container input[placeholder='Select time'],
+  .filters .react-datepicker__input-container input[placeholder='Start'],
+  .filters .react-datepicker__input-container input[placeholder='End'] {
+    width: 100% !important;
+  }
+
+  .select-group__control {
+    display: flex !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    border-radius: 0.8rem !important;
+    border-width: 1px !important;
+    width: 100% !important;
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+    background-color: var(--color-white) !important;
+    min-height: 2.5rem !important;
+    height: auto !important;
+    box-shadow: none !important;
+    border-color: var(--color-gray-300) !important;
+    overflow: visible !important;
+  }
+
+  .select-group__control:hover {
+    border-color: var(--primary) !important;
+  }
+
+  .select-group-control-error .select-group__control {
+    border-color: var(--color-red-500) !important;
+  }
+
+  .select-group__value-container {
+    text-align: left !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    padding: 0 !important;
+    gap: 4px !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+
+  .select-group__value-container--is-multi {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .select-group__single-value,
+  .select-group__input-container,
+  .select-group__indicator,
+  .select-group__menu-list {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .select-group__indicator-separator {
+    display: none !important;
+  }
+
+  .select-group__control--is-focused,
+  .select-group__control--menu-is-open {
+    border-color: var(--primary) !important;
+  }
+
+  .select-group__menu {
+    position: absolute !important;
+    z-index: 9999 !important;
+    margin-top: 0.25rem !important;
+    border-radius: 0.5rem !important;
+    border-width: 1px !important;
+    width: 100% !important;
+    background-color: var(--color-white) !important;
+    box-shadow:
+      0 10px 15px -3px rgba(0, 0, 0, 0.1),
+      0 4px 6px -2px rgba(0, 0, 0, 0.05) !important;
+    border-style: solid !important;
+    border-color: var(--primary) !important;
+    padding: 0.25rem !important;
+  }
+
+  .select-group__option {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+    color: var(--color-black) !important;
+    cursor: pointer !important;
+    border-radius: 0.5rem !important;
+  }
+
+  .select-group__option:hover,
+  .select-group__option--is-focused {
+    background-color: var(--color-gray-100) !important;
+    color: var(--color-black) !important;
+  }
+
+  .select-group__option--is-selected {
+    background-color: var(--primary) !important;
+    color: var(--color-white) !important;
+  }
+
+  .select-group__indicator,
+  .select-group__single-value,
+  .select-group__multi-value__label {
+    color: var(--color-gray-900) !important;
+  }
+
+  .select-group__placeholder {
+    color: var(--color-gray-700) !important;
+    margin: 0 !important;
+  }
+
+  .select-group__multi-value {
+    background-color: var(--color-gray-100) !important;
+    margin: 0 !important;
+    border-radius: 0.5rem !important;
+    max-width: 100% !important;
+  }
+
+  .select-group__multi-value__label {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+  }
+
+  .select-group__multi-value__remove {
+    border-radius: 0 0.5rem 0.5rem 0 !important;
+    cursor: pointer !important;
+  }
+
+  .select-group__multi-value__remove:hover {
+    background-color: var(--color-red-100) !important;
+    color: var(--color-red-500) !important;
+  }
+
+  .select-group__indicator svg {
+    height: 1rem !important;
+    width: 1rem !important;
+    cursor: pointer !important;
+  }
+
+  .select-group__menu-list {
+    gap: 3px !important;
+    display: flex;
+    flex-direction: column;
+    max-height: 220px !important;
+  }
+
+  .custom-react-select__single-value,
+  .custom-react-select__input-container,
+  .custom-react-select__indicator,
+  .custom-react-select__menu-list {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .custom-react-select__menu-list {
+    gap: 3px !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .custom-react-select__indicator-separator {
+    display: none !important;
+  }
+
+  .custom-react-select__control--is-focused,
+  .custom-react-select__control--menu-is-open {
+    border-color: var(--primary) !important;
+  }
+
+  .custom-react-select__menu {
+    position: absolute !important;
+    z-index: 9999 !important;
+    margin-top: 0.25rem !important;
+    border-radius: 0.75rem !important;
+    border-width: 1px !important;
+    /* `width: 100%` pinned every menu to the width of its own control, so a
+       long option — "Forward to External Number — not yet" in the call-rules
+       dropdowns — wrapped onto three lines and the options below it were cut
+       off. The menu may now grow to fit its longest option, never shrinks
+       below the control, and is capped so it cannot run off the screen. A menu
+       whose options already fit is unchanged. */
+    min-width: 100% !important;
+    width: max-content !important;
+    max-width: 22rem !important;
+    background-color: var(--color-white) !important;
+    box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.25) !important;
+    border-style: solid !important;
+    border-color: var(--color-gray-200) !important;
+    padding: 0.375rem !important;
+  }
+
+  .custom-react-select__option {
+    padding-top: 0.375rem !important;
+    padding-bottom: 0.375rem !important;
+    padding-left: 0.625rem !important;
+    padding-right: 0.625rem !important;
+    font-size: 0.8125rem !important;
+    line-height: 1.25rem !important;
+    color: var(--color-gray-700) !important;
+    cursor: pointer !important;
+    border-radius: 0.5rem !important;
+  }
+
+  .custom-react-select__option:hover,
+  .custom-react-select__option--is-focused {
+    background-color: var(--color-gray-100) !important;
+    color: var(--color-black) !important;
+  }
+
+  .custom-react-select__option--is-selected {
+    background-color: color-mix(in oklab, var(--primary) 15%, #ffffff) !important;
+    color: var(--primary) !important;
+    font-weight: 600 !important;
+  }
+
+  .custom-react-select__indicator,
+  .custom-react-select__single-value,
+  .custom-react-select__multi-value__label {
+    color: var(--color-gray-900) !important;
+  }
+
+  .custom-react-select__placeholder {
+    color: var(--color-gray-700) !important;
+    margin: 0 !important;
+  }
+
+  .custom-react-select__multi-value {
+    background-color: var(--color-gray-100) !important;
+    margin: 0 !important;
+    border-radius: 0.5rem !important;
+  }
+
+  .custom-react-select__multi-value__remove {
+    border-radius: 0 0.5rem 0.5rem 0 !important;
+    cursor: pointer !important;
+  }
+
+  .custom-react-select__multi-value__remove:hover {
+    background-color: var(--color-red-100) !important;
+    color: var(--color-red-500) !important;
+  }
+
+  .custom-react-select__indicator svg {
+    height: 1rem !important;
+    width: 1rem !important;
+    cursor: pointer !important;
+  }
+
+  .custom-react-select__multi-value__label,
+  .custom-react-select__menu {
+    font-size: 13px !important;
+  }
+
+  .custom-react-select__menu-list {
+    max-height: 200px !important;
+  }
+
+  .chart-container {
+    position: relative;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    height: 400px;
+    margin: 0 auto;
+  }
+
+  .react-tel-input .form-control {
+    border-color: var(--color-gray-300) !important;
+    border-radius: 0.8rem !important;
+    min-height: 2rem !important;
+    height: 2.5rem !important;
+    width: 100% !important;
+  }
+
+  .phone-error.react-tel-input .form-control,
+  .phone-error.react-tel-input .flag-dropdown {
+    border-color: var(--color-red-500) !important;
+  }
+
+  /* The flag belongs INSIDE the field, not beside it.
+     react-phone-input-2 renders the flag picker as its own bordered, rounded
+     box overlaying the input's left edge — and with the input rounded on all
+     four corners you saw two separate boxes butted together instead of one
+     phone field. Stripping the picker's own border and background lets it read
+     as part of the input it sits in. */
+  .react-tel-input .flag-dropdown,
+  .react-tel-input .flag-dropdown.open,
+  .react-tel-input .flag-dropdown:hover,
+  .react-tel-input .flag-dropdown:focus,
+  .react-tel-input .selected-flag,
+  .react-tel-input .selected-flag:hover,
+  .react-tel-input .selected-flag:focus,
+  .react-tel-input .flag-dropdown.open .selected-flag {
+    background-color: transparent !important;
+    border: 0 !important;
+    border-radius: 0.8rem 0 0 0.8rem !important;
+    min-height: 2rem !important;
+  }
+  /* Room for the flag the input now contains. */
+  .react-tel-input .form-control {
+    padding-left: 3rem !important;
+  }
+  /* The country menu is a child of .flag-dropdown, so it has to opt back out of
+     the transparent background above or it renders over the page unreadably. */
+  .react-tel-input .country-list {
+    background-color: var(--color-white) !important;
+    border-radius: 0.6rem !important;
+    box-shadow:
+      0 8px 24px rgb(0 0 0 / 0.12),
+      0 2px 6px rgb(0 0 0 / 0.08) !important;
+  }
+
+  .team_chat.custom-react-select__control {
+    height: auto !important;
+    min-height: 2.5rem !important;
+    max-height: 10rem;
+    padding-top: 0.35rem !important;
+    padding-bottom: 0.35rem !important;
+  }
+
+  .epr-search-container input {
+    border: 1px solid var(--color-gray-300) !important;
+    background-color: var(--color-white) !important;
+    border-radius: 0.5rem !important;
+    color: var(--color-gray-900) !important;
+    font-size: 14px !important;
+    padding-left: 2.5rem !important;
+  }
+
+  .epr-search-container input::placeholder {
+    color: var(--color-gray-700) !important;
+  }
+
+  .epr-search-container input:focus {
+    border-color: var(--primary) !important;
+  }
+
+  .epr-btn {
+    border-color: var(--color-gray-300) !important;
+    box-shadow: none !important;
+  }
+
+  .epr-emoji-category-label,
+  .epr_-99h9r1 {
+    color: var(--color-gray-900) !important;
+  }
+
+  input[type='date']::-webkit-calendar-picker-indicator {
+    color: rgba(0, 0, 0, 0);
+    opacity: 1;
+    display: block;
+    background: url('././assets/images/CalendarMinimalistic.svg') no-repeat;
+    width: 20px;
+    height: 20px;
+    border-width: thin;
+  }
+
+  .react-datepicker-wrapper,
+  .react-datepicker__input-container,
+  .react-datepicker-ignore-onclickoutside,
+  .react-datepicker__input-container input {
+    height: 100% !important;
+    font-size: 0.875rem !important;
+  }
+
+  .react-datepicker__input-container input[placeholder='Select date'] {
+    width: 14rem;
+  }
+
+  .react-datepicker__input-container input[placeholder='Select time'] {
+    width: 7rem;
+  }
+
+  .react-datepicker__input-container input[placeholder='Start'],
+  .react-datepicker__input-container input[placeholder='End'] {
+    width: 5rem;
+  }
+
+  .react-datepicker-popper {
+    width: max-content !important;
+    z-index: 99 !important;
+  }
+
+  .react-datepicker {
+    font-size: 11px !important;
+    border: 1px solid #d0d5dd !important;
+  }
+
+  .react-datepicker__current-month,
+  .react-datepicker-time__header,
+  .react-datepicker-year-header {
+    font-size: 12px !important;
+  }
+
+  .react-datepicker__current-month {
+    padding-bottom: 10px !important;
+  }
+
+  .react-datepicker__month-select,
+  .react-datepicker__year-select {
+    font-size: 12px !important;
+    padding-top: 0.1rem !important;
+    padding-bottom: 0.1rem !important;
+    line-height: 1.3rem !important;
+    padding-left: 0.5rem !important;
+  }
+
+  .react-datepicker__month-select:focus,
+  .react-datepicker__year-select:focus {
+    outline: none !important;
+    border: 1px solid #009fc9 !important;
+    box-shadow: none !important;
+  }
+
+  .react-datepicker__header {
+    border-bottom: 1px solid #eceff0 !important;
+    background-color: #f7f7f7 !important;
+  }
+
+  .react-datepicker-popper[data-placement^='bottom'] .react-datepicker__triangle {
+    fill: #f7f7f7 !important;
+    color: #f7f7f7 !important;
+  }
+
+  .react-datepicker-popper .react-datepicker__triangle {
+    stroke: #d0d5dd !important;
+  }
+
+  .react-datepicker__day:not([aria-disabled='true']):hover,
+  .react-datepicker__month-text:not([aria-disabled='true']):hover,
+  .react-datepicker__quarter-text:not([aria-disabled='true']):hover,
+  .react-datepicker__year-text:not([aria-disabled='true']):hover {
+    background-color: #f7f7f7 !important;
+  }
+
+  .react-datepicker__day--keyboard-selected,
+  .react-datepicker__month-text--keyboard-selected,
+  .react-datepicker__quarter-text--keyboard-selected,
+  .react-datepicker__year-text--keyboard-selected,
+  .react-datepicker__day:not([aria-disabled='true']):hover,
+  .react-datepicker__month-text:not([aria-disabled='true']):hover,
+  .react-datepicker__quarter-text:not([aria-disabled='true']):hover,
+  .react-datepicker__year-text:not([aria-disabled='true']):hover,
+  .react-datepicker__day--selected,
+  .react-datepicker__day--in-selecting-range,
+  .react-datepicker__day--in-range,
+  .react-datepicker__month-text--selected,
+  .react-datepicker__month-text--in-selecting-range,
+  .react-datepicker__month-text--in-range,
+  .react-datepicker__quarter-text--selected,
+  .react-datepicker__quarter-text--in-selecting-range,
+  .react-datepicker__quarter-text--in-range,
+  .react-datepicker__year-text--selected,
+  .react-datepicker__year-text--in-selecting-range,
+  .react-datepicker__year-text--in-range,
+  .react-datepicker__time-container
+    .react-datepicker__time
+    .react-datepicker__time-box
+    ul.react-datepicker__time-list
+    li.react-datepicker__time-list-item--selected {
+    background-color: #009fc9 !important;
+    color: #ffffff !important;
+  }
+
+  .react-datepicker__time-container
+    .react-datepicker__time
+    .react-datepicker__time-box
+    ul.react-datepicker__time-list
+    li.react-datepicker__time-list-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .react-datepicker__tab-loop {
+    position: absolute !important;
+  }
+
+  .react-datepicker-wrapper {
+    width: 100%;
+  }
+
+  .react-datepicker__month-dropdown-container--select,
+  .react-datepicker__year-dropdown-container--select {
+    width: 45% !important;
+    margin: 0 3px !important;
+  }
+
+  .react-datepicker__month-select,
+  .react-datepicker__year-select {
+    border: 1px solid var(--color-gray-300) !important;
+    width: 100% !important;
+  }
+
+  .react-tel-input .selected-flag:hover {
+    border-radius: 0.8rem 0 0 0.8rem !important;
+  }
+
+  table .react-tel-input .form-control,
+  table .react-tel-input .form-control:disabled {
+    background-color: transparent !important;
+    border: none !important;
+    padding: 0 0 0 30px !important;
+    height: 25px !important;
+    min-height: 25px !important;
+  }
+
+  table .react-tel-input .flag-dropdown,
+  table .react-tel-input .selected-flag {
+    height: 25px !important;
+    min-height: 25px !important;
+  }
+
+  table .react-tel-input .flag-dropdown,
+  table .react-tel-input .selected-flag:hover {
+    background-color: transparent !important;
+    border: none !important;
+  }
+
+  .polygon {
+    clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  .custom-react-select__option--is-disabled,
+  .custom-react-select__control--is-disabled,
+  input:disabled ~ .flag-dropdown {
+    background-color: var(--color-gray-100) !important;
+    border: var(--color-gray-100) !important;
+    color: var(--color-gray-500) !important;
+    cursor: not-allowed !important;
+    opacity: 50 !important;
+  }
+
+  input[type='radio']:disabled,
+  input[type='checkbox']:disabled {
+    opacity: 0 !important;
+  }
+
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none !important;
+    margin: 0 !important;
+  }
+
+  .flying-emoji {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 2rem;
+    animation: flyUp 2s ease-out forwards;
+  }
+
+  .table-scroll {
+    width: 100%;
+    z-index: 1;
+    overflow: auto;
+  }
+
+  .table-scroll table {
+    width: 100%;
+    margin: auto;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .dashboard-modal-horizontal-scroll {
+    overflow-x: scroll !important;
+    overflow-y: hidden;
+    scrollbar-width: auto;
+    scrollbar-color: #94a3b8 #e5e7eb;
+  }
+
+  .dashboard-modal-horizontal-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 10px;
+  }
+
+  .dashboard-modal-horizontal-scroll::-webkit-scrollbar-track {
+    border-radius: 999px;
+    background: #e5e7eb;
+  }
+
+  .dashboard-modal-horizontal-scroll::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    border: 2px solid #e5e7eb;
+    background: #94a3b8;
+  }
+
+  .dashboard-modal-horizontal-scroll::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+
+  @keyframes flyUp {
+    0% {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    100% {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-500px);
+    }
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .word-break-words {
+    word-break: break-word;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Global Search Component
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.global-search-root {
+  position: relative;
+  /* Measured by its own width: when the bar is crowded (duty chip, wallet,
+     clock) the box narrows down to just its icon instead of sliding under the
+     bell. The 140px floor it had was wider than the bar could spare once the
+     duty chip arrived, and the bell ended up on top of the search text. */
+  container-type: inline-size;
+  /* A set width that grows a little with the screen (about 256px on a
+     1280px laptop, 360px at most), centred in the space between the tabs and
+     the icons so the gap either side is even. It gives way, never under
+     150px, when an agent's duty chip needs the room. */
+  flex: 0 1 clamp(220px, 20vw, 360px);
+  width: clamp(220px, 20vw, 360px);
+  min-width: 150px;
+  max-width: 360px;
+  /* width: 430px; */
+  /* Allowed to shrink. `flex-shrink: 0` held the box at its full size even
+     when its slot in the header was narrower, so on a tight bar it overflowed
+     into the notification bell. Its floor is still the 140px set on the
+     component (lg:min-w-[140px]); this only stops it pushing past that slot.
+     Set here rather than as a Tailwind class because this block is unlayered
+     CSS, and unlayered CSS beats a utility class. */
+  flex-shrink: 1;
+}
+
+.global-search-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0 12px;
+  height: 38px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.global-search-input-wrapper:focus-within,
+.global-search-input-wrapper.is-open {
+  border-color: #cbd5e1;
+  background: #ffffff;
+}
+
+.global-search-input {
+  flex: 1;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  font-size: 14px;
+  color: #334155;
+  min-width: 0;
+  padding: 0 !important;
+  height: 100%;
+  box-shadow: none !important;
+}
+
+.global-search-input::placeholder {
+  color: #64748b;
+}
+
+/* The ⌘K affordance. Hidden once the field is in use — the hint has done its
+   job by then, and the shortcut is what selects the existing text. */
+.global-search-kbd {
+  flex: none;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #64748b;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+
+.global-search-input-wrapper:focus-within .global-search-kbd {
+  display: none;
+}
+
+.global-search-cmd-k {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #94a3b8;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 0 4px;
+  height: 22px;
+  background: transparent;
+  letter-spacing: 0.5px;
+}
+
+.global-search-spinner {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* ── Dropdown ──────────────────────────────────────────────────────────────── */
+
+.global-search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
+  min-width: 280px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1);
+  z-index: 9999;
+  overflow: hidden;
+  animation: gsDropdownFadeIn 0.15s ease;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+@keyframes gsDropdownFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── Section label ─────────────────────────────────────────────────────────── */
+
+.global-search-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  padding: 12px 14px 6px;
+  margin: 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.global-search-section-label:first-child {
+  border-top: none;
+}
+
+/* ── Result item ───────────────────────────────────────────────────────────── */
+
+.global-search-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+  font-size: 14px;
+  color: #0f172a;
+  border-radius: 0;
+}
+
+.global-search-item:hover,
+.global-search-item.is-active {
+  background: #f8fafc;
+}
+
+.global-search-item-title {
+  font-size: 14px;
+  color: #0f172a;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.global-search-item-badge {
+  font-size: 14px;
+  font-weight: 400;
+  color: #0ea5e9;
+  background: transparent;
+  padding: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* ── Empty / loading state ─────────────────────────────────────────────────── */
+
+.global-search-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 14px;
+  margin: 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+/* .EmojiPickerReact {
+    position: absolute !important;
+    left: 0px !important;
+    bottom: -120px !important;
+} */
+.EmojiPickerReact .epr-body {
+  max-height: 250px;
+  overflow: auto;
+}
+
+/* Keep the emoji list compact on smaller laptop displays. */
+@media (max-width: 1440px) and (max-height: 900px) {
+  .EmojiPickerReact .epr-body {
+    max-height: 180px;
+  }
+}
+
+@media (max-height: 700px) {
+  .EmojiPickerReact .epr-body {
+    max-height: 140px;
+  }
+}
+
+/* The meeting-chat picker controls its full height so the search header stays visible. */
+.EmojiPickerReact.meeting-chat-emoji-picker .epr-header {
+  flex-shrink: 0;
+}
+
+.EmojiPickerReact.meeting-chat-emoji-picker .epr-body {
+  min-height: 0;
+  max-height: none;
+}
+
+.tui-full-calendar-weekday-schedule.tui-full-calendar-weekday-schedule-time {
+  height: auto !important;
+}
+
+/* Message highlight animation */
+.message-highlight {
+  animation: highlightMessage 0.5s ease-in-out;
+  background-color: #f0f9ff !important;
+  border: 2px solid #009fc9 !important;
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+@keyframes highlightMessage {
+  0% {
+    background-color: #ffffff;
+    border-color: transparent;
+  }
+
+  50% {
+    background-color: #e0f2fe;
+    border-color: #009fc9;
+  }
+
+  100% {
+    background-color: #f0f9ff;
+    border-color: #009fc9;
+  }
+}
+
+@media (max-width: 1024px) {
+  .call-handling-template-form {
+    min-height: 100%;
+    overflow: hidden;
+  }
+
+  .call-handling-template-form .call-handling-template-tabs {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .call-handling-template-form .call-handling-template-tabs-header {
+    overflow-x: auto;
+  }
+
+  .call-handling-template-form .call-handling-template-tabs-list {
+    min-width: max-content;
+  }
+
+  .call-handling-template-form .call-handling-template-tab-trigger {
+    flex: none;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    font-size: 0.75rem;
+  }
+
+  .call-handling-template-form .call-handling-template-tabs-content {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
+
+  .call-handling-template-form .template-forwarding-condition {
+    height: auto;
+    min-height: 0;
+    padding-right: 0.25rem;
+  }
+
+  .call-handling-template-form .template-forwarding-condition-template-name {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 1rem;
+  }
+
+  .call-handling-template-form .template-forwarding-condition-caller-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .call-handling-template-form .template-forwarding-condition-caller-tags {
+    flex-wrap: wrap;
+  }
+
+  .call-handling-template-form .template-forwarding-did-info {
+    height: auto;
+    min-height: 0;
+    padding-right: 0.25rem;
+  }
+
+  .call-handling-template-form .template-forwarding-did-info-fields {
+    flex-direction: column;
+  }
+
+  .call-handling-template-form .template-forwarding-did-info-template-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+
+  .call-handling-template-form .template-forwarding-did-info-template-select {
+    width: 100%;
+  }
+
+  .call-handling-template-form .template-forwarding-call-handling-scroll {
+    height: auto;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 0.25rem;
+  }
+
+  .call-handling-template-form .template-forwarding-hours {
+    padding-right: 0.25rem;
+  }
+
+  .call-handling-template-form .template-forwarding-hours-option {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-gray-100);
+    border-radius: 0.75rem;
+  }
+
+  .call-handling-template-form .template-forwarding-hours-label {
+    width: 100%;
+  }
+
+  .call-handling-template-form .template-forwarding-hours-value {
+    width: 100%;
+    max-width: none;
+  }
+
+  .call-handling-template-form .template-greeting-control-wrap {
+    width: 100%;
+  }
+
+  .call-handling-template-form .template-greeting-control {
+    width: 100%;
+    max-width: none;
+  }
+
+  .call-handling-template-form .call-handling-template-footer {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+    border-top: 1px solid var(--color-gray-100);
+    padding-top: 0.5rem;
+    background: var(--color-white);
+  }
+
+  .call-handling-template-form .call-handling-template-footer-btn {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .user-settings-template-form {
+    min-height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .user-settings-template-form .user-settings-template-tabs {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .user-settings-template-form .user-settings-template-tabs-header {
+    overflow-x: auto;
+  }
+
+  .user-settings-template-form .user-settings-template-tabs-list {
+    min-width: max-content;
+  }
+
+  .user-settings-template-form .user-settings-template-tab-trigger {
+    flex: none;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .user-settings-template-form .user-settings-template-tabs-content {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
+
+  .user-settings-template-form .user-settings-template-footer {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+    border-top: 1px solid var(--color-gray-100);
+    padding-top: 0.5rem;
+    background: var(--color-white);
+  }
+
+  .user-settings-template-form .user-settings-template-footer-btn {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .user-settings-template-form .user-settings-template-settings {
+    height: auto;
+    min-height: 0;
+    padding-right: 0.25rem;
+  }
+
+  .user-settings-template-form .user-settings-template-settings-name-wrap {
+    width: 100%;
+  }
+
+  .user-settings-template-form .user-settings-template-greetings {
+    height: auto;
+    min-height: 0;
+    padding-right: 0.25rem;
+  }
+
+  .user-settings-template-form .user-settings-template-greeting-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .user-settings-template-form .user-settings-template-greeting-radio {
+    width: 100%;
+  }
+
+  .user-settings-template-form .user-settings-template-greeting-select-wrap {
+    width: 100%;
+  }
+
+  .user-settings-template-form .user-settings-template-greeting-select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .ten-dlc-brand-drawer {
+    min-height: 100%;
+    overflow: hidden;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-tabs-header {
+    overflow-x: auto;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-tabs-list {
+    min-width: max-content;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-tab-trigger {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    font-size: 0.75rem;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-form {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-step-content {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-step-scroll {
+    height: auto;
+    min-height: 0;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-two-col-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-footer {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+    border-top: 1px solid var(--color-gray-100);
+    padding-top: 0.5rem;
+    background: var(--color-white);
+  }
+
+  .ten-dlc-brand-drawer .ten-dlc-brand-footer-btn {
+    width: auto;
+    flex: 0 0 auto;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .ten-dlc-brand-drawer .ten-dlc-brand-relationship-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ten-dlc-brand-drawer .ten-dlc-brand-relationship-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   Area nav — the console's top-level areas in the header.
+   The sidebar below narrows to whichever area is lit here.
+   ============================================================ */
+/* The area rail scrolls when an area has more views than fit, but a visible
+   track down a 80px-wide column is all chrome and no value — the rail still
+   scrolls by wheel, trackpad, touch and keyboard. */
+.rail-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.rail-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.mcm-areanav {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .mcm-areanav {
+    display: flex;
+  }
+}
+
+/* Sized and shaped like everything else in this bar. Every other control up
+   here - the search box, the bell, the clock, the theme toggle, the wallet -
+   is 36px tall with an 8px radius and a grey fill on hover. These were 33px
+   with a SQUARE hover fill (no radius at all, while the active tab had
+   `8px 8px 0 0`), so hovering drew a hard-cornered box between rounded
+   neighbours.
+   The 3px bottom border is gone with it. The header carries 12px of padding
+   under this row, so that underline never reached the header's own bottom
+   line - it floated in the gap, reading as a misalignment rather than a tab.
+   A filled pill needs no underline to say which area you are in. */
+.mcm-areanav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: #64748b;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+
+.mcm-areanav-btn:hover {
+  /* A neutral light grey behind a slightly darker grey label; the blue is
+     kept for the line along the bottom (and for the selected tab). #f1f5f9
+     has a blue cast that read as a pale selected tab. */
+  color: #374151;
+  background: #f3f4f6;
+}
+
+/* On hover, a dark line along the bottom edge of the menu item itself - a
+   border on the tab, not an underline under the word (the text underline read
+   as a link). Drawn with ::after so it adds no height and does not shift the
+   label; inset from the corners so it sits flat on the rounded tab. Header area
+   tabs and side bar items alike. */
+.mcm-areanav-btn {
+  position: relative;
+}
+.mcm-areanav-btn::after,
+a:has(> div > .mcm-rail-label)::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.mcm-areanav-btn:hover::after,
+a:not([aria-disabled='true']):has(> div > .mcm-rail-label):hover::after {
+  opacity: 1;
+}
+/* The side bar's selected blue is its own token (a tenant can set it), so its
+   line follows that, matching the hovered text. */
+a:has(> div > .mcm-rail-label)::after {
+  background: var(--color-ucass-active);
+}
+
+.mcm-areanav-btn.is-active {
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
+.mcm-areanav-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Below the widest breakpoint the labels go and the icons carry it. */
+/* Laptop widths (1180-1439px): icon AND name on every tab, set a little
+   tighter so five tabs, the search box, the clock, wallet and the duty chip
+   all fit on a 1280px bar. */
+@media (min-width: 1180px) and (max-width: 1439px) {
+  .mcm-areanav-btn {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+}
+/* Narrower than that, icons only; the name stays the tooltip and label. */
+@media (max-width: 1179px) {
+  .mcm-areanav-btn span {
+    display: none;
+  }
+  /* icon-only at this width, so the tint needs to sit evenly around it.
+     Horizontal padding only - the height is fixed at 36px above, and the old
+     vertical padding here would have pushed these taller than the rest of the
+     bar again on exactly the widths where it is tightest. */
+  .mcm-areanav-btn {
+    padding: 0 10px;
+  }
+}
+
+/* ============================================================
+   Brand block — the console keeps identity at the far left of
+   the top bar, with the area rail below it rather than beside it.
+   ============================================================ */
+.mcm-brandbar {
+  flex: none;
+  height: 100%;
+  padding-right: 10px;
+  border-right: 1px solid #e2e8f0;
+  margin-right: 2px;
+}
+
+/* Mark only, no wordmark - the area tabs, the search box and the account
+   cluster all need their share of the bar's width more than the brand does. */
+.mcm-brand {
+  display: inline-flex;
+  align-items: center;
+  /* Centres the mark over the side bar below it (80px wide, so its middle is
+     40px in): 12px header padding + 8px here + half of the 40px mark. It sat
+     10px left of the side bar's icons, so the corner looked off. */
+  margin-left: 8px;
+  border-radius: 10px;
+  text-decoration: none;
+  color: inherit;
+  white-space: nowrap;
+}
+.mcm-brand:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 36px, the height every other control in this bar now shares, so the mark,
+   the area tabs, the search box and the account cluster all sit on one line.
+   It was 34px - two pixels short, which is exactly the amount that reads as
+   "slightly off" without being obviously wrong. */
+/* 40px: the logo is the one mark of identity in the bar, and at 36px with 4px
+   padding the uploaded icon shrank to 28px inside a tinted tile - a blue box in
+   a blue box. Now a clean white tile with a hairline, and the logo fills it. */
+/* The mark alone - no tile, border or shadow behind it. Smaller than it was
+   in the tile: without a container around it, 40px read as oversized. */
+.mcm-brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+/* No uploaded logo: the initial keeps the soft brand tint so it still reads
+   as a mark rather than an empty box. */
+/* No uploaded logo: the initial still needs its soft brand tint, or it is a
+   letter floating on the bar. */
+.mcm-brand-mark:has(.mcm-brand-initial) {
+  background: color-mix(in oklab, var(--primary) 12%, #ffffff);
+}
+
+.mcm-brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 2px;
+}
+
+/* Your own availability on the Admin People table. That page is not scoped to
+   .mcm-page, so this rule stands alone. Only your own row renders one. */
+.mcm-presence-admin {
+  padding: 3px 8px;
+  border: 1px solid #dfe5f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #3d4a63;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcm-presence-admin:hover:not(:disabled) {
+  border-color: #c3d6ff;
+  color: #0d1526;
+}
+.mcm-presence-admin:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dark .mcm-presence-admin {
+  background: #121a29;
+  border-color: #263248;
+  color: #b8c4da;
+}
+
+/* Stale-build notice. Sits above everything, out of the way of the dialer. */
+.mcm-newbuild {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px 9px 16px;
+  border-radius: 999px;
+  background: #0d1526;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(13 21 38 / 0.28);
+}
+.mcm-newbuild button {
+  padding: 5px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mcm-newbuild button:hover {
+  background: #1d4ed8;
+}
+
+/* Customer initial, shown when they have not uploaded a logo. Never the
+   vendor's mark — the brand bar belongs to whoever runs the console. */
+.mcm-brand-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  background: #e8efff;
+  color: #1d4ed8;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* Rail labels wrap to two lines instead of truncating. The tile is 64px wide,
+   so "External Contacts" on one line would be cut mid-word. */
+.mcm-rail-label {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  padding: 0 2px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+/* Shown on My Phone when a call rule is displayed but was never stored — the
+   screen would otherwise claim voicemail is set while the switch hangs up. */
+.mcm-notsaved {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid #f0c088;
+  border-left: 3px solid #c2670a;
+  border-radius: 10px;
+  background: #fdf5e9;
+  color: #7a4406;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mcm-notsaved strong {
+  font-weight: 700;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .mcm-notsaved {
+    border-color: #6b4a1c;
+    background: #2a2013;
+    color: #e8c98d;
+  }
+}
+
+/* ── "How your calls reach you" on Basic Info ─────────────────────────────
+   A checklist that reports the person's real configuration, so an unfinished
+   step is visible here rather than discovered by a caller hearing silence.
+   Lives in its own card beside the profile form now, not stacked underneath
+   it, so there is no divider to draw above it and the whole list runs
+   narrower - the row layout below stacks the action link under the text
+   unconditionally instead of only below 640px, which is what a three-column
+   row needs to still read comfortably at this width. */
+.mcm-setupguide {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mcm-setupguide header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.mcm-setupguide h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #101828;
+}
+.mcm-setupguide header p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #667085;
+  max-width: 62ch;
+}
+.mcm-setupguide-pill {
+  flex: none;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #e7f6ee;
+  color: #087443;
+}
+.mcm-setupguide-pill.warn {
+  background: #fdf0e0;
+  color: #96650d;
+}
+
+.mcm-setupguide ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-setupguide li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 4px 12px;
+  align-items: start;
+  padding: 14px 0;
+  border-bottom: 1px solid #f0f2f6;
+}
+.mcm-setupguide li:last-child {
+  border-bottom: 0;
+}
+.mcm-setupguide-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  margin-top: 1px;
+}
+.mcm-setupguide li.ok .mcm-setupguide-mark {
+  background: #e7f6ee;
+  color: #087443;
+}
+.mcm-setupguide li.todo .mcm-setupguide-mark {
+  background: #fdf0e0;
+  color: #96650d;
+}
+.mcm-setupguide-body h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #101828;
+}
+.mcm-setupguide-status {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+}
+.mcm-setupguide li.todo .mcm-setupguide-status {
+  color: #96650d;
+}
+.mcm-setupguide-explain {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #667085;
+  max-width: 68ch;
+}
+.mcm-setupguide-action {
+  grid-column: 2;
+  justify-self: start;
+  flex: none;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid #d5dae5;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1d4ed8;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mcm-setupguide-action:hover {
+  background: #eef3ff;
+  border-color: #c3d6ff;
+}
+
+/* ---------------------------------------------------------------------------
+   ucaas.in brand lock.
+
+   organization-context.tsx:126-138 writes --primary, --color-ucass-primary-200,
+   --color-ucass-active, --color-ucass-active-bg and --color-ucass-login-bg onto
+   documentElement.style from the organisation row in the database. Those inline
+   values would otherwise repaint the console in whatever colour that row holds
+   — which, on a database copied from another brand, is blue.
+
+   An inline style set through setProperty() carries no !important, so a rule
+   marked !important here outranks it. That is what pins the brand regardless of
+   what the organisation row says.
+   --------------------------------------------------------------------------- */
+/* Scoped to the ucaas build. Unscoped, these !important rules also repainted
+   My Country Mobile, whose own organisation row is blue (#0f6ae7) and should
+   win. main.tsx stamps data-brand from VITE_APP_SLUG, so each portal keeps its
+   own colours from one source tree. */
+:root[data-brand='ucaas'] {
+  --primary: #f2994a !important;
+  --color-ucass-primary-100: #fff1e0 !important;
+  --color-ucass-primary-200: #fde9d2 !important;
+  --color-ucass-active: #c96f1f !important;
+  --color-ucass-active-bg: #fde9d2 !important;
+  --color-ucass-login-bg: #fff1e0 !important;
+  --mcm-accent: #f2994a;
+  --mcm-accent-ink: #c96f1f;
+  --mcm-accent-wash: #fff1e0;
+  --mcm-accent-edge: #ffd9ad;
+}
+
+.dark[data-brand='ucaas'],
+[data-brand='ucaas'] .dark {
+  --primary: #ffab5e !important;
+  --color-ucass-primary-100: #2b1f12 !important;
+  --color-ucass-primary-200: #ffab5e !important;
+  --color-ucass-active: #ffc98a !important;
+  --color-ucass-active-bg: #2b1f12 !important;
+  --color-ucass-login-bg: #2b1f12 !important;
+  --mcm-accent: #ffab5e;
+  --mcm-accent-ink: #ffc98a;
+  --mcm-accent-wash: #2b1f12;
+  --mcm-accent-edge: #4a341c;
+}
+
+/* The "MCM Unified Console" pages (mcm-page.css, console.css, video.css) carry
+   their own --accent/--accent-ink token block, independent of --primary above
+   and unaware ucaas.in exists — they shipped after the brand lock and every
+   .bg-primary/.text-primary utility those pages use resolves to --accent, not
+   --primary, so without this the console read as My Country Mobile's blue on
+   every ucaas.in page built from this component set. Same lock, same reason,
+   just a second token namespace. */
+[data-brand='ucaas'] .mcm-page,
+[data-brand='ucaas'] .mcm-console,
+[data-brand='ucaas'] .mcm-video {
+  --accent: #f2994a !important;
+  --accent-ink: #c96f1f !important;
+  --accent-wash: #fff1e0 !important;
+  --accent-edge: #ffd9ad !important;
+}
+
+[data-brand='ucaas'] .dark .mcm-page,
+[data-brand='ucaas'] .dark .mcm-console,
+[data-brand='ucaas'] .dark .mcm-video {
+  --accent: #ffab5e !important;
+  --accent-ink: #ffc98a !important;
+  --accent-wash: #2b1f12 !important;
+  --accent-edge: #4a341c !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Acepeak (ucaas.acepeak.com). Same brand-lock mechanism as ucaas above, same
+   reason: the organisation row in a database copied from another brand carries
+   that brand's colour, and an inline setProperty() has no !important, so these
+   rules win.
+
+   Tokens taken from www.acepeak.com itself, not invented: its compiled CSS is
+   dominated by #dc2626 (red-600) — 33 rgb() and 15 hex occurrences, more than
+   any other non-neutral — over a Tailwind neutral grey ramp, with body type in
+   Inter and display type in Instrument Serif.
+   --------------------------------------------------------------------------- */
+:root[data-brand='acepeak'] {
+  --primary: #dc2626 !important;
+  --color-ucass-primary-100: #fef2f2 !important;
+  --color-ucass-primary-200: #fee2e2 !important;
+  --color-ucass-active: #b91c1c !important;
+  --color-ucass-active-bg: #fee2e2 !important;
+  --color-ucass-login-bg: #fef2f2 !important;
+  --mcm-accent: #dc2626;
+  --mcm-accent-ink: #b91c1c;
+  --mcm-accent-wash: #fef2f2;
+  --mcm-accent-edge: #fecaca;
+  /* acepeak.com sets body type in Inter. It is already loaded in index.html for
+     every portal, so this only reorders the stack for this brand. */
+  --mcm-sans:
+    'Inter', 'Twemoji Country Flags', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    sans-serif;
+}
+
+.dark[data-brand='acepeak'],
+[data-brand='acepeak'] .dark {
+  /* red-600 is too dark to read on a dark ground; step up to red-400/300 the
+     same way the ucaas lock steps orange up. */
+  --primary: #f87171 !important;
+  --color-ucass-primary-100: #2a1212 !important;
+  --color-ucass-primary-200: #f87171 !important;
+  --color-ucass-active: #fca5a5 !important;
+  --color-ucass-active-bg: #2a1212 !important;
+  --color-ucass-login-bg: #2a1212 !important;
+  --mcm-accent: #f87171;
+  --mcm-accent-ink: #fca5a5;
+  --mcm-accent-wash: #2a1212;
+  --mcm-accent-edge: #4a1d1d;
+}
+
+/* The Unified Console pages carry their own --accent namespace, unaware of
+   --primary above. Without this they stay My Country Mobile blue. */
+[data-brand='acepeak'] .mcm-page,
+[data-brand='acepeak'] .mcm-console,
+[data-brand='acepeak'] .mcm-video {
+  --accent: #dc2626 !important;
+  --accent-ink: #b91c1c !important;
+  --accent-wash: #fef2f2 !important;
+  --accent-edge: #fecaca !important;
+}
+
+[data-brand='acepeak'] .dark .mcm-page,
+[data-brand='acepeak'] .dark .mcm-console,
+[data-brand='acepeak'] .dark .mcm-video {
+  --accent: #f87171 !important;
+  --accent-ink: #fca5a5 !important;
+  --accent-wash: #2a1212 !important;
+  --accent-edge: #4a1d1d !important;
+}
+
+/* ── Info tips on My Phone and Call Rules ────────────────────────────────
+   Dark slate, white text. The pale blue tried first (#e6f0fc) sat on white
+   cards and pale blue page furniture with almost no contrast, so the box had
+   no edge and the text was hard to pick out; before that, overriding the
+   shared black tooltip with utility classes left white text on that pale blue
+   and nothing was readable at all. A tooltip has to read as a layer floating
+   ABOVE the page, which is what a dark panel does.
+   Written as ordinary unlayered CSS on purpose: TooltipContent's own
+   `bg-black text-primary-foreground` are Tailwind utilities, and its arrow is
+   hardcoded `fill-black` inside the component where a class from the call site
+   cannot reach it. Unlayered CSS beats both without `!important`. */
+.mcm-infotip {
+  width: max-content;
+  max-width: min(19rem, calc(100vw - 2rem));
+  background: #1f2937;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  /* Plain wrapping, not balanced. TooltipContent carries `text-balance`,
+     which evens every line out to roughly the same, shorter length - but a
+     wrapped box keeps the width of its widest allowed line, not its widest
+     actual one. So the lines came in short and the empty space piled up
+     against the right edge, reading as lopsided padding. Wrapping normally
+     fills each line to the edge, and only the last line is ragged. */
+  text-wrap: wrap;
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.45);
+}
+.mcm-infotip > svg {
+  fill: #1f2937;
+}
+.mcm-infotip-sub {
+  display: block;
+  margin-top: 5px;
+  color: #cbd5e1;
+}
+
+/* ---------------------------------------------------------------------------
+   Global incoming-call alert (src/components/dialpad/dialpad-incoming-call-alert.tsx)
+
+   Movement is the point. A static banner at the top of the page reads as
+   chrome and gets looked past; a ringing call has to pull the eye from
+   wherever it is. The card breathes, the handset shakes on the beat, and the
+   screen edge pulses for peripheral vision. All three stop dead for anyone who
+   has asked the OS for less motion.
+   --------------------------------------------------------------------------- */
+@keyframes dialpadIncomingAlertDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dialpadIncomingAlertHalo {
+  0%,
+  100% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 0 rgba(37, 99, 235, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 12px rgba(37, 99, 235, 0);
+  }
+}
+
+@keyframes dialpadIncomingAlertShake {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0deg);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-14deg);
+  }
+  20%,
+  40% {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes dialpadIncomingAlertEdge {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 rgba(37, 99, 235, 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.5);
+  }
+}
+
+.dialpad-incoming-alert__card {
+  animation:
+    dialpadIncomingAlertDrop 220ms ease-out,
+    dialpadIncomingAlertHalo 1.6s ease-out 220ms infinite;
+}
+
+.dialpad-incoming-alert__icon {
+  animation: dialpadIncomingAlertShake 1.6s ease-in-out infinite;
+}
+
+.dialpad-incoming-alert__glow {
+  animation: dialpadIncomingAlertEdge 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialpad-incoming-alert__card,
+  .dialpad-incoming-alert__icon,
+  .dialpad-incoming-alert__glow {
+    animation: none;
+  }
+
+  .dialpad-incoming-alert__glow {
+    box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.4);
+  }
+}
+
+/* A narrow search box keeps only its icon; typing still works and Ctrl K
+   still opens it. */
+
+/* A narrowed search box drops its Ctrl K hint so the text field keeps room. */
+@container (max-width: 200px) {
+  .global-search-kbd {
+    display: none;
+  }
+}

@@ -1,0 +1,22 @@
+[Unit]
+Description=ws-contact-reaper - expire a FreeSWITCH registration when its WebSocket dies
+Documentation=file:/opt/ws-contact-reaper/ws_contact_reaper.py
+After=kamailio.service docker.service
+Wants=kamailio.service
+
+[Service]
+Type=simple
+# Remove only registrations whose WebSocket has closed and remained absent
+# through the grace period. The reaper rechecks live sockets before flushing.
+ExecStart=/usr/bin/python3 /opt/ws-contact-reaper/ws_contact_reaper.py --apply --grace 8 --batch 5
+Restart=always
+RestartSec=5
+# It reads journalctl, runs kamcmd, and runs docker exec ... fs_cli. Nothing else.
+# It never restarts kamailio or freeswitch and never touches a config file.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ws-contact-reaper
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporting and CRM — Build Specification</title>
+<style>
+  :root{--ink:#14181f;--mut:#5b6472;--line:#dfe3e9;--bg:#fff;--soft:#f6f8fa;
+        --red:#b3261e;--amber:#8a5a00;--green:#1d6b3f;--blue:#1a4f8a;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  .wrap{max-width:1000px;margin:0 auto;padding:40px 24px 120px}
+  h1{font-size:30px;line-height:1.25;margin:0 0 6px;letter-spacing:-.02em}
+  h2{font-size:23px;margin:54px 0 14px;padding-top:18px;border-top:2px solid var(--ink)}
+  h3{font-size:18px;margin:34px 0 10px}
+  h4{font-size:14.5px;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+  p,li{margin:0 0 11px}
+  ul,ol{padding-left:22px;margin:0 0 14px}
+  table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+       background:var(--soft);padding:1px 4px;border-radius:3px}
+  pre{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:12px 14px;
+      overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.3px;line-height:1.5}
+  .sub{color:var(--mut);font-size:14px;margin:0 0 4px}
+  .meta{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:22px 0;font-size:13.5px}
+  .meta p{margin:0 0 5px}
+  .callout{border-left:4px solid var(--blue);background:#f2f7fd;padding:12px 16px;margin:18px 0;border-radius:0 5px 5px 0}
+  .warn{border-left-color:var(--red);background:#fdf3f2}
+  .good{border-left-color:var(--green);background:#f1f8f3}
+  .amber{border-left-color:var(--amber);background:#fdf8ee}
+  .callout p:last-child,.callout ul:last-child,.callout table:last-child{margin-bottom:0}
+  .b{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+     padding:2px 6px;border-radius:3px;border:1px solid;white-space:nowrap}
+  .b-red{color:var(--red);border-color:var(--red);background:#fdf3f2}
+  .b-amb{color:var(--amber);border-color:var(--amber);background:#fdf8ee}
+  .b-grn{color:var(--green);border-color:var(--green);background:#f1f8f3}
+  .b-gry{color:var(--mut);border-color:var(--line);background:var(--soft)}
+  .toc{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:16px 22px;margin:26px 0}
+  .toc ol{margin:0;padding-left:20px}.toc li{margin:3px 0}
+  a{color:var(--blue)}
+  .ev{font-size:12.5px;color:var(--mut);margin:-6px 0 14px}
+  hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+  @media print{body{font-size:10.5pt}.wrap{max-width:none;padding:0}h2{page-break-after:avoid}table{page-break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Reporting and CRM — Build Specification</h1>
+<p class="sub"><strong>The buildable layer: metric definitions, schemas, API contracts, real-time architecture, and the formal test plan</strong></p>
+
+<div class="meta">
+<p><strong>For:</strong> the external development companies building reporting and CRM integrations for MyCountryMobile</p>
+<p><strong>Target platform:</strong> <code>unified.mycountrymobile.com</code> — the tenant/customer platform</p>
+<p><strong>Written:</strong> 21 September 2026 &middot; <strong>Author:</strong> Claude (lead agent), server 215</p>
+<p><strong>Status:</strong> DRAFT FOR OWNER APPROVAL. Nothing here is CONFIRMED.</p>
+<p><strong>Read with:</strong> <code>docs/HANDOVER-REPORTING-AND-CRM-2026-09-21.html</code> — the handover pack, which
+says what already exists, what is already deployed, and what must not be built twice.
+<strong>This document does not repeat it.</strong> The handover pack is the <em>scope</em>; this is the <em>specification</em>.</p>
+<p><strong>No dates or durations</strong>, at the owner's instruction. Priorities and dependencies only.</p>
+</div>
+
+<div class="toc">
+<strong>Contents</strong>
+<ol>
+<li><a href="#s1">How this document is meant to be used</a></li>
+<li><a href="#s2">Audit annex — the performance module, audited for the first time</a></li>
+<li><a href="#s3">Part A1 — The metric dictionary</a></li>
+<li><a href="#s4">Part A2 — The event catalogue</a></li>
+<li><a href="#s5">Part A3 — The reporting store</a></li>
+<li><a href="#s6">Part A4 — The reporting API contract</a></li>
+<li><a href="#s7">Part A5 — Real-time architecture (wallboard and live monitoring)</a></li>
+<li><a href="#s8">Part A6 — The eleven performance tabs, specified</a></li>
+<li><a href="#s9">Part B1 — The CRM adapter interface and canonical model</a></li>
+<li><a href="#s10">Part B2 — Sync architecture</a></li>
+<li><a href="#s11">Part B3 — The public API and webhook catalogue</a></li>
+<li><a href="#s12">Part B4 — The browser extension</a></li>
+<li><a href="#s13">Part C — Security, load and stress test plan</a></li>
+<li><a href="#s14">Non-functional requirements and capacity model</a></li>
+<li><a href="#s15">Evidence for the new findings, and what is still not specified</a></li>
+</ol>
+</div>
+
+<h2 id="s1">1. How this document is meant to be used</h2>
+
+<p>Two documents, two jobs.</p>
+
+<table>
+<tr><th>Document</th><th>Answers</th></tr>
+<tr><td><strong>The handover pack</strong></td><td>What exists? What is already deployed? What is broken? What must not be rebuilt? In what order? How will each item be proven?</td></tr>
+<tr><td><strong>This specification</strong></td><td>What exactly is a metric? What are the tables? What are the endpoints? What does a real-time client do? What does an adapter implement? What tests, with what tooling and what thresholds?</td></tr>
+</table>
+
+<div class="callout warn">
+<p><strong>The reason this document exists.</strong> A vendor given only the handover pack would have to invent
+the metric formulas, the schema and the API. When a vendor invents metric definitions, you get numbers that
+cannot be reconciled with each other, with the invoice, or with what the customer was told the number meant.
+<strong>Section 2 shows that this has already happened once in this product.</strong></p>
+</div>
+
+<h4>The three rules that outrank anything in this document</h4>
+<ol>
+<li><strong>No report is computed in the browser.</strong> The browser renders what the platform counted.</li>
+<li><strong>Never loop over tenants using <code>tenantDb()</code></strong> — it opens a new connection pool per
+call and will take down calling as well as reporting.</li>
+<li><strong>A refusal is honest; a confident zero is a defect that will be believed.</strong> Where a source does
+not exist, say so on screen using the pattern that already exists.</li>
+</ol>
+
+<h2 id="s2">2. Audit annex — the performance module, audited for the first time</h2>
+
+<p>The handover pack said the performance module had never been audited and that the audit was expected to
+change the specification. It was run on 21 September 2026. <strong>It did change the specification</strong>, and
+these findings are the reason sections 3 and 8 are shaped as they are.</p>
+
+<p>Scope: 4,311 lines across eleven tabs, the live monitoring screens, the shared live-data hook, and the
+published KPI definitions.</p>
+
+<h3>2.1 PA-1 — a report that fails shows zeros, with no warning</h3>
+
+<table>
+<tr><th>Fact</th><th>Evidence</th></tr>
+<tr><td>The shared hook detects and exposes failure</td><td><code>use-live-contact-centre.ts</code> returns <code>agentReportFailed</code> and <code>queueReportFailed</code></td></tr>
+<tr><td>The <strong>Dashboard home</strong> page uses them and tells the customer</td><td><code>src/pages/dashboard/home/index.tsx:332</code> renders a message when either fails</td></tr>
+<tr><td><strong>The performance module does not.</strong></td><td><code>src/pages/performance/index.tsx:95</code> destructures <strong>22 fields</strong> from the same hook. Neither failure flag is among them</td></tr>
+<tr><td><strong>Control</strong> — is this wholesale indifference, or selective?</td><td>The same destructure <em>does</em> take <code>isCdrSampled</code>, a data-quality flag. So the page handles one quality signal and ignores two others. <strong>Selective.</strong></td></tr>
+</table>
+
+<div class="callout warn">
+<p><strong>Classification: LIES.</strong> When the agent or queue report fails, every agent on the Performance
+screen shows zero handled, zero talk time and zero utilisation — indistinguishable from a real quiet day.
+A supervisor cannot tell the difference. The same product, two menus away, says "this failed".</p>
+<p><strong>The fix is to add two fields to an existing destructure and render the message that already exists.</strong>
+It is in this document as <strong>RPT-0</strong> and it should be done before anything larger.</p>
+</div>
+
+<h3>2.2 PA-2 — "Utilization" does not mean utilisation</h3>
+
+<p>The Agents tab renders a column headed <strong>Utilization</strong>. Its implementation, in full:</p>
+<pre>// src/pages/performance/agents-tab.tsx:279-292
+{
+  header: 'Utilization',
+  accessorKey: 'isOnCall',
+  cell: ({ row }) =&gt; (
+      ...
+      &lt;i style={{ width: row.original.isOnCall ? '100%' : '0%' }} /&gt;
+      &lt;span&gt;{row.original.isOnCall ? '100%' : '0%'}&lt;/span&gt;
+  ),
+}</pre>
+
+<p>It is a boolean: <strong>100% if the agent is on a call at this instant, 0% if not.</strong></p>
+
+<p>Meanwhile the same product publishes this definition to customers, in
+<code>src/lib/kpi-definitions.ts</code>:</p>
+
+<div class="callout amber">
+<p><strong>Utilization</strong> — <em>"Of the whole paid shift, what share was spent on productive work —
+including training and meetings, not just calls."</em><br>
+<strong>Formula:</strong> <em>"Industry: productive time / total paid or scheduled time &times; 100.
+Time basis: per interval or per shift."</em><br>
+<strong>Type:</strong> <em>historical</em></p>
+</div>
+
+<p>The published definition is correct and industry-standard. The column is none of it: not a share of a shift,
+not productive time, not historical, not per interval. And it reads <strong>0%</strong> for an agent who has
+been on calls all day and happens to be between calls at that moment.</p>
+
+<div class="callout warn">
+<p><strong>Classification: LIES.</strong> It carries an industry-standard label, it has a published definition in
+the same product, and it means something entirely different. This is the single clearest example of why the
+metric dictionary in section 3 is the first deliverable, and it is also why <strong>the definitions panel must
+be reachable from every screen that shows a metric</strong> — today it is reachable only from the Reports tab,
+two menus from the column it would have corrected.</p>
+</div>
+
+<h3>2.3 PA-3 — eleven of twenty-six published metrics have nothing behind them</h3>
+
+<p>The product publishes <strong>26</strong> KPI definitions to customers. Cross-checked against every
+implementation in <code>src/lib</code>, <code>src/pages/performance</code> and <code>src/hooks</code>:</p>
+
+<table>
+<tr><th>Published metric</th><th>Files implementing it</th><th>Verdict</th></tr>
+<tr><td>Average Hold Time</td><td><strong>0</strong></td><td>Definition only. <em>The <code>hold_time</code> column exists in <code>call_history</code> and is never read</em></td></tr>
+<tr><td>Transfer Rate</td><td><strong>0</strong></td><td>Definition only</td></tr>
+<tr><td>Contact Rate (outbound)</td><td><strong>0</strong></td><td>Definition only</td></tr>
+<tr><td>Calls per Agent-Hour</td><td><strong>0</strong></td><td>Definition only</td></tr>
+<tr><td>Conversion Rate (outbound)</td><td><strong>0</strong></td><td>Definition only</td></tr>
+<tr><td>Attempts per Record</td><td><strong>0</strong></td><td>Definition only</td></tr>
+<tr><td>First Contact Resolution</td><td>1</td><td>The definition file itself — nothing else</td></tr>
+<tr><td>Right-Party Contact</td><td>1</td><td>The definition file itself</td></tr>
+<tr><td>List Penetration %</td><td>1</td><td>The definition file itself</td></tr>
+<tr><td>Dialer / compliance Abandon Rate</td><td>1</td><td>The definition file itself</td></tr>
+<tr><td>Connect Rate (outbound)</td><td>2</td><td>Definition plus one incidental match</td></tr>
+<tr><td>Utilization</td><td>2</td><td>Definition plus the mislabelled column in 2.2</td></tr>
+<tr><td colspan="3"><em>Implemented, in varying depth: ASA 23 · Service Level 40 · Abandon Rate 33 · Short-abandon 4 · AHT 15 · Talk Time 5 · ACW 22 · Occupancy 9 · Adherence 12 · Offered 54 · Answered 84 · Handled 27 · Pacing 14 · Idle/Wait 12</em></td></tr>
+</table>
+<p class="ev"><strong>Controls:</strong> a term certainly present (<code>callList</code>) returns 3 files; an
+invented term returns 0. So the search distinguishes presence from absence. Note that
+<code>kpi-definitions.ts</code> lives in <code>src/lib</code> and therefore counts as one file for every metric
+— <strong>which is why "1 file" means "the definition and nothing else".</strong></p>
+
+<div class="callout">
+<p><strong>Classification: mixed.</strong> Publishing a definition is not itself dishonest — the panel describes
+what the industry means, and that is useful. It becomes dishonest the moment a screen shows a number under
+that name which does not follow it, which is exactly 2.2. <strong>The specification's job is to close the gap
+in the right direction:</strong> implement the metric to match the published definition, or state on the
+definition that the platform does not produce it yet.</p>
+</div>
+
+<h3>2.4 PA-4 — every live query is capped at 200 rows, silently</h3>
+
+<table>
+<tr><th>Query</th><th>Cap</th><th>Disclosed on screen?</th></tr>
+<tr><td>Queue list (<code>use-live-contact-centre</code>)</td><td>200</td><td>No</td></tr>
+<tr><td>User roster</td><td>200</td><td>No</td></tr>
+<tr><td>Agent report rows</td><td>200</td><td>No</td></tr>
+<tr><td>Queue stats rows</td><td>200</td><td>No</td></tr>
+<tr><td>Flows tab — flows and calls</td><td>200 each</td><td>No</td></tr>
+<tr><td>Callbacks tab — tasks and voicemails</td><td>200 each</td><td>No</td></tr>
+<tr><td>Dashboards tab — queues</td><td>200</td><td>No</td></tr>
+<tr><td>Call detail records</td><td>1,000</td><td><strong>Yes</strong> — <code>isCdrSampled</code> is rendered on the Queues Activity tab, and the Reports tab says "sampled"</td></tr>
+</table>
+
+<p><strong>Measured today, no tenant exceeds 200</strong> on any tenant table checked, so this is a
+<em>latent</em> defect rather than an active one. It is listed because it is <strong>silent</strong>: the first
+customer with 201 agents gets a wrong number with nothing on screen to say so, and nobody will be watching for
+it. The platform already knows how to disclose a cap — it does it for the 1,000-row one.</p>
+
+<h3>2.5 PA-5 — stale copies of call history sit inside tenant databases</h3>
+
+<table>
+<tr><th>Table</th><th>Tenants holding it</th><th>Largest</th></tr>
+<tr><td><code>call_history_bak_pre_d2d3_20260909</code></td><td>8</td><td>5,767 rows</td></tr>
+<tr><td><code>call_history_bak_20260904_140135</code></td><td>7</td><td>5,535 rows</td></tr>
+<tr><td><code>call_history_bak_20260904_122457</code></td><td>1</td><td>258 rows</td></tr>
+<tr><td><code>call_history_bak_20260904_123755</code></td><td>1</td><td>274 rows</td></tr>
+</table>
+<p>Seventeen stale copies of customer call history, in production, alongside the live table. A backfill or an
+exploratory query that lands on one of these produces numbers that look plausible and are months out of date.
+They must be inventoried and removed under the owner's approval before the backfill in <strong>RPT-5</strong>.</p>
+
+<h3>2.6 What the audit found to be sound</h3>
+<ul>
+<li><strong>No fabricated data anywhere.</strong> A sweep for mock data, random values, placeholders and
+to-do markers across all eleven tabs found one hit, and it is a comment recording that a hard-coded 60% floor
+<em>was removed</em>.</li>
+<li><strong>The Speech &amp; Text tab is honest</strong> about its own limits: <em>"Human-agent call sentiment
+isn't aggregated yet — see individual calls."</em></li>
+<li>Flows, Interactions, Campaign Activity and Queues Activity all carry honesty notes.</li>
+<li>The live hook is <strong>thoughtfully built</strong>: it refreshes agent statistics on a slower interval
+than the live tiles, with a comment explaining that the report runs one database query per extension and that
+using the fast interval would have turned a silently broken feature into a database problem. It also keys
+agents by extension rather than name, with a comment recording that one company had five accounts called
+"Test" which had collapsed onto one row.</li>
+</ul>
+<p>This is careful work by whoever built it. <strong>The defects above are gaps in specification, not in
+care</strong> — which is precisely what this document is for.</p>
+
+<h2 id="s3">3. Part A1 — The metric dictionary</h2>
+
+<div class="callout warn">
+<p><strong>This section is the single most important thing in the document.</strong> Every number on every
+screen, every export and every scheduled email is computed from these definitions and from nowhere else.
+A metric that is not defined here is not built. A second definition of a metric defined here is a defect.</p>
+</div>
+
+<h3>3.1 The vocabulary the formulas use</h3>
+
+<p>All formulas below are expressed against <code>fact_interaction</code> (section 5). Its time fields exist
+because <code>billsec</code> — what the carrier charged — is <strong>not</strong> talk time on a queue call:
+a queue answers instantly to play hold music. Measured on this platform: 16,387 seconds of queue
+<code>billsec</code> contained <strong>2,837 seconds of hold music</strong>, and one real call was billed 17
+seconds having waited 14 and talked 3. Using <code>billsec</code> as talk time overstates occupancy by
+roughly 17%.</p>
+
+<table>
+<tr><th>Field</th><th>Meaning</th><th>Derived from today's <code>call_history</code></th></tr>
+<tr><td><code>offered_at</code></td><td>The interaction arrived at the routing target</td><td><code>start_stamp</code></td></tr>
+<tr><td><code>answered_at</code></td><td>A human or AI accepted it. NULL if never answered</td><td><code>answer_stamp</code></td></tr>
+<tr><td><code>ended_at</code></td><td>The interaction finished</td><td><code>end_stamp</code></td></tr>
+<tr><td><code>wait_seconds</code></td><td>Offer to answer, or offer to abandon</td><td><code>waitsec</code></td></tr>
+<tr><td><code>talk_seconds</code></td><td>Answer to end, <strong>minus hold</strong></td><td><code>billsec - hold_time</code>, floored at 0 — see 3.3</td></tr>
+<tr><td><code>hold_seconds</code></td><td>Time the caller was held</td><td><code>hold_time</code> — <strong>present in the database, read by nothing today</strong></td></tr>
+<tr><td><code>wrap_seconds</code></td><td>After-call work</td><td><code>wrap_up_end_time - wrap_up_start_time</code> — <strong>set on 0 of 14,867 rows. Not available until the switch lane writes it</strong></td></tr>
+<tr><td><code>bill_seconds</code></td><td>What the carrier charged. <strong>Billing only. Never a productivity metric</strong></td><td><code>billsec</code></td></tr>
+<tr><td><code>agent_id</code></td><td>Which of our people handled it</td><td><code>extension</code> — <strong>see the warning below</strong></td></tr>
+<tr><td><code>route_type</code></td><td>QUEUE / DEPARTMENT / EXTENSION / IVR / CAMPAIGN / VOICEMAIL / CONFERENCE / PHONE / UNKNOWN</td><td><code>forward_type</code>, NULL mapped to UNKNOWN</td></tr>
+<tr><td><code>route_name</code></td><td>The queue, department or flow it was offered to</td><td><code>forward_name</code></td></tr>
+<tr><td><code>direction</code></td><td>INBOUND / OUTBOUND / INTERNAL</td><td><code>direction</code>, values <code>Inbound</code> / <code>Outbound</code> / <code>Local</code></td></tr>
+<tr><td><code>outcome</code></td><td>ANSWERED / ABANDONED / SHORT_ABANDONED / MISSED / VOICEMAIL / FLOW_OUT / FAILED</td><td>derived — 3.3</td></tr>
+<tr><td><code>disposition</code></td><td>The wrap-up code the agent chose</td><td>Mongo <code>call_notes_with_dispositions</code>, joined on call id</td></tr>
+</table>
+
+<div class="callout warn">
+<p><strong>Warning that governs every agent metric.</strong> <code>extension</code> is the only link from a call
+to a person, and it is <strong>still wrong for department calls and for some queue calls</strong> — 23 of 23
+answered DEPARTMENT calls and 8 of 18 post-fix QUEUE calls name the caller rather than the agent (handover
+pack, section 4.3). <strong>No agent metric in this dictionary can be trusted until RPT-3 lands</strong>, and
+every agent metric must therefore ship behind the honesty label until an auditor confirms the attribution.</p>
+</div>
+
+<h3>3.2 The twenty-six metrics</h3>
+
+<p>Columns: <strong>Formula</strong> is normative. <strong>Grain</strong> is the lowest level it is computed at;
+everything coarser is an aggregate of it, and <strong>percentages are never averaged</strong> — they are
+recomputed from summed numerators and denominators. <strong>State</strong> is what exists today.</p>
+
+<h4>Queue and interaction metrics</h4>
+<table>
+<tr><th style="width:15%">Metric</th><th style="width:42%">Formula</th><th style="width:13%">Grain</th><th>Edge cases and state</th></tr>
+
+<tr><td><strong>Offered</strong></td>
+<td><code>COUNT(*) WHERE route_type='QUEUE' AND direction='INBOUND'</code></td>
+<td>queue &times; 15 min</td>
+<td>Counts the interaction, not the leg. A call offered to two queues counts once per queue and once overall. <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>Answered</strong></td>
+<td><code>COUNT(*) WHERE answered_at IS NOT NULL</code></td>
+<td>queue &times; 15 min</td>
+<td>Answered by an agent or by AI. Voicemail is <em>not</em> answered. <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>Handled</strong></td>
+<td><code>COUNT(*) WHERE outcome='ANSWERED' AND agent_id IS NOT NULL</code></td>
+<td>agent &times; queue &times; 15 min</td>
+<td>Differs from Answered by calls answered with no identifiable agent — today that difference is the attribution defect, so <strong>publish both and show the gap</strong>. <span class="b b-amb">blocked by RPT-3</span></td></tr>
+
+<tr><td><strong>Abandon Rate</strong></td>
+<td><code>(abandoned - short_abandoned) / (offered - short_abandoned) &times; 100</code><br>where <code>abandoned = COUNT(answered_at IS NULL AND outcome='ABANDONED')</code></td>
+<td>queue &times; 15 min</td>
+<td><strong>Flow-outs are excluded from both numerator and denominator</strong> — a caller routed onward did not abandon. Zero offered renders "—", never 0%. <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>Short-abandon threshold</strong></td>
+<td>Per-queue setting, seconds. Default from <code>SERVICE_LEVEL_DEFAULTS</code>. An abandon with <code>wait_seconds &lt;= threshold</code> is <code>SHORT_ABANDONED</code> and is excluded from Abandon Rate and from Service Level</td>
+<td>queue</td>
+<td>Must be shown next to any abandon figure, because the same queue with a different threshold is a different number. <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>Service Level / SLA %</strong></td>
+<td><code>answered_within_target / (offered - short_abandoned - flow_outs) &times; 100</code><br><code>answered_within_target = COUNT(answered_at IS NOT NULL AND wait_seconds &lt;= target)</code></td>
+<td>queue &times; 15 min</td>
+<td>Target is <strong>per queue</strong>, not global — already correct in this product. <strong>Never average a percentage across intervals;</strong> re-sum. Zero denominator renders "—". <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>ASA</strong></td>
+<td><code>SUM(wait_seconds WHERE answered_at IS NOT NULL) / COUNT(answered_at IS NOT NULL)</code></td>
+<td>queue &times; 15 min</td>
+<td>Answered calls only. Abandons have their own wait distribution and must not be folded in. <span class="b b-grn">implemented</span></td></tr>
+
+<tr><td><strong>AHT</strong></td>
+<td><code>(SUM(talk_seconds) + SUM(hold_seconds) + SUM(wrap_seconds)) / COUNT(handled)</code></td>
+<td>agent &times; queue &times; 15 min</td>
+<td><strong>Must state on screen which components are included.</strong> Until wrap-up is written, AHT is talk + hold and says so. <span class="b b-amb">partial — wrap missing</span></td></tr>
+
+<tr><td><strong>Average Talk Time</strong></td>
+<td><code>SUM(talk_seconds) / COUNT(handled)</code></td>
+<td>agent &times; 15 min</td>
+<td>Excludes hold. <span class="b b-amb">partial — currently derived from <code>billsec</code> in places</span></td></tr>
+
+<tr><td><strong>Average Hold Time</strong></td>
+<td><code>SUM(hold_seconds) / COUNT(handled WHERE hold_seconds &gt; 0)</code></td>
+<td>agent &times; 15 min</td>
+<td>Denominator is calls that were <em>actually held</em>, not all calls — state which on screen. <span class="b b-red">not implemented; column exists, unread</span></td></tr>
+
+<tr><td><strong>ACW / wrap-up</strong></td>
+<td><code>SUM(wrap_seconds) / COUNT(handled)</code></td>
+<td>agent &times; 15 min</td>
+<td><span class="b b-red">source does not exist</span> — 0 of 14,867 rows. Keep the refusal until the switch lane writes it</td></tr>
+
+<tr><td><strong>Transfer Rate</strong></td>
+<td><code>COUNT(interactions with &gt;1 agent segment) / COUNT(handled) &times; 100</code></td>
+<td>queue &times; day</td>
+<td>Requires the event stream — a transfer is two <code>interaction.agent_connected</code> events on one interaction id. <span class="b b-red">not implemented; needs RPT-4</span></td></tr>
+
+<tr><td><strong>FCR</strong></td>
+<td><code>1 - (repeat_contacts / total_contacts) &times; 100</code>, where a repeat is the same <code>contact_uuid</code> or caller number inbound again within the configured window (default 7 days)</td>
+<td>queue &times; day</td>
+<td>The window must be configurable and <strong>shown next to the number</strong>. <span class="b b-red">not implemented</span></td></tr>
+</table>
+
+<h4>Agent metrics</h4>
+<table>
+<tr><th style="width:15%">Metric</th><th style="width:42%">Formula</th><th style="width:13%">Grain</th><th>Edge cases and state</th></tr>
+
+<tr><td><strong>Occupancy</strong></td>
+<td><code>(on_call + wrap) / (on_call + wrap + available_idle) &times; 100</code></td>
+<td>agent &times; 15 min</td>
+<td>Denominator is <strong>time available to take work</strong>, not the shift. Breaks and training are excluded. The product already states this correctly in <code>agent-day-rows.ts</code> including the caveat that queue wrap-up is unrecorded so it reads low — <strong>keep that sentence.</strong> <span class="b b-amb">partial</span></td></tr>
+
+<tr><td><strong>Utilization</strong></td>
+<td><code>(on_call + wrap + training + meetings) / scheduled_or_paid_time &times; 100</code></td>
+<td>agent &times; shift</td>
+<td><span class="b b-red">MISDEFINED IN PRODUCT — see 2.2.</span> The current column is a live boolean. <strong>Either implement this formula or rename the column to "On a call now" and remove the percentage.</strong> Renaming is the smaller change and is the recommendation</td></tr>
+
+<tr><td><strong>Agent Adherence</strong></td>
+<td><code>time_in_adherence / scheduled_time &times; 100</code>, comparing the duty history against the WFM schedule, with a configurable grace in minutes</td>
+<td>agent &times; day</td>
+<td>Schedules exist and an adherence screen is built. The grace window must be stated. <span class="b b-amb">partial</span></td></tr>
+
+<tr><td><strong>Agent Idle / Wait</strong></td>
+<td><code>SUM(available_idle_seconds)</code></td>
+<td>agent &times; 15 min</td>
+<td>From the duty history, not from the call log. <span class="b b-amb">partial</span></td></tr>
+
+<tr><td><strong>Calls per Agent-Hour</strong></td>
+<td><code>COUNT(handled) / (SUM(on_duty_seconds) / 3600)</code></td>
+<td>agent &times; day</td>
+<td>Zero duty renders "—", never a division result. <span class="b b-red">not implemented</span></td></tr>
+</table>
+
+<h4>Outbound and campaign metrics</h4>
+<table>
+<tr><th style="width:15%">Metric</th><th style="width:42%">Formula</th><th style="width:13%">Grain</th><th>Edge cases and state</th></tr>
+
+<tr><td><strong>Contact Rate</strong></td>
+<td><code>COUNT(attempts reaching a live human) / COUNT(attempts) &times; 100</code></td>
+<td>campaign &times; day</td>
+<td>"Live human" is answered and not detected as an answering machine. If machine detection is not in use, say so rather than counting every answer. <span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>Connect Rate</strong></td>
+<td><code>COUNT(answered) / COUNT(attempts) &times; 100</code></td>
+<td>campaign &times; day</td>
+<td>Broader than Contact Rate — publish both or neither, because one alone is misread as the other. <span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>Right-Party Contact</strong></td>
+<td><code>COUNT(dispositions marked right-party) / COUNT(contacts) &times; 100</code></td>
+<td>campaign &times; day</td>
+<td>Depends entirely on disposition hygiene — the disposition set must mark which codes are right-party. <span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>List Penetration %</strong></td>
+<td><code>COUNT(DISTINCT records attempted) / COUNT(records in list) &times; 100</code></td>
+<td>campaign &times; list</td>
+<td>Distinct <em>records</em>, not attempts. <span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>Attempts per Record</strong></td>
+<td><code>COUNT(attempts) / COUNT(DISTINCT records attempted)</code></td>
+<td>campaign &times; list</td>
+<td><span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>Conversion Rate</strong></td>
+<td><code>COUNT(dispositions marked conversion) / COUNT(contacts) &times; 100</code></td>
+<td>campaign &times; day</td>
+<td>The disposition set must mark which codes convert; otherwise refuse. <span class="b b-red">not implemented</span></td></tr>
+
+<tr><td><strong>Average Pacing Ratio</strong></td>
+<td><code>SUM(lines_dialled) / SUM(agents_available)</code> over the interval</td>
+<td>campaign &times; 15 min</td>
+<td><span class="b b-amb">partial</span></td></tr>
+
+<tr><td><strong>Dialer Abandon Rate</strong></td>
+<td><code>COUNT(answered by a person but no agent connected within the legal window) / COUNT(answered by a person) &times; 100</code></td>
+<td>campaign &times; day</td>
+<td><strong>This is a compliance figure with a legal threshold in several markets.</strong> It is <em>not</em> the queue abandon rate and must never share a column with it. Window and threshold configurable per market. <span class="b b-red">not implemented</span></td></tr>
+</table>
+
+<h3>3.3 Derivation rules that apply to every metric</h3>
+
+<table>
+<tr><th>Rule</th><th>Why</th></tr>
+<tr><td><code>talk_seconds = GREATEST(billsec - hold_time, 0)</code>, and where the event stream gives explicit connect and disconnect events, <strong>those win over the arithmetic</strong></td><td>The subtraction is a migration convenience. Events are the truth once RPT-4 lands</td></tr>
+<tr><td><strong>Percentages are never averaged.</strong> Aggregating an interval to a day re-sums numerator and denominator</td><td>Averaging percentages is how a service-level tile drifts from the report beneath it. The product has already fixed this once, in the SL tile</td></tr>
+<tr><td><strong>A zero denominator renders "—", never 0%</strong></td><td>0% and "nothing happened" are different facts and a supervisor acts differently on each</td></tr>
+<tr><td><strong>Every interval is closed before it is reported.</strong> The current partial interval is labelled as partial</td><td>Otherwise the newest bar always looks like a collapse</td></tr>
+<tr><td><strong>Time zone is the company's, and is named on screen</strong></td><td>Already done in the agent-day rows — "days are cut at midnight in Asia/Kolkata (company)". Keep it everywhere</td></tr>
+<tr><td><strong>A late event recomputes its interval</strong>, and the rollup records the last event it saw</td><td>So "is this number current?" is answerable</td></tr>
+<tr><td><strong>Every metric carries its component breakdown on hover</strong> — AHT shows talk, hold and wrap separately</td><td>It is the cheapest defence against a disputed number</td></tr>
+</table>
+
+<h3>3.4 Where the definitions live, and the rule that stops drift</h3>
+
+<p>The 26 published definitions already exist in <code>src/lib/kpi-definitions.ts</code> and are rendered by
+<code>kpi-definitions-panel.tsx</code>. That file becomes the <strong>rendering</strong> of the semantic layer,
+not a separate list.</p>
+
+<ul>
+<li>Each definition gains three fields: <code>formula_id</code> (the one implementation that computes it),
+<code>state</code> (live / partial / not built), and <code>caveat</code> (the sentence shown next to the number,
+e.g. "excludes wrap-up, which the platform does not record yet").</li>
+<li><strong>The panel becomes reachable from every screen that shows a metric</strong>, not only the Reports
+tab. 2.2 happened because the definition and the number were two menus apart.</li>
+<li><strong>A build-time check fails if a metric is rendered with no <code>formula_id</code>, or if two
+implementations claim the same <code>formula_id</code>.</strong> This is the automated form of "one definition,
+used everywhere", and it is the test for RPT-8.</li>
+</ul>
+
+<h2 id="s4">4. Part A2 — The event catalogue</h2>
+
+<p>Every producer — the switch, the queues, the dialler, the AI services, the CRM connectors, SMS — writes
+into one append-only stream. The reporting team owns this contract; the CRM and AI teams build against it.</p>
+
+<h3>4.1 The envelope</h3>
+<pre>{
+  "event_id":       "uuid",          // unique; the idempotency key
+  "event_type":     "queue.offered", // from the catalogue below
+  "schema_version": 1,               // monotonic per event_type
+  "occurred_at":    "2026-09-21T09:14:22.318+05:30",  // emitting host clock, with offset
+  "recorded_at":    "2026-09-21T09:14:22.512Z",       // set by the collector
+  "tenant_uuid":    "…",             // FROM THE VERIFIED SESSION. Never a client header
+  "interaction_id": "…",             // allocated once, at first touch, carried everywhere
+  "actor":   { "kind": "agent|ai|caller|system", "id": "1000", "display": "…" },
+  "producer":{ "service": "fs-xml-api", "build": "…" },
+  "payload": { … }                   // type-specific, versioned
+}</pre>
+
+<div class="callout warn">
+<p><strong>Three rules that are not negotiable.</strong></p>
+<ul>
+<li><strong><code>interaction_id</code> is allocated once, at the first touch, and carried everywhere.</strong>
+A call that arrives on a DID, passes an IVR, waits in a queue, is answered by an agent, is transferred, and is
+logged to HubSpot is <strong>one</strong> <code>interaction_id</code> with six producers. Today it is six
+unrelated records, which is why Transfer Rate and FCR cannot be computed at all.</li>
+<li><strong>Events are facts, never state.</strong> No event is ever updated. A correction is a new event.</li>
+<li><strong>Idempotent on <code>event_id</code>.</strong> Replaying the stream must change no count. This is the
+test for RPT-4.</li>
+</ul>
+</div>
+
+<h3>4.2 The types</h3>
+
+<table>
+<tr><th>Event type</th><th>Payload (beyond the envelope)</th><th>Feeds</th></tr>
+<tr><td><code>interaction.started</code></td><td><code>direction</code>, <code>channel</code> (voice/sms/chat), <code>from</code>, <code>to</code>, <code>did</code>, <code>contact_uuid</code></td><td>everything</td></tr>
+<tr><td><code>ivr.entered</code> / <code>ivr.exited</code></td><td><code>flow_id</code>, <code>node_id</code>, <code>digits</code>, <code>exit_reason</code></td><td>Flow Performance</td></tr>
+<tr><td><code>queue.offered</code></td><td><code>queue_id</code>, <code>queue_name</code>, <code>required_skills</code>, <code>priority</code>, <code>sl_target_seconds</code>, <code>short_abandon_seconds</code></td><td>Offered, SL, Abandon</td></tr>
+<tr><td><code>queue.agent_ringing</code></td><td><code>agent_id</code>, <code>attempt_no</code></td><td>ring-time analysis</td></tr>
+<tr><td><code>queue.answered</code></td><td><code>agent_id</code>, <code>wait_seconds</code></td><td>Answered, ASA, SL</td></tr>
+<tr><td><code>queue.abandoned</code></td><td><code>wait_seconds</code>, <code>is_short</code></td><td>Abandon Rate</td></tr>
+<tr><td><code>queue.flow_out</code></td><td><code>reason</code>, <code>destination</code></td><td>excluded from abandons and SL</td></tr>
+<tr><td><code>interaction.agent_connected</code></td><td><code>agent_id</code>, <code>route_type</code>, <code>route_name</code></td><td>Handled, <strong>Transfer Rate</strong> (more than one per interaction)</td></tr>
+<tr><td><code>interaction.held</code> / <code>interaction.resumed</code></td><td>—</td><td>Hold Time</td></tr>
+<tr><td><code>interaction.transferred</code></td><td><code>from_agent</code>, <code>to_target</code>, <code>type</code> (blind/attended)</td><td>Transfer Rate</td></tr>
+<tr><td><code>interaction.ended</code></td><td><code>hangup_cause</code>, <code>by</code> (caller/agent/system), <code>talk_seconds</code>, <code>hold_seconds</code>, <code>bill_seconds</code></td><td>AHT, talk, cost</td></tr>
+<tr><td><code>wrapup.started</code> / <code>wrapup.ended</code></td><td><code>agent_id</code></td><td><strong>ACW, Occupancy.</strong> Owned by the switch lane; nothing works until it emits</td></tr>
+<tr><td><code>disposition.recorded</code></td><td><code>code</code>, <code>is_right_party</code>, <code>is_conversion</code>, <code>agent_id</code></td><td>RPC, Conversion Rate</td></tr>
+<tr><td><code>agent.state_changed</code></td><td><code>from</code>, <code>to</code> (signed-out / available / on-call / wrap / break:&lt;reason&gt; / training / meeting), <code>reason</code></td><td>Occupancy, <strong>Utilization</strong>, Adherence, Idle</td></tr>
+<tr><td><code>campaign.attempted</code></td><td><code>campaign_id</code>, <code>list_id</code>, <code>record_id</code>, <code>attempt_no</code></td><td>Attempts per Record, List Penetration</td></tr>
+<tr><td><code>campaign.answered</code></td><td><code>detected</code> (human/machine/unknown), <code>agent_connected_ms</code></td><td>Contact Rate, Connect Rate, <strong>Dialer Abandon Rate</strong></td></tr>
+<tr><td><code>quality.measured</code></td><td><code>mos</code>, <code>jitter_ms</code>, <code>packet_loss_pct</code>, <code>rtp_packets</code></td><td>Call quality reporting</td></tr>
+<tr><td><code>recording.available</code> / <code>transcript.available</code></td><td><code>uri</code>, <code>duration</code></td><td>QM, speech analytics, <strong>and a public webhook trigger</strong></td></tr>
+<tr><td><code>crm.write_attempted</code> / <code>crm.write_result</code></td><td><code>provider</code>, <code>object</code>, <code>external_id</code>, <code>status</code>, <code>error</code></td><td>CRM write audit, integration health</td></tr>
+</table>
+
+<p class="ev"><strong>Producer ownership:</strong> the switch lane owns <code>ivr.*</code>, <code>queue.*</code>,
+<code>interaction.*</code>, <code>wrapup.*</code> and <code>quality.*</code>; the dialler lane owns
+<code>campaign.*</code> and <code>disposition.*</code>; the contact-centre lane owns
+<code>agent.state_changed</code>; the CRM team owns <code>crm.*</code>; the AI team owns its own
+<code>ai.*</code> types. <strong>The reporting team owns the envelope, the registry and the versioning rule,
+and no producer may add a type without registering it.</strong></p>
+
+<h2 id="s5">5. Part A3 — The reporting store</h2>
+
+<div class="callout amber">
+<p><strong>One database, with <code>tenant_uuid</code> as a column</strong> — not 83 databases. This is a
+deliberate departure from the platform's existing shape and needs the owner's decision (handover pack,
+question 4). Two reasons, either sufficient: today <strong>no cross-tenant query is possible at all</strong>,
+so a multi-site customer cannot get a combined report; and a month of aggregation is a heavy scan that would
+otherwise run on the same MySQL instance, on the same box, as the live telephony.</p>
+<p><strong>Isolation moves from the database boundary into the query layer, and is therefore proved by an
+automated test that runs on every pull request</strong> — with a positive control. That test is not optional;
+it is what replaces the wall that was removed.</p>
+</div>
+
+<h3>5.1 Tables</h3>
+
+<pre>fact_interaction                        -- one row per interaction per routing target
+  interaction_id      uuid    NOT NULL
+  tenant_uuid         uuid    NOT NULL        -- every index leads with this
+  leg_seq             int     NOT NULL        -- 1..n for transfers; PK (interaction_id, leg_seq)
+  channel             enum(voice,sms,chat)
+  direction           enum(INBOUND,OUTBOUND,INTERNAL)
+  route_type          enum(QUEUE,DEPARTMENT,EXTENSION,IVR,CAMPAIGN,VOICEMAIL,CONFERENCE,PHONE,UNKNOWN)
+  route_id            uuid NULL
+  route_name          varchar(190) NULL
+  agent_id            varchar(64)  NULL       -- extension today; a stable person id after RPT-3
+  agent_attributed_by enum(queue_event,merge,unknown)   -- HOW we know. See 5.4
+  did                 varchar(32)  NULL
+  contact_uuid        uuid NULL
+  campaign_id         uuid NULL
+  list_id             uuid NULL
+  record_id           uuid NULL
+  offered_at          datetime(3) NOT NULL
+  answered_at         datetime(3) NULL
+  ended_at            datetime(3) NULL
+  wait_seconds        int NOT NULL DEFAULT 0
+  talk_seconds        int NOT NULL DEFAULT 0
+  hold_seconds        int NOT NULL DEFAULT 0
+  wrap_seconds        int NULL                -- NULL means NOT RECORDED, not zero
+  bill_seconds        int NOT NULL DEFAULT 0  -- billing only
+  outcome             enum(ANSWERED,ABANDONED,SHORT_ABANDONED,MISSED,VOICEMAIL,FLOW_OUT,FAILED)
+  hangup_cause        varchar(64) NULL
+  disposition_code    varchar(64) NULL
+  is_right_party      tinyint NULL
+  is_conversion       tinyint NULL
+  sl_target_seconds   int NULL                -- the target IN FORCE at the time
+  short_abandon_secs  int NULL                -- the threshold IN FORCE at the time
+  cost                decimal(12,5) NULL
+  charge              decimal(12,5) NULL
+  mos                 decimal(4,2) NULL
+  jitter_ms           int NULL
+  packet_loss_pct     decimal(5,2) NULL
+  source_event_id     uuid NOT NULL           -- last event folded in
+  updated_at          datetime(3) NOT NULL
+  PRIMARY KEY (tenant_uuid, interaction_id, leg_seq)
+  KEY (tenant_uuid, offered_at)
+  KEY (tenant_uuid, route_type, route_id, offered_at)
+  KEY (tenant_uuid, agent_id, offered_at)
+  PARTITION BY RANGE (TO_DAYS(offered_at))    -- monthly; retention drops partitions
+
+fact_agent_state                         -- one row per agent state interval
+  tenant_uuid, agent_id, state, reason, started_at, ended_at, seconds,
+  is_available_for_work  tinyint     -- drives the Occupancy denominator
+  is_paid_time           tinyint     -- drives the Utilization denominator
+  source_event_id
+  PRIMARY KEY (tenant_uuid, agent_id, started_at)
+
+dim_queue / dim_agent / dim_campaign / dim_did          -- SCD type 2: valid_from, valid_to
+metric_definition                                        -- formula_id, version, formula, state, caveat
+rollup_interval_15m   (tenant, queue, interval_start, offered, answered, abandoned,
+                        short_abandoned, flow_outs, answered_within_target,
+                        sum_wait, sum_talk, sum_hold, sum_wrap, last_event_at, is_partial)
+rollup_agent_interval (tenant, agent, interval_start, handled, sum_talk, sum_hold, sum_wrap,
+                        available_idle_secs, paid_secs, last_event_at, is_partial)
+rollup_agent_day      (tenant, agent, day, … , timezone)
+rollup_campaign_day   (tenant, campaign, day, attempts, distinct_records, answered,
+                        human_answered, agent_connected, conversions, right_party)</pre>
+
+<h3>5.2 Rules the schema encodes</h3>
+<table>
+<tr><th>Rule</th><th>Why it is a column and not a convention</th></tr>
+<tr><td><code>wrap_seconds</code> is <strong>NULL, not 0</strong>, when unrecorded</td><td>Zero is a measurement. NULL is "we did not measure". Conflating them is how occupancy became quietly wrong</td></tr>
+<tr><td><code>sl_target_seconds</code> and <code>short_abandon_secs</code> are stored <strong>per row</strong></td><td>A queue's target changes. Re-running last month's report must use last month's target, or the number changes retrospectively</td></tr>
+<tr><td><code>agent_attributed_by</code></td><td>Records <em>how</em> we know who handled it. With the attribution defect live, this column is what lets a report say "of 18 queue calls, 10 attributed from the queue event and 8 from the merge, of which the merge value is unreliable" instead of silently showing 10</td></tr>
+<tr><td><code>is_partial</code> and <code>last_event_at</code> on every rollup</td><td>Makes "is this current?" and "is this interval closed?" answerable, which the freshness rule in 3.3 requires</td></tr>
+<tr><td>Dimensions are SCD type 2</td><td>A renamed queue must not rewrite history</td></tr>
+</table>
+
+<h3>5.3 Rebuild, retention and backfill</h3>
+<ul>
+<li><strong>The store is derived and is never the system of record.</strong> <code>call_history</code> stays
+exactly where it is and the operational screens keep reading it.</li>
+<li><strong>Full rebuild from the event stream must be a routine operation</strong>, proved on one tenant. That
+is the rollback for any reporting release — not "restore a backup".</li>
+<li><strong>Retention drops partitions</strong>, and deletion is proved by reading back, never by absence of an
+error.</li>
+<li><strong>Backfill:</strong> the CDR archive still carries <code>agent_extension</code> and <code>cc_agent</code>
+on both legs, so history is recoverable. <strong>Inventory and remove the seventeen stale
+<code>call_history_bak_*</code> tables first (2.5)</strong>, or the backfill may read one. Backfilling is a
+write to live customer history and is its own owner-approved action with its own before/after row counts.</li>
+</ul>
+
+<h2 id="s6">6. Part A4 — The reporting API contract</h2>
+
+<p>Aggregation happens here. The browser renders. Where the shape allows, today's <code>/report/*</code> route
+names are preserved so screens change as little as possible; <code>report/call-queue/series</code> already
+works this way and is the model.</p>
+
+<h3>6.1 Conventions</h3>
+<table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Base</td><td><code>/api/v2/reporting/*</code>. The major version is in the path and never breaks within itself</td></tr>
+<tr><td>Tenant</td><td><strong>Never a parameter.</strong> Resolved from the verified session or token. A tenant id in a query string is rejected with 400</td></tr>
+<tr><td>Time</td><td><code>from</code> / <code>to</code> as RFC3339 with offset; <code>tz</code> names the company zone used to cut days; the response echoes both</td></tr>
+<tr><td>Paging</td><td>Cursor: <code>?limit=&amp;cursor=</code>, response carries <code>next_cursor</code>. <strong>No offset paging</strong> over fact tables</td></tr>
+<tr><td>Large ranges</td><td>202 with a <code>job_id</code>, then poll or receive a webhook. <strong>Never a truncated result presented as complete</strong></td></tr>
+<tr><td>Errors</td><td><code>{ error: { code, message, detail, trace_id } }</code>. Codes are stable strings, not prose</td></tr>
+<tr><td><strong>Honesty envelope</strong></td><td><strong>Every response carries <code>meta</code></strong> — see 6.2. This is the machine-readable form of the honesty label and it is mandatory</td></tr>
+</table>
+
+<h3>6.2 The <code>meta</code> block — mandatory on every response</h3>
+<pre>"meta": {
+  "generated_at":   "2026-09-21T09:20:00Z",
+  "data_through":   "2026-09-21T09:15:00Z",   // last closed interval
+  "is_partial":     false,                     // the range includes an open interval
+  "completeness":   "complete" | "sampled" | "degraded",
+  "row_cap_applied": null,                     // or the cap, if one was hit  <-- fixes PA-4
+  "caveats": [
+    { "metric":"occupancy", "code":"WRAP_NOT_RECORDED",
+      "text":"Excludes wrap-up time, which the platform does not record yet." },
+    { "metric":"handled",   "code":"AGENT_ATTRIBUTION_PARTIAL",
+      "text":"8 of 18 queue calls in this range could not be attributed to an agent." }
+  ],
+  "definitions": { "occupancy":"formula:occupancy@3", "sla":"formula:sla@2" }
+}</pre>
+
+<div class="callout good">
+<p><strong>Why this block is the most valuable single idea in the API.</strong> It makes honesty structural
+rather than a thing somebody remembers to add to a screen. A client that renders <code>caveats</code> cannot
+show a confident zero; an export that carries them cannot be quoted out of context; and PA-1, PA-2 and PA-4
+all become impossible to reintroduce, because the information is in the payload rather than in a developer's
+memory.</p>
+</div>
+
+<h3>6.3 Endpoints</h3>
+<table>
+<tr><th>Endpoint</th><th>Purpose</th><th>Key parameters</th></tr>
+<tr><td><code>GET /metrics/catalog</code></td><td>The metric dictionary as data — id, name, formula, state, caveat</td><td>—</td></tr>
+<tr><td><code>POST /query</code></td><td><strong>The one general endpoint.</strong> Metrics &times; dimensions &times; filters &times; grain</td><td><code>metrics[]</code>, <code>dimensions[]</code>, <code>filters[]</code>, <code>grain</code> (15m/hour/day/week/month), <code>from</code>, <code>to</code>, <code>tz</code></td></tr>
+<tr><td><code>GET /queues/summary</code></td><td>Offered, answered, abandoned, SL, ASA, AHT per queue</td><td><code>queue_ids[]</code></td></tr>
+<tr><td><code>GET /queues/series</code></td><td>SL, abandon and ASA by interval — <em>already exists server-side; keep it</em></td><td><code>grain</code></td></tr>
+<tr><td><code>GET /agents/summary</code></td><td>Handled, talk, hold, wrap, occupancy, utilisation, idle</td><td><code>agent_ids[]</code>, <code>team_id</code></td></tr>
+<tr><td><code>GET /agents/state-timeline</code></td><td>The day as intervals — the source for adherence and for the agent drill-down</td><td><code>agent_id</code>, <code>day</code></td></tr>
+<tr><td><code>GET /interactions</code></td><td>The interaction list behind any number — <strong>every aggregate must be drillable to this</strong></td><td>every filter, cursor</td></tr>
+<tr><td><code>GET /interactions/{id}</code></td><td>One interaction with its full event timeline</td><td>—</td></tr>
+<tr><td><code>GET /campaigns/summary</code></td><td>Attempts, contact, connect, RPC, penetration, conversion, pacing, dialler abandon</td><td><code>campaign_ids[]</code></td></tr>
+<tr><td><code>GET /quality/summary</code></td><td>MOS, jitter, packet loss distributions</td><td><code>route_type</code>, <code>did</code></td></tr>
+<tr><td><code>POST /exports</code> / <code>GET /exports/{job_id}</code></td><td>Asynchronous CSV / XLSX. <strong>Shares the public API's auth and rate limits</strong></td><td><code>format</code>, the same query body</td></tr>
+<tr><td><code>GET|POST /schedules</code></td><td>Scheduled delivery. <strong>Must refuse honestly on a tenant whose table is missing</strong> — 25 of 83 have it</td><td>—</td></tr>
+</table>
+
+<h3>6.4 Access control</h3>
+<table>
+<tr><th>Role</th><th>Sees</th></tr>
+<tr><td>Agent</td><td>Only their own rows, on every endpoint</td></tr>
+<tr><td>Supervisor</td><td>Their teams only. <code>team_id</code> is resolved server-side from the session, <strong>never accepted from the client</strong></td></tr>
+<tr><td>Admin</td><td>The whole tenant</td></tr>
+<tr><td>Recordings and transcripts</td><td>Follow the existing recording-access rules. <strong>This specification must not contradict that lane</strong></td></tr>
+</table>
+<p>The test, with its control: a supervisor of team A requesting team B is refused; the same supervisor
+requesting their own team receives rows; an admin receives both.</p>
+
+<h2 id="s7">7. Part A5 — Real-time architecture</h2>
+
+<p>The wallboard and the live monitoring screens are a subsystem, not a screen, and the handover pack did not
+specify them. Two socket services already run in production — <code>socket-api</code> and
+<code>socket-presence-api</code> — so this is an extension of something real.</p>
+
+<h3>7.1 The separation that matters</h3>
+<table>
+<tr><th></th><th>Live</th><th>Historical</th></tr>
+<tr><td>Question</td><td>What is happening <em>right now</em>?</td><td>What happened over a period?</td></tr>
+<tr><td>Source</td><td>Socket feed, in-memory per tenant</td><td>The reporting store</td></tr>
+<tr><td>Lag budget</td><td><strong>&lt; 2 s</strong> p95 from switch event to pixel</td><td>&lt; 3 s p95 query</td></tr>
+<tr><td>Truth on conflict</td><td>—</td><td><strong>Historical wins.</strong> Live is an estimate</td></tr>
+</table>
+
+<div class="callout warn">
+<p><strong>The rule that prevents the worst class of bug here:</strong> a live tile and a historical report will
+disagree, because one counts an open interval and the other does not. <strong>They must never be presented as
+the same number.</strong> A live tile is labelled "now" and carries its own as-at time; a historical figure is
+labelled with its range and its <code>data_through</code>. When a screen shows both, it shows both labels.</p>
+</div>
+
+<h3>7.2 Shape</h3>
+<pre>  switch / queues / dialler  --events-->  event collector  --+--> reporting store (historical)
+                                                             |
+                                                             +--> live projector (in-memory, per tenant)
+                                                                        |
+                                                            socket-api  |  rooms: tenant:{uuid}
+                                                                        |         queue:{uuid}
+                                                                        v         agent:{id}
+                                                          browser clients (wallboard, monitoring,
+                                                                           performance live tiles)</pre>
+
+<h3>7.3 Client contract</h3>
+<table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Subscription</td><td>Client joins rooms it is <strong>authorised</strong> for. Room membership is decided server-side from the session — an agent may join <code>agent:self</code> only</td></tr>
+<tr><td>First frame</td><td>On join the server sends a <strong>full snapshot</strong>, then deltas. A client never assembles state from deltas alone</td></tr>
+<tr><td>Sequencing</td><td>Every message carries a per-room <code>seq</code>. A gap triggers a re-snapshot, not a guess</td></tr>
+<tr><td>Reconnect</td><td>Exponential back-off with jitter; on reconnect, re-snapshot</td></tr>
+<tr><td>Back-pressure</td><td>The server coalesces: at most one update per room per <strong>250 ms</strong>. A wallboard on a hundred-queue tenant must not receive a hundred messages a second</td></tr>
+<tr><td><strong>Staleness</strong></td><td>If no message arrives for <strong>10 s</strong>, the client <strong>greys the tiles and shows "not live"</strong>. It must never display a frozen number as current. This is the real-time form of the honesty rule</td></tr>
+<tr><td>Fan-out limit</td><td>Tested to <strong>200 concurrent supervisors per tenant</strong> (test L6 in section 13)</td></tr>
+</table>
+
+<h3>7.4 Live payloads</h3>
+<pre>queue.live    { queue_id, waiting, longest_wait_s, agents_available, agents_on_call,
+                agents_wrap, sl_today_pct, abandoned_today, as_at }
+agent.live    { agent_id, state, state_since, on_call, queue_or_campaign, caller_id, as_at }
+tenant.live   { calls_active, calls_waiting, agents_online, longest_wait_s, as_at }</pre>
+<p><code>as_at</code> on every payload is what the client renders next to the number, and what the staleness
+rule compares against.</p>
+
+<h2 id="s8">8. Part A6 — The eleven performance tabs, specified</h2>
+
+<p>For each: what it is for, what it shows, its source after the rebuild, and what must change. <strong>RPT-0
+applies to all eleven</strong> — none of them may render a figure without the <code>meta</code> block from 6.2.</p>
+
+<table>
+<tr><th style="width:13%">Tab</th><th style="width:26%">Purpose and contents</th><th style="width:16%">Source after rebuild</th><th>Required changes</th></tr>
+
+<tr><td><strong>Queues overview</strong></td><td>Every queue, live: waiting, longest wait, agents by state, SL today, abandon today</td><td>Live projector</td><td>Staleness rule (7.3). Remove the silent 200 cap or disclose it</td></tr>
+
+<tr><td><strong>Queues Activity</strong><br><span class="ev">546 lines</span></td><td>One queue in depth: interval series, agents on it, callbacks waiting, abandon buckets</td><td>Live + <code>/queues/series</code></td><td>Keeps its sampling notice — <strong>it is the only tab that has one.</strong> Add the <code>meta</code> caveats</td></tr>
+
+<tr><td><strong>Agents</strong><br><span class="ev">380 lines</span></td><td>Roster with live status, time in state, duty, queue/campaign, caller ID, utilisation, per-range stats</td><td>Live + <code>/agents/summary</code></td><td><strong>PA-2: fix or rename "Utilization".</strong> <strong>PA-1: render the failure message.</strong> Add occupancy, talk, hold, wrap as distinct columns rather than one opaque figure</td></tr>
+
+<tr><td><strong>Interactions</strong><br><span class="ev">54 lines</span></td><td>Volume and handling across the range</td><td><code>/query</code></td><td>Smallest tab; becomes a thin renderer over <code>/query</code></td></tr>
+
+<tr><td><strong>Live Interactions</strong><br><span class="ev">103 lines</span></td><td>What is on the phone right now, with call path</td><td>Live projector</td><td>Staleness rule. Barge/whisper/monitor actions must be permission-checked server-side</td></tr>
+
+<tr><td><strong>Campaign Activity</strong><br><span class="ev">410 lines</span></td><td>Dialler campaigns: pacing, attempts, connects, agents</td><td>Live + <code>/campaigns/summary</code></td><td>Add the six unimplemented outbound metrics from 3.2, <strong>including Dialer Abandon Rate, which is a compliance figure and must be visually separate from queue abandon</strong></td></tr>
+
+<tr><td><strong>Flows</strong><br><span class="ev">127 lines</span></td><td>IVR flows: entries, handling, in-flow abandons</td><td><code>/query</code> with <code>ivr.*</code> events</td><td>Node-level drop-off, which the event catalogue now makes possible. Disclose or remove the 200 cap</td></tr>
+
+<tr><td><strong>Callbacks</strong><br><span class="ev">227 lines</span></td><td>Scheduled callbacks and voicemails as work items</td><td><code>/query</code></td><td>Disclose or remove the two 200 caps. Add age and SLA breach on the queue of callbacks</td></tr>
+
+<tr><td><strong>Dashboards</strong><br><span class="ev">129 lines</span></td><td>Composed KPI tiles</td><td>Live + <code>/query</code></td><td>Every tile links to its definition (3.4) and to the interaction list behind it</td></tr>
+
+<tr><td><strong>Speech &amp; Text</strong><br><span class="ev">246 lines</span></td><td>Sentiment, topics, keywords</td><td><code>/query</code> + AI daily rollups</td><td><strong>Keep its honest note verbatim</strong> — "Human-agent call sentiment isn't aggregated yet". Remove it only when an auditor confirms aggregation, and in a separate change from the fix</td></tr>
+
+<tr><td><strong>Reports</strong><br><span class="ev">577 lines</span></td><td>The 26-report catalog</td><td><code>/query</code> and the named endpoints</td><td>Move all 17 browser-computed reports onto the server, one at a time, each with the before/after control in the handover pack</td></tr>
+</table>
+
+<h3>8.1 Two cross-cutting requirements for all eleven</h3>
+<ul>
+<li><strong>Drill-down is universal.</strong> Every aggregate on every tab opens the interaction list that
+produced it, via <code>GET /interactions</code> with the same filters. A number a supervisor cannot open is a
+number they cannot defend.</li>
+<li><strong>The definitions panel is reachable from every tab</strong>, anchored to the metric under the
+cursor. PA-2 existed because the definition was two menus from the number.</li>
+</ul>
+
+<h3>8.2 Reporting build items added by this specification</h3>
+<p>These extend, and do not replace, R1–R15 in the handover pack.</p>
+<table>
+<tr><th>ID</th><th>Pri</th><th>Item</th><th>Test and control</th></tr>
+<tr><td><strong>RPT-0</strong></td><td><span class="b b-red">P0</span></td><td><strong>Surface report failure on the performance module</strong> (PA-1). Two fields and an existing component</td><td>With the agent report forced to fail, the screen says so. <strong>Control:</strong> with it working, the numbers appear and no message shows</td></tr>
+<tr><td><strong>RPT-2b</strong></td><td><span class="b b-red">P0</span></td><td><strong>Fix or rename "Utilization"</strong> (PA-2). Renaming to "On a call now" is the smaller change and the recommendation</td><td>The column matches its published definition, or no longer claims to be that metric. <strong>Control:</strong> the published definition and the rendered value agree for one agent across a full shift</td></tr>
+<tr><td><strong>RPT-2c</strong></td><td><span class="b b-amb">P1</span></td><td><strong>Reconcile all 26 published definitions with implementations</strong> (PA-3): implement, or mark the definition as not produced</td><td>A build-time check fails when a metric is rendered with no <code>formula_id</code>. <strong>Control:</strong> an implemented metric passes it</td></tr>
+<tr><td><strong>RPT-2d</strong></td><td><span class="b b-amb">P1</span></td><td><strong>Disclose every row cap</strong> via <code>meta.row_cap_applied</code> (PA-4)</td><td>A tenant seeded past a cap shows the notice. <strong>Control:</strong> a small tenant shows none</td></tr>
+<tr><td><strong>RPT-5b</strong></td><td><span class="b b-red">P0</span></td><td><strong>Inventory and remove the 17 stale <code>call_history_bak_*</code> tables</strong> (PA-5), with the owner's approval, before any backfill</td><td>Row counts recorded before removal; backup taken. <strong>Control:</strong> the live table is untouched and its count is unchanged</td></tr>
+<tr><td><strong>RPT-16</strong></td><td><span class="b b-amb">P1</span></td><td><strong>Real-time subsystem</strong> to section 7, including the staleness rule</td><td>Cutting the socket greys the tiles within 10 s. <strong>Control:</strong> restoring it re-snapshots and they return</td></tr>
+<tr><td><strong>RPT-17</strong></td><td><span class="b b-amb">P1</span></td><td><strong>Universal drill-down</strong> (8.1)</td><td>Every aggregate opens the list that produced it, and the list's count equals the aggregate. <strong>Control:</strong> a filtered aggregate opens a correspondingly filtered list</td></tr>
+</table>
+
+<h2 id="s9">9. Part B1 — The CRM adapter interface and canonical model</h2>
+
+<p>Seven connectors exist and four more run as separate services. Without one interface, an eighth CRM means
+another bespoke service — which is how there came to be three that live on one disk.</p>
+
+<h3>9.1 The interface every connector implements</h3>
+<pre>interface CrmAdapter {
+  readonly provider: string;                  // "hubspot" | "zoho" | …
+  readonly capabilities: Capability[];        // DECLARED, not assumed - drives the honesty labels
+
+  // Connection
+  authUrl(ctx, redirectUri): string;
+  exchangeCode(ctx, code): Promise&lt;TokenSet&gt;;
+  refresh(ctx, tokens): Promise&lt;TokenSet&gt;;
+  revoke(ctx, tokens): Promise&lt;void&gt;;
+  health(ctx): Promise&lt;Health&gt;;               // connected, last sync, last error, token expiry
+
+  // Contacts
+  findByPhone(ctx, e164): Promise&lt;Contact[]&gt;;  // screen-pop
+  getContact(ctx, externalId): Promise&lt;Contact&gt;;
+  upsertContact(ctx, contact, idempotencyKey): Promise&lt;Contact&gt;;
+  searchContacts(ctx, query, cursor): Promise&lt;Page&lt;Contact&gt;&gt;;
+
+  // Activity
+  logCall(ctx, call: CallActivity, idempotencyKey): Promise&lt;ExternalRef&gt;;
+  attachRecording?(ctx, ref, recording): Promise&lt;void&gt;;
+  attachTranscript?(ctx, ref, transcript): Promise&lt;void&gt;;
+
+  // Inbound
+  verifyWebhook(ctx, headers, rawBody): boolean;   // MANDATORY. No adapter may return true blindly
+  parseWebhook(ctx, rawBody): CrmEvent[];
+}
+
+type Capability =
+  | "contacts.read" | "contacts.write" | "contacts.delete"
+  | "calls.log" | "calls.recording" | "calls.transcript"
+  | "clickToCall" | "screenPop" | "twoWaySync" | "customFields";</pre>
+
+<div class="callout good">
+<p><strong><code>capabilities</code> is the mechanism that keeps the screens honest.</strong> The integration
+list renders what the adapter declares. HubSpot declares <code>calls.recording</code>; Zoho does not; so the
+Zoho screen does not offer to attach a recording, and nobody has to remember to hide it. This replaces the
+hand-maintained <code>comingSoon</code> flag, which currently covers fourteen named systems of which seven have
+a connector.</p>
+</div>
+
+<h3>9.2 The canonical model</h3>
+<pre>Contact      { id, externalId, provider, firstName, lastName, company, title,
+               phones:[{e164, raw, type, primary}], emails:[{address,type,primary}],
+               ownerExternalId, tags[], custom:{}, updatedAt, sourceOfTruth }
+
+CallActivity { interactionId,            // ties the CRM record back to the event stream
+               direction, startedAt, endedAt, talkSeconds, outcome,
+               agent:{id,name,email}, contactExternalId, dealExternalId?,
+               did, callerNumber, recordingUrl?, transcriptUrl?,
+               notes?, dispositionCode? }</pre>
+<p><strong><code>interactionId</code> on every CRM write is what makes "this call in the CRM" and "this call in
+the report" the same call.</strong> Without it, the two systems can never be reconciled and a disputed call log
+cannot be traced.</p>
+
+<h3>9.3 Field mapping and matching</h3>
+<table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Phone matching</td><td>Normalise to <strong>E.164</strong>, then match on the <strong>last 9 digits</strong> as a fallback. The browser extension already uses last-10 matching; <strong>one rule, written once, shared</strong> — not two</td></tr>
+<tr><td>Multiple matches</td><td>Return all, ranked by last activity. <strong>Never silently pick one</strong> — the screen-pop asks</td></tr>
+<tr><td>No match</td><td>Offer to create. Never create silently on an inbound call</td></tr>
+<tr><td>Deduplication</td><td>Per provider, declared. Zoho's dedupe was restored on 19 September and needs its own test</td></tr>
+<tr><td>Custom fields</td><td>A per-tenant mapping table, validated against the provider's schema at save time, not at write time</td></tr>
+<tr><td>Source of truth</td><td><strong>Per field, per tenant.</strong> Default: the CRM wins for contact identity, the platform wins for call activity</td></tr>
+</table>
+
+<h2 id="s10">10. Part B2 — Sync architecture</h2>
+
+<table>
+<tr><th>Path</th><th>Mechanism</th><th>Rules</th></tr>
+<tr><td><strong>Platform &rarr; CRM</strong> (call logs)</td><td>Queued, asynchronous, at-least-once with an idempotency key</td><td><strong>Never on the call path.</strong> A CRM outage must not block or delay a phone call. The existing circuit breaker opens; writes queue and replay</td></tr>
+<tr><td><strong>CRM &rarr; platform</strong> (contact changes)</td><td>Webhook where supported, polling where not</td><td>Signature verified. Zoho webhooks require periodic renewal — that job exists and must be monitored, not merely present</td></tr>
+<tr><td><strong>Screen-pop</strong></td><td>Synchronous, <strong>hard 800 ms budget</strong></td><td>On timeout the pop shows the number alone rather than delaying the ring</td></tr>
+</table>
+
+<h4>Retry, idempotency and failure</h4>
+<ul>
+<li><strong>Idempotency key = <code>{tenant}:{interactionId}:{operation}</code>.</strong> A replayed write must
+not create a second call log. This is the test for the write path.</li>
+<li>Back-off 1 s, 5 s, 30 s, 5 m, 30 m, 2 h, then dead-letter. <strong>Per-provider rate limits are respected,
+and a 429 from a provider is not an error</strong> — it is a scheduling instruction.</li>
+<li><strong>Dead-lettered writes are visible to the customer on the integration health screen, with a replay
+action.</strong> A silently failed CRM write is the defect customers discover weeks later.</li>
+<li>Every attempt and result emits <code>crm.write_attempted</code> / <code>crm.write_result</code> into the
+event stream, which is what feeds the write audit and integration health.</li>
+</ul>
+
+<h2 id="s11">11. Part B3 — The public API and webhook catalogue</h2>
+
+<p>One outward surface. The browser extension, Zapier, partners and the reporting exports all use it. Building
+a second one is the failure mode this section exists to prevent.</p>
+
+<h3>11.1 Authentication</h3>
+<table>
+<tr><th>Client</th><th>Mechanism</th></tr>
+<tr><td>Zapier and partner apps</td><td>OAuth 2.0 authorisation code + PKCE, <strong>per tenant</strong>, scoped, refresh-token rotation. <strong>A per-tenant client secret is mandatory</strong> — the opposite of the fixed shared string currently live on the site</td></tr>
+<tr><td>Server-to-server</td><td>API keys, scoped, rotatable, <strong>shown once</strong>, last-used timestamp recorded</td></tr>
+<tr><td>Browser extension</td><td>OAuth device / PKCE. <strong>No privileged path.</strong> The extension is an ordinary client</td></tr>
+</table>
+<p><strong>Scopes:</strong> <code>calls:read</code>, <code>calls:write</code>, <code>contacts:read</code>,
+<code>contacts:write</code>, <code>messages:read</code>, <code>messages:write</code>,
+<code>reports:read</code>, <code>recordings:read</code>, <code>webhooks:manage</code>. Least privilege is the
+default and the consent screen names each in plain English.</p>
+
+<h3>11.2 Actions</h3>
+<table>
+<tr><th>Endpoint</th><th>Scope</th><th>Notes</th></tr>
+<tr><td><code>POST /v1/calls</code></td><td><code>calls:write</code></td><td>Click-to-call. Returns <code>interaction_id</code></td></tr>
+<tr><td><code>GET /v1/calls</code>, <code>GET /v1/calls/{id}</code></td><td><code>calls:read</code></td><td>Cursor-paged</td></tr>
+<tr><td><code>GET /v1/calls/{id}/recording</code></td><td><code>recordings:read</code></td><td><strong>Short-lived signed URL</strong>, never a permanent link</td></tr>
+<tr><td><code>POST /v1/messages</code></td><td><code>messages:write</code></td><td>SMS</td></tr>
+<tr><td><code>GET|POST /v1/contacts</code></td><td><code>contacts:*</code></td><td></td></tr>
+<tr><td><code>POST /v1/reports/query</code></td><td><code>reports:read</code></td><td><strong>The same body as the internal <code>/query</code></strong>, so there is one query language</td></tr>
+<tr><td><code>POST|GET|DELETE /v1/webhooks</code></td><td><code>webhooks:manage</code></td><td>Subscription management</td></tr>
+</table>
+
+<h3>11.3 Webhook triggers</h3>
+<table>
+<tr><th>Event</th><th>Payload highlights</th></tr>
+<tr><td><code>call.started</code> / <code>call.answered</code> / <code>call.ended</code></td><td><code>interaction_id</code>, direction, from, to, did, agent, durations, outcome</td></tr>
+<tr><td><code>call.missed</code> / <code>voicemail.received</code></td><td>+ voicemail URL</td></tr>
+<tr><td><code>recording.ready</code> / <code>transcript.ready</code></td><td>signed URL, duration</td></tr>
+<tr><td><code>message.received</code> / <code>message.delivered</code></td><td>from, to, body, segments</td></tr>
+<tr><td><code>contact.created</code> / <code>contact.updated</code></td><td>canonical contact</td></tr>
+<tr><td><code>agent.state_changed</code></td><td>agent, state, since</td></tr>
+</table>
+
+<h4>Delivery guarantees</h4>
+<ul>
+<li><strong>Signed</strong> — HMAC-SHA256 over the raw body with a per-subscription secret, plus a timestamp
+header and a five-minute replay window.</li>
+<li><strong>At-least-once</strong>, with <code>event_id</code> for the consumer to deduplicate.</li>
+<li>Retries 1 s → 2 h with jitter, then dead-letter; <strong>the subscription auto-disables after 24 hours of
+total failure and the customer is told</strong>.</li>
+<li><strong>Delivery log visible to the customer, with replay.</strong></li>
+<li><strong>Ordering is not guaranteed.</strong> Say so in the documentation rather than implying it.</li>
+</ul>
+
+<h3>11.4 Rate limits</h3>
+<table>
+<tr><th>Tier</th><th>Limit</th><th>Behaviour</th></tr>
+<tr><td>Per API key</td><td>60 req/min burst, 1,000 req/hour sustained (tunable per plan)</td><td><code>429</code> + <code>Retry-After</code> + <code>X-RateLimit-*</code></td></tr>
+<tr><td>Per tenant, across keys</td><td>3&times; a single key</td><td>Same</td></tr>
+<tr><td>Reports</td><td>Concurrency 2 per tenant; larger ranges go asynchronous</td><td><code>202</code> + <code>job_id</code></td></tr>
+</table>
+<p><strong>There is no read replica on this platform and the database shares a box with FreeSWITCH.</strong>
+Rate limits are therefore a safety measure for live calls, not a commercial lever, and they ship from day one.</p>
+
+<h2 id="s12">12. Part B4 — The browser extension</h2>
+
+<p>It exists, it is published, it is version 2.4.0, it recognises 47 CRMs — and its source is in neither
+repository. Recovering it comes first; this is what it must become.</p>
+
+<table>
+<tr><th>Concern</th><th>Requirement</th></tr>
+<tr><td>Permissions</td><td>Move from <code>&lt;all_urls&gt;</code> to <strong><code>activeTab</code> plus per-site opt-in</strong>, with the CRM host list as optional host permissions the user grants per CRM. This is the change the store review will ask for</td></tr>
+<tr><td>Origin</td><td>The dialler origin is currently overridable from <code>chrome.storage.sync</code>. <strong>Pin it to a built-in allow-list</strong>; anything else requires an explicit confirmation. An attacker who can write sync storage must not be able to redirect the dialler</td></tr>
+<tr><td>Auth</td><td>OAuth PKCE against the public API. <strong>No credential is ever stored in the extension</strong>; tokens live in <code>chrome.storage.session</code> and are refreshed</td></tr>
+<tr><td>Content script</td><td>Read-only number detection. It <strong>must not exfiltrate page content</strong> — only the detected number, on user action. The audit of what it currently reads is an open item</td></tr>
+<tr><td>Messaging</td><td>Typed messages between content script, service worker and the dialler window; <strong>origin-checked on both ends</strong></td></tr>
+<tr><td>Distribution</td><td><strong>Chrome Web Store</strong> so updates reach existing installs, then Edge. The zip stays only for enterprise policy deployment, and the two are labelled differently</td></tr>
+<tr><td>Versioning</td><td>The extension declares a minimum public-API version and <strong>tells the user to update</strong> rather than failing silently</td></tr>
+<tr><td>Telemetry</td><td>Opt-in, anonymous, no page content, ever</td></tr>
+</table>
+
+<h2 id="s13">13. Part C — Security, load and stress test plan</h2>
+
+<p>The handover pack listed the gates. This is the plan that passes them: the threat model, the standard to
+certify against, the named tooling, the ramp profiles, the thresholds and the sign-off.</p>
+
+<h3>13.1 The standard, and what "secure" is measured against</h3>
+<table>
+<tr><th>Item</th><th>Requirement</th></tr>
+<tr><td>Application security standard</td><td><strong>OWASP ASVS 4.0, Level 2</strong>, for the customer platform and the public API. Level 3 for the authentication, session and access-control chapters, because multi-tenant isolation is the platform's principal risk</td></tr>
+<tr><td>API</td><td><strong>OWASP API Security Top 10</strong>, with API1 (broken object-level authorisation) and API5 (broken function-level authorisation) as the priority — they are the exact shape of the CRM finding</td></tr>
+<tr><td>Browser extension</td><td>Chrome Web Store review requirements, plus a written justification for every permission</td></tr>
+<tr><td>Evidence</td><td>A requirement is met when a <strong>test</strong> proves it, with a control. A code review alone does not close an ASVS item</td></tr>
+</table>
+
+<h3>13.2 Threat model</h3>
+<p>STRIDE, scoped to the two lanes. Each threat names its test.</p>
+<table>
+<tr><th>Threat</th><th>Scenario on this platform</th><th>Mitigation</th><th>Test</th></tr>
+<tr><td><strong>Spoofing</strong></td><td>A caller claims to be another tenant by setting <code>x-tenant-company_uuid</code>. <strong>The CRM service verifies nothing and is protected only by one firewall rule</strong></td><td>Verified service token; bind services to loopback</td><td>SEC-1, SEC-2</td></tr>
+<tr><td><strong>Tampering</strong></td><td>A forged CRM webhook writes a false call log into a customer's CRM</td><td>Per-provider signature verification, replay window</td><td>SEC-6</td></tr>
+<tr><td><strong>Repudiation</strong></td><td>A customer disputes a CRM write or a report export and nothing records who did it</td><td>Write audit and export audit on the event stream</td><td>SEC-9</td></tr>
+<tr><td><strong>Information disclosure</strong></td><td>The unauthenticated contact-by-phone route returns a CRM contact to anyone. Stale bundles expose withdrawn screens and secrets. Reports leak across tenants</td><td>Token-scoped screen-pop; clean deploy; query-layer isolation</td><td>SEC-3, SEC-4, SEC-5</td></tr>
+<tr><td><strong>Denial of service</strong></td><td>A partner integration or a heavy report exhausts the connection pool and <strong>stops phone calls</strong>, because the database shares a box with FreeSWITCH</td><td>Rate limits, bounded pools, async exports, separate reporting store</td><td>LOAD-2, LOAD-5</td></tr>
+<tr><td><strong>Elevation of privilege</strong></td><td>An agent reads the whole tenant's reports; a supervisor reads another team; a colleague disconnects someone else's CRM</td><td>Server-side role resolution; D-2 enforcement on read <em>and</em> write</td><td>SEC-7, SEC-8</td></tr>
+</table>
+
+<h3>13.3 Security test cases</h3>
+<p>Every case states its control. <strong>A case whose control is not also run has not been run.</strong></p>
+<table>
+<tr><th>ID</th><th>Test</th><th>Pass</th><th>Control</th></tr>
+<tr><td><strong>SEC-1</strong></td><td>Forge <code>x-tenant-company_uuid</code> for tenant B on every externally reachable entry point, as an authenticated user of tenant A</td><td>Ignored or refused everywhere</td><td>The same requests without the forged header still succeed for tenant A</td></tr>
+<tr><td><strong>SEC-2</strong></td><td>From outside the box, attempt TCP to every application port</td><td>All closed</td><td>443 open from the same host in the same minute</td></tr>
+<tr><td><strong>SEC-3</strong></td><td>Call the screen-pop endpoint with no token, an expired token, and a token for a different call</td><td>Refused in all three</td><td>A valid token for a genuinely ringing call succeeds</td></tr>
+<tr><td><strong>SEC-4</strong></td><td>Fetch a chunk name from a withdrawn build against the live site</td><td>404</td><td>A chunk from the current build returns 200</td></tr>
+<tr><td><strong>SEC-5</strong></td><td>As tenant A, request every reporting endpoint with tenant B identifiers, in <strong>path, query and body</strong></td><td>Refused, and never 200-with-empty</td><td>The same endpoints with A's own identifiers return rows</td></tr>
+<tr><td><strong>SEC-6</strong></td><td>Replay a captured webhook; send one with a bad signature; send one outside the replay window</td><td>Refused in all three</td><td>A correctly signed, in-window webhook is accepted and processed once</td></tr>
+<tr><td><strong>SEC-7</strong></td><td>As a supervisor of team A, request team B on every agent endpoint</td><td>Refused</td><td>Their own team returns rows; an admin gets both</td></tr>
+<tr><td><strong>SEC-8</strong></td><td><strong>Run the whole CRM cross-tenant matrix twice: once for reads, once for writes</strong>, across all 105 routes, including disconnect</td><td>Refused on both</td><td>A can still read, write and disconnect its own. <strong>Reads and writes are reported separately</strong> — this is how the hole was missed before</td></tr>
+<tr><td><strong>SEC-9</strong></td><td>Perform a CRM write and a report export; inspect the audit</td><td>Who, what, when, which tenant, all present</td><td>A failed write produces a row marked failed, not an absent row</td></tr>
+<tr><td><strong>SEC-10</strong></td><td>Secret scan of source <strong>and of the built bundle</strong></td><td>Clean</td><td>A deliberately planted test secret is detected, then removed</td></tr>
+<tr><td><strong>SEC-11</strong></td><td>Token lifecycle: expiry, refresh, revoke, reuse of a revoked refresh token</td><td>Reuse refused and the family invalidated</td><td>A legitimate refresh succeeds</td></tr>
+<tr><td><strong>SEC-12</strong></td><td>Extension: attempt to redirect the dialler origin via <code>storage.sync</code></td><td>Ignored or confirmed by the user</td><td>The pinned origin still works</td></tr>
+<tr><td><strong>SEC-13</strong></td><td>Injection and traversal across the reporting query body and the CRM type parameter</td><td>Rejected with 4xx</td><td>Valid values succeed — the CRM type allow-list is the standard to match</td></tr>
+<tr><td><strong>SEC-14</strong></td><td>Retention: run deletion, then read back</td><td>Gone</td><td>Data inside the retention window is still present</td></tr>
+</table>
+<p><strong>Tooling:</strong> SAST and dependency scanning in CI on every pull request; DAST against staging;
+<strong>an independent penetration test before the public API opens to partners</strong>. SEC-1, SEC-5, SEC-7
+and SEC-8 are automated and run on every pull request — they are the regression net, not a one-off audit.</p>
+
+<h3>13.4 The load model</h3>
+<div class="callout amber">
+<p><strong>Rules of engagement.</strong> Run on staging. If a test must touch the live box, it is scheduled with
+the owner, outside business hours, with a named abort condition and somebody watching the switch.
+<strong>No load test places real outbound calls at volume</strong> — carrier charges are genuine. Use the
+switch's own loopback or a capped test route.</p>
+</div>
+
+<table>
+<tr><th>Measured today</th><th>Test target</th></tr>
+<tr><td>82 tenants; 12,008 calls in 7 days across 45; busiest six at 750–1,250 calls each</td><td><strong>10&times;</strong> the busiest tenant; <strong>3&times;</strong> total platform volume</td></tr>
+<tr><td>Busiest tenant <code>call_history</code>: ~5,800 rows</td><td>Seed one tenant to <strong>1,000,000</strong> interactions and <strong>5,000,000</strong> agent-state rows</td></tr>
+<tr><td>Agents per tenant: well under 200</td><td>Seed one tenant to <strong>500 agents and 100 queues</strong> — past every silent cap in PA-4</td></tr>
+<tr><td>Supervisors watching live: unknown</td><td><strong>200 concurrent</strong> socket clients on one tenant</td></tr>
+</table>
+
+<h4>Test data</h4>
+<p>Generated, never copied from production. Realistic distributions: a busy-hour peak at 3&times; the daily mean,
+a log-normal handle-time distribution, 10–15% abandons, and a long tail of very short calls.
+<strong>No production personal data in any test environment</strong> — that is itself a security requirement,
+not a convenience.</p>
+
+<h4>Tooling and profile</h4>
+<ul>
+<li><strong>k6</strong> for the HTTP and socket load, scripted in the repository and run from CI so a
+regression is caught, not discovered.</li>
+<li>Ramp: <strong>5 min warm-up → 10 min ramp to target → 30 min steady → 5 min ramp-down.</strong>
+A <strong>baseline run is captured before any change</strong> and every later run is compared against it —
+an absolute number with no baseline says nothing.</li>
+<li><strong>Abort conditions</strong>, stated before the run: call setup time above its budget, audio quality
+degrading, or error rate above 1%.</li>
+</ul>
+
+<h3>13.5 Load and stress scenarios</h3>
+<table>
+<tr><th>ID</th><th>Scenario</th><th>Pass threshold</th><th>Must not happen</th></tr>
+<tr><td><strong>LOAD-1</strong></td><td>Largest report, largest tenant, full month, <strong>while calls are flowing</strong></td><td>Report p95 &lt; 3 s, p99 &lt; 8 s</td><td><strong>Any measurable change in call setup time, MOS or registrations.</strong> This is the threshold that matters most on a single-box platform</td></tr>
+<tr><td><strong>LOAD-2</strong></td><td>Reporting job across many tenants — the <code>tenantDb()</code> trap, deliberately provoked</td><td>Connections bounded; work queues</td><td>API unavailability, for reports <em>or</em> for calls</td></tr>
+<tr><td><strong>LOAD-3</strong></td><td>50 concurrent month-long exports at the hour schedules fire</td><td>All complete and are correct</td><td>A timeout, or a partial file presented as complete</td></tr>
+<tr><td><strong>LOAD-4</strong></td><td>CRM burst: call spike, one provider slowed to 5 s, then failing</td><td>Breaker opens; writes queue and replay; CRM ends correct</td><td><strong>Any call blocked or delayed by a CRM write</strong></td></tr>
+<tr><td><strong>LOAD-5</strong></td><td>One partner key at 10&times; its allowance</td><td>429 + Retry-After; other tenants unaffected</td><td>Database contention reaching live calls</td></tr>
+<tr><td><strong>LOAD-6</strong></td><td>200 concurrent socket clients on one tenant, with a 100-queue wallboard</td><td>Live lag p95 &lt; 2 s; coalescing holds at one update per room per 250 ms</td><td>Fan-out amplification; server memory growth</td></tr>
+<tr><td><strong>LOAD-7</strong></td><td>Backfill of 1,000,000 interactions while the platform serves live traffic</td><td>Completes; throttles itself</td><td>Any effect on live calls or on live reporting</td></tr>
+<tr><td><strong>STRESS-1</strong></td><td>Increase until something breaks</td><td>Degrades in a <strong>stated</strong> way — queue, shed, 429 — and recovers when load drops</td><td><strong>Data corruption, a dropped call, or a double CRM write</strong></td></tr>
+<tr><td><strong>SOAK-1</strong></td><td>24–72 hours at realistic load</td><td>Flat memory, flat connections, flat file handles; <strong>restarts in single figures</strong></td><td>Any upward trend. <strong>Given that two services restart 173 and 264 times a day today, this is the test most likely to find the real problem</strong></td></tr>
+</table>
+
+<h4>Chaos and failure injection</h4>
+<table>
+<tr><th>Injected</th><th>Required behaviour</th></tr>
+<tr><td>Database slow (500 ms added latency)</td><td>Reports degrade and say so; <strong>calls unaffected</strong></td></tr>
+<tr><td>Redis unavailable</td><td>Live tiles show "not live"; historical reporting continues</td></tr>
+<tr><td>One CRM provider returning 500s</td><td>Breaker opens; health screen shows it; writes replay on recovery</td></tr>
+<tr><td>Event collector stopped for 30 minutes</td><td>No loss on restart; rollups recompute; <code>data_through</code> reflects the gap honestly</td></tr>
+<tr><td>Each service killed under load</td><td>Returns without data loss, <strong>no double-charging and no double CRM write</strong></td></tr>
+<tr><td>Socket service restarted</td><td>Clients re-snapshot; no client shows a frozen number</td></tr>
+</table>
+
+<h3>13.6 Performance budgets</h3>
+<table>
+<tr><th>Surface</th><th>p95</th><th>p99</th></tr>
+<tr><td>Live tile update, switch event to pixel</td><td>2 s</td><td>5 s</td></tr>
+<tr><td><code>/query</code>, one day, one tenant</td><td>800 ms</td><td>2 s</td></tr>
+<tr><td><code>/query</code>, one month, busiest tenant</td><td>3 s</td><td>8 s</td></tr>
+<tr><td>Interaction drill-down, first page</td><td>500 ms</td><td>1.5 s</td></tr>
+<tr><td>Screen-pop, ring to contact on screen</td><td>800 ms</td><td>1.2 s (then degrade to number-only)</td></tr>
+<tr><td>CRM call-log write, enqueue to CRM</td><td>30 s</td><td>5 min</td></tr>
+<tr><td>Public API read</td><td>500 ms</td><td>1.5 s</td></tr>
+<tr><td>Webhook delivery, event to first attempt</td><td>5 s</td><td>30 s</td></tr>
+</table>
+<p><strong>SLOs:</strong> reporting availability 99.5% monthly; public API 99.9%; live feed 99.0%.
+<strong>Calls are not in these budgets and never degrade for any of them</strong> — that is the boundary
+condition of the whole design.</p>
+
+<h3>13.7 Observability required to run any of this</h3>
+<p>If these cannot all be watched during a run, the observability gap is itself a blocker — <strong>a gate you
+cannot measure is a gate you cannot pass.</strong></p>
+<p>Per-route latency and error rate · database connections in use against the limit · slow-query log ·
+CPU, memory, disk and file handles on the box · <strong>FreeSWITCH channel count, call setup time, MOS</strong> ·
+Kamailio registrations · process restart counts · queue and dead-letter depths · CRM breaker state ·
+socket client count and fan-out rate · event-stream lag and <code>data_through</code>.</p>
+<p><strong>Alerts:</strong> restart count rising · dead-letter non-empty · event lag above 60 s ·
+any cross-tenant refusal in production (it should be impossible, so one is an incident) ·
+webhook subscription auto-disabled · reporting and invoice reconciliation drifting.</p>
+
+<h3>13.8 Sign-off</h3>
+<table>
+<tr><th>Gate</th><th>Evidence</th><th>Signed by</th></tr>
+<tr><td>ASVS L2 (L3 for auth and access control)</td><td>Checklist with a test per item</td><td>Security reviewer, <strong>not the builder</strong></td></tr>
+<tr><td>SEC-1 … SEC-14, with controls</td><td>CI run plus manual report</td><td>Security reviewer</td></tr>
+<tr><td>Penetration test</td><td>Report; findings closed or accepted in writing</td><td>Owner</td></tr>
+<tr><td>LOAD-1 … LOAD-7, STRESS-1, SOAK-1</td><td>Results <strong>with the switch metrics from the same window</strong></td><td>Independent auditor</td></tr>
+<tr><td>Performance budgets</td><td>Baseline plus post-change comparison</td><td>Independent auditor</td></tr>
+<tr><td>Chaos matrix</td><td>One run per row</td><td>Independent auditor</td></tr>
+<tr><td>Honesty registers correct</td><td>Both registers, current</td><td>Independent auditor</td></tr>
+<tr><td>Rollback performed and timed</td><td>On staging</td><td>Owner's developer</td></tr>
+<tr><td>Production deployment</td><td>Written approval, for that occasion</td><td><strong>Owner</strong></td></tr>
+</table>
+
+<h2 id="s14">14. Non-functional requirements and capacity</h2>
+
+<h3>14.1 Capacity model</h3>
+<table>
+<tr><th>Input</th><th>Today</th><th>Design point</th></tr>
+<tr><td>Tenants</td><td>82</td><td>500</td></tr>
+<tr><td>Calls per week, platform</td><td>12,008</td><td>360,000 (30&times;)</td></tr>
+<tr><td>Interactions per year, platform</td><td>~625,000</td><td><strong>~19 million</strong></td></tr>
+<tr><td>Events per interaction</td><td>—</td><td>12–20</td></tr>
+<tr><td>Events per year</td><td>—</td><td><strong>~300 million</strong></td></tr>
+<tr><td><code>fact_interaction</code> row</td><td>—</td><td>~400 bytes → <strong>~8 GB/year</strong> at the design point</td></tr>
+<tr><td><code>fact_agent_state</code></td><td>—</td><td>~120 bytes, ~50 rows/agent/day → <strong>~5 GB/year</strong> at 500 agents/tenant equivalent</td></tr>
+<tr><td>15-minute rollups</td><td>—</td><td>Small; keep for the full retention period</td></tr>
+</table>
+<p>So a 25-month retention of facts is tens of gigabytes — <strong>comfortable on the existing disk</strong>
+(826 GB free at last measurement), and monthly partitioning makes expiry a partition drop rather than a delete.
+<strong>The constraint is query concurrency and connection count, not storage.</strong></p>
+
+<h3>14.2 Other non-functional requirements</h3>
+<table>
+<tr><th>Requirement</th><th>Target</th><th>Proof</th></tr>
+<tr><td>Completeness</td><td><strong>Every</strong> interaction in the range. No sampling, ever</td><td>Busiest tenant, full month, totals equal a direct count</td></tr>
+<tr><td>Rebuildability</td><td>Whole store rebuilds from events</td><td>Drop and rebuild one tenant; totals identical</td></tr>
+<tr><td>Isolation</td><td>Absolute</td><td>SEC-5 and SEC-8 in CI, with controls</td></tr>
+<tr><td>Freshness</td><td><code>data_through</code> on every response, shown on screen</td><td>Visible, not documented</td></tr>
+<tr><td>Backup and recovery</td><td>Store rebuildable; <strong>the event stream itself is backed up off-box</strong></td><td>Restore drill</td></tr>
+<tr><td>Accessibility</td><td>WCAG 2.1 AA on all reporting screens; wallboards legible at distance and <strong>not colour-only</strong></td><td>Audit</td></tr>
+<tr><td>Internationalisation</td><td>Company time zone everywhere and named on screen; locale number and date formats</td><td>Test with a non-UTC tenant</td></tr>
+<tr><td>Browser support</td><td>Current Chrome, Edge, Safari, Firefox; wallboard on a large display at 1080p and 4K</td><td>Matrix</td></tr>
+</table>
+
+<h2 id="s15">15. Evidence, and what is still not specified</h2>
+
+<h3>15.1 Evidence for the new findings in section 2</h3>
+<p>All checks ran on <strong>21 September 2026</strong>, on the hosts named. Every claim has a control, because
+a zero proves nothing until the same check finds something known to be there.</p>
+
+<table>
+<tr><th>Finding</th><th>Host</th><th>Check</th><th>Control</th></tr>
+<tr><td><strong>PA-1</strong> failures not surfaced</td><td>215 (source)</td><td>The performance page destructures 22 fields from the live hook; neither failure flag is among them. The dashboard home page uses both</td><td>The same destructure <em>does</em> take <code>isCdrSampled</code> — so the omission is selective, not wholesale indifference</td></tr>
+<tr><td><strong>PA-2</strong> "Utilization" is a live boolean</td><td>215</td><td>Read in full from <code>agents-tab.tsx:279–292</code>; renders the literal <code>'100%'</code> or <code>'0%'</code> from <code>isOnCall</code></td><td>The published definition in <code>kpi-definitions.ts</code> states the industry formula. Both were read; they disagree</td></tr>
+<tr><td><strong>PA-3</strong> 11 of 26 metrics unimplemented</td><td>215</td><td>Each published metric searched across <code>src/lib</code>, <code>src/pages/performance</code>, <code>src/hooks</code></td><td>A term certainly present (<code>callList</code>) returns 3 files; an invented term returns 0. And because the definition file itself lives in <code>src/lib</code>, <strong>"1 file" means the definition and nothing else</strong></td></tr>
+<tr><td><strong>PA-4</strong> silent 200-row caps</td><td>215</td><td>Eight capped queries located; only the 1,000-row CDR cap is disclosed on screen</td><td>The word "sampled" appears four times in the reports tab, so the codebase does disclose caps where someone thought to</td></tr>
+<tr><td><strong>PA-4</strong> latent, not active</td><td>181</td><td>No tenant table exceeds 200 rows for users, queues or IVRs</td><td>The same metadata query returns real counts for <code>call_history</code> — 26 of 83 tenants above 200 — so it is reading real data</td></tr>
+<tr><td><strong>PA-5</strong> stale history tables</td><td>181</td><td>Four <code>call_history_bak_*</code> table names across 17 tenant databases, largest 5,767 rows</td><td>The same query lists the live <code>call_history</code> in 83 of 83</td></tr>
+<tr><td>No fabricated data</td><td>215</td><td>Swept all eleven tabs for mock, random, placeholder and to-do markers</td><td>One hit, and it is a comment recording that a hard-coded floor <em>was removed</em> — so the sweep does find real matches</td></tr>
+</table>
+
+<div class="callout amber">
+<p><strong>A measurement that was corrected mid-audit.</strong> The first cross-check of the 26 metrics returned
+zero for every multi-term pattern. The patterns contained escaped pipes, which <code>grep -E</code> treats as
+literal characters, so the search was looking for the literal text. <strong>Single-term patterns returned
+non-zero in the same run, which is what exposed it.</strong> The result in 2.3 is from the corrected run, with
+both controls. Had the first run been reported, this document would have claimed that 24 of 26 metrics were
+unimplemented, which is false.</p>
+</div>
+
+<h3>15.2 What this specification still does not cover</h3>
+
+<p>Stated plainly so nobody treats the document as more complete than it is.</p>
+
+<table>
+<tr><th>Not specified</th><th>Why, and what to do about it</th></tr>
+<tr><td><strong>The quality-management module</strong> — evaluation forms, scoring, calibration, agent coaching workflow</td><td>Out of version one by decision. The Evaluation Summary report stays honestly refused</td></tr>
+<tr><td><strong>Workforce management</strong> beyond adherence — forecasting, scheduling algorithms, shift bidding, intraday re-forecasting</td><td>Out of version one. Forecast vs Actual stays refused. The four Workforce screens that exist were <strong>not audited</strong> and should be added to RPT-2's register</td></tr>
+<tr><td><strong>Post-interaction surveys / CSAT collection</strong></td><td>The <code>csat</code> column exists and nothing writes it. Survey collection is its own feature, not a reporting one</td></tr>
+<tr><td><strong>The custom report builder</strong></td><td>Out of version one, but <code>POST /query</code> is deliberately shaped so it could be built on later without a second engine</td></tr>
+<tr><td><strong>Omnichannel beyond voice and SMS</strong> — chat, email, social as first-class interactions</td><td>The model has a <code>channel</code> field and the event envelope is channel-agnostic, so the shape is ready. The sources are not</td></tr>
+<tr><td><strong>Per-CRM field-mapping detail</strong> for the five deferred providers</td><td>Only HubSpot and Zoho are in version one. The adapter interface is what makes the rest additive</td></tr>
+<tr><td><strong>The AI lane</strong></td><td>Specified separately in <code>docs/SECTION-10A-AI-ARCHITECTURE-AND-SCOPE-2026-09-21.md</code>, and not repeated here</td></tr>
+<tr><td><strong>Migration of existing scheduled reports</strong> for the 25 tenants that have them</td><td>Needs the owner's decision on finish-or-label first</td></tr>
+<tr><td><strong>Commercial packaging</strong> — which reports and which API scopes belong to which plan</td><td>An owner decision, and it interacts with the plan parity sheet</td></tr>
+</table>
+
+<h3>15.3 What was not verified for this document</h3>
+<ul>
+<li><strong>No screen was opened and no call was placed.</strong> The audit is a source audit plus read-only
+database metadata, not a click-through. <strong>A screen audit may still find behaviour that source reading
+cannot</strong>, and PA-1 in particular should be confirmed by forcing the failure in a browser.</li>
+<li><strong>The four Workforce screens and the live Monitoring screens were listed but not audited
+line by line.</strong> They belong in RPT-2's register.</li>
+<li><strong>The seventeen browser-computed reports were not individually checked for correctness.</strong>
+A builder could be wrong in ways sampling does not explain.</li>
+<li><strong>The capacity model in 14.1 is arithmetic from measured volumes, not a benchmark.</strong>
+It sizes the design; it does not prove it. LOAD-1 and SOAK-1 are what prove it.</li>
+<li><strong>The performance budgets in 13.6 are targets set against industry expectation</strong>, not
+measurements of this platform. The baseline run in 13.4 is what turns them into commitments.</li>
+<li><strong>Whether report figures reconcile with invoices remains entirely unverified</strong>, in both
+directions.</li>
+</ul>
+
+<h3>15.4 The order, across both documents</h3>
+<pre>PREREQUISITES (handover pack section 6.1)
+  P-1 fix the crash loops   P-2 clean deploy   P-3 CI   P-4 staging   P-5 migrations   P-6 rollback
+        |
+FIRST, AND CHEAP - these change what follows
+  RPT-0   surface report failures            (2.1 - two fields)
+  RPT-2b  fix or rename "Utilization"        (2.2)
+  C3      remove the fixed client secret     (handover pack)
+  C1      recover the unversioned code       (handover pack)
+  RPT-1/2 table inventory + honesty registers, now including the 11 tabs and Workforce
+        |
+FOUNDATIONS
+  RPT-4  event stream  ->  RPT-5 reporting store (RPT-5b: remove the stale tables first)
+  C2 loopback  ->  C4 real service identity  ->  C5 merge what is already built
+        |
+SURFACES
+  RPT-6 reporting API + meta block   RPT-16 real-time   RPT-7 access control
+  C6 HubSpot   C7 Zoho   C8 label the rest
+        |
+COMPLETION
+  RPT-8 semantic layer  RPT-2c reconcile the 26  RPT-9 build the refused reports
+  RPT-17 drill-down  RPT-10 schedules  C9 write audit  C10 extension
+  C11 public API  ->  RPT-11 exports on it  ->  C12 Zapier
+        |
+THE GATE (section 13) - nothing reaches customers before it passes</pre>
+
+<hr>
+<p class="ev"><strong>End of build specification.</strong> Written 21 September 2026 on server 215.
+Source of truth: <code>docs/BUILD-SPEC-REPORTING-AND-CRM-2026-09-21.html</code> in
+<code>bideptart/mycountrymobile-web</code>. If this copy and the repository disagree, the repository is right.
+<strong>Read with the handover pack</strong>, which carries the audit of what already exists, the deployment
+reality, and the items this document extends.</p>
+
+</div>
+</body>
+</html>

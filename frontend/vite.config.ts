@@ -1,7 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { fileURLToPath } from "url";
 import tailwindcss from "@tailwindcss/vite";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const enableCrossOriginIsolation = process.env.VITE_CROSS_ORIGIN_ISOLATION === 'true';
 
@@ -35,6 +38,11 @@ export default defineConfig({
         }
       : undefined,
     proxy: {
+      // Same-origin /api during local dev when VITE_API_BASE_URL is unset.
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
       '/captain-api': {
         target: 'http://localhost:8000',
         changeOrigin: true,

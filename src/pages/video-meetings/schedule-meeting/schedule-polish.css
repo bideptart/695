@@ -1,0 +1,431 @@
+/* ============================================================
+   Schedule / update meeting form — visual polish.
+   Styling only. The form renders inside the shared side drawer, which is
+   mounted from several pages (meetings, dashboard), not always inside
+   .mcm-video-area — so every rule is scoped under the form's own
+   .mcm-video-schedule class instead.
+
+   Notes
+   - Inputs are targeted as input[data-slot='input'] so nothing reaches the
+     hidden input inside react-select.
+   - The react-select control is styled by !important rules in a cascade
+     layer, which no unlayered rule can beat; only an outline focus ring is
+     added to it here.
+   ============================================================ */
+
+.mcm-video-schedule {
+  color: var(--mcm-ink);
+  font-family: var(--mcm-sans);
+}
+
+/* 4px of room on the left so focus rings are not clipped by the scroller */
+.mcm-video-schedule .mcm-sch-body {
+  gap: 18px;
+  padding: 4px 10px 14px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mcm-line) transparent;
+}
+
+.mcm-video-schedule [data-slot='label'] {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--mcm-ink-2);
+}
+
+/* ---------- text fields ---------- */
+
+.mcm-video-schedule input[data-slot='input'] {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  font-size: 13.5px;
+  color: var(--mcm-ink);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-video-schedule input[data-slot='input']::placeholder {
+  color: var(--mcm-ink-3);
+}
+.mcm-video-schedule input[data-slot='input']:not(.border-red-500):hover {
+  border-color: var(--mcm-accent-edge);
+}
+.mcm-video-schedule input[data-slot='input']:not(.border-red-500):focus {
+  border-color: var(--mcm-accent);
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash);
+}
+.mcm-video-schedule input[data-slot='input'].border-red-500:focus {
+  box-shadow: 0 0 0 3px var(--mcm-crit-wash);
+}
+
+.mcm-video-schedule .mcm-sch-textarea {
+  min-height: 92px;
+  padding: 10px 12px;
+  border-color: var(--color-gray-300);
+  border-radius: 12px;
+  background: var(--mcm-surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--mcm-ink);
+  resize: vertical;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-textarea::placeholder {
+  color: var(--mcm-ink-3);
+}
+.mcm-video-schedule .mcm-sch-textarea:hover {
+  border-color: var(--mcm-accent-edge);
+}
+.mcm-video-schedule .mcm-sch-textarea:focus {
+  border-color: var(--mcm-accent);
+  box-shadow: 0 0 0 3px var(--mcm-accent-wash);
+}
+
+/* react-select: a focus ring drawn as an outline (its box-shadow is locked) */
+.mcm-video-schedule .custom-react-select__control--is-focused {
+  outline: 3px solid var(--mcm-accent-wash);
+  outline-offset: 0;
+}
+
+/* ---------- "when" card: country + timezone, then date + start time ---------- */
+
+.mcm-video-schedule .mcm-sch-group {
+  padding: 14px 16px;
+  border: 1px solid var(--mcm-line);
+  background: var(--mcm-surface-2);
+}
+.mcm-video-schedule .mcm-sch-group--top {
+  padding-bottom: 14px;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+}
+/* pulled up by the body gap so the two rows read as one card */
+.mcm-video-schedule .mcm-sch-group--bottom {
+  margin-top: -18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--mcm-line);
+  border-radius: 0 0 16px 16px;
+}
+
+.mcm-video-schedule .mcm-sch-date [data-slot='button'] {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--mcm-surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mcm-ink);
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 0.15s ease,
+    outline-color 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-date [data-slot='button']:not(:disabled):hover {
+  border-color: var(--mcm-accent);
+  background: var(--mcm-surface);
+  color: var(--mcm-ink);
+}
+.mcm-video-schedule .mcm-sch-date [data-slot='button'][data-state='open'],
+.mcm-video-schedule .mcm-sch-date [data-slot='button']:focus-visible {
+  border-color: var(--mcm-accent);
+  outline: 3px solid var(--mcm-accent-wash);
+  outline-offset: 0;
+  box-shadow: none;
+}
+.mcm-video-schedule .mcm-sch-date [data-slot='button'] svg {
+  color: var(--mcm-accent);
+}
+
+/* ---------- duration: pill chips ---------- */
+
+.mcm-video-schedule .mcm-sch-duration {
+  gap: 10px;
+}
+.mcm-video-schedule .mcm-sch-dur-list {
+  gap: 8px;
+}
+.mcm-video-schedule .mcm-sch-dur-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--mcm-line);
+  border-radius: 999px;
+  background: var(--mcm-surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mcm-ink-2);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.12s ease;
+}
+.mcm-video-schedule .mcm-sch-dur-chip:hover {
+  border-color: var(--mcm-accent-edge);
+  background: var(--mcm-accent-wash);
+  color: var(--mcm-accent-ink);
+}
+.mcm-video-schedule .mcm-sch-dur-chip:active {
+  transform: scale(0.97);
+}
+/* the selected chip is the one rendered with the bg-primary class */
+.mcm-video-schedule .mcm-sch-dur-chip.bg-primary,
+.mcm-video-schedule .mcm-sch-dur-chip.bg-primary:hover {
+  border-color: var(--mcm-accent);
+  background: var(--mcm-accent);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--mcm-accent) 85%, transparent);
+}
+
+/* ---------- options: one card, one row per setting ---------- */
+
+.mcm-video-schedule .mcm-sch-option {
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 1px solid var(--mcm-line);
+  border-top-width: 0;
+  background: var(--mcm-surface);
+  transition: background 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-option:not(.mcm-sch-option--last) {
+  border-bottom-color: var(--mcm-line-2);
+}
+.mcm-video-schedule .mcm-sch-option--first {
+  border-top-width: 1px;
+  border-radius: 16px 16px 0 0;
+}
+.mcm-video-schedule .mcm-sch-option--last {
+  margin-bottom: 18px;
+  border-radius: 0 0 16px 16px;
+}
+.mcm-video-schedule .mcm-sch-option:hover {
+  background: var(--mcm-surface-2);
+}
+.mcm-video-schedule .mcm-sch-option > [data-slot='label'] {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mcm-ink);
+}
+
+.mcm-video-schedule [data-slot='switch'] {
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+.mcm-video-schedule [data-slot='switch'][data-state='unchecked'] {
+  border-color: var(--mcm-line);
+  background: var(--mcm-surface-3);
+}
+.mcm-video-schedule [data-slot='switch'][data-state='checked'] {
+  background: var(--mcm-accent);
+}
+.mcm-video-schedule [data-slot='switch'] [data-slot='switch-thumb'] {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.25);
+}
+.mcm-video-schedule [data-slot='switch']:focus-visible {
+  outline: 2px solid var(--mcm-accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ---------- invite participants ---------- */
+
+.mcm-video-schedule .mcm-sch-invite {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--mcm-accent-edge);
+  border-radius: 12px;
+  background: var(--mcm-accent-wash);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mcm-accent-ink);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-invite:hover,
+.mcm-video-schedule .mcm-sch-invite[data-state='open'] {
+  border-color: var(--mcm-accent);
+  background: var(--mcm-accent);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--mcm-accent) 75%, transparent);
+}
+.mcm-video-schedule .mcm-sch-invite:focus-visible {
+  outline: 2px solid var(--mcm-accent);
+  outline-offset: 2px;
+}
+
+.mcm-video-schedule .mcm-sch-participants {
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--mcm-line);
+  border-radius: 16px;
+  background: var(--mcm-surface-2);
+}
+.mcm-video-schedule .mcm-sch-participants-head {
+  padding: 0;
+}
+.mcm-video-schedule .mcm-sch-participants-head > p {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--mcm-ink-3);
+}
+.mcm-video-schedule .mcm-sch-remove-all {
+  margin-right: -8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mcm-crit);
+  transition: background 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-remove-all:hover {
+  background: var(--mcm-crit-wash);
+}
+
+/* participants as chips */
+.mcm-video-schedule .mcm-sch-chips {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+}
+.mcm-video-schedule .mcm-sch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--mcm-accent-edge);
+  border-radius: 999px;
+  background: var(--mcm-surface);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+  animation: mcm-sch-pop 0.2s ease both;
+}
+.mcm-video-schedule .mcm-sch-chip > div {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mcm-video-schedule .mcm-sch-chip-ic {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--mcm-live);
+}
+.mcm-video-schedule .mcm-sch-chip-label {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mcm-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
+}
+.mcm-video-schedule .mcm-sch-chip-x {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  color: var(--mcm-ink-3);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-chip-x svg {
+  width: 8px;
+  height: 8px;
+}
+.mcm-video-schedule .mcm-sch-chip-x:hover {
+  background: var(--mcm-crit-wash);
+  color: var(--mcm-crit);
+}
+
+/* ---------- footer actions ---------- */
+
+.mcm-video-schedule .mcm-sch-actions {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mcm-line-2);
+}
+.mcm-video-schedule .mcm-sch-actions > button {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-video-schedule .mcm-sch-actions > button[type='button'] {
+  border: 1px solid var(--mcm-line);
+  background: var(--mcm-surface);
+  color: var(--mcm-ink-2);
+}
+.mcm-video-schedule .mcm-sch-actions > button[type='button']:hover {
+  background: var(--mcm-surface-2);
+  color: var(--mcm-ink);
+}
+.mcm-video-schedule .mcm-sch-actions > button[type='submit']:not(:disabled) {
+  border: 1px solid var(--mcm-accent);
+  background: var(--mcm-accent);
+  color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 8px 18px -10px color-mix(in srgb, var(--mcm-accent) 75%, transparent);
+}
+.mcm-video-schedule .mcm-sch-actions > button[type='submit']:not(:disabled):hover {
+  border-color: var(--mcm-accent-ink);
+  background: var(--mcm-accent-ink);
+}
+.mcm-video-schedule .mcm-sch-actions > button:focus-visible {
+  outline: 2px solid var(--mcm-accent);
+  outline-offset: 2px;
+}
+
+@keyframes mcm-sch-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcm-video-schedule .mcm-sch-chip {
+    animation: none;
+  }
+  .mcm-video-schedule .mcm-sch-dur-chip,
+  .mcm-video-schedule .mcm-sch-option,
+  .mcm-video-schedule .mcm-sch-invite,
+  .mcm-video-schedule .mcm-sch-actions > button {
+    transition: none;
+  }
+  .mcm-video-schedule .mcm-sch-dur-chip:active {
+    transform: none;
+  }
+}

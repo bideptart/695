@@ -1,0 +1,8 @@
+src/app.ts(28,23): error TS2306: File '/tmp/company-profile-api-build.DTsoC7/source/src/routers/scimRoute.ts' is not a module.
+src/controllers/PersonStateController.ts(40,17): error TS2339: Property 'company_uuid' does not exist on type 'IAuth | undefined'.
+src/controllers/PersonStateController.ts(44,47): error TS18048: 'req.auth' is possibly 'undefined'.
+src/controllers/UserController.ts(1311,70): error TS2306: File '/tmp/company-profile-api-build.DTsoC7/source/src/services/ScimService.ts' is not a module.
+src/controllers/VoicemailProcess/index.ts(271,68): error TS2552: Cannot find name 'fileName'. Did you mean '__filename'?
+src/middlewares/AuthMiddleware.ts(167,57): error TS2306: File '/tmp/company-profile-api-build.DTsoC7/source/src/services/ScimService.ts' is not a module.
+src/middlewares/AuthMiddleware.ts(271,78): error TS2339: Property 'user_uuid' does not exist on type '{ uuid: string; org_id?: string | undefined; }'.
+src/middlewares/AuthMiddleware.ts(272,60): error TS2339: Property 'type' does not exist on type '{ uuid: string; org_id?: string | undefined; }'.

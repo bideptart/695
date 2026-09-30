@@ -1,0 +1,196 @@
+Based on full-text reading of the relevant Dialpad help-centre articles and the OpenAPI schema, here is the desk phone competitive audit.
+
+## MODULE A — Device inventory and identity
+
+A | Add user phone | "User phones are desk phones assigned to a team member. When their Dialpad number is called, that user's phone will ring." | Poly x50 OBi, Poly Edge E, Poly VVX UCS, Yealink T, generic SIP Phone | manage-a-user-desk-phone | High
+A | Add room phone | Room phones "introduce a recurring cost. In addition to purchasing the hardware, you'll also pay a monthly fee for a room phone license." | Yealink T, Polycom x50 OBi, Polycom VVX UCS | manage-a-room-phone | High
+A | Room vs user phone identity | "Room phones are not associated with a user account and do not have voicemail capabilities." | N/A | desk-phones-and-room-phones | High
+A | Room phone extension length | "Extensions can be 3, 4, 5, or 6 digits long. 5 digits is the default — contact Customer Care if you'd like to use a 3, 4 or 6-digit extension." | 3/4/5/6 | manage-a-room-phone | High
+A | Naming a device | Add flow: "Name the desk phone and assign a user" | free text | manage-a-user-desk-phone | High
+A | MAC address required for ATA/DECT add | Admin must "Enter the display name and the device's MAC address"; Grandstream needs "the Device MAC address, followed by a dash and then the serial number" (LAN MAC, not WAN) | N/A | provision-an-ata-device, provision-grandstream-ata-devices-to-dialpad | High
+A | Multiple sidecars | "You can connect multiple sidecars to your desk phone, starting with sequence number 1." | seq 1,2,… | supported-desk-and-room-phones | High
+A | Device type enum (API) | DeskPhone.type enum: `ata, audiocodes, c2t, ciscompp, dect, dpmroom, grandstream, mini, mitel, obi, polyandroid, polycom, polyedgee, sip, tickiot, yealink` | see enum | openapi: protos.deskphone.DeskPhone | High
+A | No create-via-API for desk phones | Only `GET`/`DELETE` exist for `/api/v2/users/{parent_id}/deskphones` and `/api/v2/rooms/{parent_id}/deskphones` — no POST | GET, DELETE only | openapi paths | High
+A | UserDevice covers all device classes | type enum incl. `android, ata, ciscompp, dect, grandstream, iphone, mitel, msteams, native, obi, polyandroid, polycom, polyedgee, sip, tickiot, web, yealink` | see enum | openapi: protos.userdevice.UserDeviceProto | High
+A | BYOD flag | `byod`: "Boolean indicating whether this desk phone was purchased through Dialpad." | true/false | openapi | High
+A | Poly UCS support tiers | "If the models end with a '1' (201, 301, 311, 401, 411, 501, 601), these devices are fully supported. If the model number ends with a '0' (VVX 200, 300, 310, 400, 410, 500, 600), these devices are supported within reasonable effort only." | full vs reasonable-effort | add-a-poly-ucs-desk-phone | High
+A | OBiTALK end-of-life | "On October 31, 2024, Dialpad will no longer have access to the OBiTALK web portal... The VVX D230, OBi 3xx series and OBi 1000 series phones... reached their end of life in early 2022." | N/A | external-end-of-life-notice-for-obitalk | High
+A | Poly 402 ATA deprecated | "Poly 402 ATA devices are no longer supported. Dialpad will make a best effort to keep existing users of any Poly 402 ATAs up and running." | N/A | provision-poly-402-ata-device-to-dialpad | High
+A | Room add flow picks number inline | "Choose the number type (local number, toll-free number, or ported number)"; "If you want a different number, select Change." | local/toll-free/ported | manage-a-room-phone | High
+
+## MODULE B — Provisioning and zero-touch
+
+B | Provisioning server URL | `https://prov.dialpad.com/` (trailing slash required) set as Server Address/ConfigURL | N/A | configuring-yealink-devices-to-dialpad, provisioning-vvx-250-350-450-obi-edition-devices-to-dialpad, provision-poly-edge-e-devices-to-dialpad | High
+B | AudioCodes per-MAC config | Value entered: `https://prov.dialpad.com/<MAC>-config.ini` | N/A | provision-audiocodes-mediapack-ata-device-to-dialpad | High
+B | Grandstream provisioning path | Config Server Path: "prov.dialpad.com", Config Upgrade via HTTPS | HTTPS | provision-a-grandstream-desk-phone-to-dialpad | High
+B | DHCP option used | "Option 160: Used to specify the HTTP or HTTPS server URL for device provisioning. Option 66: Used to specify a TFTP... provisioning server. Dialpad uses Option 160 as we support HTTPS and not TFTP." | option 160 | network-setup-recommendations | High
+B | Poly Zero-Touch Provisioning | "To set up your phone using Zero-Touch Provisioning (ZTP), email Poly's ZTP support at ztpinfo@poly.com to request a transfer of the device's MAC address to Dialpad." | N/A | supported-desk-and-room-phones | High
+B | Yealink RPS/cloud mgmt | Ports: "Yealink Remote Provisioning Services (RPS)" 443; "Yealink Management Cloud Service (DM and HTTPS)" 443, 8110, 8443, 8445, 8446 | N/A | network-setup-recommendations | High
+B | Mitel redirection service | "Mitel Redirection and Configuration Service (RCS)" — rcs.mitel.com, port 443 | N/A | network-setup-recommendations | High
+B | Grandstream device mgmt cloud | firmware.grandstream.com / *.gdms.cloud, ports 443, 8443 | N/A | network-setup-recommendations | High
+B | Activation code flow | Admin assigns device → 4-digit activation code shown → user dials out / enters code on handset; Poly Edge E: "the phone will automatically dial out" | 4-digit code | manage-a-user-desk-phone, provision-poly-edge-e-devices-to-dialpad | High
+B | Firmware auto-managed at activation | "Dialpad automatically applies a minimum functional firmware version upon device activation... will not downgrade a device if it is already running a version more recent than our minimum requirement... periodically pushes firmware updates." | N/A | supported-desk-and-room-phones | High
+B | No custom firmware allowed | "Can I add different firmware to a desk phone purchased through Dialpad? No, not at this time." | N/A | desk-phones-faqs | High
+B | Provisioning timing | "If a firmware change is required, it can take 8-10 minutes to complete; otherwise, normal provisioning can be done in roughly 2-3 minutes." | 2-3 / 8-10 min | provision-poly-edge-e-devices-to-dialpad, provisioning-vvx-250-350-450-obi-edition-devices-to-dialpad | High
+B | Self-provisioning toggle | Admin checks "Allow Team members to self-provision deskphones"; users then use "Your Settings > Your Devices" | boolean | manage-a-user-desk-phone | High
+B | Generic SIP provisioning model | "Dialpad will provide SIP credentials... Dialpad is only responsible for validating that the registration credentials are still valid. Support for firmware or other functionality on the generic device must come from the device manufacturer." | N/A | supported-desk-and-room-phones | High
+B | Poly Edge E tested firmware | "the current and tested Edge E Firmware is version 8.3.1.0164." Any firmware permitted, but Dialpad "encourage customers to use our tested firmware." | 8.3.1.0164 | provision-poly-edge-e-devices-to-dialpad | High
+B | Yealink exact SKU list | "SIP-T33G-PSU, SIP-T34W-PSU, SIP-T43U-PSU, SIP-T44W-PSU, SIP-T46U-PSU, SIP-T48U-PSU, SIP-T54W-PSU, SIP-T54W-PSU-NV-RF, SIP-T57W-PSU, SIP-T73U-PSU, SIP-T73W-PSU, SIP-T74U-PSU, SIP-T74W-PSU, SIP-T77U-PSU, SIP-T87W-PSU, SIP-T88W-PSU" | see list | desk-phone-phone-setup | High
+B | Poly x50 OBi model list | "VVX250 OBi, VVX350 OBi, VVX450 OBi" | see list | poly-obi-x50-phone-setup | High
+B | Grandstream MAC-to-DTMF encoding | Factory reset via IVR (`*******` → `99`) requires MAC keyed as digits: A=22, B=222, C=2222, D=33, E=333, F=3333. Example: MAC "000b8200e395" → "0002228200333395" | mapping table | provision-grandstream-ata-devices-to-dialpad | High
+
+## MODULE C — SIP identity and registration
+
+C | SIP credential generation | Admin selects "SIP Phone" device type; "Dialpad generates the SIP credentials for the phone... This includes the voice gateway Domain and the Port for voice traffic." | domain+port | manage-a-user-desk-phone | High
+C | SIP transport | `sip_transport_type` enum has exactly one non-null value: `tls` | tls | openapi: protos.deskphone.DeskPhone | High
+C | Signaling port/protocol | "Call Signaling: SIP/TLS (TCP)... Port 5061"; "Transport: UDP and TCP... Port 7060" (desk phones) | 5061 / 7060 | network-setup-recommendations | High
+C | Media (RTP) port range | "Call Media: STRP (UDP)... Port 16384 to 32768" | 16384–32768 | network-setup-recommendations | High
+C | Multiple phones per user | Example API payload shows one user (owner_id 2) with two simultaneously-registered Obihai desk phones | N/A | openapi example, GET /api/v2/users/{parent_id}/deskphones | High
+C | Password field | `password`: "A password required to make calls with the device." | string | openapi | High
+C | Ring notification per device | `ring_notification`: "A boolean indicating whether this device should ring when the user receives a call." | true/false | openapi | High
+C | Deskphone admin password vs SIP creds | Web-UI login uses a company-wide "Deskphone Admin Password" (default "3425723," spells "Dialpad"), separate from generated SIP credentials; "cannot be changed" | 3425723 default | manage-a-user-desk-phone, deskphone-admin-password | High
+C | Registration heartbeat | `date_registered`: "Devices register with the backend roughly once per hour, with the exception of mobile devices... for which this field will always be blank." | ~1 hour | openapi: protos.userdevice.UserDeviceProto | High
+C | Grandstream ATA web-UI password varies by state | "Brand New/Unactivated Devices: Use the factory-default password... Activated Devices: The password is assigned during provisioning." | N/A | provision-grandstream-ata-devices-to-dialpad | High
+C | Owner binding | `owner_type` enum strictly `room` / `user`; `owner_id` ties device to that entity | room/user | openapi | High
+
+## MODULE D — Features on the handset
+
+D | Line key option catalogue | "—Clear—, Speed Dial/BLF, Speed Dial with 1-touch transfer, Set Locally, Department/Contact Center line, Group Voicemail, Executive Line, Paging Group, Paging List" with definitions for each | see list | line-keys-for-deskphones | High
+D | Line key brand matrix | Full ✅/❌ grid across Yealink/Obi/Poly UCS/Poly Edge E/Cisco for all 9 key types | see matrix | line-keys-for-deskphones | High
+D | BLF definition | "when a line on a corresponding line key is illuminated green, the line is available... illuminated red, it indicates that the line is being used." | green/red | desk-phones-faqs | High
+D | Corporate speed dial | "places a Speed Dial on the last line of your Office's desk phones." Propagation: "overnight or within 1-2 minutes of a manual reboot." | N/A | manage-a-user-desk-phone | High
+D | Custom speed dial is device-local | "Custom speed dial numbers are stored locally on the desk phone only. They are not synced or added to Dialpad's shared contacts." | N/A | manage-a-user-desk-phone | High
+D | Shared line appearances | Admin "Configure Line Keys gives you a visual tool to associate line keys... with other calling feature functionality (such as speed dials and shared line appearances)" | N/A | manage-a-user-desk-phone | High
+D | Custom background/logo support | Supported models: Yealink T33G/T34W/T43U/T44W/T46U/T48U/T53/T53W/T54W/T57W/T58W; Poly VVX Obi 250/350/450; Poly VVX UCS 201/301/311/401/410/411/501/601; Cisco (14 models); Grandstream (8 models). "recommended to choose a background that doesn't use bright colors to prevent screen washout." Reboots to apply. | see list | customize-desk-phone-appearance | High
+D | Group paging capacity | "Companies can set up to 10 paging groups per office, ranging from all desk phones in an office to as few as two phones." | up to 10 | group-paging-for-desk-phones, enable-group-paging | High
+D | Paging vendor/subnet restriction | "it is not possible to support Group Paging groups who are using both Poly and Yealink devices"; "When using Yealink devices, group paging settings are applied throughout the entire company and cannot be segmented per department or Office." | N/A | enable-group-paging | High
+D | Paging is local-network only | "Paging operates entirely over the local network and does not interact with Dialpad's servers. In the event you experience group paging issues, please contact your network admin first." | N/A | enable-group-paging | High
+D | Push-to-talk paging | Yealink: "only one participant can broadcast audio at a time... If PTT is not set up: press Page once... If PTT is enabled: press and hold" | N/A | group-paging-for-desk-phones | High
+D | Group voicemail requires 2 keys | "Setting up Group Voicemail with Dialpad requires two line keys: One for the shared line... One for the Group Voicemail line associated with that shared line." | N/A | department-voicemail-access | High
+D | Department Call Parking BLF slots | "Each department comes pre-configured with 25 dedicated parking slots." Admin-settable "Max parking minutes" (default 10) and "Max parked calls" (default 5) | 25 slots, defaults 10 min/5 calls | department-call-parking-for-desk-phones | High
+D | DND unavailable on room phones | "DND settings are not yet available for room phones." | N/A | desk-phones-faqs | High
+D | DND fidelity differs by brand | Matrix distinguishes "DND (presence)" [network-synced: Yealink, Poly Obi, Poly Edge E, Yealink DECT] vs "DND (local presence)" [device-only: Poly UCS, Cisco, Mitel, Grandstream, Poly Rove] | presence vs local presence | supported-desk-and-room-phones | High
+D | Sidecar models | Yealink EXP43 (T43U/T46U/T48U), EXP50 (T5), EXP55 (T7/T8); Poly EM50 (VVX450) | see list | supported-desk-and-room-phones | High
+D | Sidecar install order matters | "Ensure the sidecar is installed ahead of registering the desk phone... If a sidecar is moved, its line key functions will adjust according to its new position." | N/A | supported-desk-and-room-phones | High
+D | Phone directory / LDAP split | "Contacts added manually to your desk phone... are displayed in a separate contact list from your Dialpad LDAP... list." Manual contacts stay device-local only. | N/A | phone-directory | High
+D | LDAP directory network port | "Directory Services (LDAP): devicesldap.dialpad.com, port 389" | 389 | network-setup-recommendations | High
+D | Locked-down feature overwrite warning | "Attempting to change these features will cause a reboot, and the features will not be provisioned... If you try to set one up as a transfer, the feature will be overwritten when the server cycles." | N/A | desk-phones-faqs | High
+D | Voicemail MWI | "the voicemail indicator (VMI) light on your phone blinks to show that the message is in your voicemail inbox and hasn't been listened to." Obihai: "Only New Voicemails are available on your Obihai device." | N/A | voicemail-for-desk-phones, use-your-obihai-phone | High
+D | Bluetooth vs DECT comparison | "Bluetooth: Supports up to 8 connections simultaneously... Range: Class 1: 330 feet, Class 2: 33 feet, Class 3: 3.3 feet" vs "DECT: Dedicated to one connection only... Range: Typically around 300 feet." | 8 vs 1 connection | headsets-and-audio-devices | High
+D | Bluetooth headset on a desk phone caveat | "You can, however, the audio quality will vary depending on your headset... it is best to refer to the manufacturer's recommended setup for best results." | N/A | headset-faqs | High
+D | WebHID integration | "Dialpad is well-integrated with WebHID headsets... users can answer incoming calls or hang up active calls from the device." | N/A | headsets-and-audio-devices | Medium
+D | Firmware-guideline vs "no custom firmware" tension | Guidelines say Dialpad "will not downgrade" and "we do not suggest changing" firmware unless troubleshooting, while FAQ says custom firmware is flatly disallowed ("No, not at this time") — consistent, but worth noting they're two different claims (min-version push vs custom-firmware ban) | N/A | supported-desk-and-room-phones, desk-phones-faqs | Medium
+
+## MODULE E — Call handling with a desk phone
+
+E | Which device rings | "When their Dialpad number is called, that user's phone will ring." Per-device `ring_notification` flag suggests rings can be toggled per device | N/A | manage-a-user-desk-phone; openapi ring_notification | Medium
+E | Switch call to Obihai | "press Take Call. If you're using an Obi300 adapter, pick up the handset and dial your 10-digit Dialpad number (you'll hear ringing twice before the call switches)." | N/A | switch-a-call-between-devices | High
+E | Switch call to generic SIP device | "Dial your Dialpad personal number (area code included) on your SIP device." Precondition: "The call must be connected before you can press the Take Call button to switch to a desk phone." | N/A | switch-a-call-between-devices | High
+E | Default outbound audio device | Toggle "Default audio device for calls" under Deskphone in Hardware Settings; "Not all external desk phones support initiating remote calls. This functionality is only applicable to outbound calls." | N/A | desk-phones-faqs | High
+E | Contact Center outbound via desk phone | "if you choose to add a direct line to your Contact Center user, then the user will be able to place outbound calls on a desk phone." Cost: "Call usage for Contact Centers may be subject to usage charges" depending on license type | N/A | using-desk-phones-with-your-contact-center | High
+E | Call forwarding limitations | "Call forwarding is only available for user devices, room phones aren't supported." "Only the Always Forward mode is supported." "You can only disable call forwarding on a desk phone from the desk phone unit itself." "If the user is an operator in a Department, and forwarding is enabled for that user, calls to that Department aren't forwarded." | Always Forward only | call-forwarding | High
+E | Blind vs warm transfer, per brand | Yealink blind: "Transfer > enter number > B Transfer"; warm: "Transfer > Call > (answer) > Transfer". Poly VVX Obi warm: "Hold > Warm Transfer soft key > dial > Transfer soft key again". Poly Edge E warm labeled "Consultative": "Transfer > Consultative soft key > Transfer" | N/A | call-transfers | High
+E | Transfer to voicemail | Yealink: "Hold > More > Trans to VM > Call"; Poly VVX Obi: "More > VM Transfer > select > Transfer" | N/A | call-transfers | High
+E | Park/unpark keystrokes, per brand | Yealink: "press Park" / "More > Parking > Unpark". Poly VVX Obi: "Hold > Park" / "More > Parked Calls > Unpark". Poly Edge E: "Park soft key" / "More > More > Parked Calls > View > Unpark" | N/A | call-parking | High
+E | Main-line park capacity | "An Office can park up to 50 calls at a time on its main line, and only operators within the same Office can view them." | 50 calls | park-a-call-on-your-main-line | High
+E | Department-line park capacity | "A Department can park up to 50 calls at a time on the Line, and only operators within the same department can view these parked calls." | 50 calls | park-a-call-on-your-department-line | High
+E | Guest login (hotdesking) auto-logout | "Users are automatically logged out of any desk phone they have logged into as a guest after 24 hours." | 24 hours | guest-login-hotdesking | High
+E | Guest login credentials required | Login requires "Dialpad phone number" + "User & Voicemail PIN" | N/A | guest-login-hotdesking, use-your-obihai-phone | High
+E | Guest logout reverts device | "If the desk phone is allocated to another user, the desk phone returns to the primary user's profile after a guest user logs out." | N/A | guest-login-hotdesking | High
+E | VoIP dial-out delay | "there's usually a 4-second delay after you dial a number" — repeated for desk phones, ATA and DECT | 4 seconds | manage-a-user-desk-phone, provision-an-ata-device, setting-up-a-yealink-dect-phone | High
+E | Executive Assistant line key | "Allows an Executive Assistant to answer calls on behalf of their executive." Available Yealink/Obi/Poly Edge E; NOT on Poly UCS/Cisco per matrix | ✅/❌ per brand | line-keys-for-deskphones | High
+E | Fax protocol split | Room ATA fax "only possible with OBi 300 devices" (T.30); Grandstream/AudioCodes ATAs use T.38 | T.30 vs T.38 | manage-a-room-phone, supported-desk-and-room-phones | High
+E | Generic SIP typical use cases | "often used for IP based door bells, paging solutions (such as Algo) and others" | N/A | supported-desk-and-room-phones | High
+E | Auto-answer / whisper on desk phones for Contact Center agents | NOT DOCUMENTED — searched "auto answer", "whisper" across using-desk-phones-with-your-contact-center.md, working-as-a-contact-center-agent.md, call-monitoring-features.md; none mention desk-phone-specific auto-answer or supervisor whisper/barge behavior | N/A | N/A | High (confidence in the absence)
+
+## MODULE F — Room phones and shared devices
+
+F | Room phone license cost | "Room phones introduce a recurring cost. In addition to purchasing the hardware, you'll also pay a monthly fee for a room phone license." | monthly fee | manage-a-room-phone, supported-desk-and-room-phones | High
+F | Room phone editable settings | "Name, Ring duration and forwarding, Registering Emergency Services Location (e911), Outbound ID, Outbound calling and international calling, Hold music, Call queuing" | list | manage-a-room-phone | High
+F | Room phone default E911 | "By default, a room phone's location is set to the office address it belongs to. If the room phone is in a different physical location, you can change its address..." | N/A | e911-emergency-services | High
+F | Room object model (API) | RoomProto: `company_id, country, id, image_url, is_free ("boolean indicating whether this room is consuming a license with an associated cost"), is_on_duty, name, office_id, phone_numbers[], state` enum `active/cancelled/deleted/pending/suspended` | see enum | openapi: protos.room.RoomProto | High
+F | Dedicated room-phone hardware families | Poly Trio 8300/8500/8800/C60; Poly Soundstation 5000/6000/7000; Yealink CP920/CP925/CP935W/CP965 — "Provisioning - Secure - Basic calling features - 3-way conference" | see list | supported-desk-and-room-phones | High
+F | Desk-phone-as-room-phone caveat | "These phones require individual room phone licenses and would not have any voicemail capabilities." | N/A | supported-desk-and-room-phones | High
+
+## MODULE G — ATA, DECT and conference room systems
+
+G | Grandstream ATA model list | "GXW4216, GXW4216 V2, GXW4224, GXW4224 V2, GXW4232, GXW4232 V2, GXW4248, GXW4248 V2, HT801, HT801 v2, HT802, HT802 v2, HT812, HT812 v2, HT814, HT814 v2, HT818, HT818 v2." Note: "The 16/24/32-port models use RJ-11 FXS ports on the main chassis. The GXW4248 model has two Telco connectors." | see list | supported-desk-and-room-phones | High
+G | AudioCodes MediaPack model list | "MP-112, MP-114, MP-118, MP-124" with T.38 fax | see list | supported-desk-and-room-phones, provision-audiocodes-mediapack-ata-device-to-dialpad | High
+G | ATA port-index rules | Port "must match the index number on the handset"; Grandstream HT812 "port numbers should be set to only one or two"; HT814 "only one through four" | 1-2 / 1-4 | provision-grandstream-ata-devices-to-dialpad | High
+G | DECT hardware | Yealink W60B/W70B base; Poly Rove B1/B2. "DECT headsets do not require activation — this article covers configuring wireless DECT base stations and handsets." | W60B/W70B, Rove B1/B2 | provision-yealink-dect-devices-to-dialpad, provision-poly-rove-device-to-dialpad | High
+G | DECT handset pairing | Yealink: hold base button 5-10s until LED flashes, then handset "Register Handset"; Poly Rove: handset Menu > Settings > Connectivity > Easy Registration, then hold base button 5-7s until green light blinks | N/A | provision-yealink-dect-devices-to-dialpad, provision-poly-rove-device-to-dialpad | High
+G | DECT not supported on room phones | Yealink W60B/W70B row explicitly: "Not supported on room phones." | N/A | supported-desk-and-room-phones | High
+G | Grandstream remote reboot gap | "We currently do not support remote rebooting for Grandstream devices." | N/A | provision-a-grandstream-desk-phone-to-dialpad | High
+G | Room-phone fax limited to one model | "Faxing via a room phone is only possible with OBi 300 devices." Recommendation: "if your business is heavily dependent on frequently faxing large, multi-page documents, we recommend that you maintain an analog line and a traditional fax machine." | OBi 300 only | manage-a-room-phone | High
+
+## MODULE H — Emergency calling from a handset
+
+H | E911 address requirement | "This address must be a physical location; PO boxes are not accepted." | no PO boxes | e911-emergency-services | High
+H | Personal working-location cap | "Individual users can save up to 10 personal working locations" | 10 | e911-emergency-services | High
+H | Contact Center agents w/o direct number | "Contact Center agents without their own numbers cannot change their E911 location — their E911 address will automatically be set to their Office's E911." | N/A | e911-emergency-services | High
+H | Address verification country scope | "Dialpad will verify the address whenever an E911 location is added or edited in the United States, Canada, France or Australia." | US/CA/FR/AU | e911-emergency-services | High
+H | 933 test service | "The 933 service is a courtesy text-to-speech service... please limit to 1 call per minute... only applies to phone numbers in the US and Canada." Includes Provisioned/Unprovisioned response text with "Reference code 1A." | US/CA only, 1 call/min | e911-emergency-services | High
+H | Generic SIP excluded from E911 | "Generic SIP devices don't support E911 functionality" / "we do not support E911 calling on generic SIP devices." | N/A | supported-desk-and-room-phones, e911-emergency-services | High
+H | E911 regulatory fee | "The federal government requires E911 service, and you'll see this fee on your monthly invoice" | N/A | e911-emergency-services | High
+H | Yealink "Set e911 Location Failed" warning | "This warning can appear when a device is power cycled, factory reset, re-provisioned, or newly registered." Press Cancel; verify via 933. | N/A | configuring-yealink-devices-to-dialpad | High
+H | Dynamic E911 scope | "Dynamic E911 is available for eligible offices in the United States and Canada... It doesn't change how emergency calling works on the Dialpad mobile app, desk phones, room phones, or generic SIP devices." | desktop/browser only, US/CA | dynamic-e911 | High
+H | E911 notification tiers | "Company Administrators: Notified for every Office. Regional Administrators: Notified for their regional Office(s). Office Administrators: Notified for their specific Office." | 3-tier default | e911-emergency-services | High
+
+## MODULE I — Management and operations
+
+I | Admin desk-phone actions | Office > Desk Phones lets admins "Add a user phone, Reboot an existing user phone, Remove an existing user phone, Enable corporate speed dial" | N/A | manage-a-user-desk-phone | High
+I | User self-service path | "Your Settings > Your Devices" for configuring/provisioning own phone | N/A | manage-a-user-desk-phone | High
+I | Cross-provider portability | Dialpad-purchased: "Each device will need to go through a customization procedure... done by the Customer Care Team and takes 1-3 business days." Third-party-purchased: "can be used with any other provider with a factory reset." | 1-3 business days | desk-phones-faqs | High
+I | Switching providers (room phone) | "please contact Customer Care so the Telephony team can update the device registration with the manufacturer." | N/A | manage-a-room-phone | High
+I | Adoption analytics | "Office admins can track the adoption of company-issued devices like laptops, mobile, or desk phones... navigate to Calling Habits" plus automated weekly admin email | N/A | supported-desk-and-room-phones | High
+I | Reboot-on-change pattern | Nearly every admin change (sidecar add, line-key edit, port assign/unassign, fax enable, background upload) triggers an automatic device reboot | N/A | manage-a-user-desk-phone, department-call-parking-for-desk-phones, provision-an-ata-device, faxing-on-ata-ports, customize-desk-phone-appearance | High
+I | Firmware testing boundary | "We perform extensive quality assurance testing for all supported devices, but we do not test every firmware version." | N/A | supported-desk-and-room-phones | High
+I | Support boundary on non-recommended SIP phones | "third-party open SIP devices are considered insecure, and we cannot permit international calling or E911 services on them." | N/A | desk-phones-faqs | High
+I | Time-format change is agent-assisted, not self-service | "to switch your device's time format from 24-hour to 12-hour, please contact our Customer Care team." | N/A | desk-phones-faqs | High
+I | Grandstream model gatekeeping | "Only the Grandstream desk phone models listed above are supported by Dialpad. Other Grandstream desk phone models are currently not supported." | N/A | supported-desk-and-room-phones | High
+I | "Dialpad Activate" troubleshooting flow | Per-vendor factory-reset + reconfigure steps; "Cisco, ATA, and DECT devices do not display Dialpad Activate (even when they are ready to be activated)" | N/A | desk-phone-doesnt-display-dialpad-activate | High
+I | MAC address needed for support escalation | "get the 12-character MAC address from the bottom of the phone and then contact Customer Care." | 12-char MAC | provision-a-deskphone | High
+
+## MODULE J — Security
+
+J | Provisioning auth model | Device pulls config via HTTPS from prov.dialpad.com; AudioCodes keys the URL by MAC (`<MAC>-config.ini`); other vendors register MAC into the admin portal — no separate provisioning username/password on top of the device admin login | N/A | provision-audiocodes-mediapack-ata-device-to-dialpad, provision-an-ata-device | Medium
+J | Encryption in transit | "Call Signaling: SIP/TLS (TCP)"; "Call Media: SRTP (UDP)" | TLS / SRTP | network-setup-recommendations | High
+J | Admin password policy | Fixed shared default "3425723" for unassigned devices; company-wide, "cannot be changed" | non-rotatable | manage-a-user-desk-phone, deskphone-admin-password | High
+J | Recommended network controls | Firewalls should support QoS, Bandwidth Limiting, SNMP; SIP-ALG, Deep Packet Inspection (DPI), Stateful Packet Inspection (SPI) must be disabled | N/A | network-setup-recommendations | High
+J | VPN explicitly unsupported | "Dialpad isn't designed to function over a VPN... please use a split tunnel." | N/A | network-setup-recommendations | High
+J | RDP explicitly unsupported | "Dialpad doesn't support using our services through these tools: Remote Desktop Clients (RDPs)." | N/A | network-setup-recommendations | Medium
+J | E911/international calling withheld from insecure/generic SIP | "we cannot permit international calling or E911 services on them" (non-recommended SIP phones); generic SIP also denied E911 | N/A | desk-phones-faqs, supported-desk-and-room-phones | High
+J | 802.1x port authentication | NOT DOCUMENTED — searched "802.1x" across the entire corpus; only general VLAN/CDP/LLDP guidance exists, no mention of 802.1x support on any Dialpad phone | N/A | N/A | High (confidence in absence)
+
+## MODULE K — Reporting
+
+K | Device adoption in analytics | "You'll see a breakdown of device usage" under Calling Habits, plus in "weekly analytics reported automatically sent to office admins" | N/A | supported-desk-and-room-phones | High
+K | Room-phone call activity export | "select your Office as the Users & Targets filter... sort the data based on name or target_type to view calls handled with a room phone." | `target_type` field | manage-a-room-phone | High
+K | Device registration history (API) | UserDeviceProto exposes `date_created`, `date_registered` ("roughly once per hour"), `date_updated`, `app_version` | N/A | openapi: protos.userdevice.UserDeviceProto | High
+K | Device inventory via API | `GET /api/v2/userdevices` (cursor-paginated, filterable by `user_id`), `GET /api/v2/users/{parent_id}/deskphones`, `GET /api/v2/rooms/{parent_id}/deskphones` — read-only; documented rate limit "1200 per minute" | 1200/min | openapi paths | High
+
+## MODULE L — Limits, plans and support matrix
+
+L | Plan availability | "Desk phones can be used on all Dialpad plans." ATA/DECT: "can be used on any Dialpad plan." | all plans | manage-a-user-desk-phone, provision-audiocodes-mediapack-ata-device-to-dialpad, provision-yealink-dect-devices-to-dialpad | High
+L | Hardware shipping restriction | "Desk phones ordered from Dialpad are available for shipping only to Canada and the United States." | CA/US only | purchase-or-order-a-desk-phone | High
+L | Full desk-phone model+feature matrix | Poly OBi (VVX 250/350/450), Poly VVX UCS (201/301/311/401/411/501/601), Yealink (19 SKUs), Poly Edge E (E100–E550, 9 models), Cisco (15 models, MPP firmware only), Mitel (13 models), Grandstream (8 models) — each with its own feature column, verbatim as quoted above | see tables | supported-desk-and-room-phones | High
+L | Cisco firmware gate | "Dialpad can only support Cisco phones that are already running on the Multi-Party Platform (MPP) firmware." | MPP firmware | supported-desk-and-room-phones | High
+L | Room-phone matrix | Poly Trio, Poly Soundstation, Yealink CP-series (listed above) | see tables | supported-desk-and-room-phones | High
+L | ATA matrix | Grandstream + AudioCodes (listed above) | see tables | supported-desk-and-room-phones | High
+L | DECT/wireless matrix | Yealink W60B/W70B, Poly Rove B1/B2 (listed above) | see tables | supported-desk-and-room-phones | High
+
+## CONTRADICTIONS
+
+1. **Poly UCS + department voicemail line key.** department-voicemail-access.md: "These phone models can set a line key for department voicemails: - Yealink T series - Poly VVX Obi series - **Poly UCS series**." But line-keys-for-deskphones.md's own matrix marks Poly UCS as ❌ for both "Department/Contact Center line" and "Group voicemail" — and that same article states Group Voicemail "require[s] a Department / Contact Center line for the same group" first, which the matrix says Poly UCS cannot have.
+
+2. **Poly UCS + Department Call Parking.** department-call-parking-for-desk-phones.md: "The following hardware supports Call Parking line keys: - Yealink desk phones - **Poly UCS desk phones** - Poly Obihai (Obi) desk phones (requires updated configuration)." But supported-desk-and-room-phones.md's Poly VVX UCS feature list does not include "Call parking" at all (it lists only "Speed dial, DND (local presence), Call forwarding, Group paging, Guest login, Custom background"), while Poly Obi and Yealink's feature lists explicitly do include "Call parking."
+
+3. **Park capacity: three different numbers for overlapping features.** park-a-call-on-your-main-line.md / park-a-call-on-your-department-line.md: "An Office/A Department can park up to **50 calls** at a time." department-call-parking-for-desk-phones.md: "Each department comes pre-configured with **25** dedicated parking slots" and "the default value for the maximum number of parked calls is **5**." These are plausibly three distinct mechanisms (general softphone park queue vs. BLF slot count vs. admin-configurable cap), but the corpus never reconciles them, so a reader cannot tell whether Department Call Parking's 5/25 caps override or coexist with the general 50-call limit.
+
+4. **Duplicate/mirrored articles with no cross-reference of which is canonical:** `manage-a-user-desk-phone.md` and `manage-a-deskphone.md` are byte-identical; `supported-desk-and-room-phones.md` and `desk-phones-and-room-phones.md` are byte-identical; `configuring-yealink-devices-to-dialpad.md` and `provision-a-deskphone.md` are byte-identical; `calls-on-desk-phones.md` and `using-a-desk-phone.md` are byte-identical. Not a factual contradiction, but a corpus-integrity risk — an edit to one copy would silently diverge from its twin.
+
+## SLUGS READ
+
+manage-a-user-desk-phone, manage-a-room-phone, manage-a-deskphone, desk-phones-and-room-phones, desk-phones-faqs, supported-desk-and-room-phones, provision-a-deskphone, configuring-yealink-devices-to-dialpad, desk-phone-phone-setup, poly-obi-x50-phone-setup, provision-poly-edge-e-devices-to-dialpad, provisioning-vvx-250-350-450-obi-edition-devices-to-dialpad, provision-a-grandstream-desk-phone-to-dialpad, provision-an-ata-device, provision-audiocodes-mediapack-ata-device-to-dialpad, provision-grandstream-ata-devices-to-dialpad, provision-poly-402-ata-device-to-dialpad, desk-phone-doesnt-display-dialpad-activate, deskphone-admin-password, line-keys-for-deskphones, customize-desk-phone-appearance, calls-on-desk-phones, call-transfers, call-parking, department-call-parking-for-desk-phones, group-paging-for-desk-phones, enable-group-paging, department-voicemail-access, call-forwarding, switch-a-call-between-devices, e911-emergency-services, dynamic-e911, using-desk-phones-with-your-contact-center, using-a-desk-phone, sidecars-for-desk-phones, guest-login-hotdesking, provision-yealink-dect-devices-to-dialpad, setting-up-a-yealink-dect-phone, provision-poly-rove-device-to-dialpad, add-a-poly-ucs-desk-phone, purchase-or-order-a-desk-phone, headset-faqs, headsets-and-audio-devices, faxing-on-ata-ports, external-end-of-life-notice-for-obitalk, use-your-obihai-phone, user-provisioning, voicemail-for-desk-phones, phone-directory, network-setup-recommendations, network-terms (partial), park-a-call-on-your-main-line, park-a-call-on-your-department-line.
+
+Plus OpenAPI schema/paths: `protos.deskphone.DeskPhone`, `protos.deskphone.DeskPhoneCollection`, `protos.room.RoomProto`, `protos.userdevice.UserDeviceProto`, `protos.userdevice.UserDeviceCollection`, and paths `/api/v2/rooms/{parent_id}/deskphones`, `/api/v2/rooms/{parent_id}/deskphones/{id}`, `/api/v2/users/{parent_id}/deskphones`, `/api/v2/users/{parent_id}/deskphones/{id}`, `/api/v2/userdevices`, `/api/v2/userdevices/{id}`.

@@ -24,8 +24,8 @@ import { CampaignProvider } from './context/campaign-context';
 import { OrganizationProvider } from './context/organization-context';
 import { DialpadProvider } from './context/dialpad-context';
 import { UsersDirectoryProvider } from './context/users-directory-context';
-import NewBuildNotice from '@/components/custom/new-build-notice';
-import InboxApiMaintenanceGate from '@/components/custom/inbox-api-maintenance-gate';
+import NewBuildNotice from './components/custom/new-build-notice';
+import InboxApiMaintenanceGate from './components/custom/inbox-api-maintenance-gate';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 

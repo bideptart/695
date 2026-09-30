@@ -1,0 +1,21 @@
+POST global-search
+POST lead/group/global-search
+POST call-script/answers-report
+POST queue/agent/duty/idle-settings
+POST queue/member/state
+POST template/queue/upsert
+POST template/queue/list
+DELETE template/queue/delete
+POST template/queue/info
+POST test/live-call-list
+POST test/active-campaign-list
+POST test/campaign-ai-agent-data
+POST test/campaign-call-flow-funnel
+
+# 13 of campaign-api's 100 routes have no default-api gateway line.
+# Both tables read from 104.194.8.181 on 19 Sep 2026; .bak-* files excluded.
+# Controls: disposition/list present in the extracted gateway set (1);
+#           an invented endpoint absent (0).
+# Called by a real screen: call-script/answers-report (FIXED, CC-14) and
+#                          queue/agent/duty/idle-settings (NOT fixed - a WRITE).
+# Method and the full table: docs/BUILD-CC2-CC3.md

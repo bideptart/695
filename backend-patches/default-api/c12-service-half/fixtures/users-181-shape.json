@@ -1,0 +1,35 @@
+{
+  "what_this_is": "The SHAPE of 104.194.8.181's `users` table, not its data. Twenty rows that carry every shape the real 4190 do: live people with their own extensions, soft-deleted people still holding extensions that live people now have, blank extensions on both live and soft-deleted rows, and the same extension in two different companies. No real name, e-mail or uuid is in here.",
+  "measured_on_181": {
+    "read_by": "the independent C12 audit, 21 September 2026, SELECT only",
+    "rows": 4190,
+    "soft_deleted": 4041,
+    "live": 149,
+    "duplicate_company_extension_groups_live_rows": 0,
+    "duplicate_company_extension_groups_all_rows": 1815,
+    "extension_column": "varchar(6) NOT NULL - so \"no extension\" is '' and never NULL"
+  },
+  "rows": [
+    { "uuid": "p01", "company_uuid": "c1", "extension": "2000", "deleted_at": null },
+    { "uuid": "p02", "company_uuid": "c1", "extension": "2001", "deleted_at": null },
+    { "uuid": "p03", "company_uuid": "c1", "extension": "2002", "deleted_at": null },
+    { "uuid": "p04", "company_uuid": "c1", "extension": "", "deleted_at": null },
+    { "uuid": "p05", "company_uuid": "c1", "extension": "", "deleted_at": null },
+    { "uuid": "p06", "company_uuid": "c2", "extension": "2000", "deleted_at": null },
+    { "uuid": "p07", "company_uuid": "c2", "extension": "3000", "deleted_at": null },
+    { "uuid": "p08", "company_uuid": "c3", "extension": "1348", "deleted_at": null },
+
+    { "uuid": "d01", "company_uuid": "c1", "extension": "2001", "deleted_at": "2026-02-01 09:00:00" },
+    { "uuid": "d02", "company_uuid": "c1", "extension": "2001", "deleted_at": "2026-03-01 09:00:00" },
+    { "uuid": "d03", "company_uuid": "c1", "extension": "2000", "deleted_at": "2026-04-01 09:00:00" },
+    { "uuid": "d04", "company_uuid": "c1", "extension": "2099", "deleted_at": "2026-05-01 09:00:00" },
+    { "uuid": "d05", "company_uuid": "c1", "extension": "2099", "deleted_at": "2026-06-01 09:00:00" },
+    { "uuid": "d06", "company_uuid": "c1", "extension": "", "deleted_at": "2026-06-02 09:00:00" },
+    { "uuid": "d07", "company_uuid": "c1", "extension": "", "deleted_at": "2026-06-03 09:00:00" },
+    { "uuid": "d08", "company_uuid": "c2", "extension": "3000", "deleted_at": "2026-07-01 09:00:00" },
+    { "uuid": "d09", "company_uuid": "c3", "extension": "1348", "deleted_at": "2026-07-02 09:00:00" },
+    { "uuid": "d10", "company_uuid": "c3", "extension": "1348", "deleted_at": "2026-07-03 09:00:00" },
+    { "uuid": "d11", "company_uuid": "c3", "extension": " 1348 ", "deleted_at": "2026-07-04 09:00:00" },
+    { "uuid": "d12", "company_uuid": "c4", "extension": "5000", "deleted_at": "2026-08-01 09:00:00" }
+  ]
+}

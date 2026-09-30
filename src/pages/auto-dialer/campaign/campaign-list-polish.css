@@ -1,0 +1,1203 @@
+/* ============================================================
+   Campaigns list — visual polish (loaded after campaign.css).
+
+   Styling only: the list keeps its markup, data and actions. The few hooks
+   used here are class names added beside the existing ones:
+     .cmp-list            the list page root (the record page is also `.cmp`)
+     .cmp-kpi.is-<key>    one KPI tile, keyed as in KPI_CARDS
+     .cmp-seg-status/mode the two filter chip groups, .cmp-seg-sep between
+     .cmp-rp              a report panel (campaign-report-panels.tsx)
+     .cmp-preflight*      the start check dialog (start-preflight.tsx)
+
+   Every selector sits under `.mcm-campaign-area`, the area root in
+   pages/auto-dialer/index.tsx, except the start dialog, which portals to
+   <body> and is scoped by its own `.mcm-cmp-preflight` class. Colours come
+   from the `.mcm-page` tokens, except inside that dialog, which uses the
+   palette values directly.
+   ============================================================ */
+
+/* ---- page ground and frame ---------------------------------------------- */
+.mcm-campaign-area .cmp-list {
+  background:
+    radial-gradient(90% 45% at 50% 0%, rgba(37, 99, 235, 0.05), transparent 70%), var(--ground);
+}
+/* side padding stays at campaign.css's 14px: wider edges pushed the table
+   into a horizontal scroll with the actions off screen */
+.mcm-campaign-area .cmp-list .page {
+  padding: 18px 14px 24px;
+}
+
+/* ---- header ---------------------------------------------------------------- */
+.mcm-campaign-area .cmp-list .page-head {
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.mcm-campaign-area .cmp-list .page-head .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .cmp-list .page-head .eyebrow::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+.mcm-campaign-area .cmp-list .page-head h1 {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .page-head p {
+  margin-top: 6px;
+  max-width: 72ch;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* header buttons: one 38px height, clear hover and focus */
+.mcm-campaign-area .cmp-list .page-head .btn {
+  height: 38px;
+  padding: 0 16px;
+  gap: 8px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+.mcm-campaign-area .cmp-list .page-head .btn .ic {
+  width: 16px;
+  height: 16px;
+}
+.mcm-campaign-area .cmp-list .page-head .btn.ghost {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink-2);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+}
+.mcm-campaign-area .cmp-list .page-head .btn.ghost:hover {
+  background: var(--accent-wash);
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .cmp-list .page-head .btn.primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 8px 18px -10px rgba(37, 99, 235, 0.75);
+}
+.mcm-campaign-area .cmp-list .page-head .btn.primary:hover {
+  background: var(--accent-ink);
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 12px 22px -12px rgba(37, 99, 235, 0.85);
+  transform: translateY(-1px);
+}
+.mcm-campaign-area .cmp-list .page-head .btn:active {
+  transform: translateY(0);
+}
+.mcm-campaign-area .cmp-list .page-head .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- KPI tiles: separate soft cards with an icon tile ------------------ */
+.mcm-campaign-area .cmp-list .kpis {
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi {
+  --kpi-ink: var(--accent);
+  --kpi-wash: var(--accent-wash);
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E");
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'k ic'
+    'v v'
+    'd d';
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  padding: 14px 12px 13px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+  animation: cmpa-rise 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:nth-child(2) {
+  animation-delay: 40ms;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:nth-child(3) {
+  animation-delay: 80ms;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:nth-child(4) {
+  animation-delay: 120ms;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:nth-child(5) {
+  animation-delay: 160ms;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:nth-child(6) {
+  animation-delay: 200ms;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.06),
+    0 14px 32px -18px rgba(13, 21, 38, 0.18);
+}
+
+/* the tile and its glyph share one grid cell; at 1280px a two-word label
+   takes two lines beside it rather than squeezing it */
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi::before,
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi::after {
+  content: '';
+  grid-area: ic;
+  justify-self: center;
+  align-self: center;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi::before {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--kpi-wash);
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi::after {
+  width: 16px;
+  height: 16px;
+  background: var(--kpi-ink);
+  -webkit-mask: var(--kpi-ic) center / contain no-repeat;
+  mask: var(--kpi-ic) center / contain no-repeat;
+}
+
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .k {
+  grid-area: k;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  hyphens: none;
+  color: var(--ink-3);
+}
+/* figures in the reading face, tabular so they do not jiggle on update */
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .v {
+  grid-area: v;
+  margin-top: 10px;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .v small {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-4);
+}
+/* tone moves off the big number and into the pill underneath */
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .v.good,
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .v.warnv {
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi .d {
+  grid-area: d;
+  justify-self: start;
+  max-width: 100%;
+  margin-top: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:has(> .v.good) .d,
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:has(> .v.warnv) .d {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 8px;
+  border-radius: 99px;
+  font-weight: 600;
+  background: var(--live-wash);
+  color: var(--live);
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:has(> .v.warnv) .d {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:has(> .v.good) .d::before,
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi:has(> .v.warnv) .d::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+}
+
+/* one icon and tint per tile */
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi.is-leads {
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi.is-dialed {
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 2h6v6'/%3E%3Cpath d='m22 2-6 6'/%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi.is-answered {
+  --kpi-ink: var(--live);
+  --kpi-wash: var(--live-wash);
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 11.08V12a10 10 0 1 1-5.93-9.14'/%3E%3Cpath d='M22 4 12 14.01l-3-3'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi.is-noanswer {
+  --kpi-ink: var(--warn);
+  --kpi-wash: var(--warn-wash);
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-6 6'/%3E%3Cpath d='m16 2 6 6'/%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E");
+}
+.mcm-campaign-area .cmp-list .kpi.cmp-kpi.is-dnc {
+  --kpi-ink: var(--crit);
+  --kpi-wash: var(--crit-wash);
+  --kpi-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m4.9 4.9 14.2 14.2'/%3E%3C/svg%3E");
+}
+
+/* ---- toolbar: search, then two segmented filter groups ------------------
+   The chips stay flat siblings in the markup, so each group's track is drawn
+   by its chips (the track colour) and the selected one by a white pill
+   behind its label. The toolbar is a size container: with room, everything
+   sits on one line; narrower, search takes its own row; narrower still, the
+   chips go back to separate pills that can wrap.
+   The search has a zero flex basis, so line breaking only counts the chips
+   and the search then grows into whatever the line has left. */
+.mcm-campaign-area .cmp-list .tbar {
+  container: cmptbar / inline-size;
+  flex-wrap: wrap;
+  gap: 10px 0;
+  margin-bottom: 16px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 340px;
+  margin-right: 12px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search input {
+  height: 38px;
+  padding: 0 12px 0 36px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+  text-overflow: ellipsis;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search input:hover {
+  border-color: var(--accent-edge);
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search input:focus,
+.mcm-campaign-area .cmp-list .tbar .cmp-search input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search .ic {
+  left: 12px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  color: var(--ink-4);
+  transition: color 0.15s ease;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-search:focus-within .ic {
+  color: var(--accent);
+}
+
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  gap: 6px;
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg::before {
+  content: '';
+  position: absolute;
+  inset: 3px 1px;
+  z-index: -1;
+  border-radius: 8px;
+  background: transparent;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg:hover {
+  border-color: transparent;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg:hover::before {
+  background: rgba(255, 255, 255, 0.6);
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg.on {
+  background: var(--surface-3);
+  border-color: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg.on::before {
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.1),
+    0 0 0 1px rgba(13, 21, 38, 0.04);
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg:focus-visible {
+  outline: none;
+}
+.mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg:focus-visible::before {
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+/* Each group is one question, so each gets its own bordered track - the same
+   shape the Directory view tabs use. Loose chips on the page background read
+   as several unrelated buttons rather than one choice with several answers. */
+.mcm-campaign-area .cmp-list .tbar .cmp-segset {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+  padding: 0;
+  margin-right: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-segset:last-child {
+  margin-right: 0;
+}
+/* the ends round against the track they sit in */
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:first-child {
+  padding-left: 13px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:first-child::before {
+  left: 3px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:last-child {
+  padding-right: 13px;
+}
+.mcm-campaign-area .cmp-list .tbar .cmp-segset > .cmp-seg:last-child::before {
+  right: 3px;
+}
+
+@container cmptbar (max-width: 1030px) {
+  .mcm-campaign-area .cmp-list .tbar .cmp-search {
+    flex: 1 1 100%;
+    max-width: none;
+    margin-right: 0;
+  }
+  .mcm-campaign-area .cmp-list .tbar .cmp-search input {
+    max-width: 420px;
+  }
+}
+@container cmptbar (max-width: 860px) {
+  .mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg,
+  .mcm-campaign-area .cmp-list .tbar .cmp-search + .cmp-seg-status,
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-sep + .cmp-seg-mode,
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-status:has(+ .cmp-seg-sep),
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-mode:last-child {
+    height: 34px;
+    margin: 0 6px 0 0;
+    padding: 0 12px;
+    border-radius: 10px;
+  }
+  .mcm-campaign-area .cmp-list .tbar .fchip.cmp-seg::before,
+  .mcm-campaign-area .cmp-list .tbar .cmp-search + .cmp-seg-status::before,
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-sep + .cmp-seg-mode::before,
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-status:has(+ .cmp-seg-sep)::before,
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-mode:last-child::before {
+    inset: 3px;
+  }
+  .mcm-campaign-area .cmp-list .tbar .cmp-seg-sep {
+    margin: 0 !important;
+  }
+}
+
+/* ---- the campaigns card ---------------------------------------------------- */
+/* One vertical scroller, not two. The table sat in its own 250px box with
+   2043px of rows inside it, nested in a page that also scrolled: the wheel
+   crawled the inner box, hit its end and jumped to the page behind it, which
+   is the wobble. The table is now as tall as its rows and scrolls sideways
+   only - `.page` owns the vertical direction. */
+.mcm-campaign-area .cmp-list .panel-card .table-scroll {
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.mcm-campaign-area .cmp-list .panel-card {
+  border-color: var(--line);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.06),
+    0 14px 32px -18px rgba(13, 21, 38, 0.18);
+  animation: cmpa-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s backwards;
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-head {
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom-color: var(--line-2);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-head h3::before {
+  content: '';
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 11 18-5v12L3 14v-3z'/%3E%3Cpath d='M11.6 16.8a3 3 0 1 1-5.8-1.6'/%3E%3C/svg%3E")
+      center / 15px 15px no-repeat,
+    var(--accent-wash);
+}
+/* "refreshes on change" / "live": a quiet sans pill, not a mono stamp */
+.mcm-campaign-area .cmp-list .panel-card .pc-head .src {
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface-2);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-head .src.live {
+  border-color: transparent;
+  background: var(--live-wash);
+  color: var(--live);
+}
+
+/* the shared table frame sits inside the card, so it loses its own box */
+.mcm-campaign-area .cmp-list .panel-card .table-scroll {
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* header: small, muted, uppercase on a light band */
+.mcm-campaign-area .cmp-list .panel-card table thead th {
+  height: 40px;
+  padding: 0 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+/* rows stay close to campaign.css's dense rhythm so a screen holds a list */
+.mcm-campaign-area .cmp-list .panel-card table tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 13px;
+  color: var(--ink-2);
+  vertical-align: middle;
+  transition: background-color 0.12s ease;
+}
+.mcm-campaign-area .cmp-list .panel-card table thead th:first-child,
+.mcm-campaign-area .cmp-list .panel-card table tbody td:first-child {
+  padding-left: 14px;
+}
+.mcm-campaign-area .cmp-list .panel-card table thead th:last-child,
+.mcm-campaign-area .cmp-list .panel-card table tbody td:last-child {
+  padding-right: 12px;
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* rows: a faint accent tint and an edge marker on hover */
+.mcm-campaign-area .cmp-list .panel-card table tbody tr,
+.mcm-campaign-area .cmp-list .panel-card table tbody tr:hover {
+  background: transparent;
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr:hover > td {
+  background: rgba(37, 99, 235, 0.035);
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr.rowlink:hover > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr.rowlink:focus-visible {
+  outline: none;
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr.rowlink:focus-visible > td {
+  background: rgba(37, 99, 235, 0.06);
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr.rowlink:focus-visible > td:first-child {
+  box-shadow:
+    inset 2px 0 0 var(--accent),
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+.mcm-campaign-area .cmp-list .panel-card table tbody tr.rowlink:focus-visible > td:last-child {
+  box-shadow:
+    inset -2px 0 0 var(--accent),
+    inset 0 2px 0 var(--accent),
+    inset 0 -2px 0 var(--accent);
+}
+
+/* cell content */
+.mcm-campaign-area .cmp-list .panel-card .num {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.mcm-campaign-area .cmp-list .panel-card .cname {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .panel-card .cmeta {
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-list .panel-card .cmeta .sl {
+  color: var(--ink-4);
+  opacity: 0.7;
+}
+.mcm-campaign-area .cmp-list .panel-card td .lnk {
+  color: var(--accent-ink);
+  text-underline-offset: 3px;
+  border-radius: 4px;
+}
+.mcm-campaign-area .cmp-list .panel-card td .lnk:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-campaign-area .cmp-list .panel-card .segbar {
+  height: 8px;
+  margin-top: 6px;
+  box-shadow: inset 0 0 0 1px rgba(13, 21, 38, 0.03);
+}
+
+/* mode and queue tags as rounded pills */
+.mcm-campaign-area .cmp-list .panel-card td .tag {
+  height: 24px;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.mcm-campaign-area .cmp-list .panel-card td .tag.neu {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+.mcm-campaign-area .cmp-list .panel-card td .tag.warn {
+  background: var(--warn-wash);
+  border-color: rgba(194, 103, 10, 0.18);
+  color: var(--warn);
+}
+.mcm-campaign-area .cmp-list .panel-card td .tag.pos {
+  background: var(--live-wash);
+  border-color: rgba(13, 148, 136, 0.2);
+  color: var(--live);
+}
+.mcm-campaign-area .cmp-list .panel-card td .tag.neg {
+  background: var(--crit-wash);
+  border-color: rgba(211, 47, 47, 0.18);
+  color: var(--crit);
+}
+
+/* status pills: tinted, with a dot when there is no live one already */
+.mcm-campaign-area .cmp-list .panel-card td .state {
+  height: 24px;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(13, 21, 38, 0.06);
+}
+.mcm-campaign-area .cmp-list .panel-card td .state:not(:has(> .dot))::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+  opacity: 0.75;
+}
+.mcm-campaign-area .cmp-list .panel-card td .state.q,
+.mcm-campaign-area .cmp-list .panel-card td .state.live {
+  background: var(--live-wash);
+  color: var(--live);
+  box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.22);
+}
+.mcm-campaign-area .cmp-list .panel-card td .state.acw {
+  background: var(--warn-wash);
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1px rgba(194, 103, 10, 0.2);
+}
+.mcm-campaign-area .cmp-list .panel-card td .state.busy {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-edge);
+}
+.mcm-campaign-area .cmp-list .panel-card td .state.away {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-list .panel-card td .state.nr {
+  background: var(--crit-wash);
+  color: var(--crit);
+  box-shadow: inset 0 0 0 1px rgba(211, 47, 47, 0.2);
+}
+/* the reason and live counts under a status read as small text, not stamps */
+.mcm-campaign-area .cmp-list .panel-card td .src {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: normal;
+  color: var(--ink-3);
+}
+
+/* row actions: 30px square buttons, tinted by what they do. The shared table
+   centres its action cell; the header above it is right-aligned, so the
+   buttons line up under it. */
+.mcm-campaign-area .cmp-list .panel-card table tbody td > div:has(> .rowacts) {
+  justify-content: flex-end;
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts {
+  gap: 5px;
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic,
+.mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink-3);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.05);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease;
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic > .ic {
+  width: 14px !important;
+  height: 14px !important;
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:hover:not(:disabled),
+.mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn:hover:not(:disabled) {
+  background: var(--accent-wash);
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:has(use[href='#mcmp-play']):hover {
+  background: var(--live-wash);
+  border-color: rgba(13, 148, 136, 0.3);
+  color: var(--live);
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:has(use[href='#mcmp-pause']):hover {
+  background: var(--warn-wash);
+  border-color: rgba(194, 103, 10, 0.3);
+  color: var(--warn);
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:has(use[href='#mcmp-trash']):hover {
+  background: var(--crit-wash);
+  border-color: rgba(211, 47, 47, 0.3);
+  color: var(--crit);
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:active,
+.mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:focus-visible,
+.mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ink-4);
+}
+
+/* empty table: an icon tile in place of the illustration */
+.mcm-campaign-area .cmp-list .panel-card .table-scroll > div:has(> img) {
+  gap: 6px;
+  padding: 44px 24px 40px;
+}
+.mcm-campaign-area .cmp-list .panel-card .table-scroll > div:has(> img) > img {
+  display: none;
+}
+.mcm-campaign-area .cmp-list .panel-card .table-scroll > div:has(> img)::before {
+  content: '';
+  width: 56px;
+  height: 56px;
+  margin-bottom: 8px;
+  border-radius: 16px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 11 18-5v12L3 14v-3z'/%3E%3Cpath d='M11.6 16.8a3 3 0 1 1-5.8-1.6'/%3E%3C/svg%3E")
+      center / 26px 26px no-repeat,
+    var(--accent-wash);
+  box-shadow:
+    inset 0 0 0 1px var(--accent-edge),
+    0 10px 24px -14px rgba(37, 99, 235, 0.6);
+}
+.mcm-campaign-area .cmp-list .panel-card .table-scroll > div:has(> img) > p:first-of-type {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-list .panel-card .table-scroll > div:has(> img) > p + p {
+  max-width: 340px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* pagination strip: part of the card, not a second box */
+.mcm-campaign-area .cmp-list .panel-card > .table-scroll + div {
+  padding: 8px 16px;
+  border: 0;
+  border-top: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--surface);
+}
+
+/* legend footer */
+.mcm-campaign-area .cmp-list .panel-card .pc-foot {
+  gap: 8px 16px;
+  padding: 12px 18px;
+  border-top-color: var(--line-2);
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-foot .legend {
+  gap: 7px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-foot .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(13, 21, 38, 0.06);
+}
+.mcm-campaign-area .cmp-list .panel-card .pc-foot .pc-right {
+  max-width: 62ch;
+  text-align: right;
+}
+
+/* ---- report panels (record page) ------------------------------------------ */
+.mcm-campaign-area .panel-card.cmp-rp {
+  border-color: var(--line);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.06),
+    0 14px 32px -18px rgba(13, 21, 38, 0.18);
+}
+.mcm-campaign-area .cmp-rp .pc-head {
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom-color: var(--line-2);
+}
+.mcm-campaign-area .cmp-rp .pc-head h3 {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-rp .num {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.mcm-campaign-area .cmp-rp .src {
+  padding: 2px 9px;
+  border-color: var(--line-2);
+  border-radius: 99px;
+  background: var(--surface-2);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-rp .tag {
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.mcm-campaign-area .cmp-rp .tag.crit {
+  background: var(--crit-wash);
+  color: var(--crit);
+}
+.mcm-campaign-area .cmp-rp .pc-body {
+  padding: 16px 18px;
+}
+.mcm-campaign-area .cmp-rp .pc-body.tight {
+  padding: 4px 18px 12px;
+}
+
+/* key / value rows */
+.mcm-campaign-area .cmp-rp .kv {
+  align-items: center;
+  padding: 10px 0;
+  font-size: 13px;
+}
+.mcm-campaign-area .cmp-rp .kv .k {
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-rp .kv .v {
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-rp .kv .v.pos {
+  color: var(--live);
+}
+.mcm-campaign-area .cmp-rp .warnv {
+  color: var(--warn);
+}
+.mcm-campaign-area .cmp-rp .kv .v .src {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+
+/* breakdown bars */
+.mcm-campaign-area .cmp-rp .hbar {
+  padding: 7px 0;
+}
+.mcm-campaign-area .cmp-rp .hbar-l {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.mcm-campaign-area .cmp-rp .hbar-t {
+  height: 8px;
+}
+.mcm-campaign-area .cmp-rp .hbar-v {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* tables */
+.mcm-campaign-area .cmp-rp table th {
+  height: 38px;
+  padding: 0 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-rp table td {
+  padding: 8px 14px;
+  border-bottom-color: var(--line-2);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.mcm-campaign-area .cmp-rp table th:first-child,
+.mcm-campaign-area .cmp-rp table td:first-child {
+  padding-left: 18px;
+}
+.mcm-campaign-area .cmp-rp table td strong {
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-rp table tbody tr {
+  transition: background-color 0.12s ease;
+}
+.mcm-campaign-area .cmp-rp table tbody tr:hover {
+  background: rgba(37, 99, 235, 0.035);
+}
+
+/* lead filter chips and the pager buttons */
+.mcm-campaign-area .cmp-rp .fchip {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-campaign-area .cmp-rp .fchip:hover:not(:disabled) {
+  background: var(--accent-wash);
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+}
+.mcm-campaign-area .cmp-rp .fchip.on,
+.mcm-campaign-area .cmp-rp .fchip.on:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.7);
+}
+.mcm-campaign-area .cmp-rp .fchip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mcm-campaign-area .cmp-rp .fchip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* empty panels: the icon in a soft tile */
+.mcm-campaign-area .cmp-rp .empty {
+  gap: 6px;
+  padding: 36px 24px;
+}
+.mcm-campaign-area .cmp-rp .empty .ic {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 6px;
+  padding: 13px;
+  border-radius: 15px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px var(--accent-edge),
+    0 10px 24px -14px rgba(37, 99, 235, 0.55);
+}
+.mcm-campaign-area .cmp-rp .empty b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-campaign-area .cmp-rp .empty p {
+  max-width: 300px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.mcm-campaign-area .cmp-rp .pc-foot {
+  padding: 11px 18px;
+  border-top-color: var(--line-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+/* ---- start check dialog ------------------------------------------------------
+   Rendered in a portal on <body>, where the page tokens do not reach, so the
+   palette values are written out. Inline colours on the icon and text are the
+   dialog's own severity colours and are kept; only surfaces change. */
+.mcm-cmp-preflight.cmp-preflight {
+  gap: 12px;
+}
+.mcm-cmp-preflight.cmp-preflight .ic {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0 !important;
+  background: color-mix(in srgb, currentColor 12%, #ffffff);
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-verdict {
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(13, 148, 136, 0.25);
+  border-radius: 14px;
+  background: #dcf5f1 !important;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-verdict.is-warn {
+  border-color: rgba(194, 103, 10, 0.25);
+  background: #fdf0dc !important;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-verdict.is-crit {
+  border-color: rgba(211, 47, 47, 0.25);
+  background: #fde9e9 !important;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-verdict .cmp-preflight-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.06);
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-headline {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dfe5f0;
+  border-radius: 99px;
+  background: #f6f8fc;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-checks {
+  gap: 8px;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-check {
+  gap: 11px;
+  padding: 10px 12px;
+  border: 1px solid #eaeef6;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-check.is-warn {
+  border-color: rgba(194, 103, 10, 0.22);
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-check.is-blocked {
+  border-color: rgba(211, 47, 47, 0.22);
+  background: #fffafa;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-check .cmp-preflight-ic {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.mcm-cmp-preflight.cmp-preflight .cmp-preflight-text {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---- motion ------------------------------------------------------------------ */
+@keyframes cmpa-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-campaign-area .cmp-list .kpi.cmp-kpi,
+  .mcm-campaign-area .cmp-list .panel-card {
+    animation: none;
+  }
+  .mcm-campaign-area .cmp-list .kpi.cmp-kpi,
+  .mcm-campaign-area .cmp-list .kpi.cmp-kpi:hover,
+  .mcm-campaign-area .cmp-list .page-head .btn,
+  .mcm-campaign-area .cmp-list .page-head .btn.primary:hover,
+  .mcm-campaign-area .cmp-list .page-head .btn:active,
+  .mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic,
+  .mcm-campaign-area .cmp-list .panel-card .rowacts .mini.ic:active,
+  .mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn,
+  .mcm-campaign-area .cmp-list .panel-card .outcomecell .refreshbtn:active:not(:disabled) {
+    transform: none;
+    transition: none;
+  }
+}

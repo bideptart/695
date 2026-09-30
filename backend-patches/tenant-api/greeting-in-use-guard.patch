@@ -1,0 +1,132 @@
+--- a/repositories/IvrFilesRepository.js
++++ b/repositories/IvrFilesRepository.js
+@@ -20,6 +20,12 @@
+ // };
+ 
+ IvrFilesRepository.deleteGreeting = async (tenantDbName, caller, greetingData) => {
++    /* MCM_GREETING_IN_USE_GUARD_V1 -- refuse to silently delete a recording a menu still plays.
++       Prepended as the first statement of this function; the original body
++       below is untouched. See backend-patches/tenant-api/
++       patch_greeting_in_use_guard.py for why this lives here and not in
++       default-api. */
++    await __mcmAssertGreetingNotInUse(tenantDbName, greetingData, IvrFilesModel_1);
+     /* The ORIGINAL body. Ownership is the only question it asks -- that is the
+        defect. It must survive the patch byte-identical. */
+     const sequelizeInstance = (0, database_1.default)(tenantDbName);
+@@ -33,3 +39,116 @@
+     }
+     return { deleted: true, filename: row.filename };
+ };
++
++
++/* MCM_GREETING_IN_USE_GUARD_V1
++ *
++ * Is anything still playing this recording? Asked in the same service and the
++ * same database as the delete, so there is no window between the answer and the
++ * action.
++ *
++ * MATCHING IS ON FILE NAME, not uuid. Nothing anywhere stores the library row's
++ * uuid -- an IVR option holds "df72ec25-....mp3" -- so matching on uuid would
++ * return zero findings for every greeting on the platform and look like a clean
++ * bill of health.
++ *
++ * FAILURE IS NOT A CLEAN RESULT. If the scan cannot run, the delete PROCEEDS
++ * (one bad query must not make every recording in a company undeletable) but it
++ * logs GREETING_IN_USE_CHECK_FAILED and never reports that nothing uses it.
++ */
++const __mcmGreetingSlots = ["greeting_short", "invalid_sound", "no_input_sound", "exit_sound"];
++
++const __mcmParseOptions = (value) => {
++    if (Array.isArray(value)) return value;
++    if (typeof value !== "string") return [];
++    try {
++        const parsed = JSON.parse(value || "[]");
++        return Array.isArray(parsed) ? parsed : [];
++    }
++    catch (error) {
++        return [];
++    }
++};
++
++/* The greetings model arrives as whatever binding this file already uses, and
++   that is one of three shapes depending on how the module was compiled: the
++   initialiser itself, a `default` export, or a namespace object holding an
++   `initXxxModel`. Resolve all three rather than assuming one -- and if none
++   resolves, THROW, so it lands in the scan-failed path and is logged. Silently
++   returning here would report "nothing is using this" for every recording on
++   the platform, which is the exact failure this guard exists to prevent. */
++function __mcmInitModel(binding, sequelizeInstance) {
++    if (typeof binding === "function") return binding(sequelizeInstance);
++    if (binding && typeof binding.default === "function") return binding.default(sequelizeInstance);
++    if (binding && typeof binding === "object") {
++        for (const key of Object.keys(binding)) {
++            if (/^init\w*Model$/.test(key) && typeof binding[key] === "function") {
++                return binding[key](sequelizeInstance);
++            }
++        }
++        /* Already an initialised model. */
++        if (typeof binding.findOne === "function") return binding;
++    }
++    throw new Error("could not resolve the greetings model from its binding");
++}
++
++async function __mcmAssertGreetingNotInUse(tenantDbName, greetingData, greetingModel) {
++    /* An explicit acknowledgement from the caller means "I know, delete it
++       anyway". Deletion is never forbidden outright: an admin replacing a
++       recording deletes the old one a moment later and is right to, and a
++       product that forbids it gets worked around by leaving dead rows forever. */
++    if (greetingData && greetingData.confirm_in_use === true) {
++        return;
++    }
++
++    let uses = null;
++    try {
++        const database = require("../config/database").default;
++        const { initIvrModel } = require("../models/IvrModel");
++        const sequelizeInstance = database(tenantDbName);
++        if (!sequelizeInstance) {
++            throw new Error("Database connection not initialized.");
++        }
++
++        /* uuid -> filename, through this repository's OWN greetings model. */
++        const uuid = String((greetingData && greetingData.uuid) || "").trim();
++        if (!uuid) return;
++        const GreetingModel = __mcmInitModel(greetingModel, sequelizeInstance);
++        const row = await GreetingModel.findOne({ where: { uuid } });
++        const filename = String((row && row.filename) || "").trim();
++        /* No filename means nothing can reference it. Not an error. */
++        if (!filename) return;
++
++        const Ivr = initIvrModel(sequelizeInstance);
++        const menus = await Ivr.findAll();
++        uses = [];
++        for (const menu of menus || []) {
++            const name = String((menu && menu.name) || "").trim() || "an unnamed menu";
++            for (const option of __mcmParseOptions(menu && menu.ivr_option)) {
++                if (String((option && option.value) || "").trim() === filename) {
++                    uses.push(`a caller who presses ${String((option && option.key) || "an option")} on "${name}"`);
++                }
++            }
++            for (const slot of __mcmGreetingSlots) {
++                if (String((menu && menu[slot]) || "").trim() === filename) {
++                    uses.push(`the ${slot.replace(/_/g, " ")} on "${name}"`);
++                }
++            }
++        }
++    }
++    catch (error) {
++        /* NEVER a clean result. */
++        console.error("GREETING_IN_USE_CHECK_FAILED: deleting without a check:",
++            (error && error.message) || error);
++        return;
++    }
++
++    if (!uses || uses.length === 0) return;
++
++    const HttpExceptionModule = require("../exceptions/HttpException");
++    const HttpException = HttpExceptionModule.HttpException || HttpExceptionModule.default;
++    throw new HttpException(409,
++        `This recording is still being played to callers: ${uses.join("; ")}. `
++        + `Point ${uses.length === 1 ? "it" : "them"} at another recording first, `
++        + `or send confirm_in_use to delete it and accept the silence.`);
++}

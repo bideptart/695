@@ -1,0 +1,78 @@
+Owner decision D-2 — the source twin for patch_crm_owner_scope.py.
+
+A colleague may not see or change another person's CRM integration.
+
+WHY THIS IS A .patch AND NOT A COPY OF THE FILE
+-----------------------------------------------
+`CRMRepository.ts` has TWO changes in flight at once and they are in different
+methods. Lane E's integration-health work carries a twin of `isConnected` in the
+same file (`claude/sheet-lane-e-channels-20260920`). Two partial copies of one
+1,800-line file, written on two branches, do not merge — git would take one and
+silently drop the other, which is the exact class of loss the twin rule exists to
+prevent. A unified diff of one method composes with a diff of another method with
+no collision at all, and applies directly to the real repository.
+
+APPLY IT TO THE REAL SOURCE, WHICH EXISTS AND IS NOT ON GITHUB
+--------------------------------------------------------------
+  host : 134.119.214.215 ("215")
+  repo : /home/ucaas/UCAAS/mcm-repos/crm-integration-api
+  remote: Bitbucket (bitbucket.org:mycountry/*), NOT GitHub — board P0-16
+  HEAD at the time of writing: 76ddf9c
+         "Restore Zoho datacentre support and contact dedupe from production"
+
+  cd /home/ucaas/UCAAS/mcm-repos/crm-integration-api
+  git apply --check /path/to/CRMRepository.settings-owner-scope.patch
+  git apply         /path/to/CRMRepository.settings-owner-scope.patch
+
+IDENTITY IS PROVEN, NOT ASSUMED
+--------------------------------
+The 215 source and the deployed bundle on 181 hold the SAME defect, byte for
+byte after compilation: both filters carry `_id` and `type` and nothing else,
+and both carry the same `// <emoji> Use _id` comment. So this diff and the dist
+patch are two spellings of one change, not two guesses.
+
+WHAT IT DOES
+------------
+Puts the owner back into both filters of `settings()`. An integration belonging
+to somebody else is then simply not found, and the method's own existing 404 —
+"CRM settings record not found with given id." — answers. No new error path, no
+new status code, and no way for a caller to tell "not yours" from "not there".
+
+`companyId` and `createdById` are the SAME two keys `settingsGet` and
+`settingsGetAll` already filter on four lines below, so nobody loses access to
+anything they can already see.
+
+--- a/src/repositories/CRMRepository.ts
++++ b/src/repositories/CRMRepository.ts
+@@ -317,8 +317,17 @@
+       const crmSettingsExist = await CRMModel.findOne({
+         _id: new mongoose.Types.ObjectId(id), // âœ… Use _id
+         type,
++        /* Scoped to the owner. Without these two keys the filter matched on
++           _id and type alone, so any signed-in caller holding an integration's
++           id could reach it -- including one belonging to another company. The
++           frontend hands that id back to the browser. These are the same two
++           keys settingsGet filters on four lines below. */
++        companyId: userData.companyUuid,
++        createdById: userData.userUuid,
+       });
+       if (!crmSettingsExist) {
++        /* Deliberately the same 404 as a genuinely missing row. "Not yours"
++           and "not there" are one answer to someone who should not have it. */
+         throw new HttpException(
+           404,
+           "CRM settings record not found with given id.",
+@@ -328,6 +337,13 @@
+         {
+           _id: new mongoose.Types.ObjectId(id), // âœ… Use _id
+           type,
++          /* The same scope again rather than trusting the findOne above. The
++             two run as separate queries with nothing holding them together,
++             so the write must stand on its own: between the check and the
++             update the row can be moved, re-owned or deleted. This is the
++             query that actually changes another company's data. */
++          companyId: userData.companyUuid,
++          createdById: userData.userUuid,
+         },
+         {
+           $set: {

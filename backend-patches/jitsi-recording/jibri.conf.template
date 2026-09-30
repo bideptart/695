@@ -1,0 +1,62 @@
+jibri {
+  id = "unified-jibri-01"
+  single-use-mode = false
+
+  api {
+    xmpp {
+      environments = [
+        {
+          name = "meet2.mycountrymobile.com"
+          xmpp-server-hosts = [ "127.0.0.1" ]
+          xmpp-domain = "meet2.mycountrymobile.com"
+          base-url = "https://meet2.mycountrymobile.com"
+
+          control-login {
+            domain = "auth.meet2.mycountrymobile.com"
+            username = "jibri"
+            password = "__JIBRI_CONTROL_PASSWORD__"
+          }
+
+          control-muc {
+            domain = "internal.auth.meet2.mycountrymobile.com"
+            room-name = "JibriBrewery"
+            nickname = "unified-jibri-01"
+          }
+
+          call-login {
+            domain = "recorder.meet2.mycountrymobile.com"
+            username = "recorder"
+            password = "__JIBRI_RECORDER_PASSWORD__"
+          }
+
+          strip-from-room-domain = "conference."
+          trust-all-xmpp-certs = true
+          usage-timeout = 0
+        }
+      ]
+    }
+  }
+
+  recording {
+    recordings-directory = "/srv/jibri/recordings"
+    finalize-script = "/usr/local/sbin/mcm-finalize-jibri-recording"
+  }
+
+  chrome {
+    flags = [
+      "--use-fake-ui-for-media-stream",
+      "--start-maximized",
+      "--kiosk",
+      "--autoplay-policy=no-user-gesture-required",
+      "--disable-infobars",
+      "--no-sandbox",
+      "--disable-dev-shm-usage"
+    ]
+  }
+
+  stats {
+    enable-stats-d = false
+    prometheus.enabled = true
+  }
+}
+
