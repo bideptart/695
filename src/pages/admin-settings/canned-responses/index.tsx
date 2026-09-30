@@ -1,7 +1,10 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Search, Edit2, Trash2, ArrowUpDown, X } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Edit2, Trash2, ArrowUpDown, X } from 'lucide-react';
+import { SearchLine, Plus } from '@/assets/icons';
+import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
 import AddEditCannedResponse from './add-edit-canned-response';
@@ -103,48 +106,52 @@ const CannedResponsesPage = () => {
   };
 
   return (
-    <div className="flex h-full w-full flex-col bg-white">
-      <div className="mx-auto w-full max-w-5xl p-8">
-        <h1 className="mb-2 text-2xl font-semibold text-gray-900">Canned Responses</h1>
-        <p className="mb-8 text-sm text-gray-500 max-w-3xl leading-relaxed">
-          Canned Responses are pre-written reply templates that help you quickly respond to a
-          conversation. Agents can type the '/' character followed by the shortcode to insert a
-          canned response during a conversation.
-        </p>
-
-        <div className="mb-6 flex items-center justify-between">
-          <div className="relative w-72">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search canned response"
-              className="w-full rounded bg-gray-50/50 py-2 pl-9 pr-4 text-sm border border-gray-100 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
-          <div className="flex items-center gap-4">
+    <>
+      <AdminPage
+        section="Messenger"
+        title="Canned responses"
+        description="Pre-written reply templates. Agents type '/' followed by the short code to insert one during a conversation."
+        actions={
+          <>
             <span className="text-sm text-gray-500 font-medium">
               {filteredData.length} canned response{filteredData.length !== 1 ? 's' : ''}
             </span>
-            <Button
-              className="bg-blue-600 hover:bg-blue-700 text-white rounded-md h-9 px-4 text-sm font-medium"
+            <button
+              type="button"
+              className="btn primary"
               onClick={() => {
                 setSelectedResponse(null);
                 setDrawerState(true);
               }}
             >
+              <Plus className="w-3 h-3" />
               Add canned response
-            </Button>
-          </div>
-        </div>
-
-        <div className="canned-responses-table w-full overflow-hidden">
-          <table className="w-full text-left">
+            </button>
+          </>
+        }
+        filters={
+          <Input
+            placeholder="Search canned response"
+            className="pl-10 w-full min-h-9 rounded-lg"
+            IconPosition="left-0 pl-2 inset-y-0"
+            value={search}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value.startsWith(' ')) return;
+              setSearch(value);
+            }}
+            Icon={<SearchLine className=" text-gray-700 dark:text-foreground" />}
+          />
+        }
+      >
+        <div className="canned-responses-table w-full">
+          <table className="w-full table-fixed text-left">
             <thead>
-              <tr className="border-b border-gray-100">
-                <th className="py-3 px-4 font-semibold text-[13px] text-gray-600 uppercase tracking-wider flex items-center gap-1">
-                  SHORT CODE <ArrowUpDown className="h-3 w-3 text-gray-400" />
+              <tr>
+                <th className="py-3 px-4 font-semibold text-[13px] text-gray-600 uppercase tracking-wider">
+                  <span className="flex items-center gap-1">
+                    SHORT CODE <ArrowUpDown className="h-3 w-3 text-gray-400" />
+                  </span>
                 </th>
                 <th className="py-3 px-4 font-semibold text-[13px] text-gray-600 uppercase tracking-wider text-right w-32">
                   ACTIONS
@@ -162,9 +169,9 @@ const CannedResponsesPage = () => {
               {!isLoading && filteredData.map((item) => (
                 <tr key={item.id} className="border-b border-gray-50">
                   <td className="py-4 px-4">
-                    <div className="flex flex-col gap-1">
-                      <span className="text-sm font-medium text-gray-900">{item.shortCode}</span>
-                      <span className="text-sm text-gray-500">{item.content}</span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="break-words text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{item.shortCode}</span>
+                      <span className="whitespace-pre-wrap break-words text-sm text-gray-500 [overflow-wrap:anywhere]">{item.content}</span>
                     </div>
                   </td>
                   <td className="py-4 px-4 text-right">
@@ -203,7 +210,7 @@ const CannedResponsesPage = () => {
             </tbody>
           </table>
         </div>
-      </div>
+      </AdminPage>
 
       {drawerState && (
         <AddEditCannedResponse
@@ -259,7 +266,7 @@ const CannedResponsesPage = () => {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 };
 
