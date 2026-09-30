@@ -448,15 +448,6 @@ export const adminSettingArr = (
       enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
-    {
-      key: 'admin-settings.whatsapp_templates',
-      id: 'whatsapp_templates',
-      title: 'WhatsApp Templates',
-      path: '/admin-settings/whatsapp-templates',
-      icon: 'ShareIcon',
-      enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
-      visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
-    },
 
     {
       /* Saved replies agents reuse. Removed with AI Tools on 19 Sep, brought
@@ -496,6 +487,13 @@ export const adminSettingArr = (
           enabled:
             IS_ADMIN && Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
           visible: IS_ADMIN,
+        },
+        {
+          title: 'WhatsApp',
+          icon: 'ShareIcon',
+          path: '/admin-settings/templates/whatsapp',
+          enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
+          visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
         },
       ].filter(Boolean),
     },
