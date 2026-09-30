@@ -567,6 +567,9 @@ export interface TransferPrecondition {
   site_uuid?: string | null;
   /** `users.updated_at` as loaded, when the screen has it. */
   updated_at?: string | null;
+  /** The screen loaded the person with NO office. An empty precondition is
+      still refused; this is the explicit claim that blank was what it saw. */
+  no_office?: boolean;
 }
 
 export type TransferDenyReason =
@@ -833,7 +836,9 @@ export const decideOfficeTransfer = (input: TransferDecisionInput): TransferDeci
   if (requirePrecondition) {
     const claimed = text(expected?.site_uuid);
     const claimedAt = text(expected?.updated_at);
-    if (!claimed && !claimedAt) return denyTransfer('stale-record', 409);
+    const claimsNoOffice = expected?.no_office === true && !claimed;
+    if (claimsNoOffice && text(person?.site_uuid)) return denyTransfer('stale-record', 409);
+    if (!claimed && !claimedAt && !claimsNoOffice) return denyTransfer('stale-record', 409);
     if (claimed && claimed !== text(person?.site_uuid)) return denyTransfer('stale-record', 409);
     if (claimedAt && text(person?.updated_at) && claimedAt !== text(person.updated_at)) {
       return denyTransfer('stale-record', 409);
