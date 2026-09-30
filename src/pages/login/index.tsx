@@ -28,7 +28,10 @@ import {
   RENEW_PLAN_FROM_APP_KEY,
   SESSION_NAME,
 } from '@/lib/utils';
-import { INCOMPLETE_SIGNUP_STORAGE_KEY } from '@/lib/get-started-flow';
+import {
+  INCOMPLETE_SIGNUP_STORAGE_KEY,
+  readIncompleteSignupPayload,
+} from '@/lib/get-started-flow';
 import { absorbDeviceSecret, clearDeviceSecret, readDeviceSecret } from '@/lib/device-trust';
 import packageJson from '../../../package.json';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -512,6 +515,25 @@ const Login = () => {
       finishSignIn(data);
     },
     onError: (err: any) => {
+      /* Unpaid Google signup: same resume handoff as email identify. */
+      const incomplete = readIncompleteSignupPayload(err);
+      if (incomplete) {
+        try {
+          if (incomplete.token) {
+            localStorage.setItem(SESSION_NAME, incomplete.token);
+            localStorage.setItem(PAYMENT_REQUIRED_FLAG_KEY, 'true');
+          }
+          sessionStorage.setItem(INCOMPLETE_SIGNUP_STORAGE_KEY, JSON.stringify(incomplete));
+        } catch {
+          /* private mode */
+        }
+        handleAlert({
+          text: 'Finish payment to open your account. Your plan and details are already saved.',
+          type: 'error',
+        });
+        navigate('/get-started?step=payment', { replace: true });
+        return;
+      }
       const res = err?.response?.data;
       /* Dialpad-style: Google on the login page is for existing accounts only.
          New identities must start on sign-up / get-started. */
