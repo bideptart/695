@@ -55,7 +55,7 @@ function runCheck(by) {
         if (p && p.pass !== r.pass && r.pass !== null) state.events.push({ at: data.at, type: 'check', id, text: 'Live check ' + id + (r.pass ? ' now PASSES: ' : ' now FAILS: ') + r.evidence });
       }
       const n = Object.values(data.results || {}), passN = n.filter(r => r.pass === true).length;
-      state.checks = { at: data.at, by, error: data.error || '', results: data.results || {} };
+      state.checks = { at: data.at, by, error: data.error || '', results: data.results || {}, backups: data.backups || [] };
       state.checkRuns = (state.checkRuns || []).concat({ at: data.at, by, pass: passN, total: n.length }).slice(-500);
       save();
       resolve({ pass: passN, total: n.length, error: data.error });
