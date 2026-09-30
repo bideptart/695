@@ -1,0 +1,8 @@
+{
+  "dispatch_rule": {
+    "name": "mcm-ai-dispatch",
+    "trunk_ids": ["ST_qhUBjKSSXpTs"],
+    "rule": { "dispatchRuleIndividual": { "roomPrefix": "captain-call" } },
+    "room_config": { "agents": [ { "agent_name": "captain-voice" } ] }
+  }
+}

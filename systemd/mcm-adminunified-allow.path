@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch the admin portal IP allowlist saved from the admin portal
+
+[Path]
+PathChanged=/var/lib/mcm-admin-access/desired.json
+Unit=mcm-adminunified-allow.service
+
+[Install]
+WantedBy=multi-user.target

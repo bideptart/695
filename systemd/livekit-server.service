@@ -1,0 +1,14 @@
+[Unit]
+Description=LiveKit server (self-hosted media for AI voice)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/livekit-server --config /etc/livekit/livekit.yaml
+Restart=on-failure
+RestartSec=3
+User=root
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=LiveKit SIP bridge (mcm-livekit-sip) on 6060
+After=network-online.target docker.service livekit-server.service
+Requires=docker.service
+Wants=livekit-server.service
+
+[Service]
+Restart=on-failure
+RestartSec=5
+ExecStartPre=-/usr/bin/docker rm -f mcm-livekit-sip
+ExecStart=/usr/bin/docker run --rm --name mcm-livekit-sip \
+  --network host \
+  -v /etc/livekit/sip.yaml:/sip/config.yaml:ro \
+  livekit/sip:latest
+ExecStop=/usr/bin/docker stop mcm-livekit-sip
+
+[Install]
+WantedBy=multi-user.target

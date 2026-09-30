@@ -1,0 +1,7 @@
+{
+  "trunk": {
+    "name": "mcm-inbound",
+    "numbers": [],
+    "allowed_addresses": ["127.0.0.1/32", "45.58.113.194/32"]
+  }
+}

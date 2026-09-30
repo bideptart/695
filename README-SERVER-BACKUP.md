@@ -9,6 +9,9 @@ Automatic snapshot of the 695 application server (45.58.113.194), pushed every
 | `opt-services/` | `/opt` — call routing, switch helpers |
 | `etc-config/` | nginx, Kamailio and FreeSWITCH configuration |
 | `source/` | `/root/UCAAS/mcm-repos` — the source we build from on this server |
+| `livekit/agent/` | the AI voice agent source |
+| `livekit/sip-objects/` | SIP trunk and dispatch-rule definitions |
+| `systemd/` | unit files — how each service is started |
 
 ## Deliberately NOT in here
 
