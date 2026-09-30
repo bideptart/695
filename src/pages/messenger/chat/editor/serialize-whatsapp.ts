@@ -13,6 +13,8 @@ type SlateNode = {
   type?: string;
   url?: string;
   character?: string;
+  userId?: string;
+  isEveryone?: boolean;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -41,33 +43,69 @@ const serializeLeaf = (node: SlateNode): string => {
   return out;
 };
 
-const serializeInline = (nodes: SlateNode[] = []): string =>
+/** How a mention node is written into the outgoing plain-text content.
+ *
+ * - "plain" (default): `@Name`, human-readable and inert. What a PUBLIC
+ *   reply must use -- the customer receives that text, and per the
+ *   mentions spec a public reply must never carry internal mention
+ *   markers or trigger internal notifications.
+ * - "token": `[@Name](mention://user/<uuid>/<Name>)`, the markdown-link
+ *   syntax inbox-api's MentionService already parses
+ *   (USER_MENTION_PATTERN = %r{\(mention://user/([^/]+)/.+?\)}) to create
+ *   the Mention row and auto-subscribe the mentioned agent as a
+ *   conversation participant. Only ever used for PRIVATE notes, matching
+ *   that service's own `message.private?` guard -- a token on a public
+ *   reply would be parsed as nothing anyway, but would leak raw markup to
+ *   the customer.
+ *
+ * Until this existed the editor's mention nodes were always flattened to
+ * plain `@Name`, so no message ever contained a parseable token and the
+ * entire backend mention pipeline (Mention rows, participants, the
+ * `?mentioned=true` filter) sat dead behind a format nothing emitted.
+ */
+export type MentionFormat = 'plain' | 'token';
+
+const serializeMention = (node: SlateNode, mentionFormat: MentionFormat): string => {
+  const name = node.character ?? '';
+  // "@everyone" is a composer-side broadcast affordance, not a real
+  // directory user -- MentionService matches uuids against the inbox's
+  // assignable_agent_uuids, so a synthetic everyone-uuid would be
+  // discarded there regardless. Emitting it as plain text keeps the note
+  // readable instead of embedding a token that resolves to nobody.
+  if (mentionFormat === 'plain' || node.isEveryone || !node.userId) return `@${name}`;
+  return `[@${name}](mention://user/${node.userId}/${name})`;
+};
+
+const serializeInline = (nodes: SlateNode[] = [], mentionFormat: MentionFormat): string =>
   nodes
     .map((node) => {
       if (node.type === 'link') {
-        const label = serializeInline(node.children);
+        const label = serializeInline(node.children, mentionFormat);
         return !label || label === node.url ? node.url || '' : `${label} (${node.url})`;
       }
-      if (node.type === 'mention') return `@${node.character ?? ''}`;
-      if (node.children) return serializeInline(node.children);
+      if (node.type === 'mention') return serializeMention(node, mentionFormat);
+      if (node.children) return serializeInline(node.children, mentionFormat);
       return serializeLeaf(node);
     })
     .join('');
 
-const serializeBlock = (node: SlateNode): string => {
+const serializeBlock = (node: SlateNode, mentionFormat: MentionFormat): string => {
   if (node.type === 'bulleted-list' || node.type === 'numbered-list') {
     return (node.children ?? [])
       .map((item, index) => {
         const prefix = node.type === 'numbered-list' ? `${index + 1}. ` : '- ';
-        return `${prefix}${serializeInline(item.children)}`;
+        return `${prefix}${serializeInline(item.children, mentionFormat)}`;
       })
       .join('\n');
   }
-  return serializeInline(node.children);
+  return serializeInline(node.children, mentionFormat);
 };
 
 /** Returns null when `value` isn't a Slate document, so callers can fall back to plain text. */
-export const serializeEditorValueForWhatsapp = (value: unknown): string | null => {
+export const serializeEditorValueForWhatsapp = (
+  value: unknown,
+  mentionFormat: MentionFormat = 'plain',
+): string | null => {
   if (!Array.isArray(value)) return null;
-  return (value as SlateNode[]).map(serializeBlock).join('\n');
+  return (value as SlateNode[]).map((node) => serializeBlock(node, mentionFormat)).join('\n');
 };

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Minus, Send, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, Copy, Minus, Send, Sparkles } from 'lucide-react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import Loader from '@/components/custom/loader';
 import { cn } from '@/lib/utils';
 import { askAiAssistant } from '@/lib/ai-service';
+import { useSelectedAssistant } from '@/pages/admin-settings/captain/assistant-switcher';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface AiAssistantChatMessage {
   id: string;
@@ -68,6 +70,12 @@ const AiAssistantPanel = ({ onClose, conversation }: AiAssistantPanelProps) => {
   const [isReplying, setIsReplying] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Same shared "which Captain assistant" state Documents/FAQs/Playground
+  // already use (admin-settings/captain/assistant-switcher.tsx) -- picking
+  // one here persists across those pages too, and vice versa, since it's
+  // one localStorage-backed selection rather than a panel-local one.
+  const { assistants, selectedId, selectAssistant } = useSelectedAssistant();
+  const selectedAssistant = assistants.find((a) => a.id === selectedId);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -97,6 +105,7 @@ const AiAssistantPanel = ({ onClose, conversation }: AiAssistantPanelProps) => {
       const reply = await askAiAssistant({
         question: trimmed,
         conversation,
+        assistantId: selectedId || undefined,
       });
 
       setChat((prev) => [
@@ -128,13 +137,40 @@ const AiAssistantPanel = ({ onClose, conversation }: AiAssistantPanelProps) => {
     <aside className="hidden h-full min-h-0 w-80 shrink-0 flex-col border-l border-gray-200 bg-white lg:flex dark:border-gray-800 dark:bg-gray-900">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 bg-primary px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex size-10 items-center justify-center rounded-full border border-white/35 bg-white/20">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-white/35 bg-white/20">
             <Sparkles className="size-4 text-white" />
           </div>
-          <div className="flex flex-col">
-            <h3 className="text-base leading-5 font-semibold text-white">AI Assistant</h3>
-            <p className="text-xs text-white/80">Online</p>
+          <div className="flex min-w-0 flex-col">
+            {assistants.length > 0 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  title="Switch AI Assistant"
+                  className="flex min-w-0 cursor-pointer items-center gap-1 text-base leading-5 font-semibold text-white outline-none"
+                >
+                  <span className="truncate">{selectedAssistant?.name || 'Select assistant'}</span>
+                  <ChevronDown className="size-3.5 shrink-0 text-white/80" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-64">
+                  {assistants.map((assistant) => (
+                    <button
+                      key={assistant.id}
+                      type="button"
+                      onClick={() => selectAssistant(assistant.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-700/60"
+                    >
+                      <span className="truncate text-gray-800 dark:text-gray-200">{assistant.name}</span>
+                      {assistant.id === selectedId && <Check className="size-3.5 shrink-0 text-primary" />}
+                    </button>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <h3 className="truncate text-base leading-5 font-semibold text-white">AI Assistant</h3>
+            )}
+            <p className="text-xs text-white/80">
+              {assistants.length > 0 ? 'Online' : 'No assistants created yet'}
+            </p>
           </div>
         </div>
         <button

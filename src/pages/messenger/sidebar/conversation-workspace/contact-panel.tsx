@@ -28,8 +28,10 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import CreateLabelDialog from '../chat-nav/create-label-dialog';
 import { Input } from '@/components/ui/input';
 import { CONTACT_PANEL_MAX_WIDTH, CONTACT_PANEL_MIN_WIDTH } from '@/hooks/messenger/use-contact-panel-width';
 import { useUser } from '@/hooks/use-user';
@@ -487,6 +489,7 @@ const ContactPanel = ({
 }: ContactPanelProps) => {
   const navigate = useNavigate();
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
+  const [createLabelOpen, setCreateLabelOpen] = useState(false);
   const [participantMenuOpen, setParticipantMenuOpen] = useState(false);
   const { contact, assignee, team, labels, priority, customAttributes, csatRating, csatFeedback } =
     conversation;
@@ -528,7 +531,7 @@ const ContactPanel = ({
   const { mutate: saveContact, isPending: isSavingContact } = useMutation({
     mutationFn: upsertContact,
     onSuccess: () => {
-      // Intentionally left blank: real-time updates are pushed via socket omni-channel event 
+      // Intentionally left blank: real-time updates are pushed via socket omni-channel event
       // directly from contact-api to avoid making unnecessary HTTP API refetch requests.
     },
   });
@@ -542,12 +545,24 @@ const ContactPanel = ({
     const first = nameParts[0] || 'Contact';
     const last = nameParts.slice(1).join(' ') || 'User';
 
+    // contact-api's contact_uuid is a Mongo ObjectId. When contact-api never
+    // resolved a real contact record for this conversation (see
+    // lib/messenger/inbox-mappers.ts#mapConversation's `conv-<id>` fallback,
+    // or a webhook that stored a widget/session UUID instead of the real
+    // contact-api id), `contact.id` isn't a real one -- sending it as
+    // contact_uuid makes ContactRepository#upsert 422 with "Invalid Contact
+    // ID." before it even looks at email/phone. Omitting it here instead
+    // takes upsert's create branch, so editing either field from a
+    // conversation with no properly linked contact creates one instead of
+    // failing outright.
+    const isRealContactId = /^[0-9a-fA-F]{24}$/.test(contact.id);
+
     // Immediately update local UI
     setOptimisticContact((prev: any) => {
       const next = { ...prev, ...patch };
 
       saveContact({
-        contact_uuid: contact.id,
+        ...(isRealContactId ? { contact_uuid: contact.id } : {}),
         name: { first, last },
         contact: {
           email: next.email,
@@ -616,8 +631,15 @@ const ContactPanel = ({
     onParticipantsChange(next);
   };
 
+  // Same inbox-access rule ConversationParticipant#ensure_inbox_access
+  // enforces backend-side (the "must have inbox access" 422 use-
+  // conversation-list.ts's participantsMutation now rephrases). Already-
+  // watching still resolves true so an agent who lost inbox access can
+  // still un-watch, same reasoning as participantAgentOptions above.
+  const canSelfWatch = Boolean(currentUserUuid) && (isSelfParticipant || inboxMemberUuids.includes(currentUserUuid!));
+
   const toggleSelfWatch = () => {
-    if (!currentUserUuid) return;
+    if (!currentUserUuid || !canSelfWatch) return;
     toggleParticipant(currentUserUuid);
   };
 
@@ -918,10 +940,29 @@ const ContactPanel = ({
                       </span>
                     </DropdownMenuCheckboxItem>
                   ))}
+                  {chatLabels.length > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    className="gap-2"
+                    onSelect={(event) => {
+                      // Keep the picker open behind the dialog instead of
+                      // Radix closing it on select -- same pattern the
+                      // checkbox items above use, so the new label (once
+                      // created) is still visible to pick without
+                      // reopening this menu.
+                      event.preventDefault();
+                      setLabelMenuOpen(false);
+                      setCreateLabelOpen(true);
+                    }}
+                  >
+                    <Plus className="size-3.5 text-gray-400" />
+                    Create new label
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
           </section>
+
+          <CreateLabelDialog open={createLabelOpen} onClose={() => setCreateLabelOpen(false)} />
 
           {/* CSAT -- Conversation#csat_rating/#csat_feedback (delegates to
               the has_one :csat_survey_response association) on inbox-api.
@@ -1027,7 +1068,8 @@ const ContactPanel = ({
               <button
                 type="button"
                 onClick={toggleSelfWatch}
-                disabled={!currentUserUuid}
+                disabled={!canSelfWatch}
+                title={canSelfWatch ? undefined : "You don't have access to this conversation's inbox"}
                 className="text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSelfParticipant ? 'Stop watching this conversation' : 'Watch this conversation'}

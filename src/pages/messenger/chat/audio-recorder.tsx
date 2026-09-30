@@ -204,8 +204,8 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
     recorder
       .stop()
       .getMp3()
-      .then(([buffer, blob]) => {
-        const audioFile = new File(buffer, `voice-message-${Date.now()}.mp3`, {
+      .then(([, blob]) => {
+        const audioFile = new File([blob], `voice-message-${Date.now()}.mp3`, {
           type: blob.type,
           lastModified: Date.now(),
         });
@@ -272,9 +272,8 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
               />
             ))}
             <div
-              className={`relative z-10 flex items-center justify-center w-12 h-12 min-h-12 min-w-12 rounded-full transition-all duration-200 ${
-                volumeLevel > 0.015 ? 'bg-red-500 ' : 'bg-gray-300 scale-100'
-              }`}
+              className={`relative z-10 flex items-center justify-center w-12 h-12 min-h-12 min-w-12 rounded-full transition-all duration-200 ${volumeLevel > 0.015 ? 'bg-red-500 ' : 'bg-gray-300 scale-100'
+                }`}
             >
               <Mic
                 width={20}
