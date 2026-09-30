@@ -150,7 +150,7 @@ const CompanyDeskPhones = () => {
         <SectionHeading
           icon={<Phone className="h-[18px] w-[18px]" />}
           title="Desk phone settings"
-          description="Rules for every handset in the company."
+          description="Rules for every handset in the company. The phones themselves are listed under Desk phones."
           actions={
             <Link to="/admin-settings/desk-phones" className="btn">
               Open the phone list
@@ -165,17 +165,20 @@ const CompanyDeskPhones = () => {
           {/* This used to end "reload before you save" and leave Save live,
               which put the whole risk on the reader. Saving is now switched
               off until the read succeeds, so the sentence says what is true. */}
-          <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+          <p className="text-xs text-gray-500">
+            Nothing has been changed or lost, and saving is switched off until they load. Reload the
+            page.
+          </p>
         </div>
       ) : null}
 
       <SettingCard
         title="Handset admin password"
-        description="Admin login password for every handset."
+        description="The password for the admin login on every phone's own web page and menu. One for the whole company, applied to each handset when it is set up."
         status="active"
-        note="Removing it resets every phone to its factory admin password."
+        note="Active. Every phone that fetches its settings from us is given this password for its admin login, at its next check-in (within an hour) or when it is set up. Remove it and each phone goes back to its factory admin password at the next check-in."
       >
-        <SettingRow label="Password">
+        <SettingRow label="Password" description="Eight digits so it can be typed on a handset keypad.">
           {form.admin_password ? (
             <div className="flex flex-wrap items-center gap-2">
               <code className="rounded bg-gray-100 px-2 py-1 font-mono text-sm">
@@ -212,8 +215,9 @@ const CompanyDeskPhones = () => {
 
       <SettingCard
         title="Self setup"
-        description="Let people add their own desk phone from My Phone."
+        description="Whether people may add a desk phone for themselves from My Phone, instead of waiting for an administrator."
         status="active"
+        note="Active. When this is on, My Phone shows an Add a desk phone button and the server accepts a phone the person adds for themselves; the phone is always theirs and never a shared room phone. When it is off, the server refuses the add and only an administrator can add phones."
       >
         <SettingRow
           label="People may set up their own desk phone"

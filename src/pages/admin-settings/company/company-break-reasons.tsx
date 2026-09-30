@@ -86,7 +86,7 @@ const CompanyBreakReasons = () => {
       <SectionHeading
         icon={<Coffee size={20} />}
         title="Activity codes"
-        description="What agents can be doing when off a call."
+        description="What a person can be doing when not on a call: Lunch and Break are built in and picked on the chip; codes with 'Agent may pick' off (training, meetings, time off) are placed by a schedule instead. The category decides paid, work and shrinkage defaults. Lunch and Break are built in. The minutes are an allowance, not a cut-off: past it the agent's clock turns amber and supervisors see how far over they are. One list for the whole company."
       />
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
         <div className="grid grid-cols-[1fr_150px_120px_120px_70px_70px_90px_80px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 border-b border-gray-200">

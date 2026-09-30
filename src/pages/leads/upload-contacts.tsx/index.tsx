@@ -271,7 +271,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                     </p>
                     {isLead ? (
                       <p className="mt-1 text-xs text-gray-500">
-                        Use your own column names, in any order: we recognise Phone / Mobile / Cell / Telephone, First name, Surname / Last name, Email, Company and Skill, and every other column is kept on the lead for the agent to see. A Skill column names the
+                        Columns: firstName, lastName, email, phone, skill. A Skill column names the
                         skill or language a lead needs, as it is spelt under Skills; that lead is
                         then only offered to people rated on it. Leave the cell empty for a lead
                         anyone can take.
@@ -345,7 +345,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                     </p>
                     {isLead ? (
                       <p className="mt-1 text-xs text-gray-500">
-                        Use your own column names, in any order: we recognise Phone / Mobile / Cell / Telephone, First name, Surname / Last name, Email, Company and Skill, and every other column is kept on the lead for the agent to see. A Skill column names the skill or
+                        Columns: firstName, lastName, email, phone, skill. A Skill column names the skill or
                         language a lead needs, as it is spelt under Skills; that lead is then only offered to
                         people rated on it. Leave the cell empty for a lead anyone can take.
                       </p>

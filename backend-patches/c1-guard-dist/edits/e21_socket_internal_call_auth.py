@@ -2,15 +2,8 @@
 supplies. Replace it with the socket's real peer address AND the platform's
 internal service credential.
 
-Chained AFTER e18 (MCM_TRANSCRIPT_IDENTITY_V1) - and, since 24 Sep 2026, AFTER
-e31 (MCM_INCALL_AUDIT_V1) as well, which the ORDER now inserts between the two.
-require_md5 below was re-measured onto e31's output the same day; e31's own
-docstring explains why (audit needs to see six of the nine events in the loop
-e18 finishes stamping, before esl-manager is told). The OLD pin - e18's output
-directly - is kept in require_md5_notes as history, for a box that somehow
-carries e18 but not e31, which this patcher still refuses correctly (exit 3).
-Live on 104.194.8.181 (`mcm-api-new`) at
-/var/www/prod/socket-api/dist/src/index.js, re-hashed at the
+Chained AFTER e18 (MCM_TRANSCRIPT_IDENTITY_V1). Live on 104.194.8.181
+(`mcm-api-new`) at /var/www/prod/socket-api/dist/src/index.js, re-hashed at the
 start of this work: md5 93518945669af4363c6c261adae54400, 100,560 bytes, mtime
 2026-09-21 14:03:35 - unchanged.
 
@@ -295,44 +288,21 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18 + e31, in that
-    # order, since 24 Sep 2026. Re-measured onto e31's own output (see
-    # edits/e31_socket_incall_audit.py). The 21 Sep live entry could not be
-    # re-measured this session, because that exact dated snapshot no longer
-    # exists on 181 (it has since been patched past that state) - only its
-    # redacted replica survives, and that one WAS re-measured for real.
+    # THE CHAIN PIN. This edit stacks on e09 + e14 + e16 + e18.
     "require_md5": [
-        "1b6296772fee6cab482adb5a7fdddfd1",
-        "337429bef0e19bcff4d4565d21da4878",
-        "db41e2601982576a35627161668e60ec",
+        "b9d62ca4000f4bf0dd131eef1501f4c3",
+        "e2df35f7829118380afbdc9d8f4e1a4e",
+        "176612e08ce51561a59db93e21803e85",
+        "48e83effc555a86dc5d548e2bbe8be6b",
     ],
     "require_md5_notes": {
-        "337429bef0e19bcff4d4565d21da4878":
-            "the 22 Sep 11:40 (now-current) live bytes with e09, e14, e16, e18 and e31 applied -"
-            " measured 24 Sep 2026 via a read-only cat of 181 onto a LOCAL copy only, which"
-            " carries the live secret and was never committed or kept",
-        "db41e2601982576a35627161668e60ec":
-            "the SAME state, redacted, with e09, e14, e16, e18 and e31 applied - measured for"
-            " real from backend-patches/live-bytes-181/20260922T1412Z/",
-        "1b6296772fee6cab482adb5a7fdddfd1":
-            "the 21 Sep 14:03 redacted replica with e09, e14, e16, e18 and e31 applied - measured"
-            " for real from backend-patches/c1-guard-dist/live-bytes/20260921-1403/",
-        # HISTORY ONLY, kept legible rather than deleted: what require_md5 held
-        # before e31 existed. NOT in require_md5 above any more - a box on any
-        # of these four is refused (exit 3: apply e31 first), which is correct,
-        # since 176612e08ce51561a59db93e21803e85 IS the state 181 is on today.
         "176612e08ce51561a59db93e21803e85":
-            "OLD PIN, pre-24-Sep: the 22 Sep 11:40 live bytes with e09, e14, e16 and e18 applied,"
-            " e31 not yet applied",
+            "the 22 Sep 11:40 live bytes with e09, e14, e16 and e18 applied",
         "48e83effc555a86dc5d548e2bbe8be6b":
-            "OLD PIN, pre-24-Sep: the SAME bytes redacted, e31 not yet applied",
-        "b9d62ca4000f4bf0dd131eef1501f4c3":
-            "OLD PIN, pre-24-Sep: the 21 Sep 14:03 live bytes with e09, e14, e16 and e18 applied,"
-            " e31 not yet applied",
+            "the SAME bytes redacted, with e09, e14, e16 and e18 applied",
+        "b9d62ca4000f4bf0dd131eef1501f4c3": "the 21 Sep 14:03 live bytes with e09, e14, e16 and e18 applied",
         "e2df35f7829118380afbdc9d8f4e1a4e":
-            "OLD PIN, pre-24-Sep: the SAME bytes redacted, e31 not yet applied. See"
-            " docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md for why these replicas are"
-            " redacted at all",
+            "the SAME bytes with the 259-byte secret redacted - the replica in this repository. See docs/INCIDENT-INTERNAL-SECRET-IN-REPO-2026-09-21.md",
     },
     "anchors": [
         (OLD_BODY, 1),
@@ -341,8 +311,6 @@ SPEC = {
         (OLD_CCWH, 1),
         # e18 must already be on the file.
         ("MCM_TRANSCRIPT_IDENTITY_V1", 3),
-        # e31 must already be on the file - it now sits between e18 and this edit.
-        ("MCM_INCALL_AUDIT_V1", 2),
         ("mcmStampTenant", 3),
         # The two sharpest routes behind this middleware must really be there.
         ("/api/v1/transfer-call", 2),
@@ -350,9 +318,7 @@ SPEC = {
         # Nothing tests a peer address or a credential today. Zero here is
         # meaningful because every row above and below is positive.
         ("req.socket.remoteAddress", 0),
-        # 6 pre-e31 + 2 from e31's own reads of PRIVATE_CALL_SECRET and
-        # PRIVATE_CALL_SECRET_NEXT (the latter's name contains the former's).
-        ("PRIVATE_CALL_SECRET", 8),
+        ("PRIVATE_CALL_SECRET", 6),
         ("trust proxy", 0),
         # Positive controls, in the same file.
         ("req.hostname", 1),

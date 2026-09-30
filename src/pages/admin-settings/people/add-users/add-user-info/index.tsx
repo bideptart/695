@@ -1,7 +1,6 @@
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import CustomSelect from '@/components/custom/custom-select';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { useUser } from '@/hooks/use-user';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { userInitialState } from '../../../constants';
@@ -21,8 +20,7 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { NEW_PERSON_ROLE_KEY, readNewPersonRole } from '@/lib/role-permission-defaults';
 import { ROLE_TEMPLATES_KEY, describeStarter, readRoleTemplates, type StarterTemplate } from '@/lib/role-templates';
 import { templateList } from '@/services/api';
-import { decideInviteRole, describeRole, roleChoices, roleWarning, toRoleChoice } from '@/lib/invite-role';
-import { PEOPLE_CSV_TEMPLATE, readPeopleCsv, type ImportResult } from '@/lib/people-csv';
+import { decideInviteRole, describeRole, roleWarning, toRoleChoice } from '@/lib/invite-role';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { storedRoleSelection, displayedRoleSelection } from '@/lib/role-selection';
 import {
@@ -147,7 +145,7 @@ const AddUserInfo = ({
      deliberately cleared. A row is filled in once and never again. */
   const seededRows = useRef<Set<string>>(new Set());
 
-  const { fields, append, remove, replace } = formFieldArrayInstance;
+  const { fields, append, remove } = formFieldArrayInstance;
 
   const [users] = watch(['users']) as [User[]];
 
@@ -359,61 +357,6 @@ const AddUserInfo = ({
     const last = String(row?.last_name || '').trim().charAt(0);
     const initials = `${first}${last}`.toUpperCase();
     return initials || String(index + 1);
-  };
-
-  /* CSV import fills the same cards a person would type into, so seats,
-     payment and the server's checks all still apply. Nothing is saved here. */
-  const csvInput = useRef<HTMLInputElement>(null);
-  const [importReport, setImportReport] = useState<ImportResult | null>(null);
-
-  const downloadCsvTemplate = () => {
-    const url = URL.createObjectURL(new Blob([PEOPLE_CSV_TEMPLATE], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'people-template.csv';
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const importCsvFile = async (file: File | undefined) => {
-    if (!file) return;
-    const current = (users as any[]) || [];
-    const isBlank = (u: any) => !u?.first_name && !u?.last_name && !u?.email && !u?.phone;
-    const kept = current.filter((u) => !isBlank(u));
-    const taken = new Set(kept.map((u) => String(u?.email || '').trim().toLowerCase()).filter(Boolean));
-    let report: ImportResult;
-    try {
-      report = readPeopleCsv(await file.text(), roleChoices(roleList as any[]), taken);
-    } catch {
-      handleAlert({ text: 'That file could not be read.', type: 'error' });
-      return;
-    }
-    const room = Math.max(0, MAX_USERS - kept.length);
-    const added = report.people.slice(0, room);
-    if (report.people.length > room) {
-      report.warnings.push({
-        line: 0,
-        message: `The form holds ${MAX_USERS} people. ${report.people.length - room} more were not added.`,
-      });
-    }
-    setImportReport(report);
-    if (added.length === 0) return;
-    const cards = added.map((person) => ({
-      ...userInitialState,
-      first_name: person.first_name,
-      last_name: person.last_name,
-      email: person.email,
-      phone: person.phone,
-      ...(person.role
-        ? {
-            role: { label: person.role.name, value: person.role.id },
-            role_uuid: person.role.custom ? '' : person.role.id,
-            custom_role_uuid: person.role.custom ? person.role.id : '',
-          }
-        : {}),
-    }));
-    replace([...kept, ...cards] as any);
-    setPage(kept.length);
   };
 
   const addRows = (count: number) => {
@@ -706,39 +649,6 @@ const AddUserInfo = ({
             <Info className="mcm-count-info" />
           </CustomTooltip>
         </div>
-          <div className="mcm-import-row">
-            <input
-              ref={csvInput}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              aria-label="Import people from a CSV file"
-              onChange={(e) => {
-                void importCsvFile(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
-            <Button type="button" variant="outline" size="sm" onClick={() => csvInput.current?.click()}>
-              Import CSV
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={downloadCsvTemplate}>
-              Template
-            </Button>
-          </div>
-          {importReport ? (
-            <div className="mcm-note is-warn" role="status">
-              <span>
-                {importReport.people.length} added
-                {importReport.errors.length ? `, ${importReport.errors.length} skipped` : ''}.
-                {[...importReport.errors, ...importReport.warnings].slice(0, 6).map((issue, i) => (
-                  <span key={i} className="block">
-                    {issue.line ? `Line ${issue.line}: ` : ''}
-                    {issue.message}
-                  </span>
-                ))}
-              </span>
-            </div>
-          ) : null}
       </section>
 
       {roleDecision.reason ? (

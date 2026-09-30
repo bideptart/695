@@ -19,12 +19,9 @@ if "pymysql" not in sys.modules:
     sys.modules["pymysql"] = stub
     sys.modules["pymysql.cursors"] = stub.cursors
 
-# Loaded through the shared loader, which stubs whatever the live service imports
-# that is not beside it. See _target_loader.py for why: on 21 Sep 2026 nine of the
-# twelve tests here died on import against today's service, patched or not.
-from _target_loader import load_target
-
-dps = load_target(sys.argv[1] if len(sys.argv) > 1 else "dialplan_service.patched.py")
+spec = importlib.util.spec_from_file_location("dps", sys.argv[1] if len(sys.argv) > 1 else "dialplan_service.patched.py")
+dps = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dps)
 
 OPEN, CLOSED, UNKNOWN = dps.OPERATIONAL_HOURS_OPEN, dps.OPERATIONAL_HOURS_CLOSED, dps.OPERATIONAL_HOURS_UNKNOWN
 
@@ -184,20 +181,9 @@ class AHolidayBeatsTheSchedule(unittest.TestCase):
 
 class TheSets(unittest.TestCase):
     def test_shape(self):
-        # The live service grew a third value after this test was written - reduced
-        # opening hours on a holiday, `hours_by_day` - and the two-name unpack here
-        # started raising "too many values to unpack". That made this test, which
-        # other patches' apply scripts run as a neighbouring gate, fail for every
-        # one of them, patched or not (found 21 Sep 2026, reviewing the
-        # voicemail-email patch). Read by position so it holds against both the
-        # older two-value service and today's three-value one.
-        result = dps._holiday_dates([STORED, dict(STORED, repeats_yearly=True)])
-        exact, yearly = result[0], result[1]
+        exact, yearly = dps._holiday_dates([STORED, dict(STORED, repeats_yearly=True)])
         self.assertEqual(exact, {datetime.date(2026, 12, 25)})
         self.assertEqual(yearly, {(12, 25)})
-        if len(result) > 2:
-            # Neither entry carries open_from / open_until, so no reduced hours.
-            self.assertEqual(result[2], {})
 
 
 if __name__ == "__main__":

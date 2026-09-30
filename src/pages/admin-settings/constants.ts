@@ -96,26 +96,6 @@ export const greetingsInitialState = {
   },
 };
 
-/* How a group rings its people.
- *
- * Checked against the live switch on 19 Sep 2026 -
- * `department_bridge_target()` in the dialplan generator on the switch - and
- * the labels say what each one actually does, not what it is called:
- *
- *   ring_all      works. Everybody rings at once.
- *   linear        works. The saved order, which is what linear means.
- *   round_robin   works once CC-8 is deployed: the starting member moves
- *                 along by one on every call.
- *   random        works once CC-8 is deployed: shuffled per call.
- *   longest_idle  NOT IN EFFECT. Nothing on the ring-group path knows how
- *                 long anybody has been idle; that lives in the agent picker,
- *                 which has it for call queues only. Choosing it today rings
- *                 people in the saved order - i.e. it behaves as Linear.
- *                 Teaching groups to ask the picker is CC-8b.
- *
- * The label is where this has to be said, not a note beside the dropdown: a
- * person picking "Longest Idle" to share work out fairly needs to know it will
- * not, at the moment they pick it. */
 export const MEMBER_RING_STRATEGY_OPTIONS = [
   {
     label: 'Ring All',
@@ -130,7 +110,7 @@ export const MEMBER_RING_STRATEGY_OPTIONS = [
     value: 'round_robin',
   },
   {
-    label: 'Longest Idle — not in effect, rings in the saved order',
+    label: 'Longest Idle',
     value: 'longest_idle',
   },
   {

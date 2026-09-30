@@ -23,9 +23,8 @@ import {
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-import { cn, handleAlert } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { upsertContact } from '@/services/api';
 import {
   extractLinksFromMessage,
   getRenderableReactionEmoji,
@@ -53,15 +52,15 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const DeletedMessage = ({ isOutbound }: { isOutbound: boolean }) => {
   return (
-    <div className="italic text-xs text-gray-500 dark:text-muted-foreground px-3 py-2 rounded-md bg-white dark:bg-card border border-gray-200 dark:border-border shadow-sm">
+    <div className="italic text-xs text-gray-500 px-3 py-2 rounded-md bg-white border border-gray-200 shadow-sm">
       {isOutbound ? (
         <div className="flex items-center gap-1.5">
           You deleted this message
-          <Ban size={14} className="text-gray-400 dark:text-muted-foreground" />
+          <Ban size={14} className="text-gray-400" />
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
-          <Ban size={14} className="text-gray-400 dark:text-muted-foreground" />
+          <Ban size={14} className="text-gray-400" />
           This message was deleted
         </div>
       )}
@@ -162,7 +161,6 @@ const MessageItem = ({
   const emojiHoverTimeoutRef = useRef<any | null>(null);
 
   const [isHovered, setIsHovered] = useState(false);
-  const [isSubmittingEmail, setIsSubmittingEmail] = useState(false);
   const [hoveredEmoji, setHoveredEmoji] = useState<string | null>(null);
   const [emojiPosition, setEmojiPosition] = useState<{ top: number; left: number } | null>(null);
 
@@ -175,8 +173,6 @@ const MessageItem = ({
 
   const senderId = msgObj?.senderId || '';
   const messageId = msgObj?.messageId || '';
-  const contentType = msgObj?.contentType || msgObj?.content_type;
-  const contentAttributes = msgObj?.contentAttributes || msgObj?.content_attributes;
   const collapsedMessageHeight = isAgentChat ? 110 : 100;
   const messageText = getMessagePreviewText(msgObj?.message || '');
   const messageNodes = useMemo(() => normalizeMessageNodes(msgObj?.message), [msgObj?.message]);
@@ -423,17 +419,11 @@ const MessageItem = ({
       typeof serverFileNameOrIndex === 'number'
         ? serverFileNameOrIndex
         : lightboxSlides.findIndex(
-          (slide: any) =>
-            slide?.id === serverFileNameOrIndex ||
-            slide?.serverFileName === serverFileNameOrIndex,
-        );
-    if (index < 0) {
-      if (lightboxSlides.length > 0) {
-        setLightboxIndex(0);
-        setIsLightboxOpen(true);
-      }
-      return;
-    }
+            (slide: any) =>
+              slide?.id === serverFileNameOrIndex ||
+              slide?.serverFileName === serverFileNameOrIndex,
+          );
+    if (index < 0) return;
     setLightboxIndex(index);
     setIsLightboxOpen(true);
   };
@@ -456,7 +446,6 @@ const MessageItem = ({
       link.remove();
     } catch (error) {
       console.error('Failed to download GIF:', error);
-      handleAlert({ type: 'error', text: 'Failed to download GIF. Please try again.' });
     } finally {
       setIsGifDownloading(false);
     }
@@ -603,14 +592,11 @@ const MessageItem = ({
       `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim();
     return baseName || user?.guest_info?.name || user?.name || 'You';
   }, [user?.user_info, user?.guest_info?.name, user?.name]);
-  const senderNameFromAttributes = msgObj?.contentAttributes?.sender_name || msgObj?.sender?.name;
-  const senderAvatarFromAttributes = msgObj?.contentAttributes?.sender_avatar || msgObj?.sender?.avatar_url;
-
   const senderDisplayName = isBotMessage
     ? 'AI Assistant'
-    : senderNameFromAttributes || (isMine
+    : isMine
       ? `${currentUserDisplayName} (You)`
-      : otherUserData?.name || getNameToShow(currentChat, user) || 'Unknown User');
+      : otherUserData?.name || getNameToShow(currentChat, user) || 'Unknown User';
   const agentMessageMaxWidthClass = isAgentChat
     ? isMine && !isBotMessage
       ? 'max-w-[78%]'
@@ -638,7 +624,7 @@ const MessageItem = ({
               </span>
               <span className="text-muted-foreground">{formattedTime}</span>
             </div>
-            <div className="rounded-2xl border border-border bg-white dark:bg-card px-4 py-2 text-[14px] italic text-muted-foreground">
+            <div className="rounded-2xl border border-border bg-white px-4 py-2 text-[14px] italic text-muted-foreground">
               {isMine ? 'You deleted this message' : 'This message was deleted'}
             </div>
           </div>
@@ -651,14 +637,14 @@ const MessageItem = ({
         id={msgObj?.messageId || msgObj?._id}
         className={cn(
           `w-full flex ${messageDirection} relative rounded-md transition-colors duration-200`,
-          'hover:bg-gray-100 dark:hover:bg-muted',
+          'hover:bg-gray-100',
         )}
       >
         <div className="flex gap-1 items-start px-2 max-w-full w-full">
           <div className="flex flex-col text-black text-xs w-full">
             <div
               className={cn(
-                'flex items-center gap-1 text-gray-500 dark:text-muted-foreground text-xs mb-1',
+                'flex items-center gap-1 text-gray-500 text-xs mb-1',
                 isMine ? 'mr-10 justify-end' : 'ml-10',
               )}
             >
@@ -676,12 +662,12 @@ const MessageItem = ({
               {safeIsFirstInGroup ? (
                 <div className="text-xs font-medium self-start shrink-0">
                   <CustomAvatar
-                    name={senderNameFromAttributes || otherUserData?.name || getNameToShow(currentChat, user)}
+                    name={otherUserData?.name || getNameToShow(currentChat, user)}
                     showPresence={!currentChat?.isGroupChat}
                     extension={otherUserData?.extension || ''}
                     size="36"
                     image={
-                      senderAvatarFromAttributes || otherUserData?.profile || getUserProfileByUuid(otherUserData?.uuid) || ''
+                      otherUserData?.profile || getUserProfileByUuid(otherUserData?.uuid) || ''
                     }
                   />
                 </div>
@@ -733,7 +719,7 @@ const MessageItem = ({
     if (isAgentChat) {
       return (
         <div className="my-3 flex w-full justify-center px-2 text-xs sm:px-0">
-          <div className="inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-border bg-white dark:bg-card px-3 py-1.5 text-[12px] leading-5 text-muted-foreground shadow-sm sm:max-w-[85%] sm:rounded-full sm:px-4 sm:text-[14px]">
+          <div className="inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-border bg-white px-3 py-1.5 text-[12px] leading-5 text-muted-foreground shadow-sm sm:max-w-[85%] sm:rounded-full sm:px-4 sm:text-[14px]">
             <CircleAlert size={14} className="shrink-0 text-muted-foreground" />
             <span className="min-w-0 break-words text-center font-medium text-ucass-active">
               {content}
@@ -755,7 +741,7 @@ const MessageItem = ({
       <div className="my-1 flex w-full justify-center px-2 text-xs sm:px-0">
         <div
           className={cn(
-            'inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl  px-3 py-1.5 text-center text-[12px] leading-5 text-gray-500 dark:text-muted-foreground transition-colors select-none sm:max-w-[85%] sm:rounded-full sm:text-[14px]',
+            'msgr-system inline-flex max-w-[96%] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl  px-3 py-1.5 text-center text-[12px] leading-5 text-gray-500 transition-colors select-none sm:max-w-[85%] sm:rounded-full sm:text-[14px]',
             msgObj?.messageType === 'prompt' && msgObj?.meetLogId ? 'cursor-pointer' : '',
           )}
           onClick={() => {
@@ -774,13 +760,15 @@ const MessageItem = ({
               <PhoneCall size={14} className="text-ucass-active" />
             )
           ) : null}
-          <span className="min-w-0 break-words text-center font-medium text-ucass-active">
+          <span className="msgr-system-text min-w-0 break-words text-center font-medium text-ucass-active">
             {content}
           </span>
           {callMetadataDuration ? (
             <span className="shrink-0 font-mono opacity-70">• {callMetadataDuration}</span>
           ) : null}
-          {formattedTime && <span className="shrink-0 opacity-60">at {formattedTime}</span>}
+          {formattedTime && (
+            <span className="msgr-system-time shrink-0 opacity-60">at {formattedTime}</span>
+          )}
         </div>
       </div>
     );
@@ -826,7 +814,7 @@ const MessageItem = ({
                 ? 'rounded-t-[16px] rounded-bl-[16px] rounded-br-[10px] border border-ucass-active bg-ucass-active text-white'
                 : isBotMessage
                   ? 'rounded-t-[16px] rounded-bl-[10px] rounded-br-[16px] border border-border bg-muted text-foreground'
-                  : 'rounded-t-[16px] rounded-bl-[10px] rounded-br-[16px] border border-border bg-white dark:bg-card text-foreground',
+                  : 'rounded-t-[16px] rounded-bl-[10px] rounded-br-[16px] border border-border bg-white text-foreground',
             )}
           >
             {msgObj?.messageType === 'poll' && msgObj?.poll ? (
@@ -891,45 +879,6 @@ const MessageItem = ({
               </div>
             ) : null}
 
-            {msgObj?.replyOf ? (
-              <div className="mb-2">
-                <button
-                  type="button"
-                  className={cn(
-                    'w-full rounded-md border px-2 py-1.5 text-left',
-                    isMine ? 'border-white/30 bg-white/20' : 'border-gray-200 dark:border-border bg-muted',
-                  )}
-                  onClick={() => {
-                    try {
-                      const targetId = msgObj?.replyOf?.messageId;
-                      if (!targetId) return;
-                      const elm = document.getElementById(targetId);
-                      if (!elm) return;
-                      elm.classList.add('bg-ucass-active-bg', 'rounded-md');
-                      elm.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
-                      setTimeout(() => {
-                        elm.classList.remove('bg-ucass-active-bg', 'rounded-md');
-                      }, 1000);
-                    } catch (error) {
-                      console.error(error);
-                    }
-                  }}
-                >
-                  <div className="flex min-w-0 items-start gap-2">
-                    <span
-                      className={cn(
-                        'block min-w-0 max-w-full text-xs break-words',
-                        isMine ? 'text-white' : 'text-gray-700 dark:text-foreground',
-                      )}
-                    >
-                      {insertSoftBreaksIntoLongWords(getMessagePreviewText(msgObj?.replyOf)) ||
-                        'Replied message'}
-                    </span>
-                  </div>
-                </button>
-              </div>
-            ) : null}
-
             {attachments.length > 0 ? (
               <div className="flex max-w-[680px] flex-col gap-2">
                 <div
@@ -953,7 +902,7 @@ const MessageItem = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteIndividualAttachment(item)}
-                          className="absolute -top-2 -right-2 hidden group-hover:flex items-center justify-center h-6 w-6 rounded-full bg-white dark:bg-card border border-gray-200 dark:border-border shadow-md text-red-500 hover:bg-red-50 dark:hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer z-30"
+                          className="absolute -top-2 -right-2 hidden group-hover:flex items-center justify-center h-6 w-6 rounded-full bg-white border border-gray-200 shadow-md text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer z-30"
                         >
                           <Trash2 size={12} />
                         </button>
@@ -986,122 +935,46 @@ const MessageItem = ({
               </div>
             ) : null}
 
-            {contentType === 'input_csat' ? (
-              <div className="flex flex-col gap-2 p-2 min-w-[250px] mb-2 max-w-full">
-                <div className="font-medium text-sm text-foreground">
-                  {msgObj.content || 'How would you rate this conversation?'}
-                </div>
-                {msgObj.csatResponse != null ? (
-                  (() => {
-                    const response = msgObj.csatResponse;
-                    const displayType = (msgObj.contentAttributes as any)?.display_type || 'emoji';
-                    const emojiSet = ["😡", "😕", "😐", "🙂", "😍"];
-                    return (
-                      <div className="flex flex-col gap-3 mt-2">
-                        <div className="flex gap-2">
-                          {[1, 2, 3, 4, 5].map((val) => (
-                            <div
-                              key={val}
-                              className={cn(
-                                "flex items-center justify-center w-8 h-8 rounded-full text-lg",
-                                val <= response.rating
-                                  ? "bg-amber-100 text-amber-500 border-amber-200"
-                                  : "bg-gray-100 text-gray-400 grayscale opacity-50"
-                              )}
-                            >
-                              {displayType === 'emoji' ? emojiSet[val - 1] : '★'}
-                            </div>
-                          ))}
-                        </div>
-                        {response.feedbackMessage && (
-                          <div className="text-sm italic text-muted-foreground bg-muted p-2 rounded-md break-words">
-                            "{response.feedbackMessage}"
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div className="text-xs text-muted-foreground italic mt-1">
-                    Waiting for customer response...
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            {contentType === 'input_email' ? (
-              <div className="flex flex-col gap-2 p-2 min-w-[250px] mb-2 max-w-full">
-                <div className="font-medium text-sm text-foreground">
-                  {msgObj.content || 'Please provide your email address:'}
-                </div>
-                {msgObj.submitted_email || contentAttributes?.submitted_email ? (
-                  <div className="bg-background text-foreground p-2 rounded-md break-words shadow-sm text-sm border dark:border-border dark:bg-card">
-                    {msgObj.submitted_email || contentAttributes?.submitted_email}
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const formData = new FormData(e.currentTarget);
-                      const email = formData.get('email') as string;
-                      if (!email) return;
-
-                      setIsSubmittingEmail(true);
-                      try {
-                        const targetMessageId = msgObj.messageId || msgObj._id;
-                        const contactUuid = otherUserData?.uuid || currentChat?.contactInbox?.contact_uuid || currentChat?.users?.find((u: any) => u.isContact)?.uuid;
-
-                        // First update locally/sockets
-                        handleUpdateMessage({
-                          messageId: targetMessageId,
-                          currentChat,
-                          message: msgObj.message,
-                          contentAttributes: { ...msgObj.contentAttributes, submitted_email: email }
-                        });
-
-                        // Then trigger exactly the same upsertContact API as the edit panel
-                        if (contactUuid) {
-                          const emailPrefix = email.split('@')[0] || '';
-                          const parsedName = emailPrefix.replace(/[0-9]/g, '').trim() || 'User';
-
-                          await upsertContact({
-                            contact_uuid: contactUuid,
-                            name: { first: parsedName, last: '' },
-                            contact: { email: email }
-                          });
-                        }
-
-                        // Trigger identity sync
-                        window.dispatchEvent(new CustomEvent('floatchat-identity-updated', { detail: { email } }));
-                      } catch (error) {
-                        console.error('Failed to submit email:', error);
-                      } finally {
-                        setIsSubmittingEmail(false);
-                      }
-                    }}
-                    className="flex flex-col gap-2 mt-2"
-                  >
-                    <input
-                      type="email"
-                      name="email"
-                      required
-                      placeholder="you@example.com"
-                      className="px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-ucass-active dark:bg-card dark:text-foreground dark:border-border"
-                      disabled={isSubmittingEmail}
-                    />
-                    <button
-                      type="submit"
-                      disabled={isSubmittingEmail}
-                      className="px-3 py-2 bg-ucass-active flex items-center justify-center text-white rounded-md text-sm font-medium hover:bg-ucass-active/90 transition-colors disabled:opacity-50"
+            {msgObj?.replyOf ? (
+              <div className="mb-2">
+                <button
+                  type="button"
+                  className={cn(
+                    'w-full rounded-md border px-2 py-1.5 text-left',
+                    isMine ? 'border-white/30 bg-white/20' : 'border-gray-200 bg-muted',
+                  )}
+                  onClick={() => {
+                    try {
+                      const targetId = msgObj?.replyOf?.messageId;
+                      if (!targetId) return;
+                      const elm = document.getElementById(targetId);
+                      if (!elm) return;
+                      elm.classList.add('bg-ucass-active-bg', 'rounded-md');
+                      elm.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+                      setTimeout(() => {
+                        elm.classList.remove('bg-ucass-active-bg', 'rounded-md');
+                      }, 1000);
+                    } catch (error) {
+                      console.error(error);
+                    }
+                  }}
+                >
+                  <div className="flex min-w-0 items-start gap-2">
+                    <span
+                      className={cn(
+                        'block min-w-0 max-w-full text-xs break-words',
+                        isMine ? 'text-white' : 'text-gray-700',
+                      )}
                     >
-                      {isSubmittingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit'}
-                    </button>
-                  </form>
-                )}
+                      {insertSoftBreaksIntoLongWords(getMessagePreviewText(msgObj?.replyOf)) ||
+                        'Replied message'}
+                    </span>
+                  </div>
+                </button>
               </div>
             ) : null}
 
-            {hasMessageContent && !['poll', 'event', 'task'].includes(msgObj?.messageType) && contentType !== 'input_csat' && contentType !== 'input_email' ? (
+            {hasMessageContent && !['poll', 'event', 'task'].includes(msgObj?.messageType) ? (
               <div className="w-full">
                 <div className="relative">
                   <div
@@ -1133,7 +1006,7 @@ const MessageItem = ({
                           ? 'from-primary to-transparent'
                           : isBotMessage
                             ? 'from-muted to-transparent'
-                            : 'from-white dark:from-card to-transparent',
+                            : 'from-white to-transparent',
                       )}
                     />
                   ) : null}
@@ -1146,8 +1019,8 @@ const MessageItem = ({
                       className={cn(
                         'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
                         isMine && !isBotMessage
-                          ? 'border-white/40 dark:border-white/10 bg-white/15 text-white hover:bg-white/25'
-                          : 'border-border bg-white dark:bg-card text-ucass-active hover:bg-muted dark:hover:bg-muted',
+                          ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
+                          : 'border-border bg-white text-ucass-active hover:bg-muted',
                       )}
                       onClick={() => setIsMessageExpanded((prev) => !prev)}
                     >
@@ -1185,16 +1058,16 @@ const MessageItem = ({
     <div
       id={msgObj?.messageId || msgObj?._id}
       className={cn(
-        `w-full flex ${messageDirection} relative rounded-md transition-all duration-200 pt-1`,
+        `msgr-msg-row w-full flex ${messageDirection} relative rounded-md transition-all duration-200 pt-1`,
         msgObj?.isPinned ? 'bg-amber-50/50 border border-amber-200/50 py-2 my-2' : '',
-        isAgentChat ? '' : 'hover:bg-gray-100 dark:hover:bg-muted',
+        isAgentChat ? '' : 'hover:bg-gray-100',
       )}
     >
       <div className="flex gap-1 items-start px-2 max-w-full w-full">
         <div className="flex flex-col text-black text-xs w-full">
           <div
             className={cn(
-              'flex items-center gap-1 text-gray-500 dark:text-muted-foreground text-xs mb-1',
+              'msgr-meta flex items-center gap-1 text-gray-500 text-xs mb-1',
               isAgentChat
                 ? isMine
                   ? 'justify-end'
@@ -1228,9 +1101,11 @@ const MessageItem = ({
                     {isBotMessage ? 'BOT' : !isMine ? otherUserData?.name || 'Unknown User' : null}
                   </>
                 )}
-                <span className="text-[11px] text-muted-foreground">
+                <span className="msgr-time text-[11px] text-muted-foreground">
                   {isMine ? (
-                    <span className={'text-gray-500 dark:text-muted-foreground text-xs ml-1'}>{currentUserDisplayName}</span>
+                    <span className={'msgr-meta-name text-gray-500 text-xs ml-1'}>
+                      {currentUserDisplayName}
+                    </span>
                   ) : null}{' '}
                   {msgObj?.createdAt ? moment(msgObj.createdAt).format('hh:mm A') : ''}
                 </span>
@@ -1243,7 +1118,7 @@ const MessageItem = ({
               <div className="text-xs font-medium self-start shrink-0">
                 <CustomAvatar
                   name={
-                    isBotMessage ? 'BOT' : senderNameFromAttributes || otherUserData?.name || getNameToShow(currentChat, user)
+                    isBotMessage ? 'BOT' : otherUserData?.name || getNameToShow(currentChat, user)
                   }
                   showPresence={!isBotMessage && !currentChat?.isGroupChat}
                   extension={isBotMessage ? '' : otherUserData?.extension || ''}
@@ -1251,7 +1126,7 @@ const MessageItem = ({
                   image={
                     isBotMessage
                       ? ''
-                      : senderAvatarFromAttributes || otherUserData?.profile || getUserProfileByUuid(otherUserData?.uuid) || ''
+                      : otherUserData?.profile || getUserProfileByUuid(otherUserData?.uuid) || ''
                   }
                 />
               </div>
@@ -1280,27 +1155,33 @@ const MessageItem = ({
                   className={`flex gap-2 items-start min-w-5 mt-1 ${isAgentChat ? 'hidden' : ''}`}
                 >
                   {msgObj?.isEdited &&
-                    !showSeenIcon &&
-                    !['poll', 'event', 'task'].includes(msgObj?.messageType) ? (
-                    <PencilIcon width={14} height={14} className="text-gray-400 dark:text-muted-foreground" />
+                  !showSeenIcon &&
+                  !['poll', 'event', 'task'].includes(msgObj?.messageType) ? (
+                    <PencilIcon width={14} height={14} className="text-gray-400" />
                   ) : null}
                   {msgObj?.isForwarded && !showSeenIcon ? (
-                    <Forward width={14} height={14} className="text-gray-400 dark:text-muted-foreground" />
+                    <Forward width={14} height={14} className="text-gray-400" />
                   ) : null}
                 </div>
 
                 <div
                   className={cn(
                     'flex relative flex-col rounded-md w-fit min-w-0 max-w-[85vw] shadow-sm break-words',
+                    !isAgentChat &&
+                      cn(
+                        'msgr-bubble',
+                        isMine ? 'is-mine' : 'is-theirs',
+                        safeIsFirstInGroup && 'is-first',
+                      ),
                     isAgentChat
                       ? isMine && !isBotMessage
                         ? 'rounded-2xl border border-ucass-active bg-ucass-active px-3 py-2 text-white shadow-sm'
                         : isBotMessage
                           ? 'rounded-2xl border border-border bg-muted px-3 py-2 text-foreground shadow-sm'
-                          : 'rounded-2xl border border-border bg-white dark:bg-card px-3 py-2 text-foreground shadow-sm'
+                          : 'rounded-2xl border border-border bg-white px-3 py-2 text-foreground shadow-sm'
                       : isMine
                         ? 'bg-ucass-primary-200 text-black '
-                        : 'bg-white dark:bg-card text-black',
+                        : 'bg-white text-black',
                   )}
                   onMouseEnter={handleMouseEnter}
                   onMouseLeave={handleMouseLeave}
@@ -1376,7 +1257,7 @@ const MessageItem = ({
                         <button
                           type="button"
                           className={cn(
-                            'h-6 w-6 p-0 cursor-pointer rounded-full absolute top-1 text-gray-500 dark:text-muted-foreground hover:text-ucass-active dark:hover:text-ucass-active',
+                            'h-6 w-6 p-0 cursor-pointer rounded-full absolute top-1 text-gray-500 hover:text-ucass-active',
                             isMine ? '-left-7' : '-right-7',
                           )}
                         >
@@ -1393,6 +1274,87 @@ const MessageItem = ({
                     </Popover>
                   ) : null}
 
+                  {attachments.length > 0 ? (
+                    <div className="flex flex-col w-full gap-2 p-2">
+                      <div
+                        className={cn(
+                          ' w-full rounded-xl grid gap-2  ',
+                          isMine ? 'bg-white/10 ' : 'bg-white ',
+                          fromMeetChat
+                            ? 'grid-cols-1'
+                            : attachments.length === 1
+                              ? 'grid-cols-1'
+                              : 'flex flex-wrap',
+                        )}
+                      >
+                        {attachments?.map((item: any, index: number) => (
+                          <div
+                            key={`${item?.serverFileName || index}`}
+                            className={`relative group border rounded-xl ${isMine ? 'bg-ucass-active-bg border-ucass-active-bg' : 'bg-white border-gray-200'} max-w-60`}
+                          >
+                            <AttachmentItem
+                              item={item}
+                              isMine={isMine}
+                              messageTime={formattedTime || ''}
+                              onPreview={(serverFileName) => handlePreview(serverFileName || index)}
+                            />
+                            {isMine && attachments.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteIndividualAttachment(item)}
+                                className="absolute -top-2 -right-2 hidden group-hover:flex items-center justify-center h-6 w-6 rounded-full bg-white border border-gray-200 shadow-md text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer z-30"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {msgObj?.gif?.url ? (
+                    <div className="p-2 w-[280px] max-w-full">
+                      <div className="w-full text-left relative">
+                        <div className="h-36 rounded-md bg-gray-900 text-white flex flex-col items-center justify-center gap-2">
+                          <Play size={22} />
+                          <div className="text-sm font-medium">Play GIF</div>
+                          <div className="text-xs text-white/70">Use expand to open and play</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="absolute cursor-pointer bg-ucass-active top-2 right-2 h-7 w-7 rounded-md text-white flex items-center justify-center"
+                          onClick={() => {
+                            setLightboxIndex(lightboxSlides.length);
+                            setIsLightboxOpen(true);
+                          }}
+                          aria-label="Open GIF in large view"
+                        >
+                          <Expand size={14} />
+                        </button>
+                      </div>
+                      <div className="mt-1 text-xs text-gray-500 flex items-center justify-between gap-2">
+                        <span className="truncate">GIF - {msgObj?.gif?.title || 'GIF'}</span>
+                        <button
+                          type="button"
+                          className="cursor-pointer shrink-0"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleGifDownload();
+                          }}
+                          title="Download GIF"
+                          disabled={isGifDownloading}
+                        >
+                          {isGifDownloading ? (
+                            <Loader2 className="animate-spin text-gray-500 size-4" />
+                          ) : (
+                            <DownloadIcon className="text-gray-500 size-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {msgObj?.replyOf ? (
                     <div className="p-2">
                       <button
@@ -1401,7 +1363,7 @@ const MessageItem = ({
                           'w-full text-left rounded-md px-2 py-1.5 border relative ',
                           isMine
                             ? ' bg-white/70 border border-ucass-active/30'
-                            : 'bg-white dark:bg-card border-gray-200 dark:border-border bg-gray-100 dark:bg-muted',
+                            : 'bg-white border-gray-200 bg-gray-100',
                         )}
                         onClick={() => {
                           try {
@@ -1441,7 +1403,7 @@ const MessageItem = ({
                           <span
                             className={cn(
                               'block min-w-0 max-w-full text-xs break-words',
-                              isMine ? 'text-black' : 'text-gray-700 dark:text-foreground',
+                              isMine ? 'text-black' : 'text-gray-700',
                             )}
                           >
                             {insertSoftBreaksIntoLongWords(
@@ -1453,203 +1415,7 @@ const MessageItem = ({
                     </div>
                   ) : null}
 
-                  {attachments.length > 0 ? (
-                    <div className="flex flex-col w-full gap-2 p-2">
-                      <div
-                        className={cn(
-                          ' w-full rounded-xl grid gap-2  ',
-                          isMine ? 'bg-white/10 ' : 'bg-white dark:bg-card ',
-                          fromMeetChat
-                            ? 'grid-cols-1'
-                            : attachments.length === 1
-                              ? 'grid-cols-1'
-                              : 'flex flex-wrap',
-                        )}
-                      >
-                        {attachments?.map((item: any, index: number) => (
-                          <div
-                            key={`${item?.serverFileName || index}`}
-                            className={`relative group border rounded-xl ${isMine ? 'bg-ucass-active-bg border-ucass-active-bg' : 'bg-white dark:bg-card border-gray-200 dark:border-border'} max-w-60`}
-                          >
-                            <AttachmentItem
-                              item={item}
-                              isMine={isMine}
-                              messageTime={formattedTime || ''}
-                              onPreview={(serverFileName) => handlePreview(serverFileName || index)}
-                            />
-                            {isMine && attachments.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteIndividualAttachment(item)}
-                                className="absolute -top-2 -right-2 hidden group-hover:flex items-center justify-center h-6 w-6 rounded-full bg-white dark:bg-card border border-gray-200 dark:border-border shadow-md text-red-500 hover:bg-red-50 dark:hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer z-30"
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {msgObj?.gif?.url ? (
-                    <div className="p-2 w-[280px] max-w-full">
-                      <div className="w-full text-left relative">
-                        <div className="h-36 rounded-md bg-gray-900 text-white flex flex-col items-center justify-center gap-2">
-                          <Play size={22} />
-                          <div className="text-sm font-medium">Play GIF</div>
-                          <div className="text-xs text-white/70">Use expand to open and play</div>
-                        </div>
-                        <button
-                          type="button"
-                          className="absolute cursor-pointer bg-ucass-active top-2 right-2 h-7 w-7 rounded-md text-white flex items-center justify-center"
-                          onClick={() => {
-                            setLightboxIndex(lightboxSlides.length);
-                            setIsLightboxOpen(true);
-                          }}
-                          aria-label="Open GIF in large view"
-                        >
-                          <Expand size={14} />
-                        </button>
-                      </div>
-                      <div className="mt-1 text-xs text-gray-500 dark:text-muted-foreground flex items-center justify-between gap-2">
-                        <span className="truncate">GIF - {msgObj?.gif?.title || 'GIF'}</span>
-                        <button
-                          type="button"
-                          className="cursor-pointer shrink-0"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleGifDownload();
-                          }}
-                          title="Download GIF"
-                          disabled={isGifDownloading}
-                        >
-                          {isGifDownloading ? (
-                            <Loader2 className="animate-spin text-gray-500 dark:text-muted-foreground size-4" />
-                          ) : (
-                            <DownloadIcon className="text-gray-500 dark:text-muted-foreground size-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {contentType === 'input_csat' ? (
-                    <div className="flex flex-col gap-2 p-2 min-w-[250px] mb-2 max-w-full">
-                      <div className="font-medium text-sm text-foreground">
-                        {msgObj.content || 'How would you rate this conversation?'}
-                      </div>
-                      {msgObj.contentAttributes?.submitted_values?.length > 0 ? (
-                        (() => {
-                          const response = msgObj.contentAttributes.submitted_values[0].csat_survey_response;
-                          const displayType = msgObj.contentAttributes.display_type || 'emoji';
-                          const emojiSet = ["😡", "😕", "😐", "🙂", "😍"];
-                          return (
-                            <div className="flex flex-col gap-3 mt-2">
-                              <div className="flex gap-2">
-                                {[1, 2, 3, 4, 5].map((val) => (
-                                  <div
-                                    key={val}
-                                    className={cn(
-                                      "flex items-center justify-center w-8 h-8 rounded-full text-lg",
-                                      val <= response.rating
-                                        ? "bg-amber-100 text-amber-500 border-amber-200"
-                                        : "bg-gray-100 text-gray-400 grayscale opacity-50"
-                                    )}
-                                  >
-                                    {displayType === 'emoji' ? emojiSet[val - 1] : '★'}
-                                  </div>
-                                ))}
-                              </div>
-                              {response.feedback_message && (
-                                <div className="text-sm italic text-muted-foreground bg-muted p-2 rounded-md break-words">
-                                  "{response.feedback_message}"
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        <div className="text-xs text-muted-foreground italic mt-1">
-                          Waiting for customer response...
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {contentType === 'input_email' ? (
-                    <div className="flex flex-col gap-2 p-2 min-w-[250px] mb-2 max-w-full">
-                      <div className="font-medium text-sm text-foreground">
-                        {msgObj.content || 'Please provide your email address:'}
-                      </div>
-                      {msgObj.submitted_email || contentAttributes?.submitted_email ? (
-                        <div className="bg-background text-foreground p-2 rounded-md break-words shadow-sm text-sm border dark:border-border dark:bg-card">
-                          {msgObj.submitted_email || contentAttributes?.submitted_email}
-                        </div>
-                      ) : (
-                        <form
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            const formData = new FormData(e.currentTarget);
-                            const email = formData.get('email') as string;
-                            if (!email) return;
-
-                            setIsSubmittingEmail(true);
-                            try {
-                              const targetMessageId = msgObj.messageId || msgObj._id;
-                              const contactUuid = otherUserData?.uuid || currentChat?.contactInbox?.contact_uuid || currentChat?.users?.find((u: any) => u.isContact)?.uuid;
-
-                              // First update locally/sockets
-                              handleUpdateMessage({
-                                messageId: targetMessageId,
-                                currentChat,
-                                message: msgObj.message,
-                                contentAttributes: { ...msgObj.contentAttributes, submitted_email: email }
-                              });
-
-                              // Then trigger exactly the same upsertContact API as the edit panel
-                              if (contactUuid) {
-                                const emailPrefix = email.split('@')[0] || '';
-                                const parsedName = emailPrefix.replace(/[0-9]/g, '').trim() || 'User';
-
-                                await upsertContact({
-                                  contact_uuid: contactUuid,
-                                  name: { first: parsedName, last: '' },
-                                  contact: { email: email }
-                                });
-                              }
-
-                              // Trigger identity sync
-                              window.dispatchEvent(new CustomEvent('floatchat-identity-updated', { detail: { email } }));
-                            } catch (error) {
-                              console.error('Failed to submit email:', error);
-                            } finally {
-                              setIsSubmittingEmail(false);
-                            }
-                          }}
-                          className="flex flex-col gap-2 mt-2"
-                        >
-                          <input
-                            type="email"
-                            name="email"
-                            required
-                            placeholder="you@example.com"
-                            className="px-3 py-2 border rounded-md text-sm outline-none focus:ring-2 focus:ring-ucass-active dark:bg-card dark:text-foreground dark:border-border"
-                            disabled={isSubmittingEmail}
-                          />
-                          <button
-                            type="submit"
-                            disabled={isSubmittingEmail}
-                            className="px-3 py-2 bg-ucass-active flex items-center justify-center text-white rounded-md text-sm font-medium hover:bg-ucass-active/90 transition-colors disabled:opacity-50"
-                          >
-                            {isSubmittingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit'}
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {hasMessageContent && !['poll', 'event', 'task'].includes(msgObj?.messageType) && contentType !== 'input_csat' && contentType !== 'input_email' ? (
+                  {hasMessageContent && !['poll', 'event', 'task'].includes(msgObj?.messageType) ? (
                     <div className={cn('px-1.5 pb-1', attachments.length ? 'pt-0' : 'pt-1')}>
                       <div className="w-full">
                         <div className="relative">
@@ -1685,7 +1451,7 @@ const MessageItem = ({
                                 'pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t',
                                 isMine
                                   ? 'from-ucass-primary-200 to-transparent'
-                                  : 'from-white dark:from-card to-transparent',
+                                  : 'from-white to-transparent',
                               )}
                             />
                           ) : null}
@@ -1699,7 +1465,7 @@ const MessageItem = ({
                                 'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
                                 isMine
                                   ? 'border-black/20 bg-black/5 text-black hover:bg-black/10'
-                                  : 'border-border bg-white dark:bg-card text-ucass-active hover:bg-muted dark:hover:bg-muted',
+                                  : 'border-border bg-white text-ucass-active hover:bg-muted',
                               )}
                               onClick={() => setIsMessageExpanded((prev) => !prev)}
                             >
@@ -1774,26 +1540,27 @@ const MessageItem = ({
 
                 {!isAgentChat && !isPinnedView && !isFilesView && emojiCount
                   ? Object.keys(emojiCount)?.map((item) => {
-                    const yourReaction = msgObj?.reactions?.[actorUuid] || [];
-                    const isEmojiYours = yourReaction?.find((_: any) => _ === item);
+                      const yourReaction = msgObj?.reactions?.[actorUuid] || [];
+                      const isEmojiYours = yourReaction?.find((_: any) => _ === item);
 
-                    return (
-                      <div
-                        key={item}
-                        className={`${isEmojiYours ? 'border-[var(--color-border-ucass-active-bg)]' : ''
-                          } min-h-6 min-w-6 max-h-6 px-1 pr-2 gap-1 text-base bg-[var(--color-bg-gray-100)] rounded-2xl shadow-2xs border border-gray-300 dark:border-border bg-white dark:bg-card flex items-center justify-center cursor-pointer hover:bg-[var(--color-bg-gray-200)] dark:hover:bg-[var(--color-bg-gray-200)] transition-colors`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleEmojiClick(item);
-                        }}
-                        onMouseEnter={(e) => handleEmojiMouseEnter(item, e)}
-                        onMouseLeave={handleEmojiMouseLeave}
-                      >
-                        {getRenderableReactionEmoji(item)}
-                        <div className="text-xs">{emojiCount[item]}</div>
-                      </div>
-                    );
-                  })
+                      return (
+                        <div
+                          key={item}
+                          className={`msgr-reaction ${
+                            isEmojiYours ? 'is-yours border-[var(--color-border-ucass-active-bg)]' : ''
+                          } min-h-6 min-w-6 max-h-6 px-1 pr-2 gap-1 text-base bg-[var(--color-bg-gray-100)] rounded-2xl shadow-2xs border border-gray-300 bg-white flex items-center justify-center cursor-pointer hover:bg-[var(--color-bg-gray-200)] transition-colors`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEmojiClick(item);
+                          }}
+                          onMouseEnter={(e) => handleEmojiMouseEnter(item, e)}
+                          onMouseLeave={handleEmojiMouseLeave}
+                        >
+                          {getRenderableReactionEmoji(item)}
+                          <div className="text-xs">{emojiCount[item]}</div>
+                        </div>
+                      );
+                    })
                   : null}
               </div>
             </div>
@@ -1803,28 +1570,28 @@ const MessageItem = ({
 
       {hoveredEmoji && emojiPosition && typeof document !== 'undefined'
         ? createPortal(
-          <div
-            className="fixed pointer-events-auto"
-            style={{
-              left: isMine ? `${emojiPosition.left - 80}px` : `${emojiPosition.left}px`,
-              top: `${emojiPosition.top}px`,
-              transform: 'translate(-50%, -100%)',
-              zIndex: 9999,
-            }}
-            onMouseEnter={() => {
-              if (emojiHoverTimeoutRef.current) clearTimeout(emojiHoverTimeoutRef.current);
-            }}
-            onMouseLeave={handleEmojiMouseLeave}
-          >
-            <ReactionUsersList
-              emoji={hoveredEmoji}
-              reactions={(msgObj?.reactions || {}) as Record<string, string[]>}
-              currentChatUsers={Array.isArray(currentChat?.users) ? currentChat.users : []}
-              currentUserId={actorUuid}
-            />
-          </div>,
-          document.body,
-        )
+            <div
+              className="fixed pointer-events-auto"
+              style={{
+                left: isMine ? `${emojiPosition.left - 80}px` : `${emojiPosition.left}px`,
+                top: `${emojiPosition.top}px`,
+                transform: 'translate(-50%, -100%)',
+                zIndex: 9999,
+              }}
+              onMouseEnter={() => {
+                if (emojiHoverTimeoutRef.current) clearTimeout(emojiHoverTimeoutRef.current);
+              }}
+              onMouseLeave={handleEmojiMouseLeave}
+            >
+              <ReactionUsersList
+                emoji={hoveredEmoji}
+                reactions={(msgObj?.reactions || {}) as Record<string, string[]>}
+                currentChatUsers={Array.isArray(currentChat?.users) ? currentChat.users : []}
+                currentUserId={actorUuid}
+              />
+            </div>,
+            document.body,
+          )
         : null}
 
       {isLightboxOpen ? (

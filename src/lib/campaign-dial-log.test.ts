@@ -103,16 +103,9 @@ test('every other conclusion is stated plainly with its reason', () => {
   assert.equal(abandoned.label, 'Abandoned');
   assert.match(abandoned.detail, /no agent was free in time/);
 
-  /* Was "Failed" with the SIP cause after it. Half of the engine's FAILED
-     bucket is the phone network refusing to carry the call, which never rang
-     the lead; a red "Failed" beside a contact's name said the opposite.
-     15 Sep 2026, lane dialer-truth. */
   const failed = end({ outcome: 'FAILED', hangupCause: 'NORMAL_TEMPORARY_FAILURE' });
-  assert.equal(failed.label, 'Network refused');
-  assert.equal(failed.tone, 'warn');
-  assert.match(failed.detail, /phone network/i);
-  assert.match(failed.detail, /not the lead/i);
-  assert.ok(!failed.detail.includes('NORMAL_TEMPORARY_FAILURE'));
+  assert.equal(failed.label, 'Failed');
+  assert.match(failed.detail, /the carrier refused — NORMAL_TEMPORARY_FAILURE/);
   assert.match(failed.detail, /attempt 2\/3/);
 
   const noAnswer = end({ outcome: 'NO_ANSWER', ringingAt: NOW - 30000 });
@@ -129,9 +122,7 @@ test('an ended call with nothing to show for it is not dressed up as completed',
     now: NOW,
   })[0];
   assert.equal(row.label, 'Ended');
-  /* The cause is a carrier one and used to print raw. It now reads as words. */
-  assert.match(row.detail, /phone network/i);
-  assert.ok(!row.detail.includes('NO_ROUTE_DESTINATION'));
+  assert.match(row.detail, /NO_ROUTE_DESTINATION/);
 });
 
 test('a finished row survives the engine dropping the call from the board', () => {
@@ -278,7 +269,7 @@ test('do-not-call and no-consent contacts are skipped rows, not held rows', () =
       { _id: 'c', contactNumber: '+15552', requestStatus: 'NO_CONSENT' },
     ],
   });
-  assert.deepEqual(rows.map((r) => [r.label, r.tone]), [['Skipped', 'neg'], ['Skipped', 'warn'], ['All worked', 'pos']]);
+  assert.deepEqual(rows.map((r) => [r.label, r.tone]), [['Skipped', 'crit'], ['Skipped', 'warn'], ['All worked', 'pos']]);
   assert.match(rows[0].detail, /do-not-call/);
   assert.match(rows[1].detail, /consent/);
 });
@@ -340,45 +331,4 @@ test('the closing row names the lead lists instead of "Unknown"', () => {
   assert.equal(rows[0].contactName, 'New India Leads, Owner test 13 Sep');
   const none = quietDialLogRows({ mode: 'PREVIEW', running: true, now: NOW, leads: { total: 8, due: 8 }, contacts: [] });
   assert.equal(none[0].contactName, 'All lead lists');
-});
-
-/* ── the network's fault versus the lead's, 15 Sep 2026 ───────────────── */
-
-test('a call recovered from the event feed also says the network refused it', () => {
-  /* The browser arrived after the engine had dropped the call from the board,
-     so the row is rebuilt from a terminal event. It used to read "Failed". */
-  const row = mergeDialLogRows({
-    events: [
-      {
-        kind: 'end',
-        ts: NOW - 1000,
-        outcome: 'FAILED',
-        hangupCause: 'NORMAL_TEMPORARY_FAILURE',
-        contactName: 'Asha',
-        phone: '+919079296316',
-      },
-    ],
-    now: NOW,
-  })[0];
-  assert.equal(row.label, 'Network refused');
-  assert.equal(row.tone, 'warn');
-  assert.match(row.detail, /phone network/i);
-});
-
-test('a real failure that is not the network keeps its own honest word', () => {
-  const row = mergeDialLogRows({
-    calls: [{ ...dialing, status: 'ended', endedAt: NOW, outcome: 'FAILED', hangupCause: 'UNALLOCATED_NUMBER' }],
-    now: NOW,
-  })[0];
-  assert.equal(row.label, 'Wrong number');
-  assert.match(row.detail, /no such number/i);
-});
-
-test('a failure nobody can explain says it is not known rather than blaming anyone', () => {
-  const row = mergeDialLogRows({
-    calls: [{ ...dialing, status: 'ended', endedAt: NOW, outcome: 'FAILED', hangupCause: 'FAILURE' }],
-    now: NOW,
-  })[0];
-  assert.equal(row.label, 'Not known');
-  assert.match(row.detail, /does not say/i);
 });

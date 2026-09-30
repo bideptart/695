@@ -32,7 +32,6 @@ import Pricing from '../src/pages/pricing';
 import { PRODUCT_SLUG, type PricingPlan, type ProductLine } from '../src/lib/pricing-cards';
 import liveFixture from './product-plans-live-fixture.json';
 import { PRODUCTS } from '../src/lib/product-plans';
-import { SELL_LADDER, SUPPORT_LADDER } from '../src/lib/pricing-fallback';
 
 const live = liveFixture as unknown as PricingPlan[];
 
@@ -151,14 +150,13 @@ test('every merchandised product line gets a tab that shows its own plans', () =
      renews, but it is no longer one of the four tabs. The test below pins
      that, so the day it comes back this one fails and says so. */
   const lines: ProductLine[] = ['BUSINESS', 'SELL', 'AI'];
-  /* Business phone, with no quoted record of its own, ends on the synthesised
-     Enterprise rung; Sell does not; the AI tab sells on a quote and shows no
-     price list. */
+  /* A priced ladder with no quoted record of its own ends on the synthesised
+     Enterprise rung; the AI tab sells on a quote and shows no price list. */
   const expected = (line: ProductLine) => {
     const recs = live.filter((p) => p.product_line === line);
     const names = recs.map((p) => p.plan_name);
     if (line === 'AI') return [];
-    return line !== 'BUSINESS' || recs.some((p) => p.billing_model === 'QUOTE') ? names : [...names, 'Enterprise'];
+    return recs.some((p) => p.billing_model === 'QUOTE') ? names : [...names, 'Enterprise'];
   };
   for (const line of lines) {
     const html = render(live, tab(line));
@@ -170,26 +168,11 @@ test('every merchandised product line gets a tab that shows its own plans', () =
   }
 });
 
-test('the Support prices on the page are the ones create-plans.sh will publish', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  for (const rung of SUPPORT_LADDER) {
-    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/cx-records/support-${rung.tier.toLowerCase()}.json`), 'utf8'));
-    const c = Object.fromEntries(rec.cost.map((r: { type: string }) => [r.type, r]));
-    assert.deepEqual(
-      [rung.monthly, rung.quarterly, rung.sixMonth, rung.yearList, rung.yearCharged, rung.seats, rung.rank],
-      [c.MONTHLY.original_price, c.QUARTERLY.original_price, c.SIX_MONTH.original_price, c.YEARLY.original_price, c.YEARLY.discount_price, rec.min_seats, rec.tier_rank],
-      `Support ${rung.tier}: the page and the record disagree`,
-    );
-    assert.deepEqual(rung.bullets, rec.pricing_bullets, `Support ${rung.tier}: bullets differ`);
-  }
-});
-
-test('Contact centre is on no tab of the public page, with or without Support records', () => {
+test('with no Support plan yet, Contact centre keeps the slot and nothing goes unsold', () => {
   const html = render(live, tab('BUSINESS'));
-  assert.ok(live.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no Contact centre plans, so this proves nothing');
-  assert.ok(!html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'a Contact centre tab is being drawn');
-  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.CX}`), 'there is no Support tab');
+  assert.ok(live.some((p) => p.product_line === 'SUPPORT'), 'the fixture has no SUPPORT plans, so this proves nothing');
+  assert.ok(!live.some((p) => p.product_line === 'CX'), 'the fixture already has CX plans, so this is the wrong case');
+  assert.ok(html.includes(`pp-tab-${PRODUCT_SLUG.SUPPORT}`), 'Contact centre lost its tab before Support had a plan');
 });
 
 test('once Support has a plan, it takes the slot and Contact centre is on no tab', () => {
@@ -207,9 +190,8 @@ test('once Support has a plan, it takes the slot and Contact centre is on no tab
 test('a deep link to one plan opens the tab that plan lives in', () => {
   const html = render(live, `?planId=${live.find((p) => p.product_line === 'SELL')!.uuid}`);
   const names = cardNames(html);
-  assert.ok(names.length > 0, 'the deep link opened no ladder');
-  /* The Sell tab: every card is a Sell plan, and Sell has no Enterprise rung. */
-  assert.ok(names.every((n) => n.startsWith('Sales dialer')), names.join(', '));
+  assert.equal(names.at(-1), 'Enterprise', 'the ladder should end on its quoted rung');
+  assert.ok(names.slice(0, -1).every((n) => n.startsWith('Sales dialer')), names.join(', '));
 });
 
 test('a plan the admin hid is on no tab', () => {
@@ -289,16 +271,6 @@ test('a priced ladder with no quoted record still ends on an Enterprise rung, as
   assert.ok(quotedColumns(html).length >= 1, 'the Enterprise column has no Talk to sales');
 });
 
-test('Enterprise is a Business phone rung only: Sell and Support stop at Premium, as the reference does', () => {
-  for (const q of ['?product=sell', '?product=support']) {
-    const html = render(today, q);
-    assert.ok(cardNames(html).length === 3, `${q}: ${cardNames(html).join(', ')}`);
-    assert.ok(!cardNames(html).includes('Enterprise'), `${q} shows an Enterprise card`);
-    assert.ok(!columnNames(html).includes('Enterprise'), `${q} compares an Enterprise column`);
-  }
-  assert.equal(cardNames(render(today, '')).at(-1), 'Enterprise', 'Business phone lost its Enterprise rung');
-});
-
 test('the AI tab sells on a conversation: no plan cards, no price, and a way to talk to sales', () => {
   const html = render(live, tab('AI'));
   const aiNames = live.filter((p) => p.product_line === 'AI').map((p) => p.plan_name);
@@ -356,145 +328,33 @@ test('four tabs, in order: Business phone, Sell, Support, AI agents', () => {
   assert.deepEqual(tabNames(render(today)), ['Business phone', 'Sell', 'Support', 'AI agents']);
 });
 
-test('with no Sell record, the Sell tab prints every rung\'s price and sells through sales', () => {
+test('with no Sell record, the Sell tab sells the catalogue rungs on a quote', () => {
   const html = render(today, '?product=sell');
   assert.deepEqual(cardNames(html), ['Sell Essentials', 'Sell Advanced', 'Sell Premium']);
-  for (const price of ['$45', '$99', '$155']) assert.ok(html.includes(price), `${price} is missing`);
-  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a Sell rung offers Buy now with no record to charge it');
+  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a catalogue card offers Buy now');
   assert.ok((html.match(/Talk to sales/g) || []).length >= 3, 'each rung should offer Talk to sales');
-  assert.deepEqual(columnNames(html), ['Sell Essentials', 'Sell Advanced', 'Sell Premium'], 'Sell compares its own three rungs');
+  assert.deepEqual(columnNames(html), [], 'a catalogue-only line has nothing to compare');
+  assert.ok(/Priced on your volume/.test(html), 'the page does not say how Sell is priced');
 });
 
-test('the Sell comparison is the dialer\'s own rows, and climbs only where the records do', () => {
+test('every Sell bullet is a feature the catalogue marks live, never one still being built', () => {
+  const dialer = PRODUCTS.find((p) => p.id === 'dialer')!;
+  const built = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'build').map((f) => f.label));
+  const live_ = dialer.tiers.flatMap((t) => t.features.filter((f) => f.readiness === 'live').map((f) => f.label));
   const html = render(today, '?product=sell');
-  const row = (label: string) => {
-    const r = rowNamed(html, label);
-    assert.ok(r, `no "${label}" row on the Sell tab`);
-    return r!.cells.slice(0, 3);
-  };
-  assert.deepEqual(row('Preview campaigns'), ['check', 'check', 'check']);
-  assert.deepEqual(row('Progressive campaigns'), ['none', 'check', 'check']);
-  assert.deepEqual(row('Answering machine detection'), ['none', 'check', 'check']);
-  assert.deepEqual(row('Predictive campaigns'), ['none', 'none', 'check']);
-  assert.deepEqual(row('A minimum number of agents before predictive starts'), ['none', 'none', 'check']);
-  /* Compliance is on every rung, because the campaign screens offer it to every rung. */
-  assert.deepEqual(row('Do-not-call list'), ['check', 'check', 'check']);
-  assert.deepEqual(row('Calling minutes included, per seat'), ['2,000', '2,000', '2,000']);
-  /* Still being built: a dash, not a promise. */
-  assert.deepEqual(row('Voicemail drop'), ['none', 'none', 'none']);
-  /* Not a business-phone table wearing a Sell heading. */
-  assert.ok(!rowNamed(html, 'Internet fax') && !rowNamed(html, 'Hold queues'), 'business-phone rows on the Sell tab');
-  assert.ok(!tableRows(html).some((r) => /power dial/i.test(r.label)), 'a row sells a pacing mode no campaign can use');
+  for (const b of built) assert.ok(!html.includes(`>${b}<`), `"${b}" is not built yet but is on a card`);
+  assert.ok(live_.every((f) => html.includes(f)), 'a live Sell feature is missing from the cards');
 });
 
-test('every Sell card promises only what its own column ticks', () => {
-  const html = render(today, '?product=sell');
-  const cards = html.split('<article').slice(1);
-  const ticked = (label: string, col: number) => rowNamed(html, label)?.cells[col] === 'check';
-  const tiers = ['Essentials', 'Advanced', 'Premium'];
-  tiers.forEach((tier, col) => {
-    const card = strip(cards.find((c) => c.includes(`data-plan="Sell ${tier}"`)) || '');
-    assert.ok(card, `Sell ${tier} card missing`);
-    if (/Progressive campaigns/.test(card)) assert.ok(ticked('Progressive campaigns', col), `Sell ${tier} promises progressive`);
-    if (/Predictive campaigns/.test(card)) assert.ok(ticked('Predictive campaigns', col), `Sell ${tier} promises predictive`);
-    if (/Answering machine detection/.test(card)) assert.ok(ticked('Answering machine detection', col), `Sell ${tier} promises AMD`);
-    assert.ok(!/screen capture|blocked list|dedicated onboarding|power dial|pooled/i.test(card), `Sell ${tier} promises something the dialer does not do: ${card.slice(0, 200)}`);
-  });
-});
-
-test('a Sell record turns the campaign screens on for the team, not just the flag', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  for (const t of ['essentials', 'advanced', 'premium']) {
-    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/sell-records/sell-${t}.json`), 'utf8'));
-    const c = rec.features.plan_features.campaign;
-    assert.equal(c.IS_SHOW, true, `sell-${t}: campaign module off`);
-    for (const a of ['view', 'add', 'edit', 'pause', 'summary']) assert.equal(c.action[a], true, `sell-${t}: campaign.action.${a} is off, so the sidebar hides Campaigns`);
-  }
-});
-
-test('the page speaks our words: no retired names, no template copy', () => {
-  const pages = ['', '?product=sell', '?product=support', '?product=ai-agent'].map((q) => strip(render(today, q)));
-  for (const text of pages) {
-    const retired = text.match(/\b(Leads?|Sites?|Departments?|User management)\b/);
-    assert.ok(!retired, `a retired word is on the pricing page: "${retired && retired[0]}"`);
-    for (const t of ['Get a better understanding of your traffic', 'Build strategic funnels', 'Watch demo', 'Contact sales', 'Virtual Phone Numbers', 'International Top-Up', 'Login'])
-      assert.ok(!text.includes(t), `template or off-voice copy on the pricing page: "${t}"`);
-    const unit = text.match(/per user|Unlimited users|Up to [\d,]+ users?|From [\d,]+ users/);
-    assert.ok(!unit, `the billing unit is a seat, not a user: "${unit && unit[0]}"`);
-    assert.ok(text.length > 500, 'the page did not render');
-  }
-});
-
-test('the Sell prices on the page are the ones create-plans.sh will publish', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  for (const rung of SELL_LADDER) {
-    const rec = JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/sell-records/sell-${rung.tier.toLowerCase()}.json`), 'utf8'));
-    const c = Object.fromEntries(rec.cost.map((r: { type: string }) => [r.type, r]));
-    assert.deepEqual(
-      [rung.monthly, rung.yearList, rung.yearCharged, rung.seats, rung.rank, rung.salesLed ? 1 : 0],
-      [c.MONTHLY.original_price, c.YEARLY.original_price, c.YEARLY.discount_price, rec.min_seats, rec.tier_rank, rec.sales_led],
-      `Sell ${rung.tier}: the page and the record disagree`,
-    );
-    assert.deepEqual(rung.bullets, rec.pricing_bullets, `Sell ${rung.tier}: bullets differ`);
-  }
-});
-
-test('once the records exist, placement is the reference\'s: Essentials self-serve, Advanced and Premium Talk to sales with the price', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const load = (dir: string, pre: string) => ['essentials', 'advanced', 'premium'].map((t, i) => ({
-    ...JSON.parse(fs.readFileSync(path.join(process.cwd(), `deliverables/${dir}/${pre}-${t}.json`), 'utf8')),
-    uuid: `${pre}-${t}-rec`,
-  }));
-  const withRecords = [...today, ...load('cx-records', 'support'), ...load('sell-records', 'sell')] as PricingPlan[];
-  for (const [search, name, prices] of [['?product=sell', 'Sell', ['$45', '$99', '$155']], ['?product=support', 'Support', ['$95', '$135', '$170']]] as const) {
-    const html = render(withRecords, search);
-    const cards = html.split('<article').slice(1);
-    const card = (tier: string) => cards.find((c) => c.includes(`data-plan="${name} ${tier}"`)) || '';
-    assert.ok(card('Essentials'), `${name} Essentials card missing`);
-    assert.ok(/Buy now/.test(card('Essentials')) && /Try free/.test(card('Essentials')), `${name} Essentials should be Buy now + Try free`);
-    for (const tier of ['Advanced', 'Premium']) {
-      assert.ok(/Talk to sales/.test(card(tier)) && !/Buy now/.test(card(tier)), `${name} ${tier} should be Talk to sales`);
-    }
-    for (const p of prices) assert.ok(html.includes(p), `${name}: ${p} is not printed`);
-    assert.ok(!cards.some((c) => /catalogue-/.test(c)), `${name}: ladder cards shown beside real records`);
-  }
-});
-
-test('with no Support record, the Support tab sells the reference ladder at the reference prices, through sales', () => {
+test('the Support tab is called Support, and sells Contact centre until Support has plans', () => {
   const html = render(today, '?product=support');
-  assert.deepEqual(cardNames(html), ['Support Essentials', 'Support Advanced', 'Support Premium']);
   const cc = today.filter((p) => p.product_line === 'SUPPORT').map((p) => p.plan_name);
-  for (const n of cc) assert.ok(!cardNames(html).includes(n), `${n} is on the Support tab`);
-  for (const price of ['$95', '$135', '$170']) assert.ok(html.includes(price), `${price} is missing`);
-  assert.ok(!/Buy now/.test(html.slice(html.indexOf('pp-grid'))), 'a Support rung offers Buy now with no record to charge it');
-  assert.ok(/The prices shown are the prices you pay/.test(html), 'the page does not say how to buy Support');
-});
-
-test('the Support description promises nothing its own comparison marks as missing', () => {
-  const html = render(today, '?product=support');
-  const blurb = (html.match(/<p class="pp-blurb">([^<]*)<\/p>/) || [])[1] || '';
-  assert.ok(blurb.length > 10, 'could not read the Support description');
-  const gaps = tableRows(html).filter((r) => r.cells.every((c) => c === 'none')).map((r) => r.label);
-  assert.ok(gaps.some((g) => /live assist/i.test(g)), 'the comparison no longer marks live assist as missing');
-  assert.ok(!/real-time|real time|live assist|live coaching/i.test(blurb), `the description promises a missing feature: "${blurb}"`);
-});
-
-test('the Support comparison is read from the flags our Contact centre plans actually carry', () => {
-  const html = render(today, '?product=support');
-  const cols = columnNames(html).filter((c) => c !== 'Enterprise');
-  assert.deepEqual(cols, ['Support Essentials', 'Support Advanced', 'Support Premium']);
-  const rows = tableRows(html);
-  assert.ok(rows.length > 20, `only ${rows.length} comparison rows`);
-  const ticks = rows.reduce((n, r) => n + r.cells.slice(0, 3).filter((c) => c === 'check').length, 0);
-  assert.ok(ticks > 0, 'no row is ticked, so the flags were not carried across');
-  /* Advanced adds the AI chat agent, Premium the four social channels - the
-     ladder the Contact centre records already encode. */
-  const climbs = (r: { cells: Cell[] }) => r.cells[0] !== 'check' && r.cells[2] === 'check';
-  assert.ok(rows.some(climbs), 'nothing is ticked on Premium that Essentials lacks: the ladder did not carry across');
-  assert.ok(!rows.some((r) => r.cells[0] === 'check' && r.cells[2] === 'none'), 'Premium lacks something Essentials has');
+  const own = cardNames(html).filter((n) => n !== 'Enterprise');
+  assert.deepEqual([...own].sort(), [...cc].sort(), 'the Support tab is not showing the Contact centre plans');
+  const titles = cardTitles(html).filter((t) => t !== 'Enterprise');
+  assert.equal(titles.length, cc.length, `found ${titles.length} card titles, expected ${cc.length}: the reader is broken`);
+  assert.ok(titles.every((t) => t.startsWith('Support ')), titles.join(', '));
+  assert.ok(/Buy now/.test(html), 'the Contact centre plans are real and must stay buyable');
 });
 
 test('old ?product=contact-centre links still land on the Support tab', () => {

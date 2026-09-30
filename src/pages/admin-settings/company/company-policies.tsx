@@ -504,6 +504,7 @@ const CompanyPolicies = () => {
   const renderRetention = (
     key: 'retention_recordings' | 'retention_voicemails',
     label: string,
+    helper: string,
   ) => {
     const value = form[key];
     const error = errors[key];
@@ -524,6 +525,7 @@ const CompanyPolicies = () => {
                 } as Partial<PoliciesForm>)
               }
             />
+            <p className="text-xs text-gray-500">{helper}</p>
           </div>
           {value.mode === 'days' && (
             <div className="flex flex-col gap-1">
@@ -541,7 +543,8 @@ const CompanyPolicies = () => {
                 }
               />
               <p className="text-xs text-gray-500">
-                {RETENTION_MIN_DAYS} to {RETENTION_MAX_DAYS} days. Deletion is permanent.
+                Between {RETENTION_MIN_DAYS} and {RETENTION_MAX_DAYS} days, counted from the day the
+                file was created. After that, deletion is permanent and the file cannot be restored.
               </p>
             </div>
           )}
@@ -564,7 +567,7 @@ const CompanyPolicies = () => {
         <SectionHeading
           icon={<ScrollText className="h-[18px] w-[18px]" />}
           title="Policies"
-          description="Company-wide language, voicemail, recording, retention and dialing rules."
+          description="One set of rules for the whole company — prompt language, voicemail, call recording, how long we keep files and who may dial abroad."
         />
       </div>
 
@@ -575,15 +578,29 @@ const CompanyPolicies = () => {
               <p className="text-sm font-semibold text-gray-900">
                 We could not load the saved policies
               </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+              <p className="text-xs text-gray-500">
+                What you see below are the built-in defaults, not your saved values, so
+                saving is switched off until they load. Nothing has been changed or lost.
+                Reload the page.
+              </p>
+            </div>
+          )}
+
+          {!companyDefaultTemplate && !isError && (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
+              <p className="text-sm font-semibold text-gray-900">No policies saved yet</p>
+              <p className="text-xs text-gray-500">
+                Nothing has been set for your company yet. Choose what you want below and save.
+              </p>
             </div>
           )}
 
           <SettingCard
             icon={<Globe className="h-5 w-5" />}
             title="Default language"
-            description="Language for voicemail prompts and IVR menus."
+            description="The language used for voicemail prompts and IVR menus when nothing more specific is set."
             status="active"
+            note="Active. Used when you record a new greeting — it opens in this language. Greetings and menus you already have keep the language they were made in."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
@@ -595,6 +612,9 @@ const CompanyPolicies = () => {
                     updateForm({ default_language: option?.value || DEFAULT_FORM.default_language })
                   }
                 />
+                <p className="text-xs text-gray-500">
+                  New greetings you record will open in this language.
+                </p>
               </div>
             </div>
           </SettingCard>
@@ -604,6 +624,7 @@ const CompanyPolicies = () => {
             title="Default country"
             description="The country your number search opens on."
             status="active"
+            note="Active. When you buy a number, the country box starts here. You can still choose a different country for any purchase."
           >
             <CustomSelect
               label="Default country"
@@ -617,12 +638,13 @@ const CompanyPolicies = () => {
           <SettingCard
             icon={<Headphones className="h-5 w-5" />}
             title="Who may listen to call recordings"
-            description="Who can play recorded calls back."
+            description="Whether people can play their own calls back, and whether admins can play anyone's."
             status="active"
+            note="Active. The server leaves the recording out of the call log for anyone the rule excludes, so there is nothing for them to play, and playing any recording needs a signed-in account with the listen permission."
           >
             <SettingRow
               label="People can play their own calls"
-              description="Off: nobody hears their own calls."
+              description="Off means nobody can listen back to their own recorded calls."
               control={
                 <Switch
                   checked={form.recording_access_own}
@@ -632,7 +654,7 @@ const CompanyPolicies = () => {
             />
             <SettingRow
               label="Admins can play anyone's calls"
-              description="Off: admins see only their own. Tell your team before changing."
+              description="Off means an admin sees only their own recordings. Please tell your team before changing this — listening to someone's calls is something they expect to know about."
               control={
                 <Switch
                   checked={form.recording_access_admins_all}
@@ -649,6 +671,7 @@ const CompanyPolicies = () => {
             title="Voicemail policy"
             description="PIN strength and how long a caller may talk."
             status="active"
+            note="Active. A new or changed voicemail PIN shorter than the rule is refused wherever it is set, admins included; a PIN set before the rule keeps working until it is changed. The phone system stops a caller's message at the limit on every way into voicemail: a person's mailbox, a number pointed at voicemail, and a queue that gives up. The starting point below applies to people added from today on; whether a call is transcribed is a separate Phone rule."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
@@ -662,7 +685,8 @@ const CompanyPolicies = () => {
                   onChange={(event) => updateForm({ voicemail_min_pin_length: event.target.value })}
                 />
                 <p className="text-xs text-gray-500">
-                  {PIN_MIN} to {PIN_MAX} digits.
+                  Between {PIN_MIN} and {PIN_MAX} digits. Six or more is the usual advice, because a
+                  four-digit PIN is guessable by hand.
                 </p>
               </div>
               <div className="flex flex-col gap-1">
@@ -678,13 +702,14 @@ const CompanyPolicies = () => {
                   }
                 />
                 <p className="text-xs text-gray-500">
-                  {MESSAGE_MIN_MINUTES} to {MESSAGE_MAX_MINUTES} minutes.
+                  Between {MESSAGE_MIN_MINUTES} and {MESSAGE_MAX_MINUTES} minutes. Longer messages
+                  cost more storage and are rarely listened to in full.
                 </p>
               </div>
             </div>
             <SettingRow
               label="New people start with voicemail-to-text on"
-              description="Applies to people added from now on."
+              description="Applies as each person is added, from now on. It does not change anyone who is already here, and each person can still turn it off on their own Voicemail settings."
               control={
                 <Switch
                   checked={form.voicemail_transcription_default}
@@ -699,8 +724,9 @@ const CompanyPolicies = () => {
           <SettingCard
             icon={<Mic className="h-5 w-5" />}
             title="Call recording notice"
-            description="What callers hear when a call is recorded."
+            description="Whether callers are told a call is recorded, and what they hear. Whether calls are recorded at all is a Phone rule."
             status="active"
+            note="Active. The notice plays at the start of every recorded call — before an incoming call connects, and as soon as an outgoing call is answered. Off means no notice plays. Make the audio from your wording and callers hear that; otherwise they hear the stock notice."
           >
             {/* Read-only on purpose. There used to be a "Recording mode" box here
                 that the switch never read, next to the Phone rule it does read -
@@ -716,12 +742,12 @@ const CompanyPolicies = () => {
                 >
                   Phone rules › Call recording
                 </Link>
-                .
+                . The phone system records from that rule; this card only controls the notice.
               </p>
             </div>
             <SettingRow
               label="Announce recording to callers"
-              description="Many countries require it. Check local rules before turning off."
+              description="Play a short notice before a recorded call starts. Many countries require it, so check your local rules before turning it off."
               control={
                 <Switch
                   checked={form.recording_announcement}
@@ -741,11 +767,11 @@ const CompanyPolicies = () => {
                 <p className="text-sm font-semibold text-gray-900">Play the notice for</p>
                 {(
                   [
-                    ['all', 'All callers', 'Every recorded call. The safe choice.'],
+                    ['all', 'All callers', 'Every recorded call, wherever the caller is. The safe choice.'],
                     [
                       'two_party_only',
                       'All except one-party-consent states',
-                      'Skips US one-party-consent states by area code. Incoming calls only.',
+                      'Skip it for callers from US states that need only one party\'s consent, decided by area code. Callers from all-party states (California, Florida, Illinois, Pennsylvania, Washington and eight more), blocked numbers and callers outside the US always hear it. Incoming calls only.',
                     ],
                   ] as const
                 ).map(([value, title, text]) => (
@@ -763,7 +789,10 @@ const CompanyPolicies = () => {
                     </span>
                   </label>
                 ))}
-                <p className="text-xs text-gray-500">Not legal advice. Check your local rules.</p>
+                <p className="text-xs text-gray-500">
+                  The state list follows published guidance and is a convenience, not legal advice. Check the
+                  rules that apply to your business.
+                </p>
               </div>
             )}
 
@@ -777,7 +806,9 @@ const CompanyPolicies = () => {
                 <div className="flex flex-col gap-1">
                   <p className="text-sm font-semibold text-gray-900">Announcement wording</p>
                   <p className="text-xs text-gray-500">
-                    Say the call is recorded and that a third party may be doing it.
+                    It must say two things: that the call is recorded or transcribed,{' '}
+                    <strong>and</strong> that a third party may be doing it. Saying only the first
+                    is the most common mistake.
                   </p>
                 </div>
 
@@ -817,13 +848,14 @@ const CompanyPolicies = () => {
                       </>
                     ) : form.recording_announcement_file ? (
                       <>
-                        <span className="font-semibold text-amber-700">Wording changed.</span> Make
-                        the audio again, or callers hear the stock notice.
+                        <span className="font-semibold text-amber-700">Wording changed.</span> The
+                        audio on file says the old wording; make it again, or callers get the stock
+                        notice after you save.
                       </>
                     ) : (
                       <>
                         <span className="font-semibold text-amber-700">No audio yet.</span> Callers
-                        hear the stock notice.
+                        hear the stock notice until you make the audio from this wording.
                       </>
                     )}
                   </p>
@@ -860,28 +892,31 @@ const CompanyPolicies = () => {
           <SettingCard
             icon={<Archive className="h-5 w-5" />}
             title="Data retention"
-            description="How long recordings and voicemails are kept."
+            description="How long call recordings and voicemail messages are kept before deletion."
             status="active"
             /* AUDIT D-3: the last sentence used to say a legal hold stops a
                deletion. No hold table exists on this platform, so it stopped
                nothing. Feature-detected, absent means not available. */
-            note={`Deleted audio and transcripts cannot be restored. ${legalHoldNote(legalHoldAvailable)}`}
+            note={`By default, content is kept indefinitely. If you choose a limit, a nightly cleanup permanently removes audio and transcripts after that period; the call stays in the log. ${legalHoldNote(legalHoldAvailable)}`}
           >
             {renderRetention(
               'retention_recordings',
               'Call recordings',
+              'How long a recorded call is kept once it ends.',
             )}
             {renderRetention(
               'retention_voicemails',
               'Voicemail messages',
+              'How long a voicemail is kept once it is left.',
             )}
           </SettingCard>
 
           <SettingCard
             icon={<PhoneOutgoing className="h-5 w-5" />}
             title="International calling"
-            description="Whether new users may dial abroad by default."
+            description="Whether a newly created user may dial abroad before an admin says otherwise."
             status="active"
+            note="Active. The server gives every newly added person this setting, whichever screen adds them, unless the admin chose for that person on the add form. It does not change anyone already added."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
@@ -896,11 +931,18 @@ const CompanyPolicies = () => {
                     })
                   }
                 />
+                <p className="text-xs text-gray-500">
+                  Applies to users created after you save. It is a starting point per user, so an
+                  admin can still allow or block any individual later.
+                </p>
               </div>
             </div>
           </SettingCard>
 
           <div className="cs-savebar">
+            <p className="text-xs text-gray-500">
+              Saved for your whole company. Your other settings are not affected.
+            </p>
             <SectionActions>
               <Button
                 type="button"

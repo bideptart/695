@@ -10,6 +10,7 @@ import { handleAlert } from '@/lib/utils';
 import { getSection, saveSection } from '@/lib/company-settings-api';
 import {
   CALLER_ID_DISPLAY_CAVEAT,
+  CALLER_ID_NAME_PRECEDENCE,
   CALLER_ID_NAME_MAX,
   CALLER_ID_NAME_SECTION,
   checkCallerIdName,
@@ -60,9 +61,16 @@ export const CALLER_ID_NAME_QUERY_KEY = ['companySettingsSection', CALLER_ID_NAM
 
 /* Two different amounts of missing, and the screen must not say the larger one
    when only the smaller is true. */
-const NOT_LIVE_NO_API = 'Saved here, not on calls yet.';
+const NOT_LIVE_NO_API =
+  'Saved here, and not on calls yet. This is being kept as a decision, not as a '
+  + 'setting the phone system reads: the part that stores it where a call can '
+  + 'find it has been written and has not been installed. Calls go out exactly '
+  + 'as they do today.';
 
-const NOT_LIVE_NO_SWITCH = 'Saved, but not on calls yet.';
+const NOT_LIVE_NO_SWITCH =
+  'Saved where a call would read it, and not on calls yet. The last piece - the '
+  + 'part of the phone system that puts the name on an outbound call - has been '
+  + 'written and has not been installed. Calls go out exactly as they do today.';
 
 const CompanyCallerIdName = () => {
   const queryClient: any = useQueryClient();
@@ -161,7 +169,7 @@ const CompanyCallerIdName = () => {
       <SectionHeading
         icon={<BadgeInfo size={20} />}
         title="Caller ID name"
-        description="The business name sent on outbound calls."
+        description="The business name sent when somebody here calls out. A location with its own caller ID rule overrides this, and a number with its own name overrides both."
       />
 
       <div className="rounded-xl border border-gray-200 bg-white p-4 max-w-xl">
@@ -184,7 +192,11 @@ const CompanyCallerIdName = () => {
             setDirty(true);
           }}
         />
-        {verdict.ok ? null : (
+        {verdict.ok ? (
+          <span id="company-caller-id-name-help" className="mcm-field-note">
+            Leave it empty to send no name at all, which is what happens today.
+          </span>
+        ) : (
           <span id="company-caller-id-name-help" role="alert" className="mcm-field-note text-red-600">
             {verdict.message}
           </span>
@@ -204,6 +216,7 @@ const CompanyCallerIdName = () => {
           className="mt-2 rounded-md border border-gray-200 bg-gray-50 p-2.5"
         >
           <p className="text-xs text-gray-700">{CALLER_ID_DISPLAY_CAVEAT}</p>
+          <p className="text-xs text-gray-700">{CALLER_ID_NAME_PRECEDENCE}</p>
         </div>
 
         <div className="mt-4 flex items-center gap-2">

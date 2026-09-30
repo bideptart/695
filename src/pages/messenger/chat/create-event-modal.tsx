@@ -478,7 +478,7 @@ const CreateEvent: FC<CreateEventProps> = ({
               {durationOptions?.map((item: any) => (
                 <div
                   onClick={() => setDuration(item.value)}
-                  className={`border border-gray-200 dark:border-border rounded-xl p-2 cursor-pointer text-sm hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground ${duration === item.value ? 'bg-primary text-white' : 'bg-white dark:bg-card text-gray-900 dark:text-foreground'}`}
+                  className={`border border-gray-200 rounded-xl p-2 cursor-pointer text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
                 >
                   {item.label}
                 </div>
@@ -522,7 +522,7 @@ const CreateEvent: FC<CreateEventProps> = ({
             </div>
             {/* {videAccess?.invite && (
                             <DropdownMenu>
-                                <DropdownMenuTrigger className="ml-auto mb-3 bg-white dark:bg-card border border-primary rounded-xl  py-2 px-3 text-primary hover:text-primary-foreground hover:bg-primary dark:hover:bg-primary  text-sm cursor-pointer">
+                                <DropdownMenuTrigger className="ml-auto mb-3 bg-white border border-primary rounded-xl  py-2 px-3 text-primary hover:text-white hover:bg-primary  text-sm cursor-pointer">
                                     <div className="flex items-center gap-2 justify-center ">
                                         <Icon name="Invite" className="w-5 h-5" /> Invite Participants
                                     </div>
@@ -558,7 +558,7 @@ const CreateEvent: FC<CreateEventProps> = ({
                                                 <li key={member.email} className="flex justify-between items-center py-2">
                                                     <div className="flex items-center gap-2">
                                                         <Icon name="CheckMarkIcon" className="text-green-500 w-4 h-4" />
-                                                        <p className="text-gray-800 dark:text-foreground">{member?.name || member?.email}</p>
+                                                        <p className="text-gray-800">{member?.name || member?.email}</p>
                                                     </div>
                                                     <span
                                                         className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"

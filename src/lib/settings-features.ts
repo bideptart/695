@@ -468,126 +468,6 @@ export const SETTING_FEATURES: Record<string, SettingFeature> = {
       ],
     },
   ),
-  /* ---- CA-B6: supervisor barge, recording refinements and transfer scope --
-   *
-   * Five rows, 24 Sep 2026. NOT in the deployed registry (REGISTRY_VERSION 4
-   * knows nothing of them) and NOT READ BY ANYTHING today - unlike the C10 rows
-   * above, which the switch or default-api already resolve for other reasons,
-   * these five have no live consumer at all yet. See company-supervision-
-   * policy.ts's ENFORCEMENT table: a screen must not present one as a working
-   * control until its own row there says 'live'.
-   *
-   * `effective_recording_policy()` and its siblings on 181 read a company/office/
-   * person rule by SECTION NAME through `effective_policy_node(db_name,
-   * company_uuid, site_uuid, section, user_node)` - the same generic function for
-   * "recording", "display_number" and "operational_hours" alike
-   * (dialplan_service.py:1988, read 23 Sep 2026). So a top-level settings key
-   * named for the field, exactly like the eight above, is what a future reader
-   * would ask for; nothing new has to be invented on the switch side to make
-   * these readable, only a caller that asks.
-   *
-   * No office level is declared for any of them: `OFFICE_POLICY_SECTIONS` is the
-   * deployed list of `site_policy_sections` rows a server will accept, and none
-   * of these five has a row there. Declaring `office` in `levels` before that
-   * exists would let this table promise an office admin a control the server
-   * has nowhere to save. Person is left out for the same reason as
-   * `voicemail_pin_policy`: these are policy DECISIONS about a call, not a
-   * personal preference, and nothing on this platform lets a person override
-   * them. */
-  barge_announce: definition(
-    'barge_announce',
-    'whether a supervisor barge announces itself to the call',
-    ['company'],
-    null,
-    [],
-    {
-      homes: [
-        {
-          level: 'company',
-          store: 'company_settings / user_template "Company Default"',
-          path: 'barge_announce.value',
-          writer: 'Company › Call supervision policy (CA-B6; enforcement: none)',
-        },
-      ],
-    },
-  ),
-  recording_direction: definition(
-    'recording_direction',
-    'which direction of a call the company records',
-    ['company'],
-    null,
-    [],
-    {
-      homes: [
-        {
-          level: 'company',
-          store: 'company_settings / user_template "Company Default"',
-          path: 'recording_direction.value',
-          writer: 'Company › Call supervision policy (CA-B6; enforcement: none)',
-        },
-      ],
-    },
-  ),
-  /* Registry-only: no on-call pause control exists on this platform yet, so
-     nothing renders this even as a disabled row. See supervisionFieldRenderMode
-     in company-supervision-policy.ts. */
-  recording_pause_allowed: definition(
-    'recording_pause_allowed',
-    'whether a person may pause their own recording',
-    ['company'],
-    null,
-    [],
-    {
-      homes: [
-        {
-          level: 'company',
-          store: 'company_settings / user_template "Company Default"',
-          path: 'recording_pause_allowed.value',
-          writer: 'Company › Call supervision policy (CA-B6; registry-only, not rendered)',
-        },
-      ],
-    },
-  ),
-  recording_on_conference: definition(
-    'recording_on_conference',
-    'what happens to a recording when a conference changes',
-    ['company'],
-    null,
-    [],
-    {
-      homes: [
-        {
-          level: 'company',
-          store: 'company_settings / user_template "Company Default"',
-          path: 'recording_on_conference.value',
-          writer: 'Company › Call supervision policy (CA-B6; enforcement: none)',
-        },
-      ],
-    },
-  ),
-  /* Single-level on purpose: this field does not cascade a VALUE, it chooses
-     which existing rule (transfers.allow_external, company-wide today) governs
-     external transfers - company-wide, or resolved per office. Not lockable,
-     the same reasoning as `international_calling`: one level has nothing to be
-     locked against. */
-  external_transfer_scope: definition(
-    'external_transfer_scope',
-    'whether external-transfer permission is decided company-wide or per office',
-    ['company'],
-    null,
-    [],
-    {
-      lockable: false,
-      homes: [
-        {
-          level: 'company',
-          store: 'company_settings / user_template "Company Default"',
-          path: 'external_transfer_scope.value',
-          writer: 'Company › Call supervision policy (CA-B6; enforcement: none)',
-        },
-      ],
-    },
-  ),
 };
 
 export const FEATURE_KEYS = Object.keys(SETTING_FEATURES);
@@ -1334,11 +1214,8 @@ export const featureTableDrift = (): string[] => {
       problems.push(`${field} is governed by POLICY_FIELDS and has no feature row`);
       return;
     }
-    /* A company-only field (CA-B6) has no person-level home at all, so there is
-       nothing here to drift against; only a feature that DOES claim a settings
-       home on a person is held to matching RULE_NODE_PATHS. */
     const settingsPath = feature.personPaths.find((p) => p.column === 'settings')?.path;
-    if (settingsPath !== undefined && settingsPath !== RULE_NODE_PATHS[field]) {
+    if (settingsPath !== RULE_NODE_PATHS[field]) {
       problems.push(
         `${field} settings path is "${settingsPath}", but RULE_NODE_PATHS says "${RULE_NODE_PATHS[field]}"`,
       );

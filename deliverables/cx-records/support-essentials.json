@@ -356,7 +356,7 @@
     }
   },
   "plan_name": "Support Essentials",
-  "description": "A contact centre for a team whose job is answering customers.",
+  "description": "A contact centre for a team whose job is answering customers, with real-time AI on the roadmap tier above.",
   "is_default": 0,
   "is_trial": 1,
   "trial_period": 14,
@@ -389,7 +389,7 @@
   "trial_requires_card": "Y",
   "pricing_bullets": [
     "Queues, routing and a live wallboard",
-    "Domestic calling included, with no per-minute meter",
+    "Domestic calling included - no per-minute meter",
     "Call recording, with retention set by your own policy",
     "Reports on queues, agents and outcomes",
     "HubSpot, Zoho and Zapier"
@@ -400,6 +400,5 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 3,
-  "status": "A",
-  "sales_led": 0
+  "status": "A"
 }

@@ -61,6 +61,13 @@ const TYPE_OPTIONS: { label: string; value: FieldType }[] = [
   { label: 'Pick from a list', value: 'choice' },
 ];
 
+const TYPE_HELPER: Record<FieldType, string> = {
+  text: 'Anything typed — a name, a code, a note.',
+  number: 'Digits only, so it can be counted and sorted.',
+  date: 'A single calendar day.',
+  choice: 'The person picks one of the options you set below.',
+};
+
 interface FieldForm {
   /** Minted once. Never changes, whatever the label becomes. */
   id: string;
@@ -311,7 +318,10 @@ const CompanyProfileFields = () => {
     <section className="cs-section flex w-full flex-col gap-4">
       <div className="cs-block">
         <p className="text-lg font-semibold text-gray-900">Profile fields</p>
-        <p className="text-xs text-gray-500">Extra details kept on each person.</p>
+        <p className="text-xs text-gray-500">
+          The extra details you keep about the people who work here — an employee number, a
+          department code, a start date, a desk.
+        </p>
       </div>
 
       <div className="w-full">
@@ -321,7 +331,11 @@ const CompanyProfileFields = () => {
               <p className="text-sm font-semibold text-gray-900">
                 We could not load your saved fields
               </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+              <p className="text-xs text-gray-500">
+                The list below is empty because nothing could be read, not because you have no
+                fields, so saving is switched off until they load. Nothing has been changed or
+                lost. Reload the page.
+              </p>
             </div>
           )}
 
@@ -337,6 +351,9 @@ const CompanyProfileFields = () => {
                     Coming soon
                   </span>
                 </div>
+                <p className="text-xs text-gray-500">
+                  Set out the details you want to keep, in the order you want to see them.
+                </p>
               </div>
               <Button type="button" variant="outline" onClick={addField}>
                 <Plus className="h-3.5 w-3.5" />
@@ -350,9 +367,19 @@ const CompanyProfileFields = () => {
                   that they are administrator-only — no directory column, and a
                   person cannot edit their own. An admin who sets a field up
                   should know exactly where it turns up, and where it does not. */}
+              <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                What you define here appears on each person&apos;s record, under{' '}
+                <strong>People &rsaquo; (a person) &rsaquo; Profile fields</strong>, where an
+                administrator fills the answers in. They are not shown in the company directory or
+                the people list, and a person cannot edit their own.
+              </p>
+
               {!fields.length ? (
                 <div className="rounded-lg border border-dashed border-gray-300 px-4 py-8 text-center">
                   <p className="text-sm font-semibold text-gray-900">No extra fields yet</p>
+                  <p className="mt-0.5 text-xs text-gray-500">
+                    Most companies start with an employee number and a start date.
+                  </p>
                 </div>
               ) : (
                 fields.map((field, index) => {
@@ -414,6 +441,10 @@ const CompanyProfileFields = () => {
                               updateField(field.id, { label: event.target.value })
                             }
                           />
+                          <p className="text-xs text-gray-500">
+                            This is what people see. You can reword it later without losing anything
+                            already filled in.
+                          </p>
                         </div>
 
                         <div className="flex flex-col gap-1">
@@ -425,6 +456,7 @@ const CompanyProfileFields = () => {
                               updateField(field.id, { type: toFieldType(option?.value) })
                             }
                           />
+                          <p className="text-xs text-gray-500">{TYPE_HELPER[field.type]}</p>
                         </div>
                       </div>
 
@@ -447,7 +479,8 @@ const CompanyProfileFields = () => {
                           <p
                             className={`text-xs ${choicesError ? 'text-red-600' : 'text-gray-500'}`}
                           >
-                            {choicesError || 'One option per line.'}
+                            {choicesError ||
+                              `One option per line, at least two. Up to ${MAX_CHOICES}; blank lines and repeats are dropped.`}
                           </p>
                         </div>
                       )}
@@ -455,6 +488,9 @@ const CompanyProfileFields = () => {
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2">
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-gray-900">Must be filled in</p>
+                          <p className="text-xs text-gray-500">
+                            Nobody&apos;s profile counts as complete without it.
+                          </p>
                         </div>
                         <Switch
                           checked={field.required}
@@ -471,7 +507,10 @@ const CompanyProfileFields = () => {
                             Remove &quot;{field.label.trim() || 'this field'}&quot;?
                           </p>
                           <p className="text-xs text-gray-700">
-                            Existing answers become unreachable. To reword it, rename instead.
+                            Anything already filled in against this field stays where it is but
+                            becomes impossible to see or search, and adding the field back later
+                            will not bring it into view — the new one is treated as a different
+                            field. If you only want to reword it, change its name instead.
                           </p>
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
@@ -499,6 +538,9 @@ const CompanyProfileFields = () => {
           </div>
 
           <div className="cs-savebar">
+            <p className="text-xs text-gray-500">
+              Saved for your whole company. Nobody&apos;s own profile is changed by saving here.
+            </p>
             <SectionActions>
               <Button
                 type="button"

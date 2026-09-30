@@ -53,12 +53,8 @@ export const PREVIW_INITIALS = {
     retry_ladder: [],
     /* A wait per outcome; a blank entry uses the ladder or the default. */
     retry_by_outcome: {},
-    /* Pacing, read by the dialer service. Every campaign carries a ceiling:
-       there is no "unlimited" any more, because two campaigns with none between
-       them could take every line the company has and starve its inbound queue.
-       The engine also clamps this to the company's own ceiling at read time,
-       so lowering the company figure reaches campaigns already running. */
-    max_lines: 20,
+    /* Pacing, read by the dialer service. 0 lines = no ceiling. */
+    max_lines: 0,
     max_calls_per_agent: 3,
     target_abandon_rate: 3,
     compliance_abandon_seconds: 2,

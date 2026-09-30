@@ -404,7 +404,7 @@ def main(argv=None):
         raise SystemExit("REFUSING: %s does not exist." % router)
 
     if args.rollback:
-        return rollback(router, args.accept_md5)
+        return rollback(router)
 
     current = read(router)
     current_md5 = md5_of(router)
@@ -486,7 +486,7 @@ def main(argv=None):
     return 0
 
 
-def rollback(router, accept_md5=None):
+def rollback(router):
     directory = os.path.dirname(router) or "."
     prefix = os.path.basename(router) + ".bak-c14-policy-parity-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -498,37 +498,16 @@ def rollback(router, accept_md5=None):
     print("restoring %s" % newest)
     print("md5       %s" % backup_md5)
 
-    # Same --accept-md5 escape hatch as c4/c13/c10: a hop applied on a
-    # re-cut base leaves a backup whose md5 is not KNOWN_MD5, and only the
-    # operator who named that base at --apply time may name it again here.
-    allowed = KNOWN_GOOD_MD5S + ((accept_md5,) if accept_md5 else ())
     """PHASE ONE: the backup is the file this patcher replaced, or nothing
     moves. Checked before a single byte is written."""
-    if backup_md5 not in allowed:
+    if backup_md5 not in KNOWN_GOOD_MD5S:
         print("REFUSING: that backup's md5 is not one this patcher replaced (%s).\n"
-              "Restoring it would install bytes nobody has looked at.\n"
-              "If this patch was applied on a re-cut base with --accept-md5, roll\n"
-              "back with the same --accept-md5 %s."
-              % (", ".join(KNOWN_GOOD_MD5S), backup_md5))
+              "Restoring it would install bytes nobody has looked at."
+              % ", ".join(KNOWN_GOOD_MD5S))
         return 3
 
-    # CA-Q13: the LIVE file must still be what this patcher left behind. A
-    # foreign edit made after --apply is refused, never silently overwritten;
-    # --accept-md5 naming the live md5 is the deliberate override.
-    live_md5 = md5_of(router)
-    if live_md5 == backup_md5:
-        print("already rolled back: the live file is the backup (md5 %s). Nothing written." % live_md5)
-        return 0
-    try:
-        expected_live = hashlib.md5(patched_text(read(newest)).encode("utf-8")).hexdigest()
-    except SystemExit:
-        expected_live = None
-    if live_md5 != expected_live and live_md5 != (accept_md5 or ""):
-        print("REFUSING: the live file is %s, not the %s this patch produced from that backup.\n"
-              "Something else changed it after --apply; rolling back now would destroy that\n"
-              "change. Read the file, then re-run with --accept-md5 %s if the difference is\n"
-              "understood." % (live_md5, expected_live, live_md5))
-        return 3
+    if MARKER not in read(router):
+        print("note: the live file does not carry %s - it may already be rolled back." % MARKER)
 
     shutil.copy2(newest, router)
 

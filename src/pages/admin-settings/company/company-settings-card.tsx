@@ -112,7 +112,10 @@ const CompanySettingsCard = () => {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-base font-semibold text-gray-900">Company phone rules</p>
-          <p className="mt-0.5 text-xs text-gray-600">Company defaults and locks.</p>
+          <p className="mt-0.5 text-xs text-gray-600">
+            The company's settings, which of them are given to everyone, and which of them a person
+            may not change on their own phone.
+          </p>
         </div>
         <Button type="button" variant="outline" onClick={() => navigate(COMPANY_RULES_PATH)}>
           {hasDefaults ? 'Edit rules' : 'Set them up'}
@@ -125,7 +128,9 @@ const CompanySettingsCard = () => {
       ) : !hasDefaults ? (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-xs font-semibold text-gray-900">No company rules set yet</p>
-          <p className="mt-0.5 text-xs text-gray-700">People are set up one by one.</p>
+          <p className="mt-0.5 text-xs text-gray-700">
+            Without them, each person is set up individually and nothing is applied consistently.
+          </p>
         </div>
       ) : (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">

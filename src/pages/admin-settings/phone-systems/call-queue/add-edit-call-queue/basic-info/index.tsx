@@ -208,29 +208,23 @@ const BasicInformation: FC<IAddMembersProps> = ({ queueDetails }) => {
                 }
               />
 
-              {/* Two answers suit two different businesses, which is why this is a
-                  choice and not a default: a sales line would rather hold a caller
-                  until somebody comes back than lose them, while a support line with
+              {/* `leave_room_if_no_agent` has been saved, loaded and defaulted to
+                  true since the queue form was written, with no input anywhere - so
+                  every queue has been silently sending callers away the moment the
+                  last agent goes off duty, and no admin could see it, let alone
+                  change it.
+
+                  Established systems make this a choice, because the two answers
+                  suit different businesses: a sales line would rather hold a caller
+                  until someone comes back than lose them, while a support line with
                   published hours would rather send them to voicemail than leave them
                   listening to music nobody will answer.
 
                   Worded as "hold" rather than "leave_room" because the stored key is
-                  backwards from the way an admin thinks about it.
-
-                  CORRECTION, 19 Sep 2026. An earlier note here said every queue had
-                  been "silently sending callers away the moment the last agent goes
-                  off duty". Measured on the switch, the truth is the exact opposite:
-                  EVERY queue holds, in both positions of this switch, because the
-                  only readers of `leave_room_if_no_agent` feed mod_callcenter and
-                  mod_callcenter is not loaded. `callcenter-queue.lua`, which is what
-                  actually runs the queue, has never read it.
-
-                  CC-10 (backend-patches/fs-xml-api/apply-hold-when-no-agent.sh) makes
-                  the switch real. REMOVE THE "not in effect" SENTENCE BELOW as part
-                  of that deploy - it is true only until then. */}
+                  backwards from the way an admin thinks about it. */}
               <SettingRow
                 label="Hold callers when no one is on duty"
-                description="Not in effect yet — every queue holds today, whichever way this is set. When it is working: On, callers wait until somebody comes on duty, or until the timeout above sends them to the failover. Off, they go to the failover as soon as the last person on duty leaves."
+                description="On, callers wait until somebody comes on duty, or until the timeout above sends them to the failover. Off, they go to the failover as soon as the last agent leaves."
                 control={
                   <Switch
                     checked={watch('settings.ring_strategy.leave_room_if_no_agent') === false}

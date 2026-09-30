@@ -65,11 +65,6 @@ textarea{resize:vertical;min-height:62px;line-height:1.45}
 .progress{height:10px;border-radius:99px;background:var(--sunken);overflow:hidden;display:flex;margin-top:12px}
 .progress i{display:block;height:100%}
 .progress .p{background:var(--ok)} .progress .f{background:var(--bad)} .progress .b{background:var(--warn)}
-.sections{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
-.sections button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-strong);background:var(--surface);border-radius:99px;padding:7px 14px;font:inherit;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer}
-.sections button:hover{border-color:var(--accent);color:var(--accent)}
-.sections button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.sections button i{font-style:normal;font-size:11.5px;font-weight:600;opacity:.75;font-variant-numeric:tabular-nums}
 .toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:14px 0}
 .seg{display:flex;gap:3px;background:var(--sunken);border-radius:11px;padding:3px}
 .seg button{border:0;background:transparent;border-radius:9px;padding:7px 11px;font:inherit;font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer}
@@ -152,7 +147,6 @@ ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
   <div class="eyebrow">__EYEBROW__</div>
   <h1>__TITLE__</h1>
   <p class="lead">__SUBTITLE__</p>
-  <div class="sections" id="sections" hidden></div>
   <div class="progress" id="bar"><i class="p" style="width:0"></i><i class="f" style="width:0"></i><i class="b" style="width:0"></i></div>
   <div class="kpis">
    <div class="kpi"><span>Test cases</span><b id="k-all">__NCASE__</b></div>
@@ -186,10 +180,8 @@ ol.steps{margin:0;padding-left:19px} ol.steps li{margin-bottom:4px}
 const GROUPS = __DATA__;
 const PLAN = '__PLAN__';
 const API = (location.protocol === 'http:' || location.protocol === 'https:') ? '/reports-api' : 'https://unified.mycountrymobile.com/reports-api';
-const CASES = GROUPS.flatMap(g => g.cases.map(c => ({...c, gid: g.id, gname: g.name, section: g.section || ''})));
-const S = { res:{}, shots:{}, filter:'all', q:'', open:new Set(), who:'', rev:-1, online:false, busy:0, section:'all' };
-const SECTIONS = [...new Set(GROUPS.map(g=>g.section).filter(Boolean))];
-const inSection = g => S.section==='all' || g.section===S.section;
+const CASES = GROUPS.flatMap(g => g.cases.map(c => ({...c, gid: g.id, gname: g.name})));
+const S = { res:{}, shots:{}, filter:'all', q:'', open:new Set(), who:'', rev:-1, online:false, busy:0 };
 
 const LS = {
   get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -287,7 +279,6 @@ const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&
 const WORD = { pass:'Passed', fail:'Failed', block:'Blocked', new:'Not run' };
 function statusOf(id){ return (S.res[id]&&S.res[id].status) || 'new'; }
 function shown(c){
-  if (S.section!=='all' && c.section!==S.section) return false;
   const st = statusOf(c.id);
   if (S.filter==='known' ? !c.known : (S.filter!=='all' && st!==S.filter)) return false;
   if (!S.q) return true;
@@ -299,34 +290,22 @@ function paint(){
   const keep = act && act.matches && act.matches('[data-note]') && act.closest('.case')
     ? { id: act.closest('.case').dataset.id, v: act.value, s: act.selectionStart } : null;
 
-  if (SECTIONS.length > 1) {
-    const secs = document.getElementById('sections');
-    secs.hidden = false;
-    const tile = (key,label)=>{
-      const list = key==='all' ? CASES : CASES.filter(c=>c.section===key);
-      const left = list.filter(c=>statusOf(c.id)==='new').length;
-      return '<button data-section="'+esc(key)+'" aria-pressed="'+(S.section===key)+'">'+esc(label)+'<i>'+(left?left+' left':'done')+'</i></button>';
-    };
-    secs.innerHTML = tile('all','Everything') + SECTIONS.map(x=>tile(x,x)).join('');
-  }
-  const scope = S.section==='all' ? CASES : CASES.filter(c=>c.section===S.section);
   const counts = { pass:0, fail:0, block:0, new:0 };
-  scope.forEach(c=>counts[statusOf(c.id)]++);
-  document.getElementById('k-all').textContent = scope.length;
+  CASES.forEach(c=>counts[statusOf(c.id)]++);
   document.getElementById('k-pass').textContent = counts.pass;
   document.getElementById('k-fail').textContent = counts.fail;
   document.getElementById('k-block').textContent = counts.block;
   document.getElementById('k-new').textContent = counts.new;
-  const n = scope.length || 1;
+  const n = CASES.length || 1;
   const bar = document.getElementById('bar').children;
   bar[0].style.width = (counts.pass/n*100)+'%'; bar[1].style.width = (counts.fail/n*100)+'%'; bar[2].style.width = (counts.block/n*100)+'%';
-  document.getElementById('jump').innerHTML = GROUPS.filter(inSection).map(g=>'<a href="#g-'+esc(g.id)+'">'+esc(g.name)+'</a>').join('');
+  document.getElementById('jump').innerHTML = GROUPS.map(g=>'<a href="#g-'+esc(g.id)+'">'+esc(g.name)+'</a>').join('');
 
   const out = [];
-  for (const g of GROUPS.filter(inSection)) {
-    const cs = g.cases.filter(c=>shown({...c, section: g.section||''}));
+  for (const g of GROUPS) {
+    const cs = g.cases.filter(shown);
     if (!cs.length) continue;
-    out.push('<section class="group" id="g-'+esc(g.id)+'"><div class="ghead"><span class="gid">'+esc(g.id)+'</span><h2>'+esc(g.name)+'</h2>'+(S.section==='all'&&g.section?'<span class="gcount">'+esc(g.section)+'</span>':'')+'<span class="gcount">'+cs.length+' of '+g.cases.length+' shown</span></div>');
+    out.push('<section class="group" id="g-'+esc(g.id)+'"><div class="ghead"><span class="gid">'+esc(g.id)+'</span><h2>'+esc(g.name)+'</h2><span class="gcount">'+cs.length+' of '+g.cases.length+' shown</span></div>');
     for (const c of cs) {
       const st = statusOf(c.id), r = S.res[c.id]||{}, shots = S.shots[c.id]||[];
       out.push('<details class="case s-'+st+'" data-id="'+esc(c.id)+'"'+(S.open.has(c.id)?' open':'')+'>'+
@@ -412,8 +391,6 @@ document.addEventListener('click', e=>{
   if (del) { e.preventDefault(); e.stopPropagation(); delShot(del.closest('.case').dataset.id, del.dataset.del); return; }
   const shot = e.target.closest('[data-shot]');
   if (shot) { openShot(shot.dataset.shot, shot.dataset.name); return; }
-  const sec = e.target.closest('[data-section]');
-  if (sec) { S.section = sec.dataset.section; paint(); window.scrollTo({top:0,behavior:'smooth'}); return; }
   const fb = e.target.closest('#filter button');
   if (fb) { S.filter = fb.dataset.f; document.querySelectorAll('#filter button').forEach(b=>b.setAttribute('aria-pressed', b===fb)); paint(); return; }
 });

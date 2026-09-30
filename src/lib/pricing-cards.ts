@@ -52,9 +52,9 @@ export const PRODUCT_NAME: Record<ProductLine, string> = {
    what they are looking at before they read four prices. */
 export const PRODUCT_BLURB: Record<ProductLine, string> = {
   BUSINESS: 'Calls, texts and meetings for the whole company, on any device.',
-  CX: 'A contact centre for a team whose job is answering customers, with an AI chat agent from Advanced up.',
+  CX: 'A contact centre with real-time AI, for a team whose job is answering customers.',
   SUPPORT: 'Queues, routing and live coaching for a team that answers customers.',
-  SELL: 'Outbound calling campaigns for a sales team, from preview to predictive dialling.',
+  SELL: 'Work an outbound list, keep the talking time, and log every outcome.',
   /* Chat only, on purpose. The voice half of this product has not carried a
      call since 26 August and the switch it needs has no credentials on the
      host, so "answers calls" is a sentence we cannot stand behind today. The
@@ -135,10 +135,6 @@ export interface PricingPlan {
   /* Built from the catalogue for a line with no purchasable record yet: sold
      on a quote, never with Buy now. See pricing-fallback.ts. */
   catalogue_only?: boolean;
-  /* Sold through sales even though the price is printed: the card shows the
-     price and offers Talk to sales instead of Buy now. The reference sells
-     its upper Support rungs this way. Needs the plans.sales_led column. */
-  sales_led?: number | boolean | null;
   /* The product-line columns. Absent on every record written before 15 Sep
      2026, so each one has a defined fallback rather than a crash. */
   product_line?: ProductLine | string | null;
@@ -303,8 +299,8 @@ export const seatLine = (plan: PricingPlan): string => {
   if (billingModelOf(plan) === 'POOL') return poolLine(plan) || 'A shared monthly allowance';
   if (billingModelOf(plan) === 'QUOTE') return 'Sized with you';
   const seats = num(plan.licenses);
-  if (seats === null || seats <= 0 || seats >= UNLIMITED_THRESHOLD) return 'Unlimited seats';
-  return `Up to ${seats.toLocaleString('en-US')} seat${seats === 1 ? '' : 's'}`;
+  if (seats === null || seats <= 0 || seats >= UNLIMITED_THRESHOLD) return 'Unlimited users';
+  return `Up to ${seats.toLocaleString('en-US')} user${seats === 1 ? '' : 's'}`;
 };
 
 /** The rung this plan sits on, when the record names one. */
@@ -349,14 +345,14 @@ export const minSeats = (plan: PricingPlan): number => {
 
 export const minSeatsLine = (plan: PricingPlan): string | null => {
   const n = minSeats(plan);
-  return n > 1 ? `From ${n.toLocaleString('en-US')} seats` : null;
+  return n > 1 ? `From ${n.toLocaleString('en-US')} users` : null;
 };
 
 /* The line under the price. Only a per-seat plan says "per user": a pool is
    one monthly price for the whole company however many people use it. */
 export const priceCadence = (plan: PricingPlan, view: PriceView): string => {
   if (view.kind === 'quote') return 'Priced for your team, on a quote';
-  const per = billingModelOf(plan) === 'PER_SEAT' ? 'per seat / month' : 'a month';
+  const per = billingModelOf(plan) === 'PER_SEAT' ? 'per user / month' : 'a month';
   if (view.kind === 'free') return `${per}, pay as you go`;
   return view.cycle === 'YEARLY'
     ? `${per}, billed annually (${money(view.perYear ?? 0)} a year)`
@@ -432,7 +428,7 @@ export const bullets = (plan: PricingPlan): string[] => {
   const credit = num(plan.credits) ?? 0;
   const where = countryList(plan);
   /* Only a per-seat allowance is per user; a pool's is the company's. */
-  const perUser = model === 'PER_SEAT' ? ', per seat' : '';
+  const perUser = model === 'PER_SEAT' ? ', per user' : '';
 
   if (view.kind === 'free') {
     out.push('No monthly fee, no seat charge');
@@ -507,17 +503,10 @@ export const enterpriseCard = (product: ProductLine): PricingPlan => ({
   cost: null,
 });
 
-/* Which ladders end on a quoted Enterprise rung. Business phone only, as the
-   reference lays it out: its Sell and Support ladders stop at Premium, and
-   Advanced and Premium already carry Talk to sales, so a fourth card there
-   would be a second way to say the same thing. A published QUOTE plan on any
-   line still shows; this only decides where one is added when none is. */
-export const ENTERPRISE_LINES: ProductLine[] = ['BUSINESS'];
-
+/* Every ladder ends on a quoted rung, the shape a business-tool pricing page is
+   read in. A published QUOTE plan always wins; this only fills the gap. */
 export const withEnterprise = <T extends PricingPlan>(shown: T[], product: ProductLine): (T | PricingPlan)[] =>
-  !shown.length || !ENTERPRISE_LINES.includes(product) || shown.some((p) => billingModelOf(p) === 'QUOTE')
-    ? shown
-    : [...shown, enterpriseCard(product)];
+  !shown.length || shown.some((p) => billingModelOf(p) === 'QUOTE') ? shown : [...shown, enterpriseCard(product)];
 
 /* How many columns to lay the cards out in, given how many there are and the
    most the screen can take. Five plans across a four-column grid leaves one
@@ -558,12 +547,11 @@ const NO_PRICE_LIST: ProductLine[] = ['AI'];
 /** Does this tab show plan cards and the feature comparison? */
 export const showsPriceList = (product: ProductLine): boolean => !NO_PRICE_LIST.includes(product);
 
-/* The tabs the public page offers, in order. Contact centre is not one of
-   them and never stands in for Support: new companies buy Support, while the
-   companies already on Contact centre keep it - their plan is on their
-   company record, renews on its own snapshot, and every in-app screen walks
-   PRODUCT_ORDER, which still carries it. */
-export const pricingTabsFor = (_plans: PricingPlan[] = []): ProductLine[] => [...PRICING_TABS];
+export const pricingTabsFor = (plans: PricingPlan[]): ProductLine[] => {
+  const shown = (plans || []).filter(shownOnPricing);
+  const supportReady = shown.some((plan) => productOf(plan) === 'CX');
+  return PRICING_TABS.map((line) => (line === 'CX' && !supportReady ? 'SUPPORT' : line));
+};
 
 export const visibleProducts = (plans: PricingPlan[]): ProductLine[] => {
   const shown = (plans || []).filter(shownOnPricing);
@@ -598,16 +586,12 @@ export const initialProduct = (
 ): ProductLine => {
   const available = visibleProducts(plans);
   let asked = productFromSlug(productParam);
-  /* An old ?product=contact-centre link lands on Support, its successor. */
-  if (asked === 'SUPPORT' && !available.includes('SUPPORT') && available.includes('CX')) asked = 'CX';
+  /* ?product=support names the Support slot, whichever line fills it. */
+  if (asked === 'CX' && !available.includes('CX') && available.includes('SUPPORT')) asked = 'SUPPORT';
   if (asked && (!available.length || available.includes(asked))) return asked;
   if (planIdParam) {
     const plan = plans.filter(shownOnPricing).find((p) => p.uuid === planIdParam);
-    if (plan) {
-      const via = productOf(plan);
-      if (available.includes(via)) return via;
-      if (via === 'SUPPORT' && available.includes('CX')) return 'CX';
-    }
+    if (plan) return productOf(plan);
   }
   if (!available.length || available.includes('BUSINESS')) return 'BUSINESS';
   return available[0];
@@ -715,15 +699,9 @@ export const signupHref = (base: string, planUuid: string, isTrial: boolean): st
 export const TALK_TO_SALES_PATH = '/sign-up?planId=custom&isTrial=false';
 
 export type Cta = { label: string; href: string };
-/* A TINYINT, a boolean or a string, depending on the driver and the path. */
-const salesLed = (v: unknown): boolean => v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true';
-
 export const ctasFor = (plan: PricingPlan, cycle: Cycle, base: string): { primary: Cta; trial: Cta | null; note: string | null } => {
   const view = priceView(plan, cycle);
   if (view.kind === 'quote') return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
-  /* A price with no record behind it, or a rung the admin sells through sales:
-     the price stays on the card, the button is Talk to sales. */
-  if (plan.catalogue_only || salesLed(plan.sales_led)) return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
   const days = trialDays(plan);
   const trial = days > 0 ? { label: `Try free for ${days} days`, href: signupHref(base, plan.uuid, true) } : null;
   if (view.kind === 'free') return { primary: { label: 'Get started', href: signupHref(base, plan.uuid, false) }, trial, note: null };

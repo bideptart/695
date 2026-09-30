@@ -106,20 +106,8 @@ EDITS = [
         "path": "routers/callQueueRoute.js",
         "pre_md5": {
             "e409dee03a3ed6bf5bbe3fd772c090f4": "live on 181, nothing else applied",
-            # MEASURED 23 Sep 2026, re-run against `scripts/prove-deploy-chains.sh`:
-            # contact-center-authz/patch_queue_scope_guard.py's own edit to this
-            # file changed at main's tip aa4cd0a6 ("SUB-ADMIN could not reach any
-            # contact centre..."), which widened mcmEffectiveQueueScope to cover
-            # the SUB-ADMIN role. That is a content change to the OTHER package's
-            # patch, not to this one, so this position moved with it. The 9e4e6dda
-            # value below is what that patcher used to produce and is kept as
-            # documented history only - it is no longer reachable from main.
-            "f5c44181ec82391fad7dd405262d8c3b":
-                "after c1-guard-dist e04 call-queue-duty-route and contact-center-authz's"
-                " patch_queue_scope_guard.py (post SUB-ADMIN fix, main aa4cd0a6), which is"
-                " where the deploy order puts it",
             "9e4e6ddab53a7541c67bf247a71eaec1":
-                "after c1-guard-dist step 4 and contact-center-authz (history, pre SUB-ADMIN fix)",
+                "after c1-guard-dist step 4 and contact-center-authz, which is where the deploy order puts it",
         },
         "block_from": "const callQueueRoute = express_1.default.Router();",
         "block_to": None,  # to the end of the file

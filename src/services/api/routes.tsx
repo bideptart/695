@@ -155,10 +155,6 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/ai/call/recap/update',
   },
-  AI_QUALITY_REPORT: {
-    METHOD: 'POST',
-    URL: '/api/ai/quality/report',
-  },
   GET_URL_TYPE_LIST: {
     METHOD: 'POST',
     URL: '/api/ai/agent/list',
@@ -1457,6 +1453,7 @@ export const routes = {
   /* The get-started flow's "Setting things up" screen. */
   SIGNUP_STATUS: { METHOD: 'GET', URL: '/api/get-started/status' },
   SIGNUP_PROVISION_RETRY: { METHOD: 'POST', URL: '/api/get-started/provision-retry' },
+  SIGNUP_RESEND_CREDENTIALS: { METHOD: 'POST', URL: '/api/get-started/resend-credentials' },
   CAMPAIGN_CALL_LOGS: {
     METHOD: 'POST',
     URL: '/api/campaign/call/statistics',
@@ -2071,20 +2068,4 @@ export const routes = {
   COMPANY_ADDON_QUOTE: { METHOD: 'POST', URL: '/api/company-addon/quote' },
   COMPANY_ADDON_BUY: { METHOD: 'POST', URL: '/api/company-addon/buy' },
   COMPANY_ADDON_CANCEL: { METHOD: 'POST', URL: '/api/company-addon/cancel' },
-  SMS_TEMPLATE_LIST: {
-    METHOD: 'POST',
-    URL: '/api/v1/sms/template/list',
-  },
-  SMS_TEMPLATE_CREATE: {
-    METHOD: 'POST',
-    URL: '/api/v1/sms/template/create',
-  },
-  SMS_TEMPLATE_UPDATE: {
-    METHOD: 'POST',
-    URL: '/api/v1/sms/template/update',
-  },
-  SMS_TEMPLATE_DELETE: {
-    METHOD: 'POST',
-    URL: '/api/v1/sms/template/delete',
-  },
 };

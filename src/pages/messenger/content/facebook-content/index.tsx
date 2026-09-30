@@ -98,7 +98,7 @@ const ExpandableMessageBody = ({
         <div className="mt-1 flex justify-center">
           <button
             type="button"
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${isOutbound ? 'border-black/20 bg-black/5 text-black hover:bg-black/10' : 'border-[#D8E2F0] bg-white dark:bg-card text-[#315A8F] hover:bg-[#F4F8FE] dark:hover:bg-muted'}`}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${isOutbound ? 'border-black/20 bg-black/5 text-black hover:bg-black/10' : 'border-[#D8E2F0] bg-white text-[#315A8F] hover:bg-[#F4F8FE]'}`}
             onClick={() => setIsExpanded((prev) => !prev)}
           >
             {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -296,12 +296,12 @@ const FacebookContent = ({
     }
   }, [hasAiAssistAgent]);
   return (
-    <div className="w-full bg-gray-50 dark:bg-muted flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="w-full px-3 bg-white dark:bg-card gap-2 flex items-center rounded-none border-b border-gray-200 dark:border-border min-h-[65px]">
+    <div className="w-full bg-gray-50 flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="w-full px-3 bg-white gap-2 flex items-center rounded-none border-b border-gray-200 min-h-[65px]">
         {onBackToList ? (
           <button
             type="button"
-            className="xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 dark:bg-muted text-gray-700 dark:text-foreground hover:bg-gray-200 dark:hover:bg-muted shrink-0"
+            className="xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-gray-200 shrink-0"
             onClick={onBackToList}
             aria-label="Back to conversations"
           >
@@ -313,7 +313,7 @@ const FacebookContent = ({
         </div>
         <div className="flex items-center justify-between min-w-0 flex-1">
           <div className="flex flex-col min-w-0">
-            <p className="font-semibold text-gray-900 dark:text-foreground truncate text-md">
+            <p className="font-semibold text-gray-900 truncate text-md">
               {selectedChat?.toName || 'Unknown Contact'}
             </p>
           </div>
@@ -331,7 +331,7 @@ const FacebookContent = ({
               groupedMessage.map((item: any, itemIndex: number) => (
                 <React.Fragment key={item.date || itemIndex}>
                   <div className="flex items-center justify-center my-4 mx-auto w-[25%]">
-                    <p className="bg-gray-200 dark:bg-muted rounded-full px-4 text-sm py-1">
+                    <p className="bg-gray-200 rounded-full px-4 text-sm py-1">
                       {moment(item?.date).format('DD MMM')}
                     </p>
                   </div>
@@ -346,7 +346,7 @@ const FacebookContent = ({
                             <div className="flex justify-between items-center gap-1">
                               <div className="flex items-center gap-1 min-h-[20px]">
                                 {!message?.aiGenerated ? (
-                                  <p className="text-gray-900 dark:text-foreground text-xs font-medium">
+                                  <p className="text-gray-900 text-xs font-medium">
                                     {direction === ACTIVITYLIST.Outbound
                                       ? 'You'
                                       : selectedChat?.toName || 'Unknown Contact'}
@@ -354,12 +354,12 @@ const FacebookContent = ({
                                 ) : (
                                   <CustomTooltip text="This message is from AI" side="top">
                                     <span className="inline-flex items-center cursor-pointer">
-                                      <Sparkles className="text-gray-600 dark:text-muted-foreground w-5 h-5" />
+                                      <Sparkles className="text-gray-600 w-5 h-5" />
                                     </span>
                                   </CustomTooltip>
                                 )}
                               </div>
-                              <small className="text-gray-500 dark:text-muted-foreground text-xs">
+                              <small className="text-gray-500 text-xs">
                                 {moment(message?.updatedAt).format('hh:mm a')}
                               </small>
                             </div>
@@ -380,7 +380,7 @@ const FacebookContent = ({
                                 </div>
                               )}
                               <div
-                                className={`${direction === ACTIVITYLIST.Outbound ? 'bg-ucass-primary-200 text-black p-2 rounded flex flex-row gap-2 w-fit py-2 px-3 rounded-tl-lg rounded-bl-lg rounded-br-lg max-w-[82%] sm:max-w-[70%] xl:max-w-[50%] text-sm' : 'flex flex-row gap-2 bg-white dark:bg-card shadow-sm shadow-black/10 w-fit py-2 px-3 rounded-tr-lg rounded-br-lg rounded-bl-lg max-w-[82%] sm:max-w-[70%] xl:max-w-[50%] text-sm'}`}
+                                className={`${direction === ACTIVITYLIST.Outbound ? 'bg-ucass-primary-200 text-black p-2 rounded flex flex-row gap-2 w-fit py-2 px-3 rounded-tl-lg rounded-bl-lg rounded-br-lg max-w-[82%] sm:max-w-[70%] xl:max-w-[50%] text-sm' : 'flex flex-row gap-2 bg-white shadow-sm shadow-black/10 w-fit py-2 px-3 rounded-tr-lg rounded-br-lg rounded-bl-lg max-w-[82%] sm:max-w-[70%] xl:max-w-[50%] text-sm'}`}
                               >
                                 <ExpandableMessageBody
                                   contentKey={`${message?.id || message?._id || message?.updatedAt || ''}-${typeof message?.message === 'string' ? message?.message : JSON.stringify(message?.message || '')}`}
@@ -410,11 +410,11 @@ const FacebookContent = ({
                 </React.Fragment>
               ))
             ) : (
-              <div className="w-full bg-white dark:bg-card p-3 flex items-center justify-center h-full">
+              <div className="w-full bg-white p-3 flex items-center justify-center h-full">
                 <div className="flex flex-col justify-center items-center gap-1 py-5 h-full w-full mx-auto">
                   <img src={NotFound} alt="BusyImage" className="min-w-36 w-36" />
-                  <p className="text-md font-medium text-gray-900 dark:text-foreground"> No conversations yet</p>
-                  <p className="text-md  text-gray-700 dark:text-foreground">
+                  <p className="text-md font-medium text-gray-900"> No conversations yet</p>
+                  <p className="text-md  text-gray-700">
                     Please add a user first to begin chatting.
                   </p>
                 </div>
@@ -422,14 +422,14 @@ const FacebookContent = ({
             )}
           </div>
 
-          <div className="flex flex-col relative justify-between w-full gap-2.5 p-3 bg-white dark:bg-card">
+          <div className="flex flex-col relative justify-between w-full gap-2.5 p-3 bg-white">
             <div className="relative w-full h-full flex gap-2 sm:gap-3 justify-between items-center">
               <div className="flex items-center gap-3">
                 <div
                   className="cursor-pointer relative flex items-center"
                   onClick={handleEmojiOpen}
                 >
-                  <EmojiICon className="text-gray-900/80 dark:text-foreground/80 w-4 h-4" />
+                  <EmojiICon className="text-gray-900/80 w-4 h-4" />
                   <div
                     className="absolute bottom-[40px] left-[-.8rem] emoji-container"
                     ref={emojiPickerRef}
@@ -437,7 +437,7 @@ const FacebookContent = ({
                     onClick={(e) => e.stopPropagation()}
                   >
                     <EmojiPicker
-                      className="border-gray-200 dark:border-border"
+                      className="border-gray-200"
                       open={emojiOpen}
                       lazyLoadEmojis
                       onEmojiClick={(data) => {
@@ -454,7 +454,7 @@ const FacebookContent = ({
                     className="cursor-pointer"
                     onClick={() => setIsAiAssistOpen((prev) => !prev)}
                   >
-                    <Sparkles className="text-gray-900/80 dark:text-foreground/80 w-4 h-4" />
+                    <Sparkles className="text-gray-900/80 w-4 h-4" />
                   </span>
                 ) : (
                   <Popover>
@@ -464,23 +464,23 @@ const FacebookContent = ({
                         className="cursor-pointer inline-flex items-center"
                         aria-label="Set up AI assist agent"
                       >
-                        <Sparkles className="text-gray-900/80 dark:text-foreground/80 w-4 h-4" />
+                        <Sparkles className="text-gray-900/80 w-4 h-4" />
                       </button>
                     </PopoverTrigger>
                     <PopoverContent
-                      className="w-[calc(100vw-2rem)] max-w-80 p-0 overflow-hidden rounded-xl border border-gray-200/80 dark:border-border/80 shadow-xl"
+                      className="w-[calc(100vw-2rem)] max-w-80 p-0 overflow-hidden rounded-xl border border-gray-200/80 shadow-xl"
                       side="top"
                     >
-                      <div className="border-b border-gray-100 dark:border-border bg-gradient-to-br from-sky-50 to-indigo-50 px-3 py-2.5">
+                      <div className="border-b border-gray-100 bg-gradient-to-br from-sky-50 to-indigo-50 px-3 py-2.5">
                         <div className="flex items-center gap-2">
                           <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white bg-white/80 shadow-sm">
                             <Sparkles className="h-4 w-4 text-primary" />
                           </span>
-                          <p className="text-sm font-semibold text-gray-900 dark:text-foreground">AI Assist Setup</p>
+                          <p className="text-sm font-semibold text-gray-900">AI Assist Setup</p>
                         </div>
                       </div>
                       <div className="space-y-3 p-3">
-                        <p className="text-xs leading-5 text-gray-600 dark:text-muted-foreground">
+                        <p className="text-xs leading-5 text-gray-600">
                           Set up an agent in AI Settings to start using AI-generated assistance.
                         </p>
                         <div className="flex justify-end">
@@ -488,7 +488,7 @@ const FacebookContent = ({
                             type="button"
                             size={'sm'}
                             className="rounded-md bg-[#0B69E3] px-2.5 max-h- text-[11px] font-medium text-white hover:bg-[#0B69E3] focus:bg-[#0B69E3] active:bg-[#0B69E3]"
-                            onClick={() => navigate('/admin-settings/knowledge/ai-settings')}
+                            onClick={() => navigate('/admin-settings/captain/settings')}
                           >
                             Open AI Settings
                           </Button>
@@ -499,7 +499,7 @@ const FacebookContent = ({
                 )
               ) : null}
               <textarea
-                className={`w-full h-full max-h-[46px] ${lineHeight} p-2 rounded-full text-sm overflow-y-auto placeholder:text-gray-700 dark:placeholder:text-foreground focus:ring-0 focus-visible:shadow-none focus-visible:outline-0 text-gray-900 dark:text-foreground shadow-none resize-none border border-gray-200 dark:border-border`}
+                className={`w-full h-full max-h-[46px] ${lineHeight} p-2 rounded-full text-sm overflow-y-auto placeholder:text-gray-700 focus:ring-0 focus-visible:shadow-none focus-visible:outline-0 text-gray-900 shadow-none resize-none border border-gray-200`}
                 value={message}
                 ref={textareaRef}
                 onChange={(e) => {
@@ -533,7 +533,7 @@ const FacebookContent = ({
                   }
                 }}
               />
-              <div className="cursor-pointer flex items-center justify-center rounded-full w-[40px] min-w-[40px] h-[40px] bg-primary text-primary-foreground hover:bg-gray-100 dark:hover:bg-muted hover:text-gray-900/80 dark:hover:text-foreground/80">
+              <div className="cursor-pointer flex items-center justify-center rounded-full w-[40px] min-w-[40px] h-[40px] bg-primary text-white hover:bg-gray-100 hover:text-gray-900/80">
                 {isPendingFacebookMessage ? (
                   <Loader variant="blue" />
                 ) : (
@@ -549,7 +549,7 @@ const FacebookContent = ({
               {showScrollToBottom && (
                 <button
                   onClick={scrollToBottom}
-                  className="fixed cursor-pointer bottom-26 right-4 z-50 bg-primary text-primary-foreground rounded-full shadow-lg w-10 h-10 flex items-center justify-center hover:bg-primary/90 transition"
+                  className="fixed cursor-pointer bottom-26 right-4 z-50 bg-primary text-white rounded-full shadow-lg w-10 h-10 flex items-center justify-center hover:bg-primary/90 transition"
                 >
                   <ArrowDown className="w-5 h-5" />
                 </button>
@@ -558,7 +558,7 @@ const FacebookContent = ({
           </div>
         </div>
         {isAiAssistOpen && hasAiAssistAgent && isDesktopAiLayout ? (
-          <div className="w-full h-[420px] border-t border-gray-200 dark:border-border lg:h-full lg:w-[360px] lg:min-w-[360px] lg:border-t-0">
+          <div className="w-full h-[420px] border-t border-gray-200 lg:h-full lg:w-[360px] lg:min-w-[360px] lg:border-t-0">
             <AiAssist
               lineHeight={lineHeight}
               onClose={() => setIsAiAssistOpen(false)}

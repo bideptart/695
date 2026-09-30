@@ -129,8 +129,9 @@ const CompanyLogo = () => {
   return (
     <SettingCard
       title="Company logo"
-      description="Shown in the app corner for everyone."
+      description="Shown in the top corner of the app for everyone in your company."
       status="active"
+      note="This one is live: whatever you upload here is what your team sees when they open the app."
     >
       <div className="flex flex-wrap items-center gap-4 py-2">
         <div className="flex h-16 w-40 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3">
@@ -166,7 +167,10 @@ const CompanyLogo = () => {
               </Button>
             ) : null}
           </div>
-          <p className="text-xs text-gray-600">PNG with transparent background.</p>
+          <p className="text-xs text-gray-600">
+            A PNG, so the background stays transparent. It is shown small, so it does not need to be
+            a large file.
+          </p>
         </div>
 
         <input

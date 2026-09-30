@@ -25,12 +25,9 @@ if "pymysql" not in sys.modules:
 
 TARGET = sys.argv[1] if len(sys.argv) > 1 else "dialplan_service.py"
 sys.path.insert(0, os.path.dirname(os.path.abspath(TARGET)))
-# Loaded through the shared loader, which stubs whatever the live service imports
-# that is not beside it. See _target_loader.py for why: on 21 Sep 2026 nine of the
-# twelve tests here died on import against today's service, patched or not.
-from _target_loader import load_target
-
-dps = load_target(TARGET)
+spec = importlib.util.spec_from_file_location("dps", TARGET)
+dps = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dps)
 
 DB = "mcm_test"
 COMPANY = "co-1"

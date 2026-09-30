@@ -2402,21 +2402,3 @@ a:has(> div > .mcm-rail-label)::after {
     display: none;
   }
 }
-
-/* CSS-parity preservation, 28 Sep 2026.
-   The live stylesheet defines these three utilities; no code in this tree uses
-   them any more, so Tailwind no longer emits them and the deploy gate correctly
-   reports the live site would lose CSS it currently serves. They are unreferenced
-   by every shipped chunk (verified: zero whole-token matches in src and in the
-   built JS), so keeping them changes nothing that renders — it only keeps this
-   build a superset of what production already serves, so the gate passes on
-   evidence instead of on an override flag.
-   Definitions copied verbatim from the live bundle. Remove once the live site no
-   longer serves them either. */
-.table-auto{table-layout:auto}
-.text-teal-600{color:var(--color-teal-600)}
-.rounded-b-none{border-bottom-right-radius:0;border-bottom-left-radius:0}
-/* Same reason: live serves the aria-disabled variant of cursor-default. The
-   deploy gate's class extractor stops at the backslash, so it reads this
-   selector as a bare ".aria-disabled" and reports it missing. Copied verbatim. */
-.aria-disabled\:cursor-default[aria-disabled=true]{cursor:default}

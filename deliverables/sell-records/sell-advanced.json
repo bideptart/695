@@ -189,12 +189,12 @@
           "PROGRESSIVE_DIALER": true
         },
         "action": {
-          "add": true,
-          "edit": true,
-          "view": true,
-          "pause": true,
-          "delete": true,
-          "summary": true
+          "add": false,
+          "edit": false,
+          "view": false,
+          "pause": false,
+          "delete": false,
+          "summary": false
         },
         "IS_SHOW": true
       },
@@ -356,7 +356,7 @@
     }
   },
   "plan_name": "Sell Advanced",
-  "description": "Adds progressive dialling, so the next call starts as soon as an agent is free.",
+  "description": "Adds progressive pacing and the compliance rules an outbound floor is held to.",
   "is_default": 0,
   "is_trial": 0,
   "trial_period": 0,
@@ -390,7 +390,9 @@
   "pricing_bullets": [
     "Everything in Sell Essentials",
     "Progressive campaigns",
-    "Answering machine detection"
+    "Answering machine detection",
+    "Calling-hour compliance, do-not-call and blocked lists",
+    "Attempt limits, retry rules and consent-only dialling"
   ],
   "product_line": "SELL",
   "tier": "Advanced",
@@ -398,6 +400,5 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 3,
-  "status": "A",
-  "sales_led": 1
+  "status": "A"
 }

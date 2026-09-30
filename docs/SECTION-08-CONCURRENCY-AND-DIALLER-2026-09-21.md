@@ -357,18 +357,18 @@ job, not mine, and I have not done it.
 
 Ordered by what I would do first.
 
-| # | Item | What is wrong | What the work is |
+| # | Item | What is wrong | Effort |
 |---|---|---|---|
-| U1 | **SMS STOP / START / HELP** | The live SMS bundle handles none of them. The code exists on a rescue branch, untested and undeployed. Four files that must ship together. **This is the launch blocker and it is unchanged** | Review, test and deploy the rescue branch, all four files together |
-| U2 | **`max_lines` defaults to 0** | Every new campaign is created with no line ceiling. One campaign can take the whole box and starve the same company's inbound queue | Change the default and add a company-level cap |
-| U3 | **Attempt caps are per campaign** | The same person can be called three times by each of four campaigns. Legally this is the sharpest edge on the page | Move the attempt counter off the campaign and onto the contact |
-| U4 | **Dispositions carry no outcome meaning** | An agent marks "do not call again" and nothing happens. The word is recorded; the consequence is not | Add outcome fields and make the engine act on them |
-| U5 | **Outbound handset calls have no ceiling** | One stolen password, unlimited domestic legs | A second counter realm on the outbound path, reusing channel_limit.py |
-| U6 | **`NODE_ENV=development` on the live campaign service** | Changes error verbosity and caching in a production process | One environment change and a restart - but read B1 in the build brief first |
-| U7 | **Concurrency is invisible everywhere** | Customer, support and sales all lack the number | One read-only figure on two screens |
-| U8 | **The dead agent console at `/running-campaign`** | 1,253 lines of a second agent console that nothing routes to. It will be mistaken for the real one | Delete it |
-| U9 | **The source mirror is behind production** | Nine days of live dialler behaviour had no source copy on 215. This is a backup problem, not a feature | Commit, push, and extract the missing source from the running bundle |
-| U10 | **Nobody has placed a real test call through each mode** | Everything above is code-read, not call-proven | Real calls by the auditor, on numbers the owner has named |
+| U1 | **SMS STOP / START / HELP** | The live SMS bundle handles none of them. The code exists on a rescue branch, untested and undeployed. Four files that must ship together. **This is the launch blocker and it is unchanged** | Days |
+| U2 | **`max_lines` defaults to 0** | Every new campaign is created with no line ceiling. One campaign can take the whole box and starve the same company's inbound queue | Hours — change the default and add a company-level cap |
+| U3 | **Attempt caps are per campaign** | The same person can be called three times by each of four campaigns. Legally this is the sharpest edge on the page | Days — move the counter to the lead group |
+| U4 | **Dispositions carry no outcome meaning** | An agent marks "do not call again" and nothing happens. The word is recorded; the consequence is not | Days |
+| U5 | **Outbound handset calls have no ceiling** | One stolen password, unlimited domestic legs | Days |
+| U6 | **`NODE_ENV=development` on the live campaign service** | Changes error verbosity and caching in a production process | Minutes, plus a restart |
+| U7 | **Concurrency is invisible everywhere** | Customer, support and sales all lack the number | Hours |
+| U8 | **The dead agent console at `/running-campaign`** | 1,253 lines of a second agent console that nothing routes to. It will be mistaken for the real one | Hours to delete |
+| U9 | **The source mirror is behind production** | Nine days of live dialler behaviour had no source copy on 215. This is a backup problem, not a feature | Hours |
+| U10 | **Nobody has placed a real test call through each mode** | Everything above is code-read, not call-proven | Days, and it needs the owner's agreement on which numbers may be dialled |
 
 ---
 

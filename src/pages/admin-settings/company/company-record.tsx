@@ -298,7 +298,7 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
             ? 'Company details saved.'
             : billingUpdated
               ? 'Company details saved, including your billing record.'
-              : 'Saved. Your billing record can only be changed by your provider.',
+              : 'Saved. Your console is updated — your billing record is held separately and only your provider can change that.',
         type: 'success',
       });
       setIsEditing(false);
@@ -381,6 +381,9 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
           </div>
           <div className="min-w-0">
             <p className="text-base font-semibold text-gray-900">{name || 'Your company'}</p>
+            <p className="text-xs text-gray-500">
+              The company record. Every location below belongs to it.
+            </p>
           </div>
         </div>
 
@@ -421,7 +424,17 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
       {usesFallback && serverRefused && (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-xs font-semibold text-gray-900">
-            Address is held on your billing record. Only your provider can change it.
+            These details cannot be changed from here yet
+          </p>
+          <p className="mt-1 text-xs text-gray-700">
+            The name shown above is your main location&rsquo;s name, and you <strong>can</strong>{' '}
+            change that — edit the main location below and the name here follows. That corrects what
+            everyone sees.
+          </p>
+          <p className="mt-1 text-xs text-gray-700">
+            Your registered address is held on a separate billing record, which only your provider
+            can change today. Invoices and number purchases read that record, so ask them to update
+            it if it is wrong.
           </p>
         </div>
       )}

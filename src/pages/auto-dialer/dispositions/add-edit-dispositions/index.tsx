@@ -38,13 +38,6 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
     defaultValues: {
       name: '',
       description: '',
-      /* What picking this outcome DOES. Until 21 Sep 2026 a disposition was a
-         name and nothing more: "do not call again" was stored and ignored. */
-      endsLead: false,
-      addsToDnc: false,
-      schedulesCallback: false,
-      retryPeriod: '',
-      retryUnit: 'hr',
     },
     resolver: yupResolver(DispositionSchema),
     mode: 'onChange',
@@ -81,16 +74,6 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
            Empty means it is a top-level outcome in its own right. */
         parent: data?.parent || null,
       },
-      outcome: {
-        endsLead: Boolean(data?.endsLead),
-        addsToDnc: Boolean(data?.addsToDnc),
-        schedulesCallback: Boolean(data?.schedulesCallback),
-        /* Blank = follow the campaign's own retry rules. */
-        retryAfter:
-          Number(data?.retryPeriod) > 0
-            ? { period: Math.floor(Number(data.retryPeriod)), unit: data?.retryUnit || 'hr' }
-            : null,
-      },
       ...(editdata && { uuid: editdata?._id }),
     };
 
@@ -100,12 +83,6 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
   useEffect(() => {
     setValue('description', editdata?.disposition?.description);
       setValue('parent', editdata?.disposition?.parent || '');
-      /* Older outcomes carry no `outcome` block at all: both read as off. */
-      setValue('endsLead', Boolean(editdata?.outcome?.endsLead));
-      setValue('addsToDnc', Boolean(editdata?.outcome?.addsToDnc));
-      setValue('schedulesCallback', Boolean(editdata?.outcome?.schedulesCallback));
-      setValue('retryPeriod', editdata?.outcome?.retryAfter?.period ? String(editdata.outcome.retryAfter.period) : '');
-      setValue('retryUnit', editdata?.outcome?.retryAfter?.unit || 'hr');
     setValue('name', editdata?.disposition?.name);
 
     return () => {};
@@ -183,51 +160,6 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
                   {...register('description')}
                   maxLength={501}
                 />
-              </div>
-            </div>
-            {/* The consequences. Each is off unless the admin turns it on, so
-                nothing changes for an outcome created before this existed. */}
-            <div className="flex flex-col gap-2 pt-1">
-              <Label className="text-sm font-medium text-gray-900">When an agent picks this outcome</Label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('endsLead')} />
-                <span>
-                  <span className="font-medium">Finish with this person.</span>{' '}
-                  <span className="text-gray-500">No more attempts, in this campaign or any other.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('addsToDnc')} />
-                <span>
-                  <span className="font-medium">Add the number to the do-not-call list.</span>{' '}
-                  <span className="text-gray-500">Picking this outcome makes "do not call again" true.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('schedulesCallback')} />
-                <span>
-                  <span className="font-medium">A callback is owed.</span>{' '}
-                  <span className="text-gray-500">The agent is asked when to ring back.</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-2 text-sm text-gray-800 flex-wrap">
-                <span className="font-medium">Try again after</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  placeholder="—"
-                  className="h-8 w-20 rounded-md border border-gray-300 px-2 text-sm"
-                  {...register('retryPeriod')}
-                />
-                <select className="h-8 rounded-md border border-gray-300 px-2 text-sm" {...register('retryUnit')}>
-                  <option value="min">minutes</option>
-                  <option value="hr">hours</option>
-                  <option value="day">days</option>
-                </select>
-                <span className="text-gray-500">
-                  Leave it empty to follow the campaign's own retry rules. Ignored when the outcome finishes with the person.
-                </span>
               </div>
             </div>
           </div>

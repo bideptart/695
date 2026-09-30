@@ -84,7 +84,6 @@ import hashlib
 import os
 import py_compile
 import shutil
-import sys
 import tempfile
 import time
 
@@ -357,24 +356,6 @@ def patched_text(original):
     return out
 
 
-def accept_md5_values(argv):
-    """Every --accept-md5 value named on the command line, lower-cased.
-
-    rollback() now checks TWO independent facts -- is the backup the file
-    this patcher replaced, and is the live file still what --apply left
-    behind -- and --apply's own single-value `--accept-md5` (parsed by
-    argparse above, untouched by this) cannot name two different hashes in
-    one flag. Scanned from raw argv rather than adding a second argparse
-    option, so main()'s existing --apply path is not touched by this."""
-    values = []
-    for index, arg in enumerate(argv):
-        if arg == "--accept-md5" and index + 1 < len(argv):
-            values.append(argv[index + 1].strip().lower())
-        elif arg.startswith("--accept-md5="):
-            values.append(arg.split("=", 1)[1].strip().lower())
-    return tuple(values)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -398,10 +379,7 @@ def main():
         raise SystemExit("REFUSING: %s does not exist." % router)
 
     if args.rollback:
-        # Every --accept-md5 occurrence, not just argparse's last one: phase
-        # one (the backup) and CA-Q13's live-file check are two independent
-        # questions and may need two different hashes named.
-        return rollback(router, module, accept_md5_values(sys.argv[1:]))
+        return rollback(router, module, (args.accept_md5 or "").strip().lower())
 
     current = read(router)
     current_md5 = md5_of(router)
@@ -491,13 +469,7 @@ def main():
     return 0
 
 
-def rollback(router, module, accepted=()):
-    """accepted: every --accept-md5 value named on the command line (see
-    accept_md5_values), not just one -- phase one (the backup) and CA-Q13's
-    live-file check below are two independent questions and may each need
-    their own hash named in the same invocation."""
-    if isinstance(accepted, str):
-        accepted = (accepted,) if accepted else ()
+def rollback(router, module, accepted=""):
     directory = os.path.dirname(router)
     prefix = os.path.basename(router) + ".bak-c10-group-mailbox-"
     backups = sorted(name for name in os.listdir(directory) if name.startswith(prefix))
@@ -511,7 +483,7 @@ def rollback(router, module, accepted=()):
     """PHASE ONE: the backup is the file this patcher replaced, or nothing is
     restored. Checked before a single byte moves."""
     backup_md5 = md5_of(newest)
-    if backup_md5 != KNOWN_MD5 and backup_md5 not in accepted:
+    if backup_md5 != KNOWN_MD5 and backup_md5 != accepted:
         print(
             "REFUSING: that backup's md5 is %s, not the %s this patcher pins, so it\n"
             "may not be the file this patcher replaced. Restoring it would install\n"
@@ -528,23 +500,11 @@ def rollback(router, module, accepted=()):
               "pre-patch file." % MARKER)
         return 3
 
-    # CA-Q13: the LIVE file must still be what this patcher left behind. A
-    # foreign edit made after --apply is refused, never silently overwritten;
-    # --accept-md5 naming the live md5 is the deliberate override.
-    live_md5 = md5_of(router)
-    if live_md5 == backup_md5:
-        print("already rolled back: the live file is the backup (md5 %s). Nothing written." % live_md5)
-        return 0
-    try:
-        expected_live = hashlib.md5(patched_text(read(newest)).encode("utf-8")).hexdigest()
-    except SystemExit:
-        expected_live = None
-    if live_md5 != expected_live and live_md5 not in accepted:
-        print("REFUSING: the live file is %s, not the %s this patch produced from that backup.\n"
-              "Something else changed it after --apply; rolling back now would destroy that\n"
-              "change. Read the file, then re-run with --accept-md5 %s if the difference is\n"
-              "understood." % (live_md5, expected_live, live_md5))
-        return 3
+    # The marker this rollback removes is the marker the patch writes. Checked
+    # rather than assumed: a rollback that leaves the marker behind makes the
+    # next --apply a silent no-op.
+    if MARKER not in read(router):
+        print("note: the live file does not carry %s — it may already be rolled back." % MARKER)
 
     shutil.copy2(newest, router)
     if os.path.isfile(module):

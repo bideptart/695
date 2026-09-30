@@ -225,17 +225,13 @@ console.log("\n  0. STATIC: every browser-reachable channel command now sits beh
         ["mergeCall      -> uuid_transfer + conference dial", "static async mergeCall(e){", "__mcmCallCtl.gateMerge"],
         ["parkCall       -> valet_park", "static async parkCall(e){", "__mcmCallCtl.gatePark"],
         ["hangupUuid     -> uuid_kill", "static async hangupUuid(e){", "__mcmHangup.decideTargets"],
+        ["removeCallToConf -> uuid_kill", "static async removeCallToConf(e){", "__mcmHangup.decideConfRemoval"],
     ];
     for (const [name, open, gate] of gated) {
         const at = T.indexOf(open);
         const gateAt = T.indexOf(gate, at);
         check(name + ": gated", true, at !== -1 && gateAt !== -1 && gateAt - at < 4000);
     }
-    // CA-Q6, 23 Sep 2026: removeCallToConf is NOT gated by this lane. It
-    // forwards to the other lane's confMemberControl, whose own gate already
-    // refuses a tenant mismatch before any switch command. Proven, not assumed.
-    check("removeCallToConf forwards to the other lane's gated confMemberControl", true,
-        T.indexOf("static async removeCallToConf(e){return this.confMemberControl(") !== -1);
     /* The decision must come BEFORE the command, in every one of them. */
     for (const [name, open, gate, cmd] of [
         ["transferUuid", "static async transferUuid(e){", "gateTransfer", 'command:"uuid_transfer"'],

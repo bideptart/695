@@ -245,16 +245,7 @@ check("it is still one line", 1, patchedText.split("\n").filter((l) => l.length)
         patchedText.indexOf("Ne(l,...mcmKill)", at) !== -1 && patchedText.indexOf("Ne(l,...s)", at) === -1);
     check("  and the kill loop iterates the filtered list, not the raw one", true,
         patchedText.indexOf("for(const e of mcmKill){", at) !== -1);
-    // CA-Q6, 23 Sep 2026: removeCallToConf is NOT re-gated here any more.
-    // Section 7's confMemberControl already refuses a tenant mismatch before
-    // any switch command, so a second gate would be a second source of truth
-    // for the same decision. Proven instead: the forward is real, and the old
-    // ungated body is unreachable dead code, not silently missing.
-    check("removeCallToConf forwards to the other lane's gated confMemberControl", true,
-        patchedText.indexOf("static async removeCallToConf(e){return this.confMemberControl(") !== -1);
-    check("  and the old ungated body survives, unreachable, not silently dropped", true,
-        patchedText.indexOf("removeCallToConf_UNGATED_DO_NOT_CALL") !== -1);
-    check("  and decideConfRemoval is NOT wired into removeCallToConf any more", false,
+    check("removeCallToConf is guarded too", true,
         patchedText.indexOf("decideConfRemoval({data:e") !== -1);
 }
 
@@ -262,9 +253,6 @@ const rt = loadHangupGuard(patchedText);
 check("the patched guard loads and exports all three decisions",
     ["function", "function", "function"],
     [typeof rt.mod.decide, typeof rt.mod.decideTargets, typeof rt.mod.decideConfRemoval]);
-console.log("    NOTE: decideConfRemoval is exported but UNUSED on the patched bundle" +
-    " (CA-Q6) - tested below as a standalone unit, not as something the" +
-    " bundle calls.");
 const MON = loadMonitorHelpers(patchedText);
 check("the audited monitor helpers load beside it", ["function", "function"],
     [typeof MON.parseShowChannels, typeof MON.findAgentChannel]);
@@ -358,11 +346,6 @@ console.log("\n  2. the generative sweep: every key of the payload, one foreign 
 
 /* ------------------------------------------------------------------ 03 */
 console.log("\n  3. D-A5: remove-call-conf, the second kill path");
-console.log("     CA-Q6, 23 Sep 2026: decideConfRemoval is UNUSED on the patched");
-console.log("     bundle (the other lane's confMemberControl gates removeCallToConf");
-console.log("     for real now). This is a standalone unit test of the function's");
-console.log("     own correctness, kept because it is tested and may be needed again,");
-console.log("     not a test of anything the bundle currently calls.");
 {
     const members = [
         { uniqueId: OWN_UUID, confId: "conf-1", domain: DOMAIN_A, userNumber: AGENT_EXT, memberId: "1", fsServer: "127.0.0.1" },

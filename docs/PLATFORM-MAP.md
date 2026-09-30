@@ -1,12 +1,5 @@
 # Platform map
 
-> **25 Sep 2026: the live backend is `104.131.68.96` (`mcm-backend-new`, hostname Unified-Backend). The owner confirmed this.**
-> It was proven by behaviour at 12:13Z: `api2` serves a route only this host has (`/api/retention/policies` → 401) and not one only 181 had (`/api/audit/timeline` → 404; an invented route → 404 as control).
-> Its nginx serves api2, admin-unified, ucaas2, socket2, meet2, ai2 and status. It runs the 17 API services, fs-xml-api, the mcm-freeswitch container and the `/opt` scripts.
-> 181 (`104.194.8.181`) refused 215's SSH key at 12:12Z.
-> This host is a **different line of development**, not a copy of 181: see `backend-patches/live-bytes-104-131/` and `docs/HOST-CHECK-104-131-ACCESS-CONTROL-2026-09-25.md`.
-> **Rows below that name 181 as the API host are out of date until re-checked.**
-
 ## THIS IS A STAGING PLATFORM. THERE ARE NO REAL CUSTOMERS.
 
 **Stated by the owner, 20 September 2026, and reaffirmed when challenged:**
@@ -85,7 +78,7 @@ anyone is.**
 |---|---|---|---|
 | **134.119.214.215** ("215") | Canonical source checkout: `/home/ucaas/mycountrymobile-web`. This repo. | Working directory of the session; `git remote -v`; `AGENTS.md`. | 18 Sep |
 | **215** | Deployed frontend artifacts: `/home/mycountrymobile-web/dist` | `AGENTS.md`, verified 16 Sep. Not readable by `ucaas` (root-owned) — see P0-8. | 16 Sep |
-| **104.194.8.181** ("181"), hostname `reliablesite` — **RUNTIME UNTIL 25 SEP 2026; now retired** | API runtime: `/var/www/prod/default-api` (true until 25 Sep; now on 104.131.68.96) | `AGENTS.md`, verified 16 Sep. | 16 Sep |
+| **104.194.8.181** ("181"), hostname `reliablesite` | API runtime: `/var/www/prod/default-api` | `AGENTS.md`, verified 16 Sep. | 16 Sep |
 | **104.194.8.181** | **The live switch. FreeSWITCH runs HERE, on the same box as the API.** | Confirmed behaviourally by the VoIP engineer: `hostname` = `reliablesite`; container `mcm-freeswitch` up 8 days; **16 live channels**; 1 registration; 5,915 `New Channel` log lines. | 18 Sep |
 | **181** | Recording pipeline: `/opt/call-recordings`, host-side `/opt/recording-upload.sh` on a 60 s timer (replaced the in-container uploader on 13 Sep). | Same diagnosis. 666 recordings uploaded and linked in 14 days, 124 on 18 Sep. | 18 Sep |
 | **181** | Disk: 935 G total, **826 G free (8% used)**, inodes 1%. | `df`; zero `no space left` against a control of 5,915 `New Channel` lines. | 18 Sep |

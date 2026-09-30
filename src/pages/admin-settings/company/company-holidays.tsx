@@ -451,7 +451,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
       <SectionHeading
         icon={<CalendarDays className="h-[18px] w-[18px]" />}
         title="Holidays"
-        description="Days your company is closed."
+        description="The days your company is shut, written down once instead of typed again into every menu, queue and person. Callers get your out-of-hours option on these dates."
         actions={
           <>
           {/* Never disabled. While the panel is open this button is the way
@@ -488,6 +488,10 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
           than twelve rows typed by hand. */}
       <div className="mt-3 rounded-lg border border-ucass-primary-200 bg-ucass-primary-200/40 p-3">
         <p className="text-xs font-semibold text-gray-900">Add a country&apos;s public holidays</p>
+        <p className="mt-0.5 text-xs text-gray-600">
+          Pick a country and a year, and the public holidays are added to the list below. You can
+          edit or remove any of them afterwards.
+        </p>
 
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <div className="w-full sm:w-72">
@@ -529,7 +533,8 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
         {selectedPreset && (
           <p className="mt-2 text-xs text-gray-600">
             <span className="font-semibold text-gray-900">{selectedPreset.label}:</span>{' '}
-            {selectedPreset.scope}
+            {selectedPreset.scope} Check the list against your own working year before you rely on
+            it.
           </p>
         )}
       </div>
@@ -542,7 +547,8 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
             {items.length > 0 && (
               <span className="font-normal text-gray-500">
                 {' '}
-                · {repeatingCount} repeat yearly
+                · {repeatingCount} repeat every year · {items.length - repeatingCount} need
+                re-adding next year
               </span>
             )}
           </p>

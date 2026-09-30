@@ -50,7 +50,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 
-API_HOST=${MCM_API_HOST:-mcm-backend-new}          # never the IP - fail2ban bans it. Backend moved from 104.194.8.181 (mcm-api-new) to 104.131.68.96 on 2026-09-25
+API_HOST=mcm-api-new                             # never the IP - fail2ban bans it
 API_DIR=/var/www/prod/default-api
 API_STAGE=/root/patches-staged/own-plan-visibility
 

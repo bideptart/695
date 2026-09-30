@@ -16,8 +16,12 @@
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import CustomSelect from '@/components/custom/custom-select';
+import { NotAppliedFlag } from '@/pages/settings/not-applied-note';
 import { useFormContext } from 'react-hook-form';
 import {
+  HAS_TRANSLATIONS,
+  INTERFACE_LANGUAGES,
   PRONOUNS_MAX,
   PRONOUNS_PLACEHOLDER,
   languageOption,
@@ -48,6 +52,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
     register,
     formState: { errors },
     watch,
+    setValue,
   } = useFormContext();
 
   const jobTitle = String(watch('basic.job_title') || '');
@@ -104,7 +109,7 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
         <div className="mcm-fsec-h">
           <div className="mcm-fsec-t">About you</div>
           <div className="mcm-fsec-d">
-            How colleagues see you.
+            How you would like to be referred to, and the language you would like the console in.
           </div>
         </div>
         {aboutLocked ? (
@@ -128,9 +133,30 @@ const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) =
               {PRONOUNS_MAX} characters
             </span>
           </div>
-          {/* English is the only language, so there is nothing to choose: shown
-              as a fact, not a control. The stored value stays 'en'. */}
-          <ReadOnly label="Interface language" value={languageOption(watch('basic.interface_language')).label} />
+          <div className="mcm-fitem">
+            <div className="mcm-field-h">
+              <Label>Interface language</Label>
+              {HAS_TRANSLATIONS ? null : <NotAppliedFlag>Coming soon</NotAppliedFlag>}
+            </div>
+            <CustomSelect
+              options={INTERFACE_LANGUAGES.map((l) => ({ label: l.label, value: l.value }))}
+              value={languageOption(watch('basic.interface_language'))}
+              handleChange={(option: { value?: string } | null) =>
+                setValue('basic.interface_language', option?.value || INTERFACE_LANGUAGES[0].value, {
+                  shouldDirty: true,
+                })
+              }
+              isDisabled={aboutLocked}
+            />
+            {/* One language today means nothing to choose. The choice is
+                still saved so it is there when translations arrive - said
+                plainly rather than dressed up as a working setting. */}
+            <span className="mcm-field-note">
+              {HAS_TRANSLATIONS
+                ? 'The console switches to this language after you save.'
+                : 'The console is in English today. Your choice is saved for when more languages are ready.'}
+            </span>
+          </div>
         </div>
       </section>
 

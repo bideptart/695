@@ -54,7 +54,7 @@ const CompanyRingAndVoicemailSummary: FC = () => {
          third control writing the same key is how two screens start
          disagreeing about one number. */
       enforced={false}
-      pendingNote="Edit in the cards below."
+      pendingNote="Change these in the two cards below. This line is what they add up to."
     />
   );
 };

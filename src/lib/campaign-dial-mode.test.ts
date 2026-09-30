@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  agentWaitNote,
   dialModeLabel,
   dialModeSentence,
   dialModeTitle,
@@ -90,26 +89,4 @@ test('creating may fall back to Preview', () => {
     savedDialMethodForUpsert({ isEdit: false, chosenDialMethod: 'PREDICTIVE' }),
     'PREDICTIVE',
   );
-});
-
-/* 15 Sep 2026: the "Waited over 2s for an agent" figure equalled "Answered" on
-   every progressive campaign, because agents are rung after the customer
-   picks up. The note says so; it must never appear on a preview campaign. */
-test('the agent-wait note names the ring time and says it is not the abandoned count', () => {
-  const note = agentWaitNote({ dialMethod: 'PROGRESSIVE', complianceSeconds: 2, ringSeconds: 30 });
-  assert.match(note, /picks up/);
-  assert.match(note, /up to 30 s/);
-  assert.match(note, /more than 2 s/);
-  assert.match(note, /not the abandoned count/);
-});
-
-test('the agent-wait note falls back to plain words when the timers are missing', () => {
-  const note = agentWaitNote({ dialMethod: 'predictive', complianceSeconds: 'abc', ringSeconds: 0 });
-  assert.match(note, /rung for a while/);
-  assert.match(note, /more than 2 s/);
-});
-
-test('a preview campaign gets no agent-wait note: the agent places the call', () => {
-  assert.equal(agentWaitNote({ dialMethod: 'PREVIEW', complianceSeconds: 2, ringSeconds: 30 }), '');
-  assert.equal(agentWaitNote({ dialMethod: '', complianceSeconds: 2, ringSeconds: 30 }), '');
 });

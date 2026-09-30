@@ -128,14 +128,7 @@ const InboundAndCallbacks: FC<{ campaignStatus?: string; inventoryNumberList?: a
             {numberRows.map((n) => (
               <li key={n.number}>
                 <span className="font-medium text-gray-800">{n.number}</span> today {describeRule(n.currentRule)}.
-                {/* The old rule is kept and the campaign page can put it back; that
-                    part works. What does NOT happen yet is the number going back on
-                    its own when the campaign stops - it stays pointed at the campaign
-                    team until somebody restores it by hand. CC-10/CC-9:
-                    backend-patches/fs-xml-api/apply-campaign-number-release.sh makes
-                    "while the campaign runs" literally true, and THIS WARNING MUST BE
-                    REMOVED as part of that deploy. */}
-                {routeNumber ? ' It will go to the campaign team; the old rule is kept and can be put back from the campaign page. Note: it does not go back on its own when the campaign stops — put it back yourself, or callers keep reaching the campaign team.' : ''}
+                {routeNumber ? ' While the campaign runs it will go to the campaign team; the old rule is kept and can be put back from the campaign page.' : ''}
                 {!n.row ? ' This number is not in your inventory, so it cannot be re-routed.' : ''}
               </li>
             ))}

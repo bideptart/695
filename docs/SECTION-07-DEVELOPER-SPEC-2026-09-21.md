@@ -1,15 +1,11 @@
 # Section 7 — In-call controls, company voicemail, and staying up
 
-## Developer specification — rev 2
+## Developer specification
 
 **Written:** 21 September 2026 · **For:** the Section 7 team. The original brief said 2 VoIP engineers. **The owner confirmed on
 21 September that four roles are being brought in for this work: a UI engineer, a FreeSWITCH /
 Kamailio developer, and an infrastructure person, alongside the existing VoIP engineer.** The plan
 below assumes all four. §12 is the contingency if one does not arrive.
-**Rev 2 changes:** all working days and time estimates removed at the owner's request — §11 is now an
-order of work, not a calendar. A correction to V11 is recorded in §7.3. §14 records what has already
-been built.
-
 **Status of everything in Part 2:** evidence, with its file, its host and its date. Nothing here is CONFIRMED.
 **This document does not replace `docs/launch-briefs/PART-07-pbx-webrtc.md`.** V1–V9 in that brief stand
 unchanged. This adds three lanes the owner asked for on 21 September that the brief does not cover.

@@ -56,7 +56,7 @@ test('the pause carries the time and the sentence the server gave', () => {
   assert.equal(entry?.what, 'Stopped by the system');
   assert.equal(entry?.detail, 'The account has no credit.');
   assert.equal(entry?.when, '2026-09-05T08:00:00.000Z');
-  assert.equal(entry?.tone, 'neg');
+  assert.equal(entry?.tone, 'crit');
 });
 
 test('a pause with nothing stored still says something true', () => {

@@ -372,15 +372,12 @@ SPEC = {
     # Informational. The live file moved on 21 Sep 14:03; require_md5 is what refuses.
     "expected_md5": "1d1c58dc0c1da978fae1f559970d5753",
     "require_md5": [
-        "f3dc9cf212351901e625b9aad8233932",
         "6e3aa2364909c5038d9a79cbc8de8f3f",
         "3ea4b5b9e3777a18ae45ca70ddcb26f5",
     ],
     "require_md5_notes": {
-        "f3dc9cf212351901e625b9aad8233932":
-            "181 on 23 Sep 08:56:44 (3b77824f..., codex/multileg-controls deploy) with e10+e15 applied, measured",
-        "6e3aa2364909c5038d9a79cbc8de8f3f": "the 21 Sep 14:03 live bytes with e10 and e15 applied (history)",
-        "3ea4b5b9e3777a18ae45ca70ddcb26f5": "the 15 Sep pinned replica with e10 and e15 applied (history)",
+        "6e3aa2364909c5038d9a79cbc8de8f3f": "the 21 Sep 14:03 live bytes with e10 and e15 applied",
+        "3ea4b5b9e3777a18ae45ca70ddcb26f5": "the 15 Sep pinned replica with e10 and e15 applied",
     },
     "anchors": [
         (CLASS_HEAD, 1),
@@ -391,9 +388,7 @@ SPEC = {
         (OLD_MERGE, 1),
         (OLD_PARK, 1),
         # e15 must already be on the file: this edit reuses its decision.
-        # 2, not 3: CA-Q6 (23 Sep) dropped e15's 4th edit (removeCallToConf),
-        # which carried the marker's 3rd occurrence. Measured, not assumed.
-        ("MCM_HANGUP_TENANT_ESL_V2", 2),
+        ("MCM_HANGUP_TENANT_ESL_V2", 3),
         ("const __mcmHangup=(function(){", 1),
         ("decideTargets:decideTargets", 1),
         # e10 must already be on the file.

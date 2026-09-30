@@ -342,17 +342,9 @@ identified by extension only…"* is no longer true for new rows. It is emitted
 unconditionally. Correcting it is a second dist patch on the same file and is
 **not** included here, because CC-3 is another builder's row and changing its
 output text without them is the thing the one-builder-per-feature rule exists to
-stop. Recorded as owed, and now carried on the board as **CC-18**, assigned to CC-3's
-owner rather than to this row.
-
-**One correction to the wording recommended above.** Scoping the caveat by deploy
-date was this row's suggestion; measuring it is better, and CC-18 carries the
-measured version instead. The aggregation in `queueWrapupSummary` never reads
-`fullName`, so a `named` accumulator on the existing `$group`, emitting the caveat
-only when `namedRows < rowsCounted`, needs no hardcoded date, matches the idiom of
-the two caveats either side of it, and can be deployed **before** this row — with
-no named rows it behaves exactly as it does today. A date-stamped sentence has to
-wait for this deploy and has to be edited if the date moves.
+stop. Recorded as owed, not forgotten. Recommended wording once it lands: keep
+the caveat but scope it — *"Rows saved before <deploy date> are identified by
+extension only."*
 
 ---
 

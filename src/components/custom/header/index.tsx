@@ -29,7 +29,7 @@ import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
 import { Ellipsis, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { clearSessionKeepingDevice, getEnv, SESSION_NAME } from '@/lib/utils';
+import { getEnv, SESSION_NAME } from '@/lib/utils';
 import { formatMoney } from '@/lib/billing-money';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import AlertConfirm from '../alert-confirm';
@@ -657,9 +657,8 @@ const Header = () => {
           singleButton={true}
           singleButtonText="Okay"
           singleButtonHandler={() => {
-            /* Keeps the device id: wiping it made every re-sign-in a new
-               device and evicted the account's other sessions. */
-            clearSessionKeepingDevice();
+            sessionStorage.clear();
+            localStorage.clear();
             handleRemoveUser();
           }}
           descriptionTextComp={

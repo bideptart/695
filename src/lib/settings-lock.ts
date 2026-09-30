@@ -141,16 +141,6 @@ const OFFICE_SOURCE: Record<PolicyField, { section: OfficePolicySection; path: s
      policy. `CompanyPolicyLock` filters it out of both violation lists for the
      same reason. */
   role: null,
-
-  /* CA-B6. None of the five has a deployed `site_policy_sections` row —
-     `OFFICE_POLICY_SECTIONS` is the deployed list, and adding one is server
-     work this lane does not do. See settings-features.ts's "No office level"
-     note beside the same five rows. */
-  barge_announce: null,
-  recording_direction: null,
-  recording_pause_allowed: null,
-  recording_on_conference: null,
-  external_transfer_scope: null,
 };
 
 /** The rules an office policy can lock. Everything else is company-only. */
@@ -203,36 +193,6 @@ export const FIELD_PRECEDENCE_EVIDENCE: Record<PolicyField, PrecedenceEvidence> 
      and Department Admin, Supervisor and User. THIS MODULE ENCODES NO ROLE LIST
      and must not start: that belongs to the roles lane. */
   role: { platform: 'assumed', reference: 'reference-unverified', where: 'not resolved here — see the roles lane' },
-
-  /* CA-B6. Not deployed, not read on any live path — the shape mirrors
-     `resolveEffectivePolicy` (`platform: 'assumed'` is honest: nothing on 181
-     runs it for these five keys today). See
-     backend-patches/default-api/ca-b6-supervision-policy/README.md. */
-  barge_announce: {
-    platform: 'assumed',
-    reference: 'reference-unverified',
-    where: 'not resolved on any live path — CA-B6, see backend-patches/default-api/ca-b6-supervision-policy/README.md',
-  },
-  recording_direction: {
-    platform: 'assumed',
-    reference: 'reference-unverified',
-    where: 'not resolved on any live path — CA-B6, see backend-patches/default-api/ca-b6-supervision-policy/README.md',
-  },
-  recording_pause_allowed: {
-    platform: 'assumed',
-    reference: 'reference-unverified',
-    where: 'not resolved on any live path — CA-B6, see backend-patches/default-api/ca-b6-supervision-policy/README.md',
-  },
-  recording_on_conference: {
-    platform: 'assumed',
-    reference: 'reference-unverified',
-    where: 'not resolved on any live path — CA-B6, see backend-patches/default-api/ca-b6-supervision-policy/README.md',
-  },
-  external_transfer_scope: {
-    platform: 'assumed',
-    reference: 'reference-unverified',
-    where: 'not resolved on any live path — CA-B6, see backend-patches/default-api/ca-b6-supervision-policy/README.md',
-  },
 };
 
 export interface FieldLock {

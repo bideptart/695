@@ -325,20 +325,6 @@
     },
     {
       "step": "4",
-      "package": "c1-guard-dist/e31-socket-incall-audit",
-      "service": "socket-api",
-      "rc2_step": "Step 4",
-      "rc2_names": "socket-api",
-      "patcher": "backend-patches/c1-guard-dist/apply-socket-incall-audit.sh",
-      "exercised_as": [
-        "e31 socket incall audit"
-      ],
-      "ladder": [
-        "src/index.js"
-      ]
-    },
-    {
-      "step": "4",
       "package": "c1-guard-dist/e21-socket-internal-call-auth",
       "service": "socket-api",
       "rc2_step": "Step 4",
@@ -776,19 +762,6 @@
       "rc2_names": "C12 room-operators",
       "patcher": "backend-patches/fs-xml-api/c12-room-operators/apply-c12-room-operators.py",
       "not_exercised_why": "Hop 5 of the switch chain, and the same story as hop 4: run-switch-chain.sh does not reach it and the package pins no md5, so its README's post-md5 was measured without C10 in front of it."
-    },
-    {
-      "step": "6",
-      "package": "switch/caller-id-policy",
-      "service": "fs-xml-api",
-      "rc2_step": "Step 6",
-      "rc2_names": "caller-id-policy (CA-B2/CA-Q10, new 24 Sep 2026)",
-      "patcher": "backend-patches/switch/caller-id-policy/patch_caller_id_policy.py",
-      "exercised_in_log": {
-        "file": "switch-chain.log",
-        "needle": "LADDER cip     exit=0"
-      },
-      "target_is_an_argument": "Takes --root, the fs-xml-api install directory, exactly like C14 and C10."
     },
     {
       "step": "6",

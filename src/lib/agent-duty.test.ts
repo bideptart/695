@@ -11,7 +11,6 @@ import {
   MISSED_CALL_ACTION,
   clock,
   describeDuty,
-  isWorkingAway,
   describePending,
   dutyTone,
   missedCallNotice,
@@ -110,40 +109,6 @@ test('describeDuty / describePending: the words the chip shows', () => {
   assert.equal(describePending(duty({ pending: { duty: 'on_break', reason: '', reason_id: '', source: 'agent' } })), 'next: break (after this call)');
   assert.equal(describePending(duty({ pending: { duty: 'off_duty', reason: '', reason_id: '', source: 'supervisor' } })), 'next: off duty (after this call)');
   assert.equal(describePending(duty({ pending: { duty: 'on_duty', reason: '', reason_id: '', source: 'agent' } })), 'next: on duty (after this call)');
-});
-
-/* Busy travels as a break reason underneath - the same queue row, so the
-   engine needs no second mechanism - but it is work, not rest, and the words
-   on screen have to say so. The reason row is what tells these helpers which
-   it is; without one they fall back to the blunter break wording. */
-const BUSY = { name: 'Busy', category: 'off_queue_work' };
-const LUNCH = { name: 'Lunch', category: 'meal' };
-
-test('a working reason is named on its own, never as a break', () => {
-  const busy = onBreakFor(5, { reason: 'Busy', reason_id: 'busy' });
-  assert.equal(describeDuty(busy, BUSY), 'Busy');
-  assert.equal(describeDuty(busy), 'On break · Busy', 'with no reason row it still reads correctly, just bluntly');
-  assert.equal(describeDuty(onBreakFor(5), LUNCH), 'On break · Lunch', 'rest is unchanged');
-  assert.equal(isWorkingAway(BUSY), true);
-  assert.equal(isWorkingAway(LUNCH), false);
-  assert.equal(isWorkingAway(null), false);
-  assert.equal(isWorkingAway({ category: 'meeting' }), true);
-  assert.equal(isWorkingAway({ category: 'training' }), true);
-});
-
-test('working away has its own colour: not the amber of a break, not the red of a fault', () => {
-  const busy = onBreakFor(5, { reason: 'Busy', reason_id: 'busy' });
-  assert.equal(dutyTone(busy, BUSY), 'work');
-  assert.equal(dutyTone(busy, LUNCH), 'warn');
-  assert.equal(dutyTone(busy), 'warn', 'no reason row: the old behaviour');
-  assert.equal(dutyTone(onBreakFor(5, { missed_too_many: true }), BUSY), 'busy', 'too many missed calls still wins');
-  assert.equal(dutyTone(duty(), BUSY), 'good', 'a reason row cannot change a duty that is not a break');
-});
-
-test('a pending Busy says Busy, not "break · Busy"', () => {
-  const pending = duty({ pending: { duty: 'on_break', reason: 'Busy', reason_id: 'busy', source: 'agent' } });
-  assert.equal(describePending(pending, BUSY), 'next: busy (after this call)');
-  assert.equal(describePending(pending), 'next: break · Busy (after this call)', 'no reason row: the old wording');
 });
 
 test('missedCallNotice: only when the engine stopped offering calls, with the count and plural', () => {

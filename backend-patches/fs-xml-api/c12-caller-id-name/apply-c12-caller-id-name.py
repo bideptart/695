@@ -80,30 +80,11 @@ def newest_backup(target):
     return os.path.join(directory, names[-1]) if names else None
 
 
-def md5_of_text(text):
-    return hashlib.md5(text.encode("utf-8")).hexdigest()
-
-
-def patched_text(original):
-    """The patched source this patcher would produce from a given source, or
-    None if the anchors don't match it. The same two edits --apply makes
-    below, factored out so rollback()'s CA-Q13 live-file check need not
-    duplicate them; used only there."""
-    if original.count(IMPORT_ANCHOR) != 1 or original.count(CALL_ANCHOR) != 1:
-        return None
-    patched = original.replace(IMPORT_ANCHOR, IMPORT_ADDITION + IMPORT_ANCHOR, 1)
-    patched = patched.replace(CALL_ANCHOR, CALL_ANCHOR + CALL_ADDITION, 1)
-    return patched
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", default="/opt/fs-xml-api-1.2.5/dialplan_service.py")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--rollback", action="store_true")
-    parser.add_argument("--accept-md5", dest="accept_md5", default="",
-                        help="CA-Q13: authorise --rollback to restore over a live file "
-                             "that has changed since --apply, by naming its md5")
     args = parser.parse_args()
 
     target = args.target
@@ -118,40 +99,10 @@ def main():
             return 2
         print("backup   %s  md5 %s" % (backup, md5(backup)))
         print("current  %s  md5 %s" % (target, md5(target)))
-
-        # CA-Q13, checked FIRST: a live file already equal to the backup is a
-        # no-op, not a refusal -- otherwise the pre-existing "no marker"
-        # check below (which cannot tell "never patched" from "already
-        # rolled back", both being markerless) would wrongly refuse a second
-        # --rollback with exit 3 instead of a clean exit 0.
-        backup_md5 = md5(backup)
-        live_md5 = md5(target)
-        accepted = (args.accept_md5 or "").strip().lower()
-        if live_md5 == backup_md5:
-            print("already rolled back: the live file is the backup (md5 %s). Nothing written." % live_md5)
-            return 0
-
         if MARKER not in open(target, encoding="utf-8").read():
             print("REFUSED: %s does not carry this patch. Rolling back would" % target)
             print("         overwrite something this script did not write.")
             return 3
-
-        # CA-Q13: the LIVE file must still be what this patcher left behind. A
-        # foreign edit made after --apply is refused, never silently
-        # overwritten; --accept-md5 naming the live md5 is the deliberate
-        # override. (This package has no pre-apply md5 pin to check the
-        # BACKUP against -- it refuses by anchor text, not by hash -- so this
-        # is the one md5 check --rollback makes.)
-        with open(backup, encoding="utf-8") as handle:
-            predicted = patched_text(handle.read())
-        expected_live = md5_of_text(predicted) if predicted is not None else None
-        if live_md5 != expected_live and live_md5 != accepted:
-            print("REFUSED: the live file is %s, not the %s this patch produced from that" % (live_md5, expected_live))
-            print("         backup. Something else changed it after --apply; rolling back")
-            print("         now would destroy that change. Read the file, then re-run with")
-            print("         --accept-md5 %s if the difference is understood." % live_md5)
-            return 3
-
         shutil.copy2(backup, target)
         print("rolled back. md5 now %s" % md5(target))
         module = os.path.join(os.path.dirname(target), "c12_caller_id_name.py")

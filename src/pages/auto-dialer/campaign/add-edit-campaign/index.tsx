@@ -13,9 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
-import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
-import { useCompanyFeatures } from '@/hooks/rbac';
-import { dialModeAccess, planLineOf } from '@/lib/campaign-dial-tiers';
+import { useGetGroupList, useGetSite } from '@/hooks/common';
 import DispositionModal from '../../dispositions/add-edit-dispositions';
 import SettingsAndPermission from './settings-and-permission';
 import { useUser } from '@/hooks/use-user';
@@ -32,8 +30,6 @@ import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/cam
 import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 import CustomSelect from '@/components/custom/custom-select';
 import './wizard-polish.css';
-
-const SCRIPT_DIAL_METHODS = ['PREDICTIVE', 'PROGRESSIVE', 'PREVIEW', 'QUEUE'];
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -67,15 +63,8 @@ const collectFormErrorMessages = (errorNode: any): string[] => {
 const DialModeOption = ({ option, context }: any) => {
   if (context !== 'menu') return <span className="truncate">{option?.label}</span>;
   return (
-    <div className={`flex flex-col gap-0.5 py-0.5${option?.locked ? ' opacity-60' : ''}`}>
-      <span className="flex items-center gap-2 text-[13px] font-medium text-gray-900">
-        {option?.label}
-        {option?.locked && (
-          <span className="rounded-full border border-gray-300 px-1.5 text-[11px] font-normal text-gray-600">
-            {option.locked}
-          </span>
-        )}
-      </span>
+    <div className="flex flex-col gap-0.5 py-0.5">
+      <span className="text-[13px] font-medium text-gray-900">{option?.label}</span>
       <span className="text-xs font-normal text-gray-500">{option?.description}</span>
     </div>
   );
@@ -93,28 +82,6 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const { data: dataSiteList = [] } = useGetSite();
   const { data: groupList = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const [dialMethod, setDialMethod] = useState<string>();
-  /* Which modes the plan includes (src/lib/campaign-dial-tiers.ts, the rule the API
-     enforces). A new campaign offers a locked mode as a disabled option naming the
-     plan that has it; an existing campaign keeps whatever mode it was created in. */
-  const { companyPlanFeatures } = useCompanyFeatures();
-  const { data: planCatalogue = [] } = useGetPlans(!isEditMode);
-  const planUuid = (user as any)?.company_info?.plan_uuid;
-  const dialAccess = useMemo(
-    () =>
-      dialModeAccess({
-        planLine: planLineOf(planCatalogue, planUuid),
-        campaignFeature: (companyPlanFeatures as Record<string, unknown> | undefined)?.campaign,
-      }),
-    [planCatalogue, planUuid, companyPlanFeatures],
-  );
-  const dialModeOptions = useMemo(
-    () =>
-      CAMPAIGN_TYPE_LIST.map((option) => {
-        const locked = isEditMode ? null : dialAccess.lockedReason(option.value);
-        return locked ? { ...option, isDisabled: true, locked } : option;
-      }),
-    [dialAccess, isEditMode],
-  );
 
   const [schemaContext, setSchemaContext] = useState(null);
   const [modalState, setModalState] = useState<boolean>(false);
@@ -150,20 +117,18 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       getCallScript({
         page: 1,
         limit: 200,
-        /* campaign-api accepts only name, dialMethod and isTemplate as filter keys,
-           and only PREDICTIVE/PROGRESSIVE/PREVIEW/QUEUE as dialMethod values. Asking
-           it for status failed the whole request, so this dropdown was always empty.
-           INBOUND is a campaign mode, not a script mode, so it sends no filter and
-           gets every non-template script, which is what the API already defaults to. */
-        filters: SCRIPT_DIAL_METHODS.includes(dialMethod as string)
-          ? [{ key: 'dialMethod', value: dialMethod }]
-          : [],
+        /* campaign-api accepts only name, dialMethod and isTemplate as filter keys, so asking
+           it for status made the request fail and this dropdown was always empty. */
+        filters: dialMethod ? [{ key: 'dialMethod', value: dialMethod }] : [],
         sort: {
           key: 'createdAt',
           desc: true,
         },
       }),
-    select: (data) => data?.data?.data?.result?.rows || [],
+    /* A draft is not offered: it is still being written. Scripts with no status set are
+       finished ones, not drafts, so only an explicit draft is excluded. */
+    select: (data) =>
+      data?.data?.data?.result?.rows?.filter((item: any) => item?.status !== 'draft') || [],
   });
   const formInstance = useForm<any>({
     /* The dates start from the browser's day only until the Hours step has
@@ -180,7 +145,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     ),
     resolver: yupResolver(CAMPAIGN_SCEHAM[activeTab]),
     mode: 'onChange',
-    context: { schemaContext: schemaContext ? { ...(schemaContext as any), __isEditMode: isEditMode } : schemaContext },
+    context: { schemaContext },
   });
   const {
     trigger,
@@ -359,7 +324,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       try {
         /* The same shape the resolver is given (index.tsx `context`), so a
            conditional rule reads the same values here as it does there. */
-        await schema.validate(values, { abortEarly: false, context: { schemaContext: { ...values, __isEditMode: isEditMode } } });
+        await schema.validate(values, { abortEarly: false, context: { schemaContext: values } });
       } catch (err: any) {
         const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
         inner.forEach((validationError: any) => {
@@ -629,11 +594,11 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 isEditMode ? 'Reading the campaign\u2026' : 'Choose how this campaign places calls'
               }
               isDisabled={isEditMode}
-              options={dialModeOptions}
+              options={CAMPAIGN_TYPE_LIST}
               FormatOptionLabel={DialModeOption}
               value={CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod) || null}
               handleChange={(option: any) => {
-                if (!option?.value || option?.isDisabled) return;
+                if (!option?.value) return;
                 setDialMethod(option.value);
                 setValue('dialMethod', option.value);
                 setValue('script', { label: '', value: '' });

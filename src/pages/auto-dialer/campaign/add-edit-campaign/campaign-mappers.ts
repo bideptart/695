@@ -298,10 +298,6 @@ const buildDialerSettingsPayload = (dialerSetting: any) => {
     })(),
     /* Pacing for the server-side dialer. Progressive only reads the line
        ceiling; predictive reads all four. Preview ignores them. */
-    /* A legacy 0 is sent back as 0 - "held to the company ceiling" - never
-       silently rewritten: a save that only renamed a campaign must not change
-       how fast it dials (audit round two, 21 Sep). New campaigns cannot send 0;
-       the form refuses it. */
     max_lines: Number(dialerSetting?.max_lines ?? 0) || 0,
     max_calls_per_agent: Number(dialerSetting?.max_calls_per_agent ?? 3) || 3,
     target_abandon_rate: Number(dialerSetting?.target_abandon_rate ?? 3) || 3,
@@ -526,8 +522,6 @@ export const mapCampaignToFormDefaults = ({
       max_attempt_per_record: selectedCampaign?.dialerSetting?.max_attempt_per_record,
       max_attempts_per_day: Number(selectedCampaign?.dialerSetting?.max_attempts_per_day ?? 0) || 0,
       priority: Number(selectedCampaign?.dialerSetting?.priority ?? 5) || 5,
-      /* All 117 campaigns on 181 store 0 or nothing. That loads as 0 and is
-         valid while EDITING (see schema.ts), so they open and save unchanged. */
       max_lines: selectedCampaign?.dialerSetting?.max_lines ?? 0,
       max_calls_per_agent: selectedCampaign?.dialerSetting?.max_calls_per_agent ?? 3,
       target_abandon_rate: selectedCampaign?.dialerSetting?.target_abandon_rate ?? 3,

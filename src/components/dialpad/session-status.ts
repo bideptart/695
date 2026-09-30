@@ -28,29 +28,7 @@ export type DialpadSessionState = {
   tone: CallTone;
   /** The longer "what do I do about it" line, when there is one worth saying. */
   detail?: string;
-  /** Set when the failure has a fix the person can act on, e.g. topping up. */
-  notice?: 'insufficient-international-credit';
 };
-
-// The router's 403 reason when the company balance cannot cover an international call.
-export const INSUFFICIENT_INTL_CREDIT_REASON = /insufficient international credit/i;
-export const INSUFFICIENT_INTL_CREDIT_TITLE = 'Not enough credit for international calls';
-export const INSUFFICIENT_INTL_CREDIT_BODY = 'Add funds to your balance to call this number.';
-
-// True only for a 403 whose response reason phrase or Reason header carries the credit text.
-export const isInsufficientInternationalCredit = (
-  session: Pick<DialpadSession, 'sipStatusCode' | 'sipReasonPhrase' | 'sipReasonHeaderText'> | null | undefined,
-): boolean =>
-  session?.sipStatusCode === 403 &&
-  [session.sipReasonPhrase, session.sipReasonHeaderText].some((text) =>
-    INSUFFICIENT_INTL_CREDIT_REASON.test(String(text || '')),
-  );
-
-const INSUFFICIENT_INTL_CREDIT_STATE = {
-  label: INSUFFICIENT_INTL_CREDIT_TITLE,
-  detail: INSUFFICIENT_INTL_CREDIT_BODY,
-  notice: 'insufficient-international-credit',
-} as const;
 
 /**
  * SIP response code to what it means for the person on the phone.
@@ -173,9 +151,6 @@ export const getDialpadSessionState = (session: DialpadSession | null): DialpadS
   const code = session.sipStatusCode;
 
   if (session.status === 'failed') {
-    if (isInsufficientInternationalCredit(session)) {
-      return { ...INSUFFICIENT_INTL_CREDIT_STATE, tone: 'failed' };
-    }
     /* A SIP response code first, then a Q.850 cause off the Reason header.
        Which one arrives depends on how the switch tore the call down, and the
        agent should not have to care. */
@@ -202,9 +177,6 @@ export const getDialpadSessionState = (session: DialpadSession | null): DialpadS
     /* A call that never connected did not "hang up" - it failed, and 200 is the
        only code that means the two sides actually spoke. */
     if (!session.hasAnswered) {
-      if (isInsufficientInternationalCredit(session)) {
-        return { ...INSUFFICIENT_INTL_CREDIT_STATE, tone: 'ended' };
-      }
       /* A SIP response code first, then a Q.850 cause off the Reason header.
        Which one arrives depends on how the switch tore the call down, and the
        agent should not have to care. */

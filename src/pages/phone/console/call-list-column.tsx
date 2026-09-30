@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { pickCounterpartNumber } from '@/lib/call-number';
 import moment from 'moment';
-import { fetchPhone, getContactInfoV1 } from '@/services/api';
+import { fetchPhone } from '@/services/api';
 import { useFetchContact } from '@/hooks/common';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -43,8 +43,6 @@ export type ConsoleCallRow = {
   callCount: number;
   /** matched against the users directory (an extension), not the contact book */
   isDirectoryMatch?: boolean;
-  /** replaces the number under the title for rows that are not a person, e.g. a merged call */
-  detail?: string;
   hasRecording: boolean;
   /** whether the LATEST call has a transcript, same rule the record panel uses */
   hasTranscript: boolean;
@@ -158,28 +156,6 @@ const getEntryLogs = (main: any = {}) => {
 const getEntryRawNumber = (main: any = {}) => pickCounterpartNumber(main);
 
 const getEntryNumber = (main: any = {}) => getEntryRawNumber(main).replace(/ /g, '');
-
-// A merge's own leg is logged against the conference name "<uuid>_<uuid>"; *99<ext> sends a caller to voicemail.
-const CONFERENCE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(_[0-9a-f-]{36})?$/i;
-const VOICEMAIL_CODE = /^\*99(\d{2,5})$/;
-
-const isMergedLeg = (raw: any) => String(raw?.forward_type || '').toUpperCase() === 'CONFERENCE';
-// The two legs of a merge share the conference id: "<uuid>_<uuid>", forward_value carries its head.
-const conferenceKey = (raw: any) => {
-  const own = getEntryNumber(raw);
-  const src = CONFERENCE_NAME.test(own) ? own : isMergedLeg(raw) ? String(raw?.forward_value || '') : '';
-  return src.slice(0, 36).toLowerCase();
-};
-
-const specialDestination = (number: string, resolveName?: (n: string) => string) => {
-  if (CONFERENCE_NAME.test(number)) return { name: 'Conference call', detail: 'Merged call', number: '' };
-  const vm = VOICEMAIL_CODE.exec(number);
-  if (vm) {
-    const who = resolveName?.(vm[1]) || '';
-    return { name: `Voicemail · ${who && who !== vm[1] ? who : `Ext ${vm[1]}`}`, detail: `Ext ${vm[1]}`, number: vm[1] };
-  }
-  return null;
-};
 
 const optimisticStatus = (session: DialpadSession) => {
   if (session.hasAnswered) {
@@ -339,10 +315,8 @@ export const toCallRow = (
   const direction: ConsoleCallRow['direction'] =
     outcome.key === 'missed' ? 'miss' : outcome.direction === 'Outbound' ? 'out' : 'in';
 
-  const rawNumber = getEntryNumber(raw);
-  const special = specialDestination(rawNumber, resolveName);
-  const number = special ? special.number : rawNumber;
-  const contact = special ? {} : findContact(contactsByNumber, getEntryRawNumber(raw)) || {};
+  const number = getEntryNumber(raw);
+  const contact = findContact(contactsByNumber, getEntryRawNumber(raw)) || {};
   const savedName = contact?.first_name
     ? `${contact.first_name}${contact.last_name ? ` ${contact.last_name}` : ''}`.trim()
     : String(contact?.name || '').trim();
@@ -375,7 +349,7 @@ export const toCallRow = (
     outcomeLabel: outcome.label,
     outcomeDetail: outcome.detail,
     outcomeTone: outcome.tone,
-    name: special?.name || contactName || 'Unknown Contact',
+    name: contactName || 'Unknown Contact',
     number,
     time: timeLabel(latest?.start_stamp || raw?.start_stamp, timeZone),
     timeShort: shortStamp(latest?.start_stamp || raw?.start_stamp, timeZone),
@@ -383,15 +357,12 @@ export const toCallRow = (
        answered has no length worth showing — printing its ring time reads as a
        conversation that never happened. */
     duration: secondsToClock(latest),
-    topic:
-      String(raw?.disposition || raw?.queue_name || '').trim() ||
-      (isMergedLeg(raw) && !special ? 'Merged call' : ''),
+    topic: String(raw?.disposition || raw?.queue_name || '').trim(),
     contactId: contact?.id || null,
     callCount: Math.max(Number(raw?.count) || accLogs.length || 1, 1),
     /* A directory match is a real identity even though it has no contact
        record, so the row must not offer to "add" it as one. */
-    isDirectoryMatch: Boolean(special || directoryName || apiName),
-    detail: special?.detail,
+    isDirectoryMatch: Boolean(directoryName || apiName),
     /* Whether THIS row's call was recorded — the latest one. Asking "did any of
        the 92 have a recording" put a Recorded badge on a row whose own call had
        none, which sent people to a player that had nothing to play. */
@@ -540,47 +511,6 @@ const CallListColumn = ({
     refetch();
   }, [callHistoryLiveUpdate?.receivedAt]);
 
-  // The list endpoint skips contacts saved without a type; ask per number, as the call panel does.
-  const unmatchedNumbers = useMemo(() => {
-    const fetched = data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || [];
-    const numbers = fetched
-      .map((raw: any) => getEntryRawNumber(raw).replace(/ /g, ''))
-      .filter(
-        (n: string) =>
-          !specialDestination(n) && digitsOf(n).length > 6 && !findContact(contactsByNumber || {}, n),
-      );
-    return Array.from(new Set(numbers));
-  }, [data, contactsByNumber]);
-
-  const contactInfoResults = useQueries({
-    queries: unmatchedNumbers.map((number) => ({
-      queryKey: ['console-contact-info', number],
-      queryFn: () =>
-        getContactInfoV1({ type: 'phone', phone: number.startsWith('+') ? number : `+${number}` }),
-      select: (response: any) => {
-        const found = response?.data?.data?.result ?? response?.data?.data ?? null;
-        return found?.name?.first || found?.name?.last ? found : null;
-      },
-      staleTime: 5 * 60 * 1000,
-      enabled: Boolean(contactsByNumber),
-    })),
-  });
-
-  const contactsWithLookups = useMemo(() => {
-    const merged: Record<string, any> = { ...(contactsByNumber || {}) };
-    unmatchedNumbers.forEach((number, i) => {
-      const found: any = contactInfoResults[i]?.data;
-      if (!found) return;
-      merged[number] = {
-        id: found?._id || found?.id,
-        first_name: found?.name?.first || '',
-        last_name: found?.name?.last || '',
-        name: `${found?.name?.first || ''} ${found?.name?.last || ''}`.trim(),
-      };
-    });
-    return merged;
-  }, [contactsByNumber, unmatchedNumbers, contactInfoResults.map((r) => r.dataUpdatedAt).join()]);
-
   const rows = useMemo(() => {
     const fetched =
       data?.pages.flatMap((page: any) => page?.data?.data?.result?.rows || []) || ([] as any[]);
@@ -603,37 +533,10 @@ const CallListColumn = ({
        right already renders. */
     const mapped = flat
       .map((raw: any, index: number) => {
-        const row = toCallRow(raw, contactsWithLookups, resolveName, timeZone);
+        const row = toCallRow(raw, contactsByNumber || {}, resolveName, timeZone);
         /* Two groups can share every field the id is built from. A positional
            suffix keeps React keys unique so neither row disappears. */
         return { ...row, id: `${row.id}#${index}` };
-      })
-      .map((row, _i, all) => {
-        // Name the other legs of a merged call on its conference row.
-        if (row.detail !== 'Merged call') return row;
-        const key = conferenceKey(row.raw);
-        // The row's own party: the number this leg first dialled, once the CDR writer records it.
-        const own = String(row.raw?.display_caller_number || '').trim();
-        const ownParty =
-          digitsOf(own).length >= 7
-            ? (() => {
-                const c = findContact(contactsWithLookups, own);
-                return (c?.name || `${c?.first_name || ''} ${c?.last_name || ''}`.trim() || own) as string;
-              })()
-            : resolveName?.(own) && resolveName(own) !== own && own !== String(row.raw?.caller_id_number || '')
-              ? resolveName(own)
-              : '';
-        const parties = Array.from(
-          new Set(
-            [
-              ownParty,
-              ...all
-                .filter((o) => o !== row && key && conferenceKey(o.raw) === key)
-                .map((o) => (o.name && o.name !== 'Unknown Contact' ? o.name : o.number)),
-            ].filter(Boolean),
-          ),
-        );
-        return parties.length ? { ...row, detail: `With ${parties.join(', ')}` } : row;
       })
       .sort((a, b) => sortStamp(b.raw) - sortStamp(a.raw));
 
@@ -647,7 +550,7 @@ const CallListColumn = ({
     );
   }, [
     data,
-    contactsWithLookups,
+    contactsByNumber,
     search,
     filterMissedLocally,
     resolveName,
@@ -865,9 +768,7 @@ const CallListColumn = ({
                         - which is never shortened - ran straight over it. */}
                     <div className="cr-num">
                       <span className="cr-who">
-                        {row.detail ? (
-                          <span className="num">{row.detail}</span>
-                        ) : row.contactId || row.isDirectoryMatch ? (
+                        {row.contactId || row.isDirectoryMatch ? (
                           <NumberWithFlag number={row.number} className="num" />
                         ) : (
                           <span style={{ color: 'var(--ink-4)' }}>Not in contacts</span>

@@ -4,14 +4,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronDown, LayoutDashboard } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronDown, LayoutDashboard, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { handleAlert } from '@/lib/utils';
 import WidgetCard from './widget/WidgetCard';
 import WidgetCreatedDialog from './widget/dialogs/WidgetCreatedDialog';
-import ConfirmDialog from './widget/dialogs/ConfirmDialog';
+import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
 import { createWidget, deleteWidget, listWidgets } from './widget/helpers/api';
-import { buildStarterWidgetConfig, NEW_WIDGET_DEFAULT_TITLE } from './widget/helpers/templates';
+import {
+  buildSampleWidgetConfig,
+  buildStarterWidgetConfig,
+  NEW_WIDGET_DEFAULT_TITLE,
+  SAMPLE_WIDGET_DESCRIPTION,
+  SAMPLE_WIDGET_TITLE,
+} from './widget/helpers/templates';
 import { draftStore } from './widget/helpers/draft-store';
 import type { CustomTool } from './widget/helpers/types';
 
@@ -136,6 +142,18 @@ export default function CaptainWidgets() {
     navigate(`${BUILDER_PATH}/new`);
   };
 
+  const goToSample = () => {
+    draftStore.set({
+      id: null,
+      kind: 'widget',
+      title: SAMPLE_WIDGET_TITLE,
+      description: SAMPLE_WIDGET_DESCRIPTION,
+      assistant_id: null,
+      config: { widget: buildSampleWidgetConfig() },
+    });
+    navigate(`${BUILDER_PATH}/new`);
+  };
+
   // "Add to an Action" on the just-created-widget dialog: hand this widget's
   // design to the create-action wizard as a new "Show widget" action, the same
   // way WidgetSection's "Edit widget" round-trip already does. Ported from
@@ -186,10 +204,16 @@ export default function CaptainWidgets() {
     <div className="flex h-full w-full flex-col gap-5 p-6">
       <div className="flex items-center justify-between gap-3">
         <div className="text-lg font-bold text-gray-950 dark:text-foreground">Widgets</div>
-        <Button type="button" variant="primary" onClick={goToCreate}>
-          <Plus className="size-4" />
-          Custom widget
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" onClick={goToSample}>
+            <Sparkles className="size-4" />
+            Sample widget
+          </Button>
+          <Button type="button" variant="primary" onClick={goToCreate}>
+            <Plus className="size-4" />
+            Custom widget
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
@@ -231,10 +255,16 @@ export default function CaptainWidgets() {
               Widgets are interactive cards — forms, buttons, prompts — that your assistant can show to a
               customer mid-conversation.
             </p>
-            <Button variant="primary" onClick={goToCreate}>
-              <Plus className="size-4" />
-              Create a widget
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button variant="outline" onClick={goToSample}>
+                <Sparkles className="size-4" />
+                Start from a sample
+              </Button>
+              <Button variant="primary" onClick={goToCreate}>
+                <Plus className="size-4" />
+                Create a widget
+              </Button>
+            </div>
           </div>
         ) : filtered.length ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -285,13 +315,11 @@ export default function CaptainWidgets() {
 
       <WidgetCreatedDialog open={createdOpen} onOpenChange={setCreatedOpen} onAddToAction={handleAddToAction} />
 
-      <ConfirmDialog
+      <DeleteConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
-        title="Delete this widget?"
-        description={pendingDelete ? `"${pendingDelete.title}" will be permanently removed.` : ''}
-        confirmLabel="Delete"
-        destructive
+        itemLabel="widget"
+        itemName={pendingDelete?.title}
         onConfirm={confirmDelete}
       />
     </div>

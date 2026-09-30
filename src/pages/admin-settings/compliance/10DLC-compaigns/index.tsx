@@ -1,6 +1,4 @@
 import TableManager from '@/components/custom/table-manager';
-import ProviderSwitch, { useComplianceProvider } from '../twilio-10dlc/provider-switch';
-import TwilioCampaignsPanel from '../twilio-10dlc/twilio-campaigns-panel';
 import { Input } from '@/components/ui/input';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -19,8 +17,6 @@ const DLCCampaigns = () => {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState<string>('');
-  // Your numbers (registry, sms-api) vs Twilio (inbox-api) -- see ../twilio-10dlc.
-  const [provider, setProvider] = useComplianceProvider();
   const [drawerState, setDrawerState] = useState({
     create10DLCCamapign: false,
   });
@@ -151,9 +147,6 @@ const DLCCampaigns = () => {
           <div className="flex flex-col sm:flex-row items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
             <div>
               <p className="text-gray-900 font-semibold text-lg">10DLC Campaigns</p>
-              <div className="my-1.5">
-                <ProviderSwitch value={provider} onChange={setProvider} />
-              </div>
               <p className="text-gray-500 text-xs">
                 What each registered brand is allowed to text about, and the numbers attached to it.
               </p>
@@ -171,8 +164,7 @@ const DLCCampaigns = () => {
                 }}
                 Icon={<SearchLine className=" text-gray-700" />}
               />
-              {provider === 'numbers' && <CustomSelect />}
-              {provider === 'numbers' && (
+              <CustomSelect />
               <Button
                 className="min-h-9"
                 variant={'outline'}
@@ -180,13 +172,9 @@ const DLCCampaigns = () => {
               >
                 Create 10DLC Campaign
               </Button>
-              )}
             </div>
           </div>
           <div className="px-3 w-full flex flex-col gap-2">
-            {provider === 'twilio' ? (
-              <TwilioCampaignsPanel search={search} />
-            ) : (
             <TableManager
               {...{
                 fetcherKey: 'campaign10DLCList',
@@ -197,7 +185,6 @@ const DLCCampaigns = () => {
                 descriptionEmptyTable: 'Create campaign to see data here',
               }}
             />
-            )}
           </div>
         </div>
       </section>

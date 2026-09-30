@@ -28,9 +28,9 @@ export const login = (data: any) => {
   });
 };
 export const googleLogin = (data: any) => {
-  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP are expected 404s the page handles itself
-     (get-started continues signup; login asks them to sign up). Do not toast
-     the server message — especially "No account yet - let's set one up." */
+  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP / SIGNUP_PAYMENT_INCOMPLETE are expected
+     answers the page handles itself (continue signup, ask them to sign up,
+     or resume unpaid payment). Do not toast the server message. */
   return apiClient({
     method: routes.GOOGLE_LOGIN.METHOD,
     url: routes.GOOGLE_LOGIN.URL,
@@ -271,6 +271,8 @@ export const getSignupStatus = (token: string) =>
   apiClient({ method: routes.SIGNUP_STATUS.METHOD, url: routes.SIGNUP_STATUS.URL, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 export const retrySignupProvision = (token: string) =>
   apiClient({ method: routes.SIGNUP_PROVISION_RETRY.METHOD, url: routes.SIGNUP_PROVISION_RETRY.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+export const resendSignupCredentials = (token: string) =>
+  apiClient({ method: routes.SIGNUP_RESEND_CREDENTIALS.METHOD, url: routes.SIGNUP_RESEND_CREDENTIALS.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 
 /* Which numbers the signed-in person may block a caller on. */
 export const getBlockReach = () =>
@@ -3630,15 +3632,6 @@ export const updateCallRecap = (data: {
   });
 };
 
-export const getAiQualityReport = (data: { date_from: string; date_to: string }) => {
-  return apiClient({
-    method: routes.AI_QUALITY_REPORT.METHOD,
-    url: routes.AI_QUALITY_REPORT.URL,
-    data,
-    hideToastOnError: true,
-  } as CustomAxiosRequestConfig);
-};
-
 export const getUploadPdfUrl = (data?: object) => {
   return apiClient({
     baseURL: getAIPortalBaseURL(),
@@ -4005,7 +3998,6 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
   });
 };
 
-
 export const getNumbersCount = (data?: any) => {
   return apiClient({
     method: routes.GET_NUMBERS_COUNT.METHOD,
@@ -4183,35 +4175,3 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
-
-export const getSmsTemplateList = (data?: any) => {
-  return apiClient({
-    method: routes.SMS_TEMPLATE_LIST.METHOD,
-    url: routes.SMS_TEMPLATE_LIST.URL,
-    data,
-  });
-};
-
-export const createSmsTemplate = (data: any) => {
-  return apiClient({
-    method: routes.SMS_TEMPLATE_CREATE.METHOD,
-    url: routes.SMS_TEMPLATE_CREATE.URL,
-    data,
-  });
-};
-
-export const updateSmsTemplate = (data: any) => {
-  return apiClient({
-    method: routes.SMS_TEMPLATE_UPDATE.METHOD,
-    url: routes.SMS_TEMPLATE_UPDATE.URL,
-    data,
-  });
-};
-
-export const deleteSmsTemplate = (data: { id: string }) => {
-  return apiClient({
-    method: routes.SMS_TEMPLATE_DELETE.METHOD,
-    url: routes.SMS_TEMPLATE_DELETE.URL,
-    data,
-  });
-};

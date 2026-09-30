@@ -370,7 +370,7 @@ const CompanyEmergencyAddress = () => {
         <SectionHeading
           icon={<MapPinIcon className="h-[18px] w-[18px]" />}
           title="Emergency address (E911)"
-          description="Street address and callback number for emergency responders."
+          description="The street address emergency responders would be sent to, and the number they would call back on."
         />
       </div>
 
@@ -388,8 +388,12 @@ const CompanyEmergencyAddress = () => {
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
         <p className="text-xs text-gray-800">
-          <span className="font-semibold text-gray-900">Recorded only.</span> 911 and 999 calls do
-          not use it. Keep another phone available for emergencies.
+          <span className="font-semibold text-gray-900">
+            This address is recorded here only.
+          </span>{' '}
+          A 999 or 911 call does not use it, and responders are not sent it — so keep a normal
+          phone or a mobile available for emergencies. In the US, saving this does not make the
+          account compliant with Kari&apos;s Law or the RAY BAUM&apos;S Act.
         </p>
       </div>
 
@@ -415,7 +419,7 @@ const CompanyEmergencyAddress = () => {
             <p className="text-sm font-semibold text-gray-900">Emergency address</p>
             <p className="text-xs text-gray-500">
               {hasSavedAddress && savedAt
-                ? `Last saved ${savedAt.toLocaleString()}`
+                ? `Last saved ${savedAt.toLocaleString()} - recorded only, not routed`
                 : 'Nothing saved yet'}
             </p>
           </div>
@@ -550,6 +554,21 @@ const CompanyEmergencyAddress = () => {
                 {...register('callback_number')}
               />
             </div>
+            <div className="flex w-full items-end md:w-1/2">
+              <p className="text-xs text-gray-500">
+                The number responders would ring if the emergency call drops. Today nothing dials it
+                automatically - it is stored for your records and for whoever you hand this address
+                to.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+            <p className="text-xs font-medium text-amber-900">
+              A PO box will be rejected. Emergency responders need a street address they can drive
+              to, so a mailbox is not accepted here - this matches what carriers and other providers
+              require.
+            </p>
           </div>
 
           <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
@@ -564,7 +583,8 @@ const CompanyEmergencyAddress = () => {
               htmlFor="emergency-address-acknowledgement"
               className="cursor-pointer items-start text-xs font-medium leading-5 text-gray-800"
             >
-              I understand this address does not route emergency calls.
+              I understand this address is only written down. It does not route emergency calls and
+              it is not sent to emergency responders.
             </Label>
           </div>
 

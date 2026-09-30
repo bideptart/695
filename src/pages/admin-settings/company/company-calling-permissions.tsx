@@ -233,7 +233,7 @@ const buildPermissionsPayload = (form: PermissionsForm) => ({
    nothing changes for a company that never opens this. A restriction only
    exists once somebody sets one. */
 const INTERNATIONAL_ACTIVE_NOTE =
-  'Refused by the switch itself. No list chosen means every country is allowed.';
+  'Refused by the switch itself, so a desk phone cannot get around it. With no list chosen, every country is allowed.';
 
 /**
  * A per-setting honesty badge. `enforced` is only ever passed `true` once
@@ -360,7 +360,10 @@ const CountryChooser = ({
       </div>
 
       {isPlanLimited ? (
-        <p className="text-xs text-gray-500">Limited to the countries your plan covers.</p>
+        <p className="text-xs text-gray-500">
+          This list is the set of countries your plan covers. To call somewhere that is not on it,
+          your plan has to change first.
+        </p>
       ) : null}
 
       <div className="max-h-[280px] overflow-y-auto rounded-lg border border-gray-200 bg-white">
@@ -392,9 +395,9 @@ const CountryChooser = ({
 
       {!homeCountry ? (
         <p className="text-xs text-amber-700">
-          Your country was not detected. Tick{' '}
-          {homeCountryName === 'your country' ? 'your own country' : homeCountryName} before you
-          save.
+          We could not work out which country your company is in, so nothing has been ticked for
+          you. Tick {homeCountryName === 'your country' ? 'your own country' : homeCountryName}{' '}
+          yourself before you save, or calls at home could be treated as calls abroad.
         </p>
       ) : null}
     </div>
@@ -570,7 +573,7 @@ const CompanyCallingPermissions = () => {
         <SectionHeading
           icon={<Globe2 className="h-[18px] w-[18px]" />}
           title="Calling permissions"
-          description="Countries your team can call, caller ID and call transfers."
+          description="Which countries your team can phone, which number they show when they call out, and where they may send a call once it is connected."
         />
       </div>
 
@@ -586,7 +589,12 @@ const CompanyCallingPermissions = () => {
             </div>
             <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
               <p className="text-xs font-semibold text-amber-900">
-                Every country is allowed until you pick a list.
+                These are fraud controls, not conveniences
+              </p>
+              <p className="text-xs text-amber-800">
+                Each one turns a call you already pay for into a second leg you also pay for.
+                Transfers start off; calls abroad do not — until you pick a list, every country is
+                allowed. That is the one worth setting today.
               </p>
             </div>
           </div>
@@ -596,7 +604,20 @@ const CompanyCallingPermissions = () => {
               <p className="text-sm font-semibold text-gray-900">
                 We could not load the saved permissions
               </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+              <p className="text-xs text-gray-500">
+                What you see below are the built-in defaults, not your saved values, so
+                saving is switched off until they load. Nothing has been changed or lost.
+                Reload the page.
+              </p>
+            </div>
+          )}
+
+          {!companyDefaultTemplate && !isError && (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
+              <p className="text-sm font-semibold text-gray-900">No permissions saved yet</p>
+              <p className="text-xs text-gray-500">
+                Nothing has been set for your company yet. Choose what you want below and save.
+              </p>
             </div>
           )}
 
@@ -607,13 +628,13 @@ const CompanyCallingPermissions = () => {
           <SettingCard
             icon={<Globe2 className="h-5 w-5" />}
             title="Calling other countries"
-            description="Which countries your team can phone."
+            description="Which countries your team can phone. Calls abroad are where a stolen password turns into a real bill."
             enforced
             enforcementNote={INTERNATIONAL_ACTIVE_NOTE}
           >
             <SettingRow
               label="Only allow calls to the countries chosen below"
-              description="Off: any country. On: only the ticked ones."
+              description="Off, any country can be called — how your account works today. On, only the countries you tick."
               control={
                 <Checkbox
                   checked={form.international_restricted}
@@ -631,7 +652,7 @@ const CompanyCallingPermissions = () => {
             {form.international_restricted ? (
               <SettingRow
                 label="Countries your team can call"
-                description="Unticked countries are refused."
+                description="Tick the countries you phone. Anything unticked is refused by the switch."
               >
                 <CountryChooser
                   options={countryOptions}
@@ -646,16 +667,22 @@ const CompanyCallingPermissions = () => {
               </SettingRow>
             ) : null}
 
+            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+              This is the company's answer, and it is the ceiling: a single person can be refused a
+              country you allow here, on their own record under People, but nobody can be given a
+              country this list leaves out. Calls to your own country, internal extensions and
+              emergency numbers are never affected by any of it.
+            </p>
           </SettingCard>
 
           <SettingCard
             icon={<PhoneOutgoing className="h-5 w-5" />}
             title="Outbound caller ID"
-            description="Number shown when a team member dials out."
+            description="Which number the person being called sees when a team member dials out."
           >
             <PermissionRow
               label="Allow team members to use the office number or group numbers for which they are a member as caller ID"
-              description="Show the office or group number instead of their own."
+              description="Someone can show the main office number, or a group's number, instead of their own line."
               checked={form.allow_office_or_group_caller_id}
               onCheckedChange={(checked) =>
                 updateForm({ allow_office_or_group_caller_id: checked })
@@ -665,22 +692,26 @@ const CompanyCallingPermissions = () => {
             />
             <PermissionRow
               label="Allow team members to hide their caller ID. Calls from them will appear as 'unknown'."
-              description="The person called sees no number."
+              description="The person called sees no number. Anyone can dial *67 to hide one call, or *82 to show it, whichever way this is set."
               checked={form.allow_hidden_caller_id}
               onCheckedChange={(checked) => updateForm({ allow_hidden_caller_id: checked })}
               enforced={false}
-              enforcementNote="Not active yet — your number still shows."
+              enforcementNote="Not active yet — your number still shows. *67 withholds it for one call, where the carrier allows."
             />
+            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+              How the pair works: if neither of these two is on, a team member with more than one
+              line can only ever call out from their own primary number.
+            </p>
           </SettingCard>
 
           <SettingCard
             icon={<ArrowRightLeft className="h-5 w-5" />}
             title="Transferring a call outside the company"
-            description="Send a live call to an outside number."
+            description="Whether a live call may be sent to a number that is not yours, and whether it may leave the country."
           >
             <PermissionRow
               label="Allow team members to transfer calls outside of the company"
-              description="Hand a live call to any outside number."
+              description="Hand a live call to any outside number, not just a colleague or queue."
               checked={form.allow_external_transfer}
               onCheckedChange={setExternalTransfer}
               enforced
@@ -688,13 +719,13 @@ const CompanyCallingPermissions = () => {
             />
             <PermissionRow
               label="Allow transfers to international numbers"
-              description="Also allow numbers abroad."
+              description="Extends the above to numbers abroad, where toll fraud usually lands."
               checked={form.allow_international_transfer}
               onCheckedChange={(checked) => updateForm({ allow_international_transfer: checked })}
               enforced
               enforcementNote="Active. Off stops transfers to other countries."
               disabled={!form.allow_external_transfer}
-              disabledNote="Allow external transfers first."
+              disabledNote="Locked off: external transfers are not allowed at all. Allow those first."
               isChild
             />
           </SettingCard>
@@ -702,11 +733,11 @@ const CompanyCallingPermissions = () => {
           <SettingCard
             icon={<PhoneForwarded className="h-5 w-5" />}
             title="Transferring a call your team made"
-            description="Send an outbound call on to another outside number."
+            description="Whether a call your team dialled out may then be sent on to another outside number."
           >
             <PermissionRow
               label="Allow transferring an outbound call to an external number"
-              description="You pay for both legs. Leave off unless needed."
+              description="Your team calls out, then hands that call to a third outside number. You pay for both legs, and neither party works for you. Leave it off unless a team needs it."
               checked={form.allow_outbound_call_external_transfer}
               onCheckedChange={(checked) =>
                 updateForm({ allow_outbound_call_external_transfer: checked })
@@ -719,20 +750,20 @@ const CompanyCallingPermissions = () => {
           <SettingCard
             icon={<ShieldAlert className="h-5 w-5" />}
             title="Sending a caller out of a phone menu"
-            description="Let a menu key reach an outside number."
+            description="Whether a menu key can pass a caller to a number outside your company."
           >
             <PermissionRow
               label="Let a menu key forward to an outside number"
-              description="You are billed for both legs."
+              description="A caller presses a key and reaches a number outside your company. You are billed for both halves."
               checked={form.allow_ivr_external_forwarding}
               onCheckedChange={(checked) => setIvrExternalForwarding(checked)}
               enforced
-              enforcementNote="Active. Off blocks every menu key, existing menus included."
+              enforcementNote="Active. Off means no menu key reaches an outside number, existing menus included: the call switch refuses it."
             />
             <PermissionRow
               isChild
               label="Only to numbers in your own country"
-              description="On keeps a menu from dialling abroad."
+              description="Calls abroad are the expensive ones. On keeps a menu from dialling out of the country."
               checked={form.ivr_external_forwarding_domestic_only}
               disabled={!form.allow_ivr_external_forwarding}
               disabledNote="Turn the setting above on first."
@@ -740,11 +771,14 @@ const CompanyCallingPermissions = () => {
                 updateForm({ ivr_external_forwarding_domestic_only: checked })
               }
               enforced
-              enforcementNote="Active. Menu keys cannot reach numbers abroad."
+              enforcementNote="Active. A menu key cannot reach a number outside your country: the call switch refuses it."
             />
           </SettingCard>
 
           <div className="cs-savebar">
+            <p className="text-xs text-gray-500">
+              Saved for your whole company. Your other settings are not affected.
+            </p>
             <SectionActions>
               <Button
                 type="button"

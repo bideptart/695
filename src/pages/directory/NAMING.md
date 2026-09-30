@@ -16,7 +16,6 @@ Decided 2026-08-23. Add a row here **before** shipping a label for a new concept
 | Someone outside the org                              | **Contact**         | Lead                                  | `/api/contact/list`, `/api/contact/upsert`                              | `_id`                                   | `Contact`    |
 | The tenant — it is the default Location's record     | **Company**         | Account, Organisation                           | `company_info` on the auth user                                         | `company_info.uuid`                     | `Company`    |
 | The area holding all of the above                     | **Directory**       | Contacts (as an area name)                      | —                                                                       | —                                       | —            |
-| What a per-seat plan is priced and counted in        | **Seat**            | User (as a billing unit), Licence / License     | —                                                                       | `licenses`, `min_seats`                 | —            |
 
 ## Rules
 
@@ -34,9 +33,6 @@ Decided 2026-08-23. Add a row here **before** shipping a label for a new concept
    Admin.
 
 ## Known drift, not yet renamed
-
-- `License` → `Seat` (decided 2026-09-24): the Add People screen still says "based on available
-  licenses". Pricing, the plan comparison and the billing plan view already say seat.
 
 These still use a retired word in a **user-visible label** and are safe to change — none
 of them touches a request body:

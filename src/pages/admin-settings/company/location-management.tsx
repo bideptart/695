@@ -41,6 +41,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Globe2,
   Loader2,
   MapPin,
   SlidersHorizontal,
@@ -553,7 +554,7 @@ const LocationManagement = () => {
         text:
           moved === total
             ? `Timezone set on ${moved} ${moved === 1 ? 'location' : 'locations'}.`
-            : `${moved} of ${total} locations were changed. The rest were refused.`,
+            : `${moved} of ${total} locations were changed. The rest were not accepted by the server and are unchanged.`,
         type: moved === total ? 'success' : 'error',
       });
     },
@@ -618,14 +619,14 @@ const LocationManagement = () => {
         text: result.preview_only
           ? `Nothing was changed. ${failed} update${failed === 1 ? '' : 's'} require review before this command can run.`
           : failed
-          ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review.`
-          : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}.`,
+          ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review the selected offices.`
+          : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}. Every change is versioned and audited.`,
         type: failed ? 'error' : 'success',
       });
     },
     onError: () => {
       handleAlert({
-        text: 'Could not complete the bulk update.',
+        text: 'The bulk office-policy command could not be completed. No successful result was reported.',
         type: 'error',
       });
     },
@@ -649,7 +650,7 @@ const LocationManagement = () => {
     <AdminPage
       section="Company"
       title="Location management"
-      description="Every location, side by side."
+      description="Every location your company works from, side by side — so you can compare them without opening each one."
       actions={
         <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}>
           <Download className="h-3.5 w-3.5" />
@@ -724,14 +725,66 @@ const LocationManagement = () => {
       }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+        <SettingCard
+          title="What this table is telling you"
+          description="Two of these columns are worked out rather than stored, so it is worth knowing where the numbers come from."
+          icon={<Globe2 className="h-4 w-4" />}
+          note={
+            <>
+              &ldquo;Right now&rdquo; uses a location&rsquo;s own opening hours when it has them
+              (the Hours column), otherwise your company opening hours (
+              {describeWeeklyHours(companyHours)}), plus your company holidays, all read on that
+              location&rsquo;s own clock. A call to a number at a closed location is sent where that
+              number, queue or menu sends closed-hours calls once the router update is live.
+            </>
+          }
+        >
+          <SettingRow
+            label="Right now"
+            /* THIS SENTENCE USED TO BE UNTRUE, and it is the screen's own claim
+               about its own column. It said opening hours are "judged on the
+               location's timezone rather than yours". The switch never reads
+               `sites.timezone`: `dialplan_service.py` selects from `sites` twice
+               (line 523 for caller ID, line 1809 for tenant ownership) and
+               neither takes the timezone. The only clock a call is judged on is
+               `regional.timezone.value` inside the operational-hours node the
+               switch was handed — the person's own copy, taken once when they
+               were assigned. Measured on 181, 20 Sep 2026: of 146 people with a
+               location, 131 carry a clock, 127 of those match their location, 4
+               do not, and 15 carry none at all and are judged on UTC.
+
+               The preview below IS judged on the location's zone, which is why
+               the row can still say "right now" honestly — it is this screen's
+               own calculation, not the switch's. */
+            description="The preview below uses each location's own timezone. A real call does not: a person is judged on the clock copied onto them when they were assigned, so changing a location later does not move anybody already in it, and a person who was never given one is judged on UTC."
+            control={
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                <Clock className="h-3.5 w-3.5 text-gray-400" />
+                {describeWeeklyHours(companyHours)}
+              </span>
+            }
+          />
+          <SettingRow
+            label="To complete"
+            description="Address, city, country and timezone are what a location needs before people and numbers can safely be put in it. Filter to “Needs attention” to see only the locations missing something."
+            control={
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                <AlertTriangle className="h-3.5 w-3.5 text-gray-400" />
+                {attentionCount} of {rows.length}
+              </span>
+            }
+          />
+        </SettingCard>
+
         {canEdit ? (
           <SettingCard
             title="Change several locations at once"
-            description="Tick locations in the table, then apply a change."
+            description="Tick the locations in the table, then set the one thing that changes behaviour for everybody there."
             icon={<Clock className="h-4 w-4" />}
           >
             <SettingRow
               label="Timezone"
+              description="Assigning somebody to a location fills in their working-hours timezone from it, so a branch with no timezone hands its people the account default. Only the zones belonging to the selected locations' countries are offered — picking one automatically would move a branch to the wrong clock in every country that has more than one."
             >
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[260px]">
@@ -793,7 +846,7 @@ const LocationManagement = () => {
             </SettingRow>
             <SettingRow
               label="Phone and AI policy"
-              description="Enabling AI also enables transcription."
+              description="Apply one versioned office rule to every selected location in a single command. Enabling AI also enables transcription; disabling transcription also disables AI. Company locks are never bypassed."
             >
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[220px]">
@@ -854,7 +907,8 @@ const LocationManagement = () => {
                   </span>
                 ) : (
                   <span className="max-w-[360px] text-xs text-gray-500">
-                    Changes apply immediately.
+                    Changes apply immediately and appear in each office&rsquo;s history with one shared
+                    correlation ID.
                   </span>
                 )}
               </div>

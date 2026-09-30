@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 //@ts-nocheck
 import CustomAvatar from '@/components/custom/custom-avatar';
-import AlertConfirm from '@/components/custom/alert-confirm';
 import GroupedAvatar from '@/components/custom/grouped-avatar';
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
@@ -60,8 +59,9 @@ import {
   Video,
   Play,
 } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { Checkbox } from '@/components/ui/checkbox';
-import EmojiPicker, { Theme } from 'emoji-picker-react';
+import EmojiPicker from 'emoji-picker-react';
 import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill';
 import useDebounce from '@/hooks/use-debounce';
 import { useMessengerUsers } from '../hooks/use-messenger-users';
@@ -98,8 +98,11 @@ import ScheduleEventModal from '@/pages/video-meetings/Calender/Modal/ScheduleEv
 import { SCHEDULEMEETING } from '@/pages/video-meetings/Calender/constants';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import AiAssist from '../content/ai-assist';
+import AiWriting from '@/components/custom/ai-writing';
+import AiConversationInsights from '@/components/custom/ai-conversation-insights';
+import AiReplySuggestions from '@/components/custom/ai-reply-suggestions';
+import AiInlineReplySuggestions from '@/components/custom/ai-inline-reply-suggestions';
 import { AI_SETTINGS_TYPES } from '../constants';
-import { useIsDarkTheme } from '@/hooks/use-is-dark-theme';
 
 // const MESSAGE_LIMIT = 30;
 const PAGINATION_DEBOUNCE_MS = 500;
@@ -823,8 +826,9 @@ export const Messages = ({
           messageContainerRef.current.scrollTop = 150;
         }
       }}
-      className={`chatInnerSec relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex-1 ${isAgentChat ? 'bg-ucass-gray' : 'bg-gray-100 dark:bg-muted'} ${shouldConstrainHeight ? 'max-h-[calc(100vh-300px)]' : ''
-        }`}
+      className={`chatInnerSec msgr-canvas relative w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex-1 ${isAgentChat ? 'bg-ucass-gray' : 'bg-gray-100'} ${
+        shouldConstrainHeight ? 'max-h-[calc(100vh-300px)]' : ''
+      }`}
       style={{ overflowAnchor: 'auto' }}
     >
       {isFetchingTopMessages ? (
@@ -838,7 +842,7 @@ export const Messages = ({
       ) : null}
 
       <div
-        className={`w-full relative flex flex-col ${isAgentChat ? 'gap-4 px-6 py-5' : 'gap-1 p-4'}`}
+        className={`msgr-canvas-inner w-full relative flex flex-col ${isAgentChat ? 'gap-4 px-6 py-5' : 'gap-1 p-4'}`}
         style={{ overflowAnchor: 'auto' }}
       >
         {displayMessages.map((message: any, index: number, arr: any[]) => {
@@ -871,8 +875,8 @@ export const Messages = ({
           return (
             <div className="w-full flex flex-col" key={messageId || `msg-${index}`}>
               {showDateSeparator && currentDate.isValid() ? (
-                <div className="flex items-center justify-center my-4 mx-auto w-[25%]">
-                  <p className="bg-gray-200 dark:bg-muted rounded-full px-4 text-xs py-1">
+                <div className="msgr-date-divider flex items-center justify-center my-4 mx-auto w-[25%]">
+                  <p className="msgr-date-pill bg-gray-200 rounded-full px-4 text-xs py-1">
                     {currentDate.isSame(moment(), 'day')
                       ? 'Today'
                       : currentDate.isSame(moment().subtract(1, 'day'), 'day')
@@ -886,13 +890,13 @@ export const Messages = ({
                 className={cn(
                   'w-full flex items-start gap-2 rounded-md transition-colors duration-150',
                   isSelectionMode &&
-                  canSelectMessage &&
-                  !isSelected &&
-                  'cursor-pointer hover:bg-ucass-active-bg/60',
+                    canSelectMessage &&
+                    !isSelected &&
+                    'cursor-pointer hover:bg-ucass-active-bg/60',
                   isSelectionMode &&
-                  canSelectMessage &&
-                  isSelected &&
-                  'cursor-pointer bg-ucass-active-bg hover:bg-ucass-primary-200',
+                    canSelectMessage &&
+                    isSelected &&
+                    'cursor-pointer bg-ucass-active-bg hover:bg-ucass-primary-200',
                 )}
                 onClick={() => {
                   if (isSelectionMode && canSelectMessage) {
@@ -933,7 +937,7 @@ export const Messages = ({
         })}
 
         {!displayMessages.length ? (
-          <div className="w-full py-10 flex items-center justify-center text-sm text-gray-500 dark:text-muted-foreground">
+          <div className="w-full py-10 flex items-center justify-center text-sm text-gray-500">
             No messages found
           </div>
         ) : null}
@@ -947,10 +951,11 @@ export const Messages = ({
                 setHasNewBottomMessage(false);
                 setShowGoToLatestMessage(false);
               }}
-              className={`pointer-events-auto cursor-pointer w-10 h-10 rounded-full shadow-md flex items-center justify-center transition-all ${hasNewBottomMessage
+              className={`pointer-events-auto cursor-pointer w-10 h-10 rounded-full shadow-md flex items-center justify-center transition-all ${
+                hasNewBottomMessage
                   ? 'bg-ucass-active text-white animate-bounce'
                   : 'bg-ucass-active-bg text-ucass-active hover:text-white hover:bg-ucass-active'
-                }`}
+              }`}
               aria-label="Go to latest message"
               title="Go to latest message"
             >
@@ -1024,8 +1029,36 @@ export const ChatHeader = ({
     socketEventsManager,
     meetWindows,
     meetingAcceptingChatId,
+    messageList,
     // handleMeetInitiate
   } = useSocketEvents();
+
+  /* Flattened, sender-resolved transcript for AI Conversation Insights. Built
+     from the same messageList the rest of this header already reads, so it
+     always reflects what's actually loaded - no separate fetch. */
+  const conversationInsightMessages = useMemo(() => {
+    const chatMessages = (Array.isArray(messageList) ? messageList : []).find(
+      (chatItem: any) => chatItem?.chatId === currentChat?.chatId,
+    )?.messages;
+    return (Array.isArray(chatMessages) ? chatMessages : [])
+      .filter(
+        (item: any) =>
+          !item?.isDeleted && item?.messageType !== 'prompt' && item?.messageType !== 'meet',
+      )
+      .map((item: any) => {
+        const text = getMessagePreviewText(item?.message || '').trim();
+        if (!text) return null;
+        const senderId = item?.senderId;
+        const sender =
+          senderId === user?.uuid
+            ? 'You'
+            : (Array.isArray(currentChat?.users) ? currentChat.users : []).find(
+                (chatUser: any) => chatUser?.uuid === senderId,
+              )?.name || 'Someone';
+        return { sender, text };
+      })
+      .filter(Boolean);
+  }, [messageList, currentChat?.chatId, currentChat?.users, user?.uuid]);
 
   const handleEndChat = () => {
     if (socketEventsManager && currentChat?.chatId) {
@@ -1103,23 +1136,23 @@ export const ChatHeader = ({
     ? teamDescription
     : isGroupChat
       ? teamDescription ||
-      (() => {
-        const rawUsers = Array.isArray(currentChat?.users) ? currentChat.users : [];
-        const count =
-          currentChat?.groupType === 'MEETING'
-            ? rawUsers.filter((u: any) => !u?.isGuest || u?.callStatus === 'joined').length
-            : rawUsers.length;
-        return `${count} ${count === 1 ? 'member' : 'members'}`;
-      })()
+        (() => {
+          const rawUsers = Array.isArray(currentChat?.users) ? currentChat.users : [];
+          const count =
+            currentChat?.groupType === 'MEETING'
+              ? rawUsers.filter((u: any) => !u?.isGuest || u?.callStatus === 'joined').length
+              : rawUsers.length;
+          return `${count} ${count === 1 ? 'member' : 'members'}`;
+        })()
       : isOwnChat
         ? 'Personal notes'
         : otherUserData?.email ||
-        (isOtherUserOnCall ? 'On call' : '') ||
-        ((Array.isArray(usersOnlineStatus) ? usersOnlineStatus : []).find(
-          (status: any) => `${status?.userId}` === `${otherUserData?.extension}`,
-        )?.online
-          ? 'Online'
-          : 'Offline');
+          (isOtherUserOnCall ? 'On call' : '') ||
+          ((Array.isArray(usersOnlineStatus) ? usersOnlineStatus : []).find(
+            (status: any) => `${status?.userId}` === `${otherUserData?.extension}`,
+          )?.online
+            ? 'Online'
+            : 'Offline');
 
   console.log(subtitle, 'subtitle');
 
@@ -1213,66 +1246,66 @@ export const ChatHeader = ({
   const btnArr = (
     !chatFeatures.canUseSidebarActions
       ? [
-        // {
-        //   icon: <Pin className="w-4 h-4" />,
-        //   onClick: () => onOpenSidebarMode(activeSidebarMode === 'pinned' ? null : 'pinned'),
-        //   type: 'pinned',
-        //   tooltip: 'Pinned Messages',
-        // },
-        // {
-        //   icon: <EyeLine className="w-4 h-4" />,
-        //   onClick: () =>
-        //     onOpenSidebarMode(activeSidebarMode === 'description' ? null : 'description'),
-        //   type: 'description',
-        //   tooltip: 'Info',
-        // },
-        // canDeleteCurrentChat && {
-        //   icon: <Trash2 className="w-4 h-4 text-red-500" />,
-        //   onClick: () => setShowDeleteDialog(true),
-        //   type: 'delete-chat',
-        //   tooltip: deleteActionLabel,
-        // },
-      ]
+          // {
+          //   icon: <Pin className="w-4 h-4" />,
+          //   onClick: () => onOpenSidebarMode(activeSidebarMode === 'pinned' ? null : 'pinned'),
+          //   type: 'pinned',
+          //   tooltip: 'Pinned Messages',
+          // },
+          // {
+          //   icon: <EyeLine className="w-4 h-4" />,
+          //   onClick: () =>
+          //     onOpenSidebarMode(activeSidebarMode === 'description' ? null : 'description'),
+          //   type: 'description',
+          //   tooltip: 'Info',
+          // },
+          // canDeleteCurrentChat && {
+          //   icon: <Trash2 className="w-4 h-4 text-red-500" />,
+          //   onClick: () => setShowDeleteDialog(true),
+          //   type: 'delete-chat',
+          //   tooltip: deleteActionLabel,
+          // },
+        ]
       : [
-        {
-          icon: <FileText className="w-4 h-4" />,
-          onClick: () => onOpenSidebarMode(activeSidebarMode === 'files' ? null : 'files'),
-          type: 'files',
-          tooltip: 'Files',
-        },
-        {
-          icon: <Pin className="w-4 h-4" />,
-          onClick: () => onOpenSidebarMode(activeSidebarMode === 'pinned' ? null : 'pinned'),
-          type: 'pinned',
-          tooltip: 'Pinned Messages',
-        },
-        {
-          icon: <NotebookPenIcon className="w-4 h-4" />,
-          onClick: () => onOpenSidebarMode(activeSidebarMode === 'notes' ? null : 'notes'),
-          type: 'notes',
-          tooltip: 'Open Notes',
-        },
-        {
-          icon: <Folder className="w-4 h-4" />,
-          onClick: () => onOpenSidebarMode(activeSidebarMode === 'folders' ? null : 'folders'),
-          type: 'folders',
-          tooltip: 'Open Folders',
-        },
-        {
-          icon: <EyeLine className="w-4 h-4" />,
-          onClick: () =>
-            onOpenSidebarMode(activeSidebarMode === 'description' ? null : 'description'),
-          type: 'description',
-          tooltip: currentChat?.isGroupChat ? 'Team Info' : 'User Info',
-        },
-        isGroupChat &&
-        iamAdmin && {
-          icon: <Trash2 className="w-4 h-4 text-red-500" />,
-          onClick: () => setShowDeleteDialog(true),
-          type: 'delete-team',
-          tooltip: 'Delete Team',
-        },
-      ]
+          {
+            icon: <FileText className="w-4 h-4" />,
+            onClick: () => onOpenSidebarMode(activeSidebarMode === 'files' ? null : 'files'),
+            type: 'files',
+            tooltip: 'Files',
+          },
+          {
+            icon: <Pin className="w-4 h-4" />,
+            onClick: () => onOpenSidebarMode(activeSidebarMode === 'pinned' ? null : 'pinned'),
+            type: 'pinned',
+            tooltip: 'Pinned Messages',
+          },
+          {
+            icon: <NotebookPenIcon className="w-4 h-4" />,
+            onClick: () => onOpenSidebarMode(activeSidebarMode === 'notes' ? null : 'notes'),
+            type: 'notes',
+            tooltip: 'Open Notes',
+          },
+          {
+            icon: <Folder className="w-4 h-4" />,
+            onClick: () => onOpenSidebarMode(activeSidebarMode === 'folders' ? null : 'folders'),
+            type: 'folders',
+            tooltip: 'Open Folders',
+          },
+          {
+            icon: <EyeLine className="w-4 h-4" />,
+            onClick: () =>
+              onOpenSidebarMode(activeSidebarMode === 'description' ? null : 'description'),
+            type: 'description',
+            tooltip: currentChat?.isGroupChat ? 'Team Info' : 'User Info',
+          },
+          isGroupChat &&
+            iamAdmin && {
+              icon: <Trash2 className="w-4 h-4 text-red-500" />,
+              onClick: () => setShowDeleteDialog(true),
+              type: 'delete-team',
+              tooltip: 'Delete Team',
+            },
+        ]
   ).filter(Boolean) as any[];
   const hiddenHeaderActionSet = new Set(
     Array.isArray(hiddenHeaderActions) ? hiddenHeaderActions : [],
@@ -1322,15 +1355,15 @@ export const ChatHeader = ({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="h-8 px-2 rounded-lg border border-gray-200 dark:border-border text-gray-600 dark:text-muted-foreground hover:bg-gray-50 dark:hover:bg-muted flex items-center gap-1"
+            className="h-8 px-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center gap-1"
             title="View participants"
           >
             <span className="text-xs font-semibold">{joinedParticipants.length}</span>
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-[230px] bg-white dark:bg-card border border-gray-200 dark:border-border">
-          <div className="px-2 py-1.5 text-[11px] uppercase tracking-wide text-gray-500 dark:text-muted-foreground border-b border-gray-100 dark:border-border">
+        <DropdownMenuContent align="end" className="min-w-[230px] bg-white border border-gray-200">
+          <div className="px-2 py-1.5 text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-100">
             Live Participants
           </div>
           <div className="max-h-72 overflow-y-auto">
@@ -1347,7 +1380,7 @@ export const ChatHeader = ({
                     {chatUser?.name || 'Unknown User'}
                   </div>
                   {chatUser?.extension ? (
-                    <div className="text-[10px] text-gray-500 dark:text-muted-foreground truncate">
+                    <div className="text-[10px] text-gray-500 truncate">
                       EXT: {chatUser.extension}
                     </div>
                   ) : null}
@@ -1400,7 +1433,7 @@ export const ChatHeader = ({
       return (
         <CustomTooltip text={'You are currently on another call'} side="top">
           <button
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 dark:text-muted-foreground bg-gray-100 dark:bg-muted cursor-not-allowed`}
+            className={`msgr-status-pill is-busy flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed`}
           >
             On Call
           </button>
@@ -1421,7 +1454,7 @@ export const ChatHeader = ({
               onClick={() => {
                 void handleJoinCall();
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer`}
+              className={`msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer`}
             >
               Join Meeting
             </button>
@@ -1444,7 +1477,7 @@ export const ChatHeader = ({
               onClick={() => {
                 void handleJoinCall();
               }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer"
+              className="msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-ucass-active hover:bg-ucass-active-bg cursor-pointer"
             >
               Join Meeting
             </button>
@@ -1456,7 +1489,7 @@ export const ChatHeader = ({
         <CustomTooltip text={'User is already on this call'} side="top">
           <button
             disabled
-            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 dark:text-muted-foreground bg-gray-100 dark:bg-muted cursor-not-allowed"
+            className="msgr-status-pill is-busy flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed"
           >
             <PhoneCall className="w-4 h-4" />
             Call In Progress
@@ -1470,7 +1503,7 @@ export const ChatHeader = ({
         <CustomTooltip text={'Joining meeting...'} side="top">
           <button
             disabled
-            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 dark:text-muted-foreground bg-gray-100 dark:bg-muted cursor-not-allowed"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed"
           >
             Join Meeting
           </button>
@@ -1492,7 +1525,7 @@ export const ChatHeader = ({
         >
           <button
             disabled
-            className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 dark:text-muted-foreground bg-gray-100 dark:bg-muted cursor-not-allowed"
+            className={`msgr-status-pill ${isUserOffline && !isGroupChat ? 'is-offline' : 'is-busy'} flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-sm text-gray-400 bg-gray-100 cursor-not-allowed`}
           >
             <PhoneCall className="w-4 h-4" />
             {isUserOffline && !isGroupChat ? 'User Unavailable' : 'Start Call'}
@@ -1508,7 +1541,7 @@ export const ChatHeader = ({
       >
         <button
           type="button"
-          className="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-xs text-ucass-active hover:bg-ucass-active-bg cursor-pointer whitespace-nowrap"
+          className="msgr-call-btn flex items-center gap-2 px-4 py-2 rounded-lg transition-colors duration-200 font-medium text-xs text-ucass-active hover:bg-ucass-active-bg cursor-pointer whitespace-nowrap"
         >
           <PhoneCall className="w-4 h-4" />
           Start Call
@@ -1516,8 +1549,8 @@ export const ChatHeader = ({
         </button>
 
         <div className="absolute right-0 top-full pt-1 opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto transition-all duration-150 origin-top-right z-50">
-          <div className="min-w-[220px] bg-white dark:bg-card border border-gray-200 dark:border-border rounded-lg p-1 shadow-md">
-            <div className="px-2 py-1.5 text-[10px] uppercase tracking-wide text-gray-500 dark:text-muted-foreground border-b border-gray-100 dark:border-border select-none">
+          <div className="msgr-call-menu min-w-[220px] bg-white border border-gray-200 rounded-lg p-1 shadow-md">
+            <div className="px-2 py-1.5 text-[10px] uppercase tracking-wide text-gray-500 border-b border-gray-100 select-none">
               Select Call Type
             </div>
             <CustomTooltip text={audioBlockReason || 'Start voice call'} side="right">
@@ -1529,9 +1562,9 @@ export const ChatHeader = ({
                     if (!isAudioCallReady) return;
                     void handleAVCall('audio');
                   }}
-                  className="w-full flex items-center gap-2 mt-1 px-2 py-2 text-xs text-left rounded-md hover:bg-gray-100 dark:hover:bg-muted disabled:pointer-events-none disabled:opacity-50 cursor-pointer text-gray-700 dark:text-foreground transition-colors"
+                  className="w-full flex items-center gap-2 mt-1 px-2 py-2 text-xs text-left rounded-md hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-50 cursor-pointer text-gray-700 transition-colors"
                 >
-                  <PhoneCall className="w-4 h-4 text-gray-500 dark:text-muted-foreground shrink-0" />
+                  <PhoneCall className="w-4 h-4 text-gray-500 shrink-0" />
                   Voice Call
                 </button>
               </span>
@@ -1545,9 +1578,9 @@ export const ChatHeader = ({
                     if (!isVideoCallReady) return;
                     void handleAVCall('video');
                   }}
-                  className="w-full flex items-center gap-2 px-2 py-2 text-xs text-left rounded-md hover:bg-gray-100 dark:hover:bg-muted disabled:pointer-events-none disabled:opacity-50 cursor-pointer text-gray-700 dark:text-foreground transition-colors"
+                  className="w-full flex items-center gap-2 px-2 py-2 text-xs text-left rounded-md hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-50 cursor-pointer text-gray-700 transition-colors"
                 >
-                  <Video className="w-4 h-4 text-gray-500 dark:text-muted-foreground shrink-0" />
+                  <Video className="w-4 h-4 text-gray-500 shrink-0" />
                   Video Call
                 </button>
               </span>
@@ -1572,12 +1605,12 @@ export const ChatHeader = ({
           }}
         />
       )}
-      <div className="w-full min-h-16 shrink-0 border-b border-gray-200 dark:border-border px-3 sm:px-4 flex items-center justify-between bg-white dark:bg-card gap-2 sm:gap-3">
+      <div className="msgr-chat-head w-full min-h-16 shrink-0 border-b border-gray-200 px-3 sm:px-4 flex items-center justify-between bg-white gap-2 sm:gap-3">
         <div className="flex items-center gap-3 min-w-0 ">
           {onBackToList ? (
             <button
               type="button"
-              className="xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 dark:bg-muted text-gray-700 dark:text-foreground hover:bg-gray-200 dark:hover:bg-muted shrink-0 z-1"
+              className="msgr-icon-btn xl:hidden w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-gray-200 shrink-0 z-1"
               onClick={onBackToList}
               aria-label="Back to conversations"
             >
@@ -1589,7 +1622,7 @@ export const ChatHeader = ({
               <SearchComponent currentChat={currentChat} disableScrollTop={disableScrollTop} />
               <button
                 type="button"
-                className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-gray-100 dark:hover:bg-muted text-gray-600 dark:text-muted-foreground shrink-0"
+                className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-gray-100 text-gray-600 shrink-0"
                 onClick={resetSearch}
                 aria-label="Close search"
               >
@@ -1610,11 +1643,11 @@ export const ChatHeader = ({
                 }
               />
               <div className="min-w-0">
-                <div className="text-sm font-semibold truncate text-gray-900 dark:text-foreground block sm:max-w-30 md:max-w-35 xl:max-w-60  xxl:max-w-120">
+                <div className="msgr-chat-title text-sm font-semibold truncate text-gray-900 block sm:max-w-30 md:max-w-35 xl:max-w-60  xxl:max-w-120">
                   {nameToShow}
                 </div>
                 {subtitle ? (
-                  <div className="text-xs text-gray-500 dark:text-muted-foreground truncate block sm:max-w-40 md:max-w-42 xl:max-w-100 xxl:max-w-200">
+                  <div className="msgr-chat-sub text-xs text-gray-500 truncate block sm:max-w-40 md:max-w-42 xl:max-w-100 xxl:max-w-200">
                     {subtitle}
                   </div>
                 ) : null}
@@ -1625,10 +1658,10 @@ export const ChatHeader = ({
 
         {!showSearch && !fromMeetChat ? (
           <div className="flex min-w-0 flex-1 justify-end">
-            <div className="flex min-w-0 max-w-[52vw] sm:max-w-[62vw] xl:max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden md:overflow-visible sm:gap-2 scrollbar-hide">
+            <div className="msgr-head-actions flex min-w-0 max-w-[52vw] sm:max-w-[62vw] xl:max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden md:overflow-visible sm:gap-2 scrollbar-hide">
               {isMessageSelectionMode ? (
                 <>
-                  <div className="text-xs font-semibold text-gray-700 dark:text-foreground px-2">
+                  <div className="text-xs font-semibold text-gray-700 px-2">
                     {selectedMessageCount} selected
                   </div>
                   <Button
@@ -1656,9 +1689,9 @@ export const ChatHeader = ({
                 : null}
 
               {!isMessageSelectionMode &&
-                !activeSidebarMode &&
-                chatFeatures.canEndChat &&
-                !currentChat?.isEnded ? (
+              !activeSidebarMode &&
+              chatFeatures.canEndChat &&
+              !currentChat?.isEnded ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -1677,11 +1710,21 @@ export const ChatHeader = ({
                 />
               )}
 
+              {!isMessageSelectionMode && !fromMeetChat ? (
+                <CustomTooltip text="Summarize & ask AI" side="top">
+                  <AiConversationInsights
+                    messages={conversationInsightMessages}
+                    disabled={!conversationInsightMessages.length}
+                    className="msgr-icon-btn w-9 h-9 rounded-full bg-gray-100 hover:bg-ucass-active hover:text-white"
+                  />
+                </CustomTooltip>
+              ) : null}
+
               {!isMessageSelectionMode ? (
                 <CustomTooltip text="Search" side="top">
                   <button
                     type="button"
-                    className={`cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 dark:bg-muted text-gray-900/80 dark:text-foreground/80 hover:bg-ucass-active dark:hover:bg-ucass-active hover:text-white dark:hover:text-white transition-colors duration-200
+                    className={`msgr-icon-btn cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
                    `}
                     onClick={() => setShowSearch(true)}
                     aria-label="Search"
@@ -1698,8 +1741,8 @@ export const ChatHeader = ({
                       key={idx}
                       type="button"
                       onClick={onClick}
-                      className={`cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 dark:bg-muted text-gray-900/80 dark:text-foreground/80 hover:bg-ucass-active dark:hover:bg-ucass-active hover:text-white dark:hover:text-white transition-colors duration-200
-                    ${activeSidebarMode === type ? 'text-ucass-active bg-ucass-active-bg' : ''}`}
+                      className={`msgr-icon-btn cursor-pointer shrink-0 flex items-center justify-center rounded-full w-9 h-9 bg-gray-100 text-gray-900/80 hover:bg-ucass-active hover:text-white transition-colors duration-200
+                    ${activeSidebarMode === type ? 'is-active text-ucass-active bg-ucass-active-bg' : ''}`}
                       aria-label={tooltip}
                     >
                       {icon}
@@ -1718,17 +1761,17 @@ export const ChatHeader = ({
           if (!open) setDeleteConfirmationInput('');
         }}
       >
-        <DialogContent className="bg-white dark:bg-card max-w-[540px]">
+        <DialogContent className="bg-white max-w-[540px]">
           <div className="flex flex-col items-center text-center space-y-3 pt-2">
             <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center">
               <AlertTriangle className="w-7 h-7 text-red-600" />
             </div>
-            <DialogTitle className="text-xl font-bold text-gray-900 dark:text-foreground">
+            <DialogTitle className="text-xl font-bold text-gray-900">
               {deleteActionLabel}
             </DialogTitle>
-            <DialogDescription className="text-sm text-gray-600 dark:text-muted-foreground max-w-sm mx-auto">
+            <DialogDescription className="text-sm text-gray-600 max-w-sm mx-auto">
               This will permanently delete{' '}
-              <span className="font-semibold text-gray-900 dark:text-foreground">{deleteTargetName || 'this chat'}</span>{' '}
+              <span className="font-semibold text-gray-900">{deleteTargetName || 'this chat'}</span>{' '}
               and all its messages.
             </DialogDescription>
           </div>
@@ -1916,8 +1959,8 @@ const AttachmentGlyph = ({
 }) => {
   const iconClass = large ? 'h-16 w-16' : 'h-6 w-6';
   const wrapperClass = large
-    ? 'flex h-28 w-28 items-center justify-center rounded-2xl bg-white dark:bg-card text-gray-300 dark:text-muted-foreground shadow-sm ring-1 ring-gray-200 dark:ring-border'
-    : 'flex h-full w-full items-center justify-center rounded-md bg-gray-100 dark:bg-muted text-gray-500 dark:text-muted-foreground';
+    ? 'flex h-28 w-28 items-center justify-center rounded-2xl bg-white text-gray-300 shadow-sm ring-1 ring-gray-200'
+    : 'flex h-full w-full items-center justify-center rounded-md bg-gray-100 text-gray-500';
 
   if (kind === 'video') {
     return (
@@ -1946,7 +1989,7 @@ const AttachmentGlyph = ({
   return (
     <div className={wrapperClass}>
       {extension ? (
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-muted-foreground">
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
           {extension.slice(0, 4)}
         </span>
       ) : (
@@ -2114,10 +2157,10 @@ const AttachmentPreviewStage = ({
     return (
       <div className="flex w-[min(520px,calc(100vw-2rem))] flex-col items-center rounded-xl bg-[#f4f5f7] px-6 py-10 text-center">
         <AttachmentGlyph kind="audio" extension={item.extension} large />
-        <div className="mt-5 max-w-full truncate text-base font-semibold text-gray-800 dark:text-foreground">
+        <div className="mt-5 max-w-full truncate text-base font-semibold text-gray-800">
           {item.name}
         </div>
-        <div className="mt-1 text-sm uppercase tracking-wide text-gray-400 dark:text-muted-foreground">
+        <div className="mt-1 text-sm uppercase tracking-wide text-gray-400">
           {[item.sizeLabel, item.extensionLabel].filter(Boolean).join(' - ')}
         </div>
         <audio
@@ -2160,10 +2203,10 @@ const AttachmentThumbnail = ({
         }
       }}
       className={cn(
-        'group relative h-14 w-14 shrink-0 cursor-pointer rounded-lg border-2 bg-white dark:bg-card p-0.5 transition-all',
+        'group relative h-14 w-14 shrink-0 cursor-pointer rounded-lg border-2 bg-white p-0.5 transition-all',
         isActive
           ? 'border-ucass-active ring-2 ring-ucass-active/20'
-          : 'border-transparent hover:border-gray-300 dark:hover:border-border',
+          : 'border-transparent hover:border-gray-300',
       )}
       title={item?.name}
     >
@@ -2188,7 +2231,7 @@ const AttachmentThumbnail = ({
             </>
           )
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-50 dark:bg-muted px-1 text-gray-500 dark:text-muted-foreground">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-50 px-1 text-gray-500">
             <AttachmentGlyph kind={item?.kind || 'file'} extension={item?.extension} />
             <span className="max-w-full truncate text-[9px] font-semibold uppercase">
               {item?.extensionLabel || 'FILE'}
@@ -2243,7 +2286,6 @@ export const ChatFooter = ({
   onAiAssistContextChange?: (context: ChatFooterAiAssistContext) => void;
   renderAiAssistInline?: boolean;
 }) => {
-  const isDark = useIsDarkTheme();
   const { user } = useUser();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid || '';
   const { features } = useCompanyFeatures();
@@ -2466,6 +2508,35 @@ export const ChatFooter = ({
   ]);
 
   const plainText = useMemo(() => getMessagePreviewText(message || []), [message]);
+
+  /* Sender-resolved transcript for AI Reply Suggestions. Same shape the chat
+     header builds for Conversation Insights, rebuilt here because the two
+     live in different components and neither owns the other's scope. */
+  const replySuggestionMessages = useMemo(() => {
+    const chatMessages = (Array.isArray(messageList) ? messageList : []).find(
+      (chatItem: any) => chatItem?.chatId === currentChat?.chatId,
+    )?.messages;
+    return (Array.isArray(chatMessages) ? chatMessages : [])
+      .filter(
+        (item: any) =>
+          !item?.isDeleted && item?.messageType !== 'prompt' && item?.messageType !== 'meet',
+      )
+      .map((item: any) => {
+        const text = getMessagePreviewText(item?.message || '').trim();
+        if (!text) return null;
+        const senderId = item?.senderId;
+        /* "You" rather than the person's own name: the model is being asked
+           what You should say next, so the label has to match the prompt. */
+        const sender =
+          senderId === meetingActorUuid
+            ? 'You'
+            : (Array.isArray(currentChat?.users) ? currentChat.users : []).find(
+                (chatUser: any) => chatUser?.uuid === senderId,
+              )?.name || 'Someone';
+        return { sender, text };
+      })
+      .filter(Boolean);
+  }, [messageList, currentChat?.chatId, currentChat?.users, meetingActorUuid]);
   const lastIncomingPrefill = useMemo(() => {
     const chatMessages = ((Array.isArray(messageList) ? messageList : []).find(
       (chatItem: any) => chatItem?.chatId === currentChat?.chatId,
@@ -2522,8 +2593,9 @@ export const ChatFooter = ({
       : `Uploading file ${attachmentUploadStep} of ${attachmentUploadProgress.total}.`;
   const attachmentUploadHelperText =
     attachmentUploadProgress.failed > 0
-      ? `${attachmentUploadProgress.failed} file${attachmentUploadProgress.failed > 1 ? 's' : ''
-      } could not upload.`
+      ? `${attachmentUploadProgress.failed} file${
+          attachmentUploadProgress.failed > 1 ? 's' : ''
+        } could not upload.`
       : 'Please keep this preview open while we finish sending.';
   const showAttachmentUploadOverlay =
     Boolean(currentChatId) &&
@@ -2771,12 +2843,12 @@ export const ChatFooter = ({
       if (!attachment || typeof attachment !== 'object') return `empty_${index}`;
       const key = String(
         attachment?.serverFileName ||
-        attachment?.filename ||
-        attachment?.fileName ||
-        attachment?.name ||
-        attachment?.url ||
-        attachment?.preview ||
-        '',
+          attachment?.filename ||
+          attachment?.fileName ||
+          attachment?.name ||
+          attachment?.url ||
+          attachment?.preview ||
+          '',
       ).trim();
       const size = Number(attachment?.size) || 0;
       const type = String(attachment?.type || attachment?.mimeType || '').trim();
@@ -2881,7 +2953,7 @@ export const ChatFooter = ({
       const combined = [...prev, ...validFiles];
       const limitedFiles = combined.slice(0, MAX_CHAT_ATTACHMENTS);
       if (combined.length > MAX_CHAT_ATTACHMENTS) {
-        handleAlert({ type: 'warning', text: `You can only attach ${MAX_CHAT_ATTACHMENTS} files at a time.` });
+        toast.warning(`You can only attach ${MAX_CHAT_ATTACHMENTS} files at a time.`);
       }
       if (limitedFiles.length > prev.length) {
         setActiveAttachmentIndex(prev.length ? Math.min(prev.length, limitedFiles.length - 1) : 0);
@@ -2938,7 +3010,7 @@ export const ChatFooter = ({
   const handleOpenAttachmentPicker = useCallback(() => {
     if (isComposerBusy) return;
     if (attachments.length >= MAX_CHAT_ATTACHMENTS) {
-      handleAlert({ type: 'warning', text: `You can only attach ${MAX_CHAT_ATTACHMENTS} files at a time.` });
+      toast.warning(`You can only attach ${MAX_CHAT_ATTACHMENTS} files at a time.`);
       return;
     }
     fileInputRef.current?.click();
@@ -2965,7 +3037,7 @@ export const ChatFooter = ({
     const uploadChatId = String(currentChat?.chatId || '');
     if (!attachments.length) return [];
     if (!companyUuid) {
-      handleAlert({ type: 'error', text: 'Unable to upload attachments for this chat.' });
+      toast.error('Unable to upload attachments for this chat.');
       return [];
     }
 
@@ -3052,9 +3124,9 @@ export const ChatFooter = ({
       if (attachmentCountAtSend > 0 && uploadedAttachments.length < attachmentCountAtSend) {
         const failedCount = attachmentCountAtSend - uploadedAttachments.length;
         if (!hasText && uploadedAttachments.length === 0) {
-          handleAlert({ type: 'error', text: 'Attachment upload failed. Please try again.' });
+          toast.error('Attachment upload failed. Please try again.');
         } else {
-          handleAlert({ type: 'warning', text: `${failedCount} attachment${failedCount > 1 ? 's' : ''} could not upload.` });
+          toast.warning(`${failedCount} attachment${failedCount > 1 ? 's' : ''} could not upload.`);
         }
       }
       const originalAttachments =
@@ -3137,7 +3209,7 @@ export const ChatFooter = ({
     try {
       const companyUuid = chatCompanyUuid;
       if (!companyUuid) {
-        handleAlert({ type: 'error', text: 'Unable to upload voice message for this chat.' });
+        toast.error('Unable to upload voice message for this chat.');
         return;
       }
 
@@ -3149,16 +3221,10 @@ export const ChatFooter = ({
 
       const putUrl = uploadMediaRes?.data?.data?.result?.url;
       const uploadedFileName = uploadMediaRes?.data?.data?.result?.file_name;
-      if (!putUrl || !uploadedFileName) {
-        handleAlert({ type: 'error', text: 'Unable to upload voice message for this chat.' });
-        return;
-      }
+      if (!putUrl || !uploadedFileName) return;
 
       const uploadFileResponse = await fetch(putUrl, { method: 'PUT', body: audioFile });
-      if (!uploadFileResponse.ok) {
-        handleAlert({ type: 'error', text: 'Unable to upload voice message for this chat.' });
-        return;
-      }
+      if (!uploadFileResponse.ok) return;
 
       const receiverId = buildReceiverIds();
 
@@ -3195,7 +3261,6 @@ export const ChatFooter = ({
       clearDraftFromStores(currentDraftKey);
     } catch (error) {
       console.error('Audio upload failed:', error);
-      handleAlert({ type: 'error', text: 'Failed to send voice message. Please try again.' });
     } finally {
       setIsSending(false);
     }
@@ -3330,11 +3395,11 @@ export const ChatFooter = ({
             <div className="text-xs font-semibold text-ucass-active truncate">
               Replying to {replySenderName || 'User'}
             </div>
-            <div className="text-xs text-gray-700 dark:text-foreground truncate">{replyPreviewText || 'Message'}</div>
+            <div className="text-xs text-gray-700 truncate">{replyPreviewText || 'Message'}</div>
           </div>
           <button
             type="button"
-            className="w-6 h-6 rounded-full flex items-center justify-center text-gray-500 dark:text-muted-foreground hover:bg-white/80"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-gray-500 hover:bg-white/80"
             onClick={clearMessageAction}
             aria-label="Cancel reply"
           >
@@ -3386,7 +3451,7 @@ export const ChatFooter = ({
       <button
         type="button"
         className={cn(
-          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground',
+          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500',
           isComposerBusy ? 'cursor-not-allowed opacity-50' : '',
         )}
         onClick={() => {
@@ -3408,9 +3473,8 @@ export const ChatFooter = ({
           )}
         >
           <EmojiPicker
-            theme={isDark ? Theme.DARK : Theme.LIGHT}
             className={fromMeetChat ? 'meeting-chat-emoji-picker' : undefined}
-            width="95%"
+            width="100%"
             height={fromMeetChat ? 'clamp(280px, 42vh, 330px)' : undefined}
             lazyLoadEmojis
             searchDisabled={false}
@@ -3423,7 +3487,7 @@ export const ChatFooter = ({
   );
 
   const baseComposerClasses =
-    'w-full flex flex-col border-t-2 border-r border-l border-t-primary/70 focus-visible:border-t-primary focus-within:border-t-primary border-r-gray-200 border-l-gray-200 rounded-md shadow-sm min-h-[120px] pb-8 relative';
+    'msgr-composer w-full flex flex-col border-t-2 border-r border-l border-t-primary/70 focus-visible:border-t-primary focus-within:border-t-primary border-r-gray-200 border-l-gray-200 rounded-md shadow-sm min-h-[120px] pb-8 relative';
   const attachmentPreviewMeta = [
     activeAttachment?.name,
     activeAttachment?.sizeLabel,
@@ -3443,13 +3507,13 @@ export const ChatFooter = ({
         'transition-colors',
         hasAttachmentPreview
           ? 'absolute inset-0 z-20 flex h-full min-h-0 w-full flex-col bg-[#edf1f6]'
-          : `w-full shrink-0 bg-white dark:bg-card px-2 py-2 relative flex flex-col ${typingText ? 'gap-0' : 'gap-3'} border-t border-gray-200 dark:border-border`,
+          : `msgr-composer-wrap w-full shrink-0 bg-white px-2 py-2 relative flex flex-col ${typingText ? 'gap-0' : 'gap-3'} border-t border-gray-200`,
         isDragOver ? 'bg-ucass-active-bg ring-2 ring-primary/20 ring-inset' : '',
       )}
     >
       {showAttachmentUploadOverlay ? (
         <div className="absolute inset-0 z-40 bg-ucass-active-bg/80 backdrop-blur-[2px] flex items-center justify-center px-3">
-          <div className="relative w-full max-w-lg overflow-hidden rounded-xl border border-ucass-active-bg bg-white dark:bg-card shadow-[0_14px_34px_rgba(15,23,42,0.14)]">
+          <div className="relative w-full max-w-lg overflow-hidden rounded-xl border border-ucass-active-bg bg-white shadow-[0_14px_34px_rgba(15,23,42,0.14)]">
             <div className="relative px-4 py-4 sm:px-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -3458,10 +3522,10 @@ export const ChatFooter = ({
                     <span className="absolute inset-0 rounded-xl ring-2 ring-ucass-active/30 animate-pulse" />
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-foreground">
+                    <p className="truncate text-sm font-semibold text-gray-900">
                       {attachmentUploadTitle}
                     </p>
-                    <p className="text-xs text-gray-600 dark:text-muted-foreground">{attachmentUploadStatusText}</p>
+                    <p className="text-xs text-gray-600">{attachmentUploadStatusText}</p>
                   </div>
                 </div>
                 <div className="rounded-lg bg-ucass-active px-2 py-1 text-xs font-semibold text-white">
@@ -3477,7 +3541,7 @@ export const ChatFooter = ({
               </div>
 
               <div className="mt-2 flex items-center justify-between gap-3 text-[11px] sm:text-xs">
-                <span className="font-medium text-gray-600 dark:text-muted-foreground">{attachmentUploadHelperText}</span>
+                <span className="font-medium text-gray-600">{attachmentUploadHelperText}</span>
                 <span
                   className={cn(
                     'font-medium',
@@ -3496,7 +3560,7 @@ export const ChatFooter = ({
 
       {hasAttachmentPreview ? (
         <div className="flex h-full min-h-0 w-full flex-col bg-[#edf1f6]">
-          <div className="flex h-11 shrink-0 items-center border-b border-gray-200 dark:border-border bg-white dark:bg-card px-5">
+          <div className="flex h-11 shrink-0 items-center border-b border-gray-200 bg-white px-5">
             <button
               type="button"
               className="inline-flex items-center gap-2 rounded-md px-1 py-1 text-sm font-medium text-[#26364d] transition-colors hover:text-primary"
@@ -3525,7 +3589,7 @@ export const ChatFooter = ({
             <div className="mt-3 w-full max-w-[680px]">
               {renderEditBanner(true)}
               {renderReplyBanner(true)}
-              <div className="relative min-h-12 rounded-xl border border-gray-200 dark:border-border bg-white dark:bg-card px-11 py-2 shadow-sm [&_[data-test-id=menu]]:hidden">
+              <div className="relative min-h-12 rounded-xl border border-gray-200 bg-white px-11 py-2 shadow-sm [&_[data-test-id=menu]]:hidden">
                 <div className="absolute left-4 top-1/2 z-10 -translate-y-1/2 text-[#8a97ad]">
                   {renderEmojiButton('absolute bottom-8 left-0')}
                 </div>
@@ -3562,7 +3626,7 @@ export const ChatFooter = ({
               <button
                 type="button"
                 className={cn(
-                  'flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#b9c4d6] bg-white/30 text-[#73839c] transition-colors hover:border-ucass-active hover:bg-white dark:hover:bg-card hover:text-ucass-active',
+                  'flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#b9c4d6] bg-white/30 text-[#73839c] transition-colors hover:border-ucass-active hover:bg-white hover:text-ucass-active',
                   isComposerBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
                 )}
                 onClick={handleOpenAttachmentPicker}
@@ -3624,8 +3688,29 @@ export const ChatFooter = ({
               {typingText ? (
                 <div className="text-xs text-ucass-active px-1 py-1">{typingText}</div>
               ) : null}
+
+              {/* Sits directly above the input rather than in a panel: these
+                  are offered rather than asked for, so they belong where the
+                  eye already is. Fills the composer on click, same as every
+                  other AI surface here - it never sends. */}
+              {!isGuestRestrictedFooter ? (
+                <AiInlineReplySuggestions
+                  messages={replySuggestionMessages}
+                  chatId={currentChat?.chatId}
+                  draftText={plainText}
+                  disabled={isComposerBusy}
+                  onSelect={(text) => {
+                    const value = String(text)
+                      .split('\n')
+                      .map((line) => ({ type: 'paragraph', children: [{ text: line }] }));
+                    setMessage(value);
+                    editorRef.current?.replaceEditorValue?.(value);
+                  }}
+                />
+              ) : null}
+
               <div className={baseComposerClasses}>{renderComposerEditor()}</div>
-              <div className="absolute right-0 bottom-1 z-[12]">
+              <div className="msgr-composer-actions absolute right-0 bottom-1 z-[12]">
                 <div className="flex gap-1.5 items-center px-2  pointer-events-auto rounded-full">
                   {!isGuestRestrictedFooter && chatFeatures.canUseAttachmentAndRichComposer ? (
                     <>
@@ -3643,7 +3728,7 @@ export const ChatFooter = ({
                           <label
                             htmlFor={attachmentInputId}
                             className={cn(
-                              'cursor-pointer min-w-7 max-h-7 max-w-7 min-h-7 rounded-full flex justify-center items-center text-gray-500 dark:text-muted-foreground transition-colors hover:text-ucass-active dark:hover:text-ucass-active',
+                              'cursor-pointer min-w-7 max-h-7 max-w-7 min-h-7 rounded-full flex justify-center items-center text-gray-500 transition-colors hover:text-ucass-active',
                               isComposerBusy ? 'opacity-50 cursor-not-allowed' : '',
                             )}
                             title="Attach files"
@@ -3654,7 +3739,7 @@ export const ChatFooter = ({
                           {!fromMeetChat ? (
                             <div
                               className={cn(
-                                'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground',
+                                'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500',
                                 isComposerBusy ? 'cursor-not-allowed opacity-50' : '',
                               )}
                               onClick={() => {
@@ -3673,7 +3758,7 @@ export const ChatFooter = ({
 
                       <div
                         className={cn(
-                          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground hover:text-ucass-active dark:hover:text-ucass-active transition-colors',
+                          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 hover:text-ucass-active transition-colors',
                           isComposerBusy ? 'cursor-not-allowed opacity-50' : '',
                         )}
                         onClick={() => {
@@ -3688,7 +3773,7 @@ export const ChatFooter = ({
                       {!fromMeetChat && canScheduleEvent ? (
                         <div
                           className={cn(
-                            'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground hover:text-ucass-active dark:hover:text-ucass-active transition-colors',
+                            'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 hover:text-ucass-active transition-colors',
                             isComposerBusy ? 'cursor-not-allowed opacity-50' : '',
                           )}
                           onClick={() => {
@@ -3706,11 +3791,46 @@ export const ChatFooter = ({
 
                   {renderEmojiButton()}
 
+                  {/* Rewrites what is already typed. Separate from the AI
+                      Assist button beside it, which opens a conversational
+                      agent and needs one configured; this needs no setup and
+                      only ever hands text back. Insert is the sole path that
+                      touches the draft, and it rebuilds the editor value from
+                      plain text - so a rewrite drops bold/italic, which is the
+                      honest trade for the model returning prose rather than
+                      Slate nodes. */}
+                  <AiWriting
+                    draftText={plainText}
+                    disabled={isComposerBusy}
+                    onInsert={(text) => {
+                      const value = String(text)
+                        .split('\n')
+                        .map((line) => ({ type: 'paragraph', children: [{ text: line }] }));
+                      setMessage(value);
+                      editorRef.current?.replaceEditorValue?.(value);
+                    }}
+                  />
+
+                  {/* Fills the composer the same way AI Writing does, and for
+                      the same reason: a suggestion is a starting point someone
+                      can edit, never a message that has been sent. */}
+                  <AiReplySuggestions
+                    messages={replySuggestionMessages}
+                    disabled={isComposerBusy}
+                    onSelect={(text) => {
+                      const value = String(text)
+                        .split('\n')
+                        .map((line) => ({ type: 'paragraph', children: [{ text: line }] }));
+                      setMessage(value);
+                      editorRef.current?.replaceEditorValue?.(value);
+                    }}
+                  />
+
                   {showAiAssistTrigger ? (
                     hasAiAssistAgent ? (
                       <div
                         className={cn(
-                          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground hover:text-ucass-active dark:hover:text-ucass-active transition-colors',
+                          'cursor-pointer min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 hover:text-ucass-active transition-colors',
                           isComposerBusy ? 'cursor-not-allowed opacity-50' : '',
                         )}
                         onClick={() => {
@@ -3729,7 +3849,7 @@ export const ChatFooter = ({
                             type="button"
                             disabled={isComposerBusy}
                             className={cn(
-                              'min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 dark:text-muted-foreground hover:text-ucass-active dark:hover:text-ucass-active transition-colors',
+                              'min-w-6 max-h-6 max-w-6 min-h-6 rounded-2xl flex justify-center items-center text-gray-500 hover:text-ucass-active transition-colors',
                               isComposerBusy ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                             )}
                             aria-label="Set up AI assist agent"
@@ -3739,19 +3859,19 @@ export const ChatFooter = ({
                           </button>
                         </PopoverTrigger>
                         <PopoverContent
-                          className="w-[calc(100vw-2rem)] max-w-80 p-0 overflow-hidden rounded-xl border border-gray-200/80 dark:border-border/80 shadow-xl"
+                          className="w-[calc(100vw-2rem)] max-w-80 p-0 overflow-hidden rounded-xl border border-gray-200/80 shadow-xl"
                           side="top"
                         >
-                          <div className="border-b border-gray-100 dark:border-border bg-gradient-to-br from-sky-50 to-indigo-50 px-3 py-2.5">
+                          <div className="border-b border-gray-100 bg-gradient-to-br from-sky-50 to-indigo-50 px-3 py-2.5">
                             <div className="flex items-center gap-2">
                               <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-white bg-white/80 shadow-sm">
                                 <Sparkles className="h-4 w-4 text-ucass-active" />
                               </span>
-                              <p className="text-sm font-semibold text-gray-900 dark:text-foreground">AI Assist Setup</p>
+                              <p className="text-sm font-semibold text-gray-900">AI Assist Setup</p>
                             </div>
                           </div>
                           <div className="space-y-3 p-3">
-                            <p className="text-xs leading-5 text-gray-600 dark:text-muted-foreground">
+                            <p className="text-xs leading-5 text-gray-600">
                               Set up an agent in AI Settings to start using AI-generated assistance.
                             </p>
                             <div className="flex justify-end">
@@ -3759,7 +3879,7 @@ export const ChatFooter = ({
                                 type="button"
                                 size={'sm'}
                                 className="rounded-md bg-ucass-active px-2.5 max-h- text-[11px] font-medium text-white hover:bg-ucass-active focus:bg-ucass-active active:bg-ucass-active"
-                                onClick={() => navigate('/admin-settings/knowledge/ai-settings')}
+                                onClick={() => navigate('/admin-settings/captain/settings')}
                               >
                                 Open AI Settings
                               </Button>
@@ -3773,7 +3893,7 @@ export const ChatFooter = ({
                   <button
                     type="button"
                     className={cn(
-                      'min-w-7 max-h-7 max-w-7 min-h-7 flex justify-center items-center text-ucass-active border-l border-gray-200 dark:border-border pl-2 transition-colors',
+                      'msgr-send-btn min-w-7 max-h-7 max-w-7 min-h-7 flex justify-center items-center text-ucass-active border-l border-gray-200 pl-2 transition-colors',
                       !canSend || isComposerBusy
                         ? 'cursor-not-allowed opacity-50'
                         : 'cursor-pointer hover:text-primary',
@@ -3835,24 +3955,6 @@ export const ChatFooter = ({
   );
 };
 
-const mergeThreadMessages = (base: any[], extra: any[]) => {
-  const map = new Map<string, any>();
-  [...(Array.isArray(base) ? base : []), ...(Array.isArray(extra) ? extra : [])].forEach(
-    (message: any) => {
-      const id = message?.messageId || message?._id;
-      if (!id) return;
-      map.set(id, message);
-    },
-  );
-
-  return Array.from(map.values()).sort((a: any, b: any) => {
-    const ta = new Date(a?.createdAt || 0).getTime();
-    const tb = new Date(b?.createdAt || 0).getTime();
-    return ta - tb;
-  });
-};
-
-console.log(mergeThreadMessages);
 
 const mergeChatMessages = (base: any[], extra: any[]) => {
   const map = new Map<string, any>();
@@ -3991,7 +4093,7 @@ const ThreadPanel = ({
 
   return (
     <div
-      className={`relative bg-white dark:bg-card flex flex-col w-full h-full min-h-0 ${fromMeetChat ? 'min-w-0' : ''}`}
+      className={`relative bg-white flex flex-col w-full h-full min-h-0 ${fromMeetChat ? 'min-w-0' : ''}`}
     >
       {messageItemAction?.action === 'delete' && (
         <DeleteMessageItem
@@ -4000,11 +4102,11 @@ const ThreadPanel = ({
           handleClose={() => setMessageItemAction({ action: '', msgObj: null })}
         />
       )}
-      <div className="w-full shrink-0 px-4 bg-white dark:bg-card flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
+      <div className="w-full shrink-0 px-4 bg-white flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
         <div className="cursor-pointer" onClick={onClose}>
           <div className="flex gap-2 items-center ">
-            <ArrowLeft className="w-5 h-5 text-gray-500 dark:text-muted-foreground" />
-            <h3 className="text-sm lg:text-base font-semibold text-gray-900 dark:text-foreground">Thread</h3>
+            <ArrowLeft className="w-5 h-5 text-gray-500" />
+            <h3 className="text-sm lg:text-base font-semibold text-gray-900">Thread</h3>
           </div>
         </div>
       </div>
@@ -4019,10 +4121,10 @@ const ThreadPanel = ({
           isAgentChat={isAgentChat}
         />
 
-        <div className="w-full max-w-44 mx-auto relative h-[1px] bg-gray-200 dark:bg-muted flex justify-center items-center my-6">
-          <div className="bg-gray-100 dark:bg-muted px-3 py-1 absolute -top-3 text-gray-600 dark:text-muted-foreground text-xs rounded-full border">
+        <div className="w-full max-w-44 mx-auto relative h-[1px] bg-gray-200 flex justify-center items-center my-6">
+          <div className="bg-gray-100 px-3 py-1 absolute -top-3 text-gray-600 text-xs rounded-full border">
             {Array.isArray(threadsManager) &&
-              threadsManager.some((t: any) => t?.parentMsgId === threadInfo?.messageId)
+            threadsManager.some((t: any) => t?.parentMsgId === threadInfo?.messageId)
               ? currentThread.length
               : activeThreadMessage?.threadReplyCount || 0}{' '}
             replies
@@ -4030,7 +4132,7 @@ const ThreadPanel = ({
         </div>
 
         {isLoading ? (
-          <div className="w-full flex items-center justify-center py-6 text-gray-500 dark:text-muted-foreground text-xs">
+          <div className="w-full flex items-center justify-center py-6 text-gray-500 text-xs">
             <Loader2 className="w-4 h-4 animate-spin mr-2" />
             Loading thread...
           </div>
@@ -4038,20 +4140,20 @@ const ThreadPanel = ({
 
         {!isLoading
           ? currentThread.map((message: any, index: number) => (
-            <div
-              key={message?.messageId || `thread-msg-${index}`}
-              ref={index === currentThread.length - 1 ? lastMessageRef : null}
-            >
-              <MessageItem
-                msgObj={message}
-                currentChat={currentChat}
-                isFirstInGroup={true}
-                fromThread={true}
-                onMessageAction={onMessageAction}
-                isAgentChat={isAgentChat}
-              />
-            </div>
-          ))
+              <div
+                key={message?.messageId || `thread-msg-${index}`}
+                ref={index === currentThread.length - 1 ? lastMessageRef : null}
+              >
+                <MessageItem
+                  msgObj={message}
+                  currentChat={currentChat}
+                  isFirstInGroup={true}
+                  fromThread={true}
+                  onMessageAction={onMessageAction}
+                  isAgentChat={isAgentChat}
+                />
+              </div>
+            ))
           : null}
       </div>
 
@@ -4116,7 +4218,7 @@ const AddMemberDialog = ({
 
   const handleSubmit = async () => {
     if (selectedMembers.length === 0) {
-      handleAlert({ type: 'error', text: 'Please select at least one member' });
+      toast.error('Please select at least one member');
       return;
     }
 
@@ -4132,11 +4234,11 @@ const AddMemberDialog = ({
       }));
 
       handleAddChannelMember(currentChat?.chatId, membersToEmit);
-      handleAlert({ type: 'success', text: 'Members added successfully' });
+      toast.success('Members added successfully');
       onClose();
     } catch (error) {
       console.error('Failed to add members:', error);
-      handleAlert({ type: 'error', text: 'Failed to add members' });
+      toast.error('Failed to add members');
     } finally {
       setIsSubmitting(false);
     }
@@ -4144,17 +4246,17 @@ const AddMemberDialog = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md bg-white dark:bg-card">
+      <DialogContent className="max-w-md bg-white">
         <DialogHeader>
           <DialogTitle className="text-lg font-semibold">Add Team Members</DialogTitle>
-          <DialogDescription className="text-sm text-gray-500 dark:text-muted-foreground">
+          <DialogDescription className="text-sm text-gray-500">
             Select members to add to "{currentChat?.name || 'this team'}".
           </DialogDescription>
         </DialogHeader>
 
         <div className="py-4 flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <label className="text-xs font-semibold text-gray-700 dark:text-foreground uppercase tracking-wider">
+            <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider">
               Select Members
             </label>
             <CustomSelect
@@ -4230,18 +4332,18 @@ const PinnedMessagesView = ({
 
   return (
     <div className="w-full flex flex-col h-full bg-[var(--color-bg-gray-50)] overflow-hidden">
-      <div className="w-full shrink-0 px-4 bg-white dark:bg-card flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
+      <div className="w-full shrink-0 px-4 bg-white flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
         <div className="cursor-pointer" onClick={onClose}>
           <div className="flex gap-2 items-center ">
-            <ArrowLeft className="w-5 h-5 text-gray-500 dark:text-muted-foreground" />
-            <h3 className="text-sm lg:text-base font-semibold text-gray-900 dark:text-foreground">Pinned Messages</h3>
+            <ArrowLeft className="w-5 h-5 text-gray-500" />
+            <h3 className="text-sm lg:text-base font-semibold text-gray-900">Pinned Messages</h3>
           </div>
         </div>
       </div>
 
       {isLoading ? (
         <div className="flex-1 w-full bg-[var(--color-bg-gray-50)] p-3 flex items-center justify-center min-h-0 overflow-hidden">
-          <div className="w-full flex items-center justify-center py-6 text-gray-500 dark:text-muted-foreground text-xs">
+          <div className="w-full flex items-center justify-center py-6 text-gray-500 text-xs">
             <Loader2 className="w-4 h-4 animate-spin mr-2" />
             Loading pinned messages...
           </div>
@@ -4249,17 +4351,17 @@ const PinnedMessagesView = ({
       ) : pinnedItems.length === 0 ? (
         <div className="flex-1 w-full bg-[var(--color-bg-gray-50)] p-3 flex items-center justify-center min-h-0 overflow-hidden">
           <div className="flex flex-col justify-center items-center gap-2 py-5 h-full w-full mx-auto">
-            <div className="w-16 h-16 rounded-full bg-gray-100 dark:bg-muted flex items-center justify-center mb-2">
-              <Pin className="w-8 h-8 text-gray-400 dark:text-muted-foreground" />
+            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-2">
+              <Pin className="w-8 h-8 text-gray-400" />
             </div>
-            <p className="text-base font-semibold text-gray-900 dark:text-foreground">No pinned messages yet</p>
-            <p className="text-sm text-center text-gray-500 dark:text-muted-foreground max-w-xs">
+            <p className="text-base font-semibold text-gray-900">No pinned messages yet</p>
+            <p className="text-sm text-center text-gray-500 max-w-xs">
               Messages you pin in this chat will appear here for easy access.
             </p>
           </div>
         </div>
       ) : (
-        <div className="flex-1 w-full bg-white dark:bg-card lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 w-full bg-white lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto pr-2 pb-2">
             <div className="flex flex-col gap-4">
               {pinnedItems?.map((message: any, index: number) => {
@@ -4331,11 +4433,11 @@ const FilesView = ({
 
   return (
     <div className="w-full flex flex-col h-full bg-[var(--color-bg-gray-50)] overflow-hidden">
-      <div className="w-full shrink-0 px-4 bg-white dark:bg-card flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
+      <div className="w-full shrink-0 px-4 bg-white flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
         <div className="cursor-pointer" onClick={onClose}>
           <div className="flex gap-2 items-center">
-            <ArrowLeft className="w-5 h-5 text-gray-500 dark:text-muted-foreground" />
-            <h3 className="text-sm lg:text-base font-semibold text-gray-900 dark:text-foreground">Files</h3>
+            <ArrowLeft className="w-5 h-5 text-gray-500" />
+            <h3 className="text-sm lg:text-base font-semibold text-gray-900">Files</h3>
           </div>
         </div>
       </div>
@@ -4343,17 +4445,17 @@ const FilesView = ({
       {fileMessages.length === 0 ? (
         <div className="flex-1 w-full bg-[var(--color-bg-gray-50)] p-3 flex items-center justify-center min-h-0 overflow-hidden">
           <div className="flex flex-col justify-center items-center gap-2 py-5 h-full w-full mx-auto">
-            <div className="w-16 h-16 rounded-full bg-gray-100 dark:bg-muted flex items-center justify-center mb-2">
-              <FileText className="w-8 h-8 text-gray-400 dark:text-muted-foreground" />
+            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-2">
+              <FileText className="w-8 h-8 text-gray-400" />
             </div>
-            <p className="text-base font-semibold text-gray-900 dark:text-foreground">No files yet</p>
-            <p className="text-sm text-center text-gray-500 dark:text-muted-foreground max-w-xs">
+            <p className="text-base font-semibold text-gray-900">No files yet</p>
+            <p className="text-sm text-center text-gray-500 max-w-xs">
               Files shared in this chat will appear here.
             </p>
           </div>
         </div>
       ) : (
-        <div className="flex-1 w-full bg-white dark:bg-card lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 w-full bg-white lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto pr-2 pb-2">
             <div className="flex flex-col gap-4">
               {fileMessages.map((message: any, index: number) => (
@@ -4391,11 +4493,6 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedUuids, setSelectedUuids] = useState<string[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [pendingRemoveMember, setPendingRemoveMember] = useState<{ uuid: string; name: string } | null>(
-    null,
-  );
-  const [isRemovingMember, setIsRemovingMember] = useState(false);
-  const [showBulkRemoveConfirm, setShowBulkRemoveConfirm] = useState(false);
 
   const isAdmin = useMemo(() => {
     return (
@@ -4432,69 +4529,31 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
     }
   };
 
-  const handleDeleteSelected = () => {
-    if (selectedUuids.length === 0) return;
-    setShowBulkRemoveConfirm(true);
-  };
-
-  const confirmDeleteSelected = async () => {
+  const handleDeleteSelected = async () => {
     if (selectedUuids.length === 0) return;
     setIsDeleting(true);
     try {
       handleRemoveChannelMember(currentChat?.chatId, selectedUuids, (response: any) => {
         console.log('Remove selected members response:', response);
-        if (response?.success === false || response?.error) {
-          handleAlert({
-            type: 'error',
-            text: response?.error?.message || response?.message || 'Failed to remove selected members',
-          });
-          setIsDeleting(false);
-          return;
-        }
-        handleAlert({ type: 'success', text: `${selectedUuids.length} member(s) removed successfully` });
+        toast.success(`${selectedUuids.length} member(s) removed successfully`);
         setIsSelectMode(false);
         setSelectedUuids([]);
         setIsDeleting(false);
-        setShowBulkRemoveConfirm(false);
       });
     } catch (error) {
       console.error('Failed to remove selected members:', error);
-      handleAlert({ type: 'error', text: 'Failed to remove selected members' });
+      toast.error('Failed to remove selected members');
       setIsDeleting(false);
-    }
-  };
-
-  const confirmRemoveSingleMember = async () => {
-    if (!pendingRemoveMember || !currentChat?.chatId) return;
-    const { uuid, name } = pendingRemoveMember;
-    setIsRemovingMember(true);
-    try {
-      handleRemoveChannelMember(currentChat.chatId, [uuid], (response: any) => {
-        setIsRemovingMember(false);
-        if (response?.success === false || response?.error) {
-          handleAlert({
-            type: 'error',
-            text: response?.error?.message || response?.message || `Failed to remove ${name}.`,
-          });
-          return;
-        }
-        handleAlert({ type: 'success', text: `${name} was removed.` });
-        setPendingRemoveMember(null);
-      });
-    } catch (error) {
-      console.error('Failed to remove member:', error);
-      handleAlert({ type: 'error', text: `Failed to remove ${name}.` });
-      setIsRemovingMember(false);
     }
   };
 
   return (
     <div className="w-full flex flex-col h-full bg-[var(--color-bg-gray-50)] overflow-hidden">
-      <div className="w-full shrink-0 px-4 bg-white dark:bg-card flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
+      <div className="w-full shrink-0 px-4 bg-white flex items-center justify-between border-b min-h-[56px] lg:min-h-[65px] border-b-gray-200">
         <div className="cursor-pointer" onClick={onClose}>
           <div className="flex gap-2 items-center ">
-            <ArrowLeft className="w-5 h-5 text-gray-500 dark:text-muted-foreground" />
-            <h3 className="text-sm lg:text-base font-semibold text-gray-900 dark:text-foreground">Members</h3>
+            <ArrowLeft className="w-5 h-5 text-gray-500" />
+            <h3 className="text-sm lg:text-base font-semibold text-gray-900">Members</h3>
           </div>
         </div>
         {isAdmin && !currentChat?.allowFallbackChat && (
@@ -4549,7 +4608,7 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
         )}
       </div>
 
-      <div className="flex-1 w-full bg-white dark:bg-card lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col overflow-hidden min-h-0">
+      <div className="flex-1 w-full bg-white lg:bg-[var(--color-bg-gray-50)] p-4 flex flex-col overflow-hidden min-h-0">
         <div className="flex-1 overflow-y-auto pr-2 pb-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 lg:gap-4">
             {members.map((member: any, index: number) => {
@@ -4586,11 +4645,11 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
                 <div
                   key={member?.uuid || `member-${index}`}
                   className={cn(
-                    'flex flex-col gap-2 p-3 rounded-lg border transition-all bg-white dark:bg-card shadow-sm',
+                    'flex flex-col gap-2 p-3 rounded-lg border transition-all bg-white shadow-sm',
                     isSelectMode && canBeRemoved ? 'cursor-pointer' : '',
                     isSelected
                       ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
-                      : 'border-gray-200 dark:border-border hover:bg-gray-50 dark:hover:bg-muted',
+                      : 'border-gray-200 hover:bg-gray-50',
                   )}
                   onClick={handleToggleSelectCard}
                 >
@@ -4611,7 +4670,7 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-gray-900 dark:text-foreground truncate">
+                      <div className="text-sm font-semibold text-gray-900 truncate">
                         {member?.name ||
                           `${member?.first_name || ''} ${member?.last_name || ''}`.trim()}
                         {isCurrentUser && (
@@ -4620,12 +4679,12 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-gray-500 dark:text-muted-foreground truncate mt-0.5">
+                      <div className="text-xs text-gray-500 truncate mt-0.5">
                         {member?.email || member?.extension}
                       </div>
                     </div>
                     {memberRoleLabel && !isSelectMode && (
-                      <span className="text-[10px] font-semibold bg-gray-100 dark:bg-muted text-gray-600 dark:text-muted-foreground px-2 py-1 rounded-full uppercase tracking-wider">
+                      <span className="text-[10px] font-semibold bg-gray-100 text-gray-600 px-2 py-1 rounded-full uppercase tracking-wider">
                         {memberRoleLabel}
                       </span>
                     )}
@@ -4642,43 +4701,17 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
                     !isCurrentUser &&
                     !currentChat?.allowFallbackChat &&
                     !isSelectMode && (
-                      <div className="flex gap-2 pt-2 border-t border-gray-100 dark:border-border mt-1">
+                      <div className="flex gap-2 pt-2 border-t border-gray-100 mt-1">
                         <button
                           type="button"
                           className="cursor-pointer flex-1 min-h-8 flex items-center justify-center gap-1.5 rounded-md bg-ucass-active-bg text-ucass-active text-xs font-semibold hover:bg-ucass-active-bg transition-colors"
                           onClick={(e) => {
                             e.stopPropagation();
                             if (isMainAdmin) {
-                              handleAlert({ type: 'error', text: 'You could not remove main admin' });
-                              return;
+                              toast.error('You could not remove main admin');
+                            } else {
+                              handleAssignAdminPrivileges(currentChat?.chatId, member?.uuid);
                             }
-                            const willBeAdmin = !isMemberAdmin;
-                            const memberName =
-                              member?.name ||
-                              `${member?.first_name || ''} ${member?.last_name || ''}`.trim() ||
-                              'This member';
-                            handleAssignAdminPrivileges(
-                              currentChat?.chatId,
-                              member?.uuid,
-                              (response: any) => {
-                                if (response?.success === false || response?.error) {
-                                  handleAlert({
-                                    type: 'error',
-                                    text:
-                                      response?.error?.message ||
-                                      response?.message ||
-                                      `Failed to update admin privileges for ${memberName}.`,
-                                  });
-                                  return;
-                                }
-                                handleAlert({
-                                  type: 'success',
-                                  text: willBeAdmin
-                                    ? `${memberName} is now an admin.`
-                                    : `${memberName}'s admin access was revoked.`,
-                                });
-                              },
-                            );
                           }}
                         >
                           <UserCog className="w-3.5 h-3.5" />
@@ -4690,14 +4723,10 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
                           onClick={(e) => {
                             e.stopPropagation();
                             if (isMainAdmin) {
-                              handleAlert({ type: 'error', text: 'You could not remove main admin' });
-                              return;
+                              toast.error('You could not remove main admin');
+                            } else {
+                              handleRemoveChannelMember(currentChat?.chatId, [member?.uuid]);
                             }
-                            const memberName =
-                              member?.name ||
-                              `${member?.first_name || ''} ${member?.last_name || ''}`.trim() ||
-                              'This member';
-                            setPendingRemoveMember({ uuid: member?.uuid, name: memberName });
                           }}
                         >
                           <X className="w-3.5 h-3.5" /> Remove
@@ -4711,7 +4740,7 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
         </div>
 
         {isAdmin && !currentChat?.allowFallbackChat && (
-          <div className="pt-3 mt-3 border-t border-gray-200 dark:border-border shrink-0">
+          <div className="pt-3 mt-3 border-t border-gray-200 shrink-0">
             <Button
               type="button"
               className="w-full text-sm h-11 font-semibold cursor-pointer"
@@ -4729,40 +4758,6 @@ const MembersView = ({ currentChat, onClose }: { currentChat: any; onClose: () =
             currentChat={currentChat}
           />
         )}
-
-        <AlertConfirm
-          open={Boolean(pendingRemoveMember)}
-          setOpen={(open) => {
-            if (!open) setPendingRemoveMember(null);
-          }}
-          headerText="Remove this member?"
-          descriptionTextComp={
-            <div className="text-sm text-gray-600 dark:text-gray-300">
-              This removes <strong>{pendingRemoveMember?.name || 'this member'}</strong> from the group.
-              They can be added back later.
-            </div>
-          }
-          confirmBtnText="Yes, remove"
-          closeBtnText="Cancel"
-          apiLoading={isRemovingMember}
-          onConfirm={confirmRemoveSingleMember}
-        />
-
-        <AlertConfirm
-          open={showBulkRemoveConfirm}
-          setOpen={setShowBulkRemoveConfirm}
-          headerText="Remove selected members?"
-          descriptionTextComp={
-            <div className="text-sm text-gray-600 dark:text-gray-300">
-              This removes <strong>{selectedUuids.length}</strong> member
-              {selectedUuids.length === 1 ? '' : 's'} from the group. They can be added back later.
-            </div>
-          }
-          confirmBtnText="Yes, remove"
-          closeBtnText="Cancel"
-          apiLoading={isDeleting}
-          onConfirm={confirmDeleteSelected}
-        />
       </div>
     </div>
   );
@@ -5125,7 +5120,7 @@ const ChatWorkspace = ({
   const handleForwardSelectedMessages = useCallback(() => {
     if (!canUseMessageHoverActions) return;
     if (!selectedForwardMessages.length) {
-      handleAlert({ type: 'error', text: 'Please select at least one message to forward' });
+      toast.error('Please select at least one message to forward');
       return;
     }
 
@@ -5293,20 +5288,20 @@ const ChatWorkspace = ({
 
   if (isCurrentChatDeleted) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
+      <div className="msgr-empty w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
         <div className="text-center px-6">
-          <div className="text-base font-semibold text-gray-800 dark:text-foreground">This chat has been deleted</div>
-          <div className="text-sm text-gray-500 dark:text-muted-foreground mt-1">Select a new chat to continue messaging.</div>
+          <div className="text-base font-semibold text-gray-800">This chat has been deleted</div>
+          <div className="text-sm text-gray-500 mt-1">Select a new chat to continue messaging.</div>
         </div>
       </div>
     );
   }
   if (!currentChat?.chatId) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
+      <div className="msgr-empty w-full h-full flex items-center justify-center bg-[var(--color-bg-gray-50)]">
         <div className="text-center px-6">
-          <div className="text-base font-semibold text-gray-800 dark:text-foreground">Select a chat</div>
-          <div className="text-sm text-gray-500 dark:text-muted-foreground mt-1">
+          <div className="text-base font-semibold text-gray-800">Select a chat</div>
+          <div className="text-sm text-gray-500 mt-1">
             Choose a conversation from the left panel to start messaging.
           </div>
         </div>
@@ -5315,7 +5310,7 @@ const ChatWorkspace = ({
   }
 
   return (
-    <div className={`w-full h-full min-h-0 flex flex-col overflow-hidden bg-white dark:bg-card`}>
+    <div className={`w-full h-full min-h-0 flex flex-col overflow-hidden bg-white`}>
       {mainMessageItemAction?.action === 'delete' && (
         <DeleteMessageItem
           msgObj={mainMessageItemAction?.msgObj}
@@ -5345,7 +5340,7 @@ const ChatWorkspace = ({
         className={`flex-1 min-h-0 overflow-hidden ${isAuxSidebarOpen ? '' : 'flex flex-col lg:flex-row'}`}
       >
         {isAuxSidebarOpen ? null : (
-          <div className="relative flex-1 min-w-0 min-h-0 flex flex-col bg-white dark:bg-card">
+          <div className="relative flex-1 min-w-0 min-h-0 flex flex-col bg-white">
             <MessagesComponent
               currentChat={currentChat}
               typingText={typingText}
@@ -5365,8 +5360,8 @@ const ChatWorkspace = ({
               MessageItemComponent={MessageItemComponent}
             />
             {hideFooter ? null : currentChat && currentChat?.isEnded ? (
-              <div className="w-full shrink-0 border-t border-gray-200 dark:border-border bg-gray-50 dark:bg-muted px-4 py-3 flex items-center justify-center gap-2">
-                <span className="text-sm text-gray-500 dark:text-muted-foreground font-medium">Chat has been ended</span>
+              <div className="w-full shrink-0 border-t border-gray-200 bg-gray-50 px-4 py-3 flex items-center justify-center gap-2">
+                <span className="text-sm text-gray-500 font-medium">Chat has been ended</span>
               </div>
             ) : (
               <FooterComponent
@@ -5387,10 +5382,10 @@ const ChatWorkspace = ({
         )}
 
         {!isAuxSidebarOpen &&
-          isDesktopAiLayout &&
-          isAiAssistPanelOpen &&
-          aiAssistPanelContext?.hasAiAssistAgent ? (
-          <div className="w-full h-[420px] border-t border-gray-200 dark:border-border lg:h-full lg:w-[360px] lg:min-w-[360px] lg:border-t-0 lg:border-l lg:border-gray-200 dark:lg:border-border">
+        isDesktopAiLayout &&
+        isAiAssistPanelOpen &&
+        aiAssistPanelContext?.hasAiAssistAgent ? (
+          <div className="w-full h-[420px] border-t border-gray-200 lg:h-full lg:w-[360px] lg:min-w-[360px] lg:border-t-0 lg:border-l lg:border-gray-200">
             <AiAssist
               lineHeight={aiAssistPanelContext?.lineHeight || 'leading-7'}
               onClose={() => setIsAiAssistPanelOpen(false)}
@@ -5421,7 +5416,7 @@ const ChatWorkspace = ({
               if (!open) setCreateTaskMsgObj(null);
             }}
           >
-            <DialogContent className="flex max-h-[90vh] w-[calc(100vw-1rem)] max-w-[680px] flex-col overflow-hidden bg-white dark:bg-card p-4 sm:max-w-2xl sm:p-6">
+            <DialogContent className="flex max-h-[90vh] w-[calc(100vw-1rem)] max-w-[680px] flex-col overflow-hidden bg-white p-4 sm:max-w-2xl sm:p-6">
               <DialogHeader className="shrink-0 pr-8">
                 <DialogTitle>Create Task</DialogTitle>
               </DialogHeader>

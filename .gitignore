@@ -21,11 +21,21 @@ dist-ssr
 *.sw?
 # package-lock.json is COMMITTED since 21 Sep: `npm ci` cannot run without it
 .env
+.env.*
+!.env.example
+
+# Local env copies and Vite dep cache (machine-specific)
+.local-env/
+.vite/
+
 # Compiled Python bytecode. Two .pyc files under backend-patches/ were tracked
 # by accident, so every run of those services dirtied the working tree with an
 # unreadable binary diff. The sources next to them are what matters.
 __pycache__/
 *.py[cod]
+
+coverage/
+*.tsbuildinfo
 
 # Encrypted credential archives — must never reach a remote
 secrets-backup/

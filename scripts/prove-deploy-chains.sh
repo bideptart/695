@@ -24,10 +24,8 @@
 # WHAT IT NOW COVERS. Until RC2 phase 5 this script left the socket-api and
 # esl-manager chains out, because e14/e15 were being revised. They are V2 now
 # and e16-e25 are merged, so both ladders are replayed here:
-#   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e31 -> e21 -> e22 -> e23
+#   §1b  socket-api   e09 -> e14 V2 -> e16 -> e18 -> e21 -> e22 -> e23
 #                         -> e26 -> e27 -> e30
-#   e31 (24 Sep 2026) inserts BETWEEN e18 and e21: the in-call audit hop. e21's
-#   require_md5 was re-measured onto e31's output the same day.
 #   §1c  esl-manager  e10 -> e15 V2 -> e17 -> e19
 #   §1d  the two D-R2 log fixes, e28 (chat-api) and e29 (default-api), on the
 #        00:00 22 Sep read. They chain on nothing and are a different service
@@ -900,167 +898,6 @@ hop "e24 default private-call dual secret" "default-api/dist/middlewares/Private
 roll bash "$BPC1/apply-default-private-call-dual-secret.sh" --rollback --root "$D"
 
 # ---------------------------------------------------------------------------
-# CA-Q16/CA-B3: AuditLogService.record() stops failing silently. Dedicated,
-# SELF-CONTAINED replica - not chained onto $D - because $D's own chain has a
-# pre-existing, unresolved ordering ambiguity this package did not create and
-# does not fix: "e06 audit-record-rejections" (above, already in this ladder)
-# and "audit-outcome/files" (Step 0.2, marked not_exercised in
-# docs/deploy-order.json - it needs a live DB) BOTH pin the SAME pre-image
-# (3fec0fc696f721ec319a2ce3bcb9ed72) for middlewares/AuditTrail.js, and
-# CA-B1's own default-api incall-audit hop (which this package builds on) was
-# never added to this script either - board row CA-B1 says that half was
-# "confirmed against live-read bytes... tested directly", not through this
-# ladder. Flagged for the Auditor rather than silently resolved here.
-#
-# So: seed a throwaway replica straight from this package's own committed
-# pristine fixtures (byte-identical to live 181, read there via ssh cat/md5sum
-# on 24 Sep 2026 - see the package README's md5 table), run --check, --apply,
-# idempotent re-apply, and --rollback --apply against it, and remove it. None
-# of it touches $R/$D, none of it is added to $ROLLBACK_PLAN, so section 6's
-# byte-for-byte-back accounting (which only knows about $ORIG/$R) is unaffected.
-head2 "1a2. CA-Q16/CA-B3 audit-write-failclosed (dedicated replica, default-api)"
-CAB3PKG="$BP/default-api/audit-write-failclosed"
-CAB3R="$WORK/cab3-replica"
-rm -rf "$CAB3R"
-mkdir -p "$CAB3R/services" "$CAB3R/controllers" "$CAB3R/middlewares"
-cp -r "$CAB3PKG/tests/fixtures/pristine/." "$CAB3R/"
-check_any "CA-B3: replica seeded on the pinned live-181 AuditLogService.js" \
-  "e0afc3c47e04da35de1d0fb1630e51fc" "$(md5 "$CAB3R/services/AuditLogService.js")"
-# dryrun_writes_nothing/hop are hardcoded to $R (the shared replica); this
-# section is deliberately OUTSIDE $R, so their tree snapshot and file lookup
-# are done by hand here against $CAB3R instead, same method (treeprint, md5).
-CAB3_BEFORE="$(treeprint "$CAB3R")"
-python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" \
-  > "$LOGS/cab3_check.log" 2>&1
-check "CA-B3: --check exit 0" "0" "$?"
-check "CA-B3: --check wrote nothing under its replica" "$CAB3_BEFORE" "$(treeprint "$CAB3R")"
-CAB3_PRE="$(md5 "$CAB3R/services/AuditLogService.js")"
-python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --apply \
-  > "$LOGS/cab3_apply.log" 2>&1
-check "CA-B3 audit-write-failclosed: exit 0" "0" "$?"
-CAB3_POST="$(md5 "$CAB3R/services/AuditLogService.js")"
-if [ "$CAB3_PRE" = "$CAB3_POST" ]; then
-  printf '    FAIL  %-56s the file did not move\n' "CA-B3 audit-write-failclosed: changed the bytes"; FAIL=$((FAIL + 1))
-else
-  printf '    PASS  %-56s %s -> %s\n' "CA-B3 audit-write-failclosed: changed the bytes" "$CAB3_PRE" "$CAB3_POST"; PASS=$((PASS + 1))
-fi
-python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --apply \
-  > "$LOGS/cab3_idempotent_reapply.log" 2>&1
-check "CA-B3: idempotent re-apply exit 0" "0" "$?"
-grep -q "ALREADY APPLIED" "$LOGS/cab3_idempotent_reapply.log"
-check "CA-B3: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
-for rel in services/AuditLogService.js controllers/CompanyApplyScopeController.js \
-           controllers/IncallAuditController.js middlewares/AuditTrail.js \
-           services/inviteRevoke.js middlewares/AiRecapScopeGuard.js \
-           middlewares/RecordingScopeGuard.js middlewares/VoicemailScopeGuard.js \
-           services/auditWriteCoverage.js; do
-  node --check "$CAB3R/$rel" > "$LOGS/cab3_nodecheck_$(printf '%s' "$rel" | tr '/' '_').log" 2>&1
-  check "CA-B3: node --check $rel" "0" "$?"
-done
-python3 "$CAB3PKG/patch_audit_write_failclosed.py" "$CAB3R" --rollback --apply \
-  > "$LOGS/cab3_rollback.log" 2>&1
-check "CA-B3: rollback exit 0" "0" "$?"
-check "CA-B3: rollback restores the pinned pre-image byte for byte" \
-  "e0afc3c47e04da35de1d0fb1630e51fc" "$(md5 "$CAB3R/services/AuditLogService.js")"
-[ -f "$CAB3R/services/auditWriteCoverage.js" ] && CAB3LEFT=1 || CAB3LEFT=0
-check "CA-B3: rollback removed the installed coverage manifest" "0" "$CAB3LEFT"
-rm -rf "$CAB3R"
-
-# ---------------------------------------------------------------------------
-# CA-B6b: the server side CA-B6 was refuted for lacking (docs/audits/
-# AUDIT-CA-B6-SUPERVISION-POLICY-2026-09-24.md item (e)). Two dedicated,
-# SELF-CONTAINED replicas, same reasoning as CA-B3's just above: neither
-# services/settingsResolver.js (default-api) nor controllers/
-# CompanySettingsController.js (tenant-api) is touched by any hop already in
-# $D/$T, so chaining onto the shared replica would add ordering risk this
-# package did not create and does not need - a fresh replica straight from
-# each package's own committed pristine fixture (byte-identical to live 181,
-# read there via ssh cat/md5sum on 24 Sep 2026 - see each package's README)
-# proves the same four properties (--check writes nothing, --apply,
-# idempotent re-apply, --rollback --apply byte-exact) without it.
-head2 "1a3. CA-B6b supervision-policy-defaults (dedicated replica, default-api)"
-CABDPKG="$BP/default-api/supervision-policy-defaults"
-CABDR="$WORK/cab6b-default-api-replica"
-rm -rf "$CABDR"
-mkdir -p "$CABDR/services"
-cp "$CABDPKG/tests/fixtures/pristine/services/settingsResolver.js" "$CABDR/services/"
-check_any "CA-B6b default-api: replica seeded on the pinned live-181 settingsResolver.js" \
-  "ae4ada5ea8782f2efefa68b237213a06" "$(md5 "$CABDR/services/settingsResolver.js")"
-CABD_BEFORE="$(treeprint "$CABDR")"
-python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" \
-  > "$LOGS/cab6b_da_check.log" 2>&1
-check "CA-B6b default-api: --check exit 0" "0" "$?"
-check "CA-B6b default-api: --check wrote nothing under its replica" "$CABD_BEFORE" "$(treeprint "$CABDR")"
-CABD_PRE="$(md5 "$CABDR/services/settingsResolver.js")"
-python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --apply \
-  > "$LOGS/cab6b_da_apply.log" 2>&1
-check "CA-B6b default-api: --apply exit 0" "0" "$?"
-CABD_POST="$(md5 "$CABDR/services/settingsResolver.js")"
-if [ "$CABD_PRE" = "$CABD_POST" ]; then
-  printf '    FAIL  %-56s the file did not move\n' "CA-B6b default-api: changed the bytes"; FAIL=$((FAIL + 1))
-else
-  printf '    PASS  %-56s %s -> %s\n' "CA-B6b default-api: changed the bytes" "$CABD_PRE" "$CABD_POST"; PASS=$((PASS + 1))
-fi
-node --check "$CABDR/services/settingsResolver.js" > "$LOGS/cab6b_da_nodecheck1.log" 2>&1
-check "CA-B6b default-api: node --check settingsResolver.js" "0" "$?"
-node --check "$CABDR/services/supervisionPolicyDefaults.js" > "$LOGS/cab6b_da_nodecheck2.log" 2>&1
-check "CA-B6b default-api: node --check supervisionPolicyDefaults.js" "0" "$?"
-python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --apply \
-  > "$LOGS/cab6b_da_reapply.log" 2>&1
-check "CA-B6b default-api: idempotent re-apply exit 0" "0" "$?"
-grep -q "ALREADY APPLIED" "$LOGS/cab6b_da_reapply.log"
-check "CA-B6b default-api: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
-python3 "$CABDPKG/patch_supervision_policy_defaults.py" "$CABDR" --rollback --apply \
-  > "$LOGS/cab6b_da_rollback.log" 2>&1
-check "CA-B6b default-api: rollback exit 0" "0" "$?"
-check "CA-B6b default-api: rollback restores the pinned pre-image byte for byte" \
-  "ae4ada5ea8782f2efefa68b237213a06" "$(md5 "$CABDR/services/settingsResolver.js")"
-[ -f "$CABDR/services/supervisionPolicyDefaults.js" ] && CABDLEFT=1 || CABDLEFT=0
-check "CA-B6b default-api: rollback removed the installed registry" "0" "$CABDLEFT"
-rm -rf "$CABDR"
-
-head2 "1a4. CA-B6b supervision-policy-save-guard (dedicated replica, tenant-api)"
-CABTPKG="$BP/tenant-api/supervision-policy-save-guard"
-CABTR="$WORK/cab6b-tenant-api-replica"
-rm -rf "$CABTR"
-mkdir -p "$CABTR/controllers"
-cp "$CABTPKG/tests/fixtures/pristine/controllers/CompanySettingsController.js" "$CABTR/controllers/"
-check_any "CA-B6b tenant-api: replica seeded on the pinned live-181 CompanySettingsController.js" \
-  "cfaa558e6bff3ea943f2a7da9a59eea0" "$(md5 "$CABTR/controllers/CompanySettingsController.js")"
-CABT_BEFORE="$(treeprint "$CABTR")"
-python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" \
-  > "$LOGS/cab6b_ta_check.log" 2>&1
-check "CA-B6b tenant-api: --check exit 0" "0" "$?"
-check "CA-B6b tenant-api: --check wrote nothing under its replica" "$CABT_BEFORE" "$(treeprint "$CABTR")"
-CABT_PRE="$(md5 "$CABTR/controllers/CompanySettingsController.js")"
-python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --apply \
-  > "$LOGS/cab6b_ta_apply.log" 2>&1
-check "CA-B6b tenant-api: --apply exit 0" "0" "$?"
-CABT_POST="$(md5 "$CABTR/controllers/CompanySettingsController.js")"
-if [ "$CABT_PRE" = "$CABT_POST" ]; then
-  printf '    FAIL  %-56s the file did not move\n' "CA-B6b tenant-api: changed the bytes"; FAIL=$((FAIL + 1))
-else
-  printf '    PASS  %-56s %s -> %s\n' "CA-B6b tenant-api: changed the bytes" "$CABT_PRE" "$CABT_POST"; PASS=$((PASS + 1))
-fi
-node --check "$CABTR/controllers/CompanySettingsController.js" > "$LOGS/cab6b_ta_nodecheck1.log" 2>&1
-check "CA-B6b tenant-api: node --check CompanySettingsController.js" "0" "$?"
-node --check "$CABTR/helpers/supervisionPolicyEnforcement.js" > "$LOGS/cab6b_ta_nodecheck2.log" 2>&1
-check "CA-B6b tenant-api: node --check supervisionPolicyEnforcement.js" "0" "$?"
-python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --apply \
-  > "$LOGS/cab6b_ta_reapply.log" 2>&1
-check "CA-B6b tenant-api: idempotent re-apply exit 0" "0" "$?"
-grep -q "ALREADY APPLIED" "$LOGS/cab6b_ta_reapply.log"
-check "CA-B6b tenant-api: idempotent re-apply prints ALREADY APPLIED" "0" "$?"
-python3 "$CABTPKG/patch_supervision_policy_save_guard.py" "$CABTR" --rollback --apply \
-  > "$LOGS/cab6b_ta_rollback.log" 2>&1
-check "CA-B6b tenant-api: rollback exit 0" "0" "$?"
-check "CA-B6b tenant-api: rollback restores the pinned pre-image byte for byte" \
-  "cfaa558e6bff3ea943f2a7da9a59eea0" "$(md5 "$CABTR/controllers/CompanySettingsController.js")"
-[ -f "$CABTR/helpers/supervisionPolicyEnforcement.js" ] && CABTLEFT=1 || CABTLEFT=0
-check "CA-B6b tenant-api: rollback removed the installed enforcement table" "0" "$CABTLEFT"
-rm -rf "$CABTR"
-
-# ---------------------------------------------------------------------------
 # The socket-api and esl-manager ladders, replayed against the DATED live
 # copies. Until RC2 phase 5 this script left both out and its header said
 # e14/e15 were "being revised"; they are V2 now, e16-e25 are merged, and both
@@ -1095,13 +932,6 @@ roll bash "$SAPI/apply-socket-callctl-identity.sh" --rollback --root "$SOCK"
 hop "e18 socket transcript identity" "socket-api/dist/src/index.js" "-" \
   bash "$SAPI/apply-socket-transcript-identity.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-transcript-identity.sh" --rollback --root "$SOCK"
-# e31, added 24 Sep 2026: audits every loop verb this bundle can act on, plus
-# the new record-control event, before esl-manager is told. Inserted BETWEEN
-# e18 and e21 - e21's require_md5 was re-measured onto e31's own output the
-# same day it landed (see edits/e31_socket_incall_audit.py and e21's docstring).
-hop "e31 socket incall audit" "socket-api/dist/src/index.js" "-" \
-  bash "$SAPI/apply-socket-incall-audit.sh" --apply --root "$SOCK"
-roll bash "$SAPI/apply-socket-incall-audit.sh" --rollback --root "$SOCK"
 hop "e21 socket internal call auth" "socket-api/dist/src/index.js" "-" \
   bash "$SAPI/apply-socket-internal-call-auth.sh" --apply --root "$SOCK"
 roll bash "$SAPI/apply-socket-internal-call-auth.sh" --rollback --root "$SOCK"
@@ -1175,28 +1005,8 @@ fi
 head2 "1c. the esl-manager ladder, on the dated live copy"
 note "  esl-manager's replica carries no secret and is not redacted, so these"
 note "  md5s are the live ones: e10 -> e15 V2 -> e17 -> e19."
-note "  23 Sep 2026: re-staged from live-bytes-181/20260923T1150Z, a dated read"
-note "  of 3b77824f70499e575aaccdf566b028fd (218,207 bytes, mtime 08:56:44), the"
-note "  codex/multileg-controls deploy. The base this run picked for every OTHER"
-note "  service ($(basename "$LIVE")) stays in place; only esl-manager's own"
-note "  file is re-staged here, on top of it."
-ESL_2309="$BP/live-bytes-181/20260923T1150Z/opt/esl-manager/lib/index.js"
-if [ -f "$ESL_2309" ]; then
-  cp -p "$ESL_2309" "$R/esl-manager/lib/index.js"
-  check "esl-manager re-staged from 20260923T1150Z" "3b77824f70499e575aaccdf566b028fd" \
-    "$(md5 "$R/esl-manager/lib/index.js")"
-  # $ORIG was snapshotted from the $LIVE-based replica BEFORE this re-stage, so
-  # it must be updated too or section 6's "byte-for-byte back" check compares
-  # the post-rollback file against the WRONG baseline and fails on a file that
-  # is actually fine.
-  cp -p "$R/esl-manager/lib/index.js" "$ORIG/esl-manager/lib/index.js"
-else
-  note "  REFUSED: no backend-patches/live-bytes-181/20260923T1150Z esl-manager fixture on disk."
-  note "           Falling back to $(basename "$LIVE")'s own esl-manager read."
-  FAIL=$((FAIL + 1))
-fi
 hop "e10 esl monitor reach" "esl-manager/lib/index.js" \
-  "3b77824f70499e575aaccdf566b028fd 1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
+  "1d1c58dc0c1da978fae1f559970d5753 5e8f15b4636cbdf7844d165092731187" \
   bash "$SAPI/apply-esl-monitor-reach.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-monitor-reach.sh" --rollback --root "$R/esl-manager/lib"
 hop "e15 esl hangup tenant V2" "esl-manager/lib/index.js" "-" \
@@ -1205,13 +1015,6 @@ roll bash "$SAPI/apply-esl-hangup-tenant.sh" --rollback --root "$R/esl-manager/l
 hop "e17 esl callctl tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-callctl-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-callctl-tenant.sh" --rollback --root "$R/esl-manager/lib"
-# CA-Q9, 23 Sep 2026, DECIDED: e19 no longer refuses. Row 9 (OLD_CONFMEM, "our
-# tenant proof in front of the other lane's member decision") is retired - the
-# same rule CA-Q6 already applied to e15's removeCallToConf edit - because
-# section 7's own confMemberControl gate genuinely refuses on today's bytes
-# (unconditional return on !d.ok before any switch command, one of its own
-# reasons is "requester-not-in-conference"). e19 re-cut to prove that gate is
-# present instead of duplicating it. See CA-Q9 on the board and the docstring.
 hop "e19 esl transcript tenant" "esl-manager/lib/index.js" "-" \
   bash "$SAPI/apply-esl-transcript-tenant.sh" --apply --root "$R/esl-manager/lib"
 roll bash "$SAPI/apply-esl-transcript-tenant.sh" --rollback --root "$R/esl-manager/lib"
@@ -1527,89 +1330,6 @@ grep -q "restored to pre-patch: yes" "$LOGS/switch-chain.log"
 check "the switch rollback restores the pre-patch bytes" "0" "$?"
 python3 "$BP/switch/test_target_argument_order.py" > "$LOGS/switch-argv.log" 2>&1
 check "both C4/C13 argument orders read the same target" "0" "$?"
-
-# All eight step-6 packages (C4/C13/C14/C10-group-mailbox/C12x2/caller-id-policy/
-# supervision-policy-defaults), on the newest dated live-bytes-181 read of the
-# router, then rolled back in exact reverse. Rung 7 (caller-id-policy,
-# CA-B2/CA-Q10) added 24 Sep 2026; rung 8 (supervision-policy-defaults, CA-B6b)
-# added the same day.
-note ""
-note "  the router ladder, on the newest dated live read:"
-sed -n '/^base /,/^LADDER RESTORED/p' "$LOGS/switch-chain.log" | sed 's/^/    /'
-grep -q "^LADDER c12room exit=0" "$LOGS/switch-chain.log"
-check "the full 7-package ladder reaches hop 5 (c12-room-operators)" "0" "$?"
-grep -qE "^LADDER cip +exit=0" "$LOGS/switch-chain.log"
-check "the full 7-package ladder reaches hop 6/rung 7 (caller-id-policy)" "0" "$?"
-grep -q "LADDER py_compile OK on the full-ladder file" "$LOGS/switch-chain.log"
-check "the full-ladder file compiles" "0" "$?"
-grep -q "LADDER RESTORED to base: yes" "$LOGS/switch-chain.log"
-check "the full ladder rolls back in exact reverse to the base md5" "0" "$?"
-grep -q "LADDER no installed files left behind: yes" "$LOGS/switch-chain.log"
-check "no file the ladder installed is left behind after rollback" "0" "$?"
-
-head2 "5a. the python module-load gate, on the fully-ladder replica"
-# node --check has no python equivalent claim: py_compile proves the file
-# PARSES, not that it LOADS. Build a fresh full-ladder replica (same base
-# run-switch-chain.sh picked) and import it for real, pymysql stubbed.
-# dialplan_service.py does `from channel_limit import ...` etc. at module
-# scope, so the sibling *.py files it lives beside on 181 must sit next to it
-# too, or the gate reports an ImportError that is really "fixture
-# incomplete", not a defect in the six packages. None of the six packages
-# WRITE those siblings (git status confirms - the ladder only touches
-# dialplan_service.py, routing_options.py, group_mailbox.py,
-# c12_caller_id_name.py, c12_room_members.py) so per COMMON-RULES they are
-# not committed here; they are read from the scratch replica named in the
-# brief, overridable with MCM_FSX_SIBLINGS_DIR.
-FSXSIB="${MCM_FSX_SIBLINGS_DIR:-$ROOT/../fsx-live}"
-FSXG="$WORK/fsxml-gate"
-under_work "$FSXG"
-rm -rf "$FSXG"; mkdir -p "$FSXG"
-FSXSRC="$(ls -1 "$BP"/live-bytes-181/*/opt/fs-xml-api-1.2.5/dialplan_service.py 2>/dev/null | sort | tail -1)"
-cp "$FSXSRC" "$FSXG/dialplan_service.py"
-FSXSIBCOUNT=0
-if [ -d "$FSXSIB" ]; then
-  for sib in call_waiting.py campaign_connect.py channel_limit.py consent_notice.py \
-             mwi.py person_endpoints.py queue_media.py toll_fraud.py voicemail_inbox.py; do
-    if [ -f "$FSXSIB/$sib" ]; then
-      cp "$FSXSIB/$sib" "$FSXG/$sib"
-      FSXSIBCOUNT=$((FSXSIBCOUNT + 1))
-    fi
-  done
-fi
-if [ "$FSXSIBCOUNT" -eq 0 ]; then
-  note "  REFUSED: no fs-xml-api sibling-module replica at $FSXSIB (MCM_FSX_SIBLINGS_DIR)."
-  note "           dialplan_service.py imports these at module scope; the gate cannot run without them."
-  FAIL=$((FAIL + 1))
-else
-FSXM() { md5sum "$FSXG/dialplan_service.py" | cut -d' ' -f1; }
-FB=$(FSXM); python3 "$BP/switch/c4-office-hours-resolved/patch_office_hours_resolved.py" "$FSXG/dialplan_service.py" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c4.log" 2>&1
-FB=$(FSXM); python3 "$BP/switch/c13-open-closed-routing/patch_routing_options.py" "$FSXG/dialplan_service.py" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c13.log" 2>&1
-FB=$(FSXM); python3 "$BP/switch/c14-switch-policy-parity/patch_switch_policy_parity.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c14.log" 2>&1
-FB=$(FSXM); python3 "$BP/c10-voicemail-levels/patchers/patch_fs_xml_api_group_mailbox.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-c10.log" 2>&1
-python3 "$BP/fs-xml-api/c12-caller-id-name/apply-c12-caller-id-name.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12name.log" 2>&1
-python3 "$BP/fs-xml-api/c12-room-operators/apply-c12-room-operators.py" --target "$FSXG/dialplan_service.py" --apply > "$LOGS/fsxg-c12room.log" 2>&1
-FB=$(FSXM); FB=$(FSXM); python3 "$BP/switch/caller-id-policy/patch_caller_id_policy.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-cip.log" 2>&1
-check "  rung 7 (caller-id-policy) applies on the module-load replica" "0" "$?"
-FB=$(FSXM); python3 "$BP/switch/supervision-policy-defaults/patch_switch_supervision_policy_defaults.py" --root "$FSXG" --apply --accept-md5 "$FB" > "$LOGS/fsxg-spd.log" 2>&1
-check "  rung 8 (supervision-policy-defaults) applies on the module-load replica" "0" "$?"
-for f in dialplan_service.py routing_options.py group_mailbox.py c12_caller_id_name.py c12_room_members.py; do
-  python3 -m py_compile "$FSXG/$f" > "$LOGS/fsxg-pycompile-$f.log" 2>&1
-  check "  py_compile: $f" "0" "$?"
-done
-python3 "$ROOT/scripts/python-module-load-gate.py" "$FSXG" --service fs-xml-api > "$LOGS/fsxg-gate.log" 2>&1
-GRC2=$?
-sed 's/^/  /' "$LOGS/fsxg-gate.log"
-check "fs-xml-api: dialplan_service.py imports for real on the fully-ladder replica" "0" "$GRC2"
-
-python3 "$ROOT/scripts/python-module-load-gate.py" "$FSXG" --service fs-xml-api --control \
-  > "$LOGS/fsxg-gate-control.log" 2>&1
-sed 's/^/  /' "$LOGS/fsxg-gate-control.log"
-check "  CONTROL: a planted NameError FAILS the gate" "0" "$?"
-grep -q "py_compile.*exit 0" "$LOGS/fsxg-gate-control.log"
-check "  and py_compile passed on that same planted file" "0" "$?"
-grep -q "NameError" "$LOGS/fsxg-gate-control.log"
-check "  and the gate names the error the router died of" "0" "$?"
-fi
 
 # ---------------------------------------------------------------------------
 # AUDIT D-A10. `default-api/c13-routing-options` was in the deploy ORDER and in

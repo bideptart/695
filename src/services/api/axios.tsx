@@ -146,18 +146,11 @@ apiClient.interceptors.response.use(
       } else if (error?.response?.status) {
         msg = `Something went wrong (${error.response.status}). Please retry in a moment.`;
       }
-      // Local-only: tenant-api / campaign-api often aren't running; don't toast noise.
-      if (
-        typeof msg === 'string' &&
-        msg.toLowerCase().includes('temporarily unavailable')
-      ) {
-        return Promise.reject(error);
-      }
       if (msg) {
         handleAlert({
           text: msg,
           type: 'error',
-        });
+        });;
       }
 
     }

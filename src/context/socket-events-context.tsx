@@ -34,7 +34,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Socket } from 'socket.io-client';
 import notificationSound from '@/assets/audio/new-notification.mp3';
 import { chatEvents } from '@/context/socket-events';
-import { guardSocketSession } from '@/lib/socket-session-guard';
 import { v4 as uuidV4 } from 'uuid';
 import { toast } from 'react-toastify';
 import AIChatRequestModal from '@/components/custom/ai-chat-request-modal';
@@ -478,8 +477,6 @@ interface SocketEventsType {
   threadsManager: Array<any>;
   setThreadsManager: any;
   typingList: any;
-  // Per-conversation 'the contact is typing' flags, keyed by chat id.
-  // Populated by a 'contact-typing' socket event - see the note in the chat port.
   contactTypingList: Record<string, boolean>;
   chatPageList: any;
   isFetchingMessages: any;
@@ -1410,11 +1407,6 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
     let areDomainListenersRegistered = false;
 
     if (getSocketConnection) {
-      /* Signed-in sessions only: stop reconnecting with a session the server
-         has already ended (see socket-session-guard). */
-      const releaseSessionGuard = isAuthenticatedSocketUser
-        ? guardSocketSession(getSocketConnection, String(user?.token || ''))
-        : () => {};
       getSocketConnection.on(chatEvents.CONNECT, () => {
         setIsSocketConnected(true);
         setTimeout(() => {
@@ -3535,7 +3527,6 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
       getSocketConnection.connect();
       setSocketEventsManager(getSocketConnection);
       return () => {
-        releaseSessionGuard();
         getSocketConnection.removeAllListeners();
         getSocketConnection.disconnect();
       };
@@ -4560,8 +4551,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetDecline(payload: any, callback?: (response: any) => void) {
-    // Meetings without a chat room have no chatId; the server rejects an empty one.
-    if (socketEventsManager && payload?.chatId) {
+    if (socketEventsManager) {
       socketEventsManager.emit(chatEvents.MEETING_DECLINE, payload, (response: any) => {
         callback?.(response);
       });
@@ -4577,8 +4567,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetMissed(payload: any, callback?: (response: any) => void) {
-    // Meetings without a chat room have no chatId; the server rejects an empty one.
-    if (socketEventsManager && payload?.chatId) {
+    if (socketEventsManager) {
       socketEventsManager.emit(chatEvents.MEETING_MISSED, payload, (response: any) => {
         callback?.(response);
       });
@@ -4631,8 +4620,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleTerminateCall(payload: any, callback?: (response: any) => void) {
-    // Meetings without a chat room have no chatId; the server rejects an empty one.
-    if (socketEventsManager && payload?.chatId) {
+    if (socketEventsManager) {
       socketEventsManager.emit(chatEvents.TERMINATE_CALL, payload, (response: any) => {
         callback?.(response);
       });

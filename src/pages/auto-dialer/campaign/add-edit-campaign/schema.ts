@@ -117,18 +117,10 @@ export const CAMPAIGN_SCEHAM: any = {
       }),
       max_lines: yup
         .number()
-        .transform((value, originalValue) => (originalValue === '' || originalValue === null ? NaN : value))
-        .typeError('Set how many lines this campaign may hold at once')
+        .transform((value, originalValue) => (originalValue === '' || originalValue === null ? 0 : value))
+        .min(0, 'Cannot be negative')
         .max(500, 'Maximum is 500')
-        .required('Set how many lines this campaign may hold at once')
-        /* A NEW campaign must name a ceiling. An existing one may keep its
-           stored 0, which the engine reads as "the company ceiling" - so an
-           unrelated edit never changes how fast a running campaign dials. */
-        .when('$schemaContext', {
-          is: (schema: any) => Boolean(schema?.__isEditMode),
-          then: (s) => s.min(0, 'Cannot be negative'),
-          otherwise: (s) => s.min(1, 'At least one line. A campaign cannot run with no ceiling'),
-        }),
+        .optional(),
       max_calls_per_agent: yup
         .number()
         .transform((value, originalValue) => (originalValue === '' || originalValue === null ? 3 : value))
@@ -236,34 +228,6 @@ export const CAMPAIGN_SCEHAM: any = {
           value: yup.string().when('$schemaContext', {
             is: (schema: any) => schema?.greetings?.hold?.enabled,
             then: () => yup.string().required('Choose the hold music, or switch it off'),
-            otherwise: () => yup.string().notRequired(),
-          }),
-        }),
-      }),
-      /* A predictive campaign can answer a person with no agent free. The rules
-         require that person to hear who called and a number to ring back, so
-         the message is not optional there - the campaign cannot be saved
-         without it. Preview, progressive and inbound cannot abandon, so they
-         are left alone. */
-      no_agent_available: yup.object().shape({
-        enabled: yup.boolean().when('$schemaContext', {
-          /* New campaigns only. All 23 predictive campaigns on 181 predate this
-             rule and carry no message (audit, 21 Sep); refusing every edit to
-             them would lock their owners out of fixing anything else. */
-          is: (schema: any) =>
-            String(schema?.dialMethod || '').toUpperCase() === 'PREDICTIVE' && !schema?.__isEditMode,
-          then: () =>
-            yup
-              .boolean()
-              .oneOf([true], 'A predictive campaign must play a message when nobody is free to take the call'),
-          otherwise: () => yup.boolean().notRequired(),
-        }),
-        value: yup.object().shape({
-          value: yup.string().when('$schemaContext', {
-            is: (schema: any) =>
-              schema?.greetings?.no_agent_available?.enabled ||
-              (String(schema?.dialMethod || '').toUpperCase() === 'PREDICTIVE' && !schema?.__isEditMode),
-            then: () => yup.string().required('Choose the message a caller hears when nobody is free'),
             otherwise: () => yup.string().notRequired(),
           }),
         }),

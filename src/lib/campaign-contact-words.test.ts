@@ -24,7 +24,7 @@ test('every status the record can hold has plain words', () => {
 
 test('the do-not-call flag beats whatever status the record carries', () => {
   assert.equal(contactStatus({ requestStatus: 'SCHEDULED', isDnc: true }).label, 'Do not call');
-  assert.equal(contactStatus({ requestStatus: 'COMPLETED', isDnc: true }).tone, 'neg');
+  assert.equal(contactStatus({ requestStatus: 'COMPLETED', isDnc: true }).tone, 'crit');
 });
 
 test('an unrecognised status is still readable, never blank', () => {
@@ -45,12 +45,9 @@ test('the last result is one sentence, not two fields', () => {
     contactLastResult({ systemDisposition: 'MACHINE', isVoicemail: true }),
     'Answering machine, message left',
   );
-  /* Was "Carrier refused the call". Right for this one, but the same
-     sentence was printed for every unreadable record in the bucket, and it
-     did not say the lead was never rung. 15 Sep 2026, lane dialer-truth. */
   assert.equal(
     contactLastResult({ systemDisposition: 'NORMAL_TEMPORARY_FAILURE' }),
-    'Not dialled — the phone network refused the call',
+    'Carrier refused the call',
   );
   assert.equal(
     contactLastResult({ systemDisposition: 'ANSWERED', requestStatus: 'CALLBACK_SCHEDULED' }),
@@ -189,42 +186,4 @@ test('contactHold: finished, in-progress and do-not-call leads are never "held"'
   assert.equal(contactHold({ requestStatus: 'IN_PROCESS', startExecutionDate: '2026-09-20T00:00:00.000Z' }, now), null);
   assert.equal(contactHold({ requestStatus: 'SCHEDULED', isDnc: true, startExecutionDate: '2026-09-20T00:00:00.000Z', dialerHeldReason: 'x' }, now), null);
   assert.equal(contactHold(null, now), null);
-});
-
-
-/* ── the network's fault versus the lead's, 15 Sep 2026 ───────────────── */
-
-test('a lead whose attempts were all refused by the network is not written off', () => {
-  /* The row used to read "Carrier refused the call (attempts used up)", which
-     reads as a lead that has had its three chances. It never had one. */
-  const words = contactLastResult({
-    systemDisposition: 'NORMAL_TEMPORARY_FAILURE',
-    requestStatus: 'ATTEMPT_LIMIT_EXHAUSTED',
-    totalCallAttempts: 3,
-  });
-  assert.match(words, /phone network refused/i);
-  assert.match(words, /all 3 attempts used up without reaching them/);
-  assert.ok(!/\(attempts used up\)/.test(words));
-});
-
-test('a lead that really did use up its attempts still says so plainly', () => {
-  assert.equal(
-    contactLastResult({
-      systemDisposition: 'NO_ANSWER',
-      requestStatus: 'ATTEMPT_LIMIT_EXHAUSTED',
-      totalCallAttempts: 3,
-    }),
-    'No answer (attempts used up)',
-  );
-});
-
-test('an unreadable record does not claim the carrier refused anything', () => {
-  assert.equal(contactLastResult({ systemDisposition: 'FAILURE' }), 'Not known');
-});
-
-test('the "tried, not reached" chip no longer claims the phone rang', () => {
-  const tried = CONTACT_FILTERS.find((filter) => filter.id === 'tried');
-  assert.ok(tried);
-  assert.ok(!/rung at least once/i.test(tried.hint));
-  assert.match(tried.hint, /phone network refused/i);
 });

@@ -1,34 +1,5 @@
 # Fax backend hardening
 
-## HOST MOVED, AND THE NEW ONE LOST THESE PATCHES (28 Sep 2026)
-
-The API no longer runs on `104.194.8.181`. That box is gone - SSH to it answers
-"Permission denied (publickey)". Production `default-api` is now on
-`104.131.68.96`, ssh alias `mcm-backend-new`, still at
-`/var/www/prod/default-api`, still pm2 `default-api`, behind
-`api2.mycountrymobile.com` -> nginx -> `127.0.0.1:3000`.
-
-The rebuild that came with the move (dist files dated 25-26 Sep) **dropped every
-fax patch that had been applied to the old box**:
-
-| Patch | Was | Now on 104.131.68.96 |
-|---|---|---|
-| `did-purchase-failure-email` (05) | applied to 181, 19 Sep | **GONE** - failed purchases are socket-only again, which is the whole of the originally reported bug |
-| `fax-coverage-p1` | applied to 181 | **GONE** at the code level. The `fax_number_coverage` TABLE survived; nothing reads it |
-| webhook signature (02/03) | never applied | never applied |
-| sender ownership (01) | never applied | never applied |
-
-The DATABASE came across intact: the `fax` addon_catalogue row, the US package
-(`{"cost": 10, "setupFee": 0.79}`), 217 active FAX rate rows and 22 plans with a
-fax rate card are all present.
-
-Every md5 guard in this directory was re-cut against the new host on 28 Sep. The
-anchors themselves all still match exactly once, so only the guards moved.
-
-The lesson this directory keeps re-learning: a dist patch does not survive a
-rebuild or a host move. Anything applied here has to be re-applied, and the only
-reason it was noticed this time is that somebody asked why 181 was unreachable.
-
 A review of the fax flow across `default-api` and `sms-api`, and the fixes for
 what it found. Written 18 Sep 2026.
 

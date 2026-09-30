@@ -68,13 +68,6 @@ export function AssistantSwitcher({
     <div className="flex items-center gap-3">
       <DropdownMenu>
         <DropdownMenuTrigger className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-base font-semibold text-gray-950 outline-none hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800">
-          {selected && (
-            <span
-              className={`flex size-6 shrink-0 items-center justify-center rounded-full text-white ${colorFor(selected.id)}`}
-            >
-              <Bot className="size-3.5" />
-            </span>
-          )}
           {selected?.name || 'Select assistant'}
           <ChevronDown className="size-4 text-gray-400 dark:text-gray-400" />
         </DropdownMenuTrigger>

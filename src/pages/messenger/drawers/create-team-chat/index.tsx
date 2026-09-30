@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, Controller, type SubmitHandler } from 'react-hook-form';
 import * as yup from 'yup';
 import { useUser } from '@/hooks/use-user';
-import { generateUniqueId, handleAlert } from '@/lib/utils';
+import { generateUniqueId } from '@/lib/utils';
 import moment from 'moment';
 import { Label } from '@/components/ui/label';
 import { ExtensionListView } from '@/pages/admin-settings/people/update-forwarding/call-rules/add-coworker';
@@ -16,6 +16,7 @@ import Loader from '@/components/custom/loader';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { chatEvents } from '@/context/socket-events';
+import { toast } from 'react-toastify';
 import { v4 as uuidV4 } from 'uuid';
 import useDebounce from '@/hooks/use-debounce';
 import { useMessengerUsers } from '../../hooks/use-messenger-users';
@@ -252,7 +253,7 @@ const CreateTeamChat = ({
           }
         }
 
-        handleAlert({ type: 'success', text: 'Team updated successfully!' });
+        toast.success('Team updated successfully!');
         reset();
         handleClose();
       } else {
@@ -327,7 +328,6 @@ const CreateTeamChat = ({
       }
     } catch (error) {
       console.error('Error submitting CreateTeamChat form:', error);
-      handleAlert({ type: 'error', text: 'Failed to create chat. Please try again.' });
     } finally {
       setIsSendingMessage(false);
       isCreatingTeamRef.current = false;
@@ -364,7 +364,7 @@ const CreateTeamChat = ({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5 text-gray-900 dark:text-foreground">
+      <div className="flex flex-col gap-1.5 text-gray-900">
         <div className="font-semibold truncate text-md flex items-center justify-between min-h-11">
           <div className="flex items-center gap-2">
             {currentChat ? 'Edit Team' : 'Create New Team'}
@@ -387,9 +387,9 @@ const CreateTeamChat = ({
               control={control}
               render={({ field }) => (
                 <>
-                  <div className="flex items-center justify-center w-full bg-gray-100 dark:bg-muted p-2 relative min-h-[72px] rounded-t-xl">
+                  <div className="flex items-center justify-center w-full bg-gray-100 p-2 relative min-h-[72px] rounded-t-xl">
                     <div
-                      className="flex items-center justify-center w-28 h-28 rounded-full overflow-hidden cursor-pointer absolute -bottom-15 bg-white dark:bg-card shadow-md border-2 border-white dark:border-white/10"
+                      className="flex items-center justify-center w-28 h-28 rounded-full overflow-hidden cursor-pointer absolute -bottom-15 bg-white shadow-md border-2 border-white"
                       onClick={() => fileInputRef.current?.click()}
                     >
                       {field?.value ? (
@@ -508,7 +508,7 @@ const CreateTeamChat = ({
                   className={`flex items-center w-full rounded-xl ${
                     errors?.description?.message
                       ? 'border border-red-500'
-                      : 'border border-gray-300 dark:border-border'
+                      : 'border border-gray-300'
                   }`}
                 >
                   <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
@@ -548,14 +548,14 @@ const CreateTeamChat = ({
                 </div>
               </div>
               <div className="w-full flex flex-col gap-3 px-2">
-                <div className="w-full flex flex-col gap-2 rounded-md py-3 px-1 bg-gray-100 dark:bg-muted min-h-14">
+                <div className="w-full flex flex-col gap-2 rounded-md py-3 px-1 bg-gray-100 min-h-14">
                   <div className="flex flex-col gap-3 w-full px-2">
                     <label className="text-xs">Who can access this team?</label>
                     <Controller
                       name="privacy_settings"
                       control={control}
                       render={({ field }) => (
-                        <div className="flex items-center bg-white dark:bg-card rounded-full w-full p-1 gap-1">
+                        <div className="flex items-center bg-white rounded-full w-full p-1 gap-1">
                           {[
                             { label: 'Public', value: 'public' },
                             { label: 'Private', value: 'private' },
@@ -563,7 +563,7 @@ const CreateTeamChat = ({
                           ].map((opt) => (
                             <div
                               key={opt.value}
-                              className={`flex items-center justify-center text-gray-500 dark:text-muted-foreground gap-1 text-xs whitespace-nowrap rounded-full ${
+                              className={`flex items-center justify-center text-gray-500 gap-1 text-xs whitespace-nowrap rounded-full ${
                                 field.value === opt.value
                                   ? 'bg-primary text-white'
                                   : ''
@@ -604,7 +604,7 @@ const CreateTeamChat = ({
                   return (
                     <div
                       key={key}
-                      className="w-full flex flex-col gap-2 rounded-md py-3 px-1 bg-gray-100 dark:bg-muted min-h-14"
+                      className="w-full flex flex-col gap-2 rounded-md py-3 px-1 bg-gray-100 min-h-14"
                     >
                       <div className="flex flex-col gap-3 w-full px-2">
                         <label className="text-xs">{label}</label>
@@ -613,13 +613,13 @@ const CreateTeamChat = ({
                             name={`permissions.${key}.key`}
                             control={control}
                             render={({ field }) => (
-                              <div className="flex items-center bg-white dark:bg-card rounded-full w-full p-1 gap-1">
+                              <div className="flex items-center bg-white rounded-full w-full p-1 gap-1">
                                 {channelPermissionOption.map((option) => {
                                   const isSelected = field.value === option.value;
                                   return (
                                     <div
                                       key={option.value}
-                                      className={`flex items-center justify-center text-gray-500 dark:text-muted-foreground gap-1 text-xs whitespace-nowrap rounded-full ${
+                                      className={`flex items-center justify-center text-gray-500 gap-1 text-xs whitespace-nowrap rounded-full ${
                                         isSelected ? 'bg-primary text-white' : ''
                                       } min-h-8 w-full px-3 cursor-pointer`}
                                       onClick={() => {
@@ -678,7 +678,7 @@ const CreateTeamChat = ({
 
                 <div
                   className={`flex items-center w-full rounded-xl ${
-                    errors?.message?.message ? 'border border-red-500' : 'border border-gray-300 dark:border-border'
+                    errors?.message?.message ? 'border border-red-500' : 'border border-gray-300'
                   }`}
                 >
                   <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">

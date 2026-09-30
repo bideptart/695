@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, X } from 'lucide-react';
-import { allNumbersList, assignDIDNumber, removeAssignNumber } from '@/services/api';
-import { assignPurchasedNumber } from '@/lib/assign-purchased-number';
+import { allNumbersList, assignDIDNumber } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import {
@@ -91,36 +90,20 @@ const ProvisioningPanel = () => {
 
     arrived.forEach((row) => {
       assignedRef.current.add(row.didNumber);
-      /* Not a bare assign. The number arrives held by whoever bought it - the
-         payment intent names the buyer, and provisioning writes that onto the
-         row - while the assign endpoint only takes numbers out of the spare
-         pool. `liveNumbers` is passed so a number that is already on the right
-         person is left completely alone rather than released and re-assigned,
-         which would re-derive their caller ID for nothing.
-         (lib/assign-purchased-number.ts) */
-      void assignPurchasedNumber({
-        didNumber: row.didNumber,
-        personUuid: row.assignTo!.uuid,
-        assign: assignDIDNumber,
-        unassign: removeAssignNumber,
-        liveNumbers,
-      }).then((outcome) => {
-        if (outcome === 'failed') {
-          handleAlert({
-            text: `${row.didNumber} arrived but could not be assigned to ${row.assignTo!.name}. It is in Numbers — assign it there.`,
-            type: 'error',
-          });
-          return;
-        }
-
-        if (outcome === 'assigned') {
+      assignDIDNumber({ uuid: row.assignTo!.uuid, did_number: row.didNumber })
+        .then(() => {
           handleAlert({
             text: `${row.didNumber} is ready and assigned to ${row.assignTo!.name}.`,
             type: 'success',
           });
-        }
-        invalidateNumberLists(queryClient);
-      });
+          invalidateNumberLists(queryClient);
+        })
+        .catch(() => {
+          handleAlert({
+            text: `${row.didNumber} arrived but could not be assigned to ${row.assignTo!.name}. It is in Numbers — assign it there.`,
+            type: 'error',
+          });
+        });
     });
   }, [liveNumbers]);
 

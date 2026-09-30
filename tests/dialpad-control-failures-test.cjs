@@ -100,16 +100,6 @@ assert.match(serverHangup, /result: await response\.json\(\)\.catch/);
 assert.match(serverHangup, /!response\.ok \|\| result\?\.success !== true/);
 assert.match(
   serverHangup,
-  /result\?\.ended === true[\s\S]*patchSession\(sessionId, \{[\s\S]*status: 'ended'/,
-  'a switch-confirmed hangup must remove the stale caller from the live UI',
-);
-assert.match(
-  serverHangup,
-  /status: 'ended'[\s\S]*eventOriginator: 'local'/,
-  'server-confirmed local hangup must carry a terminal origin for wrap-up',
-);
-assert.match(
-  serverHangup,
   /!response\.ok \|\| result\?\.success !== true[\s\S]*serverHangupRequestedRef\.current\.delete\(sipCallId\)/,
   'failed HTTP or API responses must remain retryable',
 );

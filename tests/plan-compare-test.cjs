@@ -29,9 +29,9 @@ const table = f.buildCompare(ordered, 'MONTHLY', c.popularUuid(ordered));
 console.log('  --- built from the live records ---');
 t('one column per visible plan, in card order', table.columns.map((x) => x.name).join(',') === ordered.map((p) => p.plan_name).join(','));
 t('the popular plan is flagged on its column', table.columns.filter((x) => x.popular).length === 1 && table.columns.find((x) => x.popular).name === 'Professional');
-t('the column head carries the price', table.columns.find((x) => x.name === 'Professional').priceLine === '$30 per seat, per month'
+t('the column head carries the price', table.columns.find((x) => x.name === 'Professional').priceLine === '$30 per user, per month'
   && table.columns.find((x) => x.name === 'Basic').priceLine === 'No monthly fee');
-t('annual heads say so', f.compareColumns([byName('Professional')], 'YEARLY', null)[0].priceLine === '$22.50 per seat, per month, billed annually');
+t('annual heads say so', f.compareColumns([byName('Professional')], 'YEARLY', null)[0].priceLine === '$22.50 per user, per month, billed annually');
 t('the spec group comes first', table.groups[0].key === 'plan' && table.groups[0].label === "What's included");
 t('seats, minutes and texts are read off the record', row(table, 'seats').includes('up to 50') && row(table, 'minutes').includes('Unlimited') && row(table, 'texts').includes('500'));
 t('a large number means unlimited, a zero means nothing', say(cellsOf(table, 'minutes')[ordered.findIndex((p) => p.plan_name === 'Professional')]) === 'Unlimited'
@@ -81,7 +81,7 @@ const pool = { ...byName('Starter'), uuid: 'pool', plan_name: 'Answer', product_
 const quote = { ...byName('Ultimate'), uuid: 'quote', plan_name: 'Enterprise', product_line: 'SUPPORT', tier: 'Enterprise', tier_rank: 9, billing_model: 'QUOTE' };
 const mixed = f.buildCompare([seat, pool, quote], 'MONTHLY', 'seat');
 t('a quoted column prints no price', mixed.columns[2].priceLine === 'Priced on a quote');
-t('a pool column is not priced per seat', mixed.columns[1].priceLine === '$18 a month' && !mixed.columns[1].priceLine.includes('seat'));
+t('a pool column is not priced per user', mixed.columns[1].priceLine === '$18 a month' && !mixed.columns[1].priceLine.includes('user'));
 t('the column head omits a tier already present at the end of the plan name', mixed.columns.map((x) => String(x.tier)).join(',') === 'null,Starter,null');
 t('omitting a duplicate tier badge does not remove the complete plan name', mixed.columns[0].name === 'Contact centre Advanced');
 t('a distinct tier remains visible on the comparison column', f.compareColumns([{ ...seat, plan_name: 'Contact centre' }], 'MONTHLY', null)[0].tier === 'Advanced');

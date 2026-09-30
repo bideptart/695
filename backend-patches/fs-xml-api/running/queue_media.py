@@ -361,12 +361,6 @@ def queue_audio_actions(queue_id, company_uuid, log=None):
 STRATEGY_VARIABLE = "cc_ring_strategy"
 WRAPUP_VARIABLE = "cc_wrapup_time"
 MAX_CALLERS_VARIABLE = "cc_max_callers"
-# MCM_HOLD_NO_AGENT: "Hold callers when no one is on duty".
-# 1 = hold (what every queue does today, in both switch positions); 0 = send
-# them to this queue's failover as soon as the last person goes off duty.
-# Always sent, so the script never has to guess which way an absent variable
-# means - and so a queue that is switched back reverts on the next call.
-HOLD_NO_AGENT_VARIABLE = "cc_hold_when_no_agent"
 
 # "You are caller number N" while somebody waits. The script counts the line
 # with mod_hash and speaks the number from files under /etc/freeswitch/sounds;
@@ -377,16 +371,6 @@ ANNOUNCE_INTERVAL_VARIABLE = "cc_announce_interval"
 # picker, which knows the line and the people on duty; all the dialplan says
 # is whether this queue wants it.
 ANNOUNCE_WAIT_VARIABLE = "cc_announce_wait"
-# In-queue callback: "press N and we will call you back", keeping your place.
-# The script makes the offer and takes the number; the picker keeps the
-# place and rings them back. All the dialplan says is whether, when and on
-# which key.
-CALLBACK_OFFER_VARIABLE = "cc_callback_offer"
-CALLBACK_KEY_VARIABLE = "cc_callback_key"
-CALLBACK_AFTER_CALLERS_VARIABLE = "cc_callback_after_callers"
-CALLBACK_AFTER_SECONDS_VARIABLE = "cc_callback_after_seconds"
-CALLBACK_CONFIRM_VARIABLE = "cc_callback_confirm"
-CALLBACK_KEYS = set("0123456789*#")
 # Between the first and second announcement, and each one after. Under thirty
 # seconds it is nagging; over a few minutes the caller has forgotten they were
 # told.
@@ -455,11 +439,6 @@ def queue_behaviour_actions(queue):
     callers = queue_max_callers(queue)
     if callers:
         actions.append({"application": "set", "data": "%s=%d" % (MAX_CALLERS_VARIABLE, callers)})
-    # MCM_HOLD_NO_AGENT: sent on every queue call, both ways round. An absent
-    # variable would be indistinguishable from "this dialplan predates the
-    # setting", and the script would have to guess.
-    actions.append({"application": "set", "data": "%s=%d" % (
-        HOLD_NO_AGENT_VARIABLE, 1 if queue_holds_without_agent(queue) else 0)})
     interval = queue_announce_interval(queue)
     if interval:
         actions.append({"application": "set", "data": "%s=1" % ANNOUNCE_POSITION_VARIABLE})
@@ -471,63 +450,7 @@ def queue_behaviour_actions(queue):
         if not interval:
             actions.append({"application": "set", "data": "%s=%d" % (
                 ANNOUNCE_INTERVAL_VARIABLE, announce_interval_seconds(queue))})
-    # The callback offer is spoken on the announcement clock too, so a queue
-    # that offers one and announces nothing else still needs the interval.
-    callback = queue_callback_actions(queue)
-    if callback:
-        actions.extend(callback)
-        if not interval and not queue_announce_wait(queue):
-            actions.append({"application": "set", "data": "%s=%d" % (
-                ANNOUNCE_INTERVAL_VARIABLE, announce_interval_seconds(queue))})
     return actions
-
-
-def queue_callback_offer(queue):
-    """The in-queue callback offer as the queue's admin set it, or None.
-
-    None whenever the offer is off, the block is missing, or the key is not a
-    single keypad character - the script then never listens for a key and the
-    queue behaves exactly as before."""
-    if not isinstance(queue, dict):
-        return None
-    settings = queue.get("settings")
-    waiting = settings.get("waiting") if isinstance(settings, dict) else None
-    block = waiting.get("callback") if isinstance(waiting, dict) else None
-    if not isinstance(block, dict) or block.get("enabled") is not True:
-        return None
-    key = str(block.get("key") if block.get("key") is not None else "1").strip()
-    if len(key) != 1 or key not in CALLBACK_KEYS:
-        return None
-
-    def bounded(value, ceiling):
-        try:
-            n = int(value)
-        except (TypeError, ValueError):
-            return 0
-        return max(0, min(ceiling, n))
-
-    return {
-        "key": key,
-        "after_callers": bounded(block.get("offer_after_callers"), 500),
-        "after_seconds": bounded(block.get("offer_after_minutes"), 300) * 60,
-        # Off only when the admin said so; a missing value asks, which is
-        # the safer default for a caller whose number we may have wrong.
-        "confirm": block.get("confirm_number") is not False,
-    }
-
-
-def queue_callback_actions(queue):
-    """Set actions for the callback offer; [] when the queue does not offer one."""
-    offer = queue_callback_offer(queue)
-    if not offer:
-        return []
-    return [
-        {"application": "set", "data": "%s=1" % CALLBACK_OFFER_VARIABLE},
-        {"application": "set", "data": "%s=%s" % (CALLBACK_KEY_VARIABLE, offer["key"])},
-        {"application": "set", "data": "%s=%d" % (CALLBACK_AFTER_CALLERS_VARIABLE, offer["after_callers"])},
-        {"application": "set", "data": "%s=%d" % (CALLBACK_AFTER_SECONDS_VARIABLE, offer["after_seconds"])},
-        {"application": "set", "data": "%s=%d" % (CALLBACK_CONFIRM_VARIABLE, 1 if offer["confirm"] else 0)},
-    ]
 
 
 def queue_announce_wait(queue):
@@ -626,36 +549,6 @@ def queue_max_callers(queue):
     # A cap of zero would mean "hold nobody", which no admin means by leaving a
     # field blank, so it reads as no cap. The ceiling matches the form's own.
     return callers if 1 <= callers <= 500 else 0
-
-
-def queue_holds_without_agent(queue):
-    """Does this queue hold a caller when nobody is on duty? (MCM_HOLD_NO_AGENT)
-
-    The stored key is `settings.ring_strategy.leave_room_if_no_agent` and it is
-    the INVERSE of the screen's question, which is why this function exists
-    rather than the value being read inline and mis-read at the other end.
-
-    Anything other than an explicit True holds - absent, null, an unexpected
-    shape, an unreadable queue. That is what every queue does today, and it is
-    the safer of the two answers: a caller kept waiting can still be answered,
-    a caller sent to voicemail cannot be un-sent.
-    """
-    if not isinstance(queue, dict):
-        return True
-    settings = queue.get("settings")
-    if not isinstance(settings, dict):
-        return True
-    strategy = settings.get("ring_strategy")
-    if not isinstance(strategy, dict):
-        return True
-    leave = strategy.get("leave_room_if_no_agent")
-    # Stored as a real boolean by the form; older records and some API paths
-    # write the string. Only an unambiguous "leave" leaves.
-    if leave is True:
-        return False
-    if isinstance(leave, str) and leave.strip().lower() in ("true", "1", "yes"):
-        return False
-    return True
 
 
 def queue_hours(queue):

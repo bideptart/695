@@ -125,22 +125,15 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. e09 + e14 + e16 + e18 + e31 + e21 + e22 + e23 + e26,
-    # since 24 Sep 2026 (e31 inserted between e18 and e21). Re-measured on the
-    # 22 Sep redacted base; OLD PINS below (pre-e31) kept as history.
     "require_md5": [
-        "5681214f88e264636f3cd3e2f07f802b",
-        "0f9a115cd479462801a7e86f24fa119e",
+        "4035c7bf93e6bf6217b1e6a2fa6e0331",
+        "f5c0f2244dbbb331e07fe6302d290418",
     ],
     "require_md5_notes": {
-        "5681214f88e264636f3cd3e2f07f802b":
-            "the 22 Sep 11:40 redacted base with e09, e14, e16, e18, e31, e21, e22, e23 and"
-            " e26 applied - measured for real from backend-patches/live-bytes-181/20260922T1412Z/",
-        "0f9a115cd479462801a7e86f24fa119e":
-            "the 21 Sep 14:03 redacted base with e09, e14, e16, e18, e31, e21, e22, e23 and"
-            " e26 applied - measured for real from live-bytes/20260921-1403/",
-        "f5c0f2244dbbb331e07fe6302d290418": "OLD PIN, pre-24-Sep: same without e31. No longer accepted",
-        "4035c7bf93e6bf6217b1e6a2fa6e0331": "OLD PIN, pre-24-Sep: 21 Sep bytes, without e31. No longer accepted",
+        "f5c0f2244dbbb331e07fe6302d290418":
+            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21, e22, e23 and e26 applied",
+        "4035c7bf93e6bf6217b1e6a2fa6e0331":
+            "the 21 Sep 14:03 bytes with e09, e14, e16, e18, e21, e22, e23 and e26 applied",
     },
     "anchors": [
         (OLD_SECRET_OK, 1),
@@ -155,9 +148,8 @@ SPEC = {
         ("ok: true, why: 'secret-not-configured'", 1),
         ("mcmSecretPrimary", 0),
         ("[MCM_INTERNAL_GATE]", 0),
-        # Positive controls, in the same file. 3 pre-e31 + 1 from e31's own
-        # read of PRIVATE_CALL_SECRET_NEXT.
-        ("PRIVATE_CALL_SECRET_NEXT", 4),
+        # Positive controls, in the same file.
+        ("PRIVATE_CALL_SECRET_NEXT", 3),
         ("mcmPeerOk", 4),
         ("INTERNAL_WEBHOOK_ENFORCE", 3),
         # Negative control: the search can see an absence.

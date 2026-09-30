@@ -196,32 +196,3 @@ the other author before merging, not after.
 
 **Nothing here is CONFIRMED.** Re-run the commands in section 4 and disagree
 where you find cause.
-
----
-
-## 7. Corrections, later on 23 September
-
-Two measurements from the orchestrator and Section 8, checked and accepted.
-
-- **`main` is no longer stuck.** It moved `abd779b0` → `270ea60e` → `29c62279`
-  during the day, all fast-forwards, nothing lost. Section 1's "main last moved
-  19 September" is history.
-- **The byte-identical finding stands, but be precise about its object.** It
-  was two `agent-<hash>` *worktree directories of untracked files*. Section 8
-  hashed the eighteen campaign/dialler *branches* and found **18 distinct
-  full-tree hashes** — no two branches identical end to end. Both are true; they
-  measure different things. The narrow measurement is the damning one:
-  `src/pages/auto-dialer/campaign/campagin-summary/index.tsx` has **10 distinct
-  versions across 15 branches** (control: `package.json`, 3 versions across the
-  same 15). Section 8 now owns that cluster.
-- **A push failure mode this register did not name, found by this session on
-  itself.** `HEAD` in the shared checkout was switched by another session
-  mid-run; seven commits landed on a different branch, and
-  `git push origin <intended-branch>` then succeeded while moving nothing.
-  Verify with `git branch -r --contains HEAD`, never with push's exit code.
-- **Deletions need the same check as pushes.** 117 branches were deleted from
-  GitHub between 08:44 and 11:12; 104 were merged, **ten were not**, one of them
-  a rescue branch created an hour earlier. All ten survive in
-  `refs/archive/github-backup-20260923/*` on 215 only, pending the owner's
-  permission to re-push. A deletion pass needs an "is this reachable from
-  anywhere else" check in front of it.

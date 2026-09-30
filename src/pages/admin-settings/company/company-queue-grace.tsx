@@ -71,7 +71,9 @@ const CompanyQueueGrace = () => {
         <div className="flex flex-col gap-1">
           <h3 className="text-sm font-semibold text-gray-900">Lost connection</h3>
           <p className="text-xs text-gray-600">
-            Grace before sign-out. Empty uses the default of {describeGrace(null)}.
+            When somebody's last browser session drops, the queues keep their duty for this long
+            before signing them out. A person who comes back inside the window is exactly as they
+            were. Leave it empty for the platform default of {describeGrace(null)}.
           </p>
         </div>
       </div>

@@ -181,36 +181,3 @@ test('clockText and pctText', () => {
   assert.equal(pctText(0), '0%');
   assert.equal(pctText(null), '—');
 });
-
-test('previewFigures splits the countdown running out from an agent pressing Skip', () => {
-  const inWindow = local(10);
-  const rows = [
-    { event: 'preview_offered', seconds: 0, at: inWindow },
-    { event: 'preview_skipped', seconds: 29, at: inWindow, reason: 'timeout' },
-    { event: 'preview_offered', seconds: 0, at: inWindow },
-    { event: 'preview_skipped', seconds: 4, at: inWindow, reason: 'agent' },
-    /* written before the reason existed */
-    { event: 'preview_skipped', seconds: 29, at: inWindow },
-  ];
-  const figures = previewFigures(rows, [], window);
-  assert.equal(figures.skipped, 3);
-  assert.equal(figures.returned_on_timeout, 1);
-  assert.equal(figures.skipped_by_agent, 1);
-  assert.equal(figures.skipped_reason_unknown, 1);
-  /* the three halves always add back up to the whole */
-  assert.equal(
-    figures.returned_on_timeout + figures.skipped_by_agent + figures.skipped_reason_unknown,
-    figures.skipped,
-  );
-});
-
-test('previewFigures: an unreadable reason is unknown, never counted as either', () => {
-  const rows = [
-    { event: 'preview_skipped', seconds: 1, at: local(10), reason: 'NOT_DIALED' },
-    { event: 'preview_skipped', seconds: 1, at: local(10), reason: '' },
-  ];
-  const figures = previewFigures(rows, [], window);
-  assert.equal(figures.skipped_reason_unknown, 2);
-  assert.equal(figures.returned_on_timeout, 0);
-  assert.equal(figures.skipped_by_agent, 0);
-});

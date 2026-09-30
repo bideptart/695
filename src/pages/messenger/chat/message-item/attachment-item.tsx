@@ -104,7 +104,7 @@ const AttachmentItem = ({
       <div
         className={cn(
           'border-b last:border-b-0 w-full flex flex-col gap-2 px-3 py-3',
-          isMine ? 'border-white/15' : 'border-gray-200 dark:border-border',
+          isMine ? 'border-white/15' : 'border-gray-200',
         )}
       >
         {/* Row: play button + filename + download */}
@@ -116,8 +116,8 @@ const AttachmentItem = ({
             className={cn(
               'min-w-9 max-h-9 max-w-9 min-h-9 rounded-full flex justify-center items-center transition-colors shrink-0',
               isMine
-                ? 'bg-primary text-primary-foreground hover:bg-primary'
-                : 'bg-primary text-primary-foreground hover:opacity-90',
+                ? 'bg-primary text-white hover:bg-primary'
+                : 'bg-primary text-white hover:opacity-90',
               isLoadingAudio || !audioUrlServer
                 ? 'opacity-50 cursor-not-allowed'
                 : 'cursor-pointer',
@@ -147,7 +147,7 @@ const AttachmentItem = ({
             <div className={cn('text-sm font-medium truncate', widthClassName)}>
               {item?.fileName || 'Voice message'}
             </div>
-            <div className={cn('text-xs', isMine ? 'text-gray-500 dark:text-muted-foreground' : 'text-gray-500 dark:text-muted-foreground')}>
+            <div className={cn('text-xs', isMine ? 'text-gray-500' : 'text-gray-500')}>
               {isLoadingAudio
                 ? 'Loading...'
                 : isPlaying
@@ -162,7 +162,7 @@ const AttachmentItem = ({
             company_uuid={companyUuid}
             type="chat"
             size="size-4"
-            className={isMine ? 'text-gray-500 dark:text-muted-foreground' : 'text-gray-500 dark:text-muted-foreground'}
+            className={isMine ? 'text-gray-500' : 'text-gray-500'}
           />
         </div>
 
@@ -170,12 +170,12 @@ const AttachmentItem = ({
         <div className="flex items-center gap-2 w-full">
           <div
             className="relative flex-1 h-1.5 rounded-full overflow-hidden"
-            style={{ background: isMine ? 'rgba(255,255,255,0.60)' : 'var(--muted)' }}
+            style={{ background: isMine ? 'rgba(255,255,255,0.60)' : '#e5e7eb' }}
           >
             <div
               className={cn(
                 'h-full rounded-full transition-all',
-                isMine ? 'bg-white dark:bg-card' : 'bg-primary',
+                isMine ? 'bg-white' : 'bg-primary',
               )}
               style={{ width: `${progressPercent}%` }}
             />
@@ -200,15 +200,16 @@ const AttachmentItem = ({
       <div className="w-full">
         <div
           className={cn(
-            'relative h-44 w-64 max-w-full overflow-hidden rounded-xl cursor-pointer',
+            'relative h-44 w-64 max-w-full overflow-hidden rounded-xl',
+            imageUrlServer ? 'cursor-pointer' : '',
           )}
           onClick={() => {
-            onPreview?.(item?.serverFileName);
+            if (imageUrlServer) onPreview?.(item?.serverFileName);
           }}
         >
           {isLoadingImage ? (
-            <div className="flex h-full w-full items-center justify-center bg-gray-100 dark:bg-muted">
-              <Loader2 className="w-4 h-4 animate-spin text-gray-500 dark:text-muted-foreground" />
+            <div className="flex h-full w-full items-center justify-center bg-gray-100">
+              <Loader2 className="w-4 h-4 animate-spin text-gray-500" />
             </div>
           ) : imageUrlServer ? (
             <img
@@ -217,7 +218,7 @@ const AttachmentItem = ({
               className="block h-full w-full object-cover bg-black/5"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center rounded-xl bg-gray-100 dark:bg-muted text-gray-500 dark:text-muted-foreground">
+            <div className="flex h-full w-full items-center justify-center rounded-xl bg-gray-100 text-gray-500">
               <ImageIcon size={26} />
             </div>
           )}
@@ -241,15 +242,16 @@ const AttachmentItem = ({
       <div className="w-full">
         <div
           className={cn(
-            'relative h-44 w-64 max-w-full overflow-hidden rounded-xl cursor-pointer',
+            'relative h-44 w-64 max-w-full overflow-hidden rounded-xl',
+            videoUrlServer ? 'cursor-pointer' : '',
           )}
           onClick={() => {
-            onPreview?.(item?.serverFileName);
+            if (videoUrlServer) onPreview?.(item?.serverFileName);
           }}
         >
           {isLoadingVideo ? (
-            <div className="flex h-full w-full items-center justify-center bg-gray-100 dark:bg-muted">
-              <Loader2 className="w-4 h-4 animate-spin text-gray-500 dark:text-muted-foreground" />
+            <div className="flex h-full w-full items-center justify-center bg-gray-100">
+              <Loader2 className="w-4 h-4 animate-spin text-gray-500" />
             </div>
           ) : videoUrlServer ? (
             <>
@@ -278,7 +280,7 @@ const AttachmentItem = ({
               ) : null}
             </>
           ) : (
-            <div className="flex h-full w-full items-center justify-center rounded-xl bg-gray-100 dark:bg-muted">
+            <div className="flex h-full w-full items-center justify-center rounded-xl bg-gray-100">
               <FilePreview
                 key={`${item?.serverFileName}`}
                 filename={item?.serverFileName}
@@ -299,7 +301,7 @@ const AttachmentItem = ({
     <div
       className={cn(
         'border-b last:border-b-0 w-full min-h-14 items-center flex gap-2 px-3 py-2',
-        isMine ? 'border-white/15 text-white' : 'border-gray-200 dark:border-border text-gray-900 dark:text-foreground',
+        isMine ? 'border-white/15 text-white' : 'border-gray-200 text-gray-900',
       )}
     >
       <div className="min-w-9 max-h-9 max-w-9 min-h-9 rounded-lg flex justify-center items-center overflow-hidden">
@@ -314,10 +316,10 @@ const AttachmentItem = ({
       </div>
 
       <div className="flex flex-col flex-1 min-w-0">
-        <div className={cn('text-sm font-medium truncate text-gray-900 dark:text-foreground', widthClassName)}>
+        <div className={cn('text-sm font-medium truncate text-gray-900', widthClassName)}>
           {item?.fileName}
         </div>
-        <div className={cn('text-xs truncate', 'text-gray-500 dark:text-muted-foreground')}>
+        <div className={cn('text-xs truncate', 'text-gray-500')}>
           {formatFileSize(item?.fileSize || item?.size || 0)}
         </div>
       </div>
@@ -328,7 +330,7 @@ const AttachmentItem = ({
         company_uuid={companyUuid}
         type="chat"
         size="size-4"
-        className={'text-gray-500 dark:text-muted-foreground'}
+        className={'text-gray-500'}
       />
     </div>
   );

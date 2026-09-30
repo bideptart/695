@@ -7,12 +7,6 @@ Codex equally.
 Then read `.claude/agents/_SHARED_RULES.md` and your own role file in
 `.claude/agents/`.
 
-**`docs/BRANCHING.md`** says how code reaches the live site: feature ->
-develop -> staging -> main, pull request at every step. It is an agreement,
-not a lock - GitHub refuses branch protection on these free private repos, so
-anyone with write access can still push straight to `main`. Never say the
-branches are protected.
-
 ## The rules that matter most
 
 1. **Commit / push / pull request / merge / deploy / live-verified are six

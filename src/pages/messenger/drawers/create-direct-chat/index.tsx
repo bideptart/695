@@ -11,7 +11,7 @@ import moment from 'moment';
 import { Label } from '@/components/ui/label';
 import { ExtensionListView } from '@/pages/admin-settings/people/update-forwarding/call-rules/add-coworker';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { generateUniqueId, handleAlert } from '@/lib/utils';
+import { generateUniqueId } from '@/lib/utils';
 import { chatEvents } from '@/context/socket-events';
 // import { toast } from 'react-toastify';
 import { createPrivateChatId } from '@/context/socket-events-context';
@@ -166,7 +166,6 @@ const CreateDirectChat = ({
       }
     } catch (error) {
       console.error('Failed to send message:', error);
-      handleAlert({ type: 'error', text: 'Failed to send message. Please try again.' });
     } finally {
       setIsSendingMessage(false);
     }
@@ -174,7 +173,7 @@ const CreateDirectChat = ({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5 text-gray-900 dark:text-foreground">
+      <div className="flex flex-col gap-1.5 text-gray-900">
         <div className="font-semibold truncate text-md flex items-center justify-between min-h-11">
           New Message
         </div>
@@ -219,12 +218,12 @@ const CreateDirectChat = ({
                 </div>
               </div>
               <div
-                className={`flex items-center w-full rounded-xl ${messageErrorMessage ? 'border border-red-500' : 'border border-gray-300 dark:border-border'}`}
+                className={`flex items-center w-full rounded-xl ${messageErrorMessage ? 'border border-red-500' : 'border border-gray-300'}`}
               >
                 <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
                   <textarea
                     rows={4}
-                    className="border-none outline-0 text-sm resize-none placeholder:text-gray-700 dark:placeholder:text-foreground"
+                    className="border-none outline-0 text-sm resize-none placeholder:text-gray-700"
                     placeholder="Write a message..."
                     value={watch('message')}
                     onChange={(e) =>
@@ -248,7 +247,7 @@ const CreateDirectChat = ({
             </div>
 
             <div>
-              <p className="text-gray-900 dark:text-foreground text-sm">
+              <p className="text-gray-900 text-sm">
                 Conversation with one or more specific people is great for informal chat. For
                 projects, team, or topic-based discussion, consider&nbsp;
                 <span className="text-primary cursor-pointer">sending message to team.</span>

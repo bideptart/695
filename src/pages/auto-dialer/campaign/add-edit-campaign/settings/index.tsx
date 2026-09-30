@@ -430,7 +430,7 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             </div>
             <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
               <Input
-                label="Line ceiling (calls open at once; 0 on an older campaign = the company ceiling)"
+                label="Line ceiling (0 = no limit)"
                 type="number"
                 min={0}
                 max={500}
@@ -756,24 +756,17 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
                 />
               </div>
               {watch('dialerSetting.auto_answering.enabled') ? (
-                <div className="flex flex-col items-start gap-1">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      label="Give up answering for them after (seconds)"
-                      disabled={isCampaignLocked(campaignStatus, dialMethod)}
-                      placeholder="Seconds"
-                      type="number"
-                      {...register('dialerSetting.auto_answering.timeout')}
-                      error={(errors?.dialerSetting as any)?.auto_answering?.timeout?.message}
-                      min={2}
-                      max={30}
-                    />
-                  </div>
-                  <p className="text-xs text-gray-500 max-w-md">
-                    The agent&apos;s phone answers straight away. This is how long the call may
-                    already have been ringing before the workspace stops answering for them and
-                    leaves it to the agent to pick up.
-                  </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    label="Answer after (seconds)"
+                    disabled={isCampaignLocked(campaignStatus, dialMethod)}
+                    placeholder="Timeout in seconds"
+                    type="number"
+                    {...register('dialerSetting.auto_answering.timeout')}
+                    error={(errors?.dialerSetting as any)?.auto_answering?.timeout?.message}
+                    min={2}
+                    max={30}
+                  />
                 </div>
               ) : null}
             </div>

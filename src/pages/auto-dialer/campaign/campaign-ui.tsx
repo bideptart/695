@@ -140,15 +140,9 @@ export const OutcomeBar = ({
 
   return (
     <>
-      {/* "no answer" was wrong for about half of that segment: the server's
-          own bucket is "dialled and not answered", and a call the phone
-          network refused is in it even though nobody's phone ever rang. The
-          lead counts carry no carrier bucket, so the segment cannot be split
-          here - but it can stop claiming the phone rang. Each contact's own
-          row on the Contacts tab says which of the two it was. */}
       <div
         className="segbar"
-        title={`${fmt(answered)} answered · ${fmt(noAnswer)} tried and not reached (includes calls the phone network refused before they rang) · ${fmt(dnc)} do not call · ${fmt(pending)} still to call`}
+        title={`${fmt(answered)} answered · ${fmt(noAnswer)} no answer · ${fmt(dnc)} DNC · ${fmt(pending)} pending`}
       >
         <i className="ans" style={seg(answered)} />
         <i className="na" style={seg(noAnswer)} />
@@ -177,11 +171,9 @@ export const OutcomeBar = ({
 
 export const OUTCOME_LEGEND: Array<[string, string]> = [
   ['Answered', 'var(--live)'],
-  /* Not "No answer": the bucket behind this segment also holds calls the
-     phone network refused, which never rang anybody. */
-  ['Tried, not reached', 'var(--warn)'],
-  ['Do not call', 'var(--crit)'],
-  ['Still to call', 'var(--surface-3)'],
+  ['No answer', 'var(--warn)'],
+  ['DNC / blocked', 'var(--crit)'],
+  ['Pending', 'var(--surface-3)'],
 ];
 
 export const OutcomeLegend = () => (

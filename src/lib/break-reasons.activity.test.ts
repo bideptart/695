@@ -14,7 +14,7 @@ test('activity fields are kept when stored, and scheduled-only codes leave the c
   const s = normaliseBreakReasons({ reasons: [{ id: 'training', name: 'Training', limit_minutes: null, category: 'training', paid: true, counts_as_work: true, shrinkage: 'planned', agent_may_pick: false }, { id: 'sick', name: 'Sick', category: 'time_off', paid: false, counts_as_work: false, shrinkage: 'unplanned', agent_may_pick: false }] });
   const t = s.reasons.find((r) => r.id === 'training')!;
   assert.equal(t.category, 'training'); assert.equal(t.counts_as_work, true); assert.equal(t.agent_may_pick, false);
-  assert.deepEqual(pickableReasons(s.reasons).map((r) => r.id), ['break', 'lunch', 'busy']);
+  assert.deepEqual(pickableReasons(s.reasons).map((r) => r.id), ['break', 'lunch']);
   assert.equal(categoryLabels(s.reasons).sick, 'Time off');
   assert.equal(normaliseBreakReasons({ reasons: [{ id: 'x', name: 'X', category: 'nonsense' }] }).reasons.find((r) => r.id === 'x')!.category, 'break', 'an unknown category falls back');
 });

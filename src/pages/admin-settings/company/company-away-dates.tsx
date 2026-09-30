@@ -45,6 +45,7 @@ import {
   AlertTriangle,
   CalendarOff,
   CheckCircle2,
+  Info,
   Search,
   Trash2,
   XCircle,
@@ -514,7 +515,11 @@ const CompanyAwayDates = () => {
           </div>
           <div className="min-w-0">
             <p className="text-base font-semibold text-gray-900">Who is away</p>
-            <p className="mt-1 text-xs text-gray-600">Book one person away and route their calls.</p>
+            <p className="mt-1 text-xs text-gray-600">
+              One person off while everybody else works — leave, sickness, a training week. A
+              company holiday closes the whole company; this closes one person, and sends their
+              calls wherever you choose.
+            </p>
           </div>
         </div>
         <div className="shrink-0 text-right text-xs text-gray-600">
@@ -539,9 +544,24 @@ const CompanyAwayDates = () => {
             Dates and destinations are recorded, but not yet acting on live calls
           </p>
           <p className="mt-0.5 text-xs text-gray-700">
-            Their phone still rings until the switch change is confirmed.
+            Booking somebody away marks them closed for those days and records where their calls
+            should go, and everyone can see who is off. It does not change a live call yet — their
+            phone still rings. The switch change that reads closed days and diverts to the chosen
+            destination is written and tested but not confirmed applied. Once it is, an away
+            person&apos;s callers go straight to that destination, on outside calls and on a
+            colleague dialling their extension.
           </p>
         </div>
+      </div>
+
+      <div className="mt-3 flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+        <p className="text-xs text-gray-700">
+          <span className="font-semibold text-gray-900">Both dates are needed.</span> A first day
+          with no last day would mean &ldquo;away until somebody remembers to clear this&rdquo;, and
+          a person set that way would be off the phones for good without anyone being told. Both
+          days count as away, and the dates are read in your company&apos;s own timezone.
+        </p>
       </div>
 
       {/* Set or clear. Above the list, because the list is what it acts on. */}
@@ -600,7 +620,10 @@ const CompanyAwayDates = () => {
                 Also set where their calls go while closed
               </span>
               <span className="block text-xs text-gray-600">
-                Replaces their closed-hours destination for everyone ticked.
+                Sends away callers to voicemail, another extension, a group, an announcement or a
+                queue. This is the person&apos;s closed-hours destination in general, not only while
+                away, and it applies to everyone ticked. Leave off to book the dates only and keep
+                each person&apos;s current routing.
               </span>
             </span>
           </label>
@@ -616,6 +639,10 @@ const CompanyAwayDates = () => {
                 description="Where a closed or away call for the ticked people should be sent."
                 menuPlacement="bottom"
               />
+              <p className="mt-2 text-[11px] text-gray-500">
+                An extension is looked up in your own site&apos;s list. Groups, queues and
+                announcements are shared across the company.
+              </p>
             </div>
           )}
         </div>
@@ -675,7 +702,10 @@ const CompanyAwayDates = () => {
       {isError ? (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-          <p className="text-xs text-gray-700">People could not be loaded. Reload the page.</p>
+          <p className="text-xs text-gray-700">
+            The list of people could not be loaded, so nothing can be changed safely. Reload the
+            page and try again.
+          </p>
         </div>
       ) : isPending ? (
         <div className="mt-3">
@@ -763,6 +793,10 @@ const CompanyAwayDates = () => {
         </div>
       )}
 
+      <p className="mt-2 text-xs text-gray-500">
+          People are saved one at a time, not all at once, so a big change does not hit the switch
+          in one burst. You can stop part-way — the people already saved keep their dates.
+        </p>
       </div>
 
       {/* This screen applies its change from the controls above, so the end of

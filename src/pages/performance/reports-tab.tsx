@@ -45,7 +45,6 @@ const reportColumns = (definition: ReportDef): string[] => {
 import type { ReportTable } from './reports/builders';
 import QueueSeriesReport from './reports/queue-series-report';
 import ScriptAnswersReportScreen from './reports/script-answers-report';
-import AiQualityReport from './reports/ai-quality-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import PickerMenu from '@/components/mcm/picker-menu';
 
@@ -434,8 +433,6 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         <QueueSeriesReport selectedRange={selectedRange} />
       ) : selected?.custom === 'script-answers' ? (
         <ScriptAnswersReportScreen selectedRange={selectedRange} initialScriptId={linkedScriptId} />
-      ) : selected?.custom === 'ai-quality' ? (
-        <AiQualityReport selectedRange={selectedRange} reportId={selected.id} />
       ) : (
       <div className="panel-card">
         <div className="pc-head">

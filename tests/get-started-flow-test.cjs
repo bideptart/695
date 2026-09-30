@@ -76,6 +76,7 @@ t('pretty numbers', f.prettyNumber('16055550100') === '+1 (605) 555-0100' && f.p
 const bp = f.buyNumberPayload({ number: '16055550100', didId: 'd1', userUuid: 'u', companyUuid: 'c', deviceId: 'dev', apiBase: 'https://api2.example', features: null });
 t('buy payload matches the old screen', bp.caller_id === '16055550100' && bp.did_id.join() === 'd1' && bp.type === 'signup' && bp.callback_url === 'https://api2.example/api/didw/callback' && Array.isArray(bp.features) && bp.features.length === 0 && bp.company_uuid === 'c');
 t('buy problems name what is missing', f.buyNumberProblems({ number: '', didId: '', userUuid: 'u', companyUuid: '' }).join('; ') === 'pick a number first; the sign-up did not return your company id' && f.buyNumberProblems({ number: 'n', didId: 'd', userUuid: 'u', companyUuid: 'c' }).length === 0);
+t('credentials sent only when the buy answer says so', f.credentialsSentFromBuyResult({ credentials_sent: true }) === true && f.credentialsSentFromBuyResult({ credentials_sent: false }) === false && f.credentialsSentFromBuyResult({}) === false && f.credentialsSentFromBuyResult(null) === false);
 console.log('  --- account form checks ---');
 t('email format', f.emailLooksValid('adnan@mcmbpo.com') && !f.emailLooksValid('adnan@mcmbpo') && !f.emailLooksValid('') && !f.emailLooksValid('a b@c.com'));
 const empty = { first_name: '', last_name: '', email: '', phone: '', company_name: '', password: '', company_country: 'US', company_state: '', company_city: '', company_address: '', company_postal_code: '', timezone: '' };
@@ -124,9 +125,9 @@ t('a trial link without a usable plan lands on the sellable plan with a trial', 
     f.openToNewAccounts({ uuid: 'x', cost: mo(20) }) === true);
   t('only the sign-up flow narrows: Contact centre is still a real, sellable record',
     f.planSellable(cc) === true && f.openToNewAccounts(cc, all) === false);
-  t('Contact centre is closed to new companies whether or not a Support plan exists yet',
-    f.openToNewAccounts(cc, [cc, biz, ai]) === false && f.choosePlan([cc, biz, ai], 'cc', 'buy').uuid === 'biz'
-    && /no longer offered to new accounts/.test(f.planLinkNote('cc', [cc, biz, ai], f.choosePlan([cc, biz, ai], 'cc', 'buy'), 'buy')));
+  t('until a Support plan exists, a new company can still buy Contact centre - never nothing',
+    f.openToNewAccounts(cc, [cc, biz, ai]) === true && f.choosePlan([cc, biz, ai], 'cc', 'buy').uuid === 'cc'
+    && f.planLinkNote('cc', [cc, biz, ai], f.choosePlan([cc, biz, ai], 'cc', 'buy'), 'buy') === '');
 }
 t('the note says when the linked plan is on a quote or has no trial', f.planLinkNote('u', [ultimateRow, pro], pro, 'buy').includes('priced on a quote') && f.planLinkNote('p', [ultimateRow, pro], { ...pro, trial_period: 0 }, 'trial').includes('no free trial') && f.planLinkNote('p', [pro], { ...pro, trial_period: 14 }, 'trial') === '');
 t('plan link note only for an unknown plan', f.planLinkNote('nonsense', [pro], pro).includes('out of date') && f.planLinkNote('p', [pro], pro) === '' && f.planLinkNote('', [pro], pro) === '' && f.planLinkNote('x', [], null) === '');

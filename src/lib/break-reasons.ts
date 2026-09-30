@@ -50,28 +50,10 @@ export interface BreakReasonsSettings {
   reasons: BreakReason[];
 }
 
-/* Busy is the third built-in, and it is not a break.
- *
- * Established contact centres carry it as a state of its own: signed in and
- * working, but on something that is not a queue call - a colleague's call, a
- * meeting - so the queues must not ring you. It is not rest, so it has no
- * allowance and no daily cap, and the workforce side counts it as work that
- * happens off the queue rather than as shrinkage.
- *
- * Underneath it travels the same way every other reason does: the queue row
- * reads 'On Break' with this reason, which is what stops the engine offering
- * calls. Only the words on screen differ - see describeDuty in
- * lib/agent-duty.ts, which says "Busy", never "On break . Busy". */
 export const BUILT_IN_REASONS: BreakReason[] = [
   { id: 'break', name: 'Break', limit_minutes: 15, max_per_day: null, built_in: true, category: 'break', paid: true, counts_as_work: false, shrinkage: 'planned', agent_may_pick: true },
   { id: 'lunch', name: 'Lunch', limit_minutes: 30, max_per_day: 1, built_in: true, category: 'meal', paid: false, counts_as_work: false, shrinkage: 'planned', agent_may_pick: true },
-  { id: 'busy', name: 'Busy', limit_minutes: null, max_per_day: null, built_in: true, category: 'off_queue_work', paid: true, counts_as_work: true, shrinkage: null, agent_may_pick: true },
 ];
-
-/* Reasons whose category is work, not rest. The chip names these on their
-   own ("Busy") and never as a break, and no allowance is shown for them. */
-export const isWorkingReason = (reason: { category?: unknown } | null | undefined): boolean =>
-  categoryOf(reason?.category).work;
 
 export const LIMIT_RANGE = { min: 1, max: 240 };
 

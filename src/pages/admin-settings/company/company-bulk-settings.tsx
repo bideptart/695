@@ -30,7 +30,7 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, MinusCircle, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, MinusCircle, Users, XCircle } from 'lucide-react';
 
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
@@ -88,7 +88,7 @@ const INTERNATIONAL_OPTIONS: { label: string; value: InternationalCallingChoice 
    one of them. It is written once and shown on each, rather than being softened
    into something vaguer that an admin could read as "it works". */
 const COMING_SOON_NOTE =
-  'Coming soon. Saved on each person, but calls are not affected yet.';
+  'Coming soon. This is written onto each person the same way their own settings page writes it, so it is saved and waiting — but the call switch does not read it yet, so what a caller hears does not change.';
 
 type FieldId =
   | 'recording_automatic'
@@ -162,7 +162,7 @@ const FieldRow = ({
   control,
 }: {
   label: string;
-  description?: string;
+  description: string;
   included: boolean;
   onToggle: () => void;
   disabled: boolean;
@@ -356,14 +356,28 @@ const CompanyBulkSettings = () => {
     <section className="cs-section flex w-full flex-col gap-4">
       <div className="cs-block">
         <p className="text-lg font-semibold text-gray-900">Apply to many people</p>
-        <p className="text-xs text-gray-500">Set one answer on many people at once.</p>
+        <p className="text-xs text-gray-500">
+          Set the same answer on everybody at once, instead of opening each person in turn.
+        </p>
       </div>
 
       <div className="w-full">
         <div className="flex w-full flex-col gap-4">
+          <div className="flex items-start gap-2 rounded-lg border border-gray-200 bg-white p-3">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+            <p className="text-xs text-gray-700">
+              <span className="font-semibold text-gray-900">What this writes.</span> Each person you
+              pick is saved with only the settings you ticked changed — everything else on their
+              record is written back exactly as it was. Somebody already set the way you asked is
+              counted and left alone rather than saved again. This is the same change their own
+              settings page makes, so it is recorded on the person, but it does not yet change what
+              a caller hears.
+            </p>
+          </div>
+
           <SettingCard
             title="Choose what to change"
-            description="Unticked settings are not touched."
+            description="Tick a setting to include it in this run. Anything left unticked is not touched on anyone."
             status="coming-soon"
             note={COMING_SOON_NOTE}
           >
@@ -372,6 +386,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('recording_automatic')}
               disabled={running}
               label="Record calls automatically"
+              description="Whether each person's calls start recording on their own, and in which direction."
               control={
                 <CustomSelect
                   options={RECORDING_OPTIONS}
@@ -393,6 +408,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('recording_on_demand')}
               disabled={running}
               label="Let people start a recording mid-call"
+              description="Whether somebody on a call can choose to start recording it themselves."
               control={
                 <Switch
                   checked={draft.recording_on_demand}
@@ -409,6 +425,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('voicemail_to_text')}
               disabled={running}
               label="Turn voicemail into text"
+              description="Whether a message left for this person is written out as well as recorded."
               control={
                 <Switch
                   checked={draft.voicemail_to_text}
@@ -425,6 +442,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('transcription')}
               disabled={running}
               label="Write out what is said on calls"
+              description="Whether each person's calls are transcribed."
               control={
                 <Switch
                   checked={draft.transcription}
@@ -441,7 +459,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('international_calling')}
               disabled={running}
               label="Calling other countries"
-              description="Company → Calling stays the ceiling."
+              description="Whether each person may phone numbers outside your own country. Refusing somebody always works; allowing them never reaches past the company list under Company → Calling, which stays the ceiling."
               control={
                 <CustomSelect
                   options={INTERNATIONAL_OPTIONS}
@@ -464,7 +482,7 @@ const CompanyBulkSettings = () => {
               onToggle={() => toggleField('ring_seconds')}
               disabled={running}
               label="How long a phone rings"
-              description="People with no devices are skipped."
+              description="Applied to every device on the person. Someone with no devices saved yet is skipped and named."
               control={
                 <Input
                   type="number"
@@ -484,7 +502,7 @@ const CompanyBulkSettings = () => {
           <SettingCard
             icon={<Users className="h-5 w-5" />}
             title="Choose who this applies to"
-            description="Only ticked people are changed."
+            description="Only the people you tick are written. Nobody else is touched."
             aside={
               <span className="text-xs font-semibold text-gray-700">
                 {chosenPeople.length} of {people.length} chosen
@@ -584,7 +602,10 @@ const CompanyBulkSettings = () => {
             )}
 
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-gray-500">Keep this page open until it finishes.</p>
+              <p className="text-xs text-gray-500">
+                People are saved one at a time, so a long list takes a moment. Please leave this
+                page open until it finishes.
+              </p>
               <BackButton />
               <Button
                 type="button"

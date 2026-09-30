@@ -24,14 +24,6 @@ PATH = sys.argv[1]
 with io.open(PATH, encoding="utf-8") as handle:
     text = handle.read()
 
-# IDEMPOTENT. Until 21 Sep 2026 a second run changed nothing but died on the
-# "voicemail branch" assertion, because the first run had already rewritten the
-# text that assertion looks for. A re-run is an ordinary event - an operator
-# unsure whether it took - and must read as "already applied", exit 0.
-if "def voicemail_notify_actions(" in text:
-    print("already applied - %s already resolves voicemail email recipients" % PATH)
-    sys.exit(0)
-
 ANCHOR = "def company_recording_policy(db_name):"
 
 HELPERS = '''VM_EMAIL_SHAPE = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")

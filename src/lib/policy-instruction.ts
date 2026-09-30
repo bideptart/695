@@ -182,17 +182,6 @@ const VALUE_PROBE: Record<PolicyField, ((node: any) => ValueState) | null> = {
      module must not grow one: a wrong answer about a role assignment is the one
      answer on this screen nobody can afford. */
   role: null,
-
-  /* CA-B6. All five share one shape — `writeSupervisionField` in
-     supervision-recording-policy.ts always writes `{apply, locked, override,
-     value}` — so one probe covers all five: a stored `value` (including an
-     explicit `false`) is a decision, its absence is not. None of these five is
-     read on any live path yet; see that module's ENFORCEMENT registry. */
-  barge_announce: (node) => (isFilled((node as any)?.value) ? 'set' : 'empty'),
-  recording_direction: (node) => (isFilled((node as any)?.value) ? 'set' : 'empty'),
-  recording_pause_allowed: (node) => (isFilled((node as any)?.value) ? 'set' : 'empty'),
-  recording_on_conference: (node) => (isFilled((node as any)?.value) ? 'set' : 'empty'),
-  external_transfer_scope: (node) => (isFilled((node as any)?.value) ? 'set' : 'empty'),
 };
 
 /**
@@ -230,18 +219,6 @@ const ON_PROBE: Record<PolicyField, ((node: any) => ValueOn) | null> = {
   display_number: null,
   voicemail: null,
   role: null,
-
-  /* CA-B6. `recording_pause_allowed` is a real boolean — the other four are
-     enums (an announce mode, a direction, a conference behaviour, a scope) and
-     are not "on" or "off" any more than a time zone is. */
-  recording_pause_allowed: (node) => {
-    const value = node && typeof node === 'object' ? (node as any).value : undefined;
-    return typeof value === 'boolean' ? (value ? 'on' : 'off') : 'unknown';
-  },
-  barge_announce: null,
-  recording_direction: null,
-  recording_on_conference: null,
-  external_transfer_scope: null,
 };
 
 /**
@@ -336,11 +313,6 @@ export const FIELD_NOUN: Record<PolicyField, string> = {
   display_number: 'the number people show',
   voicemail: 'the voicemail PIN rule',
   role: 'the role',
-  barge_announce: 'whether a supervisor barge announces itself',
-  recording_direction: 'which direction of a call is recorded',
-  recording_pause_allowed: 'whether a person may pause their own recording',
-  recording_on_conference: 'what happens to a recording on a conference',
-  external_transfer_scope: 'whether external-transfer permission is company-wide or per office',
 };
 
 /**

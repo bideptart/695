@@ -124,6 +124,7 @@ const WidgetBuilder = forwardRef<WidgetBuilderHandle, Props>(function WidgetBuil
   const initialConfigOutput = useMemo(() => configOutputFor(resolveExistingConfig()), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['key']>('ai_builder');
+  const [codeView, setCodeView] = useState<'script' | 'json'>('script');
   const [previewMode, setPreviewMode] = useState<(typeof PREVIEW_MODES)[number]['key']>('widget');
   const [previewResetKey, setPreviewResetKey] = useState(0);
   const [isResettingPreview, setIsResettingPreview] = useState(false);
@@ -182,7 +183,6 @@ const WidgetBuilder = forwardRef<WidgetBuilderHandle, Props>(function WidgetBuil
 
   // ── Code tab: 2-way JSON <-> draft ────────────────────────────────────────
   const [codeText, setCodeText] = useState('');
-  const [codeView, setCodeView] = useState<'script' | 'json'>('script');
   const [codeError, setCodeError] = useState('');
   const isApplyingFromCode = useRef(false);
   const codeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

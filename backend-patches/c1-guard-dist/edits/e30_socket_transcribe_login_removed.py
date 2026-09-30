@@ -126,23 +126,15 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. e09 + e14 + e16 + e18 + e31 + e21 + e22 + e23 + e26 + e27,
-    # since 24 Sep 2026 (e31 inserted between e18 and e21). Re-measured on the
-    # 22 Sep redacted base; OLD PINS below (pre-e31) kept as history. No
-    # anchor count in this file moved - e31 does not touch anything e30 reads.
     "require_md5": [
-        "7f0328b75a881b671f531abdbcc68454",
-        "21d8f6fa30fa97d30c14f2028d95d7a4",
+        "e956767439558fee9f11ee503c572efd",
+        "b78da70864d5be92b318564c0444fe63",
     ],
     "require_md5_notes": {
-        "7f0328b75a881b671f531abdbcc68454":
-            "the 22 Sep 11:40 redacted base with e09, e14, e16, e18, e31, e21, e22, e23, e26"
-            " and e27 applied - measured for real from backend-patches/live-bytes-181/20260922T1412Z/",
-        "21d8f6fa30fa97d30c14f2028d95d7a4":
-            "the 21 Sep 14:03 redacted base with e09, e14, e16, e18, e31, e21, e22, e23, e26"
-            " and e27 applied - measured for real from live-bytes/20260921-1403/",
-        "b78da70864d5be92b318564c0444fe63": "OLD PIN, pre-24-Sep: same without e31. No longer accepted",
-        "e956767439558fee9f11ee503c572efd": "OLD PIN, pre-24-Sep: 21 Sep bytes, without e31. No longer accepted",
+        "b78da70864d5be92b318564c0444fe63":
+            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21, e22, e23, e26 and e27 applied",
+        "e956767439558fee9f11ee503c572efd":
+            "the 21 Sep 14:03 bytes with e09, e14, e16, e18, e21, e22, e23, e26 and e27 applied",
     },
     "anchors": [
         (OLD_DECIDE, 1),
