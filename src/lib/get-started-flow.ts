@@ -611,8 +611,9 @@ export const signupPayload = (input: {
     email: form.email.trim().toLowerCase(),
     phone: e164(form.phone),
     /* No password here: the sign-up API generates one and emails the sign-in
-       details (its schema refuses a password field). Letting people choose
-       one in the flow is a server change, listed as the next phase. */
+       details after the first main number is bought (its schema refuses a
+       password field). Letting people choose one in the flow is a server
+       change, listed as the next phase. */
     company_name: form.company_name.trim(),
     company_address: form.company_address.trim(),
     company_city: form.company_city,
