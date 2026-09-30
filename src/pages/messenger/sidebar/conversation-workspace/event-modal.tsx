@@ -16,6 +16,7 @@ export interface EventModalData {
   durationLabel: string;
   allowJoinBeforeHost: boolean;
   needPassword: boolean;
+  password: string;
 }
 
 interface EventModalProps {
@@ -45,6 +46,33 @@ const TIMEZONE_OPTIONS = [
   'Australian Eastern Time',
 ];
 
+// Keyed by COUNTRY_OPTIONS' code -- which of the zones above that country
+// actually uses, so picking a country narrows the Timezone dropdown
+// instead of always showing every zone regardless of country. No new
+// zones invented here, only a per-country subset of TIMEZONE_OPTIONS
+// (AE has none of the 8 that fit, so it gets an empty list -- and is
+// filtered out of the Country dropdown below rather than being pickable
+// into a dead-end empty Timezone dropdown).
+const COUNTRY_TIMEZONES: Record<string, string[]> = {
+  US: [
+    'Pacific Time (US & Canada)',
+    'Mountain Time (US & Canada)',
+    'Central Time (US & Canada)',
+    'Eastern Time (US & Canada)',
+  ],
+  CA: [
+    'Pacific Time (US & Canada)',
+    'Mountain Time (US & Canada)',
+    'Central Time (US & Canada)',
+    'Eastern Time (US & Canada)',
+  ],
+  GB: ['Greenwich Mean Time'],
+  IN: ['India Standard Time'],
+  AU: ['Australian Eastern Time'],
+  DE: ['Central European Time'],
+  AE: [],
+};
+
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
 const MINUTE_OPTIONS = ['00', '15', '30', '45'];
 
@@ -58,6 +86,16 @@ const DURATION_OPTIONS = [
   { label: '2:30 hr' },
   { label: '3 hr' },
 ];
+
+/** Today as YYYY-MM-DD in the browser's local time (not toISOString(),
+ * which is UTC and would be a day off near midnight in e.g. IST). */
+const getTodayIso = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const fieldClassName =
   'h-11 w-full appearance-none rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100';
@@ -84,8 +122,22 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
   const [durationLabel, setDurationLabel] = useState('15 min');
   const [allowJoinBeforeHost, setAllowJoinBeforeHost] = useState(false);
   const [needPassword, setNeedPassword] = useState(false);
+  const [password, setPassword] = useState('');
 
   if (!open) return null;
+
+  // No country picked yet -- fall back to the full list (previous
+  // behavior) rather than an empty dropdown.
+  const availableTimezones = countryCode ? COUNTRY_TIMEZONES[countryCode] ?? [] : TIMEZONE_OPTIONS;
+
+  const handleCountryChange = (code: string) => {
+    setCountryCode(code);
+    // Drop a timezone that no longer belongs to the newly picked country
+    // instead of silently keeping a mismatched selection.
+    if (timezone && !(code ? COUNTRY_TIMEZONES[code] ?? [] : TIMEZONE_OPTIONS).includes(timezone)) {
+      setTimezone('');
+    }
+  };
 
   const reset = () => {
     setTopic('');
@@ -97,6 +149,7 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
     setDurationLabel('15 min');
     setAllowJoinBeforeHost(false);
     setNeedPassword(false);
+    setPassword('');
   };
 
   const close = () => {
@@ -104,7 +157,47 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
     onOpenChange(false);
   };
 
-  const canSubmit = topic.trim().length > 0;
+  // Past dates can't be picked (min on the date input below), and on
+  // today's date the hours/minutes that have already passed are disabled.
+  const today = getTodayIso();
+  const isToday = date === today;
+  const now = new Date();
+  const currentHour = now.getHours();
+  const currentMinute = now.getMinutes();
+  const isPastHour = (h: string) => isToday && Number(h) < currentHour;
+  const isPastMinute = (m: string) =>
+    isToday && hour !== '' && (Number(hour) < currentHour || (Number(hour) === currentHour && Number(m) <= currentMinute));
+  const isDateInPast = date !== '' && date < today;
+  const isTimeInPast = hour !== '' && (isPastHour(hour) || (minute !== '' && isPastMinute(minute)));
+
+  const handleDateChange = (value: string) => {
+    // Don't reject past values here: while typing the year digit by
+    // digit the input briefly reports e.g. "0002-09-28", and bouncing that
+    // would make the field untypeable. A past date is flagged below and
+    // blocks submit instead; the picker itself greys them out via `min`.
+    setDate(value);
+    if (value === today) {
+      if (hour !== '' && Number(hour) < currentHour) {
+        setHour('');
+        setMinute('');
+      } else if (hour !== '' && minute !== '' && Number(hour) === currentHour && Number(minute) <= currentMinute) {
+        setMinute('');
+      }
+    }
+  };
+
+  const handleHourChange = (value: string) => {
+    setHour(value);
+    if (
+      isToday &&
+      minute !== '' &&
+      (Number(value) < currentHour || (Number(value) === currentHour && Number(minute) <= currentMinute))
+    ) {
+      setMinute('');
+    }
+  };
+
+  const canSubmit = topic.trim().length > 0 && !isDateInPast && !isTimeInPast;
 
   const handleSubmit = () => {
     if (!canSubmit) return;
@@ -118,6 +211,7 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
       durationLabel,
       allowJoinBeforeHost,
       needPassword,
+      password: needPassword ? password.trim() : '',
     });
     close();
   };
@@ -163,11 +257,11 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
               </Label>
               <select
                 value={countryCode}
-                onChange={(e) => setCountryCode(e.target.value)}
+                onChange={(e) => handleCountryChange(e.target.value)}
                 className={fieldClassName}
               >
                 <option value="">Select Country</option>
-                {COUNTRY_OPTIONS.map((c) => (
+                {COUNTRY_OPTIONS.filter((c) => (COUNTRY_TIMEZONES[c.code] ?? []).length > 0).map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.label}
                   </option>
@@ -184,7 +278,7 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
                 className={fieldClassName}
               >
                 <option value="">Select Timezone</option>
-                {TIMEZONE_OPTIONS.map((tz) => (
+                {availableTimezones.map((tz) => (
                   <option key={tz} value={tz}>
                     {tz}
                   </option>
@@ -201,9 +295,17 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
               <input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className={fieldClassName}
+                min={today}
+                onChange={(e) => handleDateChange(e.target.value)}
+                aria-invalid={isDateInPast}
+                className={cn(
+                  fieldClassName,
+                  isDateInPast && 'border-red-500 focus:border-red-500 focus:ring-red-500/20',
+                )}
               />
+              {isDateInPast && (
+                <p className="text-xs text-red-500">Please choose today or a later date.</p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -212,12 +314,12 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
               <div className="flex gap-2">
                 <select
                   value={hour}
-                  onChange={(e) => setHour(e.target.value)}
+                  onChange={(e) => handleHourChange(e.target.value)}
                   className={fieldClassName}
                 >
                   <option value="">Hours</option>
                   {HOUR_OPTIONS.map((h) => (
-                    <option key={h} value={h}>
+                    <option key={h} value={h} disabled={isPastHour(h)}>
                       {h}
                     </option>
                   ))}
@@ -229,7 +331,7 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
                 >
                   <option value="">Minutes</option>
                   {MINUTE_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
+                    <option key={m} value={m} disabled={isPastMinute(m)}>
                       {m}
                     </option>
                   ))}
@@ -271,7 +373,24 @@ const EventModal = ({ open, onOpenChange, onSend }: EventModalProps) => {
             <Label className="text-sm font-semibold text-gray-700 dark:text-gray-300">
               Need Password to join meeting
             </Label>
-            <Switch checked={needPassword} onCheckedChange={setNeedPassword} />
+            <div className="flex items-center gap-3">
+              {needPassword && (
+                <Input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter Password"
+                  maxLength={13}
+                  className="h-11 w-40 rounded-lg border-gray-200 dark:border-gray-700"
+                />
+              )}
+              <Switch
+                checked={needPassword}
+                onCheckedChange={(checked) => {
+                  setNeedPassword(checked);
+                  if (!checked) setPassword('');
+                }}
+              />
+            </div>
           </div>
         </div>
 

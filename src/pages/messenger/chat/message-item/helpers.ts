@@ -18,6 +18,18 @@ export const extractMessageText = (value: any): string => {
   }
 
   if (typeof value === 'object') {
+    // A mention node (see editor/utils.tsx#insertMention) is a void inline
+    // element -- its display name lives in `character`/`userId`, not
+    // `text`, and its `children` is just `[{ text: '' }]` to satisfy
+    // Slate's void-node shape requirement. Without this case the generic
+    // children-recursion below returns '' for it, silently dropping the
+    // "@Name" from the plain text this function builds (draft preview,
+    // and -- for every channel except WhatsApp, which has its own
+    // mention-aware serializer, see serialize-whatsapp.ts -- the actual
+    // sent message content).
+    if (value?.type === 'mention' && typeof value?.character === 'string') {
+      return `@${value.character.trim()}`;
+    }
     if (typeof value?.text === 'string') return value.text.trim();
     if (typeof value?.message === 'string') return value.message.trim();
     if (typeof value?.value === 'string') return value.value.trim();

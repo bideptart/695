@@ -7,10 +7,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * width is only meaningful at/above it. */
 const LG_BREAKPOINT = 1024;
 
-const STORAGE_KEY = 'mcm_chat_sidebar_width';
+// Bumped to `_v2` when the default widths were narrowed (see
+// getResponsiveDefaultWidth) so browsers holding the old, wider stored
+// value (304/352px) pick up the new balanced default instead of keeping
+// the lopsided layout. Users can still drag and it persists again.
+const STORAGE_KEY = 'mcm_chat_sidebar_width_v2';
 
 export const CHAT_SIDEBAR_MIN_WIDTH = 64;
-export const CHAT_SIDEBAR_MAX_WIDTH = 480;
+// Capped at 280px (was 480) so dragging the secondary sidebar can't
+// crowd out the message thread -- see getMaxWidthForViewport for the
+// tighter cap on smaller screens.
+export const CHAT_SIDEBAR_MAX_WIDTH = 280;
 
 /** Below this width the sidebar switches to an icon-only compact rail --
  * text labels, counts, section headers (Channels/Teams/Labels) and nested
@@ -36,11 +43,14 @@ export const CHAT_SIDEBAR_COMPACT_THRESHOLD = 180;
  * out to the labeled view by anyone who wants it, and a stored width from
  * localStorage always wins over this default regardless of viewport. */
 const getResponsiveDefaultWidth = () => {
-  if (typeof window === 'undefined') return 304;
-  if (window.innerWidth >= 1536) return 352;
-  if (window.innerWidth >= 1280) return 304;
+  // Narrowed from 352/304 so the four columns (nav, list, thread, contact)
+  // are balanced -- matches Floatchat-web-app's 200px secondary sidebar,
+  // with a little extra room for the Channels/Teams/Labels action icons.
+  if (typeof window === 'undefined') return 232;
+  if (window.innerWidth >= 1536) return Math.min(248, getMaxWidthForViewport());
+  if (window.innerWidth >= 1280) return Math.min(232, getMaxWidthForViewport());
   if (window.innerWidth >= LG_BREAKPOINT) return CHAT_SIDEBAR_MIN_WIDTH + 8;
-  return 304;
+  return 232;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -53,7 +63,9 @@ const getMaxWidthForViewport = () => {
   if (typeof window === 'undefined') return CHAT_SIDEBAR_MAX_WIDTH;
   return Math.max(
     CHAT_SIDEBAR_MIN_WIDTH,
-    Math.min(CHAT_SIDEBAR_MAX_WIDTH, window.innerWidth - 360),
+    // Never more than ~18% of the window, so on a 1440px laptop the
+    // sidebar tops out around 260px and the thread keeps its room.
+    Math.min(CHAT_SIDEBAR_MAX_WIDTH, Math.round(window.innerWidth * 0.18)),
   );
 };
 
@@ -63,7 +75,7 @@ const readStoredWidth = (): number | null => {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? Number(raw) : NaN;
     return Number.isFinite(parsed)
-      ? clamp(parsed, CHAT_SIDEBAR_MIN_WIDTH, CHAT_SIDEBAR_MAX_WIDTH)
+      ? clamp(parsed, CHAT_SIDEBAR_MIN_WIDTH, getMaxWidthForViewport())
       : null;
   } catch {
     return null;
