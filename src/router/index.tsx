@@ -1752,18 +1752,6 @@ export const router = createBrowserRouter([
             ),
           },
           {
-            path: 'whatsapp-templates',
-            element: (
-              <ProtectedRoute
-                element={<WhatsappTemplates />}
-                guard={{
-                  feature: 'omni_channel.IS_SHOW',
-                  permission: 'omni_channel.action.view',
-                }}
-              />
-            ),
-          },
-          {
             /* Billing's children are generated from the one shared list, so a
                screen cannot exist in the menu and be missing here, or the other
                way round. Each section names the page it renders in
@@ -1845,6 +1833,20 @@ export const router = createBrowserRouter([
                 index: true,
                 path: 'user-settings',
                 element: <ProtectedRoute element={<UserSettings />} guard={{ adminOnly: true }} />,
+              },
+              {
+                /* Moved here from /admin-settings/whatsapp-templates on 30 Sep so the
+                   template screens sit together, as they do on Captain. */
+                path: 'whatsapp',
+                element: (
+                  <ProtectedRoute
+                    element={<WhatsappTemplates />}
+                    guard={{
+                      feature: 'omni_channel.IS_SHOW',
+                      permission: 'omni_channel.action.view',
+                    }}
+                  />
+                ),
               },
               {
                 path: 'call-handling',
