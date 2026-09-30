@@ -271,6 +271,8 @@ export const getSignupStatus = (token: string) =>
   apiClient({ method: routes.SIGNUP_STATUS.METHOD, url: routes.SIGNUP_STATUS.URL, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 export const retrySignupProvision = (token: string) =>
   apiClient({ method: routes.SIGNUP_PROVISION_RETRY.METHOD, url: routes.SIGNUP_PROVISION_RETRY.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+export const resendSignupCredentials = (token: string) =>
+  apiClient({ method: routes.SIGNUP_RESEND_CREDENTIALS.METHOD, url: routes.SIGNUP_RESEND_CREDENTIALS.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 
 /* Which numbers the signed-in person may block a caller on. */
 export const getBlockReach = () =>

@@ -1457,6 +1457,7 @@ export const routes = {
   /* The get-started flow's "Setting things up" screen. */
   SIGNUP_STATUS: { METHOD: 'GET', URL: '/api/get-started/status' },
   SIGNUP_PROVISION_RETRY: { METHOD: 'POST', URL: '/api/get-started/provision-retry' },
+  SIGNUP_RESEND_CREDENTIALS: { METHOD: 'POST', URL: '/api/get-started/resend-credentials' },
   CAMPAIGN_CALL_LOGS: {
     METHOD: 'POST',
     URL: '/api/campaign/call/statistics',

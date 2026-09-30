@@ -811,6 +811,17 @@ export const buyNumberProblems = (input: { number: string; didId: string; userUu
   return problems;
 };
 
+/** Pull the buy / resend / status payload out of whichever axios shape arrived. */
+export const signupResultPayload = (response: unknown): Record<string, unknown> => {
+  const res = response as any;
+  const result = res?.data?.data?.result ?? res?.data?.result ?? res?.result ?? null;
+  return result && typeof result === 'object' ? result : {};
+};
+
+/** Did buy-virtual-did (or status) report that login credentials were emailed? Missing = no. */
+export const credentialsSentFromBuyResult = (result: unknown): boolean =>
+  Boolean(result && typeof result === 'object' && (result as any).credentials_sent === true);
+
 /* --- the account form, checked before any server call ---------------- */
 
 export const emailLooksValid = (value: unknown): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
@@ -1094,6 +1105,8 @@ export interface SavedFlow {
   /** The sign-up answer (token, auth). Kept so the number step can carry on. */
   result: any;
   mainNumber: string;
+  /** Whether login credentials were emailed after the main number was bought. */
+  credentialsSent?: boolean | null;
   savedAt: number;
 }
 
