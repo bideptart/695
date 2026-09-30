@@ -2705,7 +2705,7 @@ const MessageThread = ({
                       onClick={() => applyCannedResponse(item.text)}
                       className="flex w-full cursor-pointer flex-col items-stretch gap-0.5 rounded-lg px-3 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
                     >
-                      <span className="w-full text-sm font-medium text-gray-900 dark:text-gray-100">
+                      <span className="w-full whitespace-pre-wrap text-sm font-medium text-gray-900 [overflow-wrap:anywhere] dark:text-gray-100">
                         {item.text}
                       </span>
                       <span className="w-full truncate text-xs text-gray-500 dark:text-gray-400">
