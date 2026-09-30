@@ -405,7 +405,12 @@ function backupsTab(){
 }
 
 // ---- architecture
-function architectureTab(){
+let CMP=null;
+function loadCmp(){if(CMP)return;CMP=[];fetch('architecture/CALL-CONTROL-COMPARISON-2026-09-30.json').then(r=>r.json()).then(j=>{CMP=j;if(tab==='architecture')render()}).catch(()=>{})}
+function cmpTable(){if(!CMP||!CMP.length)return '';const col={MATCH:'ck-ok',PARTLY:'ck-na',BEHIND:'ck-bad'};const n=v=>CMP.filter(r=>r[4]===v).length;
+ return `<div class="kpis" style="margin:10px 0"><div class="kpi"><b class="hi">${n('MATCH')}</b><span>Same as the market</span></div><div class="kpi"><b class="mid">${n('PARTLY')}</b><span>Right idea, with gaps</span></div><div class="kpi"><b class="lo">${n('BEHIND')}</b><span>Behind the market</span></div></div>
+ <div class="tbl"><table><thead><tr><th>Area</th><th>Ours today</th><th>Market practice</th><th>Who does it</th><th>Verdict</th><th>What to do</th></tr></thead><tbody>${CMP.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td class="small">${esc(r[1])}</td><td class="small">${esc(r[2])}</td><td class="small">${esc(r[3])}</td><td><span class="pill ${col[r[4]]}">${r[4]}</span></td><td class="small">${esc(r[5])}</td></tr>`).join('')}</tbody></table></div>`}
+function architectureTab(){ loadCmp();
  const A='architecture/';
  const dl=(f,l,s)=>`<a class="pill" style="background:var(--blubg);color:var(--blu);padding:6px 12px;font-size:12.5px;text-decoration:none" href="${A+f}" download>${l}</a> <span class="small">${s}</span>`;
  const rows=[['SIP edge','mcm-prod-use1-sip-a-01, -sip-b-01','c7i.xlarge','2 (1 per AZ)','~2,000 registrations, 60 CPS'],
@@ -427,6 +432,12 @@ function architectureTab(){
  <h2>Production diagram</h2><div class="card" style="padding:8px"><a href="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" target="_blank" title="Open full size"><img src="${A}AWS-PRODUCTION-1000-CALLS-2026-09-30.png" alt="AWS production diagram for 1,000 concurrent calls" style="width:100%;height:auto;display:block;border-radius:6px"></a><div class="small" style="margin-top:6px">Click the image to open it full size.</div></div>
  <h2>Sizing at a glance</h2><div class="tbl"><table><thead><tr><th>Tier</th><th>Names</th><th>Instance / plan</th><th>Count</th><th>Load</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${r[0]}</b></td><td><code>${r[1]}</code></td><td>${r[2]}</td><td>${r[3]}</td><td class="small">${r[4]}</td></tr>`).join('')}</tbody></table></div>
  <h2>Before live production (P0)</h2><div class="tbl"><table><tbody>${p0.map((x,i)=>`<tr><td class="n">${i+1}</td><td>${x}</td><td>${ppill('P0')}</td></tr>`).join('')}</tbody></table></div>
+ <h2>Call control: our platform vs market practice</h2>
+ <div class="card"><div style="display:flex;flex-direction:column;gap:8px">
+ ${dl('CALL-CONTROL-COMPARISON-2026-09-30.drawio','Comparison (.drawio)','2 pages: side-by-side diagram and 16-area table')}
+ ${dl('CALL-CONTROL-COMPARISON-2026-09-30.pdf','Comparison (PDF)','both pages')}</div></div>
+ <div class="card" style="padding:8px"><a href="${A}CALL-CONTROL-COMPARISON-2026-09-30.png" target="_blank"><img src="${A}CALL-CONTROL-COMPARISON-2026-09-30.png" alt="Call control comparison" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>
+ ${cmpTable()||'<div class="small">Loading comparison table…</div>'}
  <h2>Complete application (current design)</h2><div class="card" style="padding:8px"><a href="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" target="_blank"><img src="${A}AWS-ARCHITECTURE-2026-09-30-complete.png" alt="Complete application on AWS" style="width:100%;height:auto;display:block;border-radius:6px"></a></div>`;
 }
 
