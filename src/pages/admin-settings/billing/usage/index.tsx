@@ -350,19 +350,23 @@ const Usage = () => {
         unit: 'minutes',
         note: 'Your plan carries a separate toll-free allowance, but it is not reported back to this screen yet.',
       }),
+      /* Cycle-to-date only (same as voice/SMS rows). Period filtering would need
+         the ledger usage APIs; skipped here to keep this table one consistent story. */
       makeUsageRow({
         service: 'AI voice minutes',
         unit: 'minutes',
         included: knownNumber(company?.ai_call_free_minutes),
+        used: knownNumber(company?.ai_call_used),
         rate: planRates.aiCallRate,
-        note: 'The allowance is on your plan. Minutes used are not counted back to this screen yet.',
+        note: 'AI voice minutes in this billing cycle. Charged when a call ends; overage uses your wallet at the plan rate.',
       }),
       makeUsageRow({
         service: 'AI agent replies',
         unit: 'replies',
         included: knownNumber(company?.ai_message_free_reply),
+        used: knownNumber(company?.ai_message_used),
         rate: planRates.aiMessageRate,
-        note: 'The allowance is on your plan. Replies used are not counted back to this screen yet.',
+        note: 'AI agent replies in this billing cycle. Included allowance first; overage uses your wallet at the plan rate.',
       }),
       makeUsageRow({
         service: 'Picture messages',
