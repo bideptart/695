@@ -1,8 +1,9 @@
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { cn } from '@/lib/utils';
-import { isValidElement, useCallback, useEffect, useMemo, useState } from 'react';
+import { isValidElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import Select, { components } from 'react-select';
 import { Label } from '../ui/label';
+import { useIsRequiredField } from '../ui/required-fields';
 import ErrorTooltip from './error-tooltip';
 import { Checkbox } from '../ui/checkbox';
 
@@ -82,7 +83,12 @@ const CustomSelect = ({
   onMenuScrollToBottom,
   onInputChange,
   required,
-}: CustomSelectType & { label?: any; required?: boolean }) => {
+  name,
+}: CustomSelectType & { label?: any; required?: boolean; name?: string }) => {
+  /* Explicit `required` wins; otherwise the enclosing form's schema decides,
+     matched on the same field name the form registers. */
+  const schemaRequired = useIsRequiredField(name);
+  const isRequired = required ?? schemaRequired;
   const normalizedOptions = useMemo(
     () =>
       toOptionsArray(options)
@@ -300,15 +306,23 @@ const CustomSelect = ({
     [inputClass],
   );
 
+  /* The message needs an id so the field can name it through aria-describedby,
+     the same way the shared text Input does. */
+  const errorId = `${useId().replace(/:/g, '')}-error`;
+  const errorText = typeof error === 'string' ? error : error ? String(error) : '';
+
   return (
     <div className={cn('flex flex-col gap-1.5 w-full', className)}>
       {label || error ? (
         <div className="flex items-center justify-between">
-          {label && <Label required={required}>{label}</Label>}
+          {label && <Label required={isRequired}>{label}</Label>}
           <div className="flex items-start">{error && <ErrorTooltip text={error} />}</div>
         </div>
       ) : null}
-      <div className="flex w-full selectBox">
+      <div
+        className="flex w-full selectBox"
+        aria-describedby={errorText ? errorId : undefined}
+      >
         <Select
           isDisabled={isDisabled}
           isLoading={isLoading}
@@ -353,10 +367,37 @@ const CustomSelect = ({
               ...base,
               zIndex: 9999,
             }),
+            /* react-select computes the menu's available height from the
+               control's position on open, and a control sitting close to a
+               scroll boundary or a fixed header can hand it very little room -
+               the list then renders inside that cramped box instead of
+               pushing it open, so "No options" (and every real option) reads
+               as a sliver of text jammed against the edges. Padding fixed here
+               isn't at the mercy of that calculation. */
+            menuList: (base) => ({
+              ...base,
+              padding: 6,
+            }),
+            noOptionsMessage: (base) => ({
+              ...base,
+              padding: '8px 12px',
+            }),
+            option: (base) => ({
+              ...base,
+              padding: '8px 12px',
+            }),
           }}
           components={selectComponents}
         />
       </div>
+      {/* The message in words, under the field. It used to live only in the
+          tooltip on the red icon beside the label, so a select with no label
+          showed no message at all - the red outline was the whole of it. */}
+      {errorText ? (
+        <p id={errorId} className="text-xs leading-snug text-red-600">
+          {errorText}
+        </p>
+      ) : null}
     </div>
   );
 };

@@ -1,7 +1,8 @@
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import FileCropper from '@/components/custom/file-cropper';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
-import { requiredString } from '@/lib/schema';
+import { personName } from '@/lib/schema';
 import { Icon } from '@/assets/icons/icon';
 import { handleAlert, MAX_FILE_SIZE, validateFileSize } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
@@ -35,8 +36,8 @@ import {
 
 export const BasicInfoSettingSchema = yup.object().shape({
   basic: yup.object().shape({
-    first_name: requiredString('First name', 2, 50),
-    last_name: requiredString('Last name', 2, 50),
+    first_name: personName('First name', 2, 50),
+    last_name: personName('Last name', 2, 50),
     /* The column is varchar(30) and the database is strict: one character
        over and the whole save fails, name and photo with it. The field stops
        typing at the limit; this catches a pasted value. */
@@ -408,8 +409,9 @@ const BasicInfoSettings = () => {
                 >
                   <FormProvider {...methods}>
                     <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-5">
-                      <ProfileForm selfProfile={selfProfileAvailable} />
-                      {/* Always shown. This is the person's own name, title and
+                      <RequiredFieldsProvider schema={BasicInfoSettingSchema}>
+                        <ProfileForm selfProfile={selfProfileAvailable} />
+                        {/* Always shown. This is the person's own name, title and
                         photo, and saving those is theirs to do. The button used
                         to hide behind the People-admin permission
                         (account_setting.USER.action.edit), which is the key that
@@ -421,15 +423,18 @@ const BasicInfoSettings = () => {
                         just floated over the last field instead of sitting
                         below it. The button now sits at the true bottom of
                         the form, reached the same way the rest of it is. */}
-                      <div className="flex justify-end border-t border-gray-200 pt-4">
-                        <Button
-                          variant={'primary'}
-                          type="submit"
-                          disabled={PendingProfileUpdate || PendingSelfUpdate}
-                        >
-                          {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
-                        </Button>
-                      </div>
+                        <div className="flex justify-end border-t border-gray-200 pt-4">
+                          <Button
+                            variant={'primary'}
+                            type="submit"
+                            disabled={PendingProfileUpdate || PendingSelfUpdate}
+                          >
+                            {PendingProfileUpdate || PendingSelfUpdate
+                              ? 'Saving...'
+                              : 'Save profile'}
+                          </Button>
+                        </div>
+                      </RequiredFieldsProvider>
                     </form>
                   </FormProvider>
                 </div>

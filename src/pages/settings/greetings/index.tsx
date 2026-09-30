@@ -4,10 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useCompanyPolicy, type GreetingSlot } from '@/lib/company-policy';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
-import {
-  FORWARDING_TAB_CONSTANT,
-  greetingsInitialState,
-} from '@/pages/admin-settings/constants';
+import { FORWARDING_TAB_CONSTANT, greetingsInitialState } from '@/pages/admin-settings/constants';
 import PersonalGreetings from './personal-greetings';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
 import { updateUserSettings } from '@/services/api';
@@ -16,6 +13,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 type GreetingValue = {
   label?: string;
@@ -183,7 +181,13 @@ const Greetings = () => {
               aria-hidden="true"
               className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                className="size-5"
+              >
                 <path d="M9 18V5l12-2v13" strokeLinecap="round" strokeLinejoin="round" />
                 <circle cx="6" cy="18" r="3" />
                 <circle cx="18" cy="16" r="3" />
@@ -206,14 +210,20 @@ const Greetings = () => {
                     aria-label="About this page"
                     className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className="size-4"
+                    >
                       <circle cx="12" cy="12" r="9" />
                       <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
                     </svg>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" align="start" className="mcm-infotip">
-                    On calls straight to you, callers hear your own welcome message, ring tone,
-                    hold music and voicemail greeting. A slot you leave unset plays your company's
+                    On calls straight to you, callers hear your own welcome message, ring tone, hold
+                    music and voicemail greeting. A slot you leave unset plays your company's
                     recording, and one your company has locked always plays the company's. Queue and
                     menu calls use the queue's or menu's own audio.
                   </TooltipContent>
@@ -232,30 +242,31 @@ const Greetings = () => {
         </div>
         <div className="flex min-w-0 flex-col gap-4 p-4">
           <FormProvider {...methods}>
-            <form
-              onSubmit={handleSubmit(onSubmit)}
-              className="flex w-full min-w-0 flex-col gap-4"
-            >
-              {/* Flows as plain content instead of scrolling inside its own
+            <form onSubmit={handleSubmit(onSubmit)} className="flex w-full min-w-0 flex-col gap-4">
+              <RequiredFieldsProvider
+                schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION]}
+              >
+                {/* Flows as plain content instead of scrolling inside its own
                   13rem-short box. */}
-              <PersonalGreetings
-                customClass="!h-auto !overflow-visible"
-                isSlotLocked={isSlotLocked}
-              />
-              {/* Plain flow, not `mcm-stickyfoot`: the button sat on top of the
+                <PersonalGreetings
+                  customClass="!h-auto !overflow-visible"
+                  isSlotLocked={isSlotLocked}
+                />
+                {/* Plain flow, not `mcm-stickyfoot`: the button sat on top of the
                   card behind it. Now the last thing on the page. */}
-              <div className="mt-2 flex justify-end border-t border-gray-200 pt-4">
-                {/* As on Preferences: saving before the company rule has arrived
+                <div className="mt-2 flex justify-end border-t border-gray-200 pt-4">
+                  {/* As on Preferences: saving before the company rule has arrived
                     could write a value the company does not allow, so the button
                     waits for it. One request long either way. */}
-                <Button
-                  variant={'primary'}
-                  type="submit"
-                  disabled={PendingGreetingSetting || companyPolicy.isLoading}
-                >
-                  {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
-                </Button>
-              </div>
+                  <Button
+                    variant={'primary'}
+                    type="submit"
+                    disabled={PendingGreetingSetting || companyPolicy.isLoading}
+                  >
+                    {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
+                  </Button>
+                </div>
+              </RequiredFieldsProvider>
             </form>
           </FormProvider>
         </div>

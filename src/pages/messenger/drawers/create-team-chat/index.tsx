@@ -20,6 +20,7 @@ import { toast } from 'react-toastify';
 import { v4 as uuidV4 } from 'uuid';
 import useDebounce from '@/hooks/use-debounce';
 import { useMessengerUsers } from '../../hooks/use-messenger-users';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 // ─── PERMISSION FIELDS (mirrored from connect-web) ────────────────────────────
 const PERMISSION_FIELDS = [
@@ -380,165 +381,173 @@ const CreateTeamChat = ({
 
       <div className="w-full flex flex-col gap-2 justify-between h-full">
         <form className="flex flex-col gap-3 w-full h-full" onSubmit={handleSubmit(onSubmit)}>
-          <div className="w-full flex flex-col gap-1 overflow-auto max-h-[calc(100vh-140px)] min-h-[calc(100vh-140px)] ">
-            {/* ── Avatar ─────────────────────────────────────── */}
-            <Controller
-              name="channelImg"
-              control={control}
-              render={({ field }) => (
-                <>
-                  <div className="flex items-center justify-center w-full bg-gray-100 p-2 relative min-h-[72px] rounded-t-xl">
-                    <div
-                      className="flex items-center justify-center w-28 h-28 rounded-full overflow-hidden cursor-pointer absolute -bottom-15 bg-white shadow-md border-2 border-white"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      {field?.value ? (
-                        <img
-                          src={field.value}
-                          alt="channel"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <CustomAvatar name={nameToShow || 'Team'} size="130" />
-                      )}
+          <RequiredFieldsProvider schema={validationSchema} context={{ isEdit: !!currentChat }}>
+            <div className="w-full flex flex-col gap-1 overflow-auto max-h-[calc(100vh-140px)] min-h-[calc(100vh-140px)] ">
+              {/* ── Avatar ─────────────────────────────────────── */}
+              <Controller
+                name="channelImg"
+                control={control}
+                render={({ field }) => (
+                  <>
+                    <div className="flex items-center justify-center w-full bg-gray-100 p-2 relative min-h-[72px] rounded-t-xl">
+                      <div
+                        className="flex items-center justify-center w-28 h-28 rounded-full overflow-hidden cursor-pointer absolute -bottom-15 bg-white shadow-md border-2 border-white"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        {field?.value ? (
+                          <img
+                            src={field.value}
+                            alt="channel"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <CustomAvatar name={nameToShow || 'Team'} size="130" />
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex justify-center pt-12 gap-2 mt-3">
-                    {field.value ? (
-                      <>
+                    <div className="flex justify-center pt-12 gap-2 mt-3">
+                      {field.value ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant={'link'}
+                            className="flex items-center gap-1 p-0 text-xs"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            Update Photo
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={'link'}
+                            className="flex items-center gap-1 text-red-500 p-0 text-xs"
+                            onClick={() => {
+                              setValue('channelImg', '');
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        </>
+                      ) : (
                         <Button
                           type="button"
                           variant={'link'}
                           className="flex items-center gap-1 p-0 text-xs"
                           onClick={() => fileInputRef.current?.click()}
                         >
-                          Update Photo
+                          Upload Photo
                         </Button>
-                        <Button
-                          type="button"
-                          variant={'link'}
-                          className="flex items-center gap-1 text-red-500 p-0 text-xs"
-                          onClick={() => {
-                            setValue('channelImg', '');
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant={'link'}
-                        className="flex items-center gap-1 p-0 text-xs"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        Upload Photo
-                      </Button>
-                    )}
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/*,.jpeg"
-                    ref={fileInputRef}
-                    className="hidden"
-                    onChange={onFileChange}
-                  />
-                </>
-              )}
-            />
-
-            <div className="flex flex-col px-2 gap-4 pt-2">
-              {/* ── Team Name ───────────────────────────────────── */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium">Team name</label>
-                  <div className="flex items-center gap-2">
-                    {teamNameErrorMessage && <ErrorTooltip text={teamNameErrorMessage} />}
-                    <span className="text-xs text-[#7a8aa1]">{teamNameValue.length}/50</span>
-                  </div>
-                </div>
-                <Controller
-                  name="channelName"
-                  control={control}
-                  render={({ field }) => (
-                    <Input
-                      {...field}
-                      maxLength={50}
-                      className={`text-sm ${teamNameErrorMessage ? 'border-red-500 focus-visible:ring-red-500' : ''}`}
-                      placeholder="Team name"
-                    />
-                  )}
-                />
-              </div>
-
-              {/* ── Members ─────────────────────────────────────── */}
-              {/* {!currentChat && ( */}
-              <div className="flex flex-col gap-2">
-                <CustomSelect
-                  label={'Members'}
-                  isMulti
-                  options={formattedMembers}
-                  value={members}
-                  handleChange={(val: any) => setValue('members', val, { shouldValidate: true })}
-                  placeholder="Search by name..."
-                  error={membersErrorMessage}
-                  inputClass="team_chat"
-                  FormatOptionLabel={ExtensionListView}
-                  isLoading={isLoadingUsers || isFetchingNextPage}
-                  onInputChange={setUserSearch}
-                  onMenuScrollToBottom={() => {
-                    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-                  }}
-                />
-              </div>
-              {/* )} */}
-
-              {/* ── Description ─────────────────────────────────── */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium">Description (optional)</label>
-                  <div className="flex items-center gap-2">
-                    {errors?.description?.message && (
-                      <ErrorTooltip text={errors.description.message as string} />
-                    )}
-                    <span className="text-xs text-[#7a8aa1]">{descriptionValue.length}/255</span>
-                  </div>
-                </div>
-                <div
-                  className={`flex items-center w-full rounded-xl ${
-                    errors?.description?.message
-                      ? 'border border-red-500'
-                      : 'border border-gray-300'
-                  }`}
-                >
-                  <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
-                    <Controller
-                      name="description"
-                      control={control}
-                      render={({ field }) => (
-                        <textarea
-                          rows={4}
-                          className="border-none outline-0 text-sm resize-none"
-                          placeholder="Description"
-                          value={field.value}
-                          onChange={(e) => field.onChange(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && e.shiftKey) {
-                              e.preventDefault();
-                              field.onChange(`${field.value}\n`);
-                            }
-                          }}
-                          maxLength={255}
-                        />
                       )}
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*,.jpeg"
+                      ref={fileInputRef}
+                      className="hidden"
+                      onChange={onFileChange}
                     />
+                  </>
+                )}
+              />
+
+              <div className="flex flex-col px-2 gap-4 pt-2">
+                {/* ── Team Name ───────────────────────────────────── */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium">Team name</label>
+                    <div className="flex items-center gap-2">
+                      {teamNameErrorMessage && <ErrorTooltip text={teamNameErrorMessage} />}
+                      <span className="text-xs text-[#7a8aa1]">{teamNameValue.length}/50</span>
+                    </div>
+                  </div>
+                  <Controller
+                    name="channelName"
+                    control={control}
+                    render={({ field }) => (
+                      <Input
+                        {...field}
+                        maxLength={50}
+                        aria-invalid={teamNameErrorMessage ? true : undefined}
+                        className={`text-sm ${teamNameErrorMessage ? 'border-red-500 focus-visible:ring-red-500' : ''}`}
+                        placeholder="Team name"
+                      />
+                    )}
+                  />
+                  {/* The reason in words, under the field. The tooltip beside
+                      the label needs a mouse to read; leaving Create Team with
+                      an empty name simply did nothing visible without it. */}
+                  {teamNameErrorMessage ? (
+                    <p className="text-xs leading-snug text-red-600">{teamNameErrorMessage}</p>
+                  ) : null}
+                </div>
+
+                {/* ── Members ─────────────────────────────────────── */}
+                {/* {!currentChat && ( */}
+                <div className="flex flex-col gap-2">
+                  <CustomSelect
+                    label={'Members'}
+                    isMulti
+                    options={formattedMembers}
+                    value={members}
+                    handleChange={(val: any) => setValue('members', val, { shouldValidate: true })}
+                    placeholder="Search by name..."
+                    error={membersErrorMessage}
+                    inputClass="team_chat"
+                    FormatOptionLabel={ExtensionListView}
+                    isLoading={isLoadingUsers || isFetchingNextPage}
+                    onInputChange={setUserSearch}
+                    onMenuScrollToBottom={() => {
+                      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+                    }}
+                  />
+                </div>
+                {/* )} */}
+
+                {/* ── Description ─────────────────────────────────── */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium">Description (optional)</label>
+                    <div className="flex items-center gap-2">
+                      {errors?.description?.message && (
+                        <ErrorTooltip text={errors.description.message as string} />
+                      )}
+                      <span className="text-xs text-[#7a8aa1]">{descriptionValue.length}/255</span>
+                    </div>
+                  </div>
+                  <div
+                    className={`flex items-center w-full rounded-xl ${
+                      errors?.description?.message
+                        ? 'border border-red-500'
+                        : 'border border-gray-300'
+                    }`}
+                  >
+                    <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
+                      <Controller
+                        name="description"
+                        control={control}
+                        render={({ field }) => (
+                          <textarea
+                            rows={4}
+                            className="border-none outline-0 text-sm resize-none"
+                            placeholder="Description"
+                            value={field.value}
+                            onChange={(e) => field.onChange(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && e.shiftKey) {
+                                e.preventDefault();
+                                field.onChange(`${field.value}\n`);
+                              }
+                            }}
+                            maxLength={255}
+                          />
+                        )}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* ── Privacy Settings ───────────────────────────────── */}
-            {/* <div className="pt-2">
+              {/* ── Privacy Settings ───────────────────────────────── */}
+              {/* <div className="pt-2">
               <div className="p-2 flex items-center pb-2 mb-2 flex-shrink-0">
                 <div className="text-sm font-medium flex items-center gap-2">
                   <div className="min-w-8 min-h-8 flex justify-center items-center bg-green-50 text-green-600 rounded-md">
@@ -587,8 +596,8 @@ const CreateTeamChat = ({
               </div>
             </div> */}
 
-            {/* ── Channel Permissions ─────────────────────────────── */}
-            {/* <div className="pt-3">
+              {/* ── Channel Permissions ─────────────────────────────── */}
+              {/* <div className="pt-3">
               <div className="p-2 flex items-center pb-2 mb-2 flex-shrink-0">
                 <div className="text-sm font-medium flex items-center gap-2">
                   <div className="min-w-8 min-h-8 flex justify-center items-center bg-red-50 text-red-600 rounded-md">
@@ -664,70 +673,71 @@ const CreateTeamChat = ({
               </div>
             </div> */}
 
-            {/* ── Message ─────────────────────────────────────────── */}
-            {!currentChat && (
-              <div className="flex flex-col gap-1.5 w-full px-2 mt-2">
-                <div className="flex items-center justify-between">
-                  <Label>{'Message'}</Label>
-                  <div className="flex items-start">
-                    {errors?.message?.message && (
-                      <ErrorTooltip text={errors.message.message as string} />
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className={`flex items-center w-full rounded-xl ${
-                    errors?.message?.message ? 'border border-red-500' : 'border border-gray-300'
-                  }`}
-                >
-                  <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
-                    <Controller
-                      name="message"
-                      control={control}
-                      render={({ field }) => (
-                        <textarea
-                          rows={4}
-                          className="border-none outline-0 text-sm resize-none"
-                          placeholder="Type a message to send with the team invite..."
-                          value={field.value}
-                          onChange={(e) => field.onChange(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && e.shiftKey) {
-                              e.preventDefault();
-                              field.onChange(`${field.value}\n`);
-                            }
-                          }}
-                        />
+              {/* ── Message ─────────────────────────────────────────── */}
+              {!currentChat && (
+                <div className="flex flex-col gap-1.5 w-full px-2 mt-2">
+                  <div className="flex items-center justify-between">
+                    <Label>{'Message'}</Label>
+                    <div className="flex items-start">
+                      {errors?.message?.message && (
+                        <ErrorTooltip text={errors.message.message as string} />
                       )}
-                    />
+                    </div>
+                  </div>
+
+                  <div
+                    className={`flex items-center w-full rounded-xl ${
+                      errors?.message?.message ? 'border border-red-500' : 'border border-gray-300'
+                    }`}
+                  >
+                    <div className="flex min-h-[126px] justify-between w-full p-3 flex-col gap-2">
+                      <Controller
+                        name="message"
+                        control={control}
+                        render={({ field }) => (
+                          <textarea
+                            rows={4}
+                            className="border-none outline-0 text-sm resize-none"
+                            placeholder="Type a message to send with the team invite..."
+                            value={field.value}
+                            onChange={(e) => field.onChange(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && e.shiftKey) {
+                                e.preventDefault();
+                                field.onChange(`${field.value}\n`);
+                              }
+                            }}
+                          />
+                        )}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {/* ── Footer Buttons ──────────────────────────────────── */}
-          <div className="mt-3 px-2">
-            <Button
-              type="submit"
-              variant={'primary'}
-              className="w-full"
-              disabled={isSubmitting || isSendingMessage}
-            >
-              {currentChat ? (
-                isSubmitting ? (
+            {/* ── Footer Buttons ──────────────────────────────────── */}
+            <div className="mt-3 px-2">
+              <Button
+                type="submit"
+                variant={'primary'}
+                className="w-full"
+                disabled={isSubmitting || isSendingMessage}
+              >
+                {currentChat ? (
+                  isSubmitting ? (
+                    <Loader />
+                  ) : (
+                    'Update Team'
+                  )
+                ) : isSubmitting || isSendingMessage ? (
                   <Loader />
                 ) : (
-                  'Update Team'
-                )
-              ) : isSubmitting || isSendingMessage ? (
-                <Loader />
-              ) : (
-                'Create Team'
-              )}
-            </Button>
-          </div>
+                  'Create Team'
+                )}
+              </Button>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </div>
     </>

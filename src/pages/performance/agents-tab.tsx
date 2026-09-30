@@ -12,6 +12,7 @@ import { useAgentDayToday } from '@/hooks/use-agent-day';
 import { clockText } from '@/lib/agent-day';
 import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import InfoTip from './info-tip';
 
 /* The duty cell and the supervisor's actions on it. Duty (on duty / on break
    with a reason / off duty) is a different axis from the live status beside
@@ -59,7 +60,7 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
     <div className="flex flex-col gap-0.5">
       {canAct ? (
         <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger className="text-left" title="Change this person's duty">{chip}</PopoverTrigger>
+          <PopoverTrigger className="text-left" aria-label="Change this person's duty">{chip}</PopoverTrigger>
           <PopoverContent className="w-60 p-2 flex flex-col gap-0.5 shadow-xl ring-1 ring-black/5">
             {duty.missed_too_many ? (
               <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving} onClick={() => act('ready')}>
@@ -87,7 +88,9 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
           </PopoverContent>
         </Popover>
       ) : (
-        <span title={refusal || undefined} aria-disabled="true">{chip}</span>
+        <InfoTip tip={refusal || undefined}>
+          <span aria-disabled="true">{chip}</span>
+        </InfoTip>
       )}
       {!canAct && isMe && refusal ? (
         <span className="text-[11px]" style={{ color: 'var(--ink-4)' }}>{refusal}</span>
@@ -125,14 +128,18 @@ export const TodayCell = ({ row }: { row: any }) => {
           invented. Adherence needs a schedule we do not hold, so it is not
           shown at all. */}
       {Number(row.on_duty_s) > 0 ? (
-        <span title="Time on calls divided by time on duty, today so far">
-          Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%
-        </span>
+        <InfoTip tip="Time on calls as a share of time on duty today. A running call counts once it ends.">
+          <span>
+            Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%
+          </span>
+        </InfoTip>
       ) : null}
-      <span title={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks yet'}>
-        Breaks: {clockText(row.break_s)}
-        {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
-      </span>
+      <InfoTip tip={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks taken today.'}>
+        <span>
+          Breaks: {clockText(row.break_s)}
+          {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
+        </span>
+      </InfoTip>
     </div>
   );
 };
@@ -300,7 +307,7 @@ const AgentsTab = ({
   ];
 
   return (
-    <div className="flex flex-col gap-3 px-[22px] py-4">
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
         {/* "Online" read as "signed in", which is a different question and a
             much larger number - somebody signed in with the tab closed counts

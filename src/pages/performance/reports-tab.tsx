@@ -47,6 +47,7 @@ import QueueSeriesReport from './reports/queue-series-report';
 import ScriptAnswersReportScreen from './reports/script-answers-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import PickerMenu from '@/components/mcm/picker-menu';
+import InfoTip from './info-tip';
 
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -240,7 +241,6 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
-        padding: '16px 22px',
       }}
     >
       {/* ---- headline totals for the range ---- */}
@@ -284,7 +284,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           type="button"
           className={`btn ${isDefinitionsOpen ? 'primary' : 'ghost'} sm`}
           onClick={() => setIsDefinitionsOpen((open) => !open)}
-          title="What every measure on these screens counts, and how it is worked out"
+          aria-label="What every measure on these screens counts, and how it is worked out"
         >
           Definitions
         </button>
@@ -310,9 +310,9 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         </span>
         <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>(set by the date filter above)</span>
         {needsAgentDay && (
-          <span style={{ fontSize: 11, color: 'var(--ink-3)' }} title="Days in this report are cut at midnight in this zone">
-            {companyZone.label}
-          </span>
+          <InfoTip tip="A day here runs midnight to midnight in this timezone, not your own.">
+            <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{companyZone.label}</span>
+          </InfoTip>
         )}
 
         <span style={{ flex: 1 }} />
@@ -364,7 +364,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
                         type="button"
                         key={definition.id}
                         disabled={!isAvailable}
-                        title={definition.unavailableReason}
+                        aria-label={definition.unavailableReason}
                         onClick={() => {
                           if (!isAvailable) return;
                           setSelectedId(definition.id);
@@ -400,12 +400,13 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
                           {definition.title}
                         </span>
                         {reportColumns(definition).length ? (
-                          <span
-                            style={{ display: 'block', marginTop: 4, fontSize: 11, color: 'var(--ink-3)', lineHeight: 1.35 }}
-                            title="The columns this report exports"
-                          >
-                            Columns: {reportColumns(definition).join(' · ')}
-                          </span>
+                          <InfoTip tip="The columns this report writes out on export.">
+                            <span
+                              style={{ display: 'block', marginTop: 4, fontSize: 11, color: 'var(--ink-3)', lineHeight: 1.35 }}
+                            >
+                              Columns: {reportColumns(definition).join(' · ')}
+                            </span>
+                          </InfoTip>
                         ) : null}
                         <span
                           style={{

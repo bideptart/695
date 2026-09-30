@@ -274,7 +274,10 @@ const UpcomingMeetings = () => {
           <div className="vm-list-wrap max-w-250 mx-auto flex min-h-0 flex-1 flex-col gap-3 mt-2 px-4">
             <div className="vm-section-head flex justify-between items-center">
               <h4 className="vm-section-title text-gray-900 font-semibold text-lg flex items-center gap-1">
-                Upcoming Meetings <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
+                Upcoming Meetings{' '}
+                <CustomTooltip text="Meetings scheduled ahead that haven't started yet." side="top">
+                  <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
+                </CustomTooltip>
               </h4>
               <Button
                 variant="outline"

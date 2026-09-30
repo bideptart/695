@@ -6,7 +6,10 @@ import { requiredString } from '@/lib/schema';
 
 export const CAMPAIGN_SCEHAM: any = {
   [CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION]: yup.object().shape({
-    name: requiredString('First name', 2, 50),
+    /* The field is the campaign's name. It carried "First name" from whatever
+       form this shape was copied from, so leaving the name empty told people
+       "First name is required" on a screen that has no person on it. */
+    name: requiredString('Campaign name', 2, 50),
     siteId: yup.object().shape({
       value: yup.string().required('Site is required'),
     }),

@@ -26,6 +26,7 @@ import InviteOthersModal from '@/pages/video-meetings/send-invites/invite-others
 import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { v4 as uuidV4 } from 'uuid';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface CreateEventProps {
   setDrawerState: (open: boolean) => void;
@@ -376,151 +377,152 @@ const CreateEvent: FC<CreateEventProps> = ({
         className="w-full flex flex-col justify-between h-full min-h-0"
         onSubmit={handleSubmit(onSubmit)}
       >
-        <div className="flex-1 min-h-0 overflow-y-auto gap-5 pr-2 flex flex-col pb-4">
-          <Input
-            {...register('name')}
-            placeholder={'Enter Topic'}
-            type="text"
-            label={'Meeting Topic'}
-            error={errors?.name?.message}
-            maxLength={50}
-          />
-
-          <div className="flex gap-4">
-            <CustomSelect
-              label={'Country Code'}
-              placeholder="Select Country"
-              options={countries?.map((item: any) => ({
-                label: `${item?.label} (${item?.value})`,
-                value: item?.value,
-              }))}
-              handleChange={(value) => {
-                setValue('country_code', value, {
-                  shouldValidate: true,
-                });
-              }}
-              value={watchCountryCode}
-              error={errors?.country_code?.message}
+        <RequiredFieldsProvider schema={scheduleMeetingSchema}>
+          <div className="flex-1 min-h-0 overflow-y-auto gap-5 pr-2 flex flex-col pb-4">
+            <Input
+              {...register('name')}
+              placeholder={'Enter Topic'}
+              type="text"
+              label={'Meeting Topic'}
+              error={errors?.name?.message}
+              maxLength={50}
             />
-            <CustomSelect
-              label={'Timezone'}
-              placeholder="Select Timezone"
-              options={timezonesList?.map((item: any) => ({
-                label: item?.zoneName,
-                value: item?.zoneName,
-              }))}
-              handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
-              value={watch('timezone')}
-              error={errors?.timezone?.message}
-              isDisabled={!watchCountryCode}
-            />
-          </div>
-          <div className="flex items-end gap-4">
-            <div className="flex flex-col gap-1.5 w-full">
-              <Label>Meeting Date</Label>
-              <Controller
-                name="meeting_date"
-                control={control}
-                render={({ field }) => (
-                  <CustomDatePicker
-                    minDate={moment().toDate()}
-                    value={field.value ? new Date(field.value) : null}
-                    onChange={(date) =>
-                      field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
-                    }
-                    disabled={!watchTimezone}
-                  />
-                )}
-              />
-            </div>
-            <CustomSelect
-              label={'Start Time'}
-              placeholder="Hours"
-              options={startMeetHourArr?.map((item) => {
-                const shouldDisable =
-                  isTodayInTimezone(WatchDate, watchTimezone?.value) &&
-                  Number(item.val) < currentHourTZ;
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => setValue('hr', value)}
-              value={watch('hr')}
-              isDisabled={!watchTimezone}
-            />
-            <CustomSelect
-              placeholder="Minutes"
-              options={startMeetMinutesArr?.map((item) => {
-                const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
-                const isCurrentHour = Number(WatchHour?.value) === Number(currentHourTZ);
 
-                const shouldDisable =
-                  isToday && isCurrentHour && Number(item.val) < currentMinuteTZ;
-
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => {
-                setValue('mins', value);
-              }}
-              value={watch('mins')}
-              isDisabled={!watchTimezone}
-            />
-          </div>
-          <div className="flex flex-col gap-3">
-            <Label>Estimated Duration</Label>
-            <div className="flex gap-2">
-              {durationOptions?.map((item: any) => (
-                <div
-                  onClick={() => setDuration(item.value)}
-                  className={`border border-gray-200 rounded-xl p-2 cursor-pointer text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
-                >
-                  {item.label}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col ">
-            <div className="flex items-center justify-between min-h-10">
-              <Label>Allow join meeting before host</Label>
-              <Switch
-                className="cursor-pointer"
-                onCheckedChange={(checked) => {
-                  setValue('allowHost', checked ? 'Yes' : 'No');
+            <div className="flex gap-4">
+              <CustomSelect
+                label={'Country Code'}
+                placeholder="Select Country"
+                options={countries?.map((item: any) => ({
+                  label: `${item?.label} (${item?.value})`,
+                  value: item?.value,
+                }))}
+                handleChange={(value) => {
+                  setValue('country_code', value, {
+                    shouldValidate: true,
+                  });
                 }}
-                checked={watch('allowHost') === 'Yes'}
+                value={watchCountryCode}
+                error={errors?.country_code?.message}
+              />
+              <CustomSelect
+                label={'Timezone'}
+                placeholder="Select Timezone"
+                options={timezonesList?.map((item: any) => ({
+                  label: item?.zoneName,
+                  value: item?.zoneName,
+                }))}
+                handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
+                value={watch('timezone')}
+                error={errors?.timezone?.message}
+                isDisabled={!watchCountryCode}
               />
             </div>
-
-            <div className=" flex items-center justify-between min-h-10 mb-4">
-              <Label>Need Password to join meeting</Label>
-              <div className=" flex gap-3 items-center">
-                {watch('need_password') === 'Yes' && (
-                  <div className="w-50">
-                    <Input
-                      {...register('pin')}
-                      placeholder={'Enter Password'}
-                      error={errors?.pin?.message}
-                      maxLength={13}
+            <div className="flex items-end gap-4">
+              <div className="flex flex-col gap-1.5 w-full">
+                <Label>Meeting Date</Label>
+                <Controller
+                  name="meeting_date"
+                  control={control}
+                  render={({ field }) => (
+                    <CustomDatePicker
+                      minDate={moment().toDate()}
+                      value={field.value ? new Date(field.value) : null}
+                      onChange={(date) =>
+                        field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
+                      }
+                      disabled={!watchTimezone}
                     />
+                  )}
+                />
+              </div>
+              <CustomSelect
+                label={'Start Time'}
+                placeholder="Hours"
+                options={startMeetHourArr?.map((item) => {
+                  const shouldDisable =
+                    isTodayInTimezone(WatchDate, watchTimezone?.value) &&
+                    Number(item.val) < currentHourTZ;
+                  return {
+                    label: item?.val,
+                    value: item?.val,
+                    isDisabled: shouldDisable,
+                  };
+                })}
+                handleChange={(value) => setValue('hr', value)}
+                value={watch('hr')}
+                isDisabled={!watchTimezone}
+              />
+              <CustomSelect
+                placeholder="Minutes"
+                options={startMeetMinutesArr?.map((item) => {
+                  const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
+                  const isCurrentHour = Number(WatchHour?.value) === Number(currentHourTZ);
+
+                  const shouldDisable =
+                    isToday && isCurrentHour && Number(item.val) < currentMinuteTZ;
+
+                  return {
+                    label: item?.val,
+                    value: item?.val,
+                    isDisabled: shouldDisable,
+                  };
+                })}
+                handleChange={(value) => {
+                  setValue('mins', value);
+                }}
+                value={watch('mins')}
+                isDisabled={!watchTimezone}
+              />
+            </div>
+            <div className="flex flex-col gap-3">
+              <Label>Estimated Duration</Label>
+              <div className="flex gap-2">
+                {durationOptions?.map((item: any) => (
+                  <div
+                    onClick={() => setDuration(item.value)}
+                    className={`border border-gray-200 rounded-xl p-2 cursor-pointer text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
+                  >
+                    {item.label}
                   </div>
-                )}
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col ">
+              <div className="flex items-center justify-between min-h-10">
+                <Label>Allow join meeting before host</Label>
                 <Switch
                   className="cursor-pointer"
                   onCheckedChange={(checked) => {
-                    setValue('need_password', checked ? 'Yes' : 'No');
+                    setValue('allowHost', checked ? 'Yes' : 'No');
                   }}
-                  checked={watch('need_password') === 'Yes' || !!watch('pin')}
+                  checked={watch('allowHost') === 'Yes'}
                 />
               </div>
-            </div>
-            {/* {videAccess?.invite && (
+
+              <div className=" flex items-center justify-between min-h-10 mb-4">
+                <Label>Need Password to join meeting</Label>
+                <div className=" flex gap-3 items-center">
+                  {watch('need_password') === 'Yes' && (
+                    <div className="w-50">
+                      <Input
+                        {...register('pin')}
+                        placeholder={'Enter Password'}
+                        error={errors?.pin?.message}
+                        maxLength={13}
+                      />
+                    </div>
+                  )}
+                  <Switch
+                    className="cursor-pointer"
+                    onCheckedChange={(checked) => {
+                      setValue('need_password', checked ? 'Yes' : 'No');
+                    }}
+                    checked={watch('need_password') === 'Yes' || !!watch('pin')}
+                  />
+                </div>
+              </div>
+              {/* {videAccess?.invite && (
                             <DropdownMenu>
                                 <DropdownMenuTrigger className="ml-auto mb-3 bg-white border border-primary rounded-xl  py-2 px-3 text-primary hover:text-white hover:bg-primary  text-sm cursor-pointer">
                                     <div className="flex items-center gap-2 justify-center ">
@@ -537,7 +539,7 @@ const CreateEvent: FC<CreateEventProps> = ({
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         )} */}
-            {/* {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
+              {/* {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
                             <div className="flex flex-col gap-2">
                                 <div className="flex justify-between items-center px-4">
                                     <p className="font-medium">Participants</p>
@@ -572,27 +574,28 @@ const CreateEvent: FC<CreateEventProps> = ({
                                 </ul>
                             </div>
                         )} */}
+            </div>
           </div>
-        </div>
 
-        <div className="flex justify-end gap-2">
-          <Button variant={'transparent'} type="button" onClick={() => setDrawerState(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant={'primary'}
-            type="submit"
-            disabled={isPendingMeeting || isPendingEventAndTask}
-          >
-            {isPendingMeeting || isPendingEventAndTask ? (
-              <div className="flex items-center justify-center p-5">
-                <Loader variant="blue" size="sm" />
-              </div>
-            ) : (
-              <>{meetingDetailInfo ? 'Update Meeting' : 'Schedule Meeting'}</>
-            )}
-          </Button>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button variant={'transparent'} type="button" onClick={() => setDrawerState(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant={'primary'}
+              type="submit"
+              disabled={isPendingMeeting || isPendingEventAndTask}
+            >
+              {isPendingMeeting || isPendingEventAndTask ? (
+                <div className="flex items-center justify-center p-5">
+                  <Loader variant="blue" size="sm" />
+                </div>
+              ) : (
+                <>{meetingDetailInfo ? 'Update Meeting' : 'Schedule Meeting'}</>
+              )}
+            </Button>
+          </div>
+        </RequiredFieldsProvider>
       </form>
       {modalState?.inviteMembers && (
         <InviteMembersModal

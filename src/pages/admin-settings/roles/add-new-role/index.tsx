@@ -16,6 +16,7 @@ import { handleAlert, sanitizePlainTextInput } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
 import { BLANK_PARENT, systemRoleUuid } from './role-presets';
 import '@/components/mcm/mcm-page.css';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddEditRoleProps {
   drawerState: boolean;
@@ -157,86 +158,91 @@ const AddEditUserRole: FC<AddEditRoleProps> = ({
           onSubmit={form.handleSubmit(onSubmit)}
           className="mcm-page mcm-userform flex h-full min-h-0 flex-col gap-4 pt-3 sm:pt-4"
         >
-          {/* The name and the description need nothing from the server, and the
+          <RequiredFieldsProvider schema={UPSERT_ROLE_SCHEMA}>
+            {/* The name and the description need nothing from the server, and the
               preset picker fills itself in the moment the roles arrive. Holding
               the whole form behind that one request meant a spinner where the
               form should be, for as long as it took. */}
-          {true ? (
-            <div className="flex h-full min-h-0 w-full flex-col justify-between gap-4">
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                <SelectRole
-                  {...{
-                    rolesListData: allRoleList,
-                    isRolesLoading: !isFetched,
-                    setSelectedRole,
-                    selectedRole,
-                    /* The agent workday group is not a plan feature - everybody
+            {true ? (
+              <div className="flex h-full min-h-0 w-full flex-col justify-between gap-4">
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                  <SelectRole
+                    {...{
+                      rolesListData: allRoleList,
+                      isRolesLoading: !isFetched,
+                      setSelectedRole,
+                      selectedRole,
+                      /* The agent workday group is not a plan feature - everybody
                        has a workday - so it is merged in here for the boxes. */
-                    companyJson: withWorkdayGroup(companyPlanFeatures),
-                    initialData,
-                    roleData,
-                    viewPermission,
-                  }}
-                />
-              </div>
-              <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:justify-end sm:pt-4">
-                <Button
-                  type="button"
-                  variant={'transparent'}
-                  onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
-                  className="w-full sm:w-auto"
-                >
-                  Cancel
-                </Button>
-
-                {/* Rendered here rather than beside the list, because this is the
-                    screen that knows what is about to change. */}
-                <AlertConfirm
-                  open={!!pendingSave}
-                  setOpen={() => setPendingSave(null)}
-                  onConfirm={confirmSave}
-                  apiLoading={isPendingCustomRole}
-                  headerText={roleData?.uuid ? 'Update this role?' : 'Create this role?'}
-                  confirmBtnText={roleData?.uuid ? 'Yes, update it' : 'Yes, create it'}
-                  closeBtnText="Go back"
-                  descriptionTextComp={
-                    roleData?.uuid ? (
-                      <span>
-                        Everyone on <b>{pendingSave?.name || roleData?.name}</b> sees the change the
-                        next time they open the app
-                        {typeof roleData?.user_count === 'number'
-                          ? ` — that is ${roleData.user_count} ${
-                              roleData.user_count === 1 ? 'person' : 'people'
-                            }`
-                          : ''}
-                        . Nobody is told, so anything you remove simply stops being there for them.
-                      </span>
-                    ) : (
-                      <span>
-                        <b>{pendingSave?.name}</b> will be created. Nobody holds it until you assign
-                        it, so nothing changes for anyone yet.
-                      </span>
-                    )
-                  }
-                />
-
-                {viewPermission || roleData?.predefined_key || roleData?.company_uuid === 'PREDEFINED' ? null : (
+                      companyJson: withWorkdayGroup(companyPlanFeatures),
+                      initialData,
+                      roleData,
+                      viewPermission,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:justify-end sm:pt-4">
                   <Button
-                    type="submit"
-                    variant={'primary'}
-                    disabled={isPendingCustomRole}
+                    type="button"
+                    variant={'transparent'}
+                    onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
                     className="w-full sm:w-auto"
                   >
-                    {isPendingCustomRole ? 'Saving...' : 'Save'}
+                    Cancel
                   </Button>
-                )}
+
+                  {/* Rendered here rather than beside the list, because this is the
+                    screen that knows what is about to change. */}
+                  <AlertConfirm
+                    open={!!pendingSave}
+                    setOpen={() => setPendingSave(null)}
+                    onConfirm={confirmSave}
+                    apiLoading={isPendingCustomRole}
+                    headerText={roleData?.uuid ? 'Update this role?' : 'Create this role?'}
+                    confirmBtnText={roleData?.uuid ? 'Yes, update it' : 'Yes, create it'}
+                    closeBtnText="Go back"
+                    descriptionTextComp={
+                      roleData?.uuid ? (
+                        <span>
+                          Everyone on <b>{pendingSave?.name || roleData?.name}</b> sees the change
+                          the next time they open the app
+                          {typeof roleData?.user_count === 'number'
+                            ? ` — that is ${roleData.user_count} ${
+                                roleData.user_count === 1 ? 'person' : 'people'
+                              }`
+                            : ''}
+                          . Nobody is told, so anything you remove simply stops being there for
+                          them.
+                        </span>
+                      ) : (
+                        <span>
+                          <b>{pendingSave?.name}</b> will be created. Nobody holds it until you
+                          assign it, so nothing changes for anyone yet.
+                        </span>
+                      )
+                    }
+                  />
+
+                  {viewPermission ||
+                  roleData?.predefined_key ||
+                  roleData?.company_uuid === 'PREDEFINED' ? null : (
+                    <Button
+                      type="submit"
+                      variant={'primary'}
+                      disabled={isPendingCustomRole}
+                      className="w-full sm:w-auto"
+                    >
+                      {isPendingCustomRole ? 'Saving...' : 'Save'}
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
-              <Loader variant="blue" />
-            </div>
-          )}
+            ) : (
+              <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
+                <Loader variant="blue" />
+              </div>
+            )}
+          </RequiredFieldsProvider>
         </form>
       </FormProvider>
     </>

@@ -11,6 +11,7 @@ import { getObjectLength, handleAlert } from '@/lib/utils';
 import CustomSelect from '@/components/custom/custom-select';
 import { addGlobalIngestionInitial, addGlobalIngestionSchema } from '../../../constants';
 import { useEffect } from 'react';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddGroupLeadModalProps {
   modalState: boolean;
@@ -92,46 +93,48 @@ function AttachAgent({ modalState, setModalState, data }: AddGroupLeadModalProps
           onSubmit={handleSubmit(onSubmit)}
           className="w-full flex flex-col gap-3 justify-between h-full"
         >
-          <div className="flex flex-col gap-1.5  text-900/80 ">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
-              Attach Global Ingestion
-              <div
-                onClick={() => setModalState(false)}
-                className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
+          <RequiredFieldsProvider schema={addGlobalIngestionSchema}>
+            <div className="flex flex-col gap-1.5  text-900/80 ">
+              <div className="font-semibold truncate text-md flex items-center justify-between">
+                Attach Global Ingestion
+                <div
+                  onClick={() => setModalState(false)}
+                  className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="w-full flex flex-col gap-3">
-            <Controller
-              control={control}
-              name={'name'}
-              render={({ field }) => <Input {...field} label="Name" disabled />}
-            />
-            <Controller
-              control={control}
-              name={'agentId'}
-              render={({ field }) => (
-                <CustomSelect
-                  {...field}
-                  label={'Agent'}
-                  placeholder="Select agent"
-                  handleChange={(value) => field.onChange(value)}
-                  options={chatAgents || []}
-                  error={errors?.agentId?.message}
-                />
-              )}
-            />
-          </div>
-          <div className="justify-end flex gap-2">
-            <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
-              Cancel
-            </Button>
-            <Button disabled={isPendingGetToken || isPending} variant={'primary'} type="submit">
-              {(isPendingGetToken || isPending) && <Loader variant="blue" />}Save
-            </Button>
-          </div>
+            <div className="w-full flex flex-col gap-3">
+              <Controller
+                control={control}
+                name={'name'}
+                render={({ field }) => <Input {...field} label="Name" disabled />}
+              />
+              <Controller
+                control={control}
+                name={'agentId'}
+                render={({ field }) => (
+                  <CustomSelect
+                    {...field}
+                    label={'Agent'}
+                    placeholder="Select agent"
+                    handleChange={(value) => field.onChange(value)}
+                    options={chatAgents || []}
+                    error={errors?.agentId?.message}
+                  />
+                )}
+              />
+            </div>
+            <div className="justify-end flex gap-2">
+              <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
+                Cancel
+              </Button>
+              <Button disabled={isPendingGetToken || isPending} variant={'primary'} type="submit">
+                {(isPendingGetToken || isPending) && <Loader variant="blue" />}Save
+              </Button>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>

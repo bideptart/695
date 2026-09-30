@@ -1,3 +1,4 @@
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 // import Breadcrumb from '@/components/custom/breadcrumb';
 import CommonSettingPermission from '@/components/common-settings';
 import { Button } from '@/components/ui/button';
@@ -211,8 +212,11 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
               onSubmit={handleSubmit(onSubmit)}
               className="flex h-full min-h-0 w-full flex-col gap-3"
             >
-              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                {/* The cards below are a shared editor with no badge of its own
+              <RequiredFieldsProvider
+                schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS]}
+              >
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+                  {/* The cards below are a shared editor with no badge of its own
                     on a personal page, so the honest notes sit above them.
                     Since the switch patch of 3 Sep 2026 the person's own
                     Business Hours (with the closed-hours destination, else
@@ -228,63 +232,65 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     adoption, the resolver includes the personal preference
                     subject to company/office locks. Transcription and AI
                     monitoring personal copies remain deferred. */}
-                <div className="mb-3 flex flex-col gap-2">
-                  <LiveNote title="Business Hours and Display Number: Active">
-                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
-                    display number you pick here is shown on calls you make, unless your company has
-                    locked it — then the field is greyed out and the company's number is shown
-                    instead.
-                  </LiveNote>
-                  <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
-                    <strong className="text-gray-900">Recording: depends on your office policy</strong>
-                    <p className="mt-1">
-                      Until your office has a recording policy, calls use your company's recording
-                      rule. Once an office policy is configured, your personal recording preference
-                      can apply unless a company or office rule locks it. Saving a preference here
-                      does not by itself confirm that a call will be recorded.
-                    </p>
+                  <div className="mb-3 flex flex-col gap-2">
+                    <LiveNote title="Business Hours and Display Number: Active">
+                      Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
+                      display number you pick here is shown on calls you make, unless your company
+                      has locked it — then the field is greyed out and the company's number is shown
+                      instead.
+                    </LiveNote>
+                    <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
+                      <strong className="text-gray-900">
+                        Recording: depends on your office policy
+                      </strong>
+                      <p className="mt-1">
+                        Until your office has a recording policy, calls use your company's recording
+                        rule. Once an office policy is configured, your personal recording
+                        preference can apply unless a company or office rule locks it. Saving a
+                        preference here does not by itself confirm that a call will be recorded.
+                      </p>
+                    </div>
+                    <NotAppliedNote title={NOT_APPLIED_WORDING}>
+                      Covers Transcription and AI Monitoring — set under{' '}
+                      <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
+                        Company Rules
+                      </Link>
+                      .
+                    </NotAppliedNote>
                   </div>
-                  <NotAppliedNote title={NOT_APPLIED_WORDING}>
-                    Covers Transcription and AI Monitoring — set under{' '}
-                    <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
-                      Company Rules
-                    </Link>
-                    .
-                  </NotAppliedNote>
-                </div>
-                <div className="mb-3">
-                  <VoicemailPinSettings
-                    configured={voicemailPinConfigured}
-                    minimumLength={companyPolicy.voicemailPinMinimum}
-                    saving={savingVoicemailPin}
-                    onSave={saveVoicemailPin}
-                  />
-                </div>
-                <CommonSettingPermission
-                  type={'GENERAL_SETTING'}
-                  data={{ user_info: userInfoData?.user_info, settings: userInfoData?.settings }}
-                  IS_ADMIN={false}
-                  origin={'general_settings'}
-                  company_info={userInfoData?.company_info}
-                  isChooseTemplate={false}
-                  /* These are the person's own settings — their timezone, their
+                  <div className="mb-3">
+                    <VoicemailPinSettings
+                      configured={voicemailPinConfigured}
+                      minimumLength={companyPolicy.voicemailPinMinimum}
+                      saving={savingVoicemailPin}
+                      onSave={saveVoicemailPin}
+                    />
+                  </div>
+                  <CommonSettingPermission
+                    type={'GENERAL_SETTING'}
+                    data={{ user_info: userInfoData?.user_info, settings: userInfoData?.settings }}
+                    IS_ADMIN={false}
+                    origin={'general_settings'}
+                    company_info={userInfoData?.company_info}
+                    isChooseTemplate={false}
+                    /* These are the person's own settings — their timezone, their
                      hours, their recording preference — so they may edit them.
                      This used to be `isEditable={IS_ADMIN}`, which greyed out the
                      whole page for everyone who was not an admin, including every
                      tenant that has no company rule at all. Holding people back
                      from settings the company controls is the company rule's job,
                      and it does it per setting rather than per job title. */
-                  isEditable={true}
-                  // isShowVoicemail={true}
-                  customClass="md:min-h-[calc(100vh_-_13rem)]"
-                  selectedUserExt={userInfoData?.user_info?.extension}
-                  /* One bordered panel with a divider between rows, instead
+                    isEditable={true}
+                    // isShowVoicemail={true}
+                    customClass="md:min-h-[calc(100vh_-_13rem)]"
+                    selectedUserExt={userInfoData?.user_info?.extension}
+                    /* One bordered panel with a divider between rows, instead
                      of each setting in its own separately-boxed card. Opted
                      in only here - the five other screens sharing this
                      editor keep the card layout they already had. */
-                  variant="panel"
-                />
-                {/* Saving before the company rule has arrived could write a value the
+                    variant="panel"
+                  />
+                  {/* Saving before the company rule has arrived could write a value the
                     company does not allow, so the button waits for it. The query has
                     no retry, so this is one request long either way.
 
@@ -295,16 +301,17 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                     floating-over-content problem `mcm-stickyfoot` had. This
                     way the button is simply the last thing in the form, only
                     reached by scrolling all the way down. */}
-                <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-                  <Button
-                    variant={'primary'}
-                    type="submit"
-                    disabled={PendingGeneralSettings || companyPolicy.isLoading}
-                  >
-                    {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
-                  </Button>
+                  <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
+                    <Button
+                      variant={'primary'}
+                      type="submit"
+                      disabled={PendingGeneralSettings || companyPolicy.isLoading}
+                    >
+                      {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              </RequiredFieldsProvider>
             </form>
           </FormProvider>
         </div>

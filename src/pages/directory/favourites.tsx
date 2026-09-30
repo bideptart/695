@@ -8,7 +8,7 @@ import SendWhatsappMessage from '@/pages/messenger/drawers/send-whatsapp-message
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { Ic } from '@/components/mcm/icons';
 import { DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
-import { DirectoryPager, pageSlice } from './pager';
+import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
 import { usePeopleRows, type PersonRow } from './people-rows';
 import { useDirectoryFavourites } from './use-directory-favourites';
 
@@ -69,7 +69,7 @@ const Favourites = () => {
   const { rows: people, isLoading: peopleLoading } = usePeopleRows();
 
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { data: contacts = [], isPending: contactsLoading, refetch, isFetching } = useQuery({
     /* Shares the ['getContactList'] prefix, so editing a contact refreshes
        this list too. */
@@ -227,7 +227,7 @@ const Favourites = () => {
                     <span className="flex items-center gap-1">
                       <button
                         type="button"
-                        className="mini"
+                        className="mcm-rowact"
                         title={`Call ${row.name}`}
                         aria-label={`Call ${row.name}`}
                         disabled={!row.dialTarget}
@@ -236,17 +236,17 @@ const Favourites = () => {
                           dial(row.dialTarget, { forceRefreshContactInfo: true })
                         }
                       >
-                        <Ic n="phone" size={12} />
+                        <Ic n="phone" size={20} />
                       </button>
                       <button
                         type="button"
-                        className="mini"
+                        className="mcm-rowact"
                         title={`Send an SMS to ${row.name}`}
                         aria-label={`Send an SMS to ${row.name}`}
                         disabled={!row.phone}
                         onClick={() => sendSms(row.phone)}
                       >
-                        <Ic n="chat" size={12} />
+                        <Ic n="chat" size={20} />
                       </button>
                       {/* WhatsApp routes off a real number, which colleagues are
                           not reachable on from here — so it is offered only for
@@ -254,7 +254,7 @@ const Favourites = () => {
                       {row.kind === 'contact' ? (
                         <button
                           type="button"
-                          className="mini"
+                          className="mcm-rowact"
                           title={
                             row.whatsapp ? `WhatsApp ${row.name}` : `${row.name} has no WhatsApp number`
                           }
@@ -262,12 +262,12 @@ const Favourites = () => {
                           disabled={!row.whatsapp}
                           onClick={() => setWhatsappTo(row.whatsapp)}
                         >
-                          <Ic n="send" size={12} />
+                          <Ic n="send" size={20} />
                         </button>
                       ) : null}
                       <button
                         type="button"
-                        className="mini"
+                        className="mcm-rowact"
                         title={`${row.name}'s activity`}
                         aria-label={`${row.name}'s activity`}
                         onClick={() =>
@@ -278,16 +278,16 @@ const Favourites = () => {
                             : navigate(`/department/extension/${row.id}`)
                         }
                       >
-                        <Ic n="clock" size={12} />
+                        <Ic n="clock" size={20} />
                       </button>
                       <button
                         type="button"
-                        className="mini mcm-fav-on"
+                        className="mcm-rowact mcm-fav-on"
                         title={`Remove ${row.name} from favourites`}
                         aria-label={`Remove ${row.name} from favourites`}
                         onClick={() => toggleFavourite(row.kind, row.id)}
                       >
-                        <Ic n="star" size={12} fill />
+                        <Ic n="star" size={20} fill />
                       </button>
                     </span>
                   </td>

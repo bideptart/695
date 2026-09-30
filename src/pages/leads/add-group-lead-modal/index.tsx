@@ -54,6 +54,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import CreateContactNew from '../../new-contact/create-new-contact';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 /* -------------------- VALIDATION -------------------- */
 
@@ -437,356 +438,374 @@ function CreateNewLeadGroup({
     <Dialog open={modalState} onOpenChange={setModalState}>
       <DialogContent className="mcm-leads-dialog mcm-leads-group sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-2.5">
-          {/* HEADER */}
-          <div className="mcm-ld-title flex justify-between font-semibold">
-            {isEditing
-              ? `Update ${groupLabel(kind, { lower: true })}`
-              : `New ${groupLabel(kind, { lower: true })}`}
-            {/* <div onClick={() => setModalState(false)} className="cursor-pointer">
+          <RequiredFieldsProvider schema={schema} context={{ selectedCreateType }}>
+            {/* HEADER */}
+            <div className="mcm-ld-title flex justify-between font-semibold">
+              {isEditing
+                ? `Update ${groupLabel(kind, { lower: true })}`
+                : `New ${groupLabel(kind, { lower: true })}`}
+              {/* <div onClick={() => setModalState(false)} className="cursor-pointer">
               <CloseIcon className="w-3 h-3" />
             </div> */}
-          </div>
+            </div>
 
-          {/* Only the middle scrolls. The whole card used to, which carried the
+            {/* Only the middle scrolls. The whole card used to, which carried the
               close button out of reach and put the Save row below the fold once
               the window was capped. */}
-          <div className="mcm-ld-scroll flex flex-col gap-3.5">
-          {/* KIND — asked, never inferred from the URL */}
-          <div className="flex flex-col gap-1.5">
-            <span className="mcm-ld-label text-sm font-medium text-gray-700">What is this list for?</span>
-            {isEditing ? (
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
-                  {groupLabel(kind)}
+            <div className="mcm-ld-scroll flex flex-col gap-3.5">
+              {/* KIND — asked, never inferred from the URL */}
+              <div className="flex flex-col gap-1.5">
+                <span className="mcm-ld-label text-sm font-medium text-gray-700">
+                  What is this list for?
                 </span>
-                <span className="text-xs text-gray-500">
-                  A saved list keeps its kind — changing it would strand everyone already in it.
-                </span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {[CONTACT_KIND.LEAD, CONTACT_KIND.CONTACT].map((option) => {
-                  const active = kind === option;
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setKind(option)}
-                      aria-pressed={active}
-                      className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
-                        active
-                          ? 'is-active border-primary bg-primary/5'
-                          : 'border-gray-200 hover:border-gray-300'
-                      }`}
-                    >
-                      <span className="text-sm font-semibold text-gray-800">
-                        {groupLabel(option)}
-                      </span>
-                      <span className="mt-0.5 text-xs text-gray-500">
-                        {option === CONTACT_KIND.LEAD
-                          ? 'People a campaign can dial'
-                          : 'People you keep in the directory'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* INPUT */}
-          <Input
-            placeholder={isLead ? 'e.g. UCaas team lead' : 'e.g. Suppliers'}
-            {...register('name')}
-            label={`${groupLabel(kind)} name`}
-            error={errors?.name?.message}
-          />
-
-          {/* HOW THE LIST GETS FILLED */}
-          <div className="flex flex-col gap-1.5">
-            <span className="mcm-ld-label text-sm font-medium text-gray-700">Who goes in it?</span>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { value: 'type', title: 'Type them in', hint: 'Names and numbers' },
-                  { value: 'upload', title: 'Upload a file', hint: 'CSV or Excel' },
-                  { value: 'pick', title: 'Pick existing', hint: 'Already saved' },
-                ] as { value: FillMode; title: string; hint: string }[]
-              ).map((option) => {
-                const active = fillMode === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setFillMode(option.value)}
-                    aria-pressed={active}
-                    className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2 text-left transition ${
-                      active
-                        ? 'is-active border-primary bg-primary/5'
-                        : 'border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    <span className="text-sm font-semibold text-gray-800">{option.title}</span>
-                    <span className="mt-0.5 text-xs text-gray-500">{option.hint}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {fillMode === 'type' && (
-            <div className="flex flex-col gap-2">
-              <div className="grid grid-cols-[1fr_1fr_2rem] gap-2 text-xs font-medium text-gray-500">
-                <span>Name</span>
-                <span>Phone number</span>
-                <span />
-              </div>
-              <div className="flex max-h-[184px] flex-col gap-2 overflow-y-auto">
-                {people.map((row, index) => (
-                  <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
-                    <input
-                      className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
-                      placeholder="John Doe"
-                      value={row.name}
-                      onChange={(e) => updatePerson(index, 'name', e.target.value)}
-                      onPaste={handlePastePeople(index)}
-                      onKeyDown={handlePersonKeyDown}
-                    />
-                    <input
-                      className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
-                      placeholder="+91 98765 43210"
-                      inputMode="tel"
-                      value={row.phone}
-                      onChange={(e) => updatePerson(index, 'phone', e.target.value)}
-                      onPaste={handlePastePeople(index)}
-                      onKeyDown={handlePersonKeyDown}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removePersonRow(index)}
-                      title="Remove this row"
-                      className="mcm-ld-row-remove flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                {isEditing ? (
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
+                      {groupLabel(kind)}
+                    </span>
+                    <span className="text-xs text-gray-500">
+                      A saved list keeps its kind — changing it would strand everyone already in it.
+                    </span>
                   </div>
-                ))}
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {[CONTACT_KIND.LEAD, CONTACT_KIND.CONTACT].map((option) => {
+                      const active = kind === option;
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setKind(option)}
+                          aria-pressed={active}
+                          className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
+                            active
+                              ? 'is-active border-primary bg-primary/5'
+                              : 'border-gray-200 hover:border-gray-300'
+                          }`}
+                        >
+                          <span className="text-sm font-semibold text-gray-800">
+                            {groupLabel(option)}
+                          </span>
+                          <span className="mt-0.5 text-xs text-gray-500">
+                            {option === CONTACT_KIND.LEAD
+                              ? 'People a campaign can dial'
+                              : 'People you keep in the directory'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={addPersonRow}
-                className="mcm-ld-add flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
-              >
-                <Plus className="h-4 w-4" /> Add another
-              </button>
-              <p className="text-xs text-gray-500">
-                Include the country code, e.g. +91. Paste a column from a spreadsheet to fill a row
-                per line. A number with no name is saved under the number.
-              </p>
-            </div>
-          )}
 
-          {fillMode === 'upload' && (
-            <div className="flex flex-col gap-2">
-              <p className="text-xs text-gray-500">
-                Any CSV or Excel file with a phone column works. Names, email and consent columns
-                are optional; common headings such as "Mobile" or "Phone Number" are understood.
-              </p>
-              {isLead ? (
-                <p className="text-xs text-gray-500">
-                  Columns: firstName, lastName, email, phone, skill. A Skill column names the skill
-                  or language a lead needs, as it is spelt under Skills; that lead is then only
-                  offered to people rated on it. Leave the cell empty for a lead anyone can take.
-                </p>
-              ) : null}
-
-              <CustomSelect
-                label="Country"
-                isClearable
-                options={countriesData?.map((item: any) => ({
-                  label: item?.name || '',
-                  value: item?.isoCode || '',
-                  prefix: item?.phonecode || '',
-                }))}
-                handleChange={(value: any) => setCountry(value)}
-                value={country}
-                placeholder="Select Country"
+              {/* INPUT */}
+              <Input
+                placeholder={isLead ? 'e.g. UCaas team lead' : 'e.g. Suppliers'}
+                {...register('name')}
+                label={`${groupLabel(kind)} name`}
+                error={errors?.name?.message}
               />
 
-              {country?.value ? (
-                <>
-                  <div className="mcm-ld-note w-full rounded-md border border-amber-400/20 bg-yellow-50 p-2.5">
-                    <p className="text-xs text-gray-600">
-                      <span className="font-medium">Note:</span> add phone numbers with the
-                      appropriate country prefix (e.g., {countryPrefix} XXXXXXXXXX).
-                    </p>
-                  </div>
-                  <RadioGroup
-                    value={strictCountryCode ? 'only' : 'all'}
-                    onValueChange={(value) => setStrictCountryCode(value === 'only')}
-                    className="mt-1 flex flex-col gap-2 sm:flex-row sm:gap-4"
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="only" id="group-country-only" />
-                      <Label htmlFor="group-country-only" className="text-sm font-normal">
-                        Validate country code only
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="all" id="group-country-all" />
-                      <Label htmlFor="group-country-all" className="text-sm font-normal">
-                        Auto-convert all numbers to selected country
-                      </Label>
-                    </div>
-                  </RadioGroup>
-                </>
-              ) : null}
-
-              <label
-                htmlFor="group-file-upload"
-                className={`mcm-ld-drop ${file ? 'has-file' : ''} flex h-40 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white hover:border-gray-400`}
-              >
-                <div className="flex flex-col items-center">
-                  <UploadIcon className="mcm-ld-drop-icon h-5 w-5" />
-                  <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
-                  <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
-                  {file ? <p className="mcm-ld-file mt-2 text-sm text-primary">{file.name}</p> : null}
+              {/* HOW THE LIST GETS FILLED */}
+              <div className="flex flex-col gap-1.5">
+                <span className="mcm-ld-label text-sm font-medium text-gray-700">
+                  Who goes in it?
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { value: 'type', title: 'Type them in', hint: 'Names and numbers' },
+                      { value: 'upload', title: 'Upload a file', hint: 'CSV or Excel' },
+                      { value: 'pick', title: 'Pick existing', hint: 'Already saved' },
+                    ] as { value: FillMode; title: string; hint: string }[]
+                  ).map((option) => {
+                    const active = fillMode === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setFillMode(option.value)}
+                        aria-pressed={active}
+                        className={`mcm-ld-option flex flex-col items-start rounded-lg border p-2 text-left transition ${
+                          active
+                            ? 'is-active border-primary bg-primary/5'
+                            : 'border-gray-200 hover:border-gray-300'
+                        }`}
+                      >
+                        <span className="text-sm font-semibold text-gray-800">{option.title}</span>
+                        <span className="mt-0.5 text-xs text-gray-500">{option.hint}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <input
-                  id="group-file-upload"
-                  type="file"
-                  className="hidden"
-                  accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
-                  onChange={onFileChange}
-                />
-              </label>
+              </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadSample}
-                className="mcm-ld-sample flex items-center justify-end gap-1 text-right text-primary hover:text-primary/90"
-              >
-                <Download className="h-5 w-5" />
-                <small className="underline underline-offset-2">Sample File</small>
-              </button>
-            </div>
-          )}
+              {fillMode === 'type' && (
+                <div className="flex flex-col gap-2">
+                  <div className="grid grid-cols-[1fr_1fr_2rem] gap-2 text-xs font-medium text-gray-500">
+                    <span>Name</span>
+                    <span>Phone number</span>
+                    <span />
+                  </div>
+                  <div className="flex max-h-[184px] flex-col gap-2 overflow-y-auto">
+                    {people.map((row, index) => (
+                      <div key={index} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
+                        <input
+                          className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                          placeholder="John Doe"
+                          value={row.name}
+                          onChange={(e) => updatePerson(index, 'name', e.target.value)}
+                          onPaste={handlePastePeople(index)}
+                          onKeyDown={handlePersonKeyDown}
+                        />
+                        <input
+                          className="mcm-ld-input h-9 w-full rounded-md border border-gray-200 px-2 text-sm"
+                          placeholder="+91 98765 43210"
+                          inputMode="tel"
+                          value={row.phone}
+                          onChange={(e) => updatePerson(index, 'phone', e.target.value)}
+                          onPaste={handlePastePeople(index)}
+                          onKeyDown={handlePersonKeyDown}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePersonRow(index)}
+                          title="Remove this row"
+                          className="mcm-ld-row-remove flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addPersonRow}
+                    className="mcm-ld-add flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
+                  >
+                    <Plus className="h-4 w-4" /> Add another
+                  </button>
+                  <p className="text-xs text-gray-500">
+                    Include the country code, e.g. +91. Paste a column from a spreadsheet to fill a
+                    row per line. A number with no name is saved under the number.
+                  </p>
+                </div>
+              )}
 
-          {/* WHO IS ALREADY SAVED — only mounted when that is the way in, so
+              {fillMode === 'upload' && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs text-gray-500">
+                    Any CSV or Excel file with a phone column works. Names, email and consent
+                    columns are optional; common headings such as "Mobile" or "Phone Number" are
+                    understood.
+                  </p>
+                  {isLead ? (
+                    <p className="text-xs text-gray-500">
+                      Columns: firstName, lastName, email, phone, skill. A Skill column names the
+                      skill or language a lead needs, as it is spelt under Skills; that lead is then
+                      only offered to people rated on it. Leave the cell empty for a lead anyone can
+                      take.
+                    </p>
+                  ) : null}
+
+                  <CustomSelect
+                    label="Country"
+                    isClearable
+                    options={countriesData?.map((item: any) => ({
+                      label: item?.name || '',
+                      value: item?.isoCode || '',
+                      prefix: item?.phonecode || '',
+                    }))}
+                    handleChange={(value: any) => setCountry(value)}
+                    value={country}
+                    placeholder="Select Country"
+                  />
+
+                  {country?.value ? (
+                    <>
+                      <div className="mcm-ld-note w-full rounded-md border border-amber-400/20 bg-yellow-50 p-2.5">
+                        <p className="text-xs text-gray-600">
+                          <span className="font-medium">Note:</span> add phone numbers with the
+                          appropriate country prefix (e.g., {countryPrefix} XXXXXXXXXX).
+                        </p>
+                      </div>
+                      <RadioGroup
+                        value={strictCountryCode ? 'only' : 'all'}
+                        onValueChange={(value) => setStrictCountryCode(value === 'only')}
+                        className="mt-1 flex flex-col gap-2 sm:flex-row sm:gap-4"
+                      >
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="only" id="group-country-only" />
+                          <Label htmlFor="group-country-only" className="text-sm font-normal">
+                            Validate country code only
+                          </Label>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="all" id="group-country-all" />
+                          <Label htmlFor="group-country-all" className="text-sm font-normal">
+                            Auto-convert all numbers to selected country
+                          </Label>
+                        </div>
+                      </RadioGroup>
+                    </>
+                  ) : null}
+
+                  <label
+                    htmlFor="group-file-upload"
+                    className={`mcm-ld-drop ${file ? 'has-file' : ''} flex h-40 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-white hover:border-gray-400`}
+                  >
+                    <div className="flex flex-col items-center">
+                      <UploadIcon className="mcm-ld-drop-icon h-5 w-5" />
+                      <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
+                      <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">
+                        Supported Format .csv, .xlsx, .xls
+                      </p>
+                      {file ? (
+                        <p className="mcm-ld-file mt-2 text-sm text-primary">{file.name}</p>
+                      ) : null}
+                    </div>
+                    <input
+                      id="group-file-upload"
+                      type="file"
+                      className="hidden"
+                      accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
+                      onChange={onFileChange}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadSample}
+                    className="mcm-ld-sample flex items-center justify-end gap-1 text-right text-primary hover:text-primary/90"
+                  >
+                    <Download className="h-5 w-5" />
+                    <small className="underline underline-offset-2">Sample File</small>
+                  </button>
+                </div>
+              )}
+
+              {/* WHO IS ALREADY SAVED — only mounted when that is the way in, so
               the directory is not fetched to build a list nobody picked from */}
-          {fillMode === 'pick' && (
-            <Tabs
-              value={activeTab}
-              onValueChange={(value) => setActiveTab(value as 'contact' | 'leads')}
-              className=""
-            >
-              <TabsList className="mcm-ld-tabs flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
-                <TabsTrigger
-                  value="contact"
-                  className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
+              {fillMode === 'pick' && (
+                <Tabs
+                  value={activeTab}
+                  onValueChange={(value) => setActiveTab(value as 'contact' | 'leads')}
+                  className=""
                 >
-                  Contacts {selectedContactIds.length > 0 && `(${selectedContactIds.length})`}
-                </TabsTrigger>
-                <TabsTrigger
-                  value="leads"
-                  className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
-                >
-                  Leads {selectedLeadIds.length > 0 && `(${selectedLeadIds.length})`}
-                </TabsTrigger>
-              </TabsList>
+                  <TabsList className="mcm-ld-tabs flex h-12 w-full justify-start bg-transparent p-0 text-sm font-semibold text-center rounded-none border-b border-gray-200">
+                    <TabsTrigger
+                      value="contact"
+                      className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
+                    >
+                      Contacts {selectedContactIds.length > 0 && `(${selectedContactIds.length})`}
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="leads"
+                      className="relative flex h-full min-w-[100px] cursor-pointer gap-1 rounded-none border-b-2 border-transparent bg-transparent px-4 font-semibold text-gray-700 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
+                    >
+                      Leads {selectedLeadIds.length > 0 && `(${selectedLeadIds.length})`}
+                    </TabsTrigger>
+                  </TabsList>
 
-              <TabsContent value="contact" className="mt-3">
-                <ContactSelectionList
-                  isLeadList={false}
-                  selectedIds={selectedContactIds}
-                  onSelect={(id: any, checked: any) => handleSelect(id, checked, false)}
-                />
-              </TabsContent>
-              <TabsContent value="leads" className="mt-3">
-                <ContactSelectionList
-                  isLeadList={true}
-                  selectedIds={selectedLeadIds}
-                  onSelect={(id: any, checked: any) => handleSelect(id, checked, true)}
-                />
-              </TabsContent>
-            </Tabs>
-          )}
+                  <TabsContent value="contact" className="mt-3">
+                    <ContactSelectionList
+                      isLeadList={false}
+                      selectedIds={selectedContactIds}
+                      onSelect={(id: any, checked: any) => handleSelect(id, checked, false)}
+                    />
+                  </TabsContent>
+                  <TabsContent value="leads" className="mt-3">
+                    <ContactSelectionList
+                      isLeadList={true}
+                      selectedIds={selectedLeadIds}
+                      onSelect={(id: any, checked: any) => handleSelect(id, checked, true)}
+                    />
+                  </TabsContent>
+                </Tabs>
+              )}
 
-          {/* Say the consequence out loud rather than letting it happen
+              {/* Say the consequence out loud rather than letting it happen
               quietly: campaign-api only dials LEAD-typed records, so a contact
               joining a lead list is promoted to a lead on save.
               There is no warning the other way because there is no other way —
               adding a lead to a contact group leaves it a lead, deliberately.
               Demoting it would stop campaigns dialling it with nothing on
               screen to say so. */}
-          {isLead && selectedContactIds.length > 0 && (
-            <p className="mcm-ld-warn rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              {selectedContactIds.length === 1
-                ? '1 contact becomes a lead when you save, so the dialer can call them.'
-                : `${selectedContactIds.length} contacts become leads when you save, so the dialer can call them.`}
-            </p>
-          )}
+              {isLead && selectedContactIds.length > 0 && (
+                <p className="mcm-ld-warn rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  {selectedContactIds.length === 1
+                    ? '1 contact becomes a lead when you save, so the dialer can call them.'
+                    : `${selectedContactIds.length} contacts become leads when you save, so the dialer can call them.`}
+                </p>
+              )}
 
-          {/* WHAT THE SERVER REFUSED — a toast cannot hold a list of rows */}
-          {uploadMessage || uploadErrors.length ? (
-            <div
-              className="mcm-ld-error flex w-full flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
-              role="alert"
-            >
-              {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
-              {uploadErrors.length ? (
-                <ul className="max-h-32 list-disc overflow-y-auto pl-4">
-                  {uploadErrors.slice(0, 50).map((item, index) => (
-                    <li key={`${item.row ?? 'x'}-${index}`}>
-                      {item.row ? `Row ${item.row}: ` : ''}
-                      {item.message}
-                    </li>
-                  ))}
-                  {uploadErrors.length > 50 ? <li>and {uploadErrors.length - 50} more</li> : null}
-                </ul>
+              {/* WHAT THE SERVER REFUSED — a toast cannot hold a list of rows */}
+              {uploadMessage || uploadErrors.length ? (
+                <div
+                  className="mcm-ld-error flex w-full flex-col gap-1 rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+                  role="alert"
+                >
+                  {uploadMessage ? <p className="font-medium">{uploadMessage}</p> : null}
+                  {uploadErrors.length ? (
+                    <ul className="max-h-32 list-disc overflow-y-auto pl-4">
+                      {uploadErrors.slice(0, 50).map((item, index) => (
+                        <li key={`${item.row ?? 'x'}-${index}`}>
+                          {item.row ? `Row ${item.row}: ` : ''}
+                          {item.message}
+                        </li>
+                      ))}
+                      {uploadErrors.length > 50 ? (
+                        <li>and {uploadErrors.length - 50} more</li>
+                      ) : null}
+                    </ul>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-          ) : null}
 
-          {/* ACTIONS */}
-          </div>
-
-          <div className="mcm-ld-foot mt-2 flex items-center justify-between gap-2">
-            <div className="mcm-ld-count text-sm font-medium text-gray-500">
-              {fillMode === 'pick'
-                ? `${mergedSelectedIds.length} ${mergedSelectedIds.length === 1 ? 'item' : 'items'} selected`
-                : fillMode === 'type'
-                  ? `${typedCount} ${typedCount === 1 ? 'person' : 'people'} to add`
-                  : file?.name || ''}
+              {/* ACTIONS */}
             </div>
-            <div className="flex gap-2">
-              {/* The group already exists, so Save is not offered again — a
+
+            <div className="mcm-ld-foot mt-2 flex items-center justify-between gap-2">
+              <div className="mcm-ld-count text-sm font-medium text-gray-500">
+                {fillMode === 'pick'
+                  ? `${mergedSelectedIds.length} ${mergedSelectedIds.length === 1 ? 'item' : 'items'} selected`
+                  : fillMode === 'type'
+                    ? `${typedCount} ${typedCount === 1 ? 'person' : 'people'} to add`
+                    : file?.name || ''}
+              </div>
+              <div className="flex gap-2">
+                {/* The group already exists, so Save is not offered again — a
                   second press would make a second group with the same name.
                   Sending the rows again is still allowed: they are what failed,
                   and the group they go into is now fixed. */}
-              {savedGroup ? (
-                <>
-                  {fillMode === 'type' && typedCount > 0 ? (
-                    <Button variant="transparent" type="submit" disabled={isPending}>
-                      {isPending ? 'Sending...' : 'Send these again'}
+                {savedGroup ? (
+                  <>
+                    {fillMode === 'type' && typedCount > 0 ? (
+                      <Button variant="transparent" type="submit" disabled={isPending}>
+                        {isPending ? 'Sending...' : 'Send these again'}
+                      </Button>
+                    ) : null}
+                    <Button type="button" onClick={() => finish(savedGroup)}>
+                      Done
                     </Button>
-                  ) : null}
-                  <Button type="button" onClick={() => finish(savedGroup)}>
-                    Done
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button variant="transparent" type="button" onClick={() => setModalState(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={isPending}>
-                    {isPending ? 'Saving...' : 'Save'}
-                  </Button>
-                </>
-              )}
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="transparent"
+                      type="button"
+                      onClick={() => setModalState(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={isPending}>
+                      {isPending ? 'Saving...' : 'Save'}
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>
@@ -896,7 +915,10 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
             const isSelected = selectedIds.includes(contact._id);
 
             return (
-              <div key={contact._id} className="mcm-ld-pick-row flex items-center gap-3 p-2 cursor-pointer">
+              <div
+                key={contact._id}
+                className="mcm-ld-pick-row flex items-center gap-3 p-2 cursor-pointer"
+              >
                 {/* ✅ ONLY checkbox triggers update */}
                 <Checkbox
                   checked={isSelected}

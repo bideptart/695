@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
 import RecipientField from '../recipient-field';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const MAX_FAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -209,159 +210,163 @@ const SendFaxModal = ({
       className="mcm-col mcm-col-stage flex h-full w-full min-h-0 flex-col"
       onSubmit={handleSubmit(handleSendFax)}
     >
-      {/* Same header a thread has — closing is the X. */}
-      <div className="mcm-thread-head">
-        <div className="min-w-0 flex-1">
-          <div className="mcm-thread-name">New fax</div>
-          <div className="mcm-thread-num">
-            <span className="mcm-tag neu">FAX</span>
+      <RequiredFieldsProvider schema={validationSchema}>
+        {/* Same header a thread has — closing is the X. */}
+        <div className="mcm-thread-head">
+          <div className="min-w-0 flex-1">
+            <div className="mcm-thread-name">New fax</div>
+            <div className="mcm-thread-num">
+              <span className="mcm-tag neu">FAX</span>
+            </div>
           </div>
-        </div>
-        <button
-          type="button"
-          className="mcm-iconbtn"
-          onClick={() => handleClose()}
-          aria-label="Close new fax"
-          title="Close"
-        >
-          <X className="h-[18px] w-[18px]" />
-        </button>
-      </div>
-
-      {/* addressing — lines, not boxes */}
-      <div className="mcm-addr">
-        <span className="mcm-addr-label">From:</span>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
-          {from?.value ? <Flag phoneNumber={toFlagNumber(from.value)} /> : null}
-          <CustomSelect
-            className="mcm-addr-select"
-            options={faxDIDOptions}
-            value={from}
-            placeholder="Select a fax number"
-            handleChange={(value) => setValue('from', value, { shouldValidate: true })}
-            isDisabled={isFromDisabled}
-          />
-        </span>
-      </div>
-      <div className="mcm-addr">
-        <span className="mcm-addr-label">To:</span>
-        <RecipientField
-          value={String(to || '')}
-          fromNumber={from?.value}
-          onChange={(next) => setValue('to', next, { shouldValidate: true })}
-          error={isSubmitted ? (errors?.to?.message as string) : ''}
-          autoFocus={!isFromDisabled}
-        />
-      </div>
-
-      <div className="mcm-compose-body">
-        {faxFile ? (
-          /* Still a label, so clicking the card swaps the PDF for another one
-             without having to remove it first. */
-          <label
-            htmlFor="fax-file-upload"
-            className="mcm-doc cursor-pointer"
-            title="Choose a different PDF"
+          <button
+            type="button"
+            className="mcm-iconbtn"
+            onClick={() => handleClose()}
+            aria-label="Close new fax"
+            title="Close"
           >
-            <span className="mcm-doc-ic">
-              <FileText className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="mcm-doc-name block">{faxFile.name}</span>
-              <span className="mcm-doc-sub block">
-                {formatFileSize(faxFile.size)} · PDF ·{' '}
-                {pageCount === null
-                  ? 'page count unavailable'
-                  : `${pageCount} page${pageCount === 1 ? '' : 's'}`}
+            <X className="h-[18px] w-[18px]" />
+          </button>
+        </div>
+
+        {/* addressing — lines, not boxes */}
+        <div className="mcm-addr">
+          <span className="mcm-addr-label">From:</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {from?.value ? <Flag phoneNumber={toFlagNumber(from.value)} /> : null}
+            <CustomSelect
+              className="mcm-addr-select"
+              options={faxDIDOptions}
+              value={from}
+              placeholder="Select a fax number"
+              handleChange={(value) => setValue('from', value, { shouldValidate: true })}
+              isDisabled={isFromDisabled}
+            />
+          </span>
+        </div>
+        <div className="mcm-addr">
+          <span className="mcm-addr-label">To:</span>
+          <RecipientField
+            value={String(to || '')}
+            fromNumber={from?.value}
+            onChange={(next) => setValue('to', next, { shouldValidate: true })}
+            error={isSubmitted ? (errors?.to?.message as string) : ''}
+            autoFocus={!isFromDisabled}
+          />
+        </div>
+
+        <div className="mcm-compose-body">
+          {faxFile ? (
+            /* Still a label, so clicking the card swaps the PDF for another one
+             without having to remove it first. */
+            <label
+              htmlFor="fax-file-upload"
+              className="mcm-doc cursor-pointer"
+              title="Choose a different PDF"
+            >
+              <span className="mcm-doc-ic">
+                <FileText className="h-5 w-5" />
               </span>
-            </span>
-            <button
-              type="button"
-              className="mcm-iconbtn"
-              onClick={(event) => {
-                // inside a label: without this, removing also reopens the picker
+              <span className="min-w-0 flex-1">
+                <span className="mcm-doc-name block">{faxFile.name}</span>
+                <span className="mcm-doc-sub block">
+                  {formatFileSize(faxFile.size)} · PDF ·{' '}
+                  {pageCount === null
+                    ? 'page count unavailable'
+                    : `${pageCount} page${pageCount === 1 ? '' : 's'}`}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="mcm-iconbtn"
+                onClick={(event) => {
+                  // inside a label: without this, removing also reopens the picker
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearFile();
+                }}
+                aria-label="Remove PDF"
+                title="Remove PDF"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </label>
+          ) : (
+            <label
+              htmlFor="fax-file-upload"
+              className={cn('mcm-drop', isDragging && 'is-dragging', fileError && 'is-error')}
+              onDragOver={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                clearFile();
+                setIsDragging(true);
               }}
-              aria-label="Remove PDF"
-              title="Remove PDF"
+              onDragLeave={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setIsDragging(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setIsDragging(false);
+                selectFile(event.dataTransfer.files?.[0]);
+              }}
             >
-              <X className="h-4 w-4" />
-            </button>
-          </label>
-        ) : (
-          <label
-            htmlFor="fax-file-upload"
-            className={cn('mcm-drop', isDragging && 'is-dragging', fileError && 'is-error')}
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setIsDragging(true);
-            }}
-            onDragLeave={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setIsDragging(false);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setIsDragging(false);
-              selectFile(event.dataTransfer.files?.[0]);
-            }}
-          >
-            <Upload className="h-5 w-5" />
-            <span className="mcm-drop-title">{isDragging ? 'Drop PDF here' : 'Upload a PDF'}</span>
-            <span className="mcm-drop-sub">Drag one in, or click to choose · max 10MB</span>
-          </label>
-        )}
+              <Upload className="h-5 w-5" />
+              <span className="mcm-drop-title">
+                {isDragging ? 'Drop PDF here' : 'Upload a PDF'}
+              </span>
+              <span className="mcm-drop-sub">Drag one in, or click to choose · max 10MB</span>
+            </label>
+          )}
 
-        <input
-          ref={fileInputRef}
-          id="fax-file-upload"
-          type="file"
-          accept="application/pdf,.pdf"
-          className="hidden"
-          onClick={(event) => {
-            event.currentTarget.value = '';
-          }}
-          onChange={(event) => selectFile(event.target.files?.[0])}
-        />
+          <input
+            ref={fileInputRef}
+            id="fax-file-upload"
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onClick={(event) => {
+              event.currentTarget.value = '';
+            }}
+            onChange={(event) => selectFile(event.target.files?.[0])}
+          />
 
-        {fileError ? (
-          <p className="mcm-compose-hint" style={{ color: 'var(--mcm-crit)' }}>
-            {fileError}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="mcm-composer">
-        <div className="mcm-composer-foot" style={{ marginTop: 0 }}>
-          <span>
-            {faxFile && pageCount === null
-              ? 'A fax is one PDF. This one\u2019s page count could not be read, so it will be sent as a single page - check your bill if it is longer.'
-              : 'A fax is one PDF. Attach it above, then send. Faxes are charged per page.'}
-          </span>
-          <span className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              className="mcm-btn sm"
-              onClick={() => handleClose()}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="mcm-btn sm primary"
-              disabled={!canSend || isSubmitting}
-            >
-              {isSubmitting ? <Loader variant="white" size="sm" /> : 'Send Fax'}
-            </button>
-          </span>
+          {fileError ? (
+            <p className="mcm-compose-hint" style={{ color: 'var(--mcm-crit)' }}>
+              {fileError}
+            </p>
+          ) : null}
         </div>
-      </div>
+
+        <div className="mcm-composer">
+          <div className="mcm-composer-foot" style={{ marginTop: 0 }}>
+            <span>
+              {faxFile && pageCount === null
+                ? 'A fax is one PDF. This one\u2019s page count could not be read, so it will be sent as a single page - check your bill if it is longer.'
+                : 'A fax is one PDF. Attach it above, then send. Faxes are charged per page.'}
+            </span>
+            <span className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                className="mcm-btn sm"
+                onClick={() => handleClose()}
+                disabled={isSubmitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="mcm-btn sm primary"
+                disabled={!canSend || isSubmitting}
+              >
+                {isSubmitting ? <Loader variant="white" size="sm" /> : 'Send Fax'}
+              </button>
+            </span>
+          </div>
+        </div>
+      </RequiredFieldsProvider>
     </form>
   );
 };

@@ -1149,3 +1149,16 @@
     transform: none;
   }
 }
+
+/* The (i) beside a recordings page heading - previously a bare icon with no
+   tooltip wired up, so it never opened for anyone who clicked or hovered
+   it. Same treatment as Directory's page-level info tip. */
+.mcm-rec-page .mcm-rec-infotip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}

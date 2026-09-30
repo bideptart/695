@@ -35,7 +35,14 @@ import CommonSettingPermission from '@/components/common-settings';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { mergeCallForwarding } from '@/lib/call-forwarding-record';
 import { listDeskPhones } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
-import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
+import {
+  deskRowPayload,
+  isDeskRowKey,
+  mergeDeskPhoneRows,
+  outsideNumberDigits,
+  storedRowKey,
+} from '@/lib/desk-phone-device-rows';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 // ========== Types =========
 interface DeviceOption {
@@ -485,16 +492,20 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   });
 
   function transformPayloadNew(res: any[]) {
-    return res.map((item) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, selectedUser?.extension || '') : ({
-      type: item?.type || 'web',
-      ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
-      status: item.status ?? false,
-      label: item.value.label || '',
-      value: item?.key === 'web' ? selectedUser?.extension || '' : item.option?.value || '',
-      name: item?.key === 'web' ? selectedUser?.name || '' : item.option?.label || '',
-      timeout: item.value.value,
-      isDefault: item.isDefault ?? false,
-    }));
+    return res.map((item) =>
+      isDeskRowKey(item?.key)
+        ? deskRowPayload(item.key, item, selectedUser?.extension || '')
+        : {
+            type: item?.type || 'web',
+            ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
+            status: item.status ?? false,
+            label: item.value.label || '',
+            value: item?.key === 'web' ? selectedUser?.extension || '' : item.option?.value || '',
+            name: item?.key === 'web' ? selectedUser?.name || '' : item.option?.label || '',
+            timeout: item.value.value,
+            isDefault: item.isDefault ?? false,
+          },
+    );
   }
 
   /* Company rule flags describe what the company does to a person; they are not
@@ -521,7 +532,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
      and owner). Waited for before the form is seeded. */
   const personPhones = useQuery({
     queryKey: ['admin', 'desk-phones', 'for-person', data?.uuid, data?.extension],
-    queryFn: () => listDeskPhones({ search: String(data?.extension || ''), limit: 200, kind: 'user' }),
+    queryFn: () =>
+      listDeskPhones({ search: String(data?.extension || ''), limit: 200, kind: 'user' }),
     enabled: Boolean(data?.uuid && data?.extension),
     retry: false,
   });
@@ -529,7 +541,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   const phoneRows =
     personPhones.data?.kind === 'ok'
       ? personPhones.data.list.result.filter(
-          (p) => p.owner?.uuid === data?.uuid || String(p.extension ?? p.sip_username ?? '') === String(data?.extension || ''),
+          (p) =>
+            p.owner?.uuid === data?.uuid ||
+            String(p.extension ?? p.sip_username ?? '') === String(data?.extension || ''),
         )
       : [];
 
@@ -723,7 +737,10 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
         setValue(
           'callRules.busyAction',
-          readBusyActionForm(callHandlingData?.busy_action, data?.extension || user_info?.extension || ''),
+          readBusyActionForm(
+            callHandlingData?.busy_action,
+            data?.extension || user_info?.extension || '',
+          ),
         );
 
         setValue('templateName', data?.name || '');
@@ -1013,157 +1030,169 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   return (
     <FormProvider {...formInstance}>
       <form onSubmit={formInstance.handleSubmit(onSubmit)} className="mcm-page mcm-userform h-full">
-        {isFetched ? (
-          <>
-            <Tabs
-              value={activeTab}
-              onValueChange={handleTabChange}
-              className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
-            >
-              {/* Who you are editing, held above the steps so it stays visible
+        <RequiredFieldsProvider schema={upsertUserSettingsSchema[activeTab]}>
+          {isFetched ? (
+            <>
+              <Tabs
+                value={activeTab}
+                onValueChange={handleTabChange}
+                className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+              >
+                {/* Who you are editing, held above the steps so it stays visible
                   while you move through them. */}
-              <div className="mcm-personhead">
-                <CustomAvatar
-                  name={`${data?.first_name || ''} ${data?.last_name || ''}`.trim()}
-                  image={data?.profile}
-                  size="42"
-                />
-                <div style={{ minWidth: 0 }}>
-                  <div className="mcm-personhead-name">
-                    {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
-                  </div>
-                  <div className="mcm-personhead-meta">
-                    {data?.extension ? <span className="tag neu">Ext {data.extension}</span> : null}
-                    {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
-                      <span className="tag acc">
-                        {roleDisplayName(
-                          data?.custom_role_data?.name || data?.role_data?.name || data?.role,
-                        )}
-                      </span>
-                    ) : null}
-                    {data?.email ? <span className="mcm-field-note">{data.email}</span> : null}
+                <div className="mcm-personhead">
+                  <CustomAvatar
+                    name={`${data?.first_name || ''} ${data?.last_name || ''}`.trim()}
+                    image={data?.profile}
+                    size="42"
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="mcm-personhead-name">
+                      {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
+                    </div>
+                    <div className="mcm-personhead-meta">
+                      {data?.extension ? (
+                        <span className="tag neu">Ext {data.extension}</span>
+                      ) : null}
+                      {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
+                        <span className="tag acc">
+                          {roleDisplayName(
+                            data?.custom_role_data?.name || data?.role_data?.name || data?.role,
+                          )}
+                        </span>
+                      ) : null}
+                      {data?.email ? <span className="mcm-field-note">{data.email}</span> : null}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <TabsList className="mcm-steps" asChild>
-                <div>
-                  {TABS_ORDER.map((value, index) => {
-                    const hasError = Boolean((errors as any)[ERROR_TYPES[value]]);
-                    const isDone = index < TABS_ORDER.indexOf(activeTab);
-                    return (
-                      <TabsTrigger
-                        key={value}
-                        value={value}
-                        className={`mcm-step${value === activeTab ? ' on' : ''}${
-                          isDone ? ' done' : ''
-                        }${hasError ? ' err' : ''}`}
-                      >
-                        <span className="mcm-step-n">{isDone && !hasError ? '✓' : index + 1}</span>
-                        <span className="mcm-step-label">{value}</span>
-                        {hasError && <ErrorTooltip text={ERROR_TYPES_MESSAGES[value]} />}
-                      </TabsTrigger>
-                    );
-                  })}
-                </div>
-              </TabsList>
+                <TabsList className="mcm-steps" asChild>
+                  <div>
+                    {TABS_ORDER.map((value, index) => {
+                      const hasError = Boolean((errors as any)[ERROR_TYPES[value]]);
+                      const isDone = index < TABS_ORDER.indexOf(activeTab);
+                      return (
+                        <TabsTrigger
+                          key={value}
+                          value={value}
+                          className={`mcm-step${value === activeTab ? ' on' : ''}${
+                            isDone ? ' done' : ''
+                          }${hasError ? ' err' : ''}`}
+                        >
+                          <span className="mcm-step-n">
+                            {isDone && !hasError ? '✓' : index + 1}
+                          </span>
+                          <span className="mcm-step-label">{value}</span>
+                          {hasError && <ErrorTooltip text={ERROR_TYPES_MESSAGES[value]} />}
+                        </TabsTrigger>
+                      );
+                    })}
+                  </div>
+                </TabsList>
 
-              <TabsContent
-                value={FORWARDING_TAB_CONSTANT.BASIC_INFORMATION}
-                className="mcm-userform-body"
-              >
-                <BasicInformation {...{ chooseTemplate, setChooseTemplate }} customClass="h-full" />
-              </TabsContent>
-              <TabsContent
-                value={FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS}
-                className="mcm-userform-body"
-              >
-                <CommonSettingPermission
-                  {...{
-                    chooseTemplate,
-                    setChooseTemplate,
-                    IS_ADMIN,
-                    data,
-                    origin: 'user_extension',
-                    company_info,
-                    isShowRole: true,
-                    // isShowVoicemail: true,
-                    /* Only here. This editor is shared with numbers, departments,
+                <TabsContent
+                  value={FORWARDING_TAB_CONSTANT.BASIC_INFORMATION}
+                  className="mcm-userform-body"
+                >
+                  <BasicInformation
+                    {...{ chooseTemplate, setChooseTemplate }}
+                    customClass="h-full"
+                  />
+                </TabsContent>
+                <TabsContent
+                  value={FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS}
+                  className="mcm-userform-body"
+                >
+                  <CommonSettingPermission
+                    {...{
+                      chooseTemplate,
+                      setChooseTemplate,
+                      IS_ADMIN,
+                      data,
+                      origin: 'user_extension',
+                      company_info,
+                      isShowRole: true,
+                      // isShowVoicemail: true,
+                      /* Only here. This editor is shared with numbers, departments,
                        phone menus and queues, and "may this person call abroad"
                        is a question only a person can answer. The answer is
                        carried through on save by `restSettings` in `onSubmit`,
                        the same way every other key this form does not own is. */
-                    isShowInternationalCalling: true,
-                    isAdminAccount,
-                  }}
-                  customClass="h-full mcm-settings"
-                />
-              </TabsContent>
-              <TabsContent
-                value={FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION}
-                className="mcm-userform-body"
-              >
-                <GreetingNotification customClass="h-full" />
-              </TabsContent>
-              <TabsContent value={FORWARDING_TAB_CONSTANT.SKILLS} className="mcm-userform-body">
-                <SkillsTab
-                  userUuid={data?.uuid}
-                  personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
-                />
-              </TabsContent>
-              <TabsContent
-                value={FORWARDING_TAB_CONSTANT.PROFILE_FIELDS}
-                className="mcm-userform-body"
-              >
-                <ProfileFieldsTab
-                  person={data}
-                  personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
-                />
-              </TabsContent>
-              <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body">
-                <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="h-full" />
-              </TabsContent>
-            </Tabs>
-            <div className="mcm-formfoot">
-              <span className="mcm-formfoot-hint">
-                Step {TABS_ORDER.indexOf(activeTab) + 1} of {TABS_ORDER.length} · {activeTab}
-              </span>
-              <button type="button" className="btn ghost" onClick={() => setDrawerState(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={handlePrev}
-                disabled={activeTab === TABS_ORDER[0]}
-              >
-                Back
-              </button>
-              {activeTab !== TABS_ORDER[TABS_ORDER.length - 1] && (
-                <button type="button" className="btn" onClick={handleNext}>
-                  Next
+                      isShowInternationalCalling: true,
+                      isAdminAccount,
+                    }}
+                    customClass="h-full mcm-settings"
+                  />
+                </TabsContent>
+                <TabsContent
+                  value={FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION}
+                  className="mcm-userform-body"
+                >
+                  <GreetingNotification customClass="h-full" />
+                </TabsContent>
+                <TabsContent value={FORWARDING_TAB_CONSTANT.SKILLS} className="mcm-userform-body">
+                  <SkillsTab
+                    userUuid={data?.uuid}
+                    personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
+                  />
+                </TabsContent>
+                <TabsContent
+                  value={FORWARDING_TAB_CONSTANT.PROFILE_FIELDS}
+                  className="mcm-userform-body"
+                >
+                  <ProfileFieldsTab
+                    person={data}
+                    personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
+                  />
+                </TabsContent>
+                <TabsContent
+                  value={FORWARDING_TAB_CONSTANT.CALL_RULES}
+                  className="mcm-userform-body"
+                >
+                  <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="h-full" />
+                </TabsContent>
+              </Tabs>
+              <div className="mcm-formfoot">
+                <span className="mcm-formfoot-hint">
+                  Step {TABS_ORDER.indexOf(activeTab) + 1} of {TABS_ORDER.length} · {activeTab}
+                </span>
+                <button type="button" className="btn ghost" onClick={() => setDrawerState(false)}>
+                  Cancel
                 </button>
-              )}
-              {/* Saving is reachable from every step, not just the last one:
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handlePrev}
+                  disabled={activeTab === TABS_ORDER[0]}
+                >
+                  Back
+                </button>
+                {activeTab !== TABS_ORDER[TABS_ORDER.length - 1] && (
+                  <button type="button" className="btn" onClick={handleNext}>
+                    Next
+                  </button>
+                )}
+                {/* Saving is reachable from every step, not just the last one:
                   most edits touch one step, and walking the whole wizard to
                   commit them was the slow part. `handleSaveNow` validates the
                   steps you haven't visited before committing, so an early save
                   can't push through data a later step would have rejected. */}
-              <button
-                type="button"
-                className="btn primary"
-                onClick={handleSaveNow}
-                disabled={isPendingUpdateMember}
-              >
-                {isPendingUpdateMember ? 'Saving…' : 'Save changes'}
-              </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={handleSaveNow}
+                  disabled={isPendingUpdateMember}
+                >
+                  {isPendingUpdateMember ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
+              <Loader variant="blue" />
             </div>
-          </>
-        ) : (
-          <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">
-            <Loader variant="blue" />
-          </div>
-        )}
+          )}
+        </RequiredFieldsProvider>
       </form>
     </FormProvider>
   );

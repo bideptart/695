@@ -10,6 +10,7 @@ import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
 import SiteInfo from './site-info';
 import Summary from './summary';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const createSiteFormInitialState = {
   name: '',
@@ -145,55 +146,62 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
       onSubmit={handleSubmit(onSubmit)}
       className="flex h-full min-h-0 flex-col justify-between gap-4 pt-3 sm:pt-4"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-        <div className="mx-auto flex w-full max-w-[940px] flex-col items-center rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
-          <h3 className="mb-2 text-center text-base font-semibold text-gray-900 sm:text-lg">
-            {isEdit ? 'Edit Site' : 'Create New Site'}
-          </h3>
-          <p className="text-center text-sm leading-6 text-gray-500">
-            Use this feature to add different office locations or branch sites for your company.
-            This allows you to group users by their specific location (e.g., London, Dubai, or
-            Singapore) while keeping everything under one central billing account.
-          </p>
-          <Stepper
-            steps={StepContent}
-            currentStep={currentStep}
-            customClass="bg-transparent! p-0! pt-4 sm:pt-5 w-full"
-          />
+      <RequiredFieldsProvider schema={upsertSiteSchema} context={{ currentStep }}>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+          <div className="mx-auto flex w-full max-w-[940px] flex-col items-center rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
+            <h3 className="mb-2 text-center text-base font-semibold text-gray-900 sm:text-lg">
+              {isEdit ? 'Edit Site' : 'Create New Site'}
+            </h3>
+            <p className="text-center text-sm leading-6 text-gray-500">
+              Use this feature to add different office locations or branch sites for your company.
+              This allows you to group users by their specific location (e.g., London, Dubai, or
+              Singapore) while keeping everything under one central billing account.
+            </p>
+            <Stepper
+              steps={StepContent}
+              currentStep={currentStep}
+              customClass="bg-transparent! p-0! pt-4 sm:pt-5 w-full"
+            />
+          </div>
+          {/* <div className=" w-full max-w-[940px] rounded-xl mx-auto  p-5 border border-gray-200 bg-white"> */}
+          <div className="mx-auto w-full max-w-[940px]">{stepLookUp[currentStep]}</div>
         </div>
-        {/* <div className=" w-full max-w-[940px] rounded-xl mx-auto  p-5 border border-gray-200 bg-white"> */}
-        <div className="mx-auto w-full max-w-[940px]">{stepLookUp[currentStep]}</div>
-      </div>
-      <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:justify-end sm:pt-4">
-        <Button
-          onClick={() => {
-            if (currentStep === 1) {
-              onCancel ? onCancel() : handleClose();
-            } else {
-              setCurrentStep((prev) => prev - 1);
-            }
-          }}
-          variant={'transparent'}
-          type="button"
-          className="w-full sm:w-auto"
-        >
-          {currentStep === 1 ? 'Cancel' : 'Back'}
-        </Button>
+        <div className="flex flex-col-reverse gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:justify-end sm:pt-4">
+          <Button
+            onClick={() => {
+              if (currentStep === 1) {
+                onCancel ? onCancel() : handleClose();
+              } else {
+                setCurrentStep((prev) => prev - 1);
+              }
+            }}
+            variant={'transparent'}
+            type="button"
+            className="w-full sm:w-auto"
+          >
+            {currentStep === 1 ? 'Cancel' : 'Back'}
+          </Button>
 
-        <Button variant={'primary'} disabled={isPending} type="submit" className="w-full sm:w-auto">
-          {isPending ? (
-            <Loader variant="blue" size="sm" />
-          ) : currentStep === 2 ? (
-            isEdit ? (
-              'Update Site'
+          <Button
+            variant={'primary'}
+            disabled={isPending}
+            type="submit"
+            className="w-full sm:w-auto"
+          >
+            {isPending ? (
+              <Loader variant="blue" size="sm" />
+            ) : currentStep === 2 ? (
+              isEdit ? (
+                'Update Site'
+              ) : (
+                'Submit Site'
+              )
             ) : (
-              'Submit Site'
-            )
-          ) : (
-            'Save & Continue'
-          )}
-        </Button>
-      </div>
+              'Save & Continue'
+            )}
+          </Button>
+        </div>
+      </RequiredFieldsProvider>
     </form>
   );
 };

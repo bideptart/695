@@ -37,6 +37,7 @@ import {
   TAB_CONSTANT,
 } from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/constants';
 import { UPSERT_TEMPLATE_SCHEMA } from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/schema';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 /* The column every company settings section uses — see .cs-section in
    mcm-page.css. These two screens come from the shared user-settings templates,
@@ -148,7 +149,13 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
          other company screen's, are re-read at save time rather than written
          back from this form's possibly stale copy. */
       only: isRules
-        ? ['operational_hours', 'recording', 'display_number', 'transcription', 'ai_call_monitoring']
+        ? [
+            'operational_hours',
+            'recording',
+            'display_number',
+            'transcription',
+            'ai_call_monitoring',
+          ]
         : ['greetings'],
     });
   };
@@ -239,23 +246,25 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
           onSubmit={handleSubmit(onSubmit)}
           className="mcm-page mcm-userform user-settings-template-form cs-section-form flex w-full flex-col"
         >
-          {isRules ? (
-            <SettingPermission
-              data={companyDefaults}
-              company_info={user?.company_info}
-              intro={<SectionHeading {...heading} />}
-              footer={footer}
-              containerClass={SECTION_COLUMN}
-              hideName
-            />
-          ) : (
-            <GreetingNotification
-              company_info={user?.company_info}
-              intro={<SectionHeading {...heading} />}
-              footer={footer}
-              containerClass={`user-settings-template-greetings ${SECTION_COLUMN}`}
-            />
-          )}
+          <RequiredFieldsProvider schema={UPSERT_TEMPLATE_SCHEMA[tab]}>
+            {isRules ? (
+              <SettingPermission
+                data={companyDefaults}
+                company_info={user?.company_info}
+                intro={<SectionHeading {...heading} />}
+                footer={footer}
+                containerClass={SECTION_COLUMN}
+                hideName
+              />
+            ) : (
+              <GreetingNotification
+                company_info={user?.company_info}
+                intro={<SectionHeading {...heading} />}
+                footer={footer}
+                containerClass={`user-settings-template-greetings ${SECTION_COLUMN}`}
+              />
+            )}
+          </RequiredFieldsProvider>
         </form>
       </FormProvider>
     </div>

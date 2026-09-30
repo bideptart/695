@@ -34,6 +34,7 @@ import * as yup from 'yup';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import { ArrowLeft } from 'lucide-react';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const isLocalhost = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
   window.location.hostname,
@@ -175,7 +176,11 @@ const Login = () => {
       try {
         sessionStorage.setItem(
           'sso_signup',
-          JSON.stringify({ email: sp.get('email') || '', name: sp.get('name') || '', token: signupTok }),
+          JSON.stringify({
+            email: sp.get('email') || '',
+            name: sp.get('name') || '',
+            token: signupTok,
+          }),
         );
       } catch {
         handleAlert({ text: 'SSO sign-up could not be started. Please try again.', type: 'error' });
@@ -492,7 +497,14 @@ const Login = () => {
       const res = err?.response?.data;
       if (res?.code === 'SSO_NEW_USER') {
         try {
-          sessionStorage.setItem('google_signup', JSON.stringify({ email: res?.email || '', name: res?.name || '', credential: googleCredentialRef.current }));
+          sessionStorage.setItem(
+            'google_signup',
+            JSON.stringify({
+              email: res?.email || '',
+              name: res?.name || '',
+              credential: googleCredentialRef.current,
+            }),
+          );
         } catch {
           /* Storage can be unavailable (private mode, quota); sign-up still opens. */
         }
@@ -514,7 +526,10 @@ const Login = () => {
       );
       const data = await resp.json();
       if (!data?.found) {
-        handleAlert({ text: 'No account found for that email. Contact your administrator.', type: 'error' });
+        handleAlert({
+          text: 'No account found for that email. Contact your administrator.',
+          type: 'error',
+        });
         setIsResolvingSso(false);
         return;
       }
@@ -579,301 +594,332 @@ const Login = () => {
   return (
     <>
       {!showSsoEmail && (
-      <div className="w-full h-full p-4 md:p-15 md:py-6 bg-gray-200/15 flex items-center justify-center">
-        <div className="w-full lg:max-w-[60%] xxl:max-w-[70%] flex sm:flex-row flex-col xs:h-full sm:h-auto md:h-full rounded-xl bg-white shadow-sm overflow-auto">
-          <section className="w-full sm:w-1/2 h-full">
-            <div className="mx-auto p-5 xl:p-8 h-full flex flex-col gap-3">
-              <div className="h-8">
-                <img
-                  src={
-                    mainSiteInfo?.large_logo
-                      ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.large_logo}`
-                      : Logo
-                  }
-                  alt="Logo"
-                  className="h-full"
-                />
-              </div>
-              <div className="flex flex-col justify-center items-center m-auto">
-                <div className="w-full flex flex-col gap-2 xl:gap-8">
-                  {!showSsoEmail && (
-                  <>
-                  <div className="flex flex-col gap-1 xl:gap-3">
-                    <h1 className="text-base xl:text-2xl  text-gray-900 font-bold">
-                      Log in to your account
-                    </h1>
-                    <h6 className="text-sm xl:text-base text-gray-500 font-normal">
-                      Welcome back! Please enter your details.
-                    </h6>
-                  </div>
-                  <div className="flex flex-col gap-4">
-                    <form
-                      className="flex flex-col gap-1 xl:gap-5"
-                      onSubmit={handleSubmit(onSubmit)}
-                    >
-                      <div className="flex flex-col gap-5">
-                        <div className="flex flex-col gap-1.5">
-                          <Label>Email</Label>
-                          <Controller
-                            name="email"
-                            control={control}
-                            render={({ field }) => (
-                              <Input
-                                placeholder="Enter Your Email"
-                                type="email"
-                                {...field}
-                                error={errors.email?.message || ''}
-                              />
-                            )}
-                          />
+        <div className="w-full h-full p-4 md:p-15 md:py-6 bg-gray-200/15 flex items-center justify-center">
+          <div className="w-full lg:max-w-[60%] xxl:max-w-[70%] flex sm:flex-row flex-col xs:h-full sm:h-auto md:h-full rounded-xl bg-white shadow-sm overflow-auto">
+            <section className="w-full sm:w-1/2 h-full">
+              <div className="mx-auto p-5 xl:p-8 h-full flex flex-col gap-3">
+                <div className="h-8">
+                  <img
+                    src={
+                      mainSiteInfo?.large_logo
+                        ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.large_logo}`
+                        : Logo
+                    }
+                    alt="Logo"
+                    className="h-full"
+                  />
+                </div>
+                <div className="flex flex-col justify-center items-center m-auto">
+                  <div className="w-full flex flex-col gap-2 xl:gap-8">
+                    {!showSsoEmail && (
+                      <>
+                        <div className="flex flex-col gap-1 xl:gap-3">
+                          <h1 className="text-base xl:text-2xl  text-gray-900 font-bold">
+                            Log in to your account
+                          </h1>
+                          <h6 className="text-sm xl:text-base text-gray-500 font-normal">
+                            Welcome back! Please enter your details.
+                          </h6>
                         </div>
-                        <div className="w-full flex flex-col gap-2">
-                          <div className="flex flex-col gap-1.5">
-                            <Label>Password</Label>
-                            <Controller
-                              name="password"
-                              control={control}
-                              render={({ field }) => (
-                                <Input
-                                  placeholder="Enter Your Password"
-                                  type={showPassword ? 'text' : 'password'}
-                                  autoFocus={Boolean(arrivedWith?.email)}
-                                  {...field}
-                                  Icon={
-                                    showPassword ? (
-                                      <Icon name="EyeLineOff" />
-                                    ) : (
-                                      <Icon name="EyeLine" />
-                                    )
-                                  }
-                                  onIconClick={() => setShowPassword((prev) => !prev)}
-                                  error={errors.password?.message || ''}
-                                />
-                              )}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between gap-3">
-                            <label className="flex items-center gap-2 cursor-pointer select-none">
-                              <Checkbox
-                                className="cursor-pointer"
-                                checked={rememberDevice}
-                                onCheckedChange={(value) => {
-                                  const next = value === true;
-                                  setRememberDevice(next);
-                                  /* Turning it off throws the secret away rather
+                        <div className="flex flex-col gap-4">
+                          <form
+                            className="flex flex-col gap-1 xl:gap-5"
+                            onSubmit={handleSubmit(onSubmit)}
+                          >
+                            <RequiredFieldsProvider schema={schema}>
+                              <div className="flex flex-col gap-5">
+                                <div className="flex flex-col gap-1.5">
+                                  <Label>Email</Label>
+                                  <Controller
+                                    name="email"
+                                    control={control}
+                                    render={({ field }) => (
+                                      <Input
+                                        placeholder="Enter Your Email"
+                                        type="email"
+                                        {...field}
+                                        error={errors.email?.message || ''}
+                                      />
+                                    )}
+                                  />
+                                </div>
+                                <div className="w-full flex flex-col gap-2">
+                                  <div className="flex flex-col gap-1.5">
+                                    <Label>Password</Label>
+                                    <Controller
+                                      name="password"
+                                      control={control}
+                                      render={({ field }) => (
+                                        <Input
+                                          placeholder="Enter Your Password"
+                                          type={showPassword ? 'text' : 'password'}
+                                          autoFocus={Boolean(arrivedWith?.email)}
+                                          {...field}
+                                          Icon={
+                                            showPassword ? (
+                                              <Icon name="EyeLineOff" />
+                                            ) : (
+                                              <Icon name="EyeLine" />
+                                            )
+                                          }
+                                          onIconClick={() => setShowPassword((prev) => !prev)}
+                                          error={errors.password?.message || ''}
+                                        />
+                                      )}
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between gap-3">
+                                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                                      <Checkbox
+                                        className="cursor-pointer"
+                                        checked={rememberDevice}
+                                        onCheckedChange={(value) => {
+                                          const next = value === true;
+                                          setRememberDevice(next);
+                                          /* Turning it off throws the secret away rather
                                      than merely stopping using it. Leaving a live
                                      credential in storage after someone has asked
                                      not to be remembered is the opposite of what
                                      they just said. The server's copy dies with
                                      its own expiry, and Security & Privacy can
                                      revoke it outright. */
-                                  if (!next) clearDeviceSecret();
-                                  try {
-                                    localStorage.setItem(REMEMBER_DEVICE_KEY, next ? '1' : '0');
-                                  } catch {
-                                    /* private mode — the choice just won't persist */
-                                  }
-                                }}
-                              />
-                              <span className="text-sm text-gray-600">
-                                Skip the code on this device for 30 days
-                              </span>
-                            </label>
-                            <div
-                              className="text-primary hover:text-primary/80 text-sm font-semibold cursor-pointer whitespace-nowrap"
-                              onClick={() => navigate('/forgot-password')}
-                            >
-                              Forgot password
-                            </div>
+                                          if (!next) clearDeviceSecret();
+                                          try {
+                                            localStorage.setItem(
+                                              REMEMBER_DEVICE_KEY,
+                                              next ? '1' : '0',
+                                            );
+                                          } catch {
+                                            /* private mode — the choice just won't persist */
+                                          }
+                                        }}
+                                      />
+                                      <span className="text-sm text-gray-600">
+                                        Skip the code on this device for 30 days
+                                      </span>
+                                    </label>
+                                    <div
+                                      className="text-primary hover:text-primary/80 text-sm font-semibold cursor-pointer whitespace-nowrap"
+                                      onClick={() => navigate('/forgot-password')}
+                                    >
+                                      Forgot password
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                              {!isLocalhost && (
+                                <Turnstile
+                                  ref={turnstileRef}
+                                  action="login"
+                                  className="w-full"
+                                  onVerify={setCaptchaToken}
+                                  onExpire={() => setCaptchaToken(null)}
+                                  onError={() => setCaptchaToken(null)}
+                                />
+                              )}
+
+                              {canSubmit && (
+                                <Button
+                                  variant={'primary'}
+                                  type="submit"
+                                  className="w-full rounded-xl"
+                                  disabled={isSendOtpPending || isLoginPending}
+                                >
+                                  {isSendOtpPending || isLoginPending ? (
+                                    <Loader variant="blue" />
+                                  ) : (
+                                    'Sign In'
+                                  )}
+                                </Button>
+                              )}
+                            </RequiredFieldsProvider>
+                          </form>
+                          <div className="flex items-center gap-3 my-3">
+                            <span className="h-px flex-1 bg-gray-200" />
+                            <span className="text-xs text-gray-500">or</span>
+                            <span className="h-px flex-1 bg-gray-200" />
                           </div>
+                          <div className="w-full flex justify-center">
+                            <GoogleLogin
+                              onSuccess={(cred) => handleGoogleCredential(cred?.credential)}
+                              onError={() =>
+                                handleAlert({ text: 'Google sign-in failed', type: 'error' })
+                              }
+                              text="signin_with"
+                              shape="rectangular"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowSsoEmail(true)}
+                            className="w-full mt-3 flex items-center justify-center gap-3 rounded-lg border border-[#dadce0] bg-white h-[42px] text-sm font-medium text-[#3c4043] shadow-sm hover:bg-gray-50 transition-colors"
+                          >
+                            <svg
+                              width="18"
+                              height="18"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                            Login via SSO
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    {showSsoEmail && (
+                      <div className="w-full flex flex-col gap-6">
+                        <button
+                          type="button"
+                          data-testid="ssoStepBackArrow"
+                          onClick={() => {
+                            setShowSsoEmail(false);
+                            setSsoWorkEmail('');
+                          }}
+                          className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 w-fit"
+                        >
+                          <ArrowLeft size={18} />
+                          Back
+                        </button>
+                        <div className="flex flex-col gap-1 xl:gap-3">
+                          <h1 className="text-base xl:text-2xl text-gray-900 font-bold">
+                            Login via SSO
+                          </h1>
+                          <h6 className="text-sm xl:text-base text-gray-500 font-normal">
+                            Enter your work email to continue to your company's sign-in page.
+                          </h6>
+                        </div>
+                        <div className="flex flex-col gap-4">
+                          <Input
+                            type="email"
+                            autoFocus
+                            label="Work email"
+                            placeholder="you@yourcompany.com"
+                            value={ssoWorkEmail}
+                            onChange={(e) => setSsoWorkEmail(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSsoContinue();
+                              }
+                            }}
+                          />
+                          <Button
+                            variant={'primary'}
+                            type="button"
+                            className="w-full rounded-xl"
+                            disabled={isResolvingSso || !ssoWorkEmail.trim()}
+                            onClick={handleSsoContinue}
+                          >
+                            {isResolvingSso ? <Loader variant="blue" /> : 'Continue'}
+                          </Button>
                         </div>
                       </div>
-                      {!isLocalhost && (
-                        <Turnstile
-                          ref={turnstileRef}
-                          action="login"
-                          className="w-full"
-                          onVerify={setCaptchaToken}
-                          onExpire={() => setCaptchaToken(null)}
-                          onError={() => setCaptchaToken(null)}
-                        />
-                      )}
+                    )}
 
-                      {canSubmit && (
-                        <Button
-                          variant={'primary'}
-                          type="submit"
-                          className="w-full rounded-xl"
-                          disabled={isSendOtpPending || isLoginPending}
-                        >
-                          {isSendOtpPending || isLoginPending ? (
-                            <Loader variant="blue" />
-                          ) : (
-                            'Sign In'
-                          )}
-                        </Button>
-                      )}
-                    </form>
-                    <div className="flex items-center gap-3 my-3">
-                      <span className="h-px flex-1 bg-gray-200" />
-                      <span className="text-xs text-gray-500">or</span>
-                      <span className="h-px flex-1 bg-gray-200" />
-                    </div>
-                    <div className="w-full flex justify-center">
-                      <GoogleLogin
-                        onSuccess={(cred) => handleGoogleCredential(cred?.credential)}
-                        onError={() => handleAlert({ text: 'Google sign-in failed', type: 'error' })}
-                        text="signin_with"
-                        shape="rectangular"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowSsoEmail(true)}
-                      className="w-full mt-3 flex items-center justify-center gap-3 rounded-lg border border-[#dadce0] bg-white h-[42px] text-sm font-medium text-[#3c4043] shadow-sm hover:bg-gray-50 transition-colors"
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                      Login via SSO
-                    </button>
-                  </div>
-                  </>
-                  )}
-                  {showSsoEmail && (
-                    <div className="w-full flex flex-col gap-6">
-                      <button
-                        type="button"
-                        data-testid="ssoStepBackArrow"
-                        onClick={() => { setShowSsoEmail(false); setSsoWorkEmail(''); }}
-                        className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 w-fit"
+                    <p className="text-xs xl:text-sm text-gray-800 font-normal">
+                      By creating new account, you automatically agree to our
+                      <a
+                        target="_blank"
+                        href="https://www.mycountrymobile.com/terms-and-conditions/"
+                        className="text-primary hover:text-primary/80 font-bold"
                       >
-                        <ArrowLeft size={18} />
-                        Back
-                      </button>
-                      <div className="flex flex-col gap-1 xl:gap-3">
-                        <h1 className="text-base xl:text-2xl text-gray-900 font-bold">
-                          Login via SSO
-                        </h1>
-                        <h6 className="text-sm xl:text-base text-gray-500 font-normal">
-                          Enter your work email to continue to your company's sign-in page.
-                        </h6>
-                      </div>
-                      <div className="flex flex-col gap-4">
-                        <Input
-                          type="email"
-                          autoFocus
-                          label="Work email"
-                          placeholder="you@yourcompany.com"
-                          value={ssoWorkEmail}
-                          onChange={(e) => setSsoWorkEmail(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSsoContinue(); } }}
-                        />
-                        <Button
-                          variant={'primary'}
-                          type="button"
-                          className="w-full rounded-xl"
-                          disabled={isResolvingSso || !ssoWorkEmail.trim()}
-                          onClick={handleSsoContinue}
-                        >
-                          {isResolvingSso ? <Loader variant="blue" /> : 'Continue'}
-                        </Button>
-                      </div>
+                        &nbsp;Terms & Conditions
+                      </a>
+                      &nbsp;and
+                      <a
+                        target="_blank"
+                        href="https://www.mycountrymobile.com/privacy-policy/"
+                        className="text-primary hover:text-primary/80 font-bold"
+                      >
+                        &nbsp;Privacy Policy
+                      </a>
+                    </p>
+
+                    <p className="text-xs xl:text-sm text-gray-800 font-normal text-center">
+                      Don’t have an account?
+                      <span
+                        className="text-primary hover:text-primary/80 font-semibold cursor-pointer"
+                        onClick={() => navigate('/pricing')}
+                        // onClick={() => navigate('/phone-lines')}
+                      >
+                        &nbsp;Sign up&nbsp;
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+            {/* bg-sky-200/30 */}
+            <section className="w-full sm:w-1/2 bg-ucass-login-bg sm:overflow-hidden">
+              <div className="mx-auto pt-8 h-full flex flex-col gap-10 justify-between">
+                <div className="flex flex-col gap-3 px-8">
+                  <h2 className="text-gray-900 font-bold text-base xl:text-2xl ">
+                    Enterprise Communication Solutions
+                  </h2>
+
+                  <p className="text-gray-700 text-sm">
+                    Connect with your customers through our reliable and scalable communication
+                    platform.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 xl:gap-3">
+                    <div className="flex gap-2 items-center">
+                      <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
+                        <Check />
+                      </span>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        Secure Communication
+                      </p>
                     </div>
-                  )}
-
-                  <p className="text-xs xl:text-sm text-gray-800 font-normal">
-                    By creating new account, you automatically agree to our
-                    <a
-                      target="_blank"
-                      href="https://www.mycountrymobile.com/terms-and-conditions/"
-                      className="text-primary hover:text-primary/80 font-bold"
-                    >
-                      &nbsp;Terms & Conditions
-                    </a>
-                    &nbsp;and
-                    <a
-                      target="_blank"
-                      href="https://www.mycountrymobile.com/privacy-policy/"
-                      className="text-primary hover:text-primary/80 font-bold"
-                    >
-                      &nbsp;Privacy Policy
-                    </a>
-                  </p>
-
-                  <p className="text-xs xl:text-sm text-gray-800 font-normal text-center">
-                    Don’t have an account?
-                    <span
-                      className="text-primary hover:text-primary/80 font-semibold cursor-pointer"
-                      onClick={() => navigate('/pricing')}
-                      // onClick={() => navigate('/phone-lines')}
-                    >
-                      &nbsp;Sign up&nbsp;
-                    </span>
-                  </p>
+                    <div className="flex gap-2 items-center">
+                      <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
+                        <Check />
+                      </span>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        Global Reach
+                      </p>
+                    </div>
+                    <div className="flex gap-2 items-center">
+                      <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
+                        <Check />
+                      </span>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        Scalable Solutions
+                      </p>
+                    </div>
+                    <div className="flex gap-2 items-center">
+                      <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
+                        <Check />
+                      </span>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        24/7 Support
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          </section>
-          {/* bg-sky-200/30 */}
-          <section className="w-full sm:w-1/2 bg-ucass-login-bg sm:overflow-hidden">
-            <div className="mx-auto pt-8 h-full flex flex-col gap-10 justify-between">
-              <div className="flex flex-col gap-3 px-8">
-                <h2 className="text-gray-900 font-bold text-base xl:text-2xl ">
-                  Enterprise Communication Solutions
-                </h2>
-
-                <p className="text-gray-700 text-sm">
-                  Connect with your customers through our reliable and scalable communication
-                  platform.
-                </p>
-                <div className="grid grid-cols-2 gap-2 xl:gap-3">
-                  <div className="flex gap-2 items-center">
-                    <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
-                      <Check />
-                    </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
-                      Secure Communication
-                    </p>
-                  </div>
-                  <div className="flex gap-2 items-center">
-                    <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
-                      <Check />
-                    </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">Global Reach</p>
-                  </div>
-                  <div className="flex gap-2 items-center">
-                    <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
-                      <Check />
-                    </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
-                      Scalable Solutions
-                    </p>
-                  </div>
-                  <div className="flex gap-2 items-center">
-                    <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
-                      <Check />
-                    </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">24/7 Support</p>
+                <div className="flex justify-end pl-8">
+                  <div className="w-full">
+                    <img
+                      src={
+                        mainSiteInfo?.login_image && !largeLogoError
+                          ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.login_image}`
+                          : Desktop
+                      }
+                      alt="Desktop"
+                      className="w-full rounded-br-xl rounded-tl-xl"
+                      onError={() => setLargeLogoError(true)}
+                    />
                   </div>
                 </div>
               </div>
-              <div className="flex justify-end pl-8">
-                <div className="w-full">
-                  <img
-                    src={
-                      mainSiteInfo?.login_image && !largeLogoError
-                        ? `${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.login_image}`
-                        : Desktop
-                    }
-                    alt="Desktop"
-                    className="w-full rounded-br-xl rounded-tl-xl"
-                    onError={() => setLargeLogoError(true)}
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
+            </section>
+          </div>
         </div>
-      </div>
       )}
       {showSsoEmail && (
         <div

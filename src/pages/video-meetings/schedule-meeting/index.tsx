@@ -33,6 +33,7 @@ import { getApiErrorMessage } from '../lib/list-feedback';
 import { Icon } from '@/assets/icons/icon';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import './schedule-polish.css';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface ScheduleMeetingProps {
   setDrawerState: (open: boolean) => void;
@@ -364,261 +365,263 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
         className="mcm-video-schedule flex h-full w-full min-h-0 flex-col justify-between gap-2"
         onSubmit={handleSubmit(onSubmit)}
       >
-        <div className="mcm-sch-body flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1 sm:pr-2">
-          <Input
-            {...register('name')}
-            placeholder={'Enter Topic'}
-            type="text"
-            label={'Meeting Topic'}
-            error={errors?.name?.message}
-            maxLength={200}
-          />
-
-          <div className="mcm-sch-group mcm-sch-group--top flex flex-col gap-4 md:flex-row">
-            <CustomSelect
-              label={'Country (optional)'}
-              placeholder="Narrow the timezone list"
-              isClearable
-              options={countries?.map((item: any) => ({
-                label: `${item?.label} (${item?.value})`,
-                value: item?.value,
-              }))}
-              handleChange={(value) => {
-                setValue('country_code', value, {
-                  shouldValidate: true,
-                });
-              }}
-              value={watchCountryCode}
-              error={errors?.country_code?.message}
+        <RequiredFieldsProvider schema={scheduleMeetingSchema}>
+          <div className="mcm-sch-body flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1 sm:pr-2">
+            <Input
+              {...register('name')}
+              placeholder={'Enter Topic'}
+              type="text"
+              label={'Meeting Topic'}
+              error={errors?.name?.message}
+              maxLength={200}
             />
-            <CustomSelect
-              label={'Timezone'}
-              placeholder="Select timezone"
-              options={timezonesList?.map((item: any) => ({
-                label: item?.zoneName,
-                value: item?.zoneName,
-              }))}
-              handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
-              value={watch('timezone')}
-              error={errors?.timezone?.message}
-            />
-          </div>
-          <div className="mcm-sch-group mcm-sch-group--bottom flex flex-col gap-4 md:flex-row md:items-end">
-            <div className="mcm-sch-date flex flex-col gap-1.5 w-full">
-              <Label>Meeting Date</Label>
-              <Controller
-                name="meeting_date"
-                control={control}
-                render={({ field }) => (
-                  <CustomDatePicker
-                    minDate={moment().toDate()}
-                    value={field.value ? new Date(field.value) : null}
-                    onChange={(date) =>
-                      field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
-                    }
-                    disabled={!watchTimezone}
-                  />
-                )}
-              />
-            </div>
-            <CustomSelect
-              label={'Start Time'}
-              placeholder="Hours"
-              className="w-full md:max-w-[120px]"
-              options={startMeetHourArr?.map((item) => {
-                const shouldDisable =
-                  isTodayInTimezone(WatchDate, watchTimezone?.value) &&
-                  Number(item.val) < currentHourTZ;
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => setValue('hr', value)}
-              value={watch('hr')}
-              isDisabled={!watchTimezone}
-            />
-            <CustomSelect
-              placeholder="Minutes"
-              className="w-full md:max-w-[120px]"
-              options={startMeetMinutesArr?.map((item) => {
-                const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
-                const isCurrentHour = Number(WatchHour?.value) === Number(currentHourTZ);
 
-                const shouldDisable =
-                  isToday && isCurrentHour && Number(item.val) < currentMinuteTZ;
-
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => {
-                setValue('mins', value);
-              }}
-              value={watch('mins')}
-              isDisabled={!watchTimezone}
-            />
-          </div>
-          <div className="mcm-sch-duration flex flex-col gap-3">
-            <Label>Estimated Duration</Label>
-            <div className="mcm-sch-dur-list flex flex-wrap gap-2">
-              {durationOptions?.map((item: any) => (
-                <div
-                  key={item.value}
-                  onClick={() => setDuration(item.value)}
-                  className={`mcm-sch-dur-chip cursor-pointer rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
-                >
-                  {item.label}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="mcm-sch-desc flex flex-col gap-1.5">
-            <Label htmlFor="meeting-description">Description (optional)</Label>
-            <textarea
-              id="meeting-description"
-              {...register('description')}
-              placeholder="Agenda, dial-in notes, links…"
-              rows={3}
-              maxLength={2000}
-              className="mcm-sch-textarea w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
-            />
-          </div>
-
-          <div className="mcm-sch-options flex flex-col">
-            <div className="mcm-sch-option mcm-sch-option--first flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Allow join meeting before host</Label>
-              <Switch
-                className="cursor-pointer"
-                onCheckedChange={(checked) => {
-                  setValue('allowHost', checked ? 'Yes' : 'No');
+            <div className="mcm-sch-group mcm-sch-group--top flex flex-col gap-4 md:flex-row">
+              <CustomSelect
+                label={'Country (optional)'}
+                placeholder="Narrow the timezone list"
+                isClearable
+                options={countries?.map((item: any) => ({
+                  label: `${item?.label} (${item?.value})`,
+                  value: item?.value,
+                }))}
+                handleChange={(value) => {
+                  setValue('country_code', value, {
+                    shouldValidate: true,
+                  });
                 }}
-                checked={watch('allowHost') === 'Yes'}
+                value={watchCountryCode}
+                error={errors?.country_code?.message}
+              />
+              <CustomSelect
+                label={'Timezone'}
+                placeholder="Select timezone"
+                options={timezonesList?.map((item: any) => ({
+                  label: item?.zoneName,
+                  value: item?.zoneName,
+                }))}
+                handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
+                value={watch('timezone')}
+                error={errors?.timezone?.message}
               />
             </div>
-
-            <div className="mcm-sch-option flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Email &amp; notification reminder</Label>
-              <Switch
-                className="cursor-pointer"
-                onCheckedChange={(checked) => setValue('reminder', checked)}
-                checked={!!watch('reminder')}
-              />
-            </div>
-
-            <div className="mcm-sch-option mcm-sch-option--last mb-4 flex min-h-10 flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Need Password to join meeting</Label>
-              <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-                {watch('need_password') === 'Yes' && (
-                  <div className="w-full sm:w-50">
-                    <Input
-                      {...register('pin')}
-                      placeholder={'Enter Password'}
-                      error={errors?.pin?.message}
-                      maxLength={13}
+            <div className="mcm-sch-group mcm-sch-group--bottom flex flex-col gap-4 md:flex-row md:items-end">
+              <div className="mcm-sch-date flex flex-col gap-1.5 w-full">
+                <Label>Meeting Date</Label>
+                <Controller
+                  name="meeting_date"
+                  control={control}
+                  render={({ field }) => (
+                    <CustomDatePicker
+                      minDate={moment().toDate()}
+                      value={field.value ? new Date(field.value) : null}
+                      onChange={(date) =>
+                        field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
+                      }
+                      disabled={!watchTimezone}
                     />
+                  )}
+                />
+              </div>
+              <CustomSelect
+                label={'Start Time'}
+                placeholder="Hours"
+                className="w-full md:max-w-[120px]"
+                options={startMeetHourArr?.map((item) => {
+                  const shouldDisable =
+                    isTodayInTimezone(WatchDate, watchTimezone?.value) &&
+                    Number(item.val) < currentHourTZ;
+                  return {
+                    label: item?.val,
+                    value: item?.val,
+                    isDisabled: shouldDisable,
+                  };
+                })}
+                handleChange={(value) => setValue('hr', value)}
+                value={watch('hr')}
+                isDisabled={!watchTimezone}
+              />
+              <CustomSelect
+                placeholder="Minutes"
+                className="w-full md:max-w-[120px]"
+                options={startMeetMinutesArr?.map((item) => {
+                  const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
+                  const isCurrentHour = Number(WatchHour?.value) === Number(currentHourTZ);
+
+                  const shouldDisable =
+                    isToday && isCurrentHour && Number(item.val) < currentMinuteTZ;
+
+                  return {
+                    label: item?.val,
+                    value: item?.val,
+                    isDisabled: shouldDisable,
+                  };
+                })}
+                handleChange={(value) => {
+                  setValue('mins', value);
+                }}
+                value={watch('mins')}
+                isDisabled={!watchTimezone}
+              />
+            </div>
+            <div className="mcm-sch-duration flex flex-col gap-3">
+              <Label>Estimated Duration</Label>
+              <div className="mcm-sch-dur-list flex flex-wrap gap-2">
+                {durationOptions?.map((item: any) => (
+                  <div
+                    key={item.value}
+                    onClick={() => setDuration(item.value)}
+                    className={`mcm-sch-dur-chip cursor-pointer rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
+                  >
+                    {item.label}
                   </div>
-                )}
+                ))}
+              </div>
+            </div>
+
+            <div className="mcm-sch-desc flex flex-col gap-1.5">
+              <Label htmlFor="meeting-description">Description (optional)</Label>
+              <textarea
+                id="meeting-description"
+                {...register('description')}
+                placeholder="Agenda, dial-in notes, links…"
+                rows={3}
+                maxLength={2000}
+                className="mcm-sch-textarea w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
+              />
+            </div>
+
+            <div className="mcm-sch-options flex flex-col">
+              <div className="mcm-sch-option mcm-sch-option--first flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
+                <Label>Allow join meeting before host</Label>
                 <Switch
                   className="cursor-pointer"
                   onCheckedChange={(checked) => {
-                    setValue('need_password', checked ? 'Yes' : 'No');
+                    setValue('allowHost', checked ? 'Yes' : 'No');
                   }}
-                  checked={watch('need_password') === 'Yes' || !!watch('pin')}
+                  checked={watch('allowHost') === 'Yes'}
                 />
               </div>
-            </div>
-            {videAccess?.invite && (
-              <DropdownMenu>
-                <DropdownMenuTrigger className="mcm-sch-invite mb-3 w-full cursor-pointer rounded-xl border border-primary bg-white px-3 py-2 text-sm text-primary hover:bg-primary hover:text-white sm:ml-auto sm:w-auto">
-                  <div className="flex items-center gap-2 justify-center ">
-                    <Icon name="Invite" className="w-5 h-5" /> Invite Participants
-                  </div>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onClick={() => setModalState({ inviteMembers: true })}>
-                    Invite Members
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setModalState({ inviteOthers: true })}>
-                    Invite Others
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
-              <div className="mcm-sch-participants flex flex-col gap-2">
-                <div className="mcm-sch-participants-head flex items-center justify-between gap-3 px-1 sm:px-4">
-                  <p className="font-medium">Participants</p>
-                  <div
-                    className="mcm-sch-remove-all cursor-pointer text-sm font-medium text-red-500"
-                    onClick={() => {
-                      setValue('inviteOthers', []);
-                      setValue('members', []);
-                    }}
-                  >
-                    Remove All
-                  </div>
-                </div>
-                <ul className="mcm-sch-chips flex flex-col gap-2 px-1 sm:px-4">
-                  {allParticipants?.map(
-                    (member) =>
-                      member?.email && (
-                        <li
-                          key={member.email}
-                          className="mcm-sch-chip flex items-start justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 sm:items-center sm:border-0 sm:px-0"
-                        >
-                          <div className="flex min-w-0 items-start gap-2 sm:items-center">
-                            <Icon
-                              name="CheckMarkIcon"
-                              className="mcm-sch-chip-ic text-green-500 w-4 h-4"
-                            />
-                            <p className="mcm-sch-chip-label break-all text-gray-800">
-                              {member?.name || member?.email}
-                            </p>
-                          </div>
-                          <span
-                            className="mcm-sch-chip-x flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white"
-                            onClick={() => handleRemoveMember(member)}
-                          >
-                            <Icon name="CloseIcon" className=" w-2 h-2" />
-                          </span>
-                        </li>
-                      ),
-                  )}
-                </ul>
-              </div>
-            )}
-          </div>
-        </div>
 
-        <div className="mcm-sch-actions flex justify-end gap-2 pt-2">
-          <Button
-            variant={'transparent'}
-            type="button"
-            onClick={() => setDrawerState(false)}
-            className="flex-1 sm:flex-none"
-          >
-            Cancel
-          </Button>
-          <Button
-            variant={'primary'}
-            type="submit"
-            className="flex-1 sm:flex-none"
-            disabled={isPendingMeeting || isPendingEventAndTask}
-          >
-            {isPendingMeeting || isPendingEventAndTask ? (
-              <div className="flex items-center justify-center p-5">
-                <Loader variant="blue" size="sm" />
+              <div className="mcm-sch-option flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
+                <Label>Email &amp; notification reminder</Label>
+                <Switch
+                  className="cursor-pointer"
+                  onCheckedChange={(checked) => setValue('reminder', checked)}
+                  checked={!!watch('reminder')}
+                />
               </div>
-            ) : (
-              <>{meetingDetailInfo ? 'Update Meeting' : 'Schedule Meeting'}</>
-            )}
-          </Button>
-        </div>
+
+              <div className="mcm-sch-option mcm-sch-option--last mb-4 flex min-h-10 flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between">
+                <Label>Need Password to join meeting</Label>
+                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                  {watch('need_password') === 'Yes' && (
+                    <div className="w-full sm:w-50">
+                      <Input
+                        {...register('pin')}
+                        placeholder={'Enter Password'}
+                        error={errors?.pin?.message}
+                        maxLength={13}
+                      />
+                    </div>
+                  )}
+                  <Switch
+                    className="cursor-pointer"
+                    onCheckedChange={(checked) => {
+                      setValue('need_password', checked ? 'Yes' : 'No');
+                    }}
+                    checked={watch('need_password') === 'Yes' || !!watch('pin')}
+                  />
+                </div>
+              </div>
+              {videAccess?.invite && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="mcm-sch-invite mb-3 w-full cursor-pointer rounded-xl border border-primary bg-white px-3 py-2 text-sm text-primary hover:bg-primary hover:text-white sm:ml-auto sm:w-auto">
+                    <div className="flex items-center gap-2 justify-center ">
+                      <Icon name="Invite" className="w-5 h-5" /> Invite Participants
+                    </div>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuItem onClick={() => setModalState({ inviteMembers: true })}>
+                      Invite Members
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setModalState({ inviteOthers: true })}>
+                      Invite Others
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
+                <div className="mcm-sch-participants flex flex-col gap-2">
+                  <div className="mcm-sch-participants-head flex items-center justify-between gap-3 px-1 sm:px-4">
+                    <p className="font-medium">Participants</p>
+                    <div
+                      className="mcm-sch-remove-all cursor-pointer text-sm font-medium text-red-500"
+                      onClick={() => {
+                        setValue('inviteOthers', []);
+                        setValue('members', []);
+                      }}
+                    >
+                      Remove All
+                    </div>
+                  </div>
+                  <ul className="mcm-sch-chips flex flex-col gap-2 px-1 sm:px-4">
+                    {allParticipants?.map(
+                      (member) =>
+                        member?.email && (
+                          <li
+                            key={member.email}
+                            className="mcm-sch-chip flex items-start justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 sm:items-center sm:border-0 sm:px-0"
+                          >
+                            <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                              <Icon
+                                name="CheckMarkIcon"
+                                className="mcm-sch-chip-ic text-green-500 w-4 h-4"
+                              />
+                              <p className="mcm-sch-chip-label break-all text-gray-800">
+                                {member?.name || member?.email}
+                              </p>
+                            </div>
+                            <span
+                              className="mcm-sch-chip-x flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white"
+                              onClick={() => handleRemoveMember(member)}
+                            >
+                              <Icon name="CloseIcon" className=" w-2 h-2" />
+                            </span>
+                          </li>
+                        ),
+                    )}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="mcm-sch-actions flex justify-end gap-2 pt-2">
+            <Button
+              variant={'transparent'}
+              type="button"
+              onClick={() => setDrawerState(false)}
+              className="flex-1 sm:flex-none"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={'primary'}
+              type="submit"
+              className="flex-1 sm:flex-none"
+              disabled={isPendingMeeting || isPendingEventAndTask}
+            >
+              {isPendingMeeting || isPendingEventAndTask ? (
+                <div className="flex items-center justify-center p-5">
+                  <Loader variant="blue" size="sm" />
+                </div>
+              ) : (
+                <>{meetingDetailInfo ? 'Update Meeting' : 'Schedule Meeting'}</>
+              )}
+            </Button>
+          </div>
+        </RequiredFieldsProvider>
       </form>
       {modalState?.inviteMembers && (
         <InviteMembersModal

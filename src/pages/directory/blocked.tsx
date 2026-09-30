@@ -37,7 +37,7 @@ import {
   rowsToCsv,
 } from '@/lib/contact-blocking';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
-import { DirectoryPager, pageSlice } from './pager';
+import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
 /* The five choices on this form were browser <select>s, so each one opened the
    operating system's own list - a plain box with a bright blue row that matched
    nothing else in the product. Same values, our own menu. */
@@ -86,7 +86,7 @@ const Blocked = () => {
   const ownNumbers = useMemo(() => (myCallerId ? [myCallerId] : []), [myCallerId]);
 
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { data: entries = [], isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ['blockedNumbers', 'all'],
     queryFn: () => listBlockedNumbers({ line: 'all', limit: 1000 }),

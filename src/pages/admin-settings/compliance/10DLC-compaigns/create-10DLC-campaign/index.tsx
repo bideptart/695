@@ -19,6 +19,7 @@ import { handleAlert } from '@/lib/utils';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { AnyObjectSchema } from 'yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 export const DLC_CAMPAIGN_CONST = {
   'use-case': 'Campaign Use Case',
@@ -164,40 +165,41 @@ const Create10DLCCampaign = ({ setDrawerState }: { drawerState: boolean; setDraw
             onSubmit={handleSubmit(onSubmit)}
             className="h-full min-h-0 w-full flex flex-1 flex-col justify-between gap-4 overflow-hidden"
           >
-            <div className="min-h-0 flex-1 overflow-y-auto">{stepLookUp?.[currentStep]}</div>
-            <div className="mt-2 shrink-0 border-t border-gray-200 bg-white pt-4 sm:mt-4">
-              <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end">
-                <Button
-                  variant="transparent"
-                  type="button"
-                  onClick={() => setDrawerState(false)}
-                  className="shrink-0"
-                >
-                  Cancel
-                </Button>
+            <RequiredFieldsProvider schema={activeSchema}>
+              <div className="min-h-0 flex-1 overflow-y-auto">{stepLookUp?.[currentStep]}</div>
+              <div className="mt-2 shrink-0 border-t border-gray-200 bg-white pt-4 sm:mt-4">
+                <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end">
+                  <Button
+                    variant="transparent"
+                    type="button"
+                    onClick={() => setDrawerState(false)}
+                    className="shrink-0"
+                  >
+                    Cancel
+                  </Button>
 
-                <Button
-                  variant="outline"
-                  type="button"
-                  onClick={goPrev}
-                  disabled={currentIndex === 0}
-                  className="shrink-0"
-                >
-                  Prev
-                </Button>
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={goPrev}
+                    disabled={currentIndex === 0}
+                    className="shrink-0"
+                  >
+                    Prev
+                  </Button>
 
-                <Button
-                  variant="outline"
-                  type="button"
-                  onClick={goNext}
-                  disabled={isPending}
-                  className="shrink-0"
-                >
-                  {currentStep === 'payment' ? 'Submit' : 'Next'}
-                </Button>
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={goNext}
+                    disabled={isPending}
+                    className="shrink-0"
+                  >
+                    {currentStep === 'payment' ? 'Submit' : 'Next'}
+                  </Button>
+                </div>
               </div>
-            </div>
-            {/* <div className="flex justify-end gap-2">
+              {/* <div className="flex justify-end gap-2">
               <Button variant={'transparent'} type="button" onClick={() => setDrawerState(false)}>
                 Cancel
               </Button>
@@ -222,6 +224,7 @@ const Create10DLCCampaign = ({ setDrawerState }: { drawerState: boolean; setDraw
                 )}
               </div>
             </div> */}
+            </RequiredFieldsProvider>
           </form>
         </FormProvider>
       </div>

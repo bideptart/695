@@ -2026,3 +2026,27 @@ export const connectMetaChannel = async (
     setLoading?.(false);
   }
 };
+
+/**
+ * `Intl.DateTimeFormat().resolvedOptions().timeZone` on some browsers/OS
+ * combinations still reports the legacy `Asia/Calcutta` spelling instead of
+ * the current IANA name `Asia/Kolkata`. The name still resolves correctly for
+ * display, so nothing on screen looks wrong - but the platform's own backend
+ * validates against the current IANA database, which dropped the alias, and
+ * rejects it outright ("unrecognized time zone identifier"). Every place that
+ * sends the browser's zone to the server needs this; call it once, at the
+ * point the zone is read, rather than trusting whatever the browser reports.
+ */
+export const canonicalTimeZone = (timeZone: string | null | undefined): string => {
+  const tz = String(timeZone || '').trim();
+  return tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz;
+};
+
+/** `canonicalTimeZone` applied to the browser's own reported zone. */
+export const browserTimeZone = (): string => {
+  try {
+    return canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return '';
+  }
+};

@@ -4,12 +4,36 @@
 
 .analytics-report-page,
 .mcm-page.analytics-standard {
-  --analytics-canvas: 1280px;
+  --analytics-canvas: 1400px;
   --analytics-gutter: 34px;
   --analytics-radius: 20px;
   background: linear-gradient(180deg, #e9edf6 0, #f4f6fa 420px) #f4f6fa;
   color: var(--ink, #101728);
   font-family: var(--sans, 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif);
+}
+/* The canvas grows with the window. A flat 1280px cap left every Analytics
+   tab sitting in the middle third of a 15"/16" Mac or an external display,
+   with a wide empty gutter down each side. Every width rule below derives
+   from this one variable, so retiering it here widens all of them at once.
+   Same tiers as Queue performance and the Operations dashboard, so the
+   areas line up as the window grows. */
+@media (min-width: 1600px) {
+  .analytics-report-page,
+  .mcm-page.analytics-standard {
+    --analytics-canvas: 1600px;
+  }
+}
+@media (min-width: 1800px) {
+  .analytics-report-page,
+  .mcm-page.analytics-standard {
+    --analytics-canvas: 1760px;
+  }
+}
+@media (min-width: 2000px) {
+  .analytics-report-page,
+  .mcm-page.analytics-standard {
+    --analytics-canvas: 1900px;
+  }
 }
 
 .analytics-report-page {
@@ -175,11 +199,15 @@
   min-width: 0;
 }
 
+/* Every tab's body sits on the same left edge as the header above it and the
+   same distance below it. The tabs used to add their own 22px gutter on top
+   of this one, so content stepped in from the header; and the wallboards
+   (video, AI, call queue) sat flush under it with no gap at all. */
 .analytics-standard__content > :not(.qp) {
   width: calc(100% - (var(--analytics-gutter) * 2));
   max-width: calc(var(--analytics-canvas) - (var(--analytics-gutter) * 2));
-  margin-right: auto;
-  margin-left: auto;
+  margin: 20px auto 0;
+  padding-bottom: 28px;
 }
 
 .mcm-page.analytics-standard > .page-bar + .page-band {

@@ -12,6 +12,7 @@ import { requiredString } from '@/schema/common';
 import { useUser } from '@/hooks/use-user';
 import { normalizeDidCountries } from '@/lib/did-countries';
 import { useMemo } from 'react';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const assignNumberSchemaValidation = yup.object().shape({
   users: yup
@@ -145,33 +146,35 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4 ">
-        {fields?.map((field: any, index: number) => {
-          return (
-            <AssignItem
-              key={field?.id || field?.uuid || index}
-              {...{
-                field,
-                index,
-                countryOptions,
-                formInstance,
-              }}
-            />
-          );
-        })}
+        <RequiredFieldsProvider schema={assignNumberSchemaValidation}>
+          {fields?.map((field: any, index: number) => {
+            return (
+              <AssignItem
+                key={field?.id || field?.uuid || index}
+                {...{
+                  field,
+                  index,
+                  countryOptions,
+                  formInstance,
+                }}
+              />
+            );
+          })}
 
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant={'transparent'} onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button
-            className="min-w-[138px]"
-            variant={'primary'}
-            type="submit"
-            disabled={isPending || reserveLoading}
-          >
-            {isPending || reserveLoading ? <Loader variant="blue" /> : 'Assign Number'}
-          </Button>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant={'transparent'} onClick={handleClose}>
+              Cancel
+            </Button>
+            <Button
+              className="min-w-[138px]"
+              variant={'primary'}
+              type="submit"
+              disabled={isPending || reserveLoading}
+            >
+              {isPending || reserveLoading ? <Loader variant="blue" /> : 'Assign Number'}
+            </Button>
+          </div>
+        </RequiredFieldsProvider>
       </form>
     </div>
   );

@@ -12,6 +12,7 @@ import Loader from '@/components/custom/loader';
 import { useEffect, useState } from 'react';
 import { iconObj } from '../know-base-list';
 import { Input } from '@/components/ui/input';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddUploadPDFModalProps {
   modalState: boolean;
@@ -140,46 +141,128 @@ function UploadPdfModal({
           }}
           className="w-full flex flex-col gap-3 justify-between h-full"
         >
-          <div className="flex flex-col gap-1.5 text-900/80">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
-              Upload PDF File
-              <div
-                onClick={() => setModalState(false)}
-                className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
+          <RequiredFieldsProvider schema={uploadPDFModalSchema}>
+            <div className="flex flex-col gap-1.5 text-900/80">
+              <div className="font-semibold truncate text-md flex items-center justify-between">
+                Upload PDF File
+                <div
+                  onClick={() => setModalState(false)}
+                  className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="w-full max-h-[calc(100vh-12rem)]  flex flex-col gap-3 pr-1 overflow-y-auto mt-4">
-            <Controller
-              control={control}
-              name="name"
-              render={({ field }) => (
-                <Input
-                  {...field}
-                  placeholder="Enter name"
-                  label="Name"
-                  error={errors?.name?.message}
-                />
-              )}
-            />
-            <div className="flex flex-col gap-1 relative mb-3">
-              <div className="text-sm font-medium">Existing Files</div>
-              {existingFiles?.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  {existingFiles?.map((file, index) => (
+            <div className="w-full max-h-[calc(100vh-12rem)]  flex flex-col gap-3 pr-1 overflow-y-auto mt-4">
+              <Controller
+                control={control}
+                name="name"
+                render={({ field }) => (
+                  <Input
+                    {...field}
+                    placeholder="Enter name"
+                    label="Name"
+                    error={errors?.name?.message}
+                  />
+                )}
+              />
+              <div className="flex flex-col gap-1 relative mb-3">
+                <div className="text-sm font-medium">Existing Files</div>
+                {existingFiles?.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    {existingFiles?.map((file, index) => (
+                      <div
+                        key={file}
+                        className="flex items-center justify-between gap-2 p-2 border rounded-md bg-gray-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          {iconObj['pdf']}
+                          <p className="text-sm truncate max-w-[340px]">{file}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeExistingFile(index)}
+                          className="text-gray-500 hover:text-red-500 cursor-pointer"
+                        >
+                          <CloseIcon className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1 justify-end absolute bottom-[-20px] right-0">
+                  <div className="text-xs text-gray-500 flex">
+                    {fileList?.length + existingFiles?.length}/5
+                  </div>
+                  {errors?.file && <ErrorTooltip text={errors?.file?.message} />}
+                </div>
+              </div>
+              <div className="w-full flex flex-col gap-1.5">
+                <div className="flex gap-4 flex-row">
+                  <label
+                    htmlFor={isMaxReached ? undefined : 'file-upload'}
+                    className={`flex flex-col items-center justify-center w-full h-44 border border-dashed rounded-xl
+    ${isMaxReached ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}
+    ${errors?.file ? 'border-red-500' : 'border-gray-300'}
+  `}
+                  >
+                    <div className="flex flex-col items-center text-gray-500">
+                      <div className="p-3 bg-gray-100 text-gray-700 rounded-md">
+                        <UploadLineIcon className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs text-gray-500">Accepted formats: PDF</p>
+                      <p className="mt-2 text-xs text-gray-500">Max: 10MB</p>
+                    </div>
+
+                    <input
+                      id="file-upload"
+                      type="file"
+                      multiple
+                      accept=".pdf"
+                      className="hidden"
+                      disabled={isMaxReached}
+                      onChange={(e) => {
+                        const selectedFiles = Array.from(e.target.files || []);
+                        if (!selectedFiles?.length) return;
+                        const remainingSlots = 5 - existingFiles?.length - fileList?.length;
+                        if (selectedFiles?.length > remainingSlots) {
+                          handleAlert({
+                            text: `Only ${remainingSlots} file(s) were added. Maximum 5 files allowed.`,
+                            type: 'warning',
+                          });
+                        }
+
+                        const filesToAdd = selectedFiles.slice(0, remainingSlots);
+
+                        setValue('file', [...fileList, ...filesToAdd], {
+                          shouldValidate: true,
+                          shouldDirty: true,
+                        });
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              {fileList?.length > 0 && (
+                <div className="flex flex-col gap-2 w-full">
+                  {fileList?.map((file, index) => (
                     <div
-                      key={file}
-                      className="flex items-center justify-between gap-2 p-2 border rounded-md bg-gray-50"
+                      key={index}
+                      className="flex items-center justify-between gap-2 p-2 border rounded-md bg-gray-50 w-full"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 w-full">
                         {iconObj['pdf']}
-                        <p className="text-sm truncate max-w-[340px]">{file}</p>
+                        <p className="text-sm truncate max-w-[280px] ">{file?.name}</p>
+                        <div className="text-xs text-gray-500">({formatFileSize(file?.size)})</div>
+                        {isEdit && existingFiles && (
+                          <div className="text-xs py-1 px-2 border border-green-300 bg-green-50 text-green-600 rounded-sm">
+                            New
+                          </div>
+                        )}
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeExistingFile(index)}
+                        onClick={() => removeFile(index)}
                         className="text-gray-500 hover:text-red-500 cursor-pointer"
                       >
                         <CloseIcon className="w-3 h-3" />
@@ -188,101 +271,21 @@ function UploadPdfModal({
                   ))}
                 </div>
               )}
-              <div className="flex gap-1 justify-end absolute bottom-[-20px] right-0">
-                <div className="text-xs text-gray-500 flex">
-                  {fileList?.length + existingFiles?.length}/5
-                </div>
-                {errors?.file && <ErrorTooltip text={errors?.file?.message} />}
-              </div>
             </div>
-            <div className="w-full flex flex-col gap-1.5">
-              <div className="flex gap-4 flex-row">
-                <label
-                  htmlFor={isMaxReached ? undefined : 'file-upload'}
-                  className={`flex flex-col items-center justify-center w-full h-44 border border-dashed rounded-xl
-    ${isMaxReached ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}
-    ${errors?.file ? 'border-red-500' : 'border-gray-300'}
-  `}
-                >
-                  <div className="flex flex-col items-center text-gray-500">
-                    <div className="p-3 bg-gray-100 text-gray-700 rounded-md">
-                      <UploadLineIcon className="w-5 h-5" />
-                    </div>
-                    <p className="text-xs text-gray-500">Accepted formats: PDF</p>
-                    <p className="mt-2 text-xs text-gray-500">Max: 10MB</p>
-                  </div>
-
-                  <input
-                    id="file-upload"
-                    type="file"
-                    multiple
-                    accept=".pdf"
-                    className="hidden"
-                    disabled={isMaxReached}
-                    onChange={(e) => {
-                      const selectedFiles = Array.from(e.target.files || []);
-                      if (!selectedFiles?.length) return;
-                      const remainingSlots = 5 - existingFiles?.length - fileList?.length;
-                      if (selectedFiles?.length > remainingSlots) {
-                        handleAlert({
-                          text: `Only ${remainingSlots} file(s) were added. Maximum 5 files allowed.`,
-                          type: 'warning',
-                        });
-                      }
-
-                      const filesToAdd = selectedFiles.slice(0, remainingSlots);
-
-                      setValue('file', [...fileList, ...filesToAdd], {
-                        shouldValidate: true,
-                        shouldDirty: true,
-                      });
-                    }}
-                  />
-                </label>
-              </div>
+            <div className="justify-end flex gap-2">
+              <Button
+                variant={'transparent'}
+                type="button"
+                onClick={() => setModalState(false)}
+                disabled={isLoading}
+              >
+                Cancel
+              </Button>
+              <Button variant={'primary'} type="submit" disabled={isLoading}>
+                {isLoading && <Loader variant="blue" />}Save
+              </Button>
             </div>
-            {fileList?.length > 0 && (
-              <div className="flex flex-col gap-2 w-full">
-                {fileList?.map((file, index) => (
-                  <div
-                    key={index}
-                    className="flex items-center justify-between gap-2 p-2 border rounded-md bg-gray-50 w-full"
-                  >
-                    <div className="flex items-center gap-2 w-full">
-                      {iconObj['pdf']}
-                      <p className="text-sm truncate max-w-[280px] ">{file?.name}</p>
-                      <div className="text-xs text-gray-500">({formatFileSize(file?.size)})</div>
-                      {isEdit && existingFiles && (
-                        <div className="text-xs py-1 px-2 border border-green-300 bg-green-50 text-green-600 rounded-sm">
-                          New
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeFile(index)}
-                      className="text-gray-500 hover:text-red-500 cursor-pointer"
-                    >
-                      <CloseIcon className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="justify-end flex gap-2">
-            <Button
-              variant={'transparent'}
-              type="button"
-              onClick={() => setModalState(false)}
-              disabled={isLoading}
-            >
-              Cancel
-            </Button>
-            <Button variant={'primary'} type="submit" disabled={isLoading}>
-              {isLoading && <Loader variant="blue" />}Save
-            </Button>
-          </div>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>

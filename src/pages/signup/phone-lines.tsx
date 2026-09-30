@@ -13,7 +13,7 @@ import {
   getPlanInfo,
   reserveDid,
   reserveDidQuantity,
-  getInventoryOptions
+  getInventoryOptions,
 } from '@/services/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -35,6 +35,7 @@ import {
 } from '@/lib/get-started-flow';
 import { lookupInventory } from '@/lib/did-inventory';
 import NumberPicker from '@/components/numbers/number-picker';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const PURCHASE_WINDOW_SECONDS = 2 * 60;
 
@@ -224,27 +225,15 @@ const PhoneLines = () => {
 
     const rows: any[] = planDidCountries.length
       ? planDidCountries.map((country) => ({
-        label: country.country_name,
-        value: country.country_code_iso2,
-        country_prefix: country.country_prefix,
-        region_available: ['CA', 'US', 'GB'].includes(country.country_code_iso2),
-      }))
+          label: country.country_name,
+          value: country.country_code_iso2,
+          country_prefix: country.country_prefix,
+          region_available: ['CA', 'US', 'GB'].includes(country.country_code_iso2),
+        }))
       : fallbackCountryList
-      .map((country: any) => ({
-        label: country?.country_name || country?.name,
-        value: String(
-          country?.country_code_iso2 ||
-            country?.country_iso ||
-            country?.isoCode ||
-            country?.iso ||
-            country?.code ||
-            '',
-        ).toUpperCase(),
-        country_prefix: country?.country_prefix || country?.phonecode || country?.prefix || '',
-        region_available:
-          country?.region_available ??
-          ['CA', 'US', 'GB'].includes(
-            String(
+          .map((country: any) => ({
+            label: country?.country_name || country?.name,
+            value: String(
               country?.country_code_iso2 ||
                 country?.country_iso ||
                 country?.isoCode ||
@@ -252,9 +241,21 @@ const PhoneLines = () => {
                 country?.code ||
                 '',
             ).toUpperCase(),
-          ),
-      }))
-      .filter((country: any) => country.label && country.value);
+            country_prefix: country?.country_prefix || country?.phonecode || country?.prefix || '',
+            region_available:
+              country?.region_available ??
+              ['CA', 'US', 'GB'].includes(
+                String(
+                  country?.country_code_iso2 ||
+                    country?.country_iso ||
+                    country?.isoCode ||
+                    country?.iso ||
+                    country?.code ||
+                    '',
+                ).toUpperCase(),
+              ),
+          }))
+          .filter((country: any) => country.label && country.value);
     const allowed = rows.filter((country) => isSignupNumberCountry(country.value));
     return allowed.length
       ? allowed
@@ -692,107 +693,109 @@ const PhoneLines = () => {
       <section className="w-2/5 bg-white">
         <div className="m-auto h-full flex flex-col gap-16 items-center justify-center">
           <form className="flex flex-col pb-8 p-8 bg-white gap-3">
-            <h3 className="text-2xl font-semibold">Choose a main number for your account</h3>
-            <div className={`flex flex-col border border-gray-200 bg-white rounded-xl p-3 gap-2`}>
-              <div className="flex flex-col gap-4 py-4">
-                {!hideCountryPicker && (
-                <CustomSelect
-                  label="Country"
-                  placeholder="Select Country"
-                  options={locationOptions}
-                  handleChange={(location) => {
-                    setValue('location', location, { shouldValidate: true });
-                    setValue('did_type', { label: 'Select', value: '' });
-                    setValue('region', { label: 'Select', value: '' });
-                    setValue('city', { label: 'Select', value: '' });
-                    setValue('groupId', { label: '', value: '', sku_id: '' });
-                    setValue('did_number', { label: '', value: '' });
-                    setValue('did_numbers', []);
-                    setFeatures([]);
-                  }}
-                  value={watchLocation}
-                  isLoading={isPlanInfoLoading || isFallbackCountryListLoading}
-                />
-                )}
+            <RequiredFieldsProvider schema={phoneLinesValidationSchema}>
+              <h3 className="text-2xl font-semibold">Choose a main number for your account</h3>
+              <div className={`flex flex-col border border-gray-200 bg-white rounded-xl p-3 gap-2`}>
+                <div className="flex flex-col gap-4 py-4">
+                  {!hideCountryPicker && (
+                    <CustomSelect
+                      label="Country"
+                      placeholder="Select Country"
+                      options={locationOptions}
+                      handleChange={(location) => {
+                        setValue('location', location, { shouldValidate: true });
+                        setValue('did_type', { label: 'Select', value: '' });
+                        setValue('region', { label: 'Select', value: '' });
+                        setValue('city', { label: 'Select', value: '' });
+                        setValue('groupId', { label: '', value: '', sku_id: '' });
+                        setValue('did_number', { label: '', value: '' });
+                        setValue('did_numbers', []);
+                        setFeatures([]);
+                      }}
+                      value={watchLocation}
+                      isLoading={isPlanInfoLoading || isFallbackCountryListLoading}
+                    />
+                  )}
 
-                {/* The type is asked as two cards inside the picker below, the
+                  {/* The type is asked as two cards inside the picker below, the
                     same way /get-started asks it. Kept mounted but hidden so the
                     form state and validation are untouched. */}
-                <div className="hidden">
-                <CustomSelect
-                  label="DID Type"
-                  placeholder="Select DID Type"
-                  options={didTypeOptions}
-                  handleChange={(didType) => {
-                    setValue('did_type', didType, { shouldValidate: true });
-                    setValue('region', { label: 'Select', value: '' });
-                    setValue('city', { label: 'Select', value: '' });
-                    setValue('groupId', { label: '', value: '', sku_id: '' });
-                    setValue('did_number', { label: '', value: '' });
-                    setValue('did_numbers', []);
-                    setFeatures([]);
-                  }}
-                  error={errors?.did_type?.message || errors?.did_type?.value?.message}
-                  value={watchDIDType}
-                  isLoading={didTypeListLoading}
-                  isDisabled={!selectedCountryIso}
-                />
+                  <div className="hidden">
+                    <CustomSelect
+                      label="DID Type"
+                      placeholder="Select DID Type"
+                      options={didTypeOptions}
+                      handleChange={(didType) => {
+                        setValue('did_type', didType, { shouldValidate: true });
+                        setValue('region', { label: 'Select', value: '' });
+                        setValue('city', { label: 'Select', value: '' });
+                        setValue('groupId', { label: '', value: '', sku_id: '' });
+                        setValue('did_number', { label: '', value: '' });
+                        setValue('did_numbers', []);
+                        setFeatures([]);
+                      }}
+                      error={errors?.did_type?.message || errors?.did_type?.value?.message}
+                      value={watchDIDType}
+                      isLoading={didTypeListLoading}
+                      isDisabled={!selectedCountryIso}
+                    />
+                  </div>
+
+                  {!servedFromStock && (
+                    <>
+                      <CustomSelect
+                        label="Region"
+                        placeholder="Select Region"
+                        options={dataRegionList?.map((item: any) => ({
+                          label: item?.name,
+                          value: item?.id,
+                        }))}
+                        handleChange={(val) => {
+                          setValue('region', val, {
+                            shouldValidate: true,
+                          });
+                          setValue('city', { label: 'Select', value: '' });
+                          setValue('groupId', { label: '', value: '', sku_id: '' });
+                          setValue('did_number', { label: '', value: '' });
+                          setValue('did_numbers', []);
+                          setFeatures([]);
+                        }}
+                        error={errors?.region?.message || errors?.region?.value?.message}
+                        isLoading={regionListLoading}
+                        isDisabled={!selectedCountryIso || !watchDIDType?.value}
+                        value={watchRegion}
+                      />
+
+                      {watchRegion?.value && (
+                        <CustomSelect
+                          label={'Area Code'}
+                          placeholder="Select Area Code"
+                          options={dataCityList?.map((item: any) => ({
+                            label: item?.npanxx,
+                            value: item?.id,
+                          }))}
+                          handleChange={(val) => {
+                            setValue('city', val, {
+                              shouldValidate: true,
+                            });
+
+                            setValue('groupId', { label: '', value: '', sku_id: '' });
+                            setValue('did_number', { label: '', value: '' });
+                            setValue('did_numbers', []);
+                          }}
+                          error={errors?.city?.message || errors?.city?.value?.message}
+                          value={watchCity}
+                          isLoading={cityListLoading}
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
-
-                {!servedFromStock && (
-                <>
-                <CustomSelect
-                  label="Region"
-                  placeholder="Select Region"
-                  options={dataRegionList?.map((item: any) => ({
-                    label: item?.name,
-                    value: item?.id,
-                  }))}
-                  handleChange={(val) => {
-                    setValue('region', val, {
-                      shouldValidate: true,
-                    });
-                    setValue('city', { label: 'Select', value: '' });
-                    setValue('groupId', { label: '', value: '', sku_id: '' });
-                    setValue('did_number', { label: '', value: '' });
-                    setValue('did_numbers', []);
-                    setFeatures([]);
-                  }}
-                  error={errors?.region?.message || errors?.region?.value?.message}
-                  isLoading={regionListLoading}
-                  isDisabled={!selectedCountryIso || !watchDIDType?.value}
-                  value={watchRegion}
-                />
-
-                {watchRegion?.value && (
-                  <CustomSelect
-                    label={'Area Code'}
-                    placeholder="Select Area Code"
-                    options={dataCityList?.map((item: any) => ({
-                      label: item?.npanxx,
-                      value: item?.id,
-                    }))}
-                    handleChange={(val) => {
-                      setValue('city', val, {
-                        shouldValidate: true,
-                      });
-
-                      setValue('groupId', { label: '', value: '', sku_id: '' });
-                      setValue('did_number', { label: '', value: '' });
-                      setValue('did_numbers', []);
-                    }}
-                    error={errors?.city?.message || errors?.city?.value?.message}
-                    value={watchCity}
-                    isLoading={cityListLoading}
-                  />
-                )}
-                </>
-                )}
               </div>
-            </div>
-            {/* <p className="text-sm text-gray-800 font-normal">
+              {/* <p className="text-sm text-gray-800 font-normal">
               Once your account is activated, you can transfer existing phone number.
             </p> */}
+            </RequiredFieldsProvider>
           </form>
         </div>
       </section>
@@ -872,7 +875,9 @@ const PhoneLines = () => {
                             }))}
                             selectedIds={selectedNumbers.map((n) => String(n.value))}
                             maxSelectable={MAX_SIGNUP_NUMBERS}
-                            onToggle={(item) => toggleNumber({ id: String(item.id), number: String(item.number) })}
+                            onToggle={(item) =>
+                              toggleNumber({ id: String(item.id), number: String(item.number) })
+                            }
                             /* Required by the picker's single-select contract and
                                unused while `selectedIds` is passed. */
                             onSelect={(item) => {
@@ -899,10 +904,15 @@ const PhoneLines = () => {
                             }}
                             selectedCountry={selectedCountryIso}
                             onCountryChange={(value) => {
-                              const next = (locationOptions as any[]).find((c) => c.value === value);
+                              const next = (locationOptions as any[]).find(
+                                (c) => c.value === value,
+                              );
                               if (next) setValue('location', next, { shouldValidate: true });
                             }}
-                            types={didTypeOptions.map((t: any) => ({ label: t.label, value: t.value }))}
+                            types={didTypeOptions.map((t: any) => ({
+                              label: t.label,
+                              value: t.value,
+                            }))}
                             selectedType={watchDIDType?.value ? watchDIDType : null}
                             onTypeChange={(t) => {
                               setValue('did_type', t, { shouldValidate: true });
@@ -936,9 +946,7 @@ const PhoneLines = () => {
               disabled={isLoading || selectedNumbers.length === 0}
               variant={'outline'}
             >
-              {selectedNumbers.length > 1
-                ? `Add ${selectedNumbers.length} numbers`
-                : 'Add number'}
+              {selectedNumbers.length > 1 ? `Add ${selectedNumbers.length} numbers` : 'Add number'}
             </Button>
           )}
         </div>
@@ -996,7 +1004,9 @@ const PhoneLines = () => {
                       <li key={n.value} className="font-medium">
                         {n.label}
                         {i === 0 ? (
-                          <span className="ml-2 text-xs font-normal text-gray-500">main number</span>
+                          <span className="ml-2 text-xs font-normal text-gray-500">
+                            main number
+                          </span>
                         ) : null}
                       </li>
                     ))}

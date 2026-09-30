@@ -10,6 +10,7 @@ import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import CustomSelect from '@/components/custom/custom-select';
 import { addDomainInitialValues, addDomainSchema } from '../../../constants';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddGroupLeadModalProps {
   modalState: boolean;
@@ -71,53 +72,55 @@ function AddDomainModal({ modalState, setModalState }: AddGroupLeadModalProps) {
           onSubmit={handleSubmit(onSubmit)}
           className="w-full flex flex-col gap-3 justify-between h-full"
         >
-          <div className="flex flex-col gap-1.5  text-900/80 ">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
-              Add Domain
-              <div
-                onClick={() => setModalState(false)}
-                className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
+          <RequiredFieldsProvider schema={addDomainSchema}>
+            <div className="flex flex-col gap-1.5  text-900/80 ">
+              <div className="font-semibold truncate text-md flex items-center justify-between">
+                Add Domain
+                <div
+                  onClick={() => setModalState(false)}
+                  className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="w-full flex flex-col gap-3">
-            <Controller
-              control={control}
-              name={'agentId'}
-              render={({ field }) => (
-                <CustomSelect
-                  {...field}
-                  label={'Agent'}
-                  placeholder="Select agent"
-                  handleChange={(value) => field.onChange(value)}
-                  options={chatAgents || []}
-                  error={(errors.agentId as any)?.value?.message}
-                />
-              )}
-            />
-            <Controller
-              control={control}
-              name={'domain'}
-              render={({ field }) => (
-                <Input
-                  {...field}
-                  placeholder="Enter domain"
-                  label="Domain"
-                  error={errors?.domain?.message}
-                />
-              )}
-            />
-          </div>
-          <div className="justify-end flex gap-2">
-            <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
-              Cancel
-            </Button>
-            <Button disabled={isPending} variant={'primary'} type="submit">
-              {isPending && <Loader variant="blue" />}Save
-            </Button>
-          </div>
+            <div className="w-full flex flex-col gap-3">
+              <Controller
+                control={control}
+                name={'agentId'}
+                render={({ field }) => (
+                  <CustomSelect
+                    {...field}
+                    label={'Agent'}
+                    placeholder="Select agent"
+                    handleChange={(value) => field.onChange(value)}
+                    options={chatAgents || []}
+                    error={(errors.agentId as any)?.value?.message}
+                  />
+                )}
+              />
+              <Controller
+                control={control}
+                name={'domain'}
+                render={({ field }) => (
+                  <Input
+                    {...field}
+                    placeholder="Enter domain"
+                    label="Domain"
+                    error={errors?.domain?.message}
+                  />
+                )}
+              />
+            </div>
+            <div className="justify-end flex gap-2">
+              <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
+                Cancel
+              </Button>
+              <Button disabled={isPending} variant={'primary'} type="submit">
+                {isPending && <Loader variant="blue" />}Save
+              </Button>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>

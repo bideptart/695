@@ -36,7 +36,10 @@ import CommonFilter from './custom-filter';
 import { normalizeSearchText } from '@/lib/utils';
 
 const pageNumberListLimit = 5;
-const perPagesArr = [25, 50, 100, 200];
+/* Every table opens at 10 rows, the same default as the Directory pager
+   (DEFAULT_PAGE_SIZE in pages/directory/pager.tsx); the bar changes it. */
+const perPagesArr = [10, 25, 50, 100, 200];
+const DEFAULT_PER_PAGE = 10;
 const defaultSelect = (data: any) => data?.data?.data?.result?.rows;
 const defaultOnSuccess = (data: any) => data;
 const defaultFetcher = () => {};
@@ -147,11 +150,11 @@ function TableManager({
   const [minPageNumberListLimit, setMinPageNumberListLimit] = useState(0);
   const [{ pageIndex, pageSize }, setPagination] = useState({
     pageIndex: 0,
-    pageSize: 25,
+    pageSize: DEFAULT_PER_PAGE,
   });
   const [perPage, setPerPage] = useState<any>({
-    label: 25,
-    value: 25,
+    label: DEFAULT_PER_PAGE,
+    value: DEFAULT_PER_PAGE,
   });
   const debouncedSearch = useDebounce(search, 1000);
   const normalizedSearch = normalizeSearchText(debouncedSearch);

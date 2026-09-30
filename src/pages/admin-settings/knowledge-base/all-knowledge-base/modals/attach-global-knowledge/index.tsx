@@ -17,6 +17,7 @@ import { addGlobalIngestionInitial, addGlobalIngestionSchema } from '../../../co
 import { useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { iconObj } from '../../know-base-list';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddGroupLeadModalProps {
   modalState: boolean;
@@ -105,94 +106,96 @@ function AttachGlobalKnowledgeBase({
           onSubmit={handleSubmit(onSubmit)}
           className="w-full flex flex-col gap-3 justify-between h-full "
         >
-          <div className="flex flex-col gap-1.5  text-900/80 ">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
-              Attach Global Knowledge Base
-              <div
-                onClick={() => setModalState(false)}
-                className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
+          <RequiredFieldsProvider schema={addGlobalIngestionSchema}>
+            <div className="flex flex-col gap-1.5  text-900/80 ">
+              <div className="font-semibold truncate text-md flex items-center justify-between">
+                Attach Global Knowledge Base
+                <div
+                  onClick={() => setModalState(false)}
+                  className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="w-full flex flex-col gap-3 max-h-[calc(100vh-12rem)] overflow-y-auto pr-1">
-            <Controller
-              control={control}
-              name={'agentId'}
-              render={({ field }) => (
-                <CustomSelect
-                  {...field}
-                  isMulti
-                  label={'Agent *'}
-                  placeholder="Select agent"
-                  handleChange={(value) => field.onChange(value)}
-                  options={chatAgents || []}
-                  error={errors.agentId?.message as string}
-                  inputClass="team_chat"
-                />
-              )}
-            />
-            <div className="flex flex-col gap-3">
-              {isLoading ? (
-                <div className="flex justify-center">
-                  <Loader variant="blue" />
-                </div>
-              ) : filteredKnowledge && filteredKnowledge?.length > 0 ? (
-                filteredKnowledge?.map((item: any) => {
-                  const checked = selectedIds?.includes(item?.ingestionId);
-                  const type = item?.type;
-                  return (
-                    <div
-                      key={item?.ingestionId}
-                      onClick={() => toggleSelection(item?.ingestionId)}
-                      className={`border rounded-lg p-3 cursor-pointer flex items-center gap-3 transition 
+            <div className="w-full flex flex-col gap-3 max-h-[calc(100vh-12rem)] overflow-y-auto pr-1">
+              <Controller
+                control={control}
+                name={'agentId'}
+                render={({ field }) => (
+                  <CustomSelect
+                    {...field}
+                    isMulti
+                    label={'Agent *'}
+                    placeholder="Select agent"
+                    handleChange={(value) => field.onChange(value)}
+                    options={chatAgents || []}
+                    error={errors.agentId?.message as string}
+                    inputClass="team_chat"
+                  />
+                )}
+              />
+              <div className="flex flex-col gap-3">
+                {isLoading ? (
+                  <div className="flex justify-center">
+                    <Loader variant="blue" />
+                  </div>
+                ) : filteredKnowledge && filteredKnowledge?.length > 0 ? (
+                  filteredKnowledge?.map((item: any) => {
+                    const checked = selectedIds?.includes(item?.ingestionId);
+                    const type = item?.type;
+                    return (
+                      <div
+                        key={item?.ingestionId}
+                        onClick={() => toggleSelection(item?.ingestionId)}
+                        className={`border rounded-lg p-3 cursor-pointer flex items-center gap-3 transition 
                        ${checked ? 'border-primary bg-ucass-active-bg' : 'border-gray-300'}
                       `}
-                    >
-                      <div onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => toggleSelection(item?.ingestionId)}
-                        />
-                      </div>
-
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-2">
-                          <div>{iconObj[type as keyof typeof iconObj]}</div>
-                          <span className="font-semibold">{item?.name}</span>
+                      >
+                        <div onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleSelection(item?.ingestionId)}
+                          />
                         </div>
-                        <span className="text-xs text-muted-foreground truncate block w-[70%] xl:w-[95%] max-w-[450px]">
-                          {item?.text || item?.url || item?.file}
-                        </span>
+
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2">
+                            <div>{iconObj[type as keyof typeof iconObj]}</div>
+                            <span className="font-semibold">{item?.name}</span>
+                          </div>
+                          <span className="text-xs text-muted-foreground truncate block w-[70%] xl:w-[95%] max-w-[450px]">
+                            {item?.text || item?.url || item?.file}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="flex items-center justify-center h-full text-gray-500 text-md">
-                  No items available
-                </div>
-              )}
+                    );
+                  })
+                ) : (
+                  <div className="flex items-center justify-center h-full text-gray-500 text-md">
+                    No items available
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="justify-end flex gap-2">
-            <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                isPendingGetToken ||
-                isPending ||
-                filteredKnowledge?.length == 0 ||
-                selectedIds?.length == 0
-              }
-              variant={'primary'}
-              type="submit"
-            >
-              {(isPendingGetToken || isPending) && <Loader variant="blue" />}Save
-            </Button>
-          </div>
+            <div className="justify-end flex gap-2">
+              <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  isPendingGetToken ||
+                  isPending ||
+                  filteredKnowledge?.length == 0 ||
+                  selectedIds?.length == 0
+                }
+                variant={'primary'}
+                type="submit"
+              >
+                {(isPendingGetToken || isPending) && <Loader variant="blue" />}Save
+              </Button>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>

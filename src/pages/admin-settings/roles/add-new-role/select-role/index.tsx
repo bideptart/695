@@ -1,3 +1,4 @@
+import { useIsRequiredField } from '@/components/ui/required-fields';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { getObjectLength } from '@/lib/utils';
@@ -35,6 +36,9 @@ const SelectRole: FC<any> = ({
   } = useFormContext();
   const descriptionValue = String(watch('description') || '');
   const descriptionLength = Math.min(descriptionValue.length, ROLE_DESCRIPTION_MAX_LENGTH);
+  /* Hand-built, so it does not get the asterisk the shared Input works out for
+     itself - asked of the same schema the Save button obeys. */
+  const descriptionRequired = useIsRequiredField('description');
 
   useEffect(() => {
     /* A new role starts empty, not pre-copied from whichever role happened to be
@@ -136,7 +140,7 @@ const SelectRole: FC<any> = ({
               <div className="flex w-full gap-1 relative">
                 <div className="flex flex-col gap-1.5 w-full">
                   <div className="flex items-center justify-between">
-                    <Label>Description</Label>
+                    <Label required={descriptionRequired}>Description</Label>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-medium text-gray-500">
                         {descriptionLength}/{ROLE_DESCRIPTION_MAX_LENGTH}
@@ -169,9 +173,21 @@ const SelectRole: FC<any> = ({
                            empty fields and nothing else. */
                         rows={2}
                         maxLength={ROLE_DESCRIPTION_MAX_LENGTH}
+                        aria-invalid={errors?.description ? true : undefined}
                         {...register(`description`)}
                       />
                     </div>
+                    {/* The reason, in words, under the field. This is a
+                        hand-built textarea rather than the shared Input, and
+                        it carried the message only in the tooltip on that red
+                        icon up beside the character count - so "Description is
+                        required" was never on screen, and the field just went
+                        red for no stated reason. */}
+                    {errors?.description?.message ? (
+                      <p className="mt-1.5 text-xs leading-snug text-red-600">
+                        {String(errors.description.message)}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -192,9 +208,9 @@ const SelectRole: FC<any> = ({
               Which role should this one start from?
             </h5>
             <p className="text-sm text-gray-600">
-              Pick <b>Nothing</b> to choose every permission yourself, or copy an existing role
-              and adjust it. Either way the role you pick is not affected, and your new role keeps
-              the name you typed above.
+              Pick <b>Nothing</b> to choose every permission yourself, or copy an existing role and
+              adjust it. Either way the role you pick is not affected, and your new role keeps the
+              name you typed above.
             </p>
             {/* One option per line, always.
 
@@ -253,8 +269,8 @@ const SelectRole: FC<any> = ({
                   </span>
                   <span className="block text-xs text-gray-600">
                     Every permission your plan has, all switched off. Tick only what this role
-                    should hold. On the server it counts as an agent: their own calls and
-                    numbers only.
+                    should hold. On the server it counts as an agent: their own calls and numbers
+                    only.
                   </span>
                 </span>
               </label>
@@ -282,8 +298,8 @@ const SelectRole: FC<any> = ({
                 Choose a starting point above first
               </p>
               <p className="mt-1 text-sm text-gray-600">
-                Choose <b>Nothing</b> to start empty and tick only what this role should have,
-                or copy an existing role and adjust it.
+                Choose <b>Nothing</b> to start empty and tick only what this role should have, or
+                copy an existing role and adjust it.
               </p>
             </div>
           )}
@@ -299,8 +315,8 @@ const SelectRole: FC<any> = ({
                    group's own "view" is ticked, which reads as half the list
                    being broken unless somebody says why. */
                 <p className="mb-2 text-xs text-gray-600">
-                  Tick <b>view</b> in a section first — the rest of that section stays greyed
-                  out until somebody can see it at all.
+                  Tick <b>view</b> in a section first — the rest of that section stays greyed out
+                  until somebody can see it at all.
                 </p>
               )}
               <PermissionsAccordion

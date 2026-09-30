@@ -1,3 +1,4 @@
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -388,12 +389,10 @@ const CompanyEmergencyAddress = () => {
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
         <p className="text-xs text-gray-800">
-          <span className="font-semibold text-gray-900">
-            This address is recorded here only.
-          </span>{' '}
-          A 999 or 911 call does not use it, and responders are not sent it — so keep a normal
-          phone or a mobile available for emergencies. In the US, saving this does not make the
-          account compliant with Kari&apos;s Law or the RAY BAUM&apos;S Act.
+          <span className="font-semibold text-gray-900">This address is recorded here only.</span> A
+          999 or 911 call does not use it, and responders are not sent it — so keep a normal phone
+          or a mobile available for emergencies. In the US, saving this does not make the account
+          compliant with Kari&apos;s Law or the RAY BAUM&apos;S Act.
         </p>
       </div>
 
@@ -415,194 +414,196 @@ const CompanyEmergencyAddress = () => {
           onSubmit={handleSubmit(onSubmit as any)}
           className="flex flex-col gap-5 rounded-xl bg-white p-4 shadow-sm"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
-            <p className="text-sm font-semibold text-gray-900">Emergency address</p>
-            <p className="text-xs text-gray-500">
-              {hasSavedAddress && savedAt
-                ? `Last saved ${savedAt.toLocaleString()} - recorded only, not routed`
-                : 'Nothing saved yet'}
-            </p>
-          </div>
-
-          <Input
-            label="Street address (line 1)"
-            placeholder="e.g. 100 Market Street"
-            maxLength={120}
-            disabled={!canEdit}
-            error={errors?.address_line_1?.message}
-            {...register('address_line_1')}
-          />
-
-          <Input
-            label="Suite / floor / building (line 2, optional)"
-            placeholder="e.g. Suite 400, 4th floor"
-            maxLength={120}
-            disabled={!canEdit}
-            error={errors?.address_line_2?.message}
-            {...register('address_line_2')}
-          />
-
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            <div className={`relative flex w-full gap-1 ${hasStates ? 'md:w-1/2' : 'md:w-full'}`}>
-              <Controller
-                control={control}
-                name="country"
-                render={({ field }) => (
-                  <CustomSelect
-                    label="Country"
-                    placeholder="Select country"
-                    options={countryOptions}
-                    value={field.value}
-                    isDisabled={!canEdit}
-                    handleChange={(option) => {
-                      field.onChange(option);
-                      setValue('state', null, { shouldValidate: true, shouldDirty: true });
-                      setValue('city', null, { shouldValidate: true, shouldDirty: true });
-                    }}
-                    error={errors?.country?.message}
-                  />
-                )}
-              />
+          <RequiredFieldsProvider schema={EMERGENCY_ADDRESS_SCHEMA}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
+              <p className="text-sm font-semibold text-gray-900">Emergency address</p>
+              <p className="text-xs text-gray-500">
+                {hasSavedAddress && savedAt
+                  ? `Last saved ${savedAt.toLocaleString()} - recorded only, not routed`
+                  : 'Nothing saved yet'}
+              </p>
             </div>
-            {hasStates && (
-              <div className="relative flex w-full gap-1 md:w-1/2">
+
+            <Input
+              label="Street address (line 1)"
+              placeholder="e.g. 100 Market Street"
+              maxLength={120}
+              disabled={!canEdit}
+              error={errors?.address_line_1?.message}
+              {...register('address_line_1')}
+            />
+
+            <Input
+              label="Suite / floor / building (line 2, optional)"
+              placeholder="e.g. Suite 400, 4th floor"
+              maxLength={120}
+              disabled={!canEdit}
+              error={errors?.address_line_2?.message}
+              {...register('address_line_2')}
+            />
+
+            <div className="flex w-full flex-col gap-4 md:flex-row">
+              <div className={`relative flex w-full gap-1 ${hasStates ? 'md:w-1/2' : 'md:w-full'}`}>
                 <Controller
                   control={control}
-                  name="state"
+                  name="country"
                   render={({ field }) => (
                     <CustomSelect
-                      label="State / province"
-                      placeholder="Select state"
-                      options={stateOptions}
+                      label="Country"
+                      placeholder="Select country"
+                      options={countryOptions}
                       value={field.value}
                       isDisabled={!canEdit}
                       handleChange={(option) => {
                         field.onChange(option);
+                        setValue('state', null, { shouldValidate: true, shouldDirty: true });
                         setValue('city', null, { shouldValidate: true, shouldDirty: true });
                       }}
-                      error={errors?.state?.message}
+                      error={errors?.country?.message}
                     />
                   )}
                 />
               </div>
-            )}
-          </div>
-
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            {hasCities ? (
-              <div className="relative flex w-full gap-1 md:w-1/2">
-                <Controller
-                  control={control}
-                  name="city"
-                  render={({ field }) => (
-                    <CustomSelect
-                      label="City"
-                      placeholder="Select city"
-                      options={cityOptions}
-                      value={field.value}
-                      isDisabled={!canEdit}
-                      handleChange={(option) => field.onChange(option)}
-                      error={errors?.city?.message}
-                      menuPlacement="top"
-                    />
-                  )}
-                />
-              </div>
-            ) : (
-              <div className="relative flex w-full gap-1 md:w-1/2">
-                <Controller
-                  control={control}
-                  name="city"
-                  render={({ field }) => (
-                    <Input
-                      label="City"
-                      placeholder="Enter city"
-                      maxLength={60}
-                      disabled={!canEdit}
-                      value={field.value?.value || ''}
-                      onChange={(event) => {
-                        const cityName = event.target.value;
-                        field.onChange(cityName ? { label: cityName, value: cityName } : null);
-                      }}
-                      error={errors?.city?.message}
-                    />
-                  )}
-                />
-              </div>
-            )}
-            <div className="relative flex w-full gap-1 md:w-1/2">
-              <Input
-                label="Postal code"
-                placeholder="Enter postal code"
-                maxLength={12}
-                disabled={!canEdit}
-                error={errors?.postal_code?.message}
-                {...register('postal_code')}
-              />
+              {hasStates && (
+                <div className="relative flex w-full gap-1 md:w-1/2">
+                  <Controller
+                    control={control}
+                    name="state"
+                    render={({ field }) => (
+                      <CustomSelect
+                        label="State / province"
+                        placeholder="Select state"
+                        options={stateOptions}
+                        value={field.value}
+                        isDisabled={!canEdit}
+                        handleChange={(option) => {
+                          field.onChange(option);
+                          setValue('city', null, { shouldValidate: true, shouldDirty: true });
+                        }}
+                        error={errors?.state?.message}
+                      />
+                    )}
+                  />
+                </div>
+              )}
             </div>
-          </div>
 
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            <div className="relative flex w-full gap-1 md:w-1/2">
-              <Input
-                label="Emergency callback number"
-                placeholder="e.g. +14155550123"
-                maxLength={16}
-                disabled={!canEdit}
-                Icon={<PhoneCall className="h-4 w-4 text-gray-500" />}
-                error={errors?.callback_number?.message}
-                {...register('callback_number')}
-              />
+            <div className="flex w-full flex-col gap-4 md:flex-row">
+              {hasCities ? (
+                <div className="relative flex w-full gap-1 md:w-1/2">
+                  <Controller
+                    control={control}
+                    name="city"
+                    render={({ field }) => (
+                      <CustomSelect
+                        label="City"
+                        placeholder="Select city"
+                        options={cityOptions}
+                        value={field.value}
+                        isDisabled={!canEdit}
+                        handleChange={(option) => field.onChange(option)}
+                        error={errors?.city?.message}
+                        menuPlacement="top"
+                      />
+                    )}
+                  />
+                </div>
+              ) : (
+                <div className="relative flex w-full gap-1 md:w-1/2">
+                  <Controller
+                    control={control}
+                    name="city"
+                    render={({ field }) => (
+                      <Input
+                        label="City"
+                        placeholder="Enter city"
+                        maxLength={60}
+                        disabled={!canEdit}
+                        value={field.value?.value || ''}
+                        onChange={(event) => {
+                          const cityName = event.target.value;
+                          field.onChange(cityName ? { label: cityName, value: cityName } : null);
+                        }}
+                        error={errors?.city?.message}
+                      />
+                    )}
+                  />
+                </div>
+              )}
+              <div className="relative flex w-full gap-1 md:w-1/2">
+                <Input
+                  label="Postal code"
+                  placeholder="Enter postal code"
+                  maxLength={12}
+                  disabled={!canEdit}
+                  error={errors?.postal_code?.message}
+                  {...register('postal_code')}
+                />
+              </div>
             </div>
-            <div className="flex w-full items-end md:w-1/2">
-              <p className="text-xs text-gray-500">
-                The number responders would ring if the emergency call drops. Today nothing dials it
-                automatically - it is stored for your records and for whoever you hand this address
-                to.
+
+            <div className="flex w-full flex-col gap-4 md:flex-row">
+              <div className="relative flex w-full gap-1 md:w-1/2">
+                <Input
+                  label="Emergency callback number"
+                  placeholder="e.g. +14155550123"
+                  maxLength={16}
+                  disabled={!canEdit}
+                  Icon={<PhoneCall className="h-4 w-4 text-gray-500" />}
+                  error={errors?.callback_number?.message}
+                  {...register('callback_number')}
+                />
+              </div>
+              <div className="flex w-full items-end md:w-1/2">
+                <p className="text-xs text-gray-500">
+                  The number responders would ring if the emergency call drops. Today nothing dials
+                  it automatically - it is stored for your records and for whoever you hand this
+                  address to.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+              <p className="text-xs font-medium text-amber-900">
+                A PO box will be rejected. Emergency responders need a street address they can drive
+                to, so a mailbox is not accepted here - this matches what carriers and other
+                providers require.
               </p>
             </div>
-          </div>
 
-          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
-            <p className="text-xs font-medium text-amber-900">
-              A PO box will be rejected. Emergency responders need a street address they can drive
-              to, so a mailbox is not accepted here - this matches what carriers and other providers
-              require.
-            </p>
-          </div>
-
-          <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
-            <Checkbox
-              id="emergency-address-acknowledgement"
-              checked={acknowledged}
-              disabled={!canEdit}
-              onCheckedChange={(checked) => setAcknowledged(checked === true)}
-              className="mt-0.5"
-            />
-            <Label
-              htmlFor="emergency-address-acknowledgement"
-              className="cursor-pointer items-start text-xs font-medium leading-5 text-gray-800"
-            >
-              I understand this address is only written down. It does not route emergency calls and
-              it is not sent to emergency responders.
-            </Label>
-          </div>
-
-          {canEdit && (
-            <div className="cs-savebar">
-              <BackButton />
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                disabled={isSaving}
+            <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+              <Checkbox
+                id="emergency-address-acknowledgement"
+                checked={acknowledged}
+                disabled={!canEdit}
+                onCheckedChange={(checked) => setAcknowledged(checked === true)}
+                className="mt-0.5"
+              />
+              <Label
+                htmlFor="emergency-address-acknowledgement"
+                className="cursor-pointer items-start text-xs font-medium leading-5 text-gray-800"
               >
-                {isSaving ? <Loader variant="white" size="xs" /> : null}
-                Save settings
-              </Button>
+                I understand this address is only written down. It does not route emergency calls
+                and it is not sent to emergency responders.
+              </Label>
             </div>
-          )}
+
+            {canEdit && (
+              <div className="cs-savebar">
+                <BackButton />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  className="cs-save"
+                  disabled={isSaving}
+                >
+                  {isSaving ? <Loader variant="white" size="xs" /> : null}
+                  Save settings
+                </Button>
+              </div>
+            )}
+          </RequiredFieldsProvider>
         </form>
       )}
     </section>

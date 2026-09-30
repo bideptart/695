@@ -19,8 +19,18 @@ import '@/components/mcm/mcm-page.css';
 import MyDeskPhones from './my-desk-phones';
 import { useUser } from '@/hooks/use-user';
 import { useQuery } from '@tanstack/react-query';
-import { listMyDeskPhones, MY_DESK_PHONES_QUERY_KEY } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
-import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
+import {
+  listMyDeskPhones,
+  MY_DESK_PHONES_QUERY_KEY,
+} from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
+import {
+  deskRowPayload,
+  isDeskRowKey,
+  mergeDeskPhoneRows,
+  outsideNumberDigits,
+  storedRowKey,
+} from '@/lib/desk-phone-device-rows';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const IncomingCalls = () => {
   const { user: me } = useUser();
@@ -54,7 +64,10 @@ const IncomingCalls = () => {
       // Do not refetch this form while it has unsaved device/routing edits.
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
       queryClient.invalidateQueries({ queryKey: ['userInfo'], refetchType: 'none' });
-      handleAlert({ text: enabled ? 'Do Not Disturb saved.' : 'Do Not Disturb turned off.', type: 'success' });
+      handleAlert({
+        text: enabled ? 'Do Not Disturb saved.' : 'Do Not Disturb turned off.',
+        type: 'success',
+      });
     },
     onError: () => {
       handleAlert({ text: 'Do Not Disturb was not saved. Please try again.', type: 'error' });
@@ -181,25 +194,35 @@ const IncomingCalls = () => {
   };
 
   function transformPayloadNew(res: any) {
-    return res.map((item: any) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, userDetails?.user_info?.extension || '') : ({
-      type: item?.type || 'web',
-      ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
-      status: item.status ?? false,
-      label: item.value.label || '',
-      value:
-        item?.key === 'web' ? userDetails?.user_info?.extension || '' : item.option?.value || '',
-      name:
-        item?.key === 'web'
-          ? `${userDetails?.user_info?.first_name}${userDetails?.user_info?.last_name ? ` ${userDetails?.user_info?.last_name}` : ''}` ||
-            ''
-          : item.option?.label || '',
-      timeout: item.value.value,
-    }));
+    return res.map((item: any) =>
+      isDeskRowKey(item?.key)
+        ? deskRowPayload(item.key, item, userDetails?.user_info?.extension || '')
+        : {
+            type: item?.type || 'web',
+            ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
+            status: item.status ?? false,
+            label: item.value.label || '',
+            value:
+              item?.key === 'web'
+                ? userDetails?.user_info?.extension || ''
+                : item.option?.value || '',
+            name:
+              item?.key === 'web'
+                ? `${userDetails?.user_info?.first_name}${userDetails?.user_info?.last_name ? ` ${userDetails?.user_info?.last_name}` : ''}` ||
+                  ''
+                : item.option?.label || '',
+            timeout: item.value.value,
+          },
+    );
   }
 
   /* The person's real desk phones, one row each. Waited for before the form is
      seeded so a late answer cannot wipe an edit in progress. */
-  const myPhones = useQuery({ queryKey: MY_DESK_PHONES_QUERY_KEY, queryFn: listMyDeskPhones, retry: false });
+  const myPhones = useQuery({
+    queryKey: MY_DESK_PHONES_QUERY_KEY,
+    queryFn: listMyDeskPhones,
+    retry: false,
+  });
   const phonesSettled = myPhones.isFetched || myPhones.isError;
   const phoneRows = myPhones.data?.kind === 'ok' ? myPhones.data.phones : [];
 
@@ -451,7 +474,13 @@ const IncomingCalls = () => {
             aria-hidden="true"
             className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              className="size-5"
+            >
               <path
                 d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.1.37 2.3.57 3.5.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.57 3.5a1 1 0 0 1-.25 1l-2.22 2.3Z"
                 strokeLinecap="round"
@@ -472,7 +501,13 @@ const IncomingCalls = () => {
                   aria-label="About this page"
                   className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="size-4"
+                  >
                     <circle cx="12" cy="12" r="9" />
                     <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
                   </svg>
@@ -489,14 +524,15 @@ const IncomingCalls = () => {
       </div>
       <FormProvider {...methods}>
         <form onSubmit={handleSubmit(onSubmit)} className="flex min-w-0 flex-col gap-4 p-4">
-          {/* `justify-between min-h-full` used to sit here so the Save button
+          <RequiredFieldsProvider schema={phoneSettingsSchema} context={{ schemaContext }}>
+            {/* `justify-between min-h-full` used to sit here so the Save button
               would land at the bottom of the viewport even when the page's
               own content was short - the same trick that, combined with
               CallRules' own fixed-height inner scroll box below, was making
               the button read as pinned to that box rather than to the actual
               end of the page. Plain flow now: the button is simply the last
               thing on the page, wherever that ends up being. */}
-          {/* What the switch reads from this page, as of the patch of 3 Sep
+            {/* What the switch reads from this page, as of the patch of 3 Sep
               2026 (proven by offline tests and by reading the running switch,
               not yet by a real call), for a call dialled straight to the
               person's extension:
@@ -532,16 +568,16 @@ const IncomingCalls = () => {
               the row order; "sequential" rings them one after another). The
               shared editor below carries no badge of its own, so what is live
               is stated here, first. */}
-          <div className="mcm-callsummary" role="status">
-            <span className="mcm-callsummary-l">What works today</span>
-            <p>
-              Live for direct calls: Do Not Disturb (set here or from your avatar menu), Forward
-              All, presence, ring time, device order, Caller ID, and after-ring to voicemail, an
-              extension, an outside number, a queue, a menu, or hang up.
-            </p>
-          </div>
-          <MyDeskPhones isAdmin={isAdmin} role={me?.user_info?.role} />
-          {/* Do Not Disturb. The person's own switch for `call_forwarding.dnd`,
+            <div className="mcm-callsummary" role="status">
+              <span className="mcm-callsummary-l">What works today</span>
+              <p>
+                Live for direct calls: Do Not Disturb (set here or from your avatar menu), Forward
+                All, presence, ring time, device order, Caller ID, and after-ring to voicemail, an
+                extension, an outside number, a queue, a menu, or hang up.
+              </p>
+            </div>
+            <MyDeskPhones isAdmin={isAdmin} role={me?.user_info?.role} />
+            {/* Do Not Disturb. The person's own switch for `call_forwarding.dnd`,
               saved immediately and confirmed by reading it back -
               never through update-status, which would move their queue rows
               to On Break. The shared CallRules editor below has no control for
@@ -549,53 +585,59 @@ const IncomingCalls = () => {
               which this switch drives), so the control lives here, above it,
               styled as one more rule. What it says is what the router does
               with a plain `true`: own voicemail, no ring, direct calls only. */}
-          <div className="mcm-rule">
-            <div className="mcm-rule-h">
-              <div className="mcm-rule-t">
-                <span className={`mcm-dot ${dndOn ? 'bad' : ''}`} />
-                <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
-                  Do Not Disturb
-                </label>
-                <span className={`mcm-rule-rank ${dndOn ? 'off' : ''}`}>
-                  {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
-                </span>
+            <div className="mcm-rule">
+              <div className="mcm-rule-h">
+                <div className="mcm-rule-t">
+                  <span className={`mcm-dot ${dndOn ? 'bad' : ''}`} />
+                  <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
+                    Do Not Disturb
+                  </label>
+                  <span className={`mcm-rule-rank ${dndOn ? 'off' : ''}`}>
+                    {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="doNotDisturb"
+                    className="cursor-pointer"
+                    checked={dndOn}
+                    disabled={isSavingDnd || isPendingUpdateMember || !userDetails}
+                    onCheckedChange={(checked) => saveDnd(checked === true)}
+                  />
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="doNotDisturb"
-                  className="cursor-pointer"
-                  checked={dndOn}
-                  disabled={isSavingDnd || isPendingUpdateMember || !userDetails}
-                  onCheckedChange={(checked) => saveDnd(checked === true)}
-                />
+              <div className="mcm-rule-b">
+                <p className="text-xs leading-relaxed text-gray-600">
+                  Saves immediately. When on, every call dialled straight to you goes to your
+                  voicemail without ringing any of your devices. Calls from a queue or a menu still
+                  reach you. If Forward All Calls is also on, that rule is checked first and wins.
+                  Setting Do not disturb from your avatar menu does the same thing and also shows
+                  colleagues you are unavailable.
+                </p>
               </div>
             </div>
-            <div className="mcm-rule-b">
-              <p className="text-xs leading-relaxed text-gray-600">
-                Saves immediately. When on, every call dialled straight to you goes to your voicemail without ringing
-                any of your devices. Calls from a queue or a menu still reach you. If Forward All Calls
-                is also on, that rule is checked first and wins. Setting Do not disturb from your
-                avatar menu does the same thing and also shows colleagues you are unavailable.
-              </p>
-            </div>
-          </div>
-          {/* CallRules normally scrolls inside its own fixed-height box
+            {/* CallRules normally scrolls inside its own fixed-height box
               (`customClass` default `h-[calc(100vh_-_17rem)]`) - its own
               little panel, independent of this page's scroll. Overridden to
               flow as plain content here, so it is part of the one scroll the
               rest of the page and the Save button are already in, not a
               second scrollbar of its own. */}
-          <CallRules customClass="!h-auto !overflow-visible" />
-          {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
+            <CallRules customClass="!h-auto !overflow-visible" />
+            {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
               bottom of the form instead of floating over it while scrolling,
               same fix as Preferences and Profile. The border/spacing
               `mcm-stickyfoot` used to supply is kept here directly so the
               button does not lose its separation from the content above. */}
-          <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-            <Button variant={'primary'} type="submit" disabled={isPendingUpdateMember || isSavingDnd}>
-              {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
-            </Button>
-          </div>
+            <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
+              <Button
+                variant={'primary'}
+                type="submit"
+                disabled={isPendingUpdateMember || isSavingDnd}
+              >
+                {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
+              </Button>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </FormProvider>
     </section>

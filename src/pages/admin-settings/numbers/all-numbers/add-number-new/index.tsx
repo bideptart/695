@@ -27,6 +27,7 @@ import Loader from '@/components/custom/loader';
 import { toast } from 'react-toastify';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { buildFaxBillingDetails } from '@/lib/fax-pricing';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
@@ -613,46 +614,48 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
           onSubmit={handleSubmit(onSubmit, onInvalid)}
           className="flex h-full min-h-0 w-full flex-col justify-between gap-3"
         >
-          <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 sm:pr-1">
-            {stepLookUp?.[currentStep]}
-          </div>
-          <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
-            <Button
-              onClick={() => {
-                if (currentStep === 1) {
-                  onCancel ? onCancel() : handleClose();
-                } else {
-                  setCurrentStep((prev) => prev - 1);
-                }
-              }}
-              variant="transparent"
-              type="button"
-              className="min-w-0 flex-1 px-3 sm:flex-none"
-            >
-              {currentStep === 1 ? 'Close' : 'Back'}
-            </Button>
-            <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
-              {currentStep !== steps?.length && (
-                <Button
-                  variant="outline"
-                  type="submit"
-                  disabled={isLoading}
-                  className="min-w-0 flex-1 px-3 sm:flex-none"
-                >
-                  {isLoading && <Loader variant="blue" />}Next
-                </Button>
-              )}
-              {currentStep === steps?.length && (
-                <Button
-                  variant="outline"
-                  className="min-w-0 flex-1 px-3 sm:min-w-32 sm:flex-none"
-                  onClick={() => setModalState(true)}
-                >
-                  Pay
-                </Button>
-              )}
+          <RequiredFieldsProvider schema={GETSCHEMA[currentStepRef.current as 1 | 2 | 3]}>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 sm:pr-1">
+              {stepLookUp?.[currentStep]}
             </div>
-          </div>
+            <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
+              <Button
+                onClick={() => {
+                  if (currentStep === 1) {
+                    onCancel ? onCancel() : handleClose();
+                  } else {
+                    setCurrentStep((prev) => prev - 1);
+                  }
+                }}
+                variant="transparent"
+                type="button"
+                className="min-w-0 flex-1 px-3 sm:flex-none"
+              >
+                {currentStep === 1 ? 'Close' : 'Back'}
+              </Button>
+              <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+                {currentStep !== steps?.length && (
+                  <Button
+                    variant="outline"
+                    type="submit"
+                    disabled={isLoading}
+                    className="min-w-0 flex-1 px-3 sm:flex-none"
+                  >
+                    {isLoading && <Loader variant="blue" />}Next
+                  </Button>
+                )}
+                {currentStep === steps?.length && (
+                  <Button
+                    variant="outline"
+                    className="min-w-0 flex-1 px-3 sm:min-w-32 sm:flex-none"
+                    onClick={() => setModalState(true)}
+                  >
+                    Pay
+                  </Button>
+                )}
+              </div>
+            </div>
+          </RequiredFieldsProvider>
         </form>
       </div>
       {modalState && (

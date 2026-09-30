@@ -37,6 +37,7 @@ import ErrorTooltip from '@/components/custom/error-tooltip';
 import { requiredString } from '@/lib/schema';
 import { useGetSite } from '@/hooks/common';
 import { dedupeMembers } from '@/lib/queue-members';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const baseValueSchema = yup.object({
   label: yup.string(),
@@ -221,8 +222,7 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
      catches that without needing to diff every field. */
   const openedWithMemberCount =
     dedupeMembers(
-      (typeof rowData?.members === 'string' ? parseJSON(rowData?.members) : rowData?.members) ||
-        [],
+      (typeof rowData?.members === 'string' ? parseJSON(rowData?.members) : rowData?.members) || [],
     )?.length || 0;
   const watchedMemberCount = (watch('members') || []).length;
   const hasUnsavedChanges = isDirty || watchedMemberCount !== openedWithMemberCount;
@@ -579,75 +579,81 @@ const NewDepartment = ({ rowData, setDrawerState, setTabData, onCancel, onDirtyC
             onSubmit={handleSubmit(onSubmit)}
             className="flex h-full min-h-0 w-full flex-col justify-between gap-4"
           >
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">{stepLookUp?.[currentStep]}</div>
-            <div className="border-t border-gray-200 pt-2 sm:pt-3">
-              <div className="hidden items-center justify-between gap-2 lg:flex">
-                <Button variant={'transparent'} type="button" onClick={() => (onCancel ? onCancel() : setDrawerState(false))}>
-                  Cancel
-                </Button>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant={'outline'}
-                    type="button"
-                    onClick={handlePrev}
-                    disabled={currentStep === TABS_ORDER[0]}
-                  >
-                    Prev
-                  </Button>
-                  {currentStep !== DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
-                    <Button variant={'outline'} type="button" onClick={handleNext}>
-                      Next
-                    </Button>
-                  )}
-                  {currentStep === DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
-                    <Button variant={'primary'} type="submit" disabled={isPending}>
-                      {isPending ? 'Submiting...' : 'Submit'}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              <div className="overflow-x-auto overflow-y-hidden pb-1 lg:hidden">
-                <div className="flex min-w-max items-center gap-2">
+            <RequiredFieldsProvider schema={validationSchema[currentStep]}>
+              <div className="min-h-0 flex-1 overflow-y-auto pr-1">{stepLookUp?.[currentStep]}</div>
+              <div className="border-t border-gray-200 pt-2 sm:pt-3">
+                <div className="hidden items-center justify-between gap-2 lg:flex">
                   <Button
                     variant={'transparent'}
                     type="button"
                     onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
-                    className="shrink-0"
                   >
                     Cancel
                   </Button>
-                  <Button
-                    variant={'outline'}
-                    type="button"
-                    onClick={handlePrev}
-                    disabled={currentStep === TABS_ORDER[0]}
-                    className="shrink-0"
-                  >
-                    Prev
-                  </Button>
-                  {currentStep !== DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                  <div className="flex items-center gap-2">
                     <Button
                       variant={'outline'}
                       type="button"
-                      onClick={handleNext}
-                      className="shrink-0"
+                      onClick={handlePrev}
+                      disabled={currentStep === TABS_ORDER[0]}
                     >
-                      Next
+                      Prev
                     </Button>
-                  )}
-                  {currentStep === DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                    {currentStep !== DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                      <Button variant={'outline'} type="button" onClick={handleNext}>
+                        Next
+                      </Button>
+                    )}
+                    {currentStep === DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                      <Button variant={'primary'} type="submit" disabled={isPending}>
+                        {isPending ? 'Submiting...' : 'Submit'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="overflow-x-auto overflow-y-hidden pb-1 lg:hidden">
+                  <div className="flex min-w-max items-center gap-2">
                     <Button
-                      variant={'primary'}
-                      type="submit"
-                      disabled={isPending}
+                      variant={'transparent'}
+                      type="button"
+                      onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
                       className="shrink-0"
                     >
-                      {isPending ? 'Submiting...' : 'Submit'}
+                      Cancel
                     </Button>
-                  )}
+                    <Button
+                      variant={'outline'}
+                      type="button"
+                      onClick={handlePrev}
+                      disabled={currentStep === TABS_ORDER[0]}
+                      className="shrink-0"
+                    >
+                      Prev
+                    </Button>
+                    {currentStep !== DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                      <Button
+                        variant={'outline'}
+                        type="button"
+                        onClick={handleNext}
+                        className="shrink-0"
+                      >
+                        Next
+                      </Button>
+                    )}
+                    {currentStep === DEPARTMENT_TAB_CONSTANT.GREETING_NOTIFICATION && (
+                      <Button
+                        variant={'primary'}
+                        type="submit"
+                        disabled={isPending}
+                        className="shrink-0"
+                      >
+                        {isPending ? 'Submiting...' : 'Submit'}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            </RequiredFieldsProvider>
           </form>
         </FormProvider>
       </div>
