@@ -1,107 +1,115 @@
-import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogDescription } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { validateMeet } from '@/services/api';
-import { useMutation } from '@tanstack/react-query';
-import { handleAlert } from '@/lib/utils';
-import { getApiErrorMessage } from '../lib/list-feedback';
-import { CloseIcon } from '@/assets/icons';
 import { useState } from 'react';
-import Loader from '@/components/custom/loader';
+import { useMutation } from '@tanstack/react-query';
+import { validateMeet } from '@/services/api';
+import { getApiErrorMessage } from '../lib/list-feedback';
+import { HubModal } from '../hub/primitives';
+import { openMeeting } from '../hub/meeting-utils';
+import '@/styles/video-redesign.css';
+import '../hub/hub.css';
+
 interface IJoinMeeting {
   modalState: boolean;
   setModalState: (state: boolean) => void;
   formInstance?: any;
 }
-const JoinMeetingModal = ({ modalState, setModalState }: IJoinMeeting) => {
-  const [localValue, setLocalValue] = useState('');
 
-  const { mutate: mutateValidateMeet, isPending } = useMutation({
+/** Accepts a bare meeting ID or a pasted meeting link (…/video-meet?meetCode=ID). */
+export const parseMeetingInput = (raw: string): string | null => {
+  const value = raw.trim();
+  if (!value) return null;
+  const fromQuery = value.match(/[?&]meetCode=([^&#\s]+)/i);
+  if (fromQuery) return decodeURIComponent(fromQuery[1]);
+  if (/^https?:\/\//i.test(value) || value.includes('/')) {
+    try {
+      const url = new URL(value.includes('://') ? value : `https://${value}`);
+      const code = url.searchParams.get('meetCode') || url.pathname.split('/').filter(Boolean).pop();
+      return code && /^[\w-]{3,120}$/.test(code) ? code : null;
+    } catch {
+      return null;
+    }
+  }
+  return /^[\w-]{3,120}$/.test(value) ? value : null;
+};
+
+/** Prototype "Join Meeting" modal (step 1). The password step happens in the meeting itself. */
+const JoinMeetingModal = ({ modalState, setModalState }: IJoinMeeting) => {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+
+  const { mutate, isPending } = useMutation({
     mutationFn: validateMeet,
     mutationKey: ['validateMeeting'],
-    onSuccess: async (data: any) => {
+    onSuccess: (data: any) => {
       const { meetingId } = data?.data?.data?.result || {};
       if (!meetingId) {
-        handleAlert({ text: "That meeting couldn't be found. Check the ID and try again.", type: 'error' });
+        setError('No meeting with that ID or link is available to you.');
         return;
       }
-      window.open(`/video-meet?meetCode=${meetingId}`);
+      openMeeting(meetingId);
       setModalState(false);
     },
-    onError: (error: any) => {
-      // Only ever navigate to a meeting the server has confirmed. A 500, an
-      // auth error, or a dropped connection is not a reason to open a call
-      // with unvalidated input.
-      handleAlert({
-        text: getApiErrorMessage(error, "That meeting couldn't be found. Check the ID and try again."),
-        type: 'error',
-      });
-    },
+    // Only ever open a meeting the server has confirmed.
+    onError: (err: any) =>
+      setError(getApiErrorMessage(err, 'No meeting with that ID or link is available to you.')),
   });
 
-  const handleJoinMeet = () => {
-    if (!localValue.trim()) return;
-    mutateValidateMeet({ meetingId: localValue.trim() });
+  const submit = () => {
+    if (!value.trim()) return setError('Please enter a meeting ID or link.');
+    const id = parseMeetingInput(value);
+    if (!id) return setError("That doesn't look like a valid meeting ID or link.");
+    setError('');
+    mutate({ meetingId: id });
   };
-  return (
-    <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent
-        className="mcm-video-area vm-modal vm-join-modal sm:w-1/2 md:w-1/4 p-3 max-h-[99%] overflow-y-auto"
-        showCloseButton={false}
-      >
-        <div className="vm-modal-head flex flex-col gap-1.5  text-900/80 ">
-          <div className="vm-modal-title font-semibold truncate text-md flex items-center justify-between">
-            Join A Meeting
-            <div
-              onClick={() => setModalState(false)}
-              className="vm-modal-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-            >
-              <CloseIcon className="w-3 h-3" />
-            </div>
-          </div>
-        </div>
 
-        <DialogDescription>
-          <div className="vm-join-body flex flex-col bg-white">
-            <div className="flex flex-col gap-4">
-              <Input
-                className="vm-input"
-                placeholder="Enter meeting ID"
-                value={localValue}
-                onChange={(e) => setLocalValue(e.target.value)}
-                maxLength={120}
-              />
-              {/* <Input
-                label={'Meeting ID'}
-                {...register('meeting_id')}
-                placeholder="Enter meeting ID"
-                // value={watch('meeting_id')}
-                // onChange={(e) => setValue('meeting_id', e.target.value, { shouldValidate: true })}
-              /> */}
-            </div>
-          </div>
-        </DialogDescription>
-        <div className="vm-modal-foot flex justify-end gap-2 w-full">
-          <Button
-            variant={'transparent'}
-            className="vm-btn vm-btn-ghost"
-            onClick={() => setModalState(false)}
-            type="button"
-          >
+  return (
+    <HubModal
+      open={modalState}
+      onOpenChange={(open) => !isPending && setModalState(open)}
+      title="Join Meeting"
+      size="sm"
+      footer={
+        <>
+          <button type="button" className="vmx-btn vmx-btn-outline" onClick={() => setModalState(false)}>
             Cancel
-          </Button>
-          <Button
-            variant={'primary'}
-            className="vm-btn vm-btn-primary"
-            type="submit"
-            onClick={handleJoinMeet}
-            disabled={isPending || localValue == ''}
-          >
-            {isPending && <Loader variant="blue" />} Join
-          </Button>
+          </button>
+          <button type="submit" form="vmx-join-form" className="vmx-btn vmx-btn-primary" disabled={isPending}>
+            {isPending ? 'Checking…' : 'Join Meeting'}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="vmx-join-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <div className="vmx-form-group">
+          <label className="vmx-label" htmlFor="vmx-join-input">
+            Meeting ID or meeting link
+          </label>
+          <input
+            id="vmx-join-input"
+            className="vmx-input"
+            placeholder="e.g. 123-456-789 or a meeting link"
+            value={value}
+            maxLength={500}
+            data-autofocus
+            aria-invalid={!!error}
+            aria-describedby={error ? 'vmx-join-error' : undefined}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError('');
+            }}
+          />
+          <span className="vmx-field-error" id="vmx-join-error" role={error ? 'alert' : undefined}>
+            {error}
+          </span>
         </div>
-      </DialogContent>
-    </Dialog>
+      </form>
+    </HubModal>
   );
 };
 

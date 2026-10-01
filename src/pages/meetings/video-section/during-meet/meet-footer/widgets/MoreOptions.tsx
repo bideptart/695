@@ -1,22 +1,28 @@
 import { useJitsi } from '@/hooks/use-jitsi';
 import { handleAlert } from '@/lib/utils';
 import {
-  Brush,
-  Check,
+  Captions,
+  ChevronRight,
+  CircleDot,
   Copy,
-  ImageIcon,
-  LucideUserPlus,
-  Subtitles,
+  Fullscreen,
   Gauge,
+  Hand,
+  Image as ImageIcon,
+  Info,
   Lock,
-  MonitorOff,
-  MonitorUp,
-  Unlock,
-  User,
-  UserX,
-  View,
+  Mic,
+  PenLine,
+  SlidersHorizontal,
+  UserLock,
+  UserPlus,
+  EyeOff,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useState, type ReactNode } from 'react';
+import { useRoom } from '../../room-context';
+import { LiveSwitch } from '../../room-ui';
+import { normalizeParticipantId } from '../../room-utils';
+import EmojiReaction from './EmojiReaction';
 
 const videoQualityOptions: Array<{
   label: string;
@@ -35,27 +41,43 @@ const subtitleLanguageOptions: Array<{ label: string; value: 'en' | 'hi' | 'es' 
   { label: 'Spanish', value: 'es' },
 ];
 
-const MoreOptions = ({
-  setViewType,
-  viewType,
-  setShowVirtualModal,
-  setWidgetType,
-  apiMeetingData,
-  meetState,
+const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
+  <div className={`live-more-card ${className}`}>{children}</div>
+);
+
+const RowButton = ({
+  icon,
+  title,
+  desc,
+  onClick,
+  disabled = false,
 }: {
-  setViewType: any;
-  viewType: string;
-  setShowVirtualModal: any;
-  setWidgetType: any;
-  apiMeetingData: any;
-  meetState: any;
-}) => {
+  icon: ReactNode;
+  title: string;
+  desc: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) => (
+  <button type="button" className="live-row-btn" onClick={onClick} disabled={disabled}>
+    <span className="live-more-icon">{icon}</span>
+    <span className="live-row-text">
+      <span className="live-more-title">{title}</span>
+      <span className="live-desc">{desc}</span>
+    </span>
+    <ChevronRight className="live-muted h-4 w-4 shrink-0" />
+  </button>
+);
+
+/*
+ * "More options" side-panel content (prototype #liveMoreMenu), grouped as
+ * Meeting / Audio / Video / Accessibility. Everything here is wired to the
+ * Jitsi context; prototype-only cards (Q&A, Notes & Coach, participant
+ * permission toggles, demo controls) have no backend and are left out.
+ */
+const MoreOptions = () => {
   const {
-    isHost,
     localVideoTrack,
     isLocalVideoMuted,
-    handlePresentatingView,
-    currentActiveScreenShareId,
     handleWhiteBoard,
     whiteBoardState,
     userID,
@@ -70,397 +92,452 @@ const MoreOptions = ({
     toggleRoomLock,
     isScreenShareRestricted,
     toggleScreenShareRestriction,
-    clearPresentationFocus,
     videoQualityPreference,
     setVideoQualityPreference,
     isScreenShareEnabled,
+    currentActiveScreenShareId,
+    remoteTracks,
     participantsListing,
+    devices,
+    micDeviceId,
+    speakerDeviceId,
+    setMicDeviceId,
+    setSpeakerDeviceId,
+    updateLocalAudioTrack,
   } = useJitsi();
+  const {
+    access,
+    canInvite,
+    canModerate,
+    canRecord,
+    canMeetingSettings,
+    setInvite,
+    setDialog,
+    setViewType,
+    copy,
+    meetingLink,
+    toggleFullscreen,
+    isFullscreen,
+    confirm,
+    recording,
+  } = useRoom();
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [captionLanguage, setCaptionLanguage] = useState<'en' | 'hi' | 'es'>(
+    (subtitleLanguage as 'en' | 'hi' | 'es') || 'en',
+  );
 
+  /* Whiteboard rules from the old More menu: only its starter can close it,
+     and it cannot open while someone shares a screen. */
   const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
-  const videoFeatures = apiMeetingData?.videoFeatures || {};
-  const videoAccess = videoFeatures?.access || {};
-  const canInviteParticipants = Boolean(isHost && videoAccess?.TEAM_INVITE);
-  const canUseTranscription = Boolean(videoAccess?.TRANSCRIPTION);
-  const canUseWhiteboard = Boolean(videoFeatures?.IS_SHOW);
-  const whiteboardStarterName = whiteBoardState?.startedByName || 'Another participant';
-  const normalizeParticipantId = (value: string = '') => value?.split('/')?.pop() || '';
   const isWhiteboardOwner =
     normalizeParticipantId(whiteBoardState?.startedBy || '') ===
     normalizeParticipantId(userID || '');
-  const meetingLink = `${window.location.origin}/video-meet?meetCode=${meetState?.meetUniqueKey || ''}`;
-
-  const actionClass =
-    'w-full rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors px-3 py-2.5 flex items-center justify-between text-left cursor-pointer';
-  const labelClass = 'text-sm font-medium text-gray-900';
-  const descClass = 'text-xs text-gray-500';
-  const isPresentationModeSelected =
-    viewType === 'presentation' || viewType === 'whiteboard' || Boolean(currentActiveScreenShareId);
-
-  const copyText = (text: string, successText: string) => {
-    if (!text) return;
-    navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        handleAlert({ text: successText, type: 'success' });
-        setWidgetType('');
-      })
-      .catch(() => {
-        handleAlert({ text: 'Failed to copy', type: 'error' });
-        setWidgetType('');
-      });
-  };
-
-  const isAnyoneSharingScreen = isScreenShareEnabled || !!currentActiveScreenShareId;
-  const screenSharingParticipant = participantsListing?.find(
-    (p: any) => p?._id === currentActiveScreenShareId,
-  );
+  const remoteDesktop = currentActiveScreenShareId
+    ? remoteTracks?.[currentActiveScreenShareId]?.desktop
+    : null;
+  const isAnyoneSharingScreen =
+    isScreenShareEnabled || Boolean(remoteDesktop && !remoteDesktop?.muted);
   const screenSharingName = isScreenShareEnabled
     ? 'You are'
-    : `${screenSharingParticipant?._displayName || 'Another participant'} is`;
-
+    : `${participantsListing?.find((p: any) => p?._id === currentActiveScreenShareId)?._displayName || 'Another participant'} is`;
   const isWhiteboardDisabled =
     (isWhiteboardActive && !isWhiteboardOwner) || (!isWhiteboardActive && isAnyoneSharingScreen);
 
+  const toggleWhiteboard = () => {
+    if (isWhiteboardActive && !isWhiteboardOwner) {
+      setViewType('whiteboard');
+      return;
+    }
+    if (isWhiteboardDisabled) return;
+    handleWhiteBoard({
+      isWhiteBoardopen: !isWhiteboardActive,
+      startedBy: userID,
+      startedByName: userName,
+    });
+    setViewType(isWhiteboardActive ? 'grid' : 'whiteboard');
+  };
+
+  const openEffects = () => {
+    if (!localVideoTrack?.stream || isLocalVideoMuted) {
+      handleAlert({ type: 'error', text: 'Please turn on your camera' });
+      return;
+    }
+    setDialog('effects');
+  };
+
+  const onLockChange = (next: boolean) => {
+    if (!next) {
+      void toggleRoomLock();
+      return;
+    }
+    confirm({
+      title: 'Lock this meeting?',
+      text: 'No one else will be able to join, including people waiting in the lobby.',
+      confirmLabel: 'Lock meeting',
+      onConfirm: () => toggleRoomLock(),
+    });
+  };
+
+  const micOptions = (devices?.micDevices || []).map((d: any) => ({
+    id: d.deviceId,
+    label: d.label || 'Unknown Microphone',
+  }));
+  const speakerOptions = (devices?.speakerDevices || []).map((d: any) => ({
+    id: d.deviceId,
+    label: d.label || 'Unknown Speaker',
+  }));
+
   return (
-    <div className="absolute bottom-20 right-0 w-[340px] rounded-2xl border border-gray-200 bg-white shadow-xl z-[1000] overflow-visible">
-      <div className="px-4 py-3 border-b border-gray-100">
-        <h6 className="text-sm font-semibold text-gray-900">More Actions</h6>
-        <p className="text-xs text-gray-500 mt-0.5">Meeting tools and view controls</p>
-      </div>
-
-      <div className="p-3 pt-2 max-h-[430px] overflow-y-auto">
-        <div className="space-y-2">
-          {canInviteParticipants ? (
-            <div className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-lg bg-sky-100 flex items-center justify-center">
-                    <LucideUserPlus className="w-4 h-4 text-sky-700" />
-                  </span>
-                  <div>
-                    <p className={labelClass}>Invite participants</p>
-                    <p className={descClass}>Add more users to this meeting</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center cursor-pointer"
-                  onClick={() => copyText(meetingLink, 'Meeting link copied')}
-                  title="Copy meeting link"
-                >
-                  <Copy className="w-4 h-4 text-gray-700" />
-                </button>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setWidgetType((prev: string) =>
-                      prev === 'invite_members_direct' ? '' : 'invite_members_direct',
-                    )
-                  }
-                >
-                  Invite Members
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setWidgetType((prev: string) =>
-                      prev === 'invite_others_direct' ? '' : 'invite_others_direct',
-                    )
-                  }
-                >
-                  Invite Others
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {canUseTranscription ? (
-            <div className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5">
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center">
-                  <Subtitles className="w-4 h-4 text-indigo-700" />
-                </span>
-                <div>
-                  <p className={labelClass}>Transcription language</p>
-                  <p className={descClass}>
-                    {isUserSubtitlesOn
-                      ? `On • ${subtitleLanguage?.toUpperCase() || 'EN'}`
-                      : 'Off • Select any language to start'}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-2 flex items-center gap-1">
-                {subtitleLanguageOptions.map((language) => {
-                  const isActive = subtitleLanguage === language.value && isUserSubtitlesOn;
-                  return (
-                    <button
-                      key={language.value}
-                      type="button"
-                      className={`px-2.5 py-1.5 rounded-md border text-xs inline-flex items-center gap-1 ${
-                        isActive
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                          : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                      } cursor-pointer`}
-                      onClick={() => {
-                        enableSubtitles(language.value);
-                        setWidgetType('');
-                      }}
-                    >
-                      {language.label}
-                      {isActive ? <Check className="w-3.5 h-3.5" /> : null}
-                    </button>
-                  );
-                })}
-                {isUserSubtitlesOn ? (
-                  <button
-                    type="button"
-                    className="px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-600 text-xs hover:bg-red-100 cursor-pointer"
-                    onClick={() => {
-                      disableSubtitles();
-                      setWidgetType('');
-                    }}
-                  >
-                    Turn Off
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          {canUseWhiteboard ? (
+    <div className="live-more-scroll">
+      <Card className="live-xs-only-block">
+        <div className="live-more-title">Quick controls</div>
+        <EmojiReaction showRaiseHand={false} />
+        <div className="live-quick-row">
+          {access.RAISE_HAND ? <QuickHand /> : null}
+          <button type="button" className="live-mini-btn" onClick={() => setDialog('info')}>
+            <Info className="h-3.5 w-3.5" />
+            Info
+          </button>
+          {canRecord ? (
             <button
               type="button"
-              className={`${actionClass} ${isWhiteboardDisabled ? 'opacity-70 cursor-not-allowed' : ''}`}
-              disabled={isWhiteboardDisabled}
-              style={{
-                cursor: isWhiteboardDisabled ? 'not-allowed' : 'pointer',
-              }}
-              onClick={() => {
-                if (isWhiteboardDisabled) return;
-                handleWhiteBoard({
-                  isWhiteBoardopen: !isWhiteboardActive,
-                  startedBy: userID,
-                  startedByName: userName,
-                });
-                setViewType((prev: any) => (prev === 'whiteboard' ? 'grid' : 'whiteboard'));
-                setWidgetType('');
-              }}
+              className="live-mini-btn"
+              disabled={recording.recordingLoader}
+              onClick={() =>
+                recording.isActiveRecording
+                  ? confirm({
+                      title: 'Stop recording?',
+                      text: 'The recording will be saved to this meeting.',
+                      confirmLabel: 'Stop recording',
+                      danger: true,
+                      onConfirm: () => recording.handleRecordingToggle(),
+                    })
+                  : recording.handleRecordingToggle()
+              }
             >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
-                  <Brush className="w-4 h-4 text-emerald-700" />
-                </span>
-                <div>
-                  <p className={labelClass}>
-                    {isWhiteboardActive
-                      ? isWhiteboardOwner
-                        ? 'Stop whiteboard'
-                        : 'Whiteboard active'
-                      : 'Start whiteboard'}
-                  </p>
-                  <p className={descClass}>
-                    {isWhiteboardActive
-                      ? isWhiteboardOwner
-                        ? 'Switch off shared whiteboard'
-                        : `${whiteboardStarterName} is sharing whiteboard`
-                      : isAnyoneSharingScreen
-                        ? `${screenSharingName} sharing screen`
-                        : 'Open collaborative whiteboard'}
-                  </p>
-                </div>
-              </div>
+              <CircleDot className="h-3.5 w-3.5" />
+              {recording.isActiveRecording ? 'Stop recording' : 'Start recording'}
             </button>
           ) : null}
+        </div>
+      </Card>
 
-          <button
-            type="button"
-            className={actionClass}
-            onClick={() => {
-              handlePresentatingView();
-              if (isPresentationModeSelected) {
-                // Leaving the big view must also drop the click-focus, or the
-                // person who was enlarged is filtered out of the gallery.
-                clearPresentationFocus();
-                setViewType('grid');
-              } else {
-                setViewType('presentation');
-              }
-              setWidgetType('');
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center">
-                <View className="w-4 h-4 text-amber-700" />
-              </span>
-              <div>
-                <p className={labelClass}>
-                  {isPresentationModeSelected ? 'Exit presentation mode' : 'Presentation mode'}
-                </p>
-                <p className={descClass}>Focus on one tile or shared content</p>
-              </div>
-            </div>
-          </button>
+      <h3 className="live-dlg-h live-more-sec">Meeting</h3>
+      <Card>
+        <div className="live-perm-row">
+          <RowButton
+            icon={<Info className="h-4 w-4" />}
+            title="Meeting information"
+            desc="Meeting ID, link and duration"
+            onClick={() => setDialog('info')}
+          />
+        </div>
+        <div className="live-perm-row">
+          <RowButton
+            icon={<Fullscreen className="h-4 w-4" />}
+            title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            desc="Fill your screen with the meeting"
+            onClick={toggleFullscreen}
+          />
+        </div>
+      </Card>
 
-          <button
-            type="button"
-            className={actionClass}
-            onClick={() => {
-              toggleSelfView();
-              setWidgetType('');
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-sky-100 flex items-center justify-center">
-                {isSelfViewHidden ? (
-                  <User className="w-4 h-4 text-sky-700" />
-                ) : (
-                  <UserX className="w-4 h-4 text-sky-700" />
-                )}
-              </span>
-              <div>
-                <p className={labelClass}>
-                  {isSelfViewHidden ? 'Show my tile' : 'Hide my tile'}
-                </p>
-                <p className={descClass}>
-                  {isSelfViewHidden
-                    ? 'Put your own video back in the gallery'
-                    : 'Remove your own video from the gallery. Others still see you.'}
-                </p>
-              </div>
-            </div>
-          </button>
-
-          <div className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left">
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center">
-                <Gauge className="w-4 h-4 text-violet-700" />
-              </span>
-              <div>
-                <p className={labelClass}>Video quality</p>
-                <p className={descClass}>
-                  {videoQualityPreference === 'auto'
-                    ? 'Automatic — drops as the meeting grows'
-                    : `Fixed at ${videoQualityOptions.find((o) => o.value === videoQualityPreference)?.hint || ''}`}
-                </p>
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5 pl-11">
-              {videoQualityOptions.map((option) => {
-                const isActive = videoQualityPreference === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    title={option.hint}
-                    className={`rounded-md border px-2 py-1 text-xs ${
-                      isActive
-                        ? 'border-violet-300 bg-violet-50 text-violet-700 font-medium'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                    onClick={() => setVideoQualityPreference(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+      {canInvite ? (
+        <Card>
+          <div className="live-card-head">
+            <span className="live-more-icon">
+              <UserPlus className="h-4 w-4" />
+            </span>
+            <div className="live-row-text">
+              <div className="live-more-title">Invite participants</div>
+              <div className="live-desc">Add more users to this meeting</div>
             </div>
           </div>
+          <div className="live-card-actions">
+            <button
+              type="button"
+              className="live-mini-btn live-mini-primary"
+              onClick={() => setInvite('members')}
+            >
+              Invite Members
+            </button>
+            <button
+              type="button"
+              className="live-mini-btn live-mini-primary"
+              onClick={() => setInvite('others')}
+            >
+              Invite Others
+            </button>
+            <button
+              type="button"
+              className="live-mini-btn"
+              onClick={() => copy(meetingLink, 'Meeting link copied')}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy meeting link
+            </button>
+          </div>
+        </Card>
+      ) : null}
 
-          {isHost && (
-            <>
-              <button
-                type="button"
-                className={actionClass}
-                onClick={() => {
-                  toggleRoomLock();
-                  setWidgetType('');
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center">
-                    {isRoomLocked ? (
-                      <Unlock className="w-4 h-4 text-rose-700" />
-                    ) : (
-                      <Lock className="w-4 h-4 text-rose-700" />
-                    )}
-                  </span>
-                  <div>
-                    <p className={labelClass}>{isRoomLocked ? 'Unlock meeting' : 'Lock meeting'}</p>
-                    <p className={descClass}>
-                      {isRoomLocked
-                        ? 'Let people join this meeting again'
-                        : 'Stop anyone else from joining, including the lobby'}
-                    </p>
-                  </div>
-                </div>
-              </button>
+      {access.WHITEBOARD ? (
+        <Card>
+          <RowButton
+            icon={<PenLine className="h-4 w-4" />}
+            title={
+              isWhiteboardActive
+                ? isWhiteboardOwner
+                  ? 'Stop whiteboard'
+                  : 'Open whiteboard'
+                : 'Start whiteboard'
+            }
+            desc={
+              isWhiteboardActive
+                ? isWhiteboardOwner
+                  ? 'Switch off the shared whiteboard'
+                  : `${whiteBoardState?.startedByName || 'Another participant'} is sharing a whiteboard`
+                : isAnyoneSharingScreen
+                  ? `${screenSharingName} sharing a screen`
+                  : 'Open collaborative whiteboard'
+            }
+            disabled={!isWhiteboardActive && isAnyoneSharingScreen}
+            onClick={toggleWhiteboard}
+          />
+        </Card>
+      ) : null}
 
-              <button
-                type="button"
-                className={actionClass}
-                onClick={() => {
-                  toggleScreenShareRestriction();
-                  setWidgetType('');
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-lg bg-teal-100 flex items-center justify-center">
-                    {isScreenShareRestricted ? (
-                      <MonitorUp className="w-4 h-4 text-teal-700" />
-                    ) : (
-                      <MonitorOff className="w-4 h-4 text-teal-700" />
-                    )}
-                  </span>
-                  <div>
-                    <p className={labelClass}>
-                      {isScreenShareRestricted ? 'Let anyone share' : 'Only I can share'}
-                    </p>
-                    <p className={descClass}>
-                      {isScreenShareRestricted
-                        ? 'Give screen sharing back to every participant'
-                        : 'Stop participants from sharing their screen'}
-                    </p>
-                  </div>
-                </div>
-              </button>
-            </>
-          )}
-
+      <Card>
+        <div className="live-card-head">
+          <span className="live-more-icon">
+            <EyeOff className="h-4 w-4" />
+          </span>
+          <div className="live-row-text">
+            <div className="live-more-title">
+              {isSelfViewHidden ? 'Show my tile' : 'Hide my tile'}
+            </div>
+            <div className="live-desc">
+              Remove your own video from the gallery. Others still see you.
+            </div>
+          </div>
           <button
             type="button"
-            className={actionClass}
-            onClick={() => {
-              if (!localVideoTrack?.stream || isLocalVideoMuted) {
-                handleAlert({ type: 'error', text: 'Please turn on your camera' });
-                setWidgetType('');
-                return;
-              }
-              setShowVirtualModal(true);
-              setWidgetType('');
-            }}
+            className="live-mini-btn"
+            aria-pressed={Boolean(isSelfViewHidden)}
+            onClick={() => toggleSelfView()}
           >
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-lg bg-fuchsia-100 flex items-center justify-center">
-                <ImageIcon className="w-4 h-4 text-fuchsia-700" />
-              </span>
-              <div>
-                <p className={labelClass}>Background & effects</p>
-                <p className={descClass}>Customize blur and virtual backgrounds</p>
-              </div>
-            </div>
+            {isSelfViewHidden ? 'Show' : 'Hide'}
           </button>
         </div>
-      </div>
+      </Card>
 
-      <div className="absolute polygon w-5 h-5 bg-white bottom-[-10px] right-4" />
+      {canModerate ? (
+        <>
+          <Card>
+            <div className="live-card-head">
+              <span className="live-more-icon live-more-icon-warn">
+                <Lock className="h-4 w-4" />
+              </span>
+              <div className="live-row-text">
+                <label className="live-more-title" htmlFor="liveLockSwitch">
+                  Lock meeting
+                </label>
+                <div className="live-desc">Stop anyone else from joining, including the lobby</div>
+              </div>
+              <LiveSwitch
+                id="liveLockSwitch"
+                label="Lock meeting"
+                checked={Boolean(isRoomLocked)}
+                onChange={onLockChange}
+              />
+            </div>
+          </Card>
+          <Card>
+            <div className="live-card-head">
+              <span className="live-more-icon">
+                <UserLock className="h-4 w-4" />
+              </span>
+              <div className="live-row-text">
+                <label className="live-more-title" htmlFor="liveOnlyShareSwitch">
+                  Only I can share
+                </label>
+                <div className="live-desc">Stop participants from sharing their screen</div>
+              </div>
+              <LiveSwitch
+                id="liveOnlyShareSwitch"
+                label="Only I can share"
+                checked={Boolean(isScreenShareRestricted)}
+                onChange={() => toggleScreenShareRestriction()}
+              />
+            </div>
+          </Card>
+        </>
+      ) : null}
+
+      {canMeetingSettings ? (
+        <Card>
+          <RowButton
+            icon={<SlidersHorizontal className="h-4 w-4" />}
+            title="Meeting settings"
+            desc="Meeting ID, link, host and duration"
+            onClick={() => setDialog('info')}
+          />
+        </Card>
+      ) : null}
+
+      <h3 className="live-dlg-h live-more-sec">Audio</h3>
+      <Card>
+        <RowButton
+          icon={<Mic className="h-4 w-4" />}
+          title="Audio settings"
+          desc="Choose your microphone and speaker"
+          onClick={() => setAudioOpen((v) => !v)}
+        />
+        {audioOpen ? (
+          <div className="live-audio-settings">
+            <label className="live-field">
+              <span className="live-desc">Microphone</span>
+              <select
+                className="live-select"
+                value={micDeviceId || ''}
+                onChange={(e) => {
+                  setMicDeviceId(e.target.value);
+                  updateLocalAudioTrack(e.target.value);
+                }}
+              >
+                {micOptions.length ? (
+                  micOptions.map((o: any) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">No microphone found</option>
+                )}
+              </select>
+            </label>
+            <label className="live-field">
+              <span className="live-desc">Speaker</span>
+              <select
+                className="live-select"
+                value={speakerDeviceId || ''}
+                onChange={(e) => setSpeakerDeviceId(e.target.value)}
+              >
+                {speakerOptions.length ? (
+                  speakerOptions.map((o: any) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">No speakers found</option>
+                )}
+              </select>
+            </label>
+          </div>
+        ) : null}
+      </Card>
+
+      <h3 className="live-dlg-h live-more-sec">Video</h3>
+      <Card>
+        <RowButton
+          icon={<ImageIcon className="h-4 w-4" />}
+          title="Background & effects"
+          desc="Blur or replace your background"
+          onClick={openEffects}
+        />
+      </Card>
+      <Card>
+        <div className="live-card-head">
+          <span className="live-more-icon">
+            <Gauge className="h-4 w-4" />
+          </span>
+          <div className="live-row-text">
+            <div className="live-more-title">Video quality</div>
+            <div className="live-desc">
+              {videoQualityPreference === 'auto'
+                ? 'Automatic — drops as the meeting grows'
+                : `Fixed at ${videoQualityOptions.find((o) => o.value === videoQualityPreference)?.hint || ''}`}
+            </div>
+          </div>
+        </div>
+        <div className="live-seg live-seg-purple" role="group" aria-label="Video quality">
+          {videoQualityOptions.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              title={option.hint}
+              aria-pressed={videoQualityPreference === option.value}
+              className={videoQualityPreference === option.value ? 'active' : ''}
+              onClick={() => setVideoQualityPreference(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      {access.TRANSCRIPTION ? (
+        <>
+          <h3 className="live-dlg-h live-more-sec">Accessibility</h3>
+          <Card>
+            <div className="live-card-head">
+              <span className="live-more-icon">
+                <Captions className="h-4 w-4" />
+              </span>
+              <div className="live-row-text">
+                <label className="live-more-title" htmlFor="liveCaptionsSwitch">
+                  Captions
+                </label>
+                <div className="live-desc">
+                  {isUserSubtitlesOn
+                    ? `On · ${String(subtitleLanguage || 'en').toUpperCase()}`
+                    : 'Show live captions over the video'}
+                </div>
+              </div>
+              <LiveSwitch
+                id="liveCaptionsSwitch"
+                label="Captions"
+                checked={Boolean(isUserSubtitlesOn)}
+                onChange={(next) => (next ? enableSubtitles(captionLanguage) : disableSubtitles())}
+              />
+            </div>
+            <label className="live-field live-field-row">
+              <span className="live-desc">Caption language</span>
+              <select
+                className="live-select"
+                value={captionLanguage}
+                onChange={(e) => {
+                  const next = e.target.value as 'en' | 'hi' | 'es';
+                  setCaptionLanguage(next);
+                  if (isUserSubtitlesOn) enableSubtitles(next);
+                }}
+              >
+                {subtitleLanguageOptions.map((language) => (
+                  <option key={language.value} value={language.value}>
+                    {language.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </Card>
+        </>
+      ) : null}
     </div>
+  );
+};
+
+const QuickHand = () => {
+  const { isHandRaised, sendHandRaisedEvent } = useJitsi();
+  return (
+    <button
+      type="button"
+      className={`live-mini-btn${isHandRaised ? ' on' : ''}`}
+      aria-pressed={Boolean(isHandRaised)}
+      onClick={() => sendHandRaisedEvent()}
+    >
+      <Hand className="h-3.5 w-3.5" />
+      {isHandRaised ? 'Lower hand' : 'Raise hand'}
+    </button>
   );
 };
 

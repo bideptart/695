@@ -127,6 +127,10 @@ const UpcomingMeetings = lazy(() => import('@/pages/video-meetings/upcoming-meet
 const PastMeetings = lazy(() => import('@/pages/video-meetings/past-meetings'));
 const AllRecording = lazy(() => import('@/pages/video-meetings/recordings/all-recording'));
 const MyRecording = lazy(() => import('@/pages/video-meetings/recordings/my-recording'));
+const VideoDashboardPage = lazy(() => import('@/pages/video-meetings/pages/dashboard'));
+const VideoDirectoryPage = lazy(() => import('@/pages/video-meetings/pages/directory'));
+const VideoAnalyticsPage = lazy(() => import('@/pages/video-meetings/pages/analytics'));
+const VideoSettingsPage = lazy(() => import('@/pages/video-meetings/pages/settings'));
 const CallQueues = lazy(() => import('@/pages/admin-settings/phone-systems/call-queue'));
 const SkillsPage = lazy(() => import('@/pages/admin-settings/phone-systems/skills'));
 const CoachingTeamsPage = lazy(() => import('@/pages/admin-settings/phone-systems/coaching-teams'));
@@ -616,6 +620,54 @@ export const router = createBrowserRouter([
           {
             path: 'past-meetings',
             element: <PastMeetings />,
+          },
+          {
+            path: 'dashboard',
+            element: (
+              <ProtectedRoute
+                element={<VideoDashboardPage />}
+                guard={{
+                  feature: 'video.IS_SHOW',
+                  permission: 'video.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'directory',
+            element: (
+              <ProtectedRoute
+                element={<VideoDirectoryPage />}
+                guard={{
+                  feature: 'video.IS_SHOW',
+                  permission: 'video.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'analytics',
+            element: (
+              <ProtectedRoute
+                element={<VideoAnalyticsPage />}
+                guard={{
+                  feature: 'video.IS_SHOW',
+                  permission: 'video.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'settings',
+            element: (
+              <ProtectedRoute
+                element={<VideoSettingsPage />}
+                guard={{
+                  feature: 'video.IS_SHOW',
+                  permission: 'video.action.view',
+                }}
+              />
+            ),
           },
           {
             path: 'recordings',

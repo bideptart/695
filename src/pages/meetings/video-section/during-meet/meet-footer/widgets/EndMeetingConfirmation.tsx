@@ -1,72 +1,35 @@
-import { CloseIcon } from '@/assets/icons';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription } from '@/components/ui/dialog';
 import { useJitsi } from '@/hooks/use-jitsi';
-import { useMeetingSessionId } from '@/hooks/use-meeting-session-id';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { removeEnvPrefix } from '@/lib/utils';
-import { endMeeting, leaveMeeting } from '@/services/api';
-import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { LiveDialog } from '../../room-ui';
 
+/*
+ * End / Leave confirmation (spec 3.4). Title is always "Please confirm".
+ * Someone who may end the meeting for everyone gets "Leave Meeting" and
+ * "End for all"; everyone else gets "Cancel" and "Leave Meeting".
+ *
+ * The leave/end side effects are the old dialog's: the nats leave/terminate
+ * socket events, the presence update back to "not on a call", then the Jitsi
+ * context's endMeetingForSelf / endMeetingForAll.
+ */
 const EndMeetingConfirmation = ({
+  open = true,
   handleClose = () => null,
+  canEndForAll = false,
 }: {
-  handleClose: any;
-  meetState?: any;
+  open?: boolean;
+  handleClose: () => void;
+  canEndForAll?: boolean;
 }) => {
-  const { endMeetingForSelf, isHost, endMeetingForAll, roomCode } = useJitsi();
-  const sessionId = useMeetingSessionId();
-
+  const { endMeetingForSelf, endMeetingForAll, roomCode } = useJitsi();
   const { user } = useUser();
+  const navigate = useNavigate();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
   const { socketEventsManager, handleTerminateCall, handleMeetDecline } = useSocketEvents();
-
-  const { mutate: endMeetingMutate, isPending } = useMutation({
-    mutationKey: ['endMeeting'],
-    mutationFn: endMeeting,
-    onSuccess: () => {
-      // Emit nats-meet-terminate — same as connect-web handleLeaveMeeting
-      handleTerminateCall({
-        chatId: roomCode || removeEnvPrefix(roomCode) || '',
-        userID: meetingActorUuid,
-      });
-      if (user?.uuid) handleSocketEvent();
-      endMeetingForAll();
-    },
-  });
-  const handleLeaveMeeting = async () => {
-    // Emit nats-meet-leave — same as connect-web handleLeaveMeeting
-    handleMeetDecline({
-      chatId: roomCode || removeEnvPrefix(roomCode) || '',
-      userID: meetingActorUuid,
-    });
-    if (user?.uuid) handleSocketEvent();
-    // Await so all tracks are disposed before navigating away
-    await endMeetingForSelf(false);
-    handleClose();
-  };
-
-  const handleEndMeeting = async () => {
-    // Emit nats-meet-terminate — same as connect-web handleLeaveMeeting
-    handleTerminateCall({
-      chatId: roomCode,
-      userID: meetingActorUuid,
-    });
-    if (user?.uuid) handleSocketEvent();
-    // endMeetingForAll kicks all participants and disposes all local tracks
-    await endMeetingForAll();
-    handleClose();
-  };
-
-  const { mutate: leaveMeetingMutate } = useMutation({
-    mutationKey: ['leaveMeeting'],
-    mutationFn: leaveMeeting,
-    onSuccess: () => {
-      handleLeaveMeeting();
-    },
-  });
-  console.log(sessionId, isHost, leaveMeetingMutate, endMeetingMutate);
+  const [pending, setPending] = useState<'' | 'leave' | 'end'>('');
 
   const handleSocketEvent = () => {
     socketEventsManager?.emit(
@@ -90,61 +53,101 @@ const EndMeetingConfirmation = ({
     );
   };
 
+  const handleLeaveMeeting = async () => {
+    if (pending) return;
+    setPending('leave');
+    // Emit nats-meet-leave — same as connect-web handleLeaveMeeting
+    handleMeetDecline({
+      chatId: roomCode || removeEnvPrefix(roomCode) || '',
+      userID: meetingActorUuid,
+    });
+    if (user?.uuid) handleSocketEvent();
+    try {
+      // Await so all tracks are disposed before navigating away
+      await endMeetingForSelf(false);
+    } finally {
+      setPending('');
+      handleClose();
+    }
+  };
+
+  const handleEndMeeting = async () => {
+    if (pending) return;
+    setPending('end');
+    // Emit nats-meet-terminate — same as connect-web handleLeaveMeeting
+    handleTerminateCall({
+      chatId: roomCode,
+      userID: meetingActorUuid,
+    });
+    if (user?.uuid) handleSocketEvent();
+    try {
+      // endMeetingForAll kicks all participants and disposes all local tracks
+      await endMeetingForAll();
+    } finally {
+      setPending('');
+      handleClose();
+      /* endMeetingForAll never navigated, which left the host on an empty
+         page. Send them back to their meetings. */
+      if (user?.uuid) navigate('/video');
+    }
+  };
+
   return (
-    <Dialog open={true} onOpenChange={handleClose}>
-      <DialogContent
-        className="w-full max-w-sm p-3"
-        showCloseButton={false}
-        onEscapeKeyDown={(e) => e.preventDefault()}
-        onPointerDownOutside={(e) => e.preventDefault()}
-      >
-        <div className="flex flex-col gap-1.5  text-900/80">
-          <div className="font-semibold truncate text-md flex items-center justify-between">
-            Please confirm
-            <div
-              onClick={() => handleClose()}
-              className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+    <LiveDialog
+      open={open}
+      onClose={handleClose}
+      title="Please confirm"
+      size="sm"
+      role="alertdialog"
+      dismissible={!pending}
+    >
+      <p className="live-dialog-text">
+        {canEndForAll
+          ? 'Are you sure you want to end this meeting?'
+          : 'Are you sure you want to leave this meeting?'}
+      </p>
+      <div className="live-dialog-actions">
+        {canEndForAll ? (
+          <>
+            <button
+              type="button"
+              className="live-btn"
+              disabled={Boolean(pending)}
+              onClick={handleLeaveMeeting}
             >
-              <CloseIcon className="w-3 h-3" />
-            </div>
-          </div>
-        </div>
-
-        <DialogDescription>
-          <p className="text-md">Are you sure you want to end this meeting?</p>
-        </DialogDescription>
-
-        <div className="flex justify-end  w-full gap-2">
-          <Button
-            variant={'transparent'}
-            className="cursor-pointer"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleLeaveMeeting();
-              // leaveMeetingMutate({ meetingId: roomCode, sessionId: sessionId, type: isHost ? 'host' : user?.uuid ? 'user' : 'guest' });
-            }}
-          >
-            {isPending ? 'Please wait...' : 'Leave Meeting'}
-          </Button>
-          {isHost && (
-            <Button
-              variant={'primary'}
-              type="submit"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleEndMeeting();
-                // leaveMeetingMutate({ meetingId: roomCode, sessionId: sessionId, type: isHost ? 'host' : user?.uuid ? 'user' : 'guest' });
-              }}
-              // onClick={() => {
-              //   endMeetingMutate({ meetingId: meetState?.meetUniqueKey });
-              // }}
+              {pending === 'leave' ? 'Leaving…' : 'Leave Meeting'}
+            </button>
+            <button
+              type="button"
+              className="live-btn live-btn-danger"
+              disabled={Boolean(pending)}
+              onClick={handleEndMeeting}
             >
-              {isPending ? 'Please wait...' : 'End for all'}
-            </Button>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+              {pending === 'end' ? 'Ending…' : 'End for all'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="live-btn"
+              disabled={Boolean(pending)}
+              onClick={handleClose}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="live-btn live-btn-danger"
+              disabled={Boolean(pending)}
+              onClick={handleLeaveMeeting}
+            >
+              {pending === 'leave' ? 'Leaving…' : 'Leave Meeting'}
+            </button>
+          </>
+        )}
+      </div>
+    </LiveDialog>
   );
 };
 

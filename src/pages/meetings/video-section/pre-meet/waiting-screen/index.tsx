@@ -1,4 +1,3 @@
-import { Button } from '@/components/ui/button';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useMeetingSessionId } from '@/hooks/use-meeting-session-id';
 import { useUser } from '@/hooks/use-user';
@@ -6,7 +5,7 @@ import { handleAlert } from '@/lib/utils';
 import { validateMeet } from '@/services/api';
 import { useMutation } from '@tanstack/react-query';
 import { Clock, Volume2, VolumeX } from 'lucide-react';
-import MeetingShell from '../../meeting-shell';
+import LobbyFrame from '../lobby-frame';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGetGreetings } from '@/hooks/common';
 import { greetingOptionsForSlots } from '@/lib/greeting-slots';
@@ -107,42 +106,40 @@ const WaitingScreen = ({ meetState }: { meetState?: any }) => {
   };
 
   return (
-    <MeetingShell
+    <LobbyFrame
       status="Waiting to join"
       meetingName={meetState?.meetName}
       hostName={meetState?.hostName}
       meetingCode={meetState?.meetUniqueKey || roomCode}
-      width="narrow"
     >
-      <div className="flex w-full flex-col items-center gap-4 rounded-xl border border-gray-200 bg-white p-7 text-center shadow-sm">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-ucass-primary-100 text-primary">
+      <div className="lobby-center">
+        <span className="lobby-center-icon">
           <Clock className="h-6 w-6" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <p className="font-medium text-gray-900">Waiting for the host</p>
-          <p className="text-sm text-gray-600">
-            This meeting hasn&apos;t started yet. Check again in a moment.
-          </p>
-        </div>
-        <Button variant="primary" onClick={handleTryAgain} disabled={isValidatingMeeting}>
+        </span>
+        <h2 className="lobby-title">Waiting for the host</h2>
+        <p className="lobby-sub" role="status">
+          This meeting hasn&apos;t started yet. Check again in a moment.
+        </p>
+        <button
+          type="button"
+          className="live-btn live-btn-primary"
+          onClick={handleTryAgain}
+          disabled={isValidatingMeeting}
+        >
           {isValidatingMeeting ? 'Checking…' : 'Check again'}
-        </Button>
+        </button>
 
         {holdSrc ? (
           <>
             <audio ref={audioRef} src={holdSrc} loop preload="auto" className="hidden" />
-            <button
-              type="button"
-              onClick={toggleMusic}
-              className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700"
-            >
+            <button type="button" onClick={toggleMusic} className="lobby-link-btn">
               {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               {isMuted ? 'Play hold music' : 'Mute hold music'}
             </button>
           </>
         ) : null}
       </div>
-    </MeetingShell>
+    </LobbyFrame>
   );
 };
 

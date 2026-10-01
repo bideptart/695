@@ -1,9 +1,11 @@
-import CustomAvatar from '@/components/custom/custom-avatar';
-import { Button } from '@/components/ui/button';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useEffect, useState } from 'react';
+import { LiveAvatar } from '../room-ui';
 
 let timeout: any = null;
+
+/** "Someone is waiting" toast for the host, with Admit / Deny. Same timing
+    and actions as before; restyled with the room tokens. */
 const LobbyAlerts = () => {
   const {
     setLobbyRequestNotification,
@@ -29,35 +31,31 @@ const LobbyAlerts = () => {
 
   const { _displayName = '' } = lobbyRequestNotification || {};
 
-  if (!showAlert) return;
+  if (!showAlert) return null;
   return (
-    <div className="bg-gray-800 border border-gray-50 rounded-md fixed bottom-24 right-10 z-50 text-white w-64 p-2 flex flex-col gap-2">
-      <div className="flex gap-4">
-        <CustomAvatar name={_displayName} />
-        <div className="flex flex-col gap-0">
-          <h6 className="text-md">{_displayName}</h6>
-          <h3 className="text-xs">In Lobby Room</h3>
+    <div className="live-lobby-toast" role="alert">
+      <div className="live-lobby-toast-head">
+        <LiveAvatar name={_displayName || 'Guest'} />
+        <div className="live-row-text">
+          <strong className="live-ellipsis">{_displayName || 'Guest'}</strong>
+          <span className="live-desc">Wants to join this meeting</span>
         </div>
       </div>
-      <div className="w-full flex gap-2 justify-end">
-        <Button
-          variant={'destructive'}
-          className="w-28 cursor-pointer"
-          onClick={() => {
-            declineRoomAccessFromLobby(lobbyRequestNotification);
-          }}
+      <div className="live-dialog-actions">
+        <button
+          type="button"
+          className="live-btn"
+          onClick={() => declineRoomAccessFromLobby(lobbyRequestNotification)}
         >
-          Decline
-        </Button>
-        <Button
-          variant={'default'}
-          className="w-28"
-          onClick={() => {
-            approveRoomAccessFromLobby(lobbyRequestNotification);
-          }}
+          Deny
+        </button>
+        <button
+          type="button"
+          className="live-btn live-btn-primary"
+          onClick={() => approveRoomAccessFromLobby(lobbyRequestNotification)}
         >
-          Approve
-        </Button>
+          Admit
+        </button>
       </div>
     </div>
   );
