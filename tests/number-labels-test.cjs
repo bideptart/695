@@ -22,6 +22,8 @@ const {
   numbersWithoutLine,
   matchesLineSearch,
   isFaxLine,
+  withoutFaxLines,
+  anyNumberCouldBeMain,
   needsCallHandling,
   recordedFeatures,
   featureName,
@@ -358,11 +360,33 @@ is('an unrelated search does not', matchesLineSearch(groups[0], 'warehouse'), fa
   is('a blank key names nothing', featureName('  '), '');
   is('blank entries are not features', recordedFeatures({ features: ['', '  '] }), []);
 
-  /* Not movable from this screen: the only assign endpoint also writes call
-     handling, the "included" billing type and a caller ID. */
+  /* A person's own numbers, for a caller-ID or a "text from" picker. The rows
+     those lists are built from do not say which is a fax line, so it is told
+     apart by the person's fax lines. */
+  const mine = [{ did_number: '+12135103420' }, { did_number: '+1 (614) 635-9495' }, { did_number: '+13235550177' }];
+  is('a person\'s fax line is not one of the numbers they call from',
+    withoutFaxLines(mine, [{ did_number: '+16146359495' }]).map((d) => d.did_number), ['+12135103420', '+13235550177']);
+  is('with no fax lines nothing is taken out', withoutFaxLines(mine, []).length, 3);
+  is('nor before the fax lines are known', withoutFaxLines(mine, undefined).length, 3);
+  is('a row that carries the flag is taken out on the flag', withoutFaxLines([{ did_number: '+1', is_fax_enabled: 1 }, { did_number: '+2', is_fax_enabled: '0' }], []).map((d) => d.did_number), ['+2']);
+  is('no numbers is no numbers', withoutFaxLines(null, [{ did_number: '+16146359495' }]), []);
+  is('a fax line with no number takes nothing out', withoutFaxLines(mine, [{}]).length, 3);
+
+  /* "No main number is set - pick one": only if there is one to pick. */
+  is('a company whose only number is a fax line has no number that could be the main number', anyNumberCouldBeMain([faxLine]), false);
+  is('several fax lines are still none', anyNumberCouldBeMain([faxLine, { ...faxLine, uuid: 'did-fax-2' }]), false);
+  is('one voice number beside them is one', anyNumberCouldBeMain([faxLine, spareVoice]), true);
+  is('a voice number alone is one', anyNumberCouldBeMain([spareVoice]), true);
+  is('no numbers is none', anyNumberCouldBeMain([]), false);
+  is('a list that did not arrive is none, not an error', [anyNumberCouldBeMain(undefined), anyNumberCouldBeMain(null)], [false, false]);
+
+  /* Never through the number-assign a call number uses: it also writes call
+     handling, the "included" billing type and a caller ID, and the server
+     refuses it for a fax line. Whose fax line it is changes through its own
+     action (lib/number-row-actions.ts). */
   const refusal = canAssignToPerson(faxLine);
-  is('a fax line cannot be assigned from the numbers table', refusal.ok, false);
-  is('and the reason says where a fax line does come from', /People/.test(refusal.reason), true);
+  is('a fax line cannot be assigned as a call number', refusal.ok, false);
+  is('and the reason says how it is given to somebody', /Assign fax line or Reassign fax line/.test(refusal.reason), true);
   is('an unassigned fax line is refused too', canAssignToPerson({ ...faxLine, user_uuid: null }).ok, false);
   is('a spare voice number still can be', canAssignToPerson(spareVoice).ok, true);
   is('the type shown for it is Fax', numberTypeOf(faxLine), 'Fax');

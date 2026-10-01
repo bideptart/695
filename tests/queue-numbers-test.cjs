@@ -157,6 +157,19 @@ check('a number with no record is refused rather than written blind', () => {
   assert.strictEqual(buildQueueAttachPatch({ did_number: '+15550007' }, QUEUE), null);
 });
 
+check('a fax line is refused: it takes no calls, and must have no call handling written onto it', () => {
+  const faxLine = { ...didUnrouted('+15550008'), is_fax_enabled: 1 };
+  assert.strictEqual(canAttach(faxLine).ok, false);
+  assert.match(canAttach(faxLine).reason, /fax line/);
+  assert.strictEqual(buildQueueAttachPatch(faxLine, QUEUE), null);
+  /* Read strictly: "0" is truthy and is not a fax line. */
+  assert.strictEqual(canAttach({ ...didUnrouted('+15550009'), is_fax_enabled: '0' }).ok, true);
+  /* In a bulk attach it is one of the refused, not one of the patches. */
+  const plan = planBulkAttach([faxLine, didUnrouted('+15550010')], QUEUE);
+  assert.deepStrictEqual([plan.adding.length, plan.moving.length, plan.unchanged.length], [1, 0, 1]);
+  assert.strictEqual(plan.unchanged[0], faxLine);
+});
+
 check('a queue with no id is refused', () => {
   assert.strictEqual(buildQueueAttachPatch(didUnrouted('+1'), { id: '', name: 'x' }), null);
   assert.strictEqual(buildQueueAttachPatch(didUnrouted('+1'), {}), null);

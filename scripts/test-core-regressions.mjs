@@ -93,6 +93,19 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
   run(process.execPath, [join(tests, 'addons-test.cjs')]);
+  /* The fax licence: what "Add a fax line" does for each answer the server
+     can give, the three counts and their sentence, and what Billing and the
+     composer say about a line's monthly pages. All three are fed with the
+     server's figures and must never turn "not set" into 0. Written long
+     before they had a screen and never run by this gate until now. */
+  for (const name of ['fax-line-capacity', 'fax-licence', 'fax-billing']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */
