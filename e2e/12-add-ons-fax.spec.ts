@@ -216,6 +216,16 @@ test.describe('the fax card', () => {
     const fax = card(page, 'Fax line');
     await expect(fax.getByTestId('fax-fact-Fax licences')).toHaveText('1 held · 1 in use · 0 spare');
     await fax.getByRole('button', { name: 'Stop' }).click();
+    /* Stopping is asked about first: one press of a small button must not end
+       something that is being paid for. */
+    const question = page.getByTestId('stop-addon');
+    await expect(question).toContainText('stays on your plan until the end of the current plan period');
+    expect(api.count('/api/company-addon/cancel')).toBe(0);
+    await question.getByRole('button', { name: 'Keep it' }).click();
+    await expect(question).toBeHidden();
+    expect(api.count('/api/company-addon/cancel')).toBe(0);
+    await fax.getByRole('button', { name: 'Stop' }).click();
+    await page.getByTestId('stop-addon').getByRole('button', { name: 'Stop at the end of the period' }).click();
     await expect.poll(() => api.count('/api/company-addon/cancel')).toBe(1);
     await expect(page.getByText('Release a fax line first.')).toBeVisible();
     await expect(page.getByText('will end with the current plan period')).toHaveCount(0);

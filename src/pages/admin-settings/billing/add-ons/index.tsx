@@ -30,6 +30,7 @@ import { Link } from 'react-router-dom';
 
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import { moneyOrUnavailable } from '@/lib/billing-money';
@@ -89,6 +90,15 @@ interface FaxCardExtras {
 }
 
 /* What the "Fax lines" row says for each thing adding a line would do. */
+/* "2 at $10 a number a month" - which purchase a Stop button, or the question
+   that follows it, is about. The price is the one on the held row: what that
+   purchase renews at, which need not be today's catalogue price. */
+const heldRowLabel = (row: HeldAddon): string => {
+  const unit = Number(row.unit_price);
+  const price = Number.isFinite(unit) ? `$${unit}` : 'a price not shown';
+  return `${row.qty} at ${price} a ${row.per} a month`;
+};
+
 const faxLineSentence = (step: FaxLineStep, loading: boolean): string => {
   switch (step.kind) {
     case 'checking':
@@ -124,6 +134,7 @@ const AddOnCard = ({
   const [open, setOpen] = useState(false);
   const rows = held ?? [];
   const holding = heldQty(rows, addOn.id);
+  const activeRows = rows.filter((r) => r.addon_id === addOn.id && r.status === 'ACTIVE');
 
   /* What the price line prints is decided in lib/addons.ts (`priceLine`), where
      it is tested: a figure only for a real, positive price from the server. A
@@ -204,14 +215,15 @@ const AddOnCard = ({
           control={
             purchasable ? (
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {rows
-                  .filter((r) => r.addon_id === addOn.id && r.status === 'ACTIVE')
-                  .slice(0, 1)
-                  .map((r) => (
-                    <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
-                      Stop
-                    </Button>
-                  ))}
+                {/* One button per purchase still running. A company can hold
+                    the same add-on from several purchases, at different
+                    prices; a single Stop that quietly took the first of them
+                    left nobody able to say which one was ending. */}
+                {activeRows.map((r) => (
+                  <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
+                    {activeRows.length > 1 ? `Stop ${heldRowLabel(r)}` : 'Stop'}
+                  </Button>
+                ))}
                 {(addOn.maxQty === 1 && holding > 0) || atFaxLimit ? null : (
                   <Button type="button" size="sm" onClick={onAdd}>
                     {fax ? 'Buy licences' : 'Add'}
@@ -332,6 +344,7 @@ const AddOns = () => {
   });
 
   const [buying, setBuying] = useState<AddOn | null>(null);
+  const [stopping, setStopping] = useState<{ row: HeldAddon; name: string } | null>(null);
   const [addingFaxLine, setAddingFaxLine] = useState(false);
   const queryClient = useQueryClient();
   /* A refusal is said by the request itself, in the server's words - for a fax
@@ -449,7 +462,7 @@ const AddOns = () => {
                   held={held}
                   fax={addOn.id === FAX_ADDON_KEY ? faxExtras : undefined}
                   onAdd={() => setBuying(addOn)}
-                  onStop={(row) => stop({ uuid: row.uuid })}
+                  onStop={(row) => setStopping({ row, name: addOn.name })}
                 />
               ))}
             </section>
@@ -457,6 +470,32 @@ const AddOns = () => {
         })}
       </div>
       <AddonBuyDialog addOn={buying} maxQty={buyingCeiling} onClose={() => setBuying(null)} />
+      {/* Stopping is asked about first. It cannot be taken back from this
+          screen, and it used to happen on one press of a small button. */}
+      <Dialog open={Boolean(stopping)} onOpenChange={(open) => { if (!open) setStopping(null); }}>
+        <DialogContent className="max-w-md" data-testid="stop-addon">
+          <h2 className="text-base font-bold text-gray-900">Stop {stopping?.name}?</h2>
+          <p className="mt-2 text-sm text-gray-700">
+            {stopping ? heldRowLabel(stopping.row) : ''} stays on your plan until the end of the
+            current plan period and is not charged again after it. Nothing is refunded for the
+            time left.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setStopping(null)}>
+              Keep it
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                if (stopping) stop({ uuid: stopping.row.uuid });
+                setStopping(null);
+              }}
+            >
+              Stop at the end of the period
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {/* Nobody is named here, so the dialog asks who the line is for. */}
       <AddFaxLineDialog open={addingFaxLine} person={null} onClose={() => setAddingFaxLine(false)} />
     </AdminPage>
