@@ -41,6 +41,19 @@ try {
   copyFileSync(join(root, 'tests', 'supervision-recording-policy-test.cjs'), join(tests, 'supervision-recording-policy-test.cjs'));
   run(process.execPath, [join(tests, 'supervision-recording-policy-test.cjs')]);
 
+  /* Fax in the Inbox: the key that stops one fax being sent and charged twice,
+     and the words and request bodies of a conversation (filters, the settled
+     bill, "Send again", unread). Kept as a block of its own rather than added
+     to the lists above, so it merges cleanly beside other people's additions. */
+  for (const name of ['fax-idempotency', 'fax-thread']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the
