@@ -1,0 +1,33 @@
+---
+# Two queues rather than one default: `webhooks` (inbound provider
+# events -- high volume, each item cheap) and `mailers`-equivalent
+# `deliveries` (outbound channel sends -- lower volume, each item does a
+# real provider HTTP call and is the one that actually needs the
+# retry_on backoff app/jobs/message_delivery_job.rb sets, so keeping it
+# off the same queue means a burst of inbound webhook events can't crowd
+# out a time-sensitive outbound send). :default stays for anything that
+# doesn't care (rake-task-adjacent one-offs, if any get added later).
+#
+# `broadcasting` -- campaign *launch* jobs only now
+# (Broadcasting::RcsBroadcastLaunchJob, Broadcasting::
+# WhatsappBroadcastLaunchJob, EmailCampaignLaunchJob) -- one cheap job per
+# campaign, not per recipient. Kept off `deliveries` so a burst of these
+# can't delay a time-sensitive single-conversation agent reply, and vice
+# versa. Also polled by the dedicated config/sidekiq_broadcasting.yml
+# process -- see that file's header for why it's double-polled rather than
+# moved there exclusively.
+#
+# Every *per-recipient* broadcast send job -- SMS, RCS, WhatsApp, and Email
+# campaign delivery alike -- is routed at enqueue time into one of the
+# `broadcasting_0`..`broadcasting_15` lanes (Broadcasting::Lanes) by
+# company_uuid, NOT onto this plain `broadcasting` queue. Those lanes are
+# exclusive to config/sidekiq_broadcasting.yml's dedicated process (see
+# that file), so a large send on any channel can't compete with
+# deliveries/webhooks/default for this process's threads, and one
+# company's campaign can't starve another's.
+:concurrency: 5
+:queues:
+  - deliveries
+  - webhooks
+  - broadcasting
+  - default

@@ -1,0 +1,47 @@
+# Postgres — see plan §3a for why (Rails + Chatwoot's own Postgres-native
+# migrations port far more directly than translating to MySQL). Own
+# instance for local dev (docker-compose.yml); a shared/staging Postgres
+# host is a deployment-time decision, not a code change — see plan §9.
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  # config/sidekiq_broadcasting.yml's dedicated process runs
+  # BROADCASTING_SIDEKIQ_CONCURRENCY threads (default 50) against this
+  # same database.yml -- each thread needs its own connection, so a flat
+  # pool of RAILS_MAX_THREADS (5) would leave 45 of those threads
+  # permanently blocked on ActiveRecord::ConnectionTimeoutError. Sized
+  # off BROADCASTING_SIDEKIQ_CONCURRENCY when it's set in this process's
+  # own environment (only the broadcast worker's env sets it -- see
+  # docker-compose.yml's `sidekiq_broadcasting` service), falling back to
+  # RAILS_MAX_THREADS for every other process (web, the main Sidekiq
+  # worker, rails console, etc.), same as before.
+  pool: <%= ENV.fetch("BROADCASTING_SIDEKIQ_CONCURRENCY") { ENV.fetch("RAILS_MAX_THREADS") { 5 } } %>
+  host: <%= ENV.fetch("DB_HOST", "localhost") %>
+  port: <%= ENV.fetch("DB_PORT", 5432) %>
+  username: <%= ENV.fetch("DB_USERNAME", "postgres") %>
+  password: <%= ENV.fetch("DB_PASSWORD", "") %>
+
+development:
+  <<: *default
+  database: <%= ENV.fetch("DB_NAME", "inbox_api_development") %>
+
+test:
+  <<: *default
+  # Step 14 fix (real, dangerous bug found live running `bundle exec
+  # rspec` for the first time): this used to read the SAME `DB_NAME` env
+  # var as development/production. .env hardcodes
+  # `DB_NAME=inbox_api_development`, and dotenv-rails loads .env
+  # regardless of RAILS_ENV -- so `RAILS_ENV=test bin/rails db:test:prepare`
+  # (or db:create/db:drop) resolved to the literal database
+  # "inbox_api_development", the SAME database the live dev server/Sidekiq
+  # worker/console were actively using. It failed safely here only because
+  # Postgres refused to purge a database with open connections
+  # (PG::ObjectInUse) -- a quieter moment (server not running) would have
+  # silently wiped the real dev database. `TEST_DB_NAME` is a dedicated
+  # var .env never sets, so this now falls back to its own
+  # "inbox_api_test" regardless of what DB_NAME is set to.
+  database: <%= ENV.fetch("TEST_DB_NAME", "inbox_api_test") %>
+
+production:
+  <<: *default
+  database: <%= ENV.fetch("DB_NAME", "inbox_api_production") %>

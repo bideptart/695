@@ -1,0 +1,123 @@
+source 'https://rubygems.org'
+ruby '3.4.4'
+
+# Trimmed from Floatchat-web-app's Gemfile — kept to what Inbox/Channel/
+# Conversation/Message/Label/CustomFilter actually need, plus auth against
+# default-api instead of Devise. See plan doc §1a/§2 for why this is a
+# fresh Gemfile rather than a pruned copy of Chatwoot's ~150-gem original.
+
+gem 'rails', '~> 7.1'
+gem 'pg', '~> 1.5'          # Postgres — see plan §3a
+
+# Pinned: json 3.x drops the `quirks_mode` kwarg that Rails 7.2's
+# ActiveSupport::JSON encoder still passes, which breaks jsonb column
+# defaults in migrations ("unknown keyword: quirks_mode"). Un-pin once
+# Rails ships a fix for that incompatibility.
+gem 'json', '~> 2.9'
+gem 'puma', '~> 6.4'
+gem 'bootsnap', require: false
+
+# API-only app: no views/asset pipeline/Vue dashboard carried over.
+gem 'rack-cors'
+
+# HTTP client for calling default-api's /v2/verify-token (plan §3a) and,
+# from Phase 2 on, provider APIs (WhatsApp Cloud API, Meta Graph API, ...).
+gem 'faraday'
+
+# Realtime event publishing to socket-api (plan §5)
+gem 'nats-pure', require: 'nats/client'
+
+# Background jobs — Chatwoot leans on Sidekiq for exactly this class of
+# work (webhook processing, message-send retries), and this build now
+# does too: inbound webhook events are enqueued instead of processed
+# inline in the request/response cycle (Meta/Twilio/etc. expect a fast
+# ack, and a slow inline DB write risks a provider timeout-and-retry —
+# see app/jobs/webhooks/*), and outbound channel.deliver_message! sends
+# are enqueued with retries instead of blocking the agent's "send
+# message" API request on a live provider call (see
+# app/jobs/message_delivery_job.rb). Redis was already a real dependency
+# for other reasons (round-robin queues, online-status sorted sets/
+# hashes — RedisAlfred + AutoAssignment::*) — this just gives it a
+# second, unrelated job: Sidekiq's queue backend.
+gem 'sidekiq'
+# Sidekiq 7.3.1 declares only `connection_pool >= 2.3.0` (no upper bound),
+# so an unconstrained `bundle install`/`update` can resolve connection_pool
+# 3.0.x -- which changed TimedStack#pop's arity and crashes Sidekiq's own
+# scheduler thread on boot: "ArgumentError: wrong number of arguments
+# (given 1, expected 0)" in connection_pool/timed_stack.rb, raised from
+# Sidekiq::Scheduled::Poller#initial_wait. Same bug, same root cause,
+# already reported against Chatwoot itself (this app's upstream) --
+# https://github.com/chatwoot/chatwoot/issues/13258 -- fixed there by
+# pinning connection_pool below the breaking major version, same as here.
+gem 'connection_pool', '< 3.0'
+gem 'redis', '~> 5.3'
+# Ruby 3.4 removed CSV from default gems (bundled-but-not-default now) —
+# needed by Api::ContactGroupsController#import_members.
+gem 'csv'
+
+# File attachments (plan's "exact functionality" pass on Message) — native
+# Rails ActiveStorage, the same mechanism Chatwoot's own Attachment model
+# uses (`has_one_attached :file`). Deliberately NOT adding `image_processing`
+# (libvips/ImageMagick) — Chatwoot's `Attachment#thumb_url` variant
+# generation isn't ported; `file_url`/`download_url` (the original,
+# unprocessed file) work without it. See Attachment model comments.
+
+# Message-layer depth (Phase 6). NEW as of this pass — neither of these
+# was a dependency before (Rails doesn't pull either in on its own):
+#   - `liquid` — outbound Liquid templating on outgoing/template message
+#     content (MessageLiquidRendererService).
+#   - `commonmarker` — Markdown -> HTML rendering for Email/Web Widget
+#     outbound content, and (indirectly, via the plain-text stripper)
+#     SMS-family formatting cleanup (MessageContentRendererService).
+# `bundle install` needs to run for real to resolve/vendor these — no
+# working Ruby/bundler was available in the environment this was built
+# in (same "not yet verified via a real boot" caveat as every other
+# phase, see README's Verification status section).
+gem 'liquid'
+gem 'commonmarker'
+
+# Phase 7, task #5 — lib/tasks/fetch_imap_emails.rake's IMAP polling.
+# `net-imap` was removed from Ruby's default gems as of Ruby 3.4 (it's
+# "bundled" now, meaning it must be an explicit Gemfile dependency to
+# guarantee `require "net/imap"` resolves) — this Gemfile already pins
+# ruby '3.4.4' above, so this is required, not optional, despite
+# Gemfile.lock (stale relative to this Gemfile already — see README's
+# Verification status section) showing net-imap resolved transitively
+# via `mail`/`actionmailer`. `bundle install` needs to run for real to
+# pick this up as a direct dependency, same caveat as liquid/
+# commonmarker/redis above.
+gem 'net-imap'
+
+# Email channel OAuth send (Google/Microsoft "sign in" connect flow —
+# see GoogleEmailLoginService/MicrosoftEmailLoginService/
+# EmailSmtpService#oauth_smtp_settings). Adds SMTP AUTH XOAUTH2 support
+# to the `mail`/`net-smtp` send path, which has no built-in XOAUTH2
+# mechanism (unlike `net-imap` above, which already registers one
+# natively — this gem's own IMAP monkey-patch is redundant here but
+# harmless). Same gem Chatwoot itself uses for this, despite the name —
+# it's a generic XOAUTH2 SASL implementation, not Gmail-specific, and
+# also used for the Microsoft side. `bundle install` needs to run for
+# real to pick this up, same caveat as liquid/commonmarker/net-imap
+# above.
+gem 'gmail_xoauth'
+
+group :development, :test do
+  gem 'debug', platforms: %i[mri windows]
+  gem 'rspec-rails'
+  gem 'factory_bot_rails'
+
+  # Auto-loads `.env` into ENV for the non-Docker local run path (`bundle
+  # install && bin/rails server`, `bin/rails console`, rake tasks invoked
+  # by hand). The Docker path doesn't need this -- docker-compose.yml
+  # already injects `.env` via `env_file: .env` before the Rails process
+  # even starts. dotenv-rails only sets keys ENV doesn't already have, so
+  # it's a no-op (not a conflict) if something upstream already exported
+  # them. Deliberately NOT in the main gem list / production -- real
+  # deployments should get their env from the platform, not a checked-in
+  # file convention.
+  gem 'dotenv-rails'
+end
+
+group :development do
+  gem 'listen'
+end

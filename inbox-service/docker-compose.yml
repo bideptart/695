@@ -1,0 +1,138 @@
+# Local development compose for inbox-api. Own Postgres instance (plan
+# §3a/§9) — a shared staging/production Postgres host is a deployment-time
+# decision, not something this file needs to anticipate.
+
+services:
+  inbox-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:development
+    env_file: .env
+    environment:
+      - RAILS_ENV=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/1
+    ports:
+      - "4132:4132"
+    # AUTHENTICATION_API_URL points at default-api on the host machine --
+    # from inside this container, `localhost` is the container's own
+    # loopback, not the host's, so it needs this explicit gateway mapping
+    # (supported on Linux Docker Engine 20.10+, not just Docker Desktop).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app:delegated
+    # `bundle exec rake` rather than bin/rails — the repo ships no binstubs
+    # (bin/ has only `setup`), and the bare `rails` CLI without a binstub
+    # doesn't recognise the app dir (prints `rails new` help instead of
+    # running db:prepare). rake loads the app via the Rakefile reliably.
+    # `db:migrate` rather than `db:prepare` — prepare's own "create db if
+    # missing, else migrate" logic was re-running already-applied
+    # migrations against a database that already had their tables,
+    # crashing on PG::DuplicateTable every restart. migrate alone just
+    # walks schema_migrations and skips what's already there.
+    command: ["bash", "-c", "bundle install && bundle exec rake db:migrate && bundle exec puma -C config/puma.rb"]
+
+  # Runs the same code as the `inbox-api` service above, as a Sidekiq
+  # worker instead of the Puma web server -- inbound webhook processing
+  # (app/jobs/webhooks/*) and outbound channel.deliver_message! sends
+  # (app/jobs/message_delivery_job.rb) now run here, not on a web
+  # request thread. Without this service running, jobs just pile up
+  # unprocessed in Redis -- `bundle exec sidekiq` has to actually be
+  # running somewhere for `perform_later` calls to ever execute.
+  sidekiq:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:development
+    env_file: .env
+    environment:
+      - RAILS_ENV=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app:delegated
+    command: ["bash", "-c", "bundle install && bundle exec sidekiq -C config/sidekiq.yml"]
+
+  # Dedicated broadcast-worker process (config/sidekiq_broadcasting.yml) --
+  # only polls `broadcasting`/`broadcasting_0..15` (Broadcasting::Lanes), at
+  # higher concurrency than the main `sidekiq` service above, so a large
+  # SMS campaign send gets real parallelism instead of sharing the main
+  # worker's 5 threads with deliveries/webhooks/default. See
+  # config/database.yml's `pool:` line -- sized off this same
+  # BROADCASTING_SIDEKIQ_CONCURRENCY so these threads don't starve each
+  # other for a Postgres connection.
+  sidekiq_broadcasting:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:development
+    env_file: .env
+    environment:
+      - RAILS_ENV=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - REDIS_URL=redis://redis:6379/1
+      - BROADCASTING_SIDEKIQ_CONCURRENCY=${BROADCASTING_SIDEKIQ_CONCURRENCY:-50}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app:delegated
+    command: ["bash", "-c", "bundle install && bundle exec sidekiq -C config/sidekiq_broadcasting.yml"]
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    ports:
+      # 6382 on the host: 6380 is captain-api's Redis, 6381 default-api's.
+      - "6382:6379"
+    volumes:
+      - inbox_api_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  postgres:
+    image: postgres:16
+    restart: always
+    environment:
+      POSTGRES_DB: inbox_api_development
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - inbox_api_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  inbox_api_pgdata:
+  inbox_api_redisdata:

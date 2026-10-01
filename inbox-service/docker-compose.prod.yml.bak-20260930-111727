@@ -1,0 +1,110 @@
+# Production compose for inbox-api. Self-contained (own Postgres/Redis
+# containers, same pattern as docker-compose.yml's dev setup and
+# captain-api's own compose) -- plan §9 left "own instance vs. shared
+# host" open until there was a real prod environment to place it in;
+# resolved here as "own instance."
+#
+# Differs from docker-compose.yml (dev) in the ways that matter for a
+# server that isn't this laptop:
+#   - RAILS_ENV=production, no bind-mounted source -- the image built by
+#     Dockerfile is what runs, not live-edited files. `bundle install`
+#     already happened in the Dockerfile's builder stage, so the startup
+#     command doesn't repeat it (dev's does, because its bind mount can
+#     change the Gemfile.lock without rebuilding the image).
+#   - Postgres/Redis ports are NOT published to the host -- nothing
+#     outside this compose network needs to reach them directly. Add a
+#     `ports:` block back on either if you need external DB access
+#     (backups, psql from the box) -- prefer `docker compose exec`
+#     instead where possible.
+#   - `restart: unless-stopped` on every long-running service.
+#   - All config (including secrets) comes from .env.production via
+#     env_file: -- see that file's own header for what to fill in
+#     before first deploy. Nothing here uses compose's ${VAR} shell-side
+#     substitution, so `--env-file` is not required on the CLI:
+#       docker compose -f docker-compose.prod.yml up -d --build
+#
+# inbox-api is not yet wired into deploy.sh (that script only handles
+# the pm2-based Node/Python services) -- this compose file has to be run
+# on the prod box directly until/unless that's added.
+
+services:
+  inbox-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:production
+    env_file: .env.production
+    restart: unless-stopped
+    ports:
+      - "4132:4132"
+    # AUTHENTICATION_API_URL (default-api) and CONTACT_API_URL (contact-api)
+    # point at services deploy.sh runs via pm2 directly on this same host,
+    # not in Docker -- host.docker.internal:host-gateway is how this
+    # container reaches them, same reason dev needs it locally.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["bash", "-c", "bundle exec rake db:create db:migrate && bundle exec puma -C config/puma.rb"]
+
+  sidekiq:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:production
+    env_file: .env.production
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  sidekiq_broadcasting:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inbox-api:production
+    env_file: .env.production
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq_broadcasting.yml"]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - inbox_api_prod_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    env_file: .env.production
+    volumes:
+      - inbox_api_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  inbox_api_prod_pgdata:
+  inbox_api_prod_redisdata:

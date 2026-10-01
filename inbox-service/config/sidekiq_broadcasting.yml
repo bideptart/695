@@ -1,0 +1,61 @@
+---
+# Sidekiq config for the dedicated broadcast-worker process (see
+# docker-compose.yml's `sidekiq_broadcasting` service, which runs
+# `bundle exec sidekiq -C config/sidekiq_broadcasting.yml`). Only
+# processes broadcasting queues -- everything else (deliveries, webhooks,
+# default) stays on the main worker's config/sidekiq.yml, so a large SMS
+# campaign send can't starve the rest of the app's background jobs, and a
+# flood of inbound webhooks/deliveries can't starve a live broadcast send
+# either. `broadcasting_0`..`broadcasting_15` (Broadcasting::Lanes) are
+# ONLY polled here, not on the main worker -- that's what makes this
+# process, not just this queue list, the thing that adds real parallelism
+# to broadcast sends; see config/database.yml's `pool:` line, sized off
+# the same BROADCASTING_SIDEKIQ_CONCURRENCY so these threads don't starve
+# each other for a Postgres connection. Every per-recipient send job on
+# every channel -- SMS (Broadcasting::Sms::BroadcastSendJob), RCS
+# (Broadcasting::RcsBroadcastJob), WhatsApp
+# (Broadcasting::WhatsappBroadcastJob), and Email
+# (EmailCampaignDeliveryJob) -- is enqueued straight into one of these
+# lanes by company_uuid, so one company's campaign on one channel can't
+# starve another company's, or another channel's, send.
+#
+# `broadcasting` is also still polled by the main worker (config/
+# sidekiq.yml) -- only campaign *launch* jobs land there now (one cheap
+# job per campaign, not per recipient), so leaving it double-polled means
+# this process picks up slack on that queue too without taking anything
+# away from the main worker's own handling of it.
+#
+# Ported from the reference Floatchat-web-app's
+# config/sidekiq_broadcasting.yml.
+:concurrency: <%= ENV.fetch("BROADCASTING_SIDEKIQ_CONCURRENCY", 50) %>
+:timeout: 25
+:max_retries: 3
+
+# Unweighted, so Sidekiq drains these in strict order: a lower queue is
+# only polled once every queue above it is empty. broadcasting_0..15
+# below all rank equally with each other -- Sidekiq's own round-robin
+# across same-priority queues is what shares this process's threads
+# fairly across companies/lanes.
+:queues:
+  - broadcasting
+  - broadcasting_0
+  - broadcasting_1
+  - broadcasting_2
+  - broadcasting_3
+  - broadcasting_4
+  - broadcasting_5
+  - broadcasting_6
+  - broadcasting_7
+  - broadcasting_8
+  - broadcasting_9
+  - broadcasting_10
+  - broadcasting_11
+  - broadcasting_12
+  - broadcasting_13
+  - broadcasting_14
+  - broadcasting_15
+
+production:
+  :concurrency: <%= ENV.fetch("BROADCASTING_SIDEKIQ_CONCURRENCY", 50) %>
+staging:
+  :concurrency: <%= ENV.fetch("BROADCASTING_SIDEKIQ_CONCURRENCY", 50) %>

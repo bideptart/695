@@ -1,0 +1,1869 @@
+openapi: 3.0.3
+info:
+  title: inbox-api
+  version: "1.0.0"
+  description: |
+    UCASS `inbox-api` — the Channel/Inbox/Conversation/Message service ported
+    from `Floatchat-web-app` (a Chatwoot fork) into a standalone Rails
+    service. See `mcm-repos/inbox-api/README.md` and the project's
+    `ucass-inbox-service-plan.md` / `inbox-api-full-inventory-gap-list.md`
+    docs for the full build history and open items this spec doesn't cover
+    (auth-chain caveats, untested provider integrations, etc.).
+
+    **Response envelope.** Every `/api/*` action below (authenticated and
+    public alike) responds with the same two shapes, produced by
+    `ApplicationController`/`Api::WebhooksController`'s shared rescue
+    handlers:
+      - success: `{"success": true, "data": ..., "meta": ...}` (`meta` is
+        omitted when not applicable — see `render_success` in
+        `app/controllers/application_controller.rb`)
+      - failure: `{"success": false, "error": {"message": "..."}}`
+
+    **Auth.** Every route under the `Authenticated` tag group requires a
+    `default-api`-issued bearer token, verified per-request against
+    `default-api`'s `/v2/verify-token` (`AuthenticationService`,
+    `ApplicationController#authenticate_request!`). **Flagged directly in
+    the repo's own README, not glossed over here:** that endpoint could not
+    be located anywhere in `default-api`'s actual routes when checked
+    against the real source — confirm it resolves before relying on any
+    authenticated call in this spec. Every route tagged `Public` is
+    deliberately NOT behind that check (provider webhooks, the widget, the
+    CSAT response link) — see each operation's description for why.
+
+    **Never booted.** This spec was authored directly from the real
+    controller/model source (not generated from a running server or a test
+    suite — there's no working Ruby/bundler in the environment this was
+    built in), so treat it as a faithful contract description rather than
+    something replayed against a live `inbox-api`.
+  contact:
+    name: UCASS
+externalDocs:
+  description: inbox-api README (build history, scope, known gaps)
+  url: https://example.invalid/mcm-repos/inbox-api/README.md
+servers:
+  - url: /
+    description: Same-origin (this service has no separate API base path beyond /api itself)
+tags:
+  - name: Health
+  - name: Inboxes
+  - name: Inbox Members
+  - name: Inbox Avatar
+  - name: Conversations
+  - name: Conversation Assignments
+  - name: Conversation Participants
+  - name: Messages
+  - name: Conversation Macros
+  - name: Macros
+  - name: Teams
+  - name: Team Members
+  - name: Labels
+  - name: Custom Filters
+  - name: SLA Policies
+  - name: Webhook Configs
+  - name: Bulk Actions
+  - name: Attachments
+  - name: Presence
+  - name: Public Webhooks (Inbound)
+  - name: Public CSAT
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      security: []
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: inbox-api }
+
+  # ---------------------------------------------------------------- Inboxes
+  /api/inboxes:
+    get:
+      tags: [Inboxes]
+      summary: List inboxes
+      description: Every inbox for the caller's company, ordered by name.
+      responses:
+        "200": { $ref: "#/components/responses/InboxList" }
+    post:
+      tags: [Inboxes]
+      summary: Create an inbox (+ its channel)
+      description: |
+        Creates the channel row (`channel_attributes`, shaped per
+        `channel_type` — see `Api::InboxesController#create_channel!` for
+        the exact set of supported `channel_type` values) and the owning
+        `Inbox` in one call. `db_name`/`created_by_user_uuid` are captured
+        server-side from the caller's verified identity, not accepted as
+        input — see `ContactApiService`'s integration for why.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inbox:
+                  allOf:
+                    - $ref: "#/components/schemas/InboxInput"
+                    - type: object
+                      required: [name, channel_type]
+                      properties:
+                        channel_attributes:
+                          type: object
+                          description: >-
+                            Fields for the channel row matching `channel_type`
+                            (e.g. `website_token`/`widget_color` for
+                            Channel::WebWidget, `phone_number_id`/`access_token`
+                            for Channel::Whatsapp, `email`/`imap_*`/`smtp_*` for
+                            Channel::Email). Passed through with `permit!`.
+      responses:
+        "201": { $ref: "#/components/responses/Inbox" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/inboxes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/InboxId"
+    get:
+      tags: [Inboxes]
+      summary: Show an inbox
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Inboxes]
+      summary: Update an inbox
+      description: >-
+        `channel_type` is excluded from mass-assignment on update — a
+        channel's type can't be changed after creation. Include
+        `inbox.working_hours` (an array of the 7 day rows) to replace the
+        whole week atomically via `Inbox#update_working_hours` — there is
+        no separate single-day endpoint.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inbox:
+                  allOf:
+                    - $ref: "#/components/schemas/InboxInput"
+                    - type: object
+                      properties:
+                        working_hours:
+                          type: array
+                          items: { $ref: "#/components/schemas/WorkingHourInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    put:
+      tags: [Inboxes]
+      summary: Update an inbox (alias of PATCH)
+      description: Rails' default `resources` route responds to both PUT and PATCH identically.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inbox: { $ref: "#/components/schemas/InboxInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+    delete:
+      tags: [Inboxes]
+      summary: Delete an inbox
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/inboxes/{id}/regenerate_token:
+    parameters: [{ $ref: "#/components/parameters/InboxId" }]
+    post:
+      tags: [Inboxes]
+      summary: Regenerate the channel's HMAC token
+      description: Only meaningful for `Channel::Api`/`Channel::WebWidget` (channels with an `hmac_token`); a no-op otherwise.
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+  /api/inboxes/{id}/weekly_schedule:
+    parameters: [{ $ref: "#/components/parameters/InboxId" }]
+    get:
+      tags: [Inboxes]
+      summary: Get the inbox's 7-day working-hours schedule
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkingHour" }
+  /api/inboxes/{id}/sync_whatsapp_templates:
+    parameters: [{ $ref: "#/components/parameters/InboxId" }]
+    post:
+      tags: [Inboxes]
+      summary: Sync WhatsApp message templates (HSM) from Meta
+      description: >-
+        Only valid for a `Channel::Whatsapp` inbox — 422 otherwise. Real
+        Graph API calls via `WhatsappTemplateSyncService`; untested without
+        real `META_APP_ID`/`META_APP_SECRET` (Phase 2 placeholders).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WhatsappMessageTemplate" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/inboxes/whatsapp_embedded_signup:
+    post:
+      tags: [Inboxes]
+      summary: Exchange a Meta Embedded Signup code for a WhatsApp token
+      description: >-
+        Collection-level — no inbox exists yet. Returns the exchanged token
+        + phone info for the caller to then submit as `channel_attributes`
+        on `POST /api/inboxes` with `channel_type: "Channel::Whatsapp"`.
+        Real Graph API calls via `MetaEmbeddedSignupService`; untested
+        without real Meta App credentials.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, phone_number_id]
+              properties:
+                code: { type: string }
+                phone_number_id: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: object, description: "Exchanged access token + WhatsApp phone-number info" }
+        "502":
+          description: MetaEmbeddedSignupService::SignupError
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } }
+
+  # ------------------------------------------------------------ Inbox Avatar
+  /api/inboxes/{id}/avatar:
+    parameters: [{ $ref: "#/components/parameters/InboxId" }]
+    get:
+      tags: [Inbox Avatar]
+      summary: Download the inbox's avatar
+      responses:
+        "200":
+          description: The raw image file
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "404": { description: No avatar attached }
+    post:
+      tags: [Inbox Avatar]
+      summary: Upload/replace the inbox's avatar
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [avatar]
+              properties:
+                avatar: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+    delete:
+      tags: [Inbox Avatar]
+      summary: Remove the inbox's avatar
+      responses:
+        "200": { $ref: "#/components/responses/Inbox" }
+
+  # ------------------------------------------------------------- Inbox Members
+  /api/inboxes/{inbox_id}/members:
+    parameters: [{ $ref: "#/components/parameters/InboxIdPath" }]
+    get:
+      tags: [Inbox Members]
+      summary: List an inbox's member user uuids
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    post:
+      tags: [Inbox Members]
+      summary: Add members (union with the existing list)
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+  /api/inboxes/{inbox_id}/members/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/InboxIdPath" }
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: >-
+          Required by the generated Rails route but not read by the
+          controller — membership is fully replaced by `user_uuids` in the
+          body, not looked up by this segment. Any value works (e.g. `1`).
+    patch:
+      tags: [Inbox Members]
+      summary: Replace the full membership list
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    delete:
+      tags: [Inbox Members]
+      summary: Remove members
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+
+  # ---------------------------------------------------------------- Conversations
+  /api/conversations:
+    get:
+      tags: [Conversations]
+      summary: List / search conversations
+      description: >-
+        Ports Chatwoot's `ConversationFinder`. `meta` carries
+        `mine_count`/`unassigned_count`/`assigned_count`/`all_count`
+        (computed before the assignee-tab filter, after every other active
+        filter) plus `page`/`per_page`.
+      parameters:
+        - { name: inbox_id, in: query, schema: { type: integer } }
+        - { name: team_id, in: query, schema: { type: integer } }
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved, pending, snoozed] } }
+        - { name: mentioned, in: query, schema: { type: boolean }, description: "Conversations the caller is @mentioned on" }
+        - { name: q, in: query, schema: { type: string }, description: "Free-text search against message content (trigram-indexed ILIKE)" }
+        - { name: conversation_type, in: query, schema: { type: string, enum: [unattended, participating] } }
+        - { name: assignee_uuid, in: query, schema: { type: string } }
+        - { name: assignee_type, in: query, schema: { type: string, enum: [me, unassigned, assigned] } }
+        - { name: sort_by, in: query, schema: { type: string, enum: [created_at, priority, waiting_since, last_activity_at] }, description: "Default: last_activity_at desc" }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+                  meta:
+                    type: object
+                    properties:
+                      mine_count: { type: integer }
+                      unassigned_count: { type: integer }
+                      assigned_count: { type: integer }
+                      all_count: { type: integer }
+                      page: { type: integer }
+                      per_page: { type: integer }
+    post:
+      tags: [Conversations]
+      summary: Create a conversation (agent/API-initiated)
+      description: >-
+        For a contact who messages in first, a Conversation is created
+        automatically by the relevant inbound webhook instead — this is
+        only for an agent/integration starting one. No initial-message
+        param on purpose: send one with a follow-up
+        `POST /api/conversations/{id}/messages` call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConversationCreateInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/conversations/filter:
+    post:
+      tags: [Conversations]
+      summary: Run an ad-hoc (or saved) conversation filter payload
+      description: >-
+        `payload` is the same shape a `CustomFilter#query` holds
+        (`ConversationFilterService`) — POST either a fresh filter or a
+        saved one's stored query here.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                payload: { type: array, items: { type: object }, description: "Chatwoot-style filter condition list" }
+                page: { type: integer }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+                  meta: { type: object, description: "Result count, from ConversationFilterService" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/conversations/{id}:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    get:
+      tags: [Conversations]
+      summary: Show a conversation
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/conversations/{id}/status:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    patch:
+      tags: [Conversations]
+      summary: Set (or toggle) status
+      description: >-
+        An explicit `status` sets it directly (`snoozed_until` only
+        meaningful alongside `status: "snoozed"`); omitting `status`
+        falls back to `Conversation#toggle_status`'s open↔resolved toggle.
+        Reopening an unassigned conversation to `open` self-assigns it to
+        the acting agent (`Current.role == "agent"` only).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, resolved, pending, snoozed] }
+                snoozed_until: { type: string, format: date-time }
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+  /api/conversations/{id}/priority:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    patch:
+      tags: [Conversations]
+      summary: Set (or clear) priority
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priority: { type: string, enum: [urgent, high, medium, low], nullable: true, description: "Blank/absent clears the priority" }
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+  /api/conversations/{id}/sla_policy:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    patch:
+      tags: [Conversations]
+      summary: Assign (or clear) the conversation's SLA policy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sla_policy_id: { type: integer, nullable: true, description: "Blank/absent unassigns" }
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+  /api/conversations/{id}/labels/{label_id}:
+    parameters:
+      - { $ref: "#/components/parameters/ConversationId" }
+      - { name: label_id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Conversations]
+      summary: Add a label to the conversation
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Conversations]
+      summary: Remove a label from the conversation
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+  /api/conversations/{id}/update_last_seen:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    post:
+      tags: [Conversations]
+      summary: Mark caught up (advances agent/assignee last-seen watermark)
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+  /api/conversations/{id}/unread:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    post:
+      tags: [Conversations]
+      summary: Mark as unread (rewinds the watermark to before the last incoming message)
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+  /api/conversations/{id}/mute:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    post:
+      tags: [Conversations]
+      summary: Mute the conversation
+      description: Adapted deviation from Chatwoot — sets a local `muted_at` flag rather than blocking the contact (contact-api owns Contacts).
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+  /api/conversations/{id}/unmute:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    post:
+      tags: [Conversations]
+      summary: Unmute the conversation
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+  /api/conversations/{id}/custom_attributes:
+    parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+    post:
+      tags: [Conversations]
+      summary: Replace the conversation's custom_attributes
+      description: A full replace, not a merge.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                custom_attributes: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+
+  # -------------------------------------------------- Conversation Assignments
+  /api/conversations/{conversation_id}/assignments:
+    parameters: [{ $ref: "#/components/parameters/ConversationIdPath" }]
+    post:
+      tags: [Conversation Assignments]
+      summary: Assign an agent or a team
+      description: >-
+        Give exactly one of `assignee_uuid` or `team_id` — whichever key is
+        present in the body decides which assignment happens (checked with
+        `params.key?`, so an explicit `assignee_uuid: null` to unassign
+        still counts as "given"). Neither key present is a no-op success.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignee_uuid: { type: string, nullable: true, description: "A default-api User uuid; null/blank unassigns" }
+                assignee_name: { type: string, description: "Words the resulting assignee-changed activity message" }
+                team_id: { type: integer, nullable: true, description: "Null/blank unassigns the team" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/SuccessConversationEnvelope"
+                  - $ref: "#/components/schemas/NullDataEnvelope"
+
+  # ------------------------------------------------- Conversation Participants
+  /api/conversations/{conversation_id}/participants:
+    parameters: [{ $ref: "#/components/parameters/ConversationIdPath" }]
+    get:
+      tags: [Conversation Participants]
+      summary: List participant user uuids
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    post:
+      tags: [Conversation Participants]
+      summary: Add participants (union with the existing list)
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    patch:
+      tags: [Conversation Participants]
+      summary: Replace the full participant list
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    delete:
+      tags: [Conversation Participants]
+      summary: Remove participants
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+
+  # ------------------------------------------------------------------- Messages
+  /api/conversations/{conversation_id}/messages:
+    parameters: [{ $ref: "#/components/parameters/ConversationIdPath" }]
+    get:
+      tags: [Messages]
+      summary: List / search a conversation's messages
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: "Free-text search against this conversation's message content" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: array, items: { $ref: "#/components/schemas/Message" } }
+    post:
+      tags: [Messages]
+      summary: Send an outgoing (agent) message
+      description: >-
+        Inbound (contact) messages are never created here — they come
+        through the public inbound-webhook endpoints. Push to the channel's
+        provider (`deliver_to_channel!`) happens synchronously after save;
+        private notes are never pushed out, and a WhatsApp/WhatsappInfobip
+        reply outside the 24h messaging window is saved but marked
+        `failed` rather than attempted.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                message: { $ref: "#/components/schemas/MessageCreateInput" }
+                attachments:
+                  type: array
+                  items: { type: string, format: binary }
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { $ref: "#/components/schemas/MessageCreateInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Message" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/conversations/{conversation_id}/messages/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/ConversationIdPath" }
+      - { $ref: "#/components/parameters/MessageId" }
+    patch:
+      tags: [Messages]
+      summary: Update a message's delivery status
+      description: >-
+        Restricted to conversations on an API-channel inbox (`Channel::Api`)
+        — 403 otherwise. WhatsApp/Facebook/Instagram/etc. get their status
+        from the provider's own delivery-receipt webhook instead.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [sent, delivered, read, failed] }
+                external_error: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [Messages]
+      summary: Soft-delete a message
+      description: >-
+        The row and its id survive; content is overwritten with
+        "This message was deleted" and every attachment is destroyed.
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+  /api/conversations/{conversation_id}/messages/{id}/retry:
+    parameters:
+      - { $ref: "#/components/parameters/ConversationIdPath" }
+      - { $ref: "#/components/parameters/MessageId" }
+    post:
+      tags: [Messages]
+      summary: Retry a failed outgoing message
+      description: Resets status to "sent" and re-attempts synchronous delivery — there is no background job queue in this build.
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+  /api/conversations/{conversation_id}/messages/{id}/translate:
+    parameters:
+      - { $ref: "#/components/parameters/ConversationIdPath" }
+      - { $ref: "#/components/parameters/MessageId" }
+    post:
+      tags: [Messages]
+      summary: Translate a message (Google Cloud Translate)
+      description: >-
+        Cached in `content_attributes.translations[target_language]` — a
+        repeat call for the same language skips the API call. Untested —
+        no real `GOOGLE_TRANSLATE_API_KEY` configured (Phase 6 placeholder).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_language]
+              properties:
+                target_language: { type: string, example: es, description: "ISO 639-1 code" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/Message"
+                      - type: object
+                        properties:
+                          translated_content: { type: string }
+                          target_language: { type: string }
+        "502":
+          description: GoogleTranslateService::TranslationError
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+
+  # --------------------------------------------------------- Conversation Macros
+  /api/conversations/{conversation_id}/macros/{id}/execute:
+    parameters:
+      - { $ref: "#/components/parameters/ConversationIdPath" }
+      - { name: id, in: path, required: true, schema: { type: integer }, description: "Macro id" }
+    post:
+      tags: [Conversation Macros]
+      summary: Run a saved macro against this conversation
+      description: "Runs each of the macro's `actions` in order (add_private_note / send_message / add_label / assign_agent) via `MacroExecutionService`."
+      responses:
+        "200": { $ref: "#/components/responses/Conversation" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------- Macros
+  /api/macros:
+    get:
+      tags: [Macros]
+      summary: List macros
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/Macro" } } } } } }
+    post:
+      tags: [Macros]
+      summary: Create a macro
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { macro: { $ref: "#/components/schemas/MacroInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/Macro" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/macros/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    patch:
+      tags: [Macros]
+      summary: Update a macro
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { macro: { $ref: "#/components/schemas/MacroInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Macro" }
+    delete:
+      tags: [Macros]
+      summary: Delete a macro
+      responses:
+        "204": { description: Deleted }
+
+  # -------------------------------------------------------------------- Teams
+  /api/teams:
+    get:
+      tags: [Teams]
+      summary: List teams
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/Team" } } } } } }
+    post:
+      tags: [Teams]
+      summary: Create a team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { team: { $ref: "#/components/schemas/TeamInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/Team" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/teams/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    get:
+      tags: [Teams]
+      summary: Show a team
+      responses:
+        "200": { $ref: "#/components/responses/Team" }
+    patch:
+      tags: [Teams]
+      summary: Update a team
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { team: { $ref: "#/components/schemas/TeamInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Team" }
+    delete:
+      tags: [Teams]
+      summary: Delete a team
+      responses:
+        "204": { description: Deleted }
+
+  # ---------------------------------------------------------------- Team Members
+  /api/teams/{team_id}/members:
+    parameters: [{ name: team_id, in: path, required: true, schema: { type: integer } }]
+    get:
+      tags: [Team Members]
+      summary: List a team's member user uuids
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    post:
+      tags: [Team Members]
+      summary: Add members (union with the existing list)
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+  /api/teams/{team_id}/members/{id}:
+    parameters:
+      - { name: team_id, in: path, required: true, schema: { type: integer } }
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: Required by the generated route but not read by the controller — same quirk as `/api/inboxes/{inbox_id}/members/{id}`. Any value works.
+    patch:
+      tags: [Team Members]
+      summary: Replace the full membership list
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+    delete:
+      tags: [Team Members]
+      summary: Remove members
+      requestBody: { $ref: "#/components/requestBodies/UserUuids" }
+      responses:
+        "200": { $ref: "#/components/responses/UuidList" }
+
+  # ------------------------------------------------------------------- Labels
+  /api/labels:
+    get:
+      tags: [Labels]
+      summary: List labels
+      description: No `show` route exists for labels — only index/create/update/destroy.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/Label" } } } } } }
+    post:
+      tags: [Labels]
+      summary: Create a label
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { label: { $ref: "#/components/schemas/LabelInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/Label" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/labels/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    patch:
+      tags: [Labels]
+      summary: Update a label
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { label: { $ref: "#/components/schemas/LabelInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Label" }
+    delete:
+      tags: [Labels]
+      summary: Delete a label
+      responses:
+        "204": { description: Deleted }
+
+  # ---------------------------------------------------------------- Custom Filters
+  /api/custom-filters:
+    get:
+      tags: [Custom Filters]
+      summary: List the caller's own saved filters
+      description: Scoped to the calling user, not the whole company — `CustomFilter` is per-user (unlike `Macro`).
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/CustomFilter" } } } } } }
+    post:
+      tags: [Custom Filters]
+      summary: Save a filter
+      description: "Capped at 50 per user (`CustomFilter::MAX_CUSTOM_FILTERS_PER_USER`)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { custom_filter: { $ref: "#/components/schemas/CustomFilterInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/CustomFilter" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/custom-filters/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    patch:
+      tags: [Custom Filters]
+      summary: Update a saved filter
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { custom_filter: { $ref: "#/components/schemas/CustomFilterInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/CustomFilter" }
+    delete:
+      tags: [Custom Filters]
+      summary: Delete a saved filter
+      responses:
+        "204": { description: Deleted }
+
+  # ---------------------------------------------------------------- SLA Policies
+  /api/sla-policies:
+    get:
+      tags: [SLA Policies]
+      summary: List SLA policies
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/SlaPolicy" } } } } } }
+    post:
+      tags: [SLA Policies]
+      summary: Create an SLA policy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { sla_policy: { $ref: "#/components/schemas/SlaPolicyInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/SlaPolicy" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/sla-policies/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    get:
+      tags: [SLA Policies]
+      summary: Show an SLA policy
+      responses:
+        "200": { $ref: "#/components/responses/SlaPolicy" }
+    patch:
+      tags: [SLA Policies]
+      summary: Update an SLA policy
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { sla_policy: { $ref: "#/components/schemas/SlaPolicyInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/SlaPolicy" }
+    delete:
+      tags: [SLA Policies]
+      summary: Delete an SLA policy
+      responses:
+        "204": { description: Deleted }
+
+  # ------------------------------------------------------------- Webhook Configs
+  /api/webhook-configs:
+    get:
+      tags: [Webhook Configs]
+      summary: List outbound webhook configurations
+      description: >-
+        Configures WHERE `WebhookDeliveryService` pushes event payloads TO
+        — unrelated to the inbound provider webhooks below despite the
+        shared name (see `Api::WebhooksConfigController`'s header comment).
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: array, items: { $ref: "#/components/schemas/Webhook" } } } } } }
+    post:
+      tags: [Webhook Configs]
+      summary: Create an outbound webhook configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { webhook: { $ref: "#/components/schemas/WebhookInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/Webhook" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+  /api/webhook-configs/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    patch:
+      tags: [Webhook Configs]
+      summary: Update an outbound webhook configuration
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { webhook: { $ref: "#/components/schemas/WebhookInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Webhook" }
+    delete:
+      tags: [Webhook Configs]
+      summary: Delete an outbound webhook configuration
+      responses:
+        "204": { description: Deleted }
+
+  # -------------------------------------------------------------- Bulk Actions
+  /api/bulk_actions:
+    post:
+      tags: [Bulk Actions]
+      summary: Apply status/assignee/team/label changes to many conversations at once
+      description: >-
+        Every conversation id outside the caller's company is silently
+        excluded, not a 404 for the whole batch. Runs synchronously,
+        server-side, in a loop — there is no background job queue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_ids]
+              properties:
+                conversation_ids:
+                  type: array
+                  items: { type: integer }
+                fields:
+                  type: object
+                  properties:
+                    status: { type: string, enum: [open, resolved, pending, snoozed] }
+                    snoozed_until: { type: string, format: date-time }
+                    assignee_uuid: { type: string, nullable: true }
+                    assignee_name: { type: string }
+                    team_id: { type: integer, nullable: true }
+                add_labels: { type: array, items: { type: integer }, description: "Label ids" }
+                remove_labels: { type: array, items: { type: integer }, description: "Label ids" }
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+
+  # --------------------------------------------------------------- Attachments
+  /api/attachments/{id}/download:
+    get:
+      tags: [Attachments]
+      summary: Download an attachment's file
+      description: >-
+        Stands in for `rails_blob_url` (not available in this API-only
+        app) — see `Attachment#file_url`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The raw file
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "404": { description: No file attached }
+
+  # ----------------------------------------------------------------- Presence
+  /api/presence/ping:
+    post:
+      tags: [Presence]
+      summary: Heartbeat — mark the calling agent online
+      description: >-
+        No ActionCable in this build (see `PresenceTracker`'s header
+        comment) — the frontend is expected to call this on the same
+        cadence a Chatwoot cable connection's ping would. Feeds
+        `AgentAssignmentService`'s online-agent filter for round-robin
+        auto-assignment.
+      responses:
+        "200": { $ref: "#/components/responses/NullData" }
+
+  # ------------------------------------------------ Public Webhooks (Inbound)
+  /api/webhooks/web-widget/{website_token}/contacts:
+    parameters: [{ name: website_token, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Web Widget: bootstrap a (real or anonymous) contact_uuid"
+      security: []
+      description: >-
+        Chatwoot-parity contact bootstrap, meant to be called once per
+        browser session before the first message. Given `phone`, resolves
+        a real contact via `ContactApiService` (also captures `name`/
+        `email` as the display name); otherwise returns a random local id
+        (`SecureRandom.uuid`), matching Chatwoot's own anonymous
+        `pubsub_token` — contact-api has no email-only/anonymous contact
+        creation path. The widget SDK is expected to persist the returned
+        `contact_uuid` client-side and resend it on every message
+        (frontend work, out of scope here).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: { type: string }
+                email: { type: string }
+                name: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: object, properties: { contact_uuid: { type: string } } }
+  /api/webhooks/web-widget/{website_token}:
+    parameters: [{ name: website_token, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Web Widget: send an inbound (visitor) message"
+      security: []
+      description: >-
+        `contact_uuid` is optional — omit it to get one bootstrapped
+        inline (same logic as the `/contacts` endpoint above), for a
+        simpler one-call integration.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                contact_uuid: { type: string }
+                phone: { type: string }
+                email: { type: string }
+                name: { type: string }
+                content: { type: string }
+                attachments: { type: array, items: { type: string, format: binary } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      conversation_id: { type: integer }
+                      message_id: { type: integer }
+                      contact_uuid: { type: string }
+  /api/webhooks/email/{email}:
+    parameters: [{ name: email, in: path, required: true, schema: { type: string, format: email }, description: "The receiving Channel::Email's own address" }]
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Email: inbound message (from a mail-receiving provider/relay)"
+      security: []
+      description: >-
+        Conversation lookup tries In-Reply-To, then References headers,
+        before falling back to a contact-based (sender address) lookup —
+        see `InboundMessageBuilder#find_or_create_email_conversation!`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from]
+              properties:
+                from: { type: string, format: email }
+                subject: { type: string }
+                text: { type: string }
+                html: { type: string }
+                message_id: { type: string }
+                in_reply_to: { type: string }
+                references: { type: array, items: { type: string } }
+                attachments: { type: array, items: { type: string, format: binary } }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: object, properties: { conversation_id: { type: integer }, message_id: { type: integer } } } } } } }
+  /api/webhooks/api/{identifier}:
+    parameters: [{ name: identifier, in: path, required: true, schema: { type: string }, description: "The Channel::Api's own identifier" }]
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Generic API channel: inbound message"
+      security: []
+      description: >-
+        HMAC-verified (`X-Hmac-Signature` header) when the channel has
+        `hmac_mandatory` set.
+      parameters:
+        - { name: X-Hmac-Signature, in: header, required: false, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier_field]
+              properties:
+                identifier_field: { type: string, description: "The caller's own contact identifier — used as-is, trusted" }
+                content: { type: string }
+                attachments: { type: array, items: { type: string, format: binary } }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { type: object, properties: { conversation_id: { type: integer }, message_id: { type: integer } } } } } } }
+        "401": { description: Invalid HMAC signature }
+  /api/webhooks/whatsapp:
+    get:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Meta App-level webhook verification (WhatsApp)"
+      security: []
+      parameters:
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "Echoes hub.challenge back", content: { text/plain: { schema: { type: string } } } }
+        "403": { description: Forbidden }
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "WhatsApp Cloud API: inbound message / status delivery"
+      security: []
+      description: >-
+        `entry[].changes[].value` carries `metadata.phone_number_id`
+        (resolves the channel), `contacts[]` (sender display names),
+        `messages[]` (inbound), and/or `statuses[]` (delivery receipts).
+        Every item is processed independently (`safely`) so one malformed
+        message can't fail the whole delivery.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MetaWebhookEnvelope" }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/facebook:
+    get:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Meta App-level webhook verification (Facebook Messenger)"
+      security: []
+      parameters:
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "Echoes hub.challenge back" }
+        "403": { description: Forbidden }
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Facebook Messenger: inbound message"
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessengerWebhookEnvelope" }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/instagram:
+    get:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Meta App-level webhook verification (Instagram)"
+      security: []
+      parameters:
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "Echoes hub.challenge back" }
+        "403": { description: Forbidden }
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Instagram: inbound message"
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessengerWebhookEnvelope" }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/telegram/{bot_token}:
+    parameters: [{ name: bot_token, in: path, required: true, schema: { type: string }, description: "The bot's own token is the URL secret — Telegram has no App-level verification." }]
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Telegram Bot API: inbound message / edited message"
+      security: []
+      description: "`edited_message` (same shape as `message`) routes to update-in-place handling instead of creating a new message."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: object }
+                edited_message: { type: object }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/sms:
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Bandwidth Messaging API v2: inbound message + delivery/failure events"
+      security: []
+      description: "Bandwidth posts a JSON array (Rails parses it into `params[:_json]`) — inbound messages and status events share this one URL."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: array, items: { type: object } }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/twilio:
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Twilio: inbound message"
+      security: []
+      description: >-
+        The channel is resolved from `To`/`MessagingServiceSid` first, then
+        the request is signature-verified (`X-Twilio-Signature`) against
+        that channel's own auth token before being trusted.
+      parameters:
+        - { name: X-Twilio-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                From: { type: string }
+                To: { type: string }
+                Body: { type: string }
+                MessagingServiceSid: { type: string }
+                NumMedia: { type: string }
+      responses:
+        "200": { description: Acknowledged }
+        "403": { description: "Bad Twilio signature" }
+        "404": { description: "No channel resolved for To/MessagingServiceSid" }
+  /api/webhooks/twilio/status:
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Twilio: outbound delivery status callback"
+      security: []
+      description: >-
+        Looked up by the outgoing message's own `source_id` (the Twilio
+        MessageSid stamped at send time), then signature-verified —
+        Twilio's status body doesn't reliably echo the sending address.
+      parameters:
+        - { name: X-Twilio-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                MessageSid: { type: string }
+                SmsSid: { type: string }
+                MessageStatus: { type: string }
+      responses:
+        "200": { description: Acknowledged }
+        "403": { description: "Bad Twilio signature" }
+  /api/webhooks/whatsapp-infobip:
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Infobip: inbound WhatsApp message / delivery / seen receipt"
+      security: []
+      description: "Unified webhook — `results[]` entries with a `message` key are inbound, a `status` key is a DLR/seen-receipt update."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { results: { type: array, items: { type: object } } } }
+      responses:
+        "200": { description: Acknowledged }
+  /api/webhooks/rcs-infobip:
+    post:
+      tags: [Public Webhooks (Inbound)]
+      summary: "Infobip: inbound RCS message / delivery / seen receipt"
+      security: []
+      description: "Same unified `results[]` shape as whatsapp-infobip, scoped to Channel::RcsInfobip's sender_id."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { results: { type: array, items: { type: object } } } }
+      responses:
+        "200": { description: Acknowledged }
+
+  # ------------------------------------------------------------- Public CSAT
+  /api/conversations/{conversation_id}/csat_response:
+    parameters: [{ name: conversation_id, in: path, required: true, schema: { type: integer } }]
+    post:
+      tags: [Public CSAT]
+      summary: Submit a CSAT rating (end-customer facing)
+      security: []
+      description: >-
+        **Documented, unaddressed gap, not glossed over**: this is
+        reachable without a bearer token (there's no "customer session" in
+        this build), and `conversation_id` — a guessable sequential
+        integer — is the only lookup key. A real fix would route this
+        through `conversation.uuid` plus a one-time survey token, matching
+        Chatwoot's own public CSAT link. Submitting twice updates the same
+        response (unique per conversation) rather than erroring.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                feedback_message: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: "#/components/schemas/CsatSurveyResponse" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        A default-api-issued bearer token, forwarded as-is to
+        `/v2/verify-token` on every request (`AuthenticationService`). See
+        this spec's top-level description for the "could not find this
+        endpoint in default-api" caveat.
+
+  parameters:
+    InboxId: { name: id, in: path, required: true, schema: { type: integer } }
+    InboxIdPath: { name: inbox_id, in: path, required: true, schema: { type: integer } }
+    ConversationId: { name: id, in: path, required: true, schema: { type: integer } }
+    ConversationIdPath: { name: conversation_id, in: path, required: true, schema: { type: integer } }
+    MessageId: { name: id, in: path, required: true, schema: { type: integer } }
+
+  requestBodies:
+    UserUuids:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              user_uuids:
+                type: array
+                items: { type: string }
+                description: default-api User uuids. Stored as given — there is no local Users table to validate against.
+
+  responses:
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+    Forbidden:
+      description: Forbidden
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+    UnprocessableEntity:
+      description: Validation failed
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+    NullData:
+      description: OK (no payload)
+      content: { application/json: { schema: { $ref: "#/components/schemas/NullDataEnvelope" } } }
+    UuidList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data: { type: array, items: { type: string } }
+    InboxList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data: { type: array, items: { $ref: "#/components/schemas/Inbox" } }
+    Inbox:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data: { $ref: "#/components/schemas/Inbox" }
+    Conversation:
+      description: OK
+      content: { application/json: { schema: { $ref: "#/components/schemas/SuccessConversationEnvelope" } } }
+    Message:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data: { $ref: "#/components/schemas/Message" }
+    Macro:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/Macro" } } } } }
+    Team:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/Team" } } } } }
+    Label:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/Label" } } } } }
+    CustomFilter:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/CustomFilter" } } } } }
+    SlaPolicy:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/SlaPolicy" } } } } }
+    Webhook:
+      description: OK
+      content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, data: { $ref: "#/components/schemas/Webhook" } } } } }
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            message: { type: string }
+    NullDataEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data: { nullable: true, example: null }
+    SuccessConversationEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: "#/components/schemas/Conversation" }
+
+    WorkingHour:
+      type: object
+      properties:
+        day_of_week: { type: integer, minimum: 0, maximum: 6, description: "0 = Sunday" }
+        closed_all_day: { type: boolean }
+        open_all_day: { type: boolean }
+        open_hour: { type: integer, nullable: true }
+        open_minutes: { type: integer, nullable: true }
+        close_hour: { type: integer, nullable: true }
+        close_minutes: { type: integer, nullable: true }
+    WorkingHourInput:
+      allOf: [{ $ref: "#/components/schemas/WorkingHour" }]
+
+    Inbox:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        name: { type: string }
+        channel_type: { type: string, enum: [Channel::WebWidget, Channel::Email, Channel::Api, Channel::Whatsapp, Channel::FacebookPage, Channel::Instagram, Channel::Telegram, Channel::Sms, Channel::TwilioSms, Channel::WhatsappInfobip, Channel::RcsInfobip] }
+        channel_id: { type: integer }
+        business_name: { type: string, nullable: true }
+        email_address: { type: string, nullable: true }
+        greeting_enabled: { type: boolean }
+        greeting_message: { type: string, nullable: true }
+        working_hours_enabled: { type: boolean }
+        out_of_office_message: { type: string, nullable: true }
+        csat_survey_enabled: { type: boolean }
+        csat_config: { type: object }
+        enable_auto_assignment: { type: boolean }
+        auto_assignment_config: { type: object }
+        allow_messages_after_resolved: { type: boolean }
+        lock_to_single_conversation: { type: boolean }
+        timezone: { type: string }
+        sender_name_type: { type: string, enum: [friendly, professional] }
+        enable_email_collect: { type: boolean }
+        auto_resolve_after: { type: integer, nullable: true, description: "Minutes" }
+        auto_resolve_message: { type: string, nullable: true }
+        auto_resolve_label_id: { type: integer, nullable: true }
+        sla_policy_id: { type: integer, nullable: true, description: "Default SLA policy new conversations on this inbox inherit" }
+        db_name: { type: string, nullable: true, readOnly: true, description: "Captured at creation from the caller's identity — not settable directly" }
+        created_by_user_uuid: { type: string, nullable: true, readOnly: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    InboxInput:
+      type: object
+      properties:
+        name: { type: string }
+        channel_type: { type: string }
+        business_name: { type: string }
+        email_address: { type: string }
+        greeting_enabled: { type: boolean }
+        greeting_message: { type: string }
+        working_hours_enabled: { type: boolean }
+        out_of_office_message: { type: string }
+        csat_survey_enabled: { type: boolean }
+        csat_config: { type: object }
+        enable_auto_assignment: { type: boolean }
+        auto_assignment_config: { type: object }
+        allow_messages_after_resolved: { type: boolean }
+        lock_to_single_conversation: { type: boolean }
+        timezone: { type: string }
+        sender_name_type: { type: string, enum: [friendly, professional] }
+        enable_email_collect: { type: boolean }
+        auto_resolve_after: { type: integer }
+        auto_resolve_message: { type: string }
+        auto_resolve_label_id: { type: integer }
+        sla_policy_id: { type: integer }
+
+    WhatsappMessageTemplate:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        language: { type: string }
+        category: { type: string }
+        status: { type: string }
+        components: { type: array, items: { type: object } }
+
+    Conversation:
+      type: object
+      properties:
+        id: { type: integer }
+        uuid: { type: string, format: uuid }
+        company_uuid: { type: string }
+        inbox_id: { type: integer }
+        contact_inbox_id: { type: integer, nullable: true }
+        contact_uuid: { type: string, nullable: true }
+        assignee_uuid: { type: string, nullable: true }
+        team_id: { type: integer, nullable: true }
+        sla_policy_id: { type: integer, nullable: true }
+        status: { type: string, enum: [open, resolved, pending, snoozed] }
+        priority: { type: string, enum: [urgent, high, medium, low], nullable: true }
+        muted_at: { type: string, format: date-time, nullable: true }
+        additional_attributes: { type: object }
+        custom_attributes: { type: object }
+        cached_label_list: { type: string, nullable: true }
+        labels:
+          type: array
+          items:
+            type: object
+            properties: { id: { type: integer }, title: { type: string }, color: { type: string } }
+        unread_count: { type: integer }
+        last_activity_at: { type: string, format: date-time, nullable: true }
+        first_reply_created_at: { type: string, format: date-time, nullable: true }
+        waiting_since: { type: string, format: date-time, nullable: true }
+        snoozed_until: { type: string, format: date-time, nullable: true }
+        agent_last_seen_at: { type: string, format: date-time, nullable: true }
+        assignee_last_seen_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ConversationCreateInput:
+      type: object
+      required: [inbox_id]
+      properties:
+        inbox_id: { type: integer }
+        contact_inbox_id: { type: integer, description: "Use an existing ContactInbox, OR give contact_uuid (+ source_id) below" }
+        contact_uuid: { type: string }
+        source_id: { type: string, description: "Defaults to contact_uuid when omitted" }
+        assignee_uuid: { type: string }
+        team_id: { type: integer }
+        sla_policy_id: { type: integer }
+        additional_attributes: { type: object }
+        custom_attributes: { type: object }
+
+    Message:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        inbox_id: { type: integer }
+        conversation_id: { type: integer }
+        message_type: { type: string, enum: [incoming, outgoing, activity, template] }
+        sender_type: { type: string, enum: [agent, contact, agent_bot, system], nullable: true }
+        sender_uuid: { type: string, nullable: true }
+        content: { type: string, nullable: true }
+        content_type: { type: string, example: text, description: "Free-form; a fixed set (input_select/cards/form/input_csat) gets content_attributes shape validation" }
+        content_attributes: { type: object }
+        private: { type: boolean }
+        status: { type: string, enum: [sent, delivered, read, failed] }
+        source_id: { type: string, nullable: true, description: "The provider's own message id — idempotency key" }
+        external_source_ids: { type: object }
+        additional_attributes: { type: object }
+        in_reply_to_message_id: { type: integer, nullable: true }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MessageCreateInput:
+      type: object
+      properties:
+        content: { type: string }
+        content_type: { type: string }
+        private: { type: boolean, default: false }
+        in_reply_to_message_id: { type: integer, description: "Or the alias `in_reply_to` — must reference a message in the same conversation" }
+        content_attributes: { type: object }
+
+    Attachment:
+      type: object
+      properties:
+        id: { type: integer }
+        file_type: { type: string }
+        file_url: { type: string, format: uri, nullable: true }
+        external_url: { type: string, format: uri, nullable: true }
+        fallback_title: { type: string, nullable: true }
+
+    Label:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        title: { type: string, pattern: "^[a-z0-9_-]+$" }
+        color: { type: string }
+        description: { type: string, nullable: true }
+        show_on_sidebar: { type: boolean }
+    LabelInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        color: { type: string }
+        description: { type: string }
+        show_on_sidebar: { type: boolean }
+
+    Team:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        allow_auto_assign: { type: boolean, default: true }
+        member_uuids: { type: array, items: { type: string } }
+    TeamInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        allow_auto_assign: { type: boolean }
+
+    CustomFilter:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        user_uuid: { type: string }
+        name: { type: string }
+        filter_type: { type: string, enum: [conversation, contact, report] }
+        query: { type: array, items: { type: object }, description: "Chatwoot-style filter condition list" }
+    CustomFilterInput:
+      type: object
+      required: [name, filter_type, query]
+      properties:
+        name: { type: string }
+        filter_type: { type: string, enum: [conversation, contact, report] }
+        query: { type: array, items: { type: object } }
+
+    Macro:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        name: { type: string }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              action_name: { type: string, enum: [add_private_note, send_message, add_label, assign_agent] }
+              action_params: { type: object }
+    MacroInput:
+      type: object
+      required: [name, actions]
+      properties:
+        name: { type: string }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              action_name: { type: string }
+              action_params: { type: object }
+
+    SlaPolicy:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        first_response_time_threshold: { type: integer, nullable: true, description: "Seconds" }
+        next_response_time_threshold: { type: integer, nullable: true, description: "Seconds" }
+        resolution_time_threshold: { type: integer, nullable: true, description: "Seconds" }
+        only_during_business_hours: { type: boolean, description: "Settable but not yet implemented — sla:evaluate always measures wall-clock time regardless of this flag" }
+    SlaPolicyInput:
+      type: object
+      required: [name]
+      description: At least one of the three thresholds must be present.
+      properties:
+        name: { type: string }
+        description: { type: string }
+        first_response_time_threshold: { type: integer }
+        next_response_time_threshold: { type: integer }
+        resolution_time_threshold: { type: integer }
+        only_during_business_hours: { type: boolean }
+
+    Webhook:
+      type: object
+      properties:
+        id: { type: integer }
+        company_uuid: { type: string }
+        inbox_id: { type: integer, nullable: true, description: "Null = every inbox in the company" }
+        url: { type: string, format: uri }
+        subscriptions:
+          type: array
+          items: { type: string, enum: [conversation_created, message_created, conversation_status_changed, conversation_assignee_changed] }
+    WebhookInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri }
+        inbox_id: { type: integer }
+        subscriptions: { type: array, items: { type: string } }
+
+    CsatSurveyResponse:
+      type: object
+      properties:
+        id: { type: integer }
+        conversation_id: { type: integer }
+        message_id: { type: integer, nullable: true }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        feedback_message: { type: string, nullable: true }
+
+    MetaWebhookEnvelope:
+      type: object
+      properties:
+        object: { type: string, example: whatsapp_business_account }
+        entry:
+          type: array
+          items:
+            type: object
+            properties:
+              changes:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    value:
+                      type: object
+                      properties:
+                        metadata: { type: object, properties: { phone_number_id: { type: string } } }
+                        contacts: { type: array, items: { type: object, properties: { wa_id: { type: string }, profile: { type: object, properties: { name: { type: string } } } } } }
+                        messages: { type: array, items: { type: object } }
+                        statuses: { type: array, items: { type: object } }
+    MessengerWebhookEnvelope:
+      type: object
+      properties:
+        object: { type: string, example: page }
+        entry:
+          type: array
+          items:
+            type: object
+            properties:
+              messaging:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    sender: { type: object, properties: { id: { type: string } } }
+                    recipient: { type: object, properties: { id: { type: string } } }
+                    message: { type: object }

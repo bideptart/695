@@ -1,0 +1,10 @@
+# Local disk by default (dev + this scaffold's first boot). Chatwoot
+# supports Amazon/Google/Microsoft/local via an env-driven config
+# generator; not replicated wholesale here — swap this file (or add
+# environment-specific services below) for S3-compatible storage before
+# any real production deployment, since local disk doesn't survive a
+# container being recreated without the volume mount docker-compose.yml
+# already provides for it.
+local:
+  service: Disk
+  root: <%= Rails.root.join("storage") %>
