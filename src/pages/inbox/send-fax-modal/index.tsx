@@ -4,6 +4,15 @@ import { useUser } from '@/hooks/use-user';
 import { cn, formatFileSize, getEnv, handleAlert } from '@/lib/utils';
 import { mediaUploadUrl, sendFax } from '@/services/api';
 import { readPdfPageCount } from '@/lib/pdf-page-count';
+import {
+  FAX_ALREADY_SENT_TEXT,
+  FAX_NO_ANSWER_TEXT,
+  FAX_SENT_TEXT,
+  faxDocumentIdentity,
+  keyForFaxDraft,
+  wasFaxAlreadySent,
+  type FaxKeyHolder,
+} from '@/lib/fax-idempotency';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Upload, X } from 'lucide-react';
@@ -65,6 +74,17 @@ const SendFaxModal = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const queryClient = useQueryClient();
+  /* The key this fax is sent with (lib/fax-idempotency.ts). It lives as long
+     as the composer does, so a second press or a retry after a dropped
+     connection carries the same one and the server sends the fax once. It is
+     worked out at the moment of sending rather than on every keystroke: the
+     same from, to and document give the same key back, anything else a new
+     one, which is the same rule seen from the only place it matters. */
+  const keyHolderRef = useRef<FaxKeyHolder | null>(null);
+  /* True from the press of Send until that attempt is over. A ref because the
+     state flags below are only as fresh as the last render: two clicks in the
+     same moment both saw "not sending" and both went out. */
+  const sendingRef = useRef(false);
 
   const {
     handleSubmit,
@@ -92,14 +112,29 @@ const SendFaxModal = ({
 
   const { mutateAsync: sendFaxMutate, isPending } = useMutation({
     mutationFn: sendFax,
-    onSuccess: () => {
+    onSuccess: (response: any) => {
+      /* This fax is done with. Whatever is sent next is a different fax, even
+         the same document to the same number, and gets a key of its own. */
+      keyHolderRef.current = null;
       queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'], exact: false });
-      handleAlert({ type: 'success', text: 'Fax sent successfully' });
+      /* `duplicate` means the server already had this key: the earlier request
+         did arrive, the fax went once, and nothing was charged for this one.
+         That is the outcome the person wanted, so the composer closes - but it
+         does not claim to have sent a fax just now. */
+      handleAlert({
+        type: 'success',
+        text: wasFaxAlreadySent(response) ? FAX_ALREADY_SENT_TEXT : FAX_SENT_TEXT,
+      });
       handleClose(true);
     },
     onError: ({ response }: any) => {
+      /* No answer at all is reported by handleSendFax, which knows whether the
+         request had left. Everything else is the server's own sentence - a 409
+         says "This fax is already being sent." - and the composer stays open
+         with the same key, so pressing Send later finds the fax it started. */
+      if (!response) return;
       handleAlert({
         type: 'error',
         text: response?.data?.error?.message || 'Failed to send fax',
@@ -166,18 +201,30 @@ const SendFaxModal = ({
   };
 
   const handleSendFax = async (values: any) => {
-    if (isPending || isUploading) return;
+    if (sendingRef.current || isPending || isUploading) return;
     if (!faxFile) {
       setFileError('PDF file is required');
       return;
     }
 
+    const fromNumber = normalizePhoneNumber(values?.from?.value);
+    const toNumber = normalizePhoneNumber(values?.to);
+    keyHolderRef.current = keyForFaxDraft(keyHolderRef.current, {
+      from: fromNumber,
+      to: toNumber,
+      document: faxDocumentIdentity(faxFile),
+    });
+    const idempotencyKey = keyHolderRef.current.key;
+
+    sendingRef.current = true;
     setIsUploading(true);
+    let sendRequested = false;
     try {
       const mediaUrl = await uploadFaxFile(faxFile);
+      sendRequested = true;
       await sendFaxMutate({
-        from: normalizePhoneNumber(values?.from?.value),
-        to: normalizePhoneNumber(values?.to),
+        from: fromNumber,
+        to: toNumber,
         mediaUrl,
         /* The real count. This was hard-coded to 1, and the server bills
            `fax_rate * pageCount`, so every multi-page fax was charged as a
@@ -187,15 +234,20 @@ const SendFaxModal = ({
         pageCount: pageCount && pageCount > 0 ? pageCount : 1,
         storePreview: true,
         previewFormat: 'pdf',
+        idempotency_key: idempotencyKey,
       });
     } catch (error: any) {
       if (!error?.response) {
         handleAlert({
           type: 'error',
-          text: error?.message || 'Failed to upload PDF',
+          /* Once the send request has left, silence does not mean it failed:
+             the fax may be on its way. The key makes trying again safe, so
+             that is what the message says to do. */
+          text: sendRequested ? FAX_NO_ANSWER_TEXT : error?.message || 'Failed to upload PDF',
         });
       }
     } finally {
+      sendingRef.current = false;
       setIsUploading(false);
     }
   };

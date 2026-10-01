@@ -51,6 +51,7 @@ import {
 import SendSMSModal from './send-sms-modal';
 import SendFaxModal from './send-fax-modal';
 import FaxContent from './fax-content';
+import { useFaxUnreadWatch } from './use-fax-conversations';
 import { useMessagingPermissions } from '@/hooks/use-messaging-permissions';
 import {
   ArrowDown,
@@ -737,6 +738,13 @@ const InnerSidebarInbox = (props: any) => {
   const { user } = useUser();
   const did_number = getParam('did_number');
   const allDIDNumbers = useMemo(() => user?.assigned_did || [], [user?.assigned_did]);
+  /* Unread faxes on the selected fax line, for the Fax tab. Lives here because
+     this column is mounted on both tabs: the count has to be visible from SMS,
+     which is where somebody who is not looking at faxes will be. */
+  const faxUnreadTotal = useFaxUnreadWatch(selectedFaxDID?.value, {
+    enabled: Boolean(messagesAccess?.send_fax),
+    showing: type === 'fax',
+  });
   // const defaultTab = messagesAccess?.send_message
   //   ? 'messages'
   //   : messagesAccess?.send_mms
@@ -809,6 +817,11 @@ const InnerSidebarInbox = (props: any) => {
             <TabsTrigger value="fax">
               <Printer className="size-3.5" />
               Fax
+              {faxUnreadTotal > 0 ? (
+                <span className="mcm-badge" aria-label={`${faxUnreadTotal} unread`}>
+                  {faxUnreadTotal > 99 ? '99+' : faxUnreadTotal}
+                </span>
+              ) : null}
             </TabsTrigger>
           )}
         </TabsList>
