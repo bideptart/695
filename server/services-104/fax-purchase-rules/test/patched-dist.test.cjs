@@ -34,10 +34,12 @@ const COLLEAGUE = "u0000000-0000-4000-8000-00000000000b";
 const STRANGER = "u0000000-0000-4000-8000-00000000000c";
 const PACKAGE = "p0000000-0000-4000-8000-000000000001";
 
-const world = { company: null, payments: [], reservations: [], searches: [] };
+const world = { company: null, payments: [], reservations: [], searches: [], senderDid: null, charged: 0, refunded: 0, sent: 0 };
 const reset = () => {
     world.company = { uuid: COMPANY, is_trial: "N", plan_status: "ACTIVE", plan_duration: 1, plan_expiration_date: "2099-01-01" };
     world.payments = []; world.reservations = []; world.searches = [];
+    world.senderDid = { company_uuid: COMPANY, did_number: "+12125550100", is_fax_enabled: true, user_uuid: BUYER };
+    world.charged = 0; world.refunded = 0; world.sent = 0;
 };
 const users = {
     [BUYER]: { uuid: BUYER, company_uuid: COMPANY },
@@ -47,10 +49,15 @@ const users = {
 
 stub("models/Company.js", asDefault({ findOne: async () => world.company }));
 stub("models/User.js", asDefault({ findOne: async ({ where }) => users[where.uuid] || null }));
-stub("models/DIDNumber.js", asDefault({ findOne: async () => null, findAndCountAll: async () => ({ rows: [], count: 0 }) }));
-stub("models/Plan.js", asDefault({ findOne: async () => null }));
+/* The sender lookup is the one scoped to a company; the "is this number
+   already somebody's" lookups are not. */
+stub("models/DIDNumber.js", asDefault({
+    findOne: async ({ where }) => (where.company_uuid ? world.senderDid : null),
+    findAndCountAll: async () => ({ rows: [], count: 0 }),
+}));
+stub("models/Plan.js", asDefault({ findOne: async () => ({ fax_rate_card_uuid: "rate-card-1" }) }));
 stub("models/WebhookModel.js", asDefault({ create: async () => ({}) }));
-stub("models/Admin/SmsRate.js", asDefault({ findOne: async () => null }));
+stub("models/Admin/SmsRate.js", asDefault({ findOne: async () => ({ rate: 0.007, alpha2code: "US" }) }));
 stub("models/Admin/DidCountryModel.js", asDefault({
     findOne: async () => ({
         uuid: PACKAGE, country_code_iso2: "US", country_name: "United States",
@@ -72,6 +79,7 @@ stub("helpers/CommonHelper.js", asDefault({
     saveCard: async () => ({ success: true, customer_id: "cus_1" }),
     getClientIp: async () => "203.0.113.5",
     getTelnyxDetails: async () => ({ telnyx_api_key: "k", telnyx_fax_connection_id: "c" }),
+    advanceNumberFilter: async () => ["1"],
 }));
 stub("helpers/stripeHelper.js", {
     createPaymentIntent: async (amount, currency, customer, paymentMethod, metadata) => {
@@ -79,9 +87,16 @@ stub("helpers/stripeHelper.js", {
         return { success: true, data: { status: "requires_capture", client_secret: "secret_x" } };
     },
 });
-stub("helpers/CompanyUsageBillingHelper.js", asDefault({}));
-stub("services/SmsApiService.js", { SmsApiService: {}, SmsApiError: class SmsApiError extends Error {} });
-stub("controllers/DID/DidController.js", asDefault({}));
+stub("helpers/CompanyUsageBillingHelper.js", asDefault({
+    normalizeCharge: (value) => Number(value.toFixed(4)),
+    reserve: async (company, cost) => { world.charged += 1; return { totalCharge: cost, creditsDeducted: 0, walletDeducted: cost, creditsRemaining: 0 }; },
+    rollback: async () => { world.refunded += 1; },
+}));
+stub("services/SmsApiService.js", {
+    SmsApiService: { callSmsApi: async () => { world.sent += 1; return { data: { success: true, data: { message: "Fax queued" } } }; } },
+    SmsApiError: class SmsApiError extends Error {},
+});
+stub("controllers/DID/DidController.js", asDefault({ getToNumberData: async () => ({}) }));
 /* BaseController pulls in mail, the database and half the helpers. Only its
    three answer methods are used here. */
 stub("controllers/BaseController.js", asDefault(class BaseController {
@@ -115,6 +130,55 @@ const refuses = async (work, status, text) => {
         return true;
     });
 };
+
+/* --- using a line: the line is the licence ---------------------------------- */
+
+const sendRequest = (who = BUYER) => ({
+    auth: { company_uuid: COMPANY, uuid: who },
+    body: { from: "+12125550100", to: "+14155550199", mediaUrl: "https://api.example.invalid/x.pdf", pageCount: 3 },
+});
+
+test("the person a fax line is assigned to can send from it, and is charged once", async () => {
+    reset();
+    const out = res();
+    await fax.sendFax(sendRequest(), out);
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.deepEqual([world.charged, world.sent, world.refunded], [1, 1, 0]);
+    assert.equal(out.body.data.fax_details.page_count, 3);
+});
+
+test("a colleague cannot send from somebody else's fax line, and nothing is charged", async () => {
+    reset();
+    const out = res();
+    await fax.sendFax(sendRequest(COLLEAGUE), out);
+    assert.equal(out.statusCode, 403);
+    assert.match(out.body.error.message, /not assigned to you/);
+    assert.deepEqual([world.charged, world.sent], [0, 0]);
+});
+
+test("a fax line assigned to nobody cannot be sent from", async () => {
+    reset();
+    world.senderDid.user_uuid = null;
+    const out = res();
+    await fax.sendFax(sendRequest(), out);
+    assert.equal(out.statusCode, 403);
+    assert.deepEqual([world.charged, world.sent], [0, 0]);
+});
+
+test("a number that is not this company's, or not a fax line, is still refused first", async () => {
+    reset();
+    world.senderDid = null;
+    let out = res();
+    await fax.sendFax(sendRequest(), out);
+    assert.equal(out.statusCode, 403);
+    assert.match(out.body.error.message, /not on this account/);
+    reset();
+    world.senderDid.is_fax_enabled = false;
+    out = res();
+    await fax.sendFax(sendRequest(), out);
+    assert.equal(out.statusCode, 422);
+    assert.equal(world.charged, 0);
+});
 
 /* --- the purchase ---------------------------------------------------------- */
 
@@ -250,16 +314,17 @@ const loadRouter = (rel, extraStubs) => {
     return routes;
 };
 
-test("every fax route is behind sign-in AND the right permission", () => {
+test("buying is behind the buying permissions; using a line is behind sign-in and ownership", () => {
     delete process.env.FAX_PERMISSION_MODE;
     const routes = loadRouter("routers/faxRoute.js");
-    const FAX = "perm:messages.action.send_fax";
     const BUY = "perm:virtual_numbers.action.buy";
     const ASSIGN = "perm:virtual_numbers.action.assign_number";
-    assert.deepEqual(routes["POST /send"], ["auth", FAX, "handler"]);
-    assert.deepEqual(routes["POST /list"], ["auth", FAX, "handler"]);
-    assert.deepEqual(routes["POST /to-number-list"], ["auth", FAX, "handler"]);
-    assert.deepEqual(routes["POST /did/number/assigned"], ["auth", FAX, "validate", "handler"]);
+    /* No role key here on purpose: the line is the licence, and the controller
+       (tested above) and the SMS service refuse a line that is not the caller's. */
+    assert.deepEqual(routes["POST /send"], ["auth", "handler"]);
+    assert.deepEqual(routes["POST /list"], ["auth", "handler"]);
+    assert.deepEqual(routes["POST /to-number-list"], ["auth", "handler"]);
+    assert.deepEqual(routes["POST /did/number/assigned"], ["auth", "validate", "handler"]);
     assert.deepEqual(routes["POST /did/country/list"], ["auth", BUY, "validate", "handler"]);
     assert.deepEqual(routes["POST /available-did-numbers"], ["auth", BUY, "validate", "handler"]);
     assert.deepEqual(routes["POST /reserve-did-number"], ["auth", BUY, ASSIGN, "validate", "handler"]);

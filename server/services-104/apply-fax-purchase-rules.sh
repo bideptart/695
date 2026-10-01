@@ -9,14 +9,16 @@
 #
 # What this changes in default-api (compiled dist/, patched in place):
 #
-#   routers/faxRoute.js            every fax route now needs the permission the
-#                                  portal already gates on: send_fax to send or
-#                                  read, buy (+ assign_number) to buy
+#   routers/faxRoute.js            buying needs the permissions the portal
+#                                  already gates on: buy and assign_number.
+#                                  Using a line needs no role key - see below
 #   controllers/FaxController.js   search, reservation and purchase refuse
 #                                  anything but a US local number, and a company
 #                                  on a trial or an expired plan; the purchase
 #                                  takes the person the line is for and checks
-#                                  they are in the buyer's company
+#                                  they are in the buyer's company; a fax can
+#                                  only be sent from a line assigned to the
+#                                  sender, checked before anything is charged
 #   validators/FaxValidator.js     accepts that one new field
 #   Stripe/PaymentController.js    the payment webhook provisions the number to
 #                                  that person instead of to whoever paid
@@ -32,9 +34,17 @@
 # for a few seconds. If default-api does not come back, the script restores the
 # files it changed and restarts again by itself.
 #
-# A role that should be able to fax and is refused after this: set
-# FAX_PERMISSION_MODE=report in default-api's .env and restart. The fax guards
-# (only) then log what they would have refused instead of refusing.
+# THE LINE IS THE LICENCE. A fax line is bought for one person, and having it
+# assigned is what lets that person fax - not a tick-box in their role. The
+# first version of this patch put the role key messages.action.send_fax on the
+# send and list routes; only 7 of 42 role trees on 695 carry it, so a line could
+# be bought for somebody who was then refused the use of it. This version takes
+# that key off and checks the assignment instead. Running it on a tree that has
+# the first version upgrades it.
+#
+# An administrator who should be able to buy and is refused after this: set
+# FAX_PERMISSION_MODE=report in default-api's .env and restart. The buying
+# guards (only) then log what they would have refused instead of refusing.
 #
 # A patched dist/ does not survive a rebuild or a host move. Re-run this then.
 set -uo pipefail

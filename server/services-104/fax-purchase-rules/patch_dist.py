@@ -16,6 +16,7 @@ import shutil
 import sys
 
 MARKER = "MCM_FAX_PURCHASE_RULES_V1"
+MARKER_V2 = "MCM_FAX_PURCHASE_RULES_V2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -37,28 +38,64 @@ def before(src, anchor, addition, label):
     return edit(src, anchor, addition + anchor, label)
 
 
-def fax_route(src):
-    src = after(src, 'const fax = new FaxController_1.default();\n', '''/*MCM_FAX_PURCHASE_RULES_V1*/
-/* These routes used to check that somebody was signed in and nothing else, so
-   the portal's own screen was the only thing deciding who could buy a fax
-   number or read a fax. The keys are the ones the portal gates on and the ones
-   the saved role trees actually carry (`virtual_numbers.action.buy`, not
-   `virtual_numbers.access.VIRTUAL_NUMBER.action.buy`, which no tree has).
+FAX_ROUTE_HEAD = '''/*MCM_FAX_PURCHASE_RULES_V1*/
+/*MCM_FAX_PURCHASE_RULES_V2*/
+/* BUYING a fax number needs the permissions the portal gates on. The keys are
+   the ones the saved role trees actually carry (`virtual_numbers.action.buy`,
+   not `virtual_numbers.access.VIRTUAL_NUMBER.action.buy`, which no tree has).
+   They follow PERMISSION_ENFORCE like every other guarded route; if a role is
+   locked out that should not be, FAX_PERMISSION_MODE=report turns these (and
+   only these) back into log lines until the role is fixed.
 
-   They follow PERMISSION_ENFORCE like every other guarded route. If a role is
-   locked out that should not be, FAX_PERMISSION_MODE=report in the environment
-   turns these (and only these) back into log lines until the role is fixed. */
+   USING a fax line - send, the two lists, "my fax lines" - carries no role key.
+   The line is the licence: it is bought for one person, and FaxController and
+   the SMS service both refuse a line that is not assigned to the caller. A role
+   tick-box on top of that meant a line could be bought for somebody who was
+   then refused the use of it. */
 const PermissionGuard_1 = require("../middlewares/PermissionGuard");
 const faxGuardMode = String(process.env.FAX_PERMISSION_MODE || "").trim().toLowerCase() === "report" ? { mode: "report" } : {};
-const canFax = (0, PermissionGuard_1.RequirePermission)("messages.action.send_fax", faxGuardMode);
 const canBuyNumbers = (0, PermissionGuard_1.RequirePermission)("virtual_numbers.action.buy", faxGuardMode);
 const canAssignNumbers = (0, PermissionGuard_1.RequirePermission)("virtual_numbers.action.assign_number", faxGuardMode);
-''', 'faxRoute controller')
+'''
+
+
+def fax_route_v1_to_v2(src):
+    """A file already carrying the first version: take the role key off the
+    four routes that only use a line, and replace the explanation."""
+    start = src.index('/*MCM_FAX_PURCHASE_RULES_V1*/')
+    end = src.index('const canAssignNumbers = ')
+    end = src.index('\n', end) + 1
+    src = src[:start] + FAX_ROUTE_HEAD + src[end:]
+    for path in ('/send', '/to-number-list', '/list', '/did/number/assigned'):
+        src = edit(src, 'faxRoute.post("%s", AuthMiddleware_1.default, canFax, ' % path,
+                   'faxRoute.post("%s", AuthMiddleware_1.default, ' % path, path)
+    return src
+
+
+SENDER_ASSIGNED = (
+    '''                if (!senderDid.is_fax_enabled) {
+                    throw this.createAppError("That number is not set up for fax.", 422);
+                }
+''',
+    '''                /*MCM_FAX_PURCHASE_RULES_V2*/
+                /* The line is the licence: only the person it is assigned to
+                   sends from it. Checked here, before anything is charged. */
+                if (String(senderDid.user_uuid || "").trim() !== String((req === null || req === void 0 ? void 0 : req.uuid) || "").trim()) {
+                    throw this.createAppError("That fax number is not assigned to you.", 403);
+                }
+''',
+)
+
+
+def fax_controller_v2(src):
+    src = edit(src, '''                        attributes: ["company_uuid", "did_number", "is_fax_enabled"],''',
+               '''                        attributes: ["company_uuid", "did_number", "is_fax_enabled", "user_uuid"],''', 'sender attributes')
+    return after(src, SENDER_ASSIGNED[0], SENDER_ASSIGNED[1], 'sender assigned')
+
+
+def fax_route(src):
+    src = after(src, 'const fax = new FaxController_1.default();\n', FAX_ROUTE_HEAD, 'faxRoute controller')
     routes = [
-        ('faxRoute.post("/send", AuthMiddleware_1.default, ', 'canFax, '),
-        ('faxRoute.post("/to-number-list", AuthMiddleware_1.default, ', 'canFax, '),
-        ('faxRoute.post("/list", AuthMiddleware_1.default, ', 'canFax, '),
-        ('faxRoute.post("/did/number/assigned", AuthMiddleware_1.default, ', 'canFax, '),
         ('faxRoute.post("/did/country/list", AuthMiddleware_1.default, ', 'canBuyNumbers, '),
         ('faxRoute.post("/available-did-numbers", AuthMiddleware_1.default, ', 'canBuyNumbers, '),
         ('faxRoute.post("/reserve-did-number", AuthMiddleware_1.default, ', 'canBuyNumbers, canAssignNumbers, '),
@@ -142,7 +179,7 @@ def fax_controller(src):
         });
     }
 ''', 'controller method')
-    return src
+    return fax_controller_v2(src)
 
 
 def fax_validator(src):
@@ -182,12 +219,14 @@ const legacyFaxWebhookAuth = require("../middlewares/TelnyxWebhookAuth").default
     return src
 
 
+# (file, the marker that means "nothing left to do", patch from scratch,
+#  upgrade from the first version or None)
 FILES = [
-    ("routers/faxRoute.js", fax_route),
-    ("controllers/FaxController.js", fax_controller),
-    ("validators/FaxValidator.js", fax_validator),
-    ("controllers/Stripe/PaymentController.js", payment_controller),
-    ("routers/smsV1Route.js", sms_v1_route),
+    ("routers/faxRoute.js", MARKER_V2, fax_route, fax_route_v1_to_v2),
+    ("controllers/FaxController.js", MARKER_V2, fax_controller, fax_controller_v2),
+    ("validators/FaxValidator.js", MARKER, fax_validator, None),
+    ("controllers/Stripe/PaymentController.js", MARKER, payment_controller, None),
+    ("routers/smsV1Route.js", MARKER, sms_v1_route, None),
 ]
 HELPER = "helpers/faxPurchaseRules.js"
 
@@ -200,11 +239,14 @@ def main():
     check_only = "--check" in sys.argv[2:]
     planned = []
     try:
-        for rel, patch in FILES:
+        for rel, done, patch, upgrade in FILES:
             path = os.path.join(dist, rel)
             src = open(path).read()
-            if MARKER in src:
+            if done in src:
                 print("   already patched: %s" % rel)
+                continue
+            if MARKER in src:
+                planned.append((path, rel, upgrade(src)))
                 continue
             planned.append((path, rel, patch(src)))
     except Stop as stop:
