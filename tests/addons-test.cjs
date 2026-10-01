@@ -1,35 +1,41 @@
 /* Proves what each add-on card is allowed to claim, and what the User licences
  * view is allowed to add up.
  *
- * The case that matters most is the one that looks like a detail: "we could not
- * read your plan" and "your plan does not include this" are different answers,
- * and showing the first as the second invites somebody to buy a thing they
- * already have.
+ * The rule that matters most: every figure on a card is the server's. A card
+ * exists because `GET /api/company-addon/catalogue` listed it, its name, price,
+ * unit and one-off fee are that row's, and a figure the server did not send is
+ * said in words - never as 0, and never as a number kept in the portal.
+ *
+ * The other one looks like a detail: "we could not read your plan" and "your
+ * plan does not include this" are different answers, and showing the first as
+ * the second invites somebody to buy a thing they already have.
  *
  * Rebuild the bundle before running:
  *   npx esbuild src/lib/addons.ts --bundle --platform=node --format=cjs --outfile=tests/addons.build.cjs
  */
 
+const fs = require('fs');
+const path = require('path');
+
 const {
-  ADD_ONS,
   GROUP_ORDER,
+  addOnCards,
   addOnState,
   addOnsInGroup,
+  cardFromCatalogue,
+  readCatalogue,
+  grantLines,
   STATE_LABEL,
   countByState,
-  priceText,
-  canPurchaseHere,
   estimateMonthlyCost,
-  pricedAddOns,
   findAgentPlan,
   includedLines,
   userLicenceView,
   priceLine,
-  PRICED_ELSEWHERE,
-  faxLineCount,
-  faxLineCountText,
+  quantityCeiling,
+  PRICE_NOT_SET,
+  INCLUDED_WITH_PLAN,
 } = require('./addons.build.cjs');
-const { CATALOGUE_ADD_ONS } = require('./product-plans.build.cjs');
 
 let passed = 0;
 let failed = 0;
@@ -45,8 +51,6 @@ const is = (name, actual, expected) => {
   }
 };
 
-const addOn = (id, list = ADD_ONS) => list.find((a) => a.id === id);
-
 /* The live ladder of 15 Sep, the fields these screens read. */
 const cost = (m) => [{ type: 'MONTHLY', original_price: m }, { type: 'YEARLY', original_price: m * 12 }];
 const rows = [
@@ -57,40 +61,87 @@ const rows = [
   { uuid: 'ent', plan_name: 'Business phone Enterprise', product_line: 'BUSINESS', tier: 'Enterprise', billing_model: 'QUOTE', cost: cost(0) },
 ];
 
-/* ---- the catalogue itself --------------------------------------------- */
+/* What GET /api/company-addon/catalogue answers, inside the client's
+   envelope. Figures chosen so that none of them is one the portal ever held. */
+const answer = (addons) => ({ data: { data: { result: { addons } } } });
+const SERVER_ROWS = [
+  { id: 'international', name: 'International calling pool', price: 23, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, grants: { intl_pool_minutes: 1500 } },
+  { id: 'ai-copilot', name: 'AI Copilot', price: 11, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, grants: null },
+  { id: 'compliance', name: 'Messaging compliance pack', price: 10, setup_fee: 25, per: 'brand', max_qty: 20, purchasable: true, reason: null, grants: null },
+  { id: 'large-meeting', name: 'Large meetings', price: 25, setup_fee: 0, per: 'account', max_qty: 1, purchasable: true, reason: null, grants: null },
+  { id: 'toll-free', name: 'Toll-free number', price: 12, setup_fee: 0, per: 'number', max_qty: 0, purchasable: false, reason: 'Bought on the Numbers page, where the number itself is chosen.', grants: null },
+  { id: 'fax', name: 'Fax line', price: 9.5, setup_fee: 2, per: 'number', max_qty: 10, purchasable: true, reason: null, grants: { fax_included_pages: 700, fax_max_pages_per_fax: 60 } },
+];
+const catalogue = readCatalogue(answer(SERVER_ROWS));
+const cards = addOnCards(catalogue, rows);
+const card = (id, list = cards) => list.find((a) => a.id === id);
 
-is('there are add-ons to show', ADD_ONS.length > 0, true);
-/* A nameless card means a catalogue id that found nothing. */
-is('every one found its name', ADD_ONS.every((a) => a.name.trim().length > 0), true);
-is('every one says what it replaces', ADD_ONS.every((a) => a.replaces.trim().length > 0), true);
-is('every one says how it is charged', ADD_ONS.every((a) => a.billing.trim().length > 0), true);
-is('any feature key given is non-empty', ADD_ONS.every((a) => a.featureKey === undefined || a.featureKey.trim().length > 0), true);
-is('ids are unique', new Set(ADD_ONS.map((a) => a.id)).size, ADD_ONS.length);
-is('every one belongs to a group', ADD_ONS.every((a) => GROUP_ORDER.includes(a.group)), true);
-is('the groups between them hold every card', GROUP_ORDER.reduce((n, g) => n + addOnsInGroup(ADD_ONS, g).length, 0), ADD_ONS.length);
+/* ---- the catalogue is the server's ------------------------------------- */
 
-/* ---- prices come from the catalogue, not from here -------------------- */
+is('one card for every row the server listed, and one for each AI agent on the plan list', cards.length, SERVER_ROWS.length + 2);
+is('in the server\'s order', cards.slice(0, SERVER_ROWS.length).map((a) => a.id), SERVER_ROWS.map((r) => r.id));
+is('ids are unique', new Set(cards.map((a) => a.id)).size, cards.length);
+is('every one belongs to a group', cards.every((a) => GROUP_ORDER.includes(a.group)), true);
+is('the groups between them hold every card', GROUP_ORDER.reduce((n, g) => n + addOnsInGroup(cards, g).length, 0), cards.length);
 
-is('toll-free is the catalogue price', addOn('toll-free').monthlyPrice, 12);
-is('and charged per number', addOn('toll-free').per, 'number a month');
-is('an extra number is the catalogue price', addOn('extra-number').monthlyPrice, 3);
-is('international minutes are the catalogue price', addOn('international').monthlyPrice, 20);
-is('storage is the catalogue price', addOn('storage').monthlyPrice, 0.5);
-is('AI copilot is the catalogue price', addOn('ai-copilot').monthlyPrice, 10);
-is('screen capture is the catalogue price', addOn('screen-capture').monthlyPrice, 6);
-is('spam monitoring is the catalogue price', addOn('spam-watch').monthlyPrice, 15);
-is('room device is the catalogue price', addOn('room-device').monthlyPrice, 8);
-is('large meeting is the catalogue price', addOn('large-meeting').monthlyPrice, 25);
-/* The catalogue's own wording travels with the price, so the card and the
-   pricing page cannot describe the same thing two ways. */
-is('the name is the catalogue name', addOn('ai-copilot').name, 'AI copilot');
+is('the name is the server\'s', card('ai-copilot').name, 'AI Copilot');
+is('the price is the server\'s', card('ai-copilot').monthlyPrice, 11);
+is('and the unit', card('ai-copilot').per, 'seat');
+is('how it is charged is said from that unit', card('compliance').billing, 'Charged per brand, each month.');
+is('the one-off fee is the server\'s', card('compliance').setupFee, 25);
+is('no fee is no fee line, not a fee of nought', card('ai-copilot').setupFee, undefined);
+is('whether it can be bought is the server\'s', [card('ai-copilot').purchasable, card('toll-free').purchasable], [true, false]);
+is('and why not, in its words', card('toll-free').reason, 'Bought on the Numbers page, where the number itself is chosen.');
+is('the most that may be held is the server\'s', card('compliance').maxQty, 20);
+is('and its 0 is "no limit", not "none"', card('toll-free').maxQty, null);
 
-/* Not orderable from this list: no price here. Porting because it is designed
-   and not built; fax because it is bought with a number on another screen. */
-is('fax is not available', addOn('fax').available, false);
-is('and carries no price', addOn('fax').monthlyPrice, undefined);
-is('porting is not available', addOn('porting').available, false);
-is('and carries no price', addOn('porting').monthlyPrice, undefined);
+/* Change the figure on the server and the card changes with it. */
+const dearer = addOnCards(readCatalogue(answer(SERVER_ROWS.map((r) => (r.id === 'ai-copilot' ? { ...r, price: 14.25, name: 'Copilot' } : r)))), rows);
+is('a price changed on the server is the price on the card', card('ai-copilot', dearer).monthlyPrice, 14.25);
+is('and a name changed on the server is the name on the card', card('ai-copilot', dearer).name, 'Copilot');
+
+/* What the server does not list is not offered. */
+const withoutFax = addOnCards(readCatalogue(answer(SERVER_ROWS.filter((r) => r.id !== 'fax'))), rows);
+is('an add-on the server does not list has no card', card('fax', withoutFax), undefined);
+is('nothing listed, nothing offered', addOnCards(readCatalogue(answer([])), []).length, 0);
+is('no catalogue at all, no catalogue cards', addOnCards(null, []).length, 0);
+is('an answer that is not a catalogue is "not known", not "empty"', readCatalogue({ data: { data: { result: {} } } }), null);
+is('nor is no answer', readCatalogue(undefined), null);
+is('while an empty list is a real answer', readCatalogue(answer([])), []);
+
+/* An add-on this file has no words for still gets its card, from the server's
+   row alone. */
+const unknown = cardFromCatalogue(readCatalogue(answer([{ id: 'call-whisper', name: 'Call whisper', price: 4, setup_fee: 0, per: 'seat', max_qty: 0, purchasable: true, reason: null }]))[0]);
+is('an add-on with no wording here is still a card', [unknown.name, unknown.monthlyPrice, unknown.group], ['Call whisper', 4, 'seat']);
+is('with no description invented for it', [unknown.summary, unknown.replaces], ['', '']);
+is('a row with no key is not a card', readCatalogue(answer([{ name: 'Nameless', price: 3 }])).length, 0);
+is('nor a row with no name', readCatalogue(answer([{ id: 'x', price: 3 }])).length, 0);
+is('the same key twice is one card', readCatalogue(answer([SERVER_ROWS[0], SERVER_ROWS[0]])).length, 1);
+
+/* Grouping follows the unit when the wording does not place the card. */
+is('per seat sits under the user licence', card('ai-copilot').group, 'seat');
+is('per number sits with the numbers', [card('toll-free').group, card('fax').group], ['number', 'number']);
+is('anything else is for the account', [card('compliance').group, card('large-meeting').group], ['account', 'account']);
+
+/* What each one brings is the server's number. */
+is('the minutes an international pool adds are the server\'s', card('international').grants[0].text.startsWith('1,500 international landline minutes'), true);
+is('a grant this file cannot word is left out, not printed raw', grantLines({ something_new: 5 }), []);
+is('grants that arrive as text are read', grantLines(readCatalogue(answer([{ ...SERVER_ROWS[0], grants: '{"intl_pool_minutes":900}' }]))[0].grants)[0].text.startsWith('900 '), true);
+is('the fax card\'s own figures come from the fax licence, not from here', card('fax').grants, []);
+
+/* ---- the portal holds no figure ---------------------------------------- */
+
+/* The wording kept in the portal is not allowed to carry a price, an
+   allowance or a limit. Read off the cards a catalogue with no figures
+   produces: whatever digits are left came from this file. */
+const bare = addOnCards(readCatalogue(answer(SERVER_ROWS.map((r) => ({ id: r.id, name: 'X', per: '', purchasable: false })))), []);
+const wording = bare.map((a) => [a.summary, a.replaces, a.billing, ...(a.detail ?? [])].join(' ')).join(' ');
+is('no digit and no dollar sign in the wording kept here', /[$\d]/.test(wording), false);
+is('a row with no figures produces no price', bare.every((a) => a.monthlyPrice === undefined && a.setupFee === undefined), true);
+is('and the card says so in words', bare.every((a) => priceLine(a).kind === 'words'), true);
+/* And the price list the portal used to read is not read any more. */
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'addons.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+is('the add-ons library does not import the portal\'s own price list', /CATALOGUE_ADD_ONS|product-plans/.test(source), false);
 
 /* ---- the AI agents are priced from the plan record -------------------- */
 
@@ -101,35 +152,29 @@ is('the name is accepted when the tier column is missing', findAgentPlan([{ prod
 is('nothing is found in an empty list', findAgentPlan([], 'AI voice agent'), null);
 is('or in rubbish', findAgentPlan('rows', 'AI voice agent'), null);
 
-const priced = pricedAddOns(rows);
-const voice = addOn('ai_voice', priced);
-const chat = addOn('ai_chat', priced);
+const voice = card('ai_voice');
+const chat = card('ai_chat');
 is('AI voice is priced from the record', voice.monthlyPrice, 45);
 is('with the record\'s allowance', voice.included, 100);
 is('in minutes', voice.includedUnit, 'minutes');
 is('and the record\'s rate past it', voice.overageRate, 0.25);
-is('and is available once its record is there', voice.available, true);
 is('AI chat is priced from the record', chat.monthlyPrice, 25);
 is('with its replies', chat.included, 1000);
 is('and its rate', chat.overageRate, 0.02);
-is('pricing does not touch the catalogue cards', addOn('toll-free', priced).monthlyPrice, 12);
-is('and does not change the length', priced.length, ADD_ONS.length);
+is('a plan is not bought through the add-on purchase', [voice.purchasable, voice.source.kind], [false, 'plan']);
 
-/* Before the plan list arrives, or if the record is gone, nothing is invented. */
-const unpriced = pricedAddOns([]);
-is('with no rows the voice agent has no price', addOn('ai_voice', unpriced).monthlyPrice, undefined);
-is('and is not available', addOn('ai_voice', unpriced).available, false);
-is('the static list itself carries no agent price', addOn('ai_voice').monthlyPrice, undefined);
+/* Before the plan list arrives, or if the record is gone, there is no card. */
+is('with no plan rows there is no agent card', card('ai_voice', addOnCards(catalogue, [])), undefined);
 
 /* A quoted record, or one without a month, is refused the same way the pricing
    page refuses it. */
-const quoted = pricedAddOns([{ product_line: 'AI', tier: 'AI voice agent', billing_model: 'QUOTE', cost: cost(45) }]);
-is('a quoted agent plan prints no price', addOn('ai_voice', quoted).monthlyPrice, undefined);
-is('but is available, so the card says quote rather than not built', addOn('ai_voice', quoted).available, true);
+const quoted = addOnCards(catalogue, [{ product_line: 'AI', tier: 'AI voice agent', billing_model: 'QUOTE', cost: cost(45) }]);
+is('a quoted agent plan prints no price', card('ai_voice', quoted).monthlyPrice, undefined);
+is('but has its card, so it can say so', Boolean(card('ai_voice', quoted)), true);
 
 /* ---- reading whether a company already has it -------------------------- */
 
-const ai = addOn('ai-copilot');
+const ai = card('ai-copilot');
 
 is('a feature reported as an object with IS_SHOW true is included', addOnState({ ai: { IS_SHOW: true } }, ai), 'included');
 is('IS_SHOW false is not included', addOnState({ ai: { IS_SHOW: false } }, ai), 'not-included');
@@ -142,57 +187,50 @@ is('a feature simply absent is not included', addOnState({ video: true }, ai), '
 /* AI voice is bought separately and has no flag, so it must never claim to be
    included just because AI copilot is. */
 is('an add-on with no flag is unknown even on a full plan', addOnState({ ai: { IS_SHOW: true } }, voice), 'unknown');
-/* An unbuilt add-on is neither on nor off any plan. */
-is('an unbuilt add-on is unavailable whatever the plan says', addOnState({ messages: true }, addOn('porting')), 'unavailable');
-/* Fax is built and on sale - with the number, on another screen. Calling it
-   "Not available yet" told customers they could not have something their
-   colleagues were already using. */
-is('an add-on bought on another screen is not "unavailable"', addOnState({ messages: true }, addOn('fax')), 'sold-elsewhere');
-is('nor does an unreadable plan change that', addOnState(null, addOn('fax')), 'sold-elsewhere');
-is('and the agent card is unavailable until its record is read', addOnState({ ai: true }, addOn('ai_voice')), 'unavailable');
 
 /* The distinction this module exists for. */
 is('no plan data at all is unknown, not "no"', addOnState(null, ai), 'unknown');
 is('undefined is unknown', addOnState(undefined, ai), 'unknown');
 is('a non-object is unknown', addOnState('yes', ai), 'unknown');
 
+/* What the company holds settles it, whatever the plan says. */
+const fax = card('fax');
+is('holding one is having it', addOnState(null, fax, 2), 'included');
+is('holding one beats a plan flag that says no', addOnState({ ai: false }, ai, 1), 'included');
+is('holding none of something only bought here is not having it', addOnState(null, fax, 0), 'not-included');
+is('not knowing what is held is not knowing', addOnState(null, fax, null), 'unknown');
+is('holding none of something NOT sold here proves nothing', addOnState(null, card('toll-free'), 0), 'unknown');
+const includedFax = cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[5], price: 0, included: true }]))[0]);
+is('an add-on the plan includes is on the plan', addOnState(null, includedFax, 0), 'included');
+
 /* ---- the wording ------------------------------------------------------ */
 
 is('included reads plainly', STATE_LABEL.included, 'On your plan');
 is('not included reads plainly', STATE_LABEL['not-included'], 'Not on your plan');
-/* Never "no" when the truth is "we do not know" - and never the phrase reserved
-   for things nobody can buy. */
+/* Never "no" when the truth is "we do not know". */
 is('unknown does not claim absence', STATE_LABEL.unknown, 'Cannot tell from your plan');
-is('unavailable says not yet', STATE_LABEL.unavailable, 'Not available yet');
-is('the two are different sentences', STATE_LABEL.unknown === STATE_LABEL.unavailable, false);
-is('bought elsewhere says how it is bought', STATE_LABEL['sold-elsewhere'], 'Bought with the number');
 
 /* ---- counting --------------------------------------------------------- */
 
-const someOn = countByState({ ai: { IS_SHOW: true }, virtual_numbers: true, calling_rates: { IS_SHOW: false } }, priced);
-const elsewhere = priced.filter((a) => a.soldAt).length;
-const unbuilt = priced.filter((a) => !a.available && !a.soldAt).length;
-const keyless = priced.filter((a) => a.available && !a.featureKey).length;
-is('included are counted', someOn.included, 2);
-is('switched-off ones are counted as not included', someOn.notIncluded, 1);
-is('add-ons with no flag stay unknown', someOn.unknown, keyless);
-is('unbuilt ones are counted apart', someOn.unavailable, unbuilt);
-is('at least one add-on has no flag of its own', keyless > 0, true);
-is('ones bought on another screen are counted apart, not as unbuilt', someOn.soldElsewhere, elsewhere);
-is('fax is one of them', elsewhere >= 1, true);
-is('the five counts cover every card', someOn.included + someOn.notIncluded + someOn.unknown + someOn.unavailable + someOn.soldElsewhere, priced.length);
+const heldOf = (id) => (id === 'fax' ? 3 : id === 'compliance' ? 0 : null);
+const someOn = countByState({ ai: { IS_SHOW: true }, calling_rates: { IS_SHOW: false } }, cards, heldOf);
+is('included are counted: one by its flag, one by what is held', someOn.included, 2);
+is('not included: one by its flag, one by holding none', someOn.notIncluded, 2);
+is('the three counts cover every card', someOn.included + someOn.notIncluded + someOn.unknown, cards.length);
 
-const noPlan = countByState(null, priced);
-is('an unreadable plan makes every built one unknown', noPlan.unknown, priced.length - unbuilt - elsewhere);
-is('and claims none are included', noPlan.included, 0);
-is('and claims none are excluded either', noPlan.notIncluded, 0);
+const noPlan = countByState(null, cards);
+is('an unreadable plan and unread holdings make every card unknown', noPlan.unknown, cards.length);
+is('and claim none are included', noPlan.included, 0);
+is('and claim none are excluded either', noPlan.notIncluded, 0);
 
-/* ---- price and purchase ------------------------------------------------ */
+/* ---- how many may be bought ------------------------------------------- */
 
-is('a missing price is said plainly', priceText(), 'Not available yet');
-/* There is no self-serve add-on purchase in this UI: the licence endpoint buys
-   plan seats and takes no add-on id. */
-is('nothing can be bought from this screen', canPurchaseHere(), false);
+/* The catalogue writes "no limit" as 0. The dialog used to read that as a
+   ceiling of one, so an add-on sold without limit could only be bought one at
+   a time. */
+is('a ceiling of 0 is no ceiling', quantityCeiling(0), null);
+is('nor is a missing one', [quantityCeiling(null), quantityCeiling(undefined), quantityCeiling('')], [null, null, null]);
+is('a real ceiling is kept', [quantityCeiling(1), quantityCeiling(20), quantityCeiling('7')], [1, 20, 7]);
 
 /* ---- what an add-on costs this month ---------------------------------- */
 
@@ -228,7 +266,7 @@ is('rubbish usage does not become a charge', estimateMonthlyCost(bundle, NaN).to
 is('negative usage is not a credit', estimateMonthlyCost(bundle, -500).total, 20);
 
 /* An add-on with no price cannot have a cost worked out for it. */
-is('an unpriced add-on returns nothing rather than zero', estimateMonthlyCost(addOn('fax'), 10), null);
+is('an unpriced add-on returns nothing rather than zero', estimateMonthlyCost(bare[0], 10), null);
 
 /* ---- the User licences view ------------------------------------------- */
 
@@ -282,77 +320,27 @@ is('unknown seats are null, not zero', noSeats.seats, null);
 is('so there is no total', noSeats.monthly, null);
 is('and the label carries no count', noSeats.lines[0].label, 'Business phone Standard');
 
-/* The bug this file did not catch, and now cannot miss again.
-   A catalogue-backed card's `id` is the only identifier the server knows:
-   /company-addon/catalogue returns rows keyed `addon_key`, held rows carry
-   `addon_id`, and a purchase posts `addon_id`. The card used to be built with
-   the editorial id instead, and for seven of twelve cards the two differ - so
-   `sellable?.[addOn.id]` missed and five add-ons the server sells could not be
-   bought from the screen at all. Assert the identity the server correlates on,
-   not merely that ids are unique. */
-const catalogueKeys = new Set(CATALOGUE_ADD_ONS.map((e) => e.id));
-const catalogueCards = ADD_ONS.filter((a) => a.source && a.source.kind === 'catalogue');
-is('every catalogue-backed card exists in the catalogue', catalogueCards.length > 0, true);
-for (const card of catalogueCards) {
-  is(`card id "${card.id}" is a real catalogue key`, catalogueKeys.has(card.id), true);
-  is(`card id "${card.id}" matches its own source id`, card.id, card.source.id);
-}
-is('the seven renamed cards are addressable by catalogue key',
-  ['ai-copilot', 'screen-capture', 'toll-free', 'extra-number', 'spam-watch', 'room-device', 'large-meeting']
-    .every((k) => ADD_ONS.some((a) => a.id === k)), true);
-
 /* ---- a price of zero is not a price ------------------------------------ */
 
-/* Reported 1 Oct 2026: Internet fax beside a price of nought. The server's
-   catalogue row for fax is { price: 0, per: "number", purchasable: false } -
-   0 there is an unset column, not a free product. Whatever reaches the card,
-   the price cell must answer in words. */
-const fax = addOn('fax');
-is('fax has somewhere it is bought', typeof fax.soldAt?.to, 'string');
-is('and that is the people screen, where a line is added for a person', fax.soldAt.to, '/admin-settings/people');
-is('the button says what it does', fax.soldAt.label, 'Add a fax line');
-is('fax: the price cell is words', priceLine(fax), { kind: 'words', text: PRICED_ELSEWHERE });
-is('fax: the words say where the price is, not what it is', PRICED_ELSEWHERE, 'Priced with the number');
-is('fax: the words carry no figure', /[$\d]/.test(PRICED_ELSEWHERE), false);
-is('fax: how it is charged says per number', /per fax number/i.test(fax.soldElsewhere), true);
-is('fax: and no longer says it is not on sale', /not on sale/i.test(fax.soldElsewhere), false);
-is('fax: and names no figure of its own', /\$\s?\d/.test(fax.soldElsewhere), false);
-
-/* The server's 0 forced onto the card, every way it could arrive. */
-for (const zero of [0, '0', 0.0, -1, NaN, null]) {
-  is(`fax with a catalogue price of ${String(zero)} still prints no figure`,
-    priceLine({ ...fax, available: true, monthlyPrice: zero }).kind, 'words');
+/* Reported 1 Oct 2026: Internet fax beside a price of nought. A catalogue
+   price of 0 is an unset column, not a free product. Whatever reaches the
+   card, the price cell must answer in words - and never with a figure put in
+   its place. */
+is('a real price is printed as money, with the server\'s unit', priceLine(card('toll-free')), { kind: 'money', amount: 12, per: 'number a month' });
+is('fax is an ordinary priced card now', priceLine(fax), { kind: 'money', amount: 9.5, per: 'number a month' });
+is('the words for no price carry no figure', /[$\d]/.test(PRICE_NOT_SET), false);
+for (const zero of [0, '0', 0.0, -1, NaN, null, undefined, '']) {
+  const unset = cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[5], price: zero }]))[0]);
+  is(`a catalogue price of ${String(zero)} prints no figure`, priceLine(unset), { kind: 'words', text: PRICE_NOT_SET });
 }
-/* And the guard is not special to fax: any card whose price is unset. */
-const tollFree = addOn('toll-free');
-is('a real price is printed as money', priceLine(tollFree), { kind: 'money', amount: 12, per: 'number a month' });
-is('the same card with a price of 0 is not', priceLine({ ...tollFree, monthlyPrice: 0 }), { kind: 'words', text: 'Not available yet' });
-is('nor with no price at all', priceLine({ ...tollFree, monthlyPrice: undefined }), { kind: 'words', text: 'Not available yet' });
-is('an unbuilt card prints no figure whatever it carries', priceLine({ ...addOn('porting'), monthlyPrice: 9 }), { kind: 'words', text: 'Not available yet' });
-is('a plan-priced card whose record is still loading says so', priceLine(addOn('ai_voice', pricedAddOns(rows).map((a) => (a.id === 'ai_voice' ? { ...a, monthlyPrice: undefined } : a))), true).text, 'Loading price…');
-
-/* ---- how many fax lines the company has -------------------------------- */
-
-const numbers = [
-  { did_number: '+16146359495', is_fax_enabled: 1 },
-  { did_number: '+12135103420', is_fax_enabled: 0 },
-  { did_number: '+13105550144', is_fax_enabled: true },
-  { did_number: '+15551234567', is_fax_enabled: false },
-  { did_number: '+15551234568' },
-];
-is('fax lines are counted off the numbers list', faxLineCount(numbers), 2);
-is('a list with none is nought', faxLineCount([{ is_fax_enabled: 0 }]), 0);
-is('"0" from a loose serialiser is not a fax line', faxLineCount([{ is_fax_enabled: '0' }]), 0);
-is('"1" is', faxLineCount([{ is_fax_enabled: '1' }]), 1);
-/* A list that has not arrived is not an empty list. */
-is('no list is unknown, not nought', faxLineCount(undefined), null);
-is('rubbish is unknown, not nought', faxLineCount('rows'), null);
-
-is('one reads as one', faxLineCountText(1), '1 fax line');
-is('several read as several', faxLineCountText(3), '3 fax lines');
-is('none reads as none', faxLineCountText(0), 'None yet');
-is('still loading says so', faxLineCountText(null, true), 'Counting…');
-is('a failed count never reads as none', faxLineCountText(null), 'Could not be counted just now');
+is('a card forced to carry 0 still prints no figure', priceLine({ ...fax, monthlyPrice: 0 }), { kind: 'words', text: PRICE_NOT_SET });
+/* Free on the plan is said as that, from the server's own flag - not inferred
+   from a price of 0. */
+is('an add-on the plan includes says so', priceLine(includedFax), { kind: 'words', text: INCLUDED_WITH_PLAN });
+is('and is charged as that', includedFax.billing, 'Included with your plan.');
+is('a price of 0 without the flag is still "not set"', priceLine(cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[5], price: 0 }]))[0])).text, PRICE_NOT_SET);
+/* A plan record still on its way is not "no price". */
+is('an agent card whose plan list is loading says so', priceLine({ ...voice, monthlyPrice: undefined }, true), { kind: 'words', text: 'Loading price…' });
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -455,11 +455,13 @@ export interface CatalogueAddOn {
   /* False where the add-on is designed but not yet built. The page says so
      rather than letting somebody order it. */
   available: boolean;
-  /* Set where the thing IS built but is not bought from the add-ons screen -
-     fax, which is sold as a number in Numbers. Without it the screens say "Not
-     built yet", which stopped being true once the fax flow shipped and is
-     exactly the kind of billing-screen untruth this file exists to avoid. */
-  soldElsewhere?: string;
+  /* Set where the thing IS built and on sale but this list has no price for
+     it - fax, whose price is set per plan in the provider's back office and
+     reaches the portal from the server. The words say how it is sold, with no
+     figure. Without it the screens said "Not available yet" beside something
+     people are buying, which is exactly the kind of billing-screen untruth
+     this file exists to avoid. */
+  soldAs?: string;
 }
 
 export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
@@ -547,21 +549,18 @@ export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
     id: 'fax',
     name: 'Internet fax',
     summary: 'Send and receive fax from the portal, on its own fax number.',
-    /* Deliberately null, and not because fax is unsold. A fax line is a number,
-       bought for one person, and what it costs is that number's own price -
-       quoted where the number is chosen, from the number packages. This
-       catalogue has no figure of its own for it (the server's row carries 0,
-       meaning "not set here"), and one invented here would be budgeted
-       against. `available` stays false for the same reason it always was: it
-       means "can be priced and ordered from this list", and fax cannot.
-
-       The sentence used to read "Not on sale until its price is set", which
-       stopped being true when fax went on sale with the number. */
+    /* Deliberately null, and not because fax is unsold. Fax is an add-on: a
+       licence per fax line, bought on the Add-ons page (or in the same step
+       as adding a line). Its price is set per plan in the provider's back
+       office and comes from the server, so this list - which is typed into
+       the portal - carries no figure for it. One written here would go on
+       being shown after the real one changed. `available` stays false for
+       the reason it always had: it means "can be priced from this list", and
+       fax cannot. (docs/FAX-LICENCE-MODEL.md) */
     price: null,
-    per: 'number a month',
+    per: 'fax line a month',
     available: false,
-    soldElsewhere:
-      'Bought per fax number, one number for one person. Its monthly price is the number\'s own, shown where the number is chosen, before you pay.',
+    soldAs: 'Add-on, per fax line',
   },
   {
     id: 'porting',

@@ -84,9 +84,12 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'sign-out-test.cjs'), join(tests, 'sign-out-test.cjs'));
   run(process.execPath, [join(tests, 'sign-out-test.cjs')]);
-  /* What each add-on card may claim - above all that a catalogue price of 0
-     is an unset price and is never printed as one. Reads the product-plans
-     bundle the first loop built. */
+  /* What each add-on card may claim: that every figure on it is the server's
+     catalogue's, that an add-on the server does not list has no card, and
+     that a catalogue price of 0 is an unset price and is never printed as
+     one. It also reads src/lib/addons.ts itself, through the `src` link in
+     this fixture, to prove the library no longer imports the portal's own
+     price list. */
   run(join(root, 'node_modules/.bin/esbuild'), [
     'src/lib/addons.ts', '--bundle', '--platform=node', '--format=cjs',
     `--outfile=${join(tests, 'addons.build.cjs')}`,
