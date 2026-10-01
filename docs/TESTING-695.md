@@ -152,7 +152,7 @@ Signed in as Admin A, on **Admin settings → Billing → Add-ons**.
 | D1 | Admin A | Open the Add-ons page | The page is headed "Add-ons". The first card is "What this page can and cannot tell you" and says how many add-ons "are on your plan already". The cards below are grouped under "Per user licence", "Per number" and "For the whole account" | |
 | D2 | Admin A | Read the fax card | A badge "On your plan". "What it saves you": "Replaces a physical fax line." "How it is charged": "Charged per number, each month." "One-off fee": "Charged once for each one, when it is bought." "Fax licences": "1 held · 1 in use · 0 spare". A row "On your plan: 1" with **Stop** and **Buy licences**. A row "Fax lines": "All your fax licences are in use. Adding this line buys another." with **Add a fax line** | |
 | D3 | Admin A | Press **How it works** on the fax card | Three sentences: a fax line is its own number and belongs to one person; a licence is used when a line is added and is billed whether or not it is in use; each line has its own pages each month. **Hide detail** closes them | |
-| D4 | Admin A | Check the card reads "1 held · 1 in use · 0 spare", then press **Stop**. There is no "are you sure": it acts at once | A red message "Release a fax line first." The card still reads "1 held · 1 in use · 0 spare" and nothing says "Stopping:" | |
+| D4 | Admin A | Check the card reads "1 held · 1 in use · 0 spare", then press **Stop**, and in the question that opens ("Stop Internet fax?") press **Stop at the end of the period**. Pressing **Keep it** instead closes the question and changes nothing | A red message "Release a fax line first." The card still reads "1 held · 1 in use · 0 spare" and nothing says "Stopping:" | |
 | D5 | Admin A | Press **Buy licences** | A dialog headed "Add" and the add-on's name ("Add Internet fax"). "How many?" starts at 1. Under it: "Up to 9. Charged per number." (the most you may hold, less what you hold) | |
 | D6 | Admin A | Read the price table | Five lines: "1 × Internet fax, rest of this period", with the days left and your monthly price under it; "Registration, 1 number" ("One-off, charged in full"), which is the one-off fee; a "Tax" line; "Total today"; "Then, each month" ("Added to the plan bill from the next period, before tax"). On a monthly plan the first line is your price ÷ the days in the period × the days left, to the cent (example: $10.00, 18 of 30 days left → $6.00) | |
 | D7 | Admin A | Press **+** once, then **−** once | At 2 every amount doubles ("2 × …", "Registration, 2 numbers"); back at 1 it is as in D6 | |
@@ -229,8 +229,8 @@ Signed in as Admin A, on **Admin settings → Numbers → All numbers**.
 | F22 | Admin A | **Inbox → SMS / MMS**, open "Your number" | No fax line is listed as a number to text from | |
 | F23 | Admin A | Open a call queue and its list of numbers to add | No fax line is offered as a queue number | |
 | F24 | Admin A | **Numbers** → L3 → **Release Number** → **Release fax number** | Released, as F13. The fax card reads "3 held · 2 in use · 1 spare" | |
-| F25 | Admin A | **Billing → Add-ons** → **Stop** on the fax card (it acts at once) | A green message that it ends with the current plan period. Under the card: "Stopping: 1 ends" and a date. The card still reads "3 held · 2 in use · 1 spare" until that date. **Billing → Licences & resources → Licences** shows which licence it was: that line now says "ends" and the date | |
-| F26 | Admin A | Press **Stop** again | A red message "Release a fax line first." Two licences carry on and two lines use them | |
+| F25 | Admin A | **Billing → Add-ons**. With licences from more than one purchase the fax card has one **Stop** for each, named by what it is ("Stop 1 at $10 a number a month"). Press the one for a licence you bought in this plan, then **Stop at the end of the period** | A green message that it ends with the current plan period. Under the card: "Stopping: 1 ends" and a date. The card still reads "3 held · 2 in use · 1 spare" until that date. **Billing → Licences & resources → Licences** shows which licence it was: that line now says "ends" and the date | |
+| F26 | Admin A | Press a **Stop** that is still there, and confirm | A red message "Release a fax line first." Two licences carry on and two lines use them | |
 
 From here on the company has L1 and L2 in use, and L3 waiting out its 30 days.
 
@@ -419,7 +419,7 @@ section P.
 | 5 | Inbound fax by email | Not built. A received fax is in the Inbox only |
 | 6 | Push for a new fax | Not built. A new fax is noticed within 30 seconds on the Fax tab, or on coming back to the window; nothing is shown on other pages |
 | 7 | Lines above licences at the end of a period | Not reconciled. If a company ends a period with more lines than licences, however that came about, nothing takes a line away and nothing bills for it |
-| 8 | Which licence **Stop** stops | The Add-ons page offers one **Stop** for all fax licences and stops the first one the server lists. With licences at different prices (the one for L1 costs 0.00) you cannot choose which |
+| 8 | Stopping part of a purchase | **Stop** ends a whole purchase. Licences bought together (a quantity of 3) stop together; to keep some of them, buy them one at a time |
 | 9 | The backend is patched compiled code | default-api and the SMS service were changed by patch scripts, not rebuilt from source. A rebuild from older source loses the changes; re-run runbook steps 1 to 3 after one |
 | 10 | The signature check on carrier events | In observe mode until section J has been run |
 
