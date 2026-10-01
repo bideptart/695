@@ -1,0 +1,35 @@
+#!/usr/bin/env sh
+# develop, staging and main only move by pull request.
+#
+# GitHub's branch protection is the real control (scripts/github/
+# apply-branch-protection.sh). This is the same rule on the developer's own
+# machine, so the mistake is caught before it leaves - and it still holds if the
+# repository's plan does not offer branch protection at all.
+#
+# The one legitimate direct push is merging a pull request from the command
+# line with nobody else available; that is what the override is for, and it is
+# meant to feel like an exception:
+#
+#   MCM_ALLOW_PROTECTED_PUSH=1 git push origin staging
+
+protected='develop staging main'
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  branch=${remote_ref#refs/heads/}
+  [ "$branch" = "$remote_ref" ] && continue   # a tag or something else, not a branch
+  for p in $protected; do
+    if [ "$branch" = "$p" ]; then
+      if [ "${MCM_ALLOW_PROTECTED_PUSH:-0}" = "1" ]; then
+        echo "pre-push: pushing straight to '$p' because MCM_ALLOW_PROTECTED_PUSH=1 was set." >&2
+      else
+        echo "pre-push: REFUSED. '$p' only moves by pull request." >&2
+        echo "  Push your own branch and open a pull request into it instead:" >&2
+        echo "    git push origin HEAD" >&2
+        echo "  See docs/DEPLOYMENT.md." >&2
+        exit 1
+      fi
+    fi
+  done
+done
+
+exit 0

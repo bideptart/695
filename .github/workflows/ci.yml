@@ -3,16 +3,34 @@ name: CI
 # The project had NO automatic checks at all before 18 Sep 2026. This is the
 # first gate. It deliberately starts small and honest: it runs what genuinely
 # exists today rather than pretending to a coverage we do not have.
+#
+# Since 1 Oct 2026 it is also what the branch flow rests on:
+#
+#   feature/* -> develop -> staging -> main
+#
+# Every step is a pull request, and these jobs are the checks a pull request
+# has to pass. See docs/DEPLOYMENT.md.
 
 on:
   push:
     branches: ['**']
   pull_request:
-    branches: [main]
+    branches: [develop, staging, main]
+
+# A workflow here only ever reads the repository. Nothing in it can push, tag
+# or publish, so a compromised dependency in a build step cannot either.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -43,11 +61,85 @@ jobs:
         continue-on-error: true
         run: npx eslint .
 
+      # This proves the code compiles and bundles. It is NOT a deployable build:
+      # the runner has no env file, so the bundle has no API origin in it. The
+      # build that reaches a site is made by scripts/deploy-release.sh on the
+      # server, from the same commit.
       - name: Build
         run: npx vite build
 
+  # A pull request may only move work one step along the line. Without this, a
+  # feature branch can be opened straight against main and the only thing
+  # between it and customers is somebody noticing.
+  promotion-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Is this pull request coming from the right branch?
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -e
+          echo "pull request: $HEAD -> $BASE"
+          case "$BASE" in
+            main)
+              # staging is the only road in. hotfix/* is the documented
+              # exception, and a hotfix still has to be merged back down.
+              case "$HEAD" in
+                staging|hotfix/*) echo "ok" ;;
+                *) echo "::error::Only 'staging' (or a 'hotfix/*' branch) may be merged into main. Merge into develop, promote develop to staging, prove it on 695, then promote staging to main."; exit 1 ;;
+              esac ;;
+            staging)
+              # develop promotes up; main comes back down after a hotfix.
+              case "$HEAD" in
+                develop|hotfix/*|main) echo "ok" ;;
+                *) echo "::error::Only 'develop' (or 'hotfix/*', or 'main' coming back down after a hotfix) may be merged into staging."; exit 1 ;;
+              esac ;;
+            develop)
+              echo "ok - any branch may be proposed for develop" ;;
+          esac
+
+  # The release script is the last thing between a commit and a live site, so
+  # it is tested like code: 40 checks in a throwaway directory, most of them
+  # refusals.
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          set -e
+          for f in scripts/*.sh scripts/github/*.sh tests/*.sh .husky/pre-push; do
+            [ -f "$f" ] || continue
+            bash -n "$f"
+            echo "  parses: $f"
+          done
+
+      - name: shellcheck (errors only)
+        run: shellcheck --severity=error scripts/deploy-release.sh tests/deploy-release-sandbox-test.sh
+
+      - name: Release script sandbox test
+        run: bash tests/deploy-release-sandbox-test.sh
+
+      # main stays undeployable until the owner lifts the freeze. This does not
+      # fail the build - the change that lifts it has to travel up through
+      # develop and staging like any other - but it puts a warning on every
+      # run of a commit that has, so it cannot happen quietly.
+      - name: Is production still frozen?
+        run: |
+          if grep -qE '^DEPLOY_FROZEN="[^"]+' ops/deploy/production.conf; then
+            echo "  production is frozen, as intended"
+          else
+            echo "::warning file=ops/deploy/production.conf::The production freeze has been lifted in this commit. That needs the owner's explicit approval on the pull request."
+          fi
+
   secrets-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

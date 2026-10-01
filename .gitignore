@@ -19,7 +19,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-package-lock.json
+# package-lock.json is NOT ignored. CI and scripts/deploy-release.sh both run
+# `npm ci`, which refuses to run without it - and without it two builds of the
+# same commit can resolve different dependency versions.
 .env
 # Compiled Python bytecode. Two .pyc files under backend-patches/ were tracked
 # by accident, so every run of those services dirtied the working tree with an
