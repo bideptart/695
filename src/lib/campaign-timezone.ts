@@ -73,32 +73,6 @@ export type ChooseCampaignTimezoneInput = {
 
 const clean = (value: unknown): string => String(value || '').trim();
 
-/**
- * Older IANA names some browsers still report. Map them to the name our
- * country lists use so "Asia/Calcutta" matches "Asia/Kolkata".
- */
-const ZONE_ALIASES: Record<string, string> = {
-  'Asia/Calcutta': 'Asia/Kolkata',
-  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
-  'Asia/Katmandu': 'Asia/Kathmandu',
-  'America/Godthab': 'America/Nuuk',
-  'Europe/Kiev': 'Europe/Kyiv',
-};
-
-const canonicalize = (zone: string): string => {
-  const name = clean(zone);
-  return ZONE_ALIASES[name] || name;
-};
-
-/** List entry that is the same clock as `zone` (alias-aware), or ''. */
-const matchListZone = (zone: string, names: ReadonlyArray<string>): string => {
-  const want = canonicalize(zone);
-  if (!want) return '';
-  const exact = names.find((n) => n === zone);
-  if (exact) return exact;
-  return names.find((n) => canonicalize(n) === want) || '';
-};
-
 /** The browser's zone, or '' where Intl cannot say (old engines, odd locales). */
 export const readBrowserZone = (): string => {
   try {
@@ -119,10 +93,8 @@ export const chooseCampaignTimezone = ({
   const local = clean(browserZone);
   const iso = clean(countryIso).toUpperCase();
 
-  const keptMatch = matchListZone(kept, names);
-  if (keptMatch) return keptMatch;
-  const localMatch = matchListZone(local, names);
-  if (localMatch) return localMatch;
+  if (kept && names.includes(kept)) return kept;
+  if (local && names.includes(local)) return local;
   const common = COMMON_ZONE_BY_COUNTRY[iso];
   if (common && names.includes(common)) return common;
   if (names.length === 1) return names[0];
@@ -131,8 +103,8 @@ export const chooseCampaignTimezone = ({
 
 /**
  * Sign-up / office default (Dialpad-like):
- *   1. Browser zone if it appears in the country's list (aliases count —
- *      Asia/Calcutta ≡ Asia/Kolkata)
+ *   1. Browser zone if it appears in the country's list (exact name —
+ *      whatever Intl reports; no rewriting)
  *   2. Otherwise PST (America/Los_Angeles) — even when that country
  *      does not list PST (PST is not a zone of every country; we still
  *      use it as the fallback office clock and surface it in the picker)
@@ -145,8 +117,8 @@ export const chooseSignupTimezone = ({
   zones: ReadonlyArray<string>;
 }): string => {
   const names = (Array.isArray(zones) ? zones : []).map(clean).filter(Boolean);
-  const localMatch = matchListZone(clean(browserZone), names);
-  if (localMatch) return localMatch;
+  const local = clean(browserZone);
+  if (local && names.includes(local)) return local;
   return PST_ZONE;
 };
 
@@ -177,11 +149,7 @@ export const withPstOption = (
   return list;
 };
 
-/**
- * True when the zone on the form is already one the picker can show. An older
- * alias is not kept on purpose: it goes through chooseCampaignTimezone instead,
- * which resolves it to the name the country's list actually holds.
- */
+/** True when the zone on the form is already a valid answer for the country. */
 export const isZoneKept = (saved: string | null | undefined, zones: ReadonlyArray<string>): boolean => {
   const kept = clean(saved);
   return Boolean(kept) && (Array.isArray(zones) ? zones : []).map(clean).includes(kept);

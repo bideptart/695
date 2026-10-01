@@ -150,9 +150,13 @@ export const askAiAssistant = async ({
   question,
   conversation,
   context = '',
+  assistantId,
 }: {
   question: string;
   conversation?: any;
+  /* Which Captain assistant answers. Optional: the messenger panel picks one,
+     other callers let the service choose. */
+  assistantId?: string;
   context?: string;
 }): Promise<string> => {
   const trimmedQuestion = question.trim();
@@ -196,6 +200,7 @@ export const askAiAssistant = async ({
       body: JSON.stringify({
         question: trimmedQuestion,
         context: composedContext,
+        assistant_id: assistantId || undefined,
       }),
     });
 

@@ -1,4 +1,5 @@
 import { forwardRef } from 'react';
+import SmsContent from './sms-content';
 import FacebookContent from './facebook-content';
 import InstagramContent from './instagramContent';
 import TelegramContent from './telegram-content';
@@ -6,7 +7,6 @@ import WhatsappContent from './whatsapp-content';
 import WebsiteContent from './website-content';
 import CaptainContent from './captain-content';
 import AllChannelsContent from './all-channels-content';
-import SmsContent from './sms-content';
 import NotFound from '@/assets/images/not-found-img.svg';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { canUseOmniChannel } from '../omni-permissions';

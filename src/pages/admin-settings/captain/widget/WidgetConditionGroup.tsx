@@ -3,7 +3,7 @@
 // rebuilt group back via onChange. Ported from Chatwoot's WidgetConditionGroup.vue.
 
 import { Plus, ListTree, Trash2 } from 'lucide-react';
-import { VISIBILITY_OPS, VISIBILITY_OP_LABELS, VISIBILITY_OPS_WITHOUT_VALUE } from './helpers/templates';
+import { VISIBILITY_OPS, VISIBILITY_OPS_SELECTABLE, VISIBILITY_OP_LABELS, VISIBILITY_OPS_WITHOUT_VALUE } from './helpers/templates';
 import { newCondition, newConditionGroup } from './helpers/builder-transform';
 import type { EditGroup, EditNode } from './helpers/builder-transform';
 import type { WidgetField } from './helpers/types';
@@ -68,11 +68,21 @@ export default function WidgetConditionGroup({
                 onChange={(e) => replaceAt(index, { ...item, op: e.target.value })}
                 className="h-9 rounded-lg border border-gray-300 dark:border-border bg-white dark:bg-card px-2 text-sm text-gray-900 dark:text-foreground"
               >
-                {VISIBILITY_OPS.map((op) => (
-                  <option key={op} value={op}>
-                    {VISIBILITY_OP_LABELS[op]}
-                  </option>
-                ))}
+                {/* gt/lt excluded from the picker — no declarable field type is numeric
+                    (see templates.ts), so they're never a meaningful choice here. A
+                    condition saved earlier with one of them still shows correctly:
+                    it just isn't offered as a NEW pick. */}
+                {(VISIBILITY_OPS_SELECTABLE as readonly string[]).includes(item.op)
+                  ? VISIBILITY_OPS_SELECTABLE.map((op) => (
+                      <option key={op} value={op}>
+                        {VISIBILITY_OP_LABELS[op]}
+                      </option>
+                    ))
+                  : VISIBILITY_OPS.map((op) => (
+                      <option key={op} value={op}>
+                        {VISIBILITY_OP_LABELS[op]}
+                      </option>
+                    ))}
               </select>
               {!VISIBILITY_OPS_WITHOUT_VALUE.includes(item.op) && (
                 <input

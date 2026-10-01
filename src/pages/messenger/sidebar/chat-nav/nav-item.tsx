@@ -15,6 +15,8 @@ interface ChatNavRowProps {
    * button, with the label kept as a native title tooltip so it's still
    * discoverable on hover. */
   compact?: boolean;
+  /** Renders the text with text-xs instead of text-sm */
+  isSmall?: boolean;
 }
 
 /** One clickable row in the Chat sidebar nav tree — a filter, a channel
@@ -29,6 +31,7 @@ const ChatNavRow = ({
   trailing,
   onClick,
   compact,
+  isSmall,
 }: ChatNavRowProps) => {
   if (compact) {
     return (
@@ -54,7 +57,8 @@ const ChatNavRow = ({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors',
+        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 transition-colors',
+        isSmall ? 'text-xs' : 'text-sm',
         indent && 'pl-3',
         active
           ? 'bg-primary/10 font-medium text-primary'

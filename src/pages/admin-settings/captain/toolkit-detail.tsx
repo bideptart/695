@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bot, Send, User, UserCheck, BookOpen, Plug, ChevronDown, ChevronRight, RefreshCw, ExternalLink, Tag } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { ArrowLeft, Bot, Send, User, UserCheck, Plug, ChevronDown, ChevronRight, RefreshCw, ExternalLink, Tag } from 'lucide-react';
+import { FormattedMessage } from '@/components/captain/FormattedMessage';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import Loader from '@/components/custom/loader';
+import { SwitchAssistantDialog } from './switch-assistant-dialog';
 
 type Assistant = { id: string; name: string };
 type Source = { id: string; question: string; score: number };
@@ -19,68 +20,6 @@ type ComposioAction = {
   operation_type: 'read' | 'write';
 };
 type Toolkit = { slug: string; name: string; description: string; logo: string | null; tools_count: number; categories: string[] };
-
-const FormattedMessage = ({ content, isUser }: { content: string; isUser: boolean }) => {
-  if (isUser) {
-    return <span>{content}</span>;
-  }
-
-  const linkRegex = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<]+)/g;
-  const parts: (string | React.ReactNode)[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = linkRegex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(content.substring(lastIndex, match.index));
-    }
-
-    const matchedStr = match[0];
-    if (matchedStr.startsWith('[')) {
-      const label = match[2];
-      const url = match[3];
-      parts.push(
-        <a
-          key={match.index}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all transition-colors"
-        >
-          {label}
-        </a>
-      );
-    } else {
-      const url = matchedStr.replace(/[.,;!?)]+$/, '');
-      parts.push(
-        <a
-          key={match.index}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 break-all transition-colors"
-        >
-          {url}
-        </a>
-      );
-      const trailing = matchedStr.slice(url.length);
-      if (trailing) {
-        parts.push(trailing);
-      }
-    }
-    lastIndex = match.index + matchedStr.length;
-  }
-
-  if (lastIndex < content.length) {
-    parts.push(content.substring(lastIndex));
-  }
-
-  return (
-    <div className="leading-relaxed whitespace-pre-wrap">
-      {parts.length > 0 ? parts : content}
-    </div>
-  );
-};
 
 const CaptainToolkitDetail = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -111,6 +50,7 @@ const CaptainToolkitDetail = () => {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Fetch assistants — filtered to only those that have this toolkit connected
   useEffect(() => {
@@ -200,7 +140,12 @@ const CaptainToolkitDetail = () => {
     setError('');
     const nextMessages: Message[] = [...messages, { role: 'user', content: text }];
     setMessages(nextMessages);
-    if (textToSend === undefined) setInput('');
+    if (textToSend === undefined) {
+      setInput('');
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto';
+      }
+    }
     setIsSending(true);
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${assistantId}/playground`, {
@@ -227,15 +172,33 @@ const CaptainToolkitDetail = () => {
     setMessages([]);
     setInput('');
     setError('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
   };
 
   const selectedAssistant = assistants.find((a) => a.id === assistantId);
 
+  // Switching mid-chat clears the test conversation, so ask first; an empty
+  // chat switches straight away.
+  const [pendingAssistantId, setPendingAssistantId] = useState<string | null>(null);
+  const switchAssistant = (id: string) => {
+    setAssistantId(id);
+    setMessages([]);
+  };
+  const requestAssistantChange = (id: string) => {
+    if (id === assistantId) return;
+    if (messages.length === 0) {
+      switchAssistant(id);
+      return;
+    }
+    setPendingAssistantId(id);
+  };
+
   if (isPageLoading) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-4">
-        <div className="size-10 animate-spin rounded-full border-4 border-gray-200 border-t-primary dark:border-gray-700 dark:border-t-primary" />
-        <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Loading...</p>
+        <Loader variant="blue" size="lg" />
       </div>
     );
   }
@@ -253,7 +216,7 @@ const CaptainToolkitDetail = () => {
       </button>
 
       {/* Two-column layout */}
-      <div className="flex flex-1 gap-8 min-h-0">
+      <div className="flex flex-1 gap-8 min-h-0 min-w-0">
         {/* LEFT COLUMN — App info + Actions */}
         <div className="flex w-[42%] shrink-0 flex-col gap-5 overflow-y-auto pr-3">
           {/* Header */}
@@ -360,7 +323,7 @@ const CaptainToolkitDetail = () => {
         </div>
 
         {/* RIGHT COLUMN — Assistant + Playground */}
-        <div className="flex flex-1 flex-col gap-4 min-h-0">
+        <div className="flex flex-1 flex-col gap-4 min-h-0 min-w-0">
           {/* Assistant selector */}
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -369,10 +332,7 @@ const CaptainToolkitDetail = () => {
             </div>
             <select
               value={assistantId}
-              onChange={(e) => {
-                setAssistantId(e.target.value);
-                setMessages([]);
-              }}
+              onChange={(e) => requestAssistantChange(e.target.value)}
               className="w-full min-h-10 rounded-xl border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-sm outline-none transition-all hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-neutral-700 dark:bg-neutral-800 dark:text-gray-100"
             >
               {assistants.map((a) => (
@@ -384,7 +344,7 @@ const CaptainToolkitDetail = () => {
           </div>
 
           {/* Playground card */}
-          <div className="flex flex-1 flex-col rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 min-h-0">
+          <div className="flex flex-1 flex-col rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 min-h-0 min-w-0">
             {/* Playground header */}
             <div className="flex items-start justify-between border-b border-gray-100 px-5 py-3.5 dark:border-neutral-800">
               <div>
@@ -406,7 +366,7 @@ const CaptainToolkitDetail = () => {
             {/* Chat area */}
             <div
               ref={scrollRef}
-              className="flex-1 space-y-4 overflow-y-auto p-5"
+              className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-5"
             >
               {/* Initial message when no user messages */}
               {messages.length === 0 && (
@@ -447,9 +407,9 @@ const CaptainToolkitDetail = () => {
                       {(selectedAssistant?.name?.[0] || 'A').toUpperCase()}
                     </div>
                   )}
-                  <div className={`flex max-w-[75%] flex-col gap-1.5 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                  <div className={`flex min-w-0 max-w-[75%] flex-col gap-1.5 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                     <div
-                      className={`rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
+                      className={`min-w-0 max-w-full rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
                         m.role === 'user'
                           ? 'rounded-br-sm bg-blue-600 text-white'
                           : 'rounded-bl-sm border border-gray-100 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-[#2b274a] dark:text-gray-100'
@@ -463,20 +423,7 @@ const CaptainToolkitDetail = () => {
                         Handed off to a human agent
                       </span>
                     )}
-                    {!!m.sources?.length && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {m.sources.map((s) => (
-                          <span
-                            key={s.id}
-                            title={`Similarity ${s.score}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-gray-300"
-                          >
-                            <BookOpen className="size-3" />
-                            {s.question}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+
                   </div>
                   {m.role === 'user' && (
                     <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gray-200 text-gray-500 dark:bg-neutral-700 dark:text-gray-300">
@@ -502,23 +449,42 @@ const CaptainToolkitDetail = () => {
             {error && (
               <div className="mx-5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">{error}</div>
             )}
-            <div className="flex gap-2 border-t border-gray-100 px-5 py-3.5 dark:border-neutral-800">
-              <Input
-                type="text"
+            <div className="flex items-end gap-2 border-t border-gray-100 px-5 py-3.5 dark:border-neutral-800">
+              <textarea
+                ref={textareaRef}
+                rows={1}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  e.target.style.height = 'auto';
+                  e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     handleSendText();
+                    if (textareaRef.current) {
+                      textareaRef.current.style.height = 'auto';
+                    }
                   }
                 }}
                 placeholder="Type your message..."
-                className="flex-1"
+                className="flex-1 min-h-[42px] max-h-32 resize-none rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-700 shadow-sm outline-none transition-all placeholder:text-gray-400 focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-neutral-700 dark:bg-neutral-800 dark:text-gray-100 dark:placeholder:text-gray-500 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
               />
-              <Button type="button" variant="primary" onClick={() => handleSendText()} disabled={!input.trim() || isSending || !assistantId}>
-                <Send className="size-4" />
-              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSendText();
+                  if (textareaRef.current) {
+                    textareaRef.current.style.height = 'auto';
+                  }
+                }}
+                disabled={!input.trim() || isSending || !assistantId}
+                className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+              >
+                <Send className="size-4 stroke-[2.5]" />
+              </button>
             </div>
             <div className="px-5 pb-3 text-center text-[11px] text-gray-400 dark:text-gray-500">
               Messages sent here will count toward your Captain credits.
@@ -526,6 +492,16 @@ const CaptainToolkitDetail = () => {
           </div>
         </div>
       </div>
+      <SwitchAssistantDialog
+        open={!!pendingAssistantId}
+        fromName={selectedAssistant?.name}
+        toName={assistants.find((a) => a.id === pendingAssistantId)?.name}
+        onCancel={() => setPendingAssistantId(null)}
+        onConfirm={() => {
+          if (pendingAssistantId) switchAssistant(pendingAssistantId);
+          setPendingAssistantId(null);
+        }}
+      />
     </div>
   );
 };

@@ -50,7 +50,12 @@ export default function WidgetSettingsDialog({
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit}>
+          <Button
+            variant="primary"
+            onClick={submit}
+            className="text-white cursor-pointer active:scale-[0.98]"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+          >
             Save
           </Button>
         </DialogFooter>

@@ -28,9 +28,9 @@ export const login = (data: any) => {
   });
 };
 export const googleLogin = (data: any) => {
-  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP are expected 404s the page handles itself
-     (get-started continues signup; login asks them to sign up). Do not toast
-     the server message — especially "No account yet - let's set one up." */
+  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP / SIGNUP_PAYMENT_INCOMPLETE are expected
+     answers the page handles itself (continue signup, ask them to sign up,
+     or resume unpaid payment). Do not toast the server message. */
   return apiClient({
     method: routes.GOOGLE_LOGIN.METHOD,
     url: routes.GOOGLE_LOGIN.URL,
@@ -142,12 +142,17 @@ export const getContactList = (data: any) => {
     data: sanitizedData,
   });
 };
-export const getContactDetail = (data: any) => {
+/* `hideToastOnError`: contact-api has no /contact/detail route deployed, so
+   every call 404s and the response interceptor turned that into a red toast on
+   the conversation list. Callers already fall back to the conversation's own
+   contact fields, so they answer the failure themselves. */
+export const getContactDetail = (data: any, options?: { hideToastOnError?: boolean }) => {
   return apiClient({
     method: routes.CONTACT_DETAIL.METHOD,
     url: routes.CONTACT_DETAIL.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 /* `hideToastOnError` is for the one caller that answers a failure itself: a
@@ -271,6 +276,8 @@ export const getSignupStatus = (token: string) =>
   apiClient({ method: routes.SIGNUP_STATUS.METHOD, url: routes.SIGNUP_STATUS.URL, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 export const retrySignupProvision = (token: string) =>
   apiClient({ method: routes.SIGNUP_PROVISION_RETRY.METHOD, url: routes.SIGNUP_PROVISION_RETRY.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+export const resendSignupCredentials = (token: string) =>
+  apiClient({ method: routes.SIGNUP_RESEND_CREDENTIALS.METHOD, url: routes.SIGNUP_RESEND_CREDENTIALS.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
 
 /* Which numbers the signed-in person may block a caller on. */
 export const getBlockReach = () =>
@@ -593,6 +600,27 @@ export const updateMemberForwading = (data: any) => {
     url: `${routes.UPDATE_MEMBER.URL}/${userID}`,
     data: { ...rest },
   });
+};
+
+export type OfficeTransferBody = {
+  site_uuid: string;
+  expected_site_uuid?: string | null;
+  expected_updated_at?: string | null;
+  /** The screen loaded the person with no office at all. */
+  expected_no_office?: boolean;
+  move_device_uuids?: string[];
+  transfer_request_uuid: string;
+  dry_run?: boolean;
+  confirm_release_numbers?: boolean;
+};
+
+export const officeTransfer = (userUuid: string, data: OfficeTransferBody) => {
+  return apiClient({
+    method: routes.USER_OFFICE_TRANSFER.METHOD,
+    url: `${routes.USER_OFFICE_TRANSFER.URL}/${encodeURIComponent(userUuid.trim())}`,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 };
 
 export const countryList = (config?: CustomAxiosRequestConfig) => {
@@ -2305,6 +2333,27 @@ export const resumeSignupPayment = (data: any, config: any = {}) => {
   });
 };
 
+/** Persist mid-funnel signup progress (OTP-gated draft token). */
+export const putSignupDraft = (data: any, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT.METHOD,
+    url: routes.SIGNUP_DRAFT.URL,
+    data,
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
+export const getSignupDraft = (draftToken: string, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_DRAFT_GET.METHOD,
+    url: routes.SIGNUP_DRAFT_GET.URL,
+    params: { draft_token: draftToken },
+    hideToastOnError: true,
+    ...config,
+  } as CustomAxiosRequestConfig);
+};
+
 export const sendOtp = (data: any) => {
   return apiClient({
     method: routes.SEND_OTP.METHOD,
@@ -3984,56 +4033,6 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
   });
 };
 
-/* WhatsApp message templates. Meta must approve a template before it can be sent,
-   so these are draft-then-submit rather than save-and-use. */
-export const getWhatsappNumbers = () => {
-  return apiClient({
-    method: routes.WHATSAPP_NUMBERS.METHOD,
-    url: routes.WHATSAPP_NUMBERS.URL,
-  });
-};
-export const getWhatsappTemplateList = (data?: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_LIST.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_LIST.URL,
-    data,
-  });
-};
-export const createWhatsappTemplate = (data: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_CREATE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_CREATE.URL,
-    data,
-  });
-};
-export const updateWhatsappTemplate = (data: any) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_UPDATE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_UPDATE.URL,
-    data,
-  });
-};
-export const submitWhatsappTemplate = (data: { uuid: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_SUBMIT.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_SUBMIT.URL,
-    data,
-  });
-};
-export const syncWhatsappTemplates = (data: { omni_channel_uuid?: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_SYNC.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_SYNC.URL,
-    data,
-  });
-};
-export const deleteWhatsappTemplate = (data: { uuid: string }) => {
-  return apiClient({
-    method: routes.WHATSAPP_TEMPLATE_DELETE.METHOD,
-    url: routes.WHATSAPP_TEMPLATE_DELETE.URL,
-    data,
-  });
-};
 
 export const getNumbersCount = (data?: any) => {
   return apiClient({

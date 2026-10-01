@@ -636,6 +636,23 @@ const decide = (over = {}) =>
 }
 
 {
+  /* A screen that loaded somebody with no office says so explicitly. Without
+     this the owner could never place them: blank is refused as "no precondition". */
+  const officeless = { ...SAM_P, site_uuid: '' };
+  ok('P6 "they had no office" is an acceptable precondition', decide({ person: officeless, expected: { no_office: true } }).ok);
+  is(
+    'P6 "they had no office" is refused once somebody gave them one',
+    decide({ expected: { no_office: true } }).reason,
+    'stale-record',
+  );
+  is(
+    'P6 "no office" never overrides a named office that is out of date',
+    decide({ person: officeless, expected: { no_office: true, site_uuid: 'site-leeds' } }).reason,
+    'stale-record',
+  );
+}
+
+{
   /* A stale request that ALSO has no permission hears about the permission,
      not the staleness: otherwise the admin refreshes and only then finds out
      they were never allowed. */

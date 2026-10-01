@@ -103,10 +103,23 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<Error | null>(null);
   const [isNoOrgPage, setIsNoOrgPage] = useState(false);
 
-  const stripePublishableKey =
+  /* An unknown *.mycountrymobile.com host falls back to the live organisation,
+     so a missing dev-local row would hand localhost the live Stripe key and a
+     card add would be a real charge. Refuse it rather than fail quietly. */
+  const rawStripeKey =
     typeof mainSiteInfo?.stripe_publish_key === 'string'
       ? mainSiteInfo.stripe_publish_key.trim()
       : '';
+  const onLocalhost =
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(window.location.hostname);
+  if (onLocalhost && rawStripeKey.startsWith('pk_live_')) {
+    console.error(
+      'Billing disabled: refusing a live Stripe key on localhost. ' +
+        'The dev-local organisation is missing, so the lookup fell back to production.',
+    );
+  }
+  const stripePublishableKey = onLocalhost && rawStripeKey.startsWith('pk_live_') ? '' : rawStripeKey;
   const stripePromise = useMemo(
     () => (stripePublishableKey ? loadStripe(stripePublishableKey) : null),
     [stripePublishableKey],
@@ -125,7 +138,7 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
 
   const fetchMainSiteInfo = useCallback(async () => {
     const domain = getDomain().includes('localhost')
-      ? 'https://qa.mycountrymobile.com'
+      ? 'https://dev-local.mcmbpo.com'
       : getDomain();
 
     /* Paint from the last answer first. With one in hand the app boots now and

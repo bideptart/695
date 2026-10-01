@@ -13,7 +13,8 @@
     "lint": "tsc -b && eslint .",
     "test": "npm run test:core && tsc -b && eslint .",
     "preview": "vite preview",
-    "prepare": "husky"
+    "prepare": "husky",
+    "build:sdk": "vite build --config vite.sdk.config.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

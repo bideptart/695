@@ -30,7 +30,6 @@ import {
 import WidgetRenderer from './WidgetRenderer';
 import WidgetPreviewChrome from './WidgetPreviewChrome';
 import WidgetCodeEditor from './WidgetCodeEditor';
-import WidgetEmbedScript from './WidgetEmbedScript';
 import WidgetConditionGroup from './WidgetConditionGroup';
 import { widgetAiBuilder } from './helpers/api';
 import { deriveWidgetConfigFromTool } from './helpers/templates';
@@ -182,7 +181,6 @@ const WidgetBuilder = forwardRef<WidgetBuilderHandle, Props>(function WidgetBuil
 
   // ── Code tab: 2-way JSON <-> draft ────────────────────────────────────────
   const [codeText, setCodeText] = useState('');
-  const [codeView, setCodeView] = useState<'script' | 'json'>('script');
   const [codeError, setCodeError] = useState('');
   const isApplyingFromCode = useRef(false);
   const codeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -586,25 +584,6 @@ const WidgetBuilder = forwardRef<WidgetBuilderHandle, Props>(function WidgetBuil
 
         {/* Code */}
         {activeTab === 'code' && (
-          <div className="flex shrink-0 items-center gap-1 rounded-lg bg-gray-100 dark:bg-muted p-1 self-start">
-            {(['script', 'json'] as const).map((view) => (
-              <button
-                key={view}
-                type="button"
-                onClick={() => setCodeView(view)}
-                className={`rounded-md px-3 py-1 text-xs font-medium ${
-                  codeView === view
-                    ? 'bg-white dark:bg-card text-gray-900 dark:text-foreground shadow-sm'
-                    : 'text-gray-500 dark:text-muted-foreground'
-                }`}
-              >
-                {view === 'script' ? 'Website script' : 'Widget JSON'}
-              </button>
-            ))}
-          </div>
-        )}
-        {activeTab === 'code' && codeView === 'script' && <WidgetEmbedScript />}
-        {activeTab === 'code' && codeView === 'json' && (
           <div className="flex min-h-0 flex-1 flex-col gap-2">
             <div className="flex shrink-0 items-center justify-between rounded-t-xl border border-gray-200 dark:border-border bg-white dark:bg-card px-4 py-2">
               <span className="text-xs font-medium uppercase tracking-wide text-gray-400 dark:text-muted-foreground">JSON</span>

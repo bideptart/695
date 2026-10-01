@@ -494,21 +494,12 @@ const WebsiteInboxSettings = () => {
   };
 
   const embedOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  // Website-widget-consolidation (final) -- this screen only ever manages
-  // NATIVE inbox-api Website inboxes (created through Api::InboxesController
-  // via the channels wizard; Captain-widget inboxes have their own separate
-  // screen, src/pages/admin-settings/captain/inbox-detail.tsx, untouched by
-  // this file, and unreferenced from the router besides -- see
-  // admin-settings/captain/inboxes.tsx's own header comment). sdk.js's
-  // run() always talks to inbox-api now (see src/sdk/index.js's header
-  // comment), so the snippet below doesn't need a `backend: 'inbox-api'`
-  // flag anymore. `inboxApiUrl` doesn't need to be spelled out here either
-  // -- sdk.js falls back to VITE_INBOX_API_BASE_URL (baked in at SDK build
-  // time -- see src/sdk/index.js's DEFAULT_INBOX_API_URL) when a run() call
-  // omits `inboxApiUrl`, so this deployment's backend URL isn't sitting in
-  // plain text on every customer's site.
+  // This screen manages native inbox-api Website inboxes; Captain-widget
+  // inboxes have their own screen (admin-settings/captain/inbox-detail.tsx).
+  // sdk.js is the inbox-api build, so website_token is the right key here.
+  const embedToken = inbox?.channel?.website_token ?? null;
   const embedSnippet =
-    inbox?.channel?.website_token
+    embedToken
       ? `<script>
   (function(d,t) {
     var BASE_URL="${embedOrigin}";
@@ -518,7 +509,7 @@ const WebsiteInboxSettings = () => {
     s.parentNode.insertBefore(g,s);
     g.onload=function(){
       window.floatchatSDK.run({
-        websiteToken: '${inbox.channel.website_token}',
+        websiteToken: '${embedToken}',
         baseUrl: BASE_URL
       })
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Link2, FileText, MoreVertical, BookOpenText, Sparkles, Trash2, Pencil, Loader2, Bot } from 'lucide-react';
+import { Plus, Link2, FileText, MoreVertical, BookOpenText, Sparkles, Trash2, Pencil, Loader2, Bot, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -8,13 +8,15 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
+import { handleAlert } from '@/lib/utils';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
-import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
+import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
+import Loader from '@/components/custom/loader';
 
 const textAreaClass =
-  'w-full resize-none rounded-xl border border-gray-300 dark:border-border bg-white dark:bg-card px-3 py-2.5 text-sm text-gray-700 dark:text-foreground shadow-sm outline-none transition-all placeholder:text-gray-400 dark:placeholder:text-muted-foreground hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10';
+  'w-full resize-none rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 shadow-sm outline-none transition-all placeholder:text-gray-400 hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-400';
 
 type Document = {
   id: string;
@@ -55,6 +57,8 @@ const CaptainDocuments = () => {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ totalCount: 0, perPage: 25 });
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createType, setCreateType] = useState<'url' | 'pdf'>('url');
@@ -69,35 +73,34 @@ const CaptainDocuments = () => {
   const [editContent, setEditContent] = useState('');
   const [editName, setEditName] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editingDocHasFaqs, setEditingDocHasFaqs] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedFaqs, setGeneratedFaqs] = useState<GeneratedFaq[] | null>(null);
   const [isSavingFaqs, setIsSavingFaqs] = useState(false);
   const [modalError, setModalError] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
-  // captain-api pages at 25 and reports the total, so a company with more
-  // documents than that gets a real pager instead of a silently truncated list.
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
 
   // `silent` re-fetches in place (used by the processing poll) without flashing
-  // the full-page loader or clearing an existing error.
-  const fetchDocuments = async (assistantId: string, pageNo: number, opts?: { silent?: boolean }) => {
+  // the full-page loader or clearing an existing error. Server-paginated, same
+  // as Chatwoot's Documents page — one page of results + a total count, not
+  // the whole list.
+  const fetchDocuments = async (assistantId: string, pageNum = 1, opts?: { silent?: boolean }) => {
     if (!assistantId) return;
     if (!opts?.silent) {
       setIsLoading(true);
       setError('');
     }
     try {
-      const res = await captainFetch(
-        `${CAPTAIN_API_BASE}/documents?assistant_id=${assistantId}&page=${pageNo}`,
-      );
+      const res = await captainFetch(`${CAPTAIN_API_BASE}/documents?assistant_id=${assistantId}&page=${pageNum}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json?.message || 'Failed to load documents');
       setDocuments(json.data || []);
-      setTotalCount(json.meta?.total_count ?? (json.data || []).length);
+      setMeta({ totalCount: json.meta?.total_count ?? 0, perPage: json.meta?.per_page ?? 25 });
+      setPage(pageNum);
     } catch (err: any) {
       if (!opts?.silent) setError(err?.message || 'Failed to load documents');
     } finally {
@@ -106,15 +109,8 @@ const CaptainDocuments = () => {
   };
 
   useEffect(() => {
-    if (selectedId) fetchDocuments(selectedId, page);
+    if (selectedId) fetchDocuments(selectedId, 1);
     else setIsLoading(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, page]);
-
-  // A different assistant is a different list — page 3 of the last one must not
-  // carry over.
-  useEffect(() => {
-    setPage(1);
   }, [selectedId]);
 
   // A URL document is crawled in the background after it's created, so it comes
@@ -125,8 +121,15 @@ const CaptainDocuments = () => {
     if (!selectedId || !hasProcessing) return;
     const timer = setInterval(() => fetchDocuments(selectedId, page, { silent: true }), 3000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, hasProcessing]);
+  }, [selectedId, hasProcessing, page]);
+
+  const totalPages = Math.max(1, Math.ceil(meta.totalCount / meta.perPage));
+  const rangeStart = meta.totalCount === 0 ? 0 : (page - 1) * meta.perPage + 1;
+  const rangeEnd = Math.min(page * meta.perPage, meta.totalCount);
+  const goToPage = (p: number) => {
+    if (!selectedId || p < 1 || p > totalPages) return;
+    fetchDocuments(selectedId, p);
+  };
 
   useEffect(() => {
     if (createdCount === null) return;
@@ -179,7 +182,8 @@ const CaptainDocuments = () => {
       }
       setIsCreateOpen(false);
       resetCreateForm();
-      fetchDocuments(selectedId, page);
+      // New documents sort first (created_at desc), so show page 1.
+      fetchDocuments(selectedId, 1);
       setCreatedCount(created);
     } catch (err: any) {
       setModalError(err?.message || 'Failed to create document');
@@ -189,14 +193,17 @@ const CaptainDocuments = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Delete this document? This cannot be undone.')) return;
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/documents/${id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) throw new Error('Failed to delete document');
-      setDocuments((prev) => prev.filter((d) => d.id !== id));
-      setTotalCount((prev) => Math.max(0, prev - 1));
+      // Step back a page if that was the last item on it, otherwise reload
+      // the current page from the server so the count/pagination stay correct.
+      const pageToFetch = documents.length === 1 && page > 1 ? page - 1 : page;
+      fetchDocuments(selectedId, pageToFetch);
     } catch (err: any) {
-      setError(err?.message || 'Failed to delete document');
+      const message = err?.message || 'Failed to delete document';
+      setError(message);
+      handleAlert({ type: 'error', text: message });
     }
   };
 
@@ -225,9 +232,10 @@ const CaptainDocuments = () => {
           captainFetch(`${CAPTAIN_API_BASE}/documents/${id}`, { method: 'DELETE' }),
         ),
       );
-      setDocuments((prev) => prev.filter((d) => !selectedIds.has(d.id)));
-      setTotalCount((prev) => Math.max(0, prev - selectedIds.size));
+      const hasNoneLeft = documents.length === selectedIds.size;
+      const pageToFetch = hasNoneLeft && page > 1 ? page - 1 : page;
       setSelectedIds(new Set());
+      fetchDocuments(selectedId, pageToFetch);
     } catch (err: any) {
       setError(err?.message || 'Failed to delete documents');
     } finally {
@@ -241,10 +249,14 @@ const CaptainDocuments = () => {
     setEditingDoc(doc);
     setEditName(doc.name);
     setEditContent('');
+    setEditingDocHasFaqs(false);
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/documents/${doc.id}`);
       const json = await res.json();
-      if (res.ok) setEditContent(json.data.content || '');
+      if (res.ok) {
+        setEditContent(json.data.content || '');
+        setEditingDocHasFaqs(!!json.data.has_faqs);
+      }
     } catch {
       // leave content blank; user can still see the error via modalError if save fails
     }
@@ -321,10 +333,15 @@ const CaptainDocuments = () => {
       <div className="flex h-full w-full flex-col gap-5 p-6">
         <div className="flex items-center justify-between gap-3">
           <AssistantSwitcher assistants={assistants} selectedId={selectedId} onSelect={selectAssistant} pageTitle="Documents" />
-          <Button type="button" variant="primary" disabled>
-            <Plus className="size-4" />
-            Create a new document
-          </Button>
+          <button
+            type="button"
+            disabled
+            className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+          >
+            <Plus className="size-4 stroke-[2.5]" />
+            <span>Create a new document</span>
+          </button>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-gray-200 dark:border-border bg-white dark:bg-card p-8 text-center">
           <Bot className="size-10 text-gray-300 dark:text-muted-foreground" />
@@ -334,10 +351,11 @@ const CaptainDocuments = () => {
           </p>
           <Link
             to="/admin-settings/captain/assistants"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            className="btn primary inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
           >
-            <Plus className="size-3.5" />
-            Create Assistant
+            <Plus className="size-4 stroke-[2.5]" />
+            <span>Create Assistant</span>
           </Link>
         </div>
       </div>
@@ -348,10 +366,16 @@ const CaptainDocuments = () => {
     <div className="flex h-full w-full flex-col gap-5 p-6">
       <div className="flex items-center justify-between gap-3">
         <AssistantSwitcher assistants={assistants} selectedId={selectedId} onSelect={selectAssistant} pageTitle="Documents" />
-        <Button type="button" variant="primary" onClick={() => setIsCreateOpen(true)} disabled={!selectedId}>
-          <Plus className="size-4" />
-          Create a new document
-        </Button>
+        <button
+          type="button"
+          onClick={() => setIsCreateOpen(true)}
+          disabled={!selectedId}
+          className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Create a new document</span>
+        </button>
       </div>
 
       {createdCount !== null && (
@@ -388,7 +412,7 @@ const CaptainDocuments = () => {
       />
 
       {isLoading ? (
-        <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400">Loading...</div>
+        <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400"><Loader variant="blue" size="sm" /></div>
       ) : documents.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white py-16 text-center dark:border-gray-700 dark:bg-gray-800">
           <FileText className="size-8 text-gray-300 dark:text-gray-600" />
@@ -397,10 +421,15 @@ const CaptainDocuments = () => {
             Documents are used by your assistant to generate FAQs. Import a document to provide context for your
             assistant.
           </div>
-          <Button type="button" variant="primary" onClick={() => setIsCreateOpen(true)}>
-            <Plus className="size-4" />
-            Create a new document
-          </Button>
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="btn primary cursor-pointer active:scale-[0.98]"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+          >
+            <Plus className="size-4 stroke-[2.5]" />
+            <span>Create a new document</span>
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-3 overflow-auto">
@@ -469,7 +498,7 @@ const CaptainDocuments = () => {
                       <Pencil className="size-3.5" />
                       Edit content
                     </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onClick={() => handleDelete(doc.id)}>
+                    <DropdownMenuItem variant="destructive" onClick={() => setPendingDeleteId(doc.id)}>
                       <Trash2 className="size-3.5" />
                       Delete
                     </DropdownMenuItem>
@@ -481,14 +510,33 @@ const CaptainDocuments = () => {
         </div>
       )}
 
-      {!isLoading && (
-        <CaptainListPager
-          page={page}
-          perPage={CAPTAIN_PAGE_SIZE}
-          totalCount={totalCount}
-          onPageChange={setPage}
-          itemLabel="document"
-        />
+      {!isLoading && documents.length > 0 && (
+        <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+          <span>
+            Showing {rangeStart} – {rangeEnd} of {meta.totalCount} item{meta.totalCount === 1 ? '' : 's'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-gray-700 disabled:opacity-40"
+              disabled={page <= 1}
+              onClick={() => goToPage(page - 1)}
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <span>
+              {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-gray-700 disabled:opacity-40"
+              disabled={page >= totalPages}
+              onClick={() => goToPage(page + 1)}
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Create document modal */}
@@ -535,7 +583,7 @@ const CaptainDocuments = () => {
                   type="file"
                   accept="application/pdf"
                   onChange={(e) => setCreateFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm outline-none file:mr-3 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 file:dark:bg-primary/20 file:dark:text-primary-foreground"
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm outline-none file:mr-3 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 file:dark:bg-primary/20 file:dark:text-white"
                 />
               </div>
             )}
@@ -569,6 +617,7 @@ const CaptainDocuments = () => {
               variant="primary"
               disabled={isCreating || (createType === 'url' ? !createUrl.trim() : !createFile || !createName.trim())}
               onClick={handleCreate}
+              className="bg-blue-600 hover:bg-blue-500 text-white cursor-pointer active:scale-[0.98]"
             >
               {isCreating ? 'Creating...' : 'Create'}
             </Button>
@@ -630,7 +679,7 @@ const CaptainDocuments = () => {
                   type="button"
                   variant="primary"
                   size="sm"
-                  className="self-end"
+                  className="self-end bg-blue-600 hover:bg-blue-500 text-white cursor-pointer active:scale-[0.98]"
                   disabled={isSavingFaqs || !generatedFaqs.some((f) => f.selected)}
                   onClick={handleSaveGeneratedFaqs}
                 >
@@ -641,15 +690,28 @@ const CaptainDocuments = () => {
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={handleGenerateFaqs} disabled={isGenerating || !editContent}>
-              <Sparkles className="size-4" />
-              {isGenerating ? 'Generating...' : 'Generate FAQs from this document'}
-            </Button>
+            <div>
+              {/* Chatwoot generates FAQs once per document and never offers a
+                  manual re-trigger — once this document has FAQs, hide this
+                  rather than risk creating duplicates. */}
+              {!editingDocHasFaqs && (
+                <Button type="button" variant="outline" onClick={handleGenerateFaqs} disabled={isGenerating || !editContent}>
+                  <Sparkles className="size-4" />
+                  {isGenerating ? 'Generating...' : 'Generate FAQs from this document'}
+                </Button>
+              )}
+            </div>
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={() => setEditingDoc(null)}>
                 Close
               </Button>
-              <Button type="button" variant="primary" disabled={isSavingEdit} onClick={handleSaveEdit}>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={isSavingEdit}
+                onClick={handleSaveEdit}
+                className="bg-blue-600 hover:bg-blue-500 text-white cursor-pointer active:scale-[0.98]"
+              >
                 {isSavingEdit ? 'Saving...' : 'Save'}
               </Button>
             </div>
@@ -663,6 +725,13 @@ const CaptainDocuments = () => {
         selectedIds={selectedIds}
         type="document"
         onConfirm={handleBulkDelete}
+      />
+
+      <DeleteConfirmDialog
+        open={!!pendingDeleteId}
+        onOpenChange={(open) => !open && setPendingDeleteId(null)}
+        itemLabel="document"
+        onConfirm={() => handleDelete(pendingDeleteId!)}
       />
     </div>
   );

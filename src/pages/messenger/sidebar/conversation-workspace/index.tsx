@@ -82,6 +82,9 @@ const ConversationWorkspaceInner = ({ list, nav, onBackToList }: ConversationWor
           list.updateConversationStatus(conversation.id, status, snoozedUntil)
         }
         onTypingStatusChange={(isTyping) => list.sendTypingStatus(conversation.id, isTyping)}
+        onAssigneeChange={(assignee) =>
+          list.updateConversationAssignee(conversation.id, assignee)
+        }
       />
       {isAiAssistOpen ? (
         <AiAssistantPanel onClose={() => setIsAiAssistOpen(false)} conversation={conversation} />

@@ -22,7 +22,7 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import { handleAlert } from '@/lib/utils';
 import { HoursNotice, hoursStopNotice } from '@/lib/campaign-window';
 
-import { useIdleTimeout } from '@/hooks/use-idle-timeout';
+// import { useIdleTimeout } from '@/hooks/use-idle-timeout';  // paused 30 Sep 2026 - restore with the call below
 import './mobile-layout.css';
 
 const AuthLayout = () => {
@@ -31,7 +31,8 @@ const AuthLayout = () => {
      the hook can tell when somebody is actually on a call and hold off — being
      dropped mid-call would be far worse than the timeout it enforces. Does
      nothing at all unless a company has switched it on. */
-  useIdleTimeout();
+  // Idle timeout paused 30 Sep 2026 at the owner's request; re-enable by restoring this call.
+  // useIdleTimeout();
 
   // Same source the rail uses, so the gutter and the rail agree.
   const { hasRail } = useAreaNav();

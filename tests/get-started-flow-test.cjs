@@ -76,6 +76,7 @@ t('pretty numbers', f.prettyNumber('16055550100') === '+1 (605) 555-0100' && f.p
 const bp = f.buyNumberPayload({ number: '16055550100', didId: 'd1', userUuid: 'u', companyUuid: 'c', deviceId: 'dev', apiBase: 'https://api2.example', features: null });
 t('buy payload matches the old screen', bp.caller_id === '16055550100' && bp.did_id.join() === 'd1' && bp.type === 'signup' && bp.callback_url === 'https://api2.example/api/didw/callback' && Array.isArray(bp.features) && bp.features.length === 0 && bp.company_uuid === 'c');
 t('buy problems name what is missing', f.buyNumberProblems({ number: '', didId: '', userUuid: 'u', companyUuid: '' }).join('; ') === 'pick a number first; the sign-up did not return your company id' && f.buyNumberProblems({ number: 'n', didId: 'd', userUuid: 'u', companyUuid: 'c' }).length === 0);
+t('credentials sent only when the buy answer says so', f.credentialsSentFromBuyResult({ credentials_sent: true }) === true && f.credentialsSentFromBuyResult({ credentials_sent: false }) === false && f.credentialsSentFromBuyResult({}) === false && f.credentialsSentFromBuyResult(null) === false);
 console.log('  --- account form checks ---');
 t('email format', f.emailLooksValid('adnan@mcmbpo.com') && !f.emailLooksValid('adnan@mcmbpo') && !f.emailLooksValid('') && !f.emailLooksValid('a b@c.com'));
 const empty = { first_name: '', last_name: '', email: '', phone: '', company_name: '', password: '', company_country: 'US', company_state: '', company_city: '', company_address: '', company_postal_code: '', timezone: '' };
@@ -157,4 +158,20 @@ t('company hint uses the place', f.companyNameHint('QA Trial 1221', 'Pune') === 
 t('number countries line', f.numberCountriesLine(['United States', 'Canada']) === 'This plan includes numbers in United States and Canada. Numbers in other countries can be added later under Numbers.' && f.numberCountriesLine([]) === '' && f.joinNames(['A', 'B', 'C']) === 'A, B and C');
 console.log('  --- failed requests ---');
 t('no response and 5xx get plain words, 4xx keeps the server text', f.requestErrorText({ status: 0, message: 'Network Error', fallback: 'x' }).includes('could not reach the server') && f.requestErrorText({ status: 503, message: 'Service Unavailable', fallback: 'x' }) === 'The server could not answer just now (HTTP 503). Try again in a moment.' && f.requestErrorText({ status: 422, message: 'Invalid or expired OTP.', fallback: 'x' }) === 'Invalid or expired OTP.' && f.requestErrorText({ status: 422, message: '', fallback: 'x' }) === 'x');
+console.log('  --- incomplete payment + signup draft ---');
+t('parseIncompleteSignup needs email uuid company plan', f.parseIncompleteSignup({}) === null && f.parseIncompleteSignup({ email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p' })?.email === 'a@b.com');
+t('readIncompleteSignupPayload recognises SIGNUP_PAYMENT_INCOMPLETE', !!f.readIncompleteSignupPayload({ response: { data: { code: 'SIGNUP_PAYMENT_INCOMPLETE', email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p', token: 't' } } }));
+t('safe step: incomplete payment stays on payment', f.safeStep('company', { verifiedEmail: 'a@b.com', incompletePayment: true }) === 'payment');
+t('parseSignupDraft rejects bad step/path', f.parseSignupDraft({ step: 'creating', path: 'buy', payload: {} }) === null && f.parseSignupDraft({ step: 'plan', path: 'buy', payload: { form: { first_name: 'A' } } })?.step === 'plan');
+t('formFromSignupDraft never restores password', f.formFromSignupDraft({ step: 'account', path: 'buy', payload: { form: { first_name: 'A', password: 'x', email: 'a@b.com' } } }).password === '' && f.formFromSignupDraft({ step: 'account', path: 'buy', payload: { form: { first_name: 'A', email: 'a@b.com' } } }).first_name === 'A');
+t('buildSignupDraftBody strips password', f.buildSignupDraftBody({ draftToken: 'tok', step: 'company', path: 'buy', form: { ...form, password: 'secret' }, planUuid: 'p', cycle: 'YEARLY', seats: 2, team: {} }).payload.form.password === '' && f.buildSignupDraftBody({ draftToken: 'tok', step: 'company', path: 'buy', form, planUuid: 'p', cycle: 'YEARLY', seats: 2, team: {} }).draft_token === 'tok');
+t('readSignupDraftFromVerify prefers incomplete over draft', (() => {
+  const r = f.readSignupDraftFromVerify({ data: { result: { signup_payment_incomplete: true, email: 'a@b.com', uuid: 'u', company_uuid: 'c', plan_uuid: 'p', token: 't', draft_token: 'd', signup_draft: { step: 'plan', path: 'buy', payload: {} } } } });
+  return r.incomplete && r.incomplete.email === 'a@b.com' && r.draftToken === 'd';
+})());
+t('readSignupDraftFromVerify returns draft when no incomplete', (() => {
+  const r = f.readSignupDraftFromVerify({ data: { result: { draft_token: 'd1', signup_draft: { step: 'company', path: 'trial', payload: { form: { first_name: 'Sam' } } } } } });
+  return r.incomplete === null && r.draftToken === 'd1' && r.draft?.step === 'company' && r.draft?.path === 'trial';
+})());
+t('CONTROL: SIGNUP_DRAFT_TOKEN_KEY is session-scoped name', f.SIGNUP_DRAFT_TOKEN_KEY === 'gs_draft_token');
 console.log(`\n  ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

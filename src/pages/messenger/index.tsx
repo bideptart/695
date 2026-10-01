@@ -1357,6 +1357,22 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
   const { features } = useCompanyFeatures();
   const omniAccess = features?.plan_features?.omni_channel || {};
 
+  // Conversation List's context menu (Chat features spec §3) -- "Assign
+  // agent" needs the company directory, the same full, unfiltered source
+  // contact-panel.tsx's own assignee picker already uses (assignees
+  // aren't restricted to inbox members in this build, unlike mentions/
+  // participants -- see message-thread.tsx's mentionableUsers comment for
+  // that distinction).
+  const { users: directoryUsersForMenu = [] } = useUsersDirectory();
+  const contextMenuAgentOptions = useMemo(
+    () =>
+      directoryUsersForMenu.map((u: any) => ({
+        id: u.uuid,
+        name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.uuid,
+      })),
+    [directoryUsersForMenu],
+  );
+
   const [searchParams, setSearchParams] = useSearchParams();
   const { chatWindows = [] } = useSocketEvents();
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
@@ -1601,11 +1617,16 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
             <section
               className={cn(
                 'h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
-                'lg:w-80 lg:min-w-80 lg:max-w-80 xl:w-[26rem] xl:min-w-[26rem] xl:max-w-[26rem]',
+                'lg:w-80 lg:min-w-80 lg:max-w-80 xl:w-[340px] xl:min-w-[340px] xl:max-w-[340px] xxl:w-[380px] xxl:min-w-[380px] xxl:max-w-[380px]',
                 conversationList.selectedConversationId ? 'hidden lg:block' : 'block',
               )}
             >
-              <ConversationList list={conversationList} />
+              <ConversationList
+                list={conversationList}
+                teams={chatNav.teams}
+                labels={chatNav.labels}
+                agentOptions={contextMenuAgentOptions}
+              />
             </section>
             <section
               className={cn(

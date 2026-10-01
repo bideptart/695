@@ -209,7 +209,7 @@ export function getEnv() {
     VITE_APP_SLUG: import.meta.env.VITE_APP_SLUG,
     VITE_INBOX_API_BASE_URL: import.meta.env.VITE_INBOX_API_BASE_URL,
     VITE_WHITEBOARD_BASE_URL:
-      import.meta.env.VITE_WHITEBOARD_BASE_URL ?? 'https://qa.mycountrymobile.com/whiteboard',
+      import.meta.env.VITE_WHITEBOARD_BASE_URL ?? 'https://ucaas2.mycountrymobile.com/whiteboard',
   };
 }
 
@@ -217,7 +217,7 @@ export const getDomainNameFromLocation = () => {
   if (typeof window === 'undefined') return '';
 
   const host = window.location.hostname.includes('localhost')
-    ? 'qa.mycountrymobile.com'
+    ? 'dev-local.mcmbpo.com'
     : window.location.hostname;
 
   return getDomain(host, { allowPrivateDomains: true }) || host;

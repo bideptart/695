@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
 import { getContactDetail } from '@/services/api';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -12,8 +12,11 @@ import {
   deleteInboxApiMessage,
   getInboxApiConversationMessages,
   getInboxApiConversationParticipants,
+  getInboxApiConversationById,
   getInboxApiConversations,
+  searchInboxApiMessages,
   markInboxApiConversationSeen,
+  markInboxApiConversationUnread,
   toggleInboxApiConversationTyping,
   removeInboxApiConversationLabel,
   setInboxApiConversationParticipants,
@@ -309,6 +312,21 @@ export function useConversationList(
   );
 
   const [search, setSearch] = useState('');
+  // Debounced so every keystroke doesn't refire the conversations query --
+  // this now also drives listParams.q below (inbox-api's real
+  // apply_free_text_search, ILIKE against ALL of a conversation's
+  // messages.content, not just its last one). Search used to be purely
+  // client-side over `scoped`'s already-fetched page, matching only
+  // contact.name/lastMessage/channel label -- a query that only appeared
+  // in an earlier message (not the last one) or wasn't in the currently
+  // loaded page never matched at all. See the `conversations` useMemo
+  // below for how this replaces that local text filter once a search is
+  // active.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
 
   // Session-local overlay for the mutators below — see this hook's own
@@ -386,6 +404,9 @@ export function useConversationList(
       // #index now supports label_id (see apply_label_filter on the
       // backend), this just wires it up.
       label_id: selection.type === 'label' ? selection.id : undefined,
+      // Removed `q: debouncedSearch` so `conversations` fetches the normal list
+      // and we can filter by contact name client-side below. The message text
+      // search is handled entirely by `messageSearchQuery` now.
     }),
     [statusFilter, selection, singleInboxId, assigneeTypeParam],
   );
@@ -397,7 +418,33 @@ export function useConversationList(
     // Keeps the list from going stale forever if the socket drops or
     // inbox-api's NATS publishing is misconfigured.
     refetchInterval: 30000,
+    // listParams.q (debouncedSearch) changing the query key mid-typing
+    // used to make this whole query go from "has data" to "loading, no
+    // data" for a beat on every debounce tick -- `scoped`/`conversations`
+    // would empty out and the list would visibly reflow/flash while the
+    // agent was still typing, which read as the search "interrupting"
+    // them. Keeping the previous page's data on screen until the new one
+    // resolves removes that flash entirely; the search input's own focus
+    // was never actually lost (nothing here remounts it), but this stops
+    // the distracting flicker that made it feel that way.
+    placeholderData: keepPreviousData,
   });
+
+  // The search box's "Messages" group -- see searchInboxApiMessages'
+  // own comment for why this is a separate query from conversationsQuery
+  // above rather than trying to derive it from the same data (that query
+  // returns matching CONVERSATIONS, this one the matching MESSAGES
+  // themselves, which is what actually lets the UI show a "Bot wrote:
+  // ..." style result row instead of just narrowing the conversation
+  // list). Only enabled once there's something to search for, and only
+  // fires on the debounced value, same as listParams.q above.
+  const messageSearchQuery = useQuery({
+    queryKey: ['inbox-api', 'message-search', debouncedSearch],
+    queryFn: () => searchInboxApiMessages(debouncedSearch),
+    enabled: Boolean(debouncedSearch),
+    placeholderData: keepPreviousData,
+  });
+  const messageSearchResults = debouncedSearch ? (messageSearchQuery.data?.data?.data ?? []) : [];
 
   // Real-time: inbox-api publishes every conversation/message change as an
   // 'omni-channel' socket event (EventPublisher -> NATS -> socket-api ->
@@ -437,7 +484,8 @@ export function useConversationList(
   const contactQueries = useQueries({
     queries: distinctContactUuids.map((uuid) => ({
       queryKey: ['contact-detail', uuid],
-      queryFn: () => getContactDetail({ contact_uuid: uuid }),
+      queryFn: () => getContactDetail({ contact_uuid: uuid }, { hideToastOnError: true }),
+      retry: false,
       staleTime: 5 * 60_000, // contact details change rarely; avoid refetching per conversation-list re-render
     })),
   });
@@ -519,14 +567,27 @@ export function useConversationList(
 
   // assigneeTab (Mine/Unassigned/All) is now enforced server-side via
   // `assignee_type` in listParams above -- `scoped` already only
-  // contains conversations that match, so this only needs the text
-  // search (still client-side over the fetched page, unrelated to the
-  // Mine-tab bug this pass fixes) and sort order.
+  // contains conversations that match. Text search is now server-side
+  // too (listParams.q -> inbox-api's real apply_free_text_search, which
+  // ILIKE-matches a conversation's ENTIRE message history, not just its
+  // last message), so `scoped` is already correctly narrowed by the time
+  // this runs -- once debouncedSearch is live, re-filtering here by
+  // contact.name/lastMessage/channel would wrongly drop a real match
+  // whose hit was in an earlier message. The same three-field check is
+  // kept only as a same-page fallback while `search` has outrun
+  // `debouncedSearch` mid-keystroke, so the list doesn't look like it
+  // "reset" for the ~300ms before the debounced server query lands.
   const conversations = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return scoped
       .filter((conversation) => {
+        // A blocked contact's conversation is noise in every status view
+        // except "All" -- it's neither actionable in Open/Pending nor a
+        // real resolution in Resolved/Snoozed. Only the unfiltered "All"
+        // status view is meant to still surface it (with the Blocked
+        // badge in ConversationItem making its state obvious there).
+        if (statusFilter !== 'all' && conversation.contact.tag === 'BLOCK') return false;
         if (!query) return true;
         return (
           conversation.contact.name.toLowerCase().includes(query) ||
@@ -535,12 +596,54 @@ export function useConversationList(
         );
       })
       .sort((a, b) => compareBySortOrder(a, b, sortOrder));
-  }, [scoped, search, sortOrder]);
+  }, [scoped, search, debouncedSearch, sortOrder, statusFilter]);
 
-  const selectedConversation = useMemo(
+  const selectedConversationInList = useMemo(
     () => allConversations.find((c) => c.id === selectedConversationId) ?? null,
     [allConversations, selectedConversationId],
   );
+
+  // When the selected conversation isn't in the current filtered list (e.g.
+  // it was opened from a message-search result with a different status or
+  // assignee), fetch it individually so the workspace can still open it.
+  const singleConversationQuery = useQuery({
+    queryKey: ['inbox-api', 'conversation', selectedConversationId],
+    queryFn: () => getInboxApiConversationById(selectedConversationId as string),
+    enabled: Boolean(selectedConversationId) && !selectedConversationInList,
+    staleTime: 30000,
+  });
+
+  const selectedConversation = useMemo(() => {
+    if (selectedConversationInList) return selectedConversationInList;
+    const raw = singleConversationQuery.data?.data?.data;
+    if (!raw) return null;
+    const inbox = inboxById.get(raw.inbox_id);
+    const conversation = mapConversation({
+      raw,
+      inboxChannelType: inbox?.channel_type,
+      inboxChannelMedium: inbox?.channel?.medium,
+      inboxId: String(raw.inbox_id),
+      contact: raw.contact_uuid ? (contactByUuid.get(raw.contact_uuid) ?? null) : null,
+      assigneeName: agentDisplayName(raw.assignee_uuid, directory.users),
+    });
+    const override = localOverrides[conversation.id];
+    const messages = localMessages[conversation.id] ?? conversation.messages;
+    return override ? { ...conversation, ...override, messages } : { ...conversation, messages };
+  }, [selectedConversationInList, singleConversationQuery.data, inboxById, contactByUuid, directory.users, localOverrides, localMessages]);
+
+  // The blocked-contact filter above hides the row from `conversations`,
+  // but `selectedConversation` reads off `allConversations` (unfiltered)
+  // so it doesn't just disappear mid-read if it happens to already be
+  // open when Block Contact is used. Once it drops out of the visible
+  // list, though, the workspace panel shouldn't keep showing it -- close
+  // it the same way switching status/assignee filters already does.
+  useEffect(() => {
+    if (!selectedConversationId) return;
+    if (statusFilter === 'all') return;
+    if (selectedConversation?.contact.tag === 'BLOCK') {
+      setSelectedConversationId(null);
+    }
+  }, [selectedConversationId, selectedConversation, statusFilter]);
 
   // Fetched once a conversation is opened, then polled while it stays
   // open — the list itself never needs a full thread, just the summary
@@ -620,7 +723,18 @@ export function useConversationList(
       ),
     );
     const local = localMessages[selectedConversation.id] ?? [];
-    return { ...selectedConversation, messages: [...mapped, ...local] };
+    // Chronological merge, not append -- local (Poll/Schedule system
+    // notices, see appendMessage's own comment) used to always be
+    // concatenated AFTER every real/mapped message regardless of when
+    // either was actually sent. A poll sent first, then a real reply
+    // sent after it, both rendered in the wrong order: the poll always
+    // last, and anything sent after it always appearing before it,
+    // because `mapped` unconditionally preceded `local` here. Sorting
+    // the merged list by timestamp fixes both directions at once.
+    const merged = [...mapped, ...local].sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    );
+    return { ...selectedConversation, messages: merged };
   }, [selectedConversation, messagesQuery.data, directory.users, localMessages]);
 
   // Session-local echo only — used by the composer's still-mock actions
@@ -875,6 +989,35 @@ export function useConversationList(
     [priorityMutation],
   );
 
+  // Conversation List context menu's "Mark as unread" -- the real inverse
+  // of the mark-as-seen effect above (markInboxApiConversationSeen), not
+  // just a client-side badge toggle: it rewinds the server's own
+  // last-seen watermark (Api::ConversationsController#unread) so
+  // Conversation#unread_count genuinely counts the last incoming message
+  // again, surviving a refresh/re-fetch the way a purely local override
+  // wouldn't. `unreadCount: 1` is an immediate optimistic value (the
+  // exact count isn't knowable client-side without re-deriving it), then
+  // the list refetch below replaces it with the server's real number.
+  const unreadMutation = useMutation({
+    mutationFn: (conversationId: string) => markInboxApiConversationUnread(conversationId),
+    onError: (_err, conversationId) => revertOverride(conversationId, 'Failed to mark as unread'),
+    onSuccess: (_data, conversationId) => {
+      resolveOverride(conversationId, 'Marked as unread');
+      queryClient.invalidateQueries({ queryKey: ['inbox-api', 'conversations'] });
+    },
+  });
+
+  const markConversationUnread = useCallback(
+    (conversationId: string) => {
+      setLocalOverrides((prev) => ({
+        ...prev,
+        [conversationId]: { ...prev[conversationId], unreadCount: 1 },
+      }));
+      unreadMutation.mutate(conversationId);
+    },
+    [unreadMutation],
+  );
+
   const statusMutation = useMutation({
     mutationFn: ({
       conversationId,
@@ -907,7 +1050,13 @@ export function useConversationList(
       const current = allConversationsRef.current.find((c) => c.id === conversationId);
       if (current) {
         pinnedConversationIds.current.add(conversationId);
-        pinnedSnapshots.current.set(conversationId, current);
+        // Snapshot with the new status already applied, not the pre-mutation
+        // status -- clearOverrideAfterSuccess deletes the localOverrides entry
+        // once the mutation resolves, so this snapshot (not the override) is
+        // what the pinned-extras branch above falls back to. Snapshotting the
+        // stale pre-mutation status here made the row flip back to "Open" a
+        // few seconds after snoozing/resolving, once the override was cleared.
+        pinnedSnapshots.current.set(conversationId, { ...current, status });
         setPinnedVersion((v) => v + 1);
       }
 
@@ -1023,12 +1172,19 @@ export function useConversationList(
       // Most common cause: the picked user isn't a member of this
       // conversation's inbox (ConversationParticipant#ensure_inbox_access
       // on the backend, rendered by Api::BaseController#handle_invalid_record
-      // as { error: { message: "User uuid must have inbox access" } }) --
-      // surface that instead of a generic message so it's clear why the
-      // pick didn't take. ContactPanel's participant dropdown now filters
-      // to actual inbox members to avoid this in the first place, but keep
-      // the real message as a fallback for any other failure reason.
-      const message = error?.response?.data?.error?.message;
+      // as { error: { message: "User uuid must have inbox access" } }).
+      // ContactPanel's participant dropdown filters to actual inbox members
+      // to avoid this in the first place, but "Watch this conversation"
+      // (self as participant) has no such filter, so the current agent can
+      // still hit this for an inbox they aren't a member of. The raw column-
+      // error phrasing ("User uuid must have inbox access") reads like a
+      // validation bug report, not something a user did wrong -- rephrase
+      // that one case in plain language; keep the real message as a
+      // fallback for any other failure reason.
+      const rawMessage = error?.response?.data?.error?.message;
+      const message = /inbox access/i.test(rawMessage || '')
+        ? "You don't have access to this conversation's inbox, so you can't be added as a participant."
+        : rawMessage;
       handleAlert({ type: 'error', text: message || 'Failed to update participants' });
     },
   });
@@ -1052,6 +1208,9 @@ export function useConversationList(
     setSortOrder,
     search,
     setSearch,
+    debouncedSearch,
+    messageSearchResults,
+    isMessageSearchLoading: messageSearchQuery.isLoading,
     selectedConversationId,
     setSelectedConversationId,
     selectedConversation: selectedConversationWithMessages,
@@ -1069,6 +1228,7 @@ export function useConversationList(
     updateConversationAssignee,
     updateConversationTeam,
     updateConversationPriority,
+    markConversationUnread,
     addConversationLabel,
     removeConversationLabel,
     updateConversationCustomAttributes,

@@ -1,17 +1,22 @@
 // Captain > Build > Widgets — a library of reusable interactive UI widgets the
 // assistant can render to a customer. Ported from Chatwoot's captain/widgets/
-// Index.vue. Backend: captain-api custom_tools (kind='widget').
+// Index.vue. Lists every widget-capable custom tool (widget, api_widget, lead,
+// form, button); "Connected" = the tool belongs to an assistant.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Search, ChevronLeft, ChevronRight, ChevronDown, LayoutDashboard } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { handleAlert } from '@/lib/utils';
+import Loader from '@/components/custom/loader';
 import WidgetCard from './widget/WidgetCard';
 import WidgetCreatedDialog from './widget/dialogs/WidgetCreatedDialog';
-import ConfirmDialog from './widget/dialogs/ConfirmDialog';
+import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
 import { createWidget, deleteWidget, listWidgets } from './widget/helpers/api';
-import { buildStarterWidgetConfig, NEW_WIDGET_DEFAULT_TITLE } from './widget/helpers/templates';
+import {
+  buildStarterWidgetConfig,
+  NEW_WIDGET_DEFAULT_TITLE,
+  WIDGET_CAPABLE_KINDS,
+} from './widget/helpers/templates';
 import { draftStore } from './widget/helpers/draft-store';
 import type { CustomTool } from './widget/helpers/types';
 
@@ -20,11 +25,14 @@ const BUILDER_PATH = '/admin-settings/captain/widgets';
 
 type ConnectionFilter = '' | 'connected' | 'not_connected';
 
+const isWidgetCapable = (kind: string) => (WIDGET_CAPABLE_KINDS as readonly string[]).includes(kind);
+
 export default function CaptainWidgets() {
   const navigate = useNavigate();
 
-  const [widgets, setWidgets] = useState<CustomTool[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  // The full account-wide tool list; filtering/pagination happen on the client,
+  // matching Chatwoot's unpaginated Widgets page.
+  const [allTools, setAllTools] = useState<CustomTool[]>([]);
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,27 +44,20 @@ export default function CaptainWidgets() {
   const [lastCreatedWidget, setLastCreatedWidget] = useState<CustomTool | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CustomTool | null>(null);
 
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-
-  const fetchWidgets = useCallback(
-    async (opts?: { silent?: boolean }) => {
-      if (!opts?.silent) {
-        setIsLoading(true);
-        setError('');
-      }
-      try {
-        const res = await listWidgets({ page, searchKey: debouncedSearch || undefined });
-        setWidgets(res.items);
-        setTotalCount(res.totalCount);
-      } catch (err) {
-        setError((err as Error).message || 'Failed to load widgets.');
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [page, debouncedSearch],
-  );
+  const fetchWidgets = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setIsLoading(true);
+      setError('');
+    }
+    try {
+      const res = await listWidgets();
+      setAllTools(res.items);
+    } catch (err) {
+      setError((err as Error).message || 'Failed to load widgets.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchWidgets();
@@ -67,12 +68,14 @@ export default function CaptainWidgets() {
   // draft's name — "New Widget" by default, renamed later from the card menu)
   // and show the "widget created" dialog. No intermediate name/assistant prompt.
   useEffect(() => {
-    const draft = draftStore.get();
     // pendingCreate is only set once the builder's Save button was actually
     // clicked for this not-yet-created widget — config.widget alone is set the
     // moment "+Custom widget" is clicked (the starter config), before any edit,
-    // so it can't tell "the user saved" apart from "they opened and left".
-    if (!draft?.pendingCreate || !draft?.config?.widget) return;
+    // so that field alone can't tell "the user saved" apart from "they opened
+    // and left". claimPendingCreate() takes the slot so a remount cannot POST
+    // twice, but keeps the config until create succeeds.
+    const draft = draftStore.claimPendingCreate();
+    if (!draft?.config?.widget) return;
     (async () => {
       try {
         const createdTool = await createWidget({
@@ -81,12 +84,13 @@ export default function CaptainWidgets() {
           config: draft.config as { widget: NonNullable<typeof draft.config.widget> },
           assistantId: draft.assistant_id ?? undefined,
         });
+        draftStore.clear();
         setLastCreatedWidget(createdTool);
         setCreatedOpen(true);
       } catch (err) {
+        draftStore.set({ ...draft, pendingCreate: true });
         handleAlert({ text: (err as Error).message || 'Failed to save widget.', type: 'error' });
       } finally {
-        draftStore.clear();
         setPage(1);
         fetchWidgets();
       }
@@ -94,35 +98,43 @@ export default function CaptainWidgets() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => {
-      setPage(1);
-      setDebouncedSearch(search.trim());
-    }, 350);
-    return () => {
-      if (searchTimer.current) clearTimeout(searchTimer.current);
-    };
-  }, [search]);
+  // Every widget-capable tool (widget / api_widget / lead / form / button) —
+  // the full set the page shows before search / connection narrow it.
+  const widgetTools = useMemo(
+    () => allTools.filter((t) => isWidgetCapable(t.kind)),
+    [allTools],
+  );
 
   const filtered = useMemo(() => {
-    if (!connection) return widgets;
-    return widgets.filter((w) =>
-      connection === 'connected' ? w.assistant_id != null : w.assistant_id == null,
-    );
-  }, [widgets, connection]);
+    const q = search.trim().toLowerCase();
+    return widgetTools.filter((t) => {
+      if (connection === 'connected' && t.assistant_id == null) return false;
+      if (connection === 'not_connected' && t.assistant_id != null) return false;
+      if (q && !(t.title || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [widgetTools, connection, search]);
 
-  // The connection filter is client-side, over whichever page is currently
-  // loaded — it has no server-side count of its own. Chatwoot's own widgets
-  // page has this same limitation and still shows the raw unfiltered total
-  // in its "Showing X of Y" footer even while filtered, which reads as
-  // broken (1 card on screen next to "Showing 1-4 of 4"). Showing the
-  // filtered count instead — and pinning to a single page, since we can't
-  // correctly paginate a subset that might span multiple server pages — is
-  // a deliberate improvement past what Chatwoot does here.
-  const totalPages = connection ? 1 : Math.max(1, Math.ceil(totalCount / PER_PAGE));
-  const displayTotal = connection ? filtered.length : totalCount;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+
+  // Keep the page in range as filters change or rows are deleted.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  // A filter/search change starts over from the first page.
+  useEffect(() => {
+    setPage(1);
+  }, [connection, search]);
+
+  const paged = useMemo(
+    () => filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE),
+    [filtered, page],
+  );
+
   const hasActiveFilters = Boolean(search) || Boolean(connection);
+  const rangeStart = filtered.length === 0 ? 0 : (page - 1) * PER_PAGE + 1;
+  const rangeEnd = Math.min(page * PER_PAGE, filtered.length);
 
   const goToCreate = () => {
     draftStore.set({
@@ -137,10 +149,9 @@ export default function CaptainWidgets() {
   };
 
   // "Add to an Action" on the just-created-widget dialog: hand this widget's
-  // design to the create-action wizard as a new "Show widget" action, the same
-  // way WidgetSection's "Edit widget" round-trip already does. Ported from
-  // Chatwoot's widgets/Index.vue#onAddToAction — source_widget_id keeps this
-  // action's copy of the design in sync with the library widget (syncSourceWidget).
+  // design to the create-action wizard as a new "Show widget" action. The
+  // design is copied as-is — the new action gets its own independent snapshot,
+  // no link back to the library widget (matches Chatwoot's onAddToAction).
   const handleAddToAction = () => {
     const widget = lastCreatedWidget;
     if (!widget) return;
@@ -151,7 +162,7 @@ export default function CaptainWidgets() {
       title: widget.title,
       description: widget.description || '',
       assistant_id: assistantId,
-      config: { ...(widget.config || {}), source_widget_id: widget.id },
+      config: { ...(widget.config || {}) },
       wizard_state: {
         action_type: 'show_widget',
         title: widget.title,
@@ -168,10 +179,7 @@ export default function CaptainWidgets() {
     try {
       await deleteWidget(pendingDelete.id);
       handleAlert({ text: 'Widget deleted.', type: 'success' });
-      const nextCount = totalCount - 1;
-      if (widgets.length === 1 && page > 1) setPage((p) => p - 1);
-      else fetchWidgets({ silent: true });
-      setTotalCount(Math.max(0, nextCount));
+      fetchWidgets({ silent: true });
     } catch (err) {
       handleAlert({ text: (err as Error).message || 'Failed to delete widget.', type: 'error' });
     } finally {
@@ -179,17 +187,19 @@ export default function CaptainWidgets() {
     }
   };
 
-  const rangeStart = displayTotal === 0 ? 0 : connection ? 1 : (page - 1) * PER_PAGE + 1;
-  const rangeEnd = connection ? filtered.length : Math.min(page * PER_PAGE, totalCount);
-
   return (
     <div className="flex h-full w-full flex-col gap-5 p-6">
       <div className="flex items-center justify-between gap-3">
         <div className="text-lg font-bold text-gray-950 dark:text-foreground">Widgets</div>
-        <Button type="button" variant="primary" onClick={goToCreate}>
-          <Plus className="size-4" />
-          Custom widget
-        </Button>
+        <button
+          type="button"
+          onClick={goToCreate}
+          className="btn primary cursor-pointer active:scale-[0.98]"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Custom widget</span>
+        </button>
       </div>
 
       <div className="flex items-center gap-2">
@@ -222,8 +232,8 @@ export default function CaptainWidgets() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="py-16 text-center text-sm text-gray-400 dark:text-muted-foreground">Loading…</div>
-        ) : !widgets.length ? (
+          <div className="flex items-center justify-center py-16"><Loader variant="blue" size="md" /></div>
+        ) : !widgetTools.length ? (
           <div className="flex flex-col items-center gap-4 py-16 text-center">
             <LayoutDashboard className="size-10 text-gray-300 dark:text-muted-foreground" />
             <p className="text-base font-medium text-gray-900 dark:text-foreground">No widgets yet</p>
@@ -231,14 +241,19 @@ export default function CaptainWidgets() {
               Widgets are interactive cards — forms, buttons, prompts — that your assistant can show to a
               customer mid-conversation.
             </p>
-            <Button variant="primary" onClick={goToCreate}>
-              <Plus className="size-4" />
-              Create a widget
-            </Button>
+            <button
+              type="button"
+              onClick={goToCreate}
+              className="btn primary cursor-pointer active:scale-[0.98]"
+              style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+            >
+              <Plus className="size-4 stroke-[2.5]" />
+              <span>Create a widget</span>
+            </button>
           </div>
-        ) : filtered.length ? (
+        ) : paged.length ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((tool) => (
+            {paged.map((tool) => (
               <WidgetCard
                 key={tool.id}
                 tool={tool}
@@ -254,16 +269,16 @@ export default function CaptainWidgets() {
         ) : null}
       </div>
 
-      {!isLoading && widgets.length > 0 && (
+      {!isLoading && widgetTools.length > 0 && (
         <div className="flex items-center justify-between border-t border-gray-100 dark:border-border pt-3 text-xs text-gray-500 dark:text-muted-foreground">
           <span>
-            Showing {rangeStart} – {rangeEnd} of {displayTotal} item{displayTotal === 1 ? '' : 's'}
+            Showing {rangeStart} – {rangeEnd} of {filtered.length} item{filtered.length === 1 ? '' : 's'}
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-border disabled:opacity-40"
-              disabled={page <= 1 || !!connection}
+              disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
               <ChevronLeft className="size-4" />
@@ -274,7 +289,7 @@ export default function CaptainWidgets() {
             <button
               type="button"
               className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-border disabled:opacity-40"
-              disabled={page >= totalPages || !!connection}
+              disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
               <ChevronRight className="size-4" />
@@ -285,13 +300,11 @@ export default function CaptainWidgets() {
 
       <WidgetCreatedDialog open={createdOpen} onOpenChange={setCreatedOpen} onAddToAction={handleAddToAction} />
 
-      <ConfirmDialog
+      <DeleteConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
-        title="Delete this widget?"
-        description={pendingDelete ? `"${pendingDelete.title}" will be permanently removed.` : ''}
-        confirmLabel="Delete"
-        destructive
+        itemLabel="widget"
+        itemName={pendingDelete?.title}
         onConfirm={confirmDelete}
       />
     </div>

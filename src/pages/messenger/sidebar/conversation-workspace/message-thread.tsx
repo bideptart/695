@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm';
 import {
   AlarmClock,
   ArrowLeft,
+  ArrowRight,
   BarChart2,
   Building2,
   Calendar,
@@ -48,7 +49,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import EmojiPicker from 'emoji-picker-react';
 import { updateContactTag } from '@/services/api';
-import { getInboxApiInboxes } from '@/services/api/inbox-api';
+import { getInboxApiInboxes, getInboxApiTranslationStatus } from '@/services/api/inbox-api';
 import { Icon } from '@/assets/icons/icon';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
@@ -76,13 +77,17 @@ import {
 import { cn, handleAlert } from '@/lib/utils';
 import type {
   Conversation,
+  ConversationAssignee,
   ConversationChannel,
   ConversationMessage,
+  ConversationPriority,
   ConversationStatus,
   MessageAttachment,
 } from '@/interfaces/conversation-interface';
 import { SNOOZE_PRESETS } from '@/lib/messenger/snooze-options';
+import { splitMentionSegments, type ParsedMention } from '@/lib/messenger/mention-token';
 import { useUser } from '@/hooks/use-user';
+import { agentDisplayName } from '@/lib/messenger/inbox-mappers';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import type { ChatNavTeamItem } from '@/interfaces/chat-nav-interface';
@@ -102,6 +107,7 @@ import { CHANNEL_META } from '../conversation-list/constants';
 import { teamLabel } from './constants';
 import EventModal, { type EventModalData } from './event-modal';
 import { rewriteWithAi, suggestRepliesWithAi, type RewriteAction } from '@/lib/ai-service';
+import { listCannedResponses, createCannedResponse } from '@/services/api/canned-responses-api';
 
 export type ComposerTab = 'reply' | 'note';
 
@@ -165,6 +171,17 @@ interface MessageThreadProps {
    * Optional only so a future non-inbox-api call site isn't forced to
    * wire it; every real usage today passes it. */
   onStatusChange?: (status: ConversationStatus, snoozedUntil?: string | null) => void;
+  /** Conversation actions reachable from the @mention action menu (see
+   * the mentions spec's "click a mention -> open the action menu"
+   * requirement, and `mentionMenu` below). Same handlers the Contact
+   * panel's own Assignment/Priority selects already use, threaded down
+   * from useConversationList by ../conversation-workspace/index.tsx --
+   * the menu is a second entry point to those actions, not a second
+   * implementation of them. Optional so a call site that doesn't offer
+   * the menu isn't forced to wire them; the menu hides whichever action
+   * it wasn't given. */
+  onAssigneeChange?: (assignee: ConversationAssignee | null) => void;
+  onPriorityChange?: (priority: ConversationPriority) => void;
   /** Typing indicator -- fires with `true` shortly after the agent starts
    * typing a reply and `false` once they go idle/send/blur/switch
    * conversations. Wired to useConversationList's `sendTypingStatus` (POST
@@ -269,6 +286,7 @@ const AttachmentMedia = ({ attachment }: { attachment: MessageAttachment }) => {
     return (
       <a href={attachment.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg">
         {src ? (
+          // eslint-disable-next-line jsx-a11y/alt-text -- alt is dynamic below, the rule can't see it
           <img
             src={src}
             alt={attachment.filename || 'Image attachment'}
@@ -284,12 +302,14 @@ const AttachmentMedia = ({ attachment }: { attachment: MessageAttachment }) => {
   if (attachment.fileType === 'video') {
     if (!src) return <div className="h-32 w-48 max-w-full animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />;
     return (
+      // eslint-disable-next-line jsx-a11y/media-has-caption -- provider-sourced media, no caption track available
       <video src={src} controls className="max-h-64 w-auto max-w-full rounded-lg" />
     );
   }
 
   // audio
   if (!src) return <div className="h-10 w-64 max-w-full animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" />;
+  // eslint-disable-next-line jsx-a11y/media-has-caption -- provider-sourced media, no caption track available
   return <audio src={src} controls className="max-w-full" />;
 };
 
@@ -482,9 +502,11 @@ const CsatResponseBlock = ({
   );
 };
 
-// WhatsApp text formatting (*bold* _italic_ ~strike~ `code`) -> styled spans, so
-// formatted messages read the way the customer sees them instead of showing raw
-// markers. Single-level only (no nesting), matching what the composer emits.
+// The same *bold* _italic_ ~strike~ `code` marker text serializeEditorValueForWhatsapp
+// builds -> styled spans, so a formatted message reads the way it was composed
+// instead of showing raw markers. Named for its WhatsApp origin, but now used
+// for every channel's bubble (see handleSend's own comment on why). Single-level
+// only (no nesting), matching what the composer emits.
 const WHATSAPP_FORMAT_PATTERN = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
 
 const renderWhatsappFormatting = (text: string) =>
@@ -510,10 +532,52 @@ const renderWhatsappFormatting = (text: string) =>
     return part;
   });
 
+/**
+ * Message body renderer: mention pills first, inline formatting inside the
+ * text around them.
+ *
+ * A private note stores its mentions as `[@Name](mention://user/<uuid>/<Name>)`
+ * (see lib/messenger/mention-token.ts) -- rendering the raw string would show
+ * that markup verbatim, which is what happened before this existed. Splitting
+ * on the token first, then running the existing marker formatter over only the
+ * plain-text segments, keeps both features working together without either
+ * one having to understand the other's syntax.
+ *
+ * `onMentionClick` makes each pill a real button, so clicking a mention can
+ * open the conversation action menu anchored at the click point.
+ */
+const renderMessageBody = (
+  text: string,
+  onMentionClick?: (event: React.MouseEvent, mention: ParsedMention) => void,
+) =>
+  splitMentionSegments(text).map((segment, index) => {
+    if (segment.type === 'text') {
+      return <span key={index}>{renderWhatsappFormatting(segment.value)}</span>;
+    }
+    const mention = segment.value;
+    return (
+      <button
+        key={index}
+        type="button"
+        onClick={(event) => {
+          // The bubble itself has its own click/context handlers -- a click
+          // meant for the mention shouldn't also register as a click on the
+          // message behind it.
+          event.stopPropagation();
+          onMentionClick?.(event, mention);
+        }}
+        title={`@${mention.name}`}
+        className="mx-0.5 rounded bg-primary/15 px-1 py-0.5 align-baseline text-[0.95em] font-semibold text-primary transition-colors hover:bg-primary/25"
+      >
+        @{mention.name}
+      </button>
+    );
+  });
+
 const getDerivedName = (email: string) => {
   if (!email) return 'User';
   const emailPrefix = email.split('@')[0] || '';
-  const parsedName = emailPrefix.replace(/[0-9_.-]/g, ' ').trim().replace(/\s+/g, ' ');
+  const parsedName = emailPrefix.replace(/[0-9_.\-]/g, ' ').trim().replace(/\s+/g, ' ');
   if (!parsedName) return 'User';
   return parsedName;
 };
@@ -531,11 +595,17 @@ const MessageBubble = ({
   isHighlighted,
   repliedToMessage,
   onJumpToMessage,
+  onMentionClick,
 }: {
   message: ConversationMessage;
   contactName: string;
   currentAgentName: string;
   channel: ConversationChannel;
+  /** Clicking an @mention pill inside a private note -- opens the
+   * conversation action menu anchored at the click point (see
+   * MessageThread's own handler). Optional: a bubble with no mentions, or
+   * a surface that doesn't offer the menu, simply renders inert pills. */
+  onMentionClick?: (event: React.MouseEvent, mention: ParsedMention) => void;
   /** Message Context Menu (gap-audit) -- "Copy link to the message"'s
    * other half: true for the ~2s after a `?messageId=` link lands on this
    * message (see MessageThread's own scroll-to-message effect), which
@@ -591,15 +661,20 @@ const MessageBubble = ({
   const [cannedLabel, setCannedLabel] = useState('');
   const [translation, setTranslation] = useState<{ lang: string; text: string } | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
+  // Poll bubble (contentType 'input_poll', see handlePollSend) -- local-
+  // only selection, since there's no real vote-casting endpoint this mock
+  // workspace sends it to. Single-select clears any prior pick; multiple-
+  // choice toggles each option independently.
+  const [selectedPollOptionIds, setSelectedPollOptionIds] = useState<string[]>([]);
 
   const isEmailUpdating = useMemo(() => {
     const submittedEmail = message.contentAttributes?.submitted_email;
     if (!submittedEmail) return false;
     if (!contactName) return true;
-    
+
     const derived = getDerivedName(submittedEmail).replace(/[\s]/g, '').toLowerCase();
     const current = contactName.replace(/[\s]/g, '').toLowerCase();
-    
+
     return derived !== current;
   }, [message.contentAttributes?.submitted_email, contactName]);
 
@@ -681,11 +756,20 @@ const MessageBubble = ({
     setCannedLabel('');
   };
 
+
   const hasText = !!message.text;
   const hasAttachments = !!(message.attachments && message.attachments.length > 0);
   const isOutgoingMessage = message.kind === 'message' && message.direction === 'outbound';
   const isFailed = message.status === 'failed';
   const isDeleted = !!message.deleted;
+
+  const { data: isTranslationConfigured = false } = useQuery({
+    queryKey: ['inbox-api', 'translation-status'],
+    queryFn: getInboxApiTranslationStatus,
+    select: (res) => Boolean(res?.data?.data?.configured),
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
 
   // Mirrors Floatchat-web-app's Message.vue#contextMenuEnabledOptions --
   // same fields, same conditions, ported 1:1 (a private note gets no
@@ -696,7 +780,7 @@ const MessageBubble = ({
   const menuOptions = {
     replyTo: message.kind !== 'note' && !isFailed,
     copy: hasText,
-    translate: hasText && !isFailed && !isDeleted,
+    translate: isTranslationConfigured && hasText && !isFailed && !isDeleted,
     copyLink: !isFailed,
     cannedResponse: isOutgoingMessage && hasText && !isDeleted,
     delete: (hasText || hasAttachments) && !isFailed && !isDeleted,
@@ -876,7 +960,13 @@ const MessageBubble = ({
         >
           {message.text && (
             <p className="text-sm whitespace-pre-wrap break-words text-amber-900 dark:text-amber-200">
-              {message.text}
+              {/* Private notes are the ONLY place mentions can exist
+                  (MentionService ignores anything that isn't
+                  `message.private?`), so this branch is precisely where the
+                  stored `[@Name](mention://user/<uuid>/<Name>)` token has to
+                  be rendered back into a pill -- rendering message.text raw
+                  here showed the agent the literal markup. */}
+              {renderMessageBody(message.text, onMentionClick)}
             </p>
           )}
           {message.attachments?.length ? <MessageAttachments attachments={message.attachments} /> : null}
@@ -963,6 +1053,55 @@ const MessageBubble = ({
               </div>
             )}
           </div>
+        ) : message.contentType === 'input_poll' ? (
+          <div className="flex w-full flex-col gap-2 rounded-lg border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800">
+            <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+              📊 {bubbleText}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {(message.contentAttributes?.options ?? []).map((option: { id: string; text: string }) => {
+                const isSelected = selectedPollOptionIds.includes(option.id);
+                const isMultiple = Boolean(message.contentAttributes?.is_multiple_choice);
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedPollOptionIds((prev) =>
+                        isMultiple
+                          ? prev.includes(option.id)
+                            ? prev.filter((id) => id !== option.id)
+                            : [...prev, option.id]
+                          : prev.includes(option.id)
+                            ? []
+                            : [option.id],
+                      )
+                    }
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-md border px-3 py-2 text-left text-sm transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary/10 text-gray-900 dark:text-gray-100'
+                        : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-900',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex size-4 shrink-0 items-center justify-center border text-white',
+                        isMultiple ? 'rounded' : 'rounded-full',
+                        isSelected ? 'border-primary bg-primary' : 'border-gray-300 dark:border-gray-600',
+                      )}
+                    >
+                      {isSelected && <Check className="size-3" />}
+                    </span>
+                    {option.text}
+                  </button>
+                );
+              })}
+            </div>
+            {message.contentAttributes?.is_multiple_choice && (
+              <p className="text-[11px] text-gray-400 dark:text-gray-500">Multiple answers allowed</p>
+            )}
+          </div>
         ) : message.contentType === 'input_email' ? (
           <div className="flex flex-col gap-2 p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm w-full">
             <div className="font-medium text-[0.95em] text-gray-900 dark:text-gray-100">
@@ -984,7 +1123,7 @@ const MessageBubble = ({
         ) : (
           bubbleText && (
             <p className="whitespace-pre-wrap break-words">
-              {channel === 'whatsapp' ? renderWhatsappFormatting(bubbleText) : bubbleText}
+              {renderMessageBody(bubbleText, onMentionClick)}
             </p>
           )
         )}
@@ -1086,31 +1225,6 @@ const IconGhostButton = ({
   </button>
 );
 
-/** Mock canned responses for the composer's Reply (canned response) button
- * — replaces the whole draft with the selected response, same as the
- * placeholder's "Start with '/' to select a Canned Response" hint describes. */
-const CANNED_RESPONSES: { id: string; label: string; text: string }[] = [
-  {
-    id: 'greeting',
-    label: 'Greeting',
-    text: 'Hi! Thanks for reaching out — how can I help today?',
-  },
-  {
-    id: 'followup',
-    label: 'Follow-up',
-    text: 'Just checking in — were you able to complete the last step?',
-  },
-  {
-    id: 'template-approved',
-    label: 'Template approved',
-    text: 'Good news — your WhatsApp template was approved and is ready to use.',
-  },
-  {
-    id: 'closing',
-    label: 'Closing',
-    text: 'Glad we could sort this out! Let us know if anything else comes up.',
-  },
-];
 
 // Mock text transforms for the "AI Writing" (Rewrite with AI) panel below
 // -- deliberately simple, deterministic string operations standing in for
@@ -1288,10 +1402,15 @@ const MessageThread = ({
   onTranslateMessage,
   onTypingStatusChange,
   onDeleteConversation,
+  onAssigneeChange,
 }: MessageThreadProps) => {
   const { user: currentUser } = useUser();
+  const { users: directoryUsers = [] } = useUsersDirectory();
   const currentAgentName =
-    `${currentUser?.first_name || ''} ${currentUser?.last_name || ''}`.trim() || 'You';
+    agentDisplayName(currentUser?.uuid, directoryUsers) ||
+    currentUser?.user_info?.email ||
+    currentUser?.email ||
+    '';
 
   // Message Context Menu (gap-audit) -- "Reply to this message" sets
   // this, a quoted preview renders above the composer (below), and
@@ -1299,19 +1418,16 @@ const MessageThread = ({
   // in_reply_to_message_id -- see onSendReply's own doc comment above.
   const [replyingTo, setReplyingTo] = useState<ConversationMessage | null>(null);
 
-  // Message Context Menu (gap-audit) -- lifted out of a plain module
-  // const so "Add to canned responses" can actually append to it. Still
-  // session-local only, same boundary the rest of this composer's canned
-  // responses already documented (module-level CANNED_RESPONSES below is
-  // just this state's seed value) -- there's no canned-response resource
-  // anywhere on inbox-api to persist these to.
-  const [cannedResponses, setCannedResponses] = useState(CANNED_RESPONSES);
-  const addCannedResponse = (entry: { label: string; text: string }) => {
-    setCannedResponses((prev) => [
-      ...prev,
-      { id: `canned-custom-${Date.now()}`, label: entry.label, text: entry.text },
-    ]);
-  };
+  const { data: cannedResponsesData } = useQuery({
+    queryKey: ['canned_responses'],
+    queryFn: () => listCannedResponses().then((res) => res.data.data),
+    staleTime: 30_000,
+  });
+  const cannedResponses = (cannedResponsesData ?? []).map((r: any) => ({
+    id: String(r.id),
+    label: r.short_code ?? r.shortCode ?? '',
+    text: r.content ?? '',
+  }));
 
   // Message Context Menu (gap-audit) -- "Copy link to the message" builds
   // a URL with both ?chatId= (already how a conversation itself deep-
@@ -1370,9 +1486,46 @@ const MessageThread = ({
   // send-disabled check -- none of which need to know Slate exists.
   const [editorValue, setEditorValue] = useState<any>(() => createDefaultEditorValue());
   const draft = getMessagePreviewText(editorValue);
+  // Stable reference so TextEditor's useEffect (which depends on initialValue)
+  // doesn't re-run on every keystroke and cause the Slate DOM-node error.
+  const stableInitialEditorValue = useRef(createDefaultEditorValue()).current;
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerEditorRef = useRef<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // @mention action menu -- clicking a mention pill in a private note opens
+  // the conversation action menu anchored at the click point (mentions
+  // spec, "Interactive Mentions"). Stores the viewport coordinates from the
+  // click event plus which mention was clicked, so the menu can name the
+  // agent it's acting on; null when closed.
+  const [mentionMenu, setMentionMenu] = useState<
+    { x: number; y: number; mention: ParsedMention } | null
+  >(null);
+
+  const handleMentionClick = useCallback((event: React.MouseEvent, mention: ParsedMention) => {
+    setMentionMenu({ x: event.clientX, y: event.clientY, mention });
+  }, []);
+
+  // Dismiss on any outside click, scroll, or Escape -- a position: fixed
+  // menu pinned to stale coordinates would otherwise float over unrelated
+  // content once the thread scrolls underneath it.
+  useEffect(() => {
+    if (!mentionMenu) return;
+    const close = () => setMentionMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    // `capture` so this still fires for clicks inside subtrees that stop
+    // propagation on their own.
+    window.addEventListener('click', close, { capture: true });
+    window.addEventListener('scroll', close, { capture: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', close, { capture: true });
+      window.removeEventListener('scroll', close, { capture: true });
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mentionMenu]);
 
   // Typing indicator -- mirrors the debounce shape chat/index.tsx's own
   // composer already uses (isTypingRef + typingTimeoutRef + a short idle
@@ -1384,7 +1537,6 @@ const MessageThread = ({
   // that store already updates for this conversation with zero socket-
   // plumbing changes on this side.
   const { typingList, contactTypingList } = useSocketEvents();
-  const { users: directoryUsers = [] } = useUsersDirectory();
   const isTypingRef = useRef(false);
   const typingTimeoutRef = useRef<number | null>(null);
   const emitTyping = useCallback(
@@ -1519,18 +1671,30 @@ const MessageThread = ({
       // (see pages/directory/blocked.tsx) -- every contact list in the app
       // shares this query key prefix.
       queryClient.invalidateQueries({ queryKey: ['getContactList'] });
+      // use-conversation-list.ts fetches each conversation's contact under
+      // ['contact-detail', uuid] (5min staleTime) and that's what
+      // isContactBlocked below reads via conversation.contact.tag -- without
+      // this the menu item silently keeps showing "Block Contact" (or
+      // "Unblock Contact") until that query happens to refetch on its own.
+      variables.contact_uuid.forEach((uuid) => {
+        queryClient.invalidateQueries({ queryKey: ['contact-detail', uuid] });
+      });
     },
     onError: (error: any) =>
       handleAlert({
         type: 'error',
-        text: error?.response?.data?.message || 'Could not update this contact. Try again.',
+        text: error?.response?.data?.error?.message || 'Could not update this contact. Try again.',
       }),
   });
-  // Real contact-api uuids are Mongo ids; the `conv-<id>` fallback (see
+  // Real contact-api uuids are Mongo ObjectIds; the `conv-<id>` fallback (see
   // lib/messenger/inbox-mappers.ts#mapConversation) means contact-api never
   // resolved a real contact record for this conversation, so there's no
-  // contact_uuid to actually send a tag update for.
-  const canBlockContact = !conversation.contact.id.startsWith('conv-');
+  // contact_uuid to actually send a tag update for. inbox-api can also fall
+  // back to storing the raw phone number as contact_uuid when its own
+  // contact-api lookup fails -- that's not a `conv-` id either, but it's
+  // still not a valid ObjectId, so guard against that too instead of only
+  // checking the `conv-` prefix.
+  const canBlockContact = /^[0-9a-fA-F]{24}$/.test(conversation.contact.id);
   // Reference (Chatwoot MoreActions.vue): the overflow menu's block entry
   // toggles label based on the contact's current state ("Block Contact" /
   // "Unblock Contact"). Chatwoot itself does that off a conversation-level
@@ -1594,6 +1758,15 @@ const MessageThread = ({
 
   // "/" canned-response trigger, per the composer's own placeholder hint.
   const [isCannedMenuOpen, setIsCannedMenuOpen] = useState(false);
+  // "Create new canned response" from within that same "/" menu -- until
+  // now the only way to add one was the per-message "Add to canned
+  // responses" context-menu action (see MessageBubble's
+  // isCannedDialogOpen/handleAddCannedResponse above), which requires an
+  // existing message to seed it from. This lets the selector itself create
+  // one from scratch, same addCannedResponse() call either way.
+  const [isCreateCannedOpen, setIsCreateCannedOpen] = useState(false);
+  const [newCannedLabel, setNewCannedLabel] = useState('');
+  const [newCannedText, setNewCannedText] = useState('');
   // Expand/collapse arrow in the composer header -- grows the editor taller.
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
 
@@ -1635,9 +1808,24 @@ const MessageThread = ({
     select: (res) => res.data?.data ?? [],
     staleTime: 60_000,
   });
-  const inboxName =
-    inboxList?.find((i: { id: number | string; name?: string }) => String(i.id) === conversation.channelInboxId)?.name ||
-    channelMeta.label;
+  const currentInbox = inboxList?.find(
+    (i: { id: number | string; name?: string }) => String(i.id) === conversation.channelInboxId,
+  );
+  const inboxName = currentInbox?.name || channelMeta.label;
+
+  // Who the "@" picker is allowed to offer -- only agents who are members
+  // of this conversation's inbox, matching the server-side rule
+  // MentionService enforces (`mentioned_uuids & inbox.assignable_agent_uuids`).
+  // Inbox#as_json already merges member_uuids into every inbox payload, so
+  // this reuses the inbox list fetched above rather than costing a request.
+  // Falls back to the full directory only while the inbox list is still
+  // loading (or if the inbox somehow reports no members), so the picker
+  // degrades to its previous behavior instead of going empty.
+  const mentionableUsers = useMemo(() => {
+    const memberUuids: string[] = (currentInbox as any)?.member_uuids ?? [];
+    if (!memberUuids.length) return directoryUsers;
+    return directoryUsers.filter((u: any) => memberUuids.includes(u?.uuid));
+  }, [directoryUsers, currentInbox]);
   const teamText = teamLabel(conversation.team, teams);
 
   useEffect(() => {
@@ -1703,12 +1891,34 @@ const MessageThread = ({
   const handleSend = async () => {
     if (isSendingReply) return;
 
-    // WhatsApp: keep the toolbar formatting by sending WhatsApp's own syntax
-    // (*bold* _italic_ `code`, lists). Other channels keep the plain-text draft.
-    const formatted =
-      conversation.channel === 'whatsapp' && composerTab === 'reply'
-        ? serializeEditorValueForWhatsapp(editorValue)
-        : null;
+    // Keep the toolbar's Bold/Italic/Underline/Code/list formatting by
+    // sending the same *bold* _italic_ `code` marker syntax
+    // serializeEditorValueForWhatsapp already builds for WhatsApp --
+    // MessageBubble's renderWhatsappFormatting (despite the name, now
+    // used for every channel below) parses those same markers back into
+    // styled spans, so this bubble shows the formatting exactly as
+    // applied instead of the plain, mark-stripped text
+    // getMessagePreviewText(editorValue) (the `draft` fallback below)
+    // produces. Used to be WhatsApp-only ("conversation.channel ===
+    // 'whatsapp'"), which is why Bold/Italic/Underline visibly worked
+    // in the composer but silently vanished after Send on every other
+    // channel (Website, Email, SMS, etc.) -- the marks never left the
+    // editor's own in-memory Slate value. Applies to both a Reply and a
+    // Private Note, since they share this same composer/editorValue.
+    //
+    // Mentions: a Private Note serializes its mention nodes to the
+    // `[@Name](mention://user/<uuid>/<Name>)` token inbox-api's
+    // MentionService parses (creating the Mention row and auto-adding the
+    // mentioned agent as a conversation participant); a public Reply
+    // keeps them as inert plain `@Name` so no internal mention markers or
+    // notifications ever ride along to the customer. See
+    // serialize-whatsapp.ts's MentionFormat comment -- before this, every
+    // mention was flattened to `@Name` on both paths, so the backend
+    // never saw a parseable token and no mention ever registered.
+    const formatted = serializeEditorValueForWhatsapp(
+      editorValue,
+      composerTab === 'note' ? 'token' : 'plain',
+    );
     const text = (formatted ?? draft).trim();
     const files = attachments.map((a) => a.file);
     if (!text && files.length === 0) return;
@@ -1778,7 +1988,7 @@ const MessageThread = ({
     requestAnimationFrame(() => composerEditorRef.current?.focusEditor?.());
   };
 
-  const sendSystemNotice = (text: string) => {
+  const sendSystemNotice = (text: string, extra?: { contentType?: string; contentAttributes?: any }) => {
     onSendMessage({
       id: `${conversation.id}-notice-${Date.now()}`,
       kind: 'message',
@@ -1787,6 +1997,7 @@ const MessageThread = ({
       text,
       timestamp: new Date().toISOString(),
       status: 'sent',
+      ...extra,
     });
   };
 
@@ -1832,9 +2043,20 @@ const MessageThread = ({
     options: { text: string }[];
     isMultipleChoice: boolean;
   }) => {
-    const optionLines = pollData.options.map((o) => `• ${o.text}`).join('\n');
-    const suffix = pollData.isMultipleChoice ? '\n(Multiple answers allowed)' : '';
-    sendSystemNotice(`📊 Poll: ${pollData.question}\n${optionLines}${suffix}`);
+    // contentType 'input_poll' + contentAttributes, same pattern as the
+    // input_csat/input_email bubbles below -- lets MessageBubble render
+    // real selectable option buttons instead of the bullet-list plain
+    // text this used to flatten to (which read as a normal message, not
+    // a poll). Selection stays local/visual only, matching this
+    // workspace's other mock actions (no real vote-casting endpoint to
+    // send it to).
+    sendSystemNotice(pollData.question, {
+      contentType: 'input_poll',
+      contentAttributes: {
+        options: pollData.options.map((o, index) => ({ id: `${index}`, text: o.text })),
+        is_multiple_choice: pollData.isMultipleChoice,
+      },
+    });
   };
 
   // Create Event -- see ./event-modal.tsx for why this is a from-scratch
@@ -1948,8 +2170,8 @@ const MessageThread = ({
   // above), so this logic is unchanged from before the editor swap.
   const cannedMatches = draft.startsWith('/')
     ? cannedResponses.filter((item) =>
-      `${item.label} ${item.text}`.toLowerCase().includes(draft.slice(1).trim().toLowerCase()),
-    )
+        item.label.toLowerCase().includes(draft.slice(1).trim().toLowerCase()),
+      )
     : [];
   // TextEditor's onChange hands back its raw Slate value, not a string --
   // this is the one place that reads it directly (everything else keeps
@@ -1985,6 +2207,22 @@ const MessageThread = ({
   const applyCannedResponse = (text: string) => {
     applyFullText(text);
     setIsCannedMenuOpen(false);
+  };
+
+
+  const submitCreateCanned = () => {
+    const label = newCannedLabel.trim();
+    const text = newCannedText.trim();
+    if (!label || !text) return;
+    createCannedResponse({ short_code: label, content: text })
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['canned_responses'] });
+        handleAlert({ type: 'success', text: 'Canned response created' });
+      })
+      .catch(() => handleAlert({ type: 'error', text: 'Failed to create canned response' }));
+    setIsCreateCannedOpen(false);
+    setNewCannedLabel('');
+    setNewCannedText('');
   };
 
   return (
@@ -2192,12 +2430,17 @@ const MessageThread = ({
                     onReplyTo={setReplyingTo}
                     onDelete={onDeleteMessage}
                     onTranslate={onTranslateMessage}
-                    onAddCannedResponse={addCannedResponse}
+                    onAddCannedResponse={(entry) => {
+                      createCannedResponse({ short_code: entry.label, content: entry.text })
+                        .then(() => queryClient.invalidateQueries({ queryKey: ['canned_responses'] }))
+                        .catch(() => {});
+                    }}
                     isHighlighted={highlightedMessageId === message.id}
                     repliedToMessage={
                       message.inReplyToId ? messagesById.get(message.inReplyToId) : undefined
                     }
                     onJumpToMessage={handleJumpToMessage}
+                    onMentionClick={handleMentionClick}
                   />
                 ))}
               </div>
@@ -2221,6 +2464,43 @@ const MessageThread = ({
               <span className="size-1 animate-bounce rounded-full bg-gray-400" />
             </span>
           </div>
+        </div>
+      ) : null}
+
+      {/* Not-assigned-to-me banner -- port of Chatwoot's own
+          ReplyBoxBanner.vue (isUserTyping/isUnassigned/isAssignedToOtherAgent/
+          showSelfAssignBanner there): shown above the composer only once the
+          agent has actually started composing a *Reply* (non-empty draft or
+          an attachment; never on a Private Note -- `!props.isOnPrivateNote`
+          in the reference, since a note is internal-only and never needs an
+          assignee) on an open conversation that's unassigned or assigned to
+          someone else. Disappears again the moment the draft is cleared --
+          draft/attachments are already reactive state, so this re-evaluates
+          on every keystroke. "Assign to me" reuses the same onAssigneeChange
+          path the Contact panel's Assignment select already calls (see
+          ../conversation-workspace/index.tsx), so this is a second entry
+          point to that action, not a second implementation of it. */}
+      {onAssigneeChange &&
+      currentUser &&
+      composerTab === 'reply' &&
+      conversation.assignee?.id !== currentUser.uuid &&
+      (draft.trim() || attachments.length > 0) ? (
+        <div className="flex items-center justify-between gap-3 bg-gray-100 px-4 py-3 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+          <span>
+            This conversation is not assigned to you. Would you like to assign this conversation
+            to yourself?
+          </span>
+          <button
+            type="button"
+            data-slot="button"
+            onClick={() =>
+              onAssigneeChange({ id: currentUser.uuid, name: currentAgentName })
+            }
+            className="flex shrink-0 items-center gap-1 font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+          >
+            <ArrowRight className="size-4" />
+            Assign to me
+          </button>
         </div>
       ) : null}
 
@@ -2380,33 +2660,56 @@ const MessageThread = ({
             `}</style>
             <TextEditor
               ref={composerEditorRef}
-              initialValue={editorValue}
+              initialValue={stableInitialEditorValue}
               onChange={handleEditorChange}
               onPressEnterWithoutShift={handleSend}
               chatId={conversation.id}
               placeholder="Shift + enter for new line. Start with '/' to select a Canned Response."
               className="px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 dark:text-gray-100"
+              // "@" mention picker (chat/editor/index.tsx) defaults
+              // availableUsers to [] when this prop is omitted, so it never
+              // rendered any names. Scoped to THIS inbox's members rather
+              // than the whole company directory -- inbox-api's
+              // MentionService intersects the mentioned uuids with
+              // `inbox.assignable_agent_uuids` before creating anything, so
+              // offering a non-member here produced a mention that looked
+              // accepted in the composer and was then silently discarded
+              // server-side, notifying nobody. No "@everyone" here --
+              // unlike chat/index.tsx's team channels, this composer is
+              // always a single customer conversation, so
+              // allowEveryoneMention stays off.
+              //
+              // Mentions spec's own "Context Constraint (Private Only)" --
+              // MentionService already only parses the mention TOKEN out of
+              // a private note (message.private? guard), never a public
+              // reply, but until now the "@" popover itself still offered
+              // suggestions while composing a Reply -- the resulting
+              // mention still rendered a pill in the composer and got
+              // flattened to inert plain "@Name" text on send (handleSend's
+              // own mentionFormat: 'plain' for a Reply), so nothing leaked
+              // to the customer, but the picker was misleadingly usable
+              // somewhere it can never actually do anything. Restricting
+              // the list to [] on the Reply tab makes "@" simply not
+              // trigger a picker there at all, matching the constraint at
+              // the point of entry instead of only downstream at send.
+              availableUsers={composerTab === 'note' ? mentionableUsers : []}
             />
 
             {isCannedMenuOpen && cannedMatches.length > 0 ? (
-              <div className="absolute bottom-full left-4 z-20 mb-1 w-72 overflow-hidden rounded-xl border border-primary bg-popover shadow-md">
-                <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500">
-                  Canned responses
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
+              <div className="absolute bottom-full left-0 right-0 z-20 mb-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900">
                 <div className="max-h-56 overflow-y-auto p-1">
                   {cannedMatches.map((item) => (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => applyCannedResponse(item.text)}
-                      className="flex w-full cursor-pointer flex-col items-stretch gap-0.5 rounded-lg px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
+                      className="flex w-full cursor-pointer flex-col items-stretch gap-0.5 rounded-lg px-3 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
                     >
-                      <span className="w-full text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {item.label}
+                      <span className="w-full whitespace-pre-wrap text-sm font-medium text-gray-900 [overflow-wrap:anywhere] dark:text-gray-100">
+                        {item.text}
                       </span>
                       <span className="w-full truncate text-xs text-gray-500 dark:text-gray-400">
-                        {item.text}
+                        /{item.label}
                       </span>
                     </button>
                   ))}
@@ -2761,6 +3064,64 @@ const MessageThread = ({
         onOpenChange={setIsPollModalOpen}
         onSend={handlePollSend}
       />
+      <Dialog
+        open={isCreateCannedOpen}
+        onOpenChange={(open) => {
+          setIsCreateCannedOpen(open);
+          if (!open) {
+            setNewCannedLabel('');
+            setNewCannedText('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add canned response</DialogTitle>
+            <DialogDescription>
+              Canned Responses are predefined reply templates which can be used to quickly send out
+              replies to conversations.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-gray-900 dark:text-gray-100">Short code</label>
+            <input
+              type="text"
+              autoFocus
+              value={newCannedLabel}
+              onChange={(e) => setNewCannedLabel(e.target.value)}
+              placeholder="Please enter a short code."
+              className="w-full rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-gray-900 dark:text-gray-100">Message</label>
+            <textarea
+              value={newCannedText}
+              onChange={(e) => setNewCannedText(e.target.value)}
+              placeholder="Please write the message you want to save as a template to use later."
+              rows={4}
+              className="w-full resize-none rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+            />
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setIsCreateCannedOpen(false)}
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!newCannedLabel.trim() || !newCannedText.trim()}
+              onClick={submitCreateCanned}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90 disabled:opacity-50"
+            >
+              Submit
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <EventModal
         open={isEventModalOpen}
         onOpenChange={setIsEventModalOpen}

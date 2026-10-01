@@ -8,7 +8,7 @@ import {
   Unread,
   WhatsappIcon,
 } from '@/assets/icons';
-import { Bot, Smartphone } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
 export const ChatChannels = [
   {
@@ -26,12 +26,6 @@ export const ChatChannels = [
     label: 'Website',
     value: 'captain',
     icon: () => <Bot className="w-6 h-6 text-gray-900 dark:text-foreground" />,
-  },
-  {
-    // Shared SMS inboxes (inbox-api) -- own numbers and Twilio.
-    label: 'SMS',
-    value: 'sms',
-    icon: () => <Smartphone className="w-6 h-6 text-gray-900" />,
   },
   // {
   //   label: 'Whatsapp',
