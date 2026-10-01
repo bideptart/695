@@ -8,12 +8,15 @@ import { SmsController } from "@/controllers/SmsController";
 import { ApiErrors } from "@/constants/ApiErrors";
 import { AddBrandResellerValidation, BrandDeleteValidation, BrandValidation, CampaignBrandDeleteValidation, CreateBrandCampaignValidation, MnoCampaignBrandUsecaseValidation, ResellerBrandDeleteValidation, setIdentifiedStatus } from "@/schemas/TenDlc";
 import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";
+import { FaxController } from "@/controllers/FaxController";
+import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";
 
 export class ApiRoute implements Routes {
     public path = "/api/v1";
     public router = Router();
     public sms = new SmsController();
     public brand = new TendDlcBrandController();
+    public fax = new FaxController();
 
     constructor() {
         this.initializeRoutes();
@@ -59,6 +62,14 @@ export class ApiRoute implements Routes {
         this.router.post(`${this.path}/webhook/omni-channel/inbound`, SmsAuth, this.sms.getOmniInboundSms);
 
 
+
+        // Fax. SmsAuth comes FIRST here: these are only ever called by
+        // default-api, and a caller without the internal secret should learn
+        // nothing - not even what a valid request looks like.
+        this.router.post(`${this.path}/fax/send`, SmsAuth, Validator(faxSendValidation, 'body'), this.fax.sendFax);
+        this.router.post(`${this.path}/fax/to-number-list`, SmsAuth, Validator(faxToNumberListValidation, 'body'), this.fax.toNumberList);
+        this.router.post(`${this.path}/fax/list`, SmsAuth, Validator(faxListValidation, 'body'), this.fax.faxList);
+        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);
 
         //Brand Creation
         this.router.post(`${this.path}/brand/create`, Validator(BrandValidation, 'body'), SmsAuth, this.brand.creatBrand);

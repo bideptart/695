@@ -91,6 +91,11 @@ SmsApiService.callSmsApi = (endpoint_1, ...args_1) => __awaiter(void 0, [endpoin
             "X-User-extension": user === null || user === void 0 ? void 0 : user.extension,
             "X-User-caller_id": user === null || user === void 0 ? void 0 : user.caller_id,
             "X-db-name": user === null || user === void 0 ? void 0 : user.db_name,
+            /*MCM_SMS_INTERNAL_AUTH_V1*/
+            /* sms-api's SmsAuth refuses anything without this. It was never
+               sent, so every SMS call came back 401 and the portal read that
+               as an expired session. */
+            "x-secure-code": String(process.env.PRIVATE_CALL_SECRET || "").trim(),
         };
         const config = {
             method: method,
@@ -133,7 +138,12 @@ SmsApiService.callSmsApi = (endpoint_1, ...args_1) => __awaiter(void 0, [endpoin
                 (responseData === null || responseData === void 0 ? void 0 : responseData.message) ||
                 (error === null || error === void 0 ? void 0 : error.message) ||
                 "SMS API request failed";
-            throw new SmsApiError(responseMessage, error.response.status);
+            /* The caller's session was checked by AuthMiddleware before this
+               request was made. A 401 from sms-api is therefore about US - a
+               missing or wrong internal secret - and passing it through signs
+               the user out of the portal for something they did not do. */
+            const upstreamStatus = Number(error.response.status);
+            throw new SmsApiError(responseMessage, upstreamStatus === 401 ? 502 : upstreamStatus);
         }
         else if (error.request) {
             throw new SmsApiError((error === null || error === void 0 ? void 0 : error.message) || "SMS API request did not receive a response", 500);

@@ -161,6 +161,33 @@
             "agent_name": "Umar Ansari",
             "start_time": "",
             "answered_time": ""
+        },
+        {
+            "eventType": "CHANNEL_BRIDGE",
+            "calledchannelName": "sofia/external-carrier/77701917738651080@38.147.130.91",
+            "callerchannelName": "sofia/internal/1000@1787400463485.mycountrymobile.com",
+            "calledUniqueId": "213bb147-328f-4e1d-8871-9dbf80ef1a33",
+            "callerUniqueId": "9d1c7e55-f0da-4136-9c75-4fad5dddacf9",
+            "xCid": "",
+            "sipCallId": "2r9tu0rin1k7o8pm56ft",
+            "calledDialed": "Y",
+            "calledReceived": null,
+            "dialprefix": null,
+            "callerUser": "1000",
+            "calledUser": "77701917738651080",
+            "domain": "1787400463485.mycountrymobile.com",
+            "company_uuid": "d3e6c538-8a0c-4afd-a17b-579c279ae5f2",
+            "accountcode": "",
+            "action": null,
+            "memberUniqueId": null,
+            "confId": null,
+            "forwardType": null,
+            "contact_uuid": "",
+            "contact_name": "Unknown Contact",
+            "agent_extension": "1000",
+            "agent_name": "sushil yadav",
+            "start_time": "",
+            "answered_time": ""
         }
     ]
 }
