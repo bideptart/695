@@ -7,7 +7,6 @@ import ListItem from './list-item';
 import CustomSelect from '@/components/custom/custom-select';
 import {
   getDLCStatus,
-  getFaxAssignedDidNumbers,
   getSMSList,
   mediaUploadUrl,
   sendSms,
@@ -33,6 +32,7 @@ import moment from 'moment';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { useUserDetails } from '@/hooks/use-user-details';
+import { useMyFaxLines } from '@/hooks/use-my-fax-lines';
 import { count } from 'sms-length';
 import { useSmsRateCredits } from '@/hooks/use-sms-rate-credits';
 import { useNameForNumber } from '@/hooks/use-contact-suggestions';
@@ -125,8 +125,6 @@ const MESSAGE_GROUP_WINDOW_MINUTES = 3;
 
 const SOFT_BREAK_CHUNK_SIZE = 24;
 const SMS_COUNT_LIMIT = 5;
-const FAX_ASSIGNED_DID_PAYLOAD = { page: 1, limit: 200 };
-const EMPTY_FAX_DID_NUMBERS: any[] = [];
 
 const getFaxDidNumber = (item: any) =>
   String(item?.did_number || item?.phone_number || item?.number || '').trim();
@@ -1315,14 +1313,19 @@ const InboxContent = ({
                   <div className="mcm-thread-name">{name}</div>
                   <div className="mcm-thread-num">
                     <NumberWithFlag number={otherNumber} className="mcm-num truncate" />
-                    <span className="mcm-tag neu hidden sm:inline-flex">
-                      {type === 'fax' ? 'FAX' : 'SMS / MMS'}
+                    {/* Wrapped for the same reason as the fax thread header
+                        (fax-content.tsx): the themed element's own `display`
+                        outranks Tailwind's `hidden`. */}
+                    <span className="hidden sm:inline-flex">
+                      <span className="mcm-tag neu">{type === 'fax' ? 'FAX' : 'SMS / MMS'}</span>
                     </span>
                   </div>
                 </div>
-                <span className="mcm-chip hidden lg:inline-flex">
-                  <span className="mcm-eyebrow">From</span>
-                  <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+                <span className="hidden lg:inline-flex">
+                  <span className="mcm-chip">
+                    <span className="mcm-eyebrow">From</span>
+                    <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -1775,7 +1778,22 @@ const Inbox = () => {
   const { formState, number, chatId, faxMessageId } = getAllParams();
   const { data: dataFetchContact } = useFetchContact();
   const { features } = useCompanyFeatures();
-  const messagesAccess = features?.plan_features?.messages?.action || {};
+  const planMessagesAccess = features?.plan_features?.messages?.action;
+  /* Asked for everybody, not only where the role says "send fax": the line is
+     the licence (hooks/use-my-fax-lines.ts). Somebody given a fax line can fax
+     from it whether or not their role has the tick-box. */
+  const {
+    faxLines: faxAssignedNumbers,
+    hasFaxLine,
+    isLoading: isFaxDIDLoading,
+  } = useMyFaxLines();
+  const messagesAccess = useMemo(
+    () => ({
+      ...(planMessagesAccess || {}),
+      send_fax: Boolean(planMessagesAccess?.send_fax) || hasFaxLine,
+    }),
+    [planMessagesAccess, hasFaxLine],
+  );
   const canUseMessages = Boolean(messagesAccess?.send_message || messagesAccess?.send_mms);
   const canUseFax = Boolean(messagesAccess?.send_fax);
   const [type, setType] = useState<string>('messages');
@@ -1786,20 +1804,6 @@ const Inbox = () => {
   const isComposing = showSendSMSModal || showSendFaxModal;
   const hasActiveConversation =
     isComposing || (type === 'fax' ? Boolean(faxMessageId) : Boolean(chatId));
-  const { data: faxAssignedNumbers = EMPTY_FAX_DID_NUMBERS, isLoading: isFaxDIDLoading } = useQuery(
-    {
-      queryKey: ['faxAssignedDidNumbers', FAX_ASSIGNED_DID_PAYLOAD],
-      queryFn: () => getFaxAssignedDidNumbers(FAX_ASSIGNED_DID_PAYLOAD),
-      select: (response) => {
-        const result = response?.data?.data?.result;
-        if (Array.isArray(result)) return result;
-        if (Array.isArray(result?.rows)) return result.rows;
-        if (Array.isArray(result?.data)) return result.data;
-        return EMPTY_FAX_DID_NUMBERS;
-      },
-      enabled: Boolean(messagesAccess?.send_fax),
-    },
-  );
   const { data: faxUserDetails } = useUserDetails();
   const defaultFaxId = useMemo(() => readDefaultFaxId(faxUserDetails), [faxUserDetails]);
 
