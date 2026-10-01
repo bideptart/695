@@ -54,6 +54,15 @@ try {
   run(process.execPath, [join(root, 'tests/phone-socket-control-confirmation-test.cjs')]);
   run(process.execPath, [join(root, 'tests/dialpad-control-failures-test.cjs')]);
   run(process.execPath, [join(root, 'tests/intl-credit-message-test.cjs')]);
+  /* What the "setting up" strip on Numbers says about a purchase the browser
+     cannot see the end of. Compiled fresh like everything above: the bundle
+     checked in beside the test predates the wording it now checks. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/pending-number-purchases.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'pending-number-purchases.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'pending-number-purchases-test.cjs'), join(tests, 'pending-number-purchases-test.cjs'));
+  run(process.execPath, [join(tests, 'pending-number-purchases-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

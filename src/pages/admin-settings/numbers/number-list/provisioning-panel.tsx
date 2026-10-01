@@ -7,6 +7,7 @@ import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import {
   forgetPendingPurchase,
+  pendingPurchaseNotice,
   reconcilePendingPurchases,
   viewPendingPurchases,
   type PendingPurchaseView,
@@ -139,15 +140,19 @@ const ProvisioningPanel = () => {
 
   if (!rows.length) return null;
 
-  const minutes = (ms: number) => Math.max(1, Math.round(ms / 60000));
-
   return (
     <div className="mb-3 flex flex-col gap-2">
       {rows.map((row) => {
         const stalled = row.status === 'unconfirmed';
+        /* The words live beside the rule that decides them
+           (lib/pending-number-purchases.ts), so what this strip claims is
+           tested without a browser. */
+        const notice = pendingPurchaseNotice(row);
         return (
           <div
             key={row.didNumber}
+            data-testid="pending-purchase"
+            data-status={row.status}
             className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2.5 ${
               stalled
                 ? 'border-amber-300 bg-amber-50'
@@ -164,25 +169,11 @@ const ProvisioningPanel = () => {
                   stalled ? 'bg-amber-100 text-amber-800' : 'bg-primary/10 text-primary'
                 }`}
               >
-                {row.isFax ? 'Fax · ' : ''}
-                {stalled ? 'Taking longer than usual' : 'Setting up'}
+                {notice.badge}
               </span>
             </span>
 
-            <p className="text-xs text-gray-600">
-              {stalled ? (
-                <>
-                  Paid for {minutes(row.elapsedMs)} minutes ago and still not in your inventory.
-                  If the order did not complete, the authorization is cancelled and your card is
-                  not charged. Contact support with this number if it does not appear.
-                </>
-              ) : (
-                <>
-                  Payment authorized. The carrier is assigning this number - it will appear in the
-                  list below on its own, usually within a minute.
-                </>
-              )}
-            </p>
+            <p className="text-xs text-gray-600">{notice.text}</p>
 
             <button
               type="button"

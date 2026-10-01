@@ -148,6 +148,76 @@ export const viewPendingPurchases = (
     });
 };
 
+/* How long ago, in the largest unit that reads naturally.
+ *
+ * The strip can sit there for days - nothing removes an unconfirmed row except
+ * the number arriving or somebody dismissing it - and "ordered 4,320 minutes
+ * ago" makes the reader do the division. Never below one minute: "0 minutes
+ * ago" reads as a fault.
+ */
+export const agoWords = (elapsedMs: number): string => {
+  const minutes = Math.max(1, Math.round(Math.max(0, Number(elapsedMs) || 0) / 60000));
+  if (minutes < 120) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} hours ago`;
+  return `${Math.round(hours / 24)} days ago`;
+};
+
+export interface PendingNotice {
+  /** The short status beside the number. */
+  badge: string;
+  /** The sentence under it. */
+  text: string;
+}
+
+/* What the strip says about one pending purchase.
+ *
+ * WHAT THE BROWSER KNOWS, AND NOTHING MORE. It knows the checkout was told the
+ * payment was authorized, how long ago that was, and that the number is not in
+ * the inventory yet. It cannot see the payment webhook, the carrier, or the
+ * card statement.
+ *
+ * The stalled wording used to end "If the order did not complete, the
+ * authorization is cancelled and your card is not charged." That is what
+ * SHOULD happen, stated as what DID happen - and on 1 Oct 2026 it was false:
+ * the card had been charged, the number existed at the carrier, and only our
+ * own record of it was missing. A customer reading that sentence would have
+ * concluded nothing was owed to them and bought the number a second time.
+ *
+ * So the stalled notice asserts nothing about the card in either direction. It
+ * says the four things that are true and useful whichever way the order went:
+ * it could not be confirmed, the card may have been charged, do not buy the
+ * number again, and tell support which number it was.
+ *
+ * It also no longer opens "Paid for", for the same reason: whether it was paid
+ * for is exactly the thing in doubt.
+ */
+export const pendingPurchaseNotice = (
+  row: Pick<PendingPurchaseView, 'didNumber' | 'status' | 'elapsedMs' | 'isFax'>,
+): PendingNotice => {
+  const kind = row.isFax ? 'Fax · ' : '';
+
+  if (row.status === 'unconfirmed') {
+    return {
+      badge: `${kind}Not confirmed`,
+      text:
+        `We could not confirm this order. It was placed ${agoWords(row.elapsedMs)} and the number ` +
+        `is still not in your inventory. Your card may have been charged. Do not buy this number ` +
+        `again - contact support and quote ${row.didNumber}, and they will find the order.`,
+    };
+  }
+
+  /* While it is still in time. "Authorized" is what the checkout was told; the
+     rest is what normally follows, and is worded as an expectation rather than
+     as something seen. */
+  return {
+    badge: `${kind}Setting up`,
+    text:
+      'Payment authorized. This number is being set up - it should appear in the list below on ' +
+      'its own, usually within a minute.',
+  };
+};
+
 /* Drop any pending row the inventory has caught up with. Called when the list
    refreshes, so the strip empties itself without anyone pressing anything. */
 export const reconcilePendingPurchases = (liveNumbers: unknown[]): void => {
