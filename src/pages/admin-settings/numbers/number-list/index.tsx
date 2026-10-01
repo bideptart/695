@@ -20,6 +20,8 @@ import AssignDIDNumber from '../assign-did';
 import PendingReleasePanel from './pending-release-panel';
 import ProvisioningPanel from './provisioning-panel';
 import SwapNumberDialog from './swap-number-dialog';
+import ReassignFaxLineDialog from './reassign-fax-line-dialog';
+import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
@@ -38,6 +40,7 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { featuresLookUp } from '../all-numbers/constants';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
+  anyNumberCouldBeMain,
   canAssignToPerson,
   isFaxLine,
   labelOf,
@@ -45,6 +48,7 @@ import {
   recordedFeatures,
 } from '@/lib/number-labels';
 import {
+  RELEASED_TEXT,
   canRename,
   faxLineDestination,
   numberRowActions,
@@ -185,6 +189,7 @@ interface INumberListState {
   releaseConfirmationAlert: boolean;
   swapNumber: boolean;
   editLabel: boolean;
+  reassignFaxLine: boolean;
 }
 
 const NumberList = () => {
@@ -220,7 +225,11 @@ const NumberList = () => {
     releaseConfirmationAlert: false,
     swapNumber: false,
     editLabel: false,
+    reassignFaxLine: false,
   });
+  /* "Add fax line": the same dialog People opens from somebody's row, here
+     with nobody named, so it asks who the line is for. */
+  const [addingFaxLine, setAddingFaxLine] = useState(false);
   const queryClient: any = useQueryClient();
 
   /* The company's main number: the caller ID the switch presents on outside
@@ -252,12 +261,18 @@ const NumberList = () => {
     },
   });
   /* Only asked when it can change what is shown: no main number chosen, on the
-     view that carries the prompt. One row is enough to know whether there is
-     anything to choose. */
+     view that carries the prompt.
+
+     The question is whether there is a number that COULD be the main number,
+     and a fax line cannot: it makes no calls and is nobody's caller ID. This
+     used to ask for one row and count whatever came back, so a company whose
+     only number was a fax line was told to "pick one with the star" on a
+     table where no row had a star. A page of rows is read now, and fax lines
+     are left out of the count (lib/number-labels.ts, `anyNumberCouldBeMain`). */
   const { data: hasAnyNumber } = useQuery({
-    queryKey: ['anyNumberExists'],
-    queryFn: () => allNumbersList({ page: 1, limit: 1 }),
-    select: (res: any) => Boolean((res?.data?.data?.result?.rows || []).length),
+    queryKey: ['anyCallNumberExists'],
+    queryFn: () => allNumbersList({ page: 1, limit: 200 }),
+    select: (res: any) => anyNumberCouldBeMain(res?.data?.data?.result?.rows),
     enabled: view.key === 'all' && Boolean(mainNumberSection) && !mainNumber,
     staleTime: 60_000,
   });
@@ -379,14 +394,18 @@ const NumberList = () => {
     mutationFn: (did: any) => releaseDidToCarrierQuiet(did?.did_number),
     onSuccess: (data: any, did: any) => {
       invalidateNumberLists(queryClient);
+      /* The number is now in its 30 days, on the Released tab. */
+      queryClient.invalidateQueries({ queryKey: ['pendingReleaseNumbers'] });
+      /* A fax line released is a licence spare again, and one line fewer in
+         the usage list and in its owner's Inbox. */
+      if (isFaxLine(did)) {
+        queryClient.invalidateQueries({ queryKey: ['faxLicence'] });
+        queryClient.invalidateQueries({ queryKey: ['faxUsage'] });
+        queryClient.invalidateQueries({ queryKey: ['faxAssignedDidNumbers'] });
+      }
       handleAlert({
-        text:
-          data?.data?.data?.message ||
-          /* The 30 days are a voice number's. A fax line is not promised a way
-             back, in the dialog or here. */
-          (isFaxLine(did)
-            ? `${did?.did_number} has been released.`
-            : 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.'),
+        /* The server's own sentence: it knows what it did with the number. */
+        text: data?.data?.data?.message || RELEASED_TEXT,
         type: 'success',
       });
       closeAlert('releaseConfirmationAlert');
@@ -396,8 +415,12 @@ const NumberList = () => {
        quiet one, so this is the only thing said about the failure: it used to
        be said twice, once by the request and once here. */
     onError: (error: any, did: any) => {
+      const status = error?.response?.status;
+      /* "That number is not on this account": the table is showing a row that
+         is no longer there, so it is read again. */
+      if (status === 404) invalidateNumberLists(queryClient);
       handleAlert({
-        text: releaseFailure(did, error?.response?.data?.message),
+        text: releaseFailure(did, error?.response?.data?.message, status),
         type: 'error',
       });
     },
@@ -802,6 +825,25 @@ const NumberList = () => {
             'removeConfirmationAlert',
           ),
           'edit-label': createAction(5, 'Edit Label', 'EditStrokIcon', 'w-5 h-5', neutral, 'editLabel'),
+          /* A fax line changes hands through its own call, which changes whose
+             line it is and nothing else - never through the number-assign a
+             voice number uses. */
+          'reassign-fax-line': createAction(
+            6,
+            'Reassign fax line',
+            'AssignNumberIcon',
+            'w-5 h-5',
+            neutral,
+            'reassignFaxLine',
+          ),
+          'assign-fax-line': createAction(
+            6,
+            'Assign fax line',
+            'AssignNumberIcon',
+            'w-5 h-5',
+            neutral,
+            'reassignFaxLine',
+          ),
           'make-main': {
             id: 7,
             tooltipText: 'Make main number',
@@ -852,8 +894,8 @@ const NumberList = () => {
 
   const selected = numberState.selectedDID;
   /* What the Release dialog says and whether it can be confirmed - different
-     for a fax line, which is released as it stands and with no way back
-     (lib/number-row-actions.ts). */
+     for a fax line, which is released as it stands: its owner loses it at
+     once, and its licence becomes spare (lib/number-row-actions.ts). */
   const release = releaseConfirmation(selected);
 
   return (
@@ -883,6 +925,17 @@ const NumberList = () => {
                 disabled={isExporting}
               >
                 {isExporting ? 'Preparing…' : 'Export'}
+              </button>
+            ) : null}
+            {/* A fax line is not bought like a number: it uses a fax licence, and
+                the dialog sells one only when none is spare. It needs both
+                permissions the server asks for - buy, and assign a number. */}
+            {view.showAddNumber &&
+            virtualNumberAccess?.action?.buy &&
+            virtualNumberAccess?.action?.assign_number ? (
+              <button type="button" className="btn" onClick={() => setAddingFaxLine(true)}>
+                <Plus className="w-3 h-3" />
+                Add fax line
               </button>
             ) : null}
             {view.showAddNumber && virtualNumberAccess?.action?.buy ? (
@@ -1080,14 +1133,24 @@ const NumberList = () => {
             setOpen: () => closeAlert('releaseConfirmationAlert'),
             descriptionTextComp: release.text,
             confirmBtnDisabled: release.blocked,
-            /* A fax line's release has no way back, so its dialog and its
-               button say what they do rather than "Confirm". */
+            /* A fax line's release takes the line off somebody, so its dialog
+               and its button say what they do rather than "Confirm". */
             ...(isFaxLine(selected)
               ? { headerText: 'Release fax number', confirmBtnText: 'Release fax number' }
               : {}),
           }}
         />
       )}
+
+      {numberState.reassignFaxLine && selected && (
+        <ReassignFaxLineDialog
+          open={numberState.reassignFaxLine}
+          number={selected}
+          onClose={() => closeAlert('reassignFaxLine')}
+        />
+      )}
+
+      <AddFaxLineDialog open={addingFaxLine} person={null} onClose={() => setAddingFaxLine(false)} />
 
       {numberState.removeConfirmationAlert && (
         <AlertConfirm

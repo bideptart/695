@@ -15,30 +15,31 @@
  * row and the permissions, and it has a test (tests/number-row-actions-test.cjs).
  *
  * WHAT A FAX LINE IS OFFERED, AND WHY NOT MORE. Each action is a call to an
- * endpoint, and the endpoints were read (default-api `routers/didRoute.js` and
- * the handlers behind it) for what they do to a fax row:
+ * endpoint, and the endpoints were read (default-api `routers/didRoute.js`,
+ * `routers/faxRoute.js` and the handlers behind them) for what they do to a
+ * fax row:
  *
  *   Edit label      PATCH /api/did/:uuid            writes `did_name`, scoped
  *                                                   to the company. Safe.
- *   Release         DELETE /api/did/delete-did/:n   gives the number back.
+ *   Reassign /      POST /api/fax/reassign-line     changes whose line it is
+ *   Assign                                          and nothing else. A null
+ *                                                   person unassigns it.
+ *   Release         DELETE /api/did/delete-did/:n   takes the line out of
+ *                                                   service and keeps the
+ *                                                   number for 30 days.
  *
  *   NOT offered:
- *   Assign / Swap   POST /api/did/assign-did/:uuid  also writes call handling
- *                   to the person's extension, sets the number's type to "F"
- *                   (included with the plan - the renewal job never bills it)
- *                   and can make it the person's outgoing caller ID. Wrong for
- *                   a fax line three ways, and one of them is the bill.
- *   Remove assignment  POST /api/did/remove-assign-did  is harmless in itself -
- *                   it clears the owner and nothing else - but it leaves a fax
- *                   line nobody can use, and the only way to give it to anyone
- *                   afterwards is the assign above. A door that only opens one
- *                   way is not offered.
+ *   Assign / Swap   POST /api/did/assign-did/:uuid  is for a call number. It
+ *                   writes call handling to the person's extension, marks the
+ *                   number as included with the plan and can make it the
+ *                   person's outgoing caller ID. The server now refuses it for
+ *                   a fax line outright; nothing in the portal may call it for
+ *                   one.
+ *   Remove assignment  POST /api/did/remove-assign-did  is the call number's
+ *                   way of taking a number off somebody. A fax line is
+ *                   unassigned through Reassign, by choosing nobody.
  *   Set / Update / Remove forwarding, Make main number: a fax line takes no
  *                   calls and cannot be a caller ID.
- *
- * So a fax line cannot be moved to another person from this screen yet. That
- * needs a server call that changes whose line it is and nothing else; when one
- * exists, it is added here and `canAssignToPerson` stops refusing fax.
  *
  * No React and no I/O.
  */
@@ -54,10 +55,13 @@ export type NumberRowAction =
   | 'remove-forwarding'
   | 'edit-label'
   | 'make-main'
+  | 'reassign-fax-line'
+  | 'assign-fax-line'
   | 'release';
 
 /** `plan_features.virtual_numbers.action`, as the platform reports it. */
 export interface NumberRowPermissions {
+  buy?: unknown;
   assign_number?: unknown;
   set_forwarding?: unknown;
   update_forwarding?: unknown;
@@ -96,6 +100,12 @@ export const canRename = (did: any): { ok: true } | { ok: false; reason: string 
   return canEditLabel(did);
 };
 
+/* Whether this person may change whose fax line it is. The server asks for
+   both the buy and the assign permission on `reassign-line`, and needs the
+   row's own id to name the line. */
+const mayMoveFaxLine = (did: any, may: NumberRowPermissions): boolean =>
+  Boolean(may.buy) && Boolean(may.assign_number) && Boolean(clean(did?.uuid));
+
 /**
  * The actions this row offers, in the order they are drawn.
  *
@@ -111,6 +121,7 @@ export const numberRowActions = (
 
   if (isFaxLine(did)) {
     return [
+      ...(mayMoveFaxLine(did, may) ? ([isAssigned(did) ? 'reassign-fax-line' : 'assign-fax-line'] as const) : []),
       ...(may.update_forwarding && canRename(did).ok ? (['edit-label'] as const) : []),
       ...(may.release ? (['release'] as const) : []),
     ];
@@ -179,25 +190,32 @@ export interface ReleaseConfirmation {
  * A voice number has to be unassigned and unrouted first, and is then kept for
  * 30 days - both said as they always were.
  *
- * A fax line is different on both counts. It is released as it stands, because
- * it is always somebody's (the line is the licence) and there is no safe way to
- * take it off them first. And the dialog promises no way back: the number goes
- * to the carrier, which is free to issue it to somebody else. Whoever is about
- * to lose their fax line is named, since the person pressing the button is
- * rarely the person who uses it.
+ * A fax line is released as it stands: it is always somebody's, and being
+ * released is how it stops being theirs. So the dialog says the four things
+ * that then happen, in the order they matter to the person pressing the
+ * button. Whoever holds the line loses it at once - they are named, since the
+ * person releasing is rarely the person faxing. The number is kept for 30
+ * days and can be brought back from the Released tab, unassigned; after that
+ * it goes back to the carrier for good. And the licence the line was using is
+ * spare again, which is not the same as no longer paid for: it is billed until
+ * it is removed on the Add-ons page.
  */
 export const releaseConfirmation = (did: any): ReleaseConfirmation => {
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || 'this fax number';
     const name = holderName(did);
     const loses = name
-      ? `${name} will no longer be able to send or receive faxes on it.`
+      ? `${name} loses this fax line at once and can no longer send or receive faxes on it.`
       : isAssigned(did)
-        ? 'The person it is assigned to will no longer be able to send or receive faxes on it.'
+        ? 'The person it is assigned to loses this fax line at once and can no longer send or receive faxes on it.'
         : 'Nobody is assigned to it at the moment.';
     return {
       blocked: false,
-      text: `Release ${number}? This gives the fax number back to the carrier. It cannot be undone: once released the number cannot be recovered, and the carrier may issue it to somebody else. ${loses}`,
+      text:
+        `Release ${number}? ${loses} ` +
+        'The number is kept for 30 days, during which you can bring it back from the Released tab; it comes back unassigned. ' +
+        'After that it is given back to the carrier and cannot be recovered. ' +
+        'Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.',
     };
   }
 
@@ -210,6 +228,10 @@ export const releaseConfirmation = (did: any): ReleaseConfirmation => {
   };
 };
 
+/** What is said once a release has happened, when the server sent no sentence of its own. */
+export const RELEASED_TEXT =
+  'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.';
+
 /**
  * What to say when a release did not happen.
  *
@@ -218,15 +240,63 @@ export const releaseConfirmation = (did: any): ReleaseConfirmation => {
  * a company paying for a number it believes it gave up. The server's own
  * message is added when there is one, after ours rather than instead of it:
  * a carrier error on its own ("HTTP 404") tells an admin nothing.
+ *
+ * A 404 is the other way round: the server is saying the number is not on the
+ * account at all, so "still on your account" would contradict it. Its
+ * sentence is given as it came.
  */
-export const releaseFailure = (did: any, serverMessage?: unknown): string => {
+export const releaseFailure = (did: any, serverMessage?: unknown, status?: number): string => {
   const detail = clean(serverMessage);
+  if (status === 404) return `${detail || 'That number is not on this account.'} Nothing was released.`;
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || 'The fax number';
-    return `${number} was NOT released. It has not been given back to the carrier and is still on your account.${detail ? ` (${detail})` : ''}`;
+    return `${number} was NOT released. It is still on your account, and nothing about it has changed.${detail ? ` (${detail})` : ''}`;
   }
   return (
     detail ||
     'The number could not be released with the carrier. It has NOT been given back - please try again.'
   );
+};
+
+/* ---- whose fax line it is ------------------------------------------------- */
+
+/** The choice that takes a fax line off whoever has it. */
+export const FAX_LINE_NOBODY = '__nobody__';
+
+/**
+ * The body of `POST /api/fax/reassign-line`.
+ *
+ * `assign_to_user_uuid` is always sent. The server takes a line off somebody
+ * only for an explicit null and refuses a body without the field, so that a
+ * slip on this side can never unassign a line by leaving something out.
+ */
+export const reassignFaxLineBody = (
+  did: any,
+  choice: string,
+): { uuid: string; assign_to_user_uuid: string | null } => ({
+  uuid: clean(did?.uuid),
+  assign_to_user_uuid: choice === FAX_LINE_NOBODY ? null : clean(choice),
+});
+
+/** What the reassign dialog says before anything is changed. */
+export const reassignFaxLineIntro = (did: any): string => {
+  const number = clean(did?.did_number) || 'This fax line';
+  const name = holderName(did);
+  const now = name
+    ? `${number} is ${name}'s fax line.`
+    : isAssigned(did)
+      ? `${number} is somebody's fax line.`
+      : `${number} is not assigned to anyone, so its faxes reach no Inbox.`;
+  return (
+    `${now} This changes who it belongs to and nothing else: the number, its label and its licence stay as they are. ` +
+    'From then on its faxes arrive in the new person\'s Inbox, and only they can send from it.'
+  );
+};
+
+/** What is said once the line has changed hands. */
+export const reassignedFaxLineText = (did: any, personName: string | null): string => {
+  const number = clean(did?.did_number) || 'The fax line';
+  return personName
+    ? `${number} is now ${personName}'s fax line.`
+    : `${number} is no longer assigned to anyone. Its faxes reach no Inbox until it is given to somebody.`;
 };
