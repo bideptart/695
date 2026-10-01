@@ -1,0 +1,195 @@
+/* Boots the BUILT bundle - the file that gets deployed - and talks to it over
+ * HTTP the way default-api does.
+ *
+ * It is given a throwaway MongoDB (FAX_TEST_MONGO_URL), a MySQL address nothing
+ * listens on, and a local server standing in for the carrier's media link and
+ * for default-api's internal upload route. It runs from an empty directory so
+ * the service's real .env is never read.
+ */
+const { spawn } = require("node:child_process");
+const http = require("node:http");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const mongoose = require("mongoose");
+
+const ROOT = path.resolve(__dirname, "..");
+const BUNDLE = path.join(ROOT, "dist/src/index.js");
+const SECRET = "smoke-internal-secret";
+const COMPANY = "cccccccc-3333-4333-8333-cccccccccccc";
+const OUR = "+12125550100";
+const THEIR = "+14155550199";
+
+let passed = 0, failed = 0;
+const check = (what, actual, expected) => {
+  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed += 1; return; }
+  failed += 1;
+  console.log(`FAIL ${what}\n  expected ${JSON.stringify(expected)}\n  actual   ${JSON.stringify(actual)}`);
+};
+
+const fake = { seen: [], base: "" };
+const startFake = () => new Promise((resolve) => {
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      fake.seen.push({ method: req.method, url: req.url, auth: req.headers.authorization || "", bytes: raw.length });
+      const json = (status, payload) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(payload)); };
+      if (req.method === "GET" && req.url === "/carrier/in.pdf") { res.writeHead(200, { "Content-Type": "application/pdf" }); return res.end("%PDF-1.4 smoke"); }
+      if (req.method === "POST" && req.url === "/api/media/direct/upload/url") {
+        if (req.headers.authorization !== `Bearer ${SECRET}`) return json(401, {});
+        return json(200, { data: { result: { url: `${fake.base}/bucket/put`, file_name: "stored-in.pdf" } } });
+      }
+      if (req.method === "PUT" && req.url === "/bucket/put") return json(200, {});
+      if (req.url.startsWith("/telnyx/")) return json(200, { data: { id: "should-not-be-called" } });
+      return json(404, {});
+    });
+  });
+  server.listen(0, "127.0.0.1", () => { fake.base = `http://127.0.0.1:${server.address().port}`; resolve(server); });
+});
+
+const call = (port, route, body, headers = {}) => new Promise((resolve, reject) => {
+  const data = JSON.stringify(body ?? {});
+  const req = http.request({ host: "127.0.0.1", port, path: `/api/v1/${route}`, method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data), ...headers } }, (res) => {
+    const chunks = [];
+    res.on("data", (c) => chunks.push(c));
+    res.on("end", () => {
+      let parsed = null;
+      try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* not json */ }
+      resolve({ status: res.statusCode, body: parsed });
+    });
+  });
+  req.on("error", reject);
+  req.end(data);
+});
+const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
+
+(async () => {
+  if (!process.env.FAX_TEST_MONGO_URL) { console.log("FAIL run this through test/run-fax-tests.sh"); process.exit(1); }
+  const fakeServer = await startFake();
+  const port = 39000 + Math.floor(Math.random() * 2000);
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fax-smoke-"));
+  const child = spawn(process.execPath, [BUNDLE], {
+    cwd,
+    env: {
+      PATH: process.env.PATH, NODE_ENV: "test", PORT: String(port),
+      DB_CONNECTION_STR: process.env.FAX_TEST_MONGO_URL, DB_NAME: "fax_bundle_smoke",
+      SQL_DB_HOST: "127.0.0.1", SQL_DB_PORT: "1", SQL_DB_USER: "nobody", SQL_DB_PASSWORD: "x", SQL_DB_NAME: "nothing",
+      PRIVATE_CALL_SECRET: SECRET,
+      MAIN_API_URL: fake.base, WEBHOOK_URL: `${fake.base}/sms/webhook`, TELNYX_API_URL: `${fake.base}/telnyx`,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => { log += d; });
+  child.stderr.on("data", (d) => { log += d; });
+
+  const stop = async (code) => {
+    child.kill();
+    fakeServer.close();
+    await mongoose.disconnect().catch(() => {});
+    fs.rmSync(cwd, { recursive: true, force: true });
+    console.log(`${passed} passed, ${failed} failed`);
+    process.exit(code);
+  };
+
+  let up = false;
+  for (let i = 0; i < 80 && !up; i += 1) {
+    await new Promise((r) => setTimeout(r, 250));
+    up = await call(port, "fax/list", {}).then((r) => r.status === 401, () => false);
+  }
+  if (!up) { console.log(`FAIL the bundle did not start\n${log.slice(-800)}`); failed += 1; return stop(1); }
+
+  const tenant = { "x-secure-code": SECRET, "x-tenant-company_uuid": COMPANY, "x-user-uuid": "user-1" };
+
+  /* --- the door ----------------------------------------------------------- */
+  for (const route of ["fax/send", "fax/list", "fax/to-number-list", "fax/webhook/inbound"]) {
+    const r = await call(port, route, {});
+    check(`${route} refuses a caller without the internal secret`, [r.status, message(r)], [401, "Unauthorized internal request"]);
+  }
+  let r = await call(port, "fax/list", {}, { "x-secure-code": SECRET });
+  check("the secret alone is not enough - it must say who is asking", [r.status, message(r)], [401, "Missing required headers"]);
+  r = await call(port, "fax/nothing-here", {}, tenant);
+  check("a route that does not exist is a 404", r.status, 404);
+  r = await call(port, "sms/list", {});
+  check("the SMS routes are still there", [r.status, message(r)], [401, "Unauthorized internal request"]);
+
+  /* --- validation --------------------------------------------------------- */
+  r = await call(port, "fax/list", {}, tenant);
+  check("fax/list needs a conversation", [r.status, message(r)], [422, "A fax conversation is required"]);
+  r = await call(port, "fax/list", { filters: { faxMessageId: "'; drop" } }, tenant);
+  check("fax/list refuses an id that is not a thread id", [r.status, message(r)], [422, "That is not a fax conversation"]);
+  r = await call(port, "fax/to-number-list", {}, tenant);
+  check("fax/to-number-list needs a number", [r.status, message(r)], [422, "A fax number is required"]);
+  r = await call(port, "fax/send", { from: OUR, to: THEIR, mediaUrl: "x", pageCount: 0, telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" } }, tenant);
+  check("fax/send refuses zero pages", [r.status, message(r)], [422, "Page count must be at least 1"]);
+
+  /* --- the numbers table is unreachable: nothing may be sent --------------- */
+  r = await call(port, "fax/send", {
+    from: OUR, to: THEIR, pageCount: 2, mediaUrl: `${fake.base}/api/media/direct/${COMPANY}/fax/a.pdf`,
+    telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" },
+  }, tenant);
+  check("with the numbers table away, a send is refused as temporary", r.status, 503);
+  check("...and the carrier was never called", fake.seen.filter((s) => s.url.startsWith("/telnyx/")).length, 0);
+
+  /* --- an inbound fax, end to end through the real carrier and store code -- */
+  const inboundEvent = (type, id, extra) => ({
+    data: { id, event_type: type, payload: { fax_id: "smoke-in-1", direction: "inbound", ...extra } },
+    direction: "inbound", fromNumber: OUR, toNumber: THEIR, sender_user_uuid: "user-1",
+  });
+  r = await call(port, "fax/webhook/inbound", inboundEvent("fax.receiving.started", "e1", {}), tenant);
+  check("receiving.started is accepted", [r.status, r.body?.data?.result?.fax?.status, r.body?.data?.result?.billing], [200, "receiving", { action: "none" }]);
+  r = await call(port, "fax/webhook/inbound", inboundEvent("fax.received", "e2", { page_count: 4, media_url: `${fake.base}/carrier/in.pdf` }), tenant);
+  check("received is accepted", [r.status, r.body?.data?.result?.fax?.status], [200, "received"]);
+  check("the document was fetched from the carrier", fake.seen.filter((s) => s.method === "GET" && s.url === "/carrier/in.pdf").length, 1);
+  check("default-api was asked for an upload address, with the internal secret",
+    fake.seen.filter((s) => s.url === "/api/media/direct/upload/url").map((s) => s.auth), [`Bearer ${SECRET}`]);
+  check("the bytes were uploaded", fake.seen.filter((s) => s.method === "PUT").map((s) => s.bytes), [14]);
+
+  await mongoose.connect(process.env.FAX_TEST_MONGO_URL, { dbName: "fax_bundle_smoke" });
+  const messages = mongoose.connection.collection("fax_messages");
+  const threads = mongoose.connection.collection("fax_threads");
+  const stored = await messages.findOne({ faxId: "smoke-in-1" });
+  check("the received fax is recorded for the right company and line",
+    [stored?.companyId, stored?.direction, stored?.status, stored?.pageCount, stored?.from, stored?.to],
+    [COMPANY, "inbound", "received", 4, THEIR, OUR]);
+  check("...with our own copy's address",
+    stored?.storedMediaUrl, `${fake.base}/api/media/direct/${COMPANY}/fax/stored-in.pdf`);
+  const thread = await threads.findOne({ companyId: COMPANY });
+  check("the thread has our number first", [thread?.faxMessageId, thread?.from, thread?.to, thread?.metaData?.lastMessage],
+    ["12125550100_14155550199", OUR, THEIR, "received"]);
+  r = await call(port, "fax/webhook/inbound", inboundEvent("fax.received", "e2", { page_count: 4, media_url: `${fake.base}/carrier/in.pdf` }), tenant);
+  check("a replayed event is recognised", [r.status, r.body?.data?.result?.duplicate], [200, true]);
+  check("...and the document is not fetched again", fake.seen.filter((s) => s.url === "/carrier/in.pdf").length, 1);
+
+  /* --- a charged outbound fax that fails ----------------------------------- */
+  await messages.insertOne({
+    faxId: "smoke-out-1", faxMessageId: "12125550100_14155550199", companyId: COMPANY, userUuid: "user-1",
+    direction: "outbound", from: OUR, to: THEIR, status: "queued", pageCount: 2, eventIds: [],
+    usageChargeDeducted: true, usageWebhookFulfilled: false, usageCreditsDeducted: 0.004, usageWalletDeducted: 0.01,
+  });
+  const outboundEvent = (type, id, extra) => ({
+    data: { id, event_type: type, payload: { fax_id: "smoke-out-1", direction: "outbound", ...extra } },
+    direction: "outbound", fromNumber: OUR, toNumber: THEIR, sender_user_uuid: "user-1",
+  });
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f1", { failure_reason: "user_busy" }), tenant);
+  check("a failed charged fax asks default-api for a refund of exactly what was taken",
+    [r.status, r.body?.data?.result?.billing], [200, { action: "refund", credits_deducted: 0.004, wallet_deducted: 0.01 }]);
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f2", { failure_reason: "user_busy" }), tenant);
+  check("a second failure event refunds nothing", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.delivered", "f3", {}), tenant);
+  check("a late 'delivered' does not un-fail it", r.body?.data?.result?.fax?.status, "failed");
+
+  /* --- an event for a fax that belongs to another company ------------------ */
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f4", {}), { ...tenant, "x-tenant-company_uuid": "dddddddd-4444-4444-8444-dddddddddddd" });
+  check("an event arriving under another company is acknowledged and ignored",
+    [r.status, r.body?.data?.result?.ignored], [200, "fax belongs to another account"]);
+
+  const indexes = (await messages.indexes()).map((i) => `${Object.keys(i.key).join("+")}${i.unique ? " unique" : ""}`).sort();
+  check("the fax id is unique in the database", indexes.includes("faxId unique"), true);
+
+  await mongoose.connection.dropDatabase();
+  return stop(failed === 0 ? 0 : 1);
+})().catch((error) => { console.log(`FAIL the smoke test itself crashed: ${error.stack}`); process.exit(1); });
