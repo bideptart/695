@@ -61,7 +61,71 @@ const PLAN_FEATURES = {
   settings: { action: { view: true, edit: true, greeting: { view: true, edit: true } } },
 };
 
+/* The fax line the mocked person owns, and the party they fax. */
+export const FAX_LINE = '+12125550100';
+export const FAX_LINE_2 = '+13105550144';
+
+/* What a plan with fax and number-buying adds to the tree. The Fax tab and
+   Inbox itself read messages.action.send_fax (src/pages/inbox/index.tsx); the
+   "Add a fax line" item reads virtual_numbers.action.assign_number AND .buy
+   (src/pages/admin-settings/people/people-screen.tsx). */
+const FAX_FEATURES = {
+  messages: { IS_SHOW: true, action: { send_fax: true } },
+  virtual_numbers: { IS_SHOW: true, action: { view: true, buy: true, assign_number: true } },
+};
+
+const faxThreads = (count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const them = `+1415555${String(1000 + i)}`;
+    const status = i % 7 === 3 ? 'failed' : i % 2 ? 'received' : 'delivered';
+    return {
+      _id: `thread-${i}`,
+      faxMessageId: `${FAX_LINE.slice(1)}_${them.slice(1)}`,
+      from: FAX_LINE,
+      to: them,
+      metaData: {
+        lastMessage: status,
+        direction: i % 2 ? 'inbound' : 'outbound',
+        timestamp: new Date(Date.UTC(2026, 8, 30, 12, 0) - i * 3_600_000).toISOString(),
+      },
+    };
+  });
+
+const faxMessages = (faxMessageId: string, count: number) => {
+  const [ours, theirs] = faxMessageId.split('_').map((digits) => `+${digits}`);
+  return Array.from({ length: count }, (_, i) => {
+    const outbound = i % 2 === 0;
+    const failed = i % 6 === 4;
+    return {
+      _id: `fax-${i}`,
+      faxId: `fax-${i}`,
+      faxMessageId,
+      direction: outbound ? 'outbound' : 'inbound',
+      from: outbound ? ours : theirs,
+      to: outbound ? theirs : ours,
+      status: failed ? 'failed' : outbound ? 'delivered' : 'received',
+      failureReason: failed ? 'receiver_call_dropped' : null,
+      pageCount: (i % 9) + 1,
+      /* One deliberately long name: file names are the customer's, not ours. */
+      fileName: i === 1 ? 'Master services agreement - countersigned copy with all annexes (final) (2).pdf' : `document-${i}.pdf`,
+      storedMediaUrl: `https://api.example.invalid/api/media/direct/c/fax/document-${i}.pdf`,
+      faxCost: outbound ? Number((((i % 9) + 1) * 0.007).toFixed(3)) : null,
+      createdAt: new Date(Date.UTC(2026, 8, 28, 9, 0) + i * 5_400_000).toISOString(),
+    };
+  });
+};
+
 export type MockOptions = {
+  /** Give the company a fax plan, a fax line, conversations and number stock. */
+  fax?: {
+    threads?: number;
+    faxesPerThread?: number;
+    numbersOnOffer?: number;
+    /** The signed-in person has no fax line of their own. */
+    noLines?: boolean;
+    /** The plan and role do NOT carry "send fax". The line alone has to be enough. */
+    planWithoutFax?: boolean;
+  };
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -248,7 +312,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             name: 'Test company',
             free_did: true,
             is_trial: 'N',
-            plan_features: PLAN_FEATURES,
+            plan_features: options.fax
+              ? {
+                  ...PLAN_FEATURES,
+                  ...FAX_FEATURES,
+                  ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                }
+              : PLAN_FEATURES,
           },
           user_info: {
             extension: '1001',
@@ -276,6 +346,51 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(rows([
           { uuid: 'site-1', name: 'Head office', city: 'London', country: 'GB', is_main: true, label: 'Head office', value: 'site-1' },
         ]));
+
+      /* --- fax -------------------------------------------------------------
+         Shapes from src/pages/inbox/{index,list-item,fax-content}.tsx and
+         src/pages/directory/add-fax-line-dialog.tsx: lists are
+         result.rows; the number search is result as a bare array. */
+      case pathname.endsWith('/api/fax/did/number/assigned'):
+        if (!options.fax || options.fax.noLines) return json(rows([]));
+        return json(rows([
+          { uuid: 'fax-line-1', did_number: FAX_LINE, did_name: 'Fax DID' },
+          { uuid: 'fax-line-2', did_number: FAX_LINE_2, did_name: 'Fax DID' },
+        ]));
+
+      case pathname.endsWith('/api/fax/to-number-list'):
+        return json(rows(options.fax ? faxThreads(options.fax.threads ?? 3) : []));
+
+      case pathname.endsWith('/api/fax/list'): {
+        const id = String((body?.filters as any)?.faxMessageId || '');
+        return json(rows(options.fax && id ? faxMessages(id, options.fax.faxesPerThread ?? 4) : []));
+      }
+
+      case pathname.endsWith('/api/fax/did/country/list'):
+        return json(rows([{
+          uuid: '99999999-0000-4000-8000-000000000001',
+          country_name: 'United States',
+          country_code_iso2: 'US',
+          local: { cost: 10, setupFee: 0.79, isAvailable: true },
+          toll_free: { cost: 20, setupFee: 1, isAvailable: true },
+        }]));
+
+      case pathname.endsWith('/api/fax/available-did-numbers'): {
+        const code = String((body as any)?.national_destination_code || '212');
+        const offered = Array.from({ length: options.fax?.numbersOnOffer ?? 12 }, (_, i) => ({
+          phone_number: `+1${code}555${String(100 + i).padStart(4, '0')}`,
+        }));
+        return json(ok(offered));
+      }
+
+      case pathname.endsWith('/api/fax/reserve-did-number'):
+        return json(ok({ reservation_id: 'reservation-1' }, 'Fax DID reserved successfully.'));
+
+      case pathname.endsWith('/api/fax/send'):
+        return json(ok({ fax_details: { page_count: body?.pageCount, fax_cost: 0.007 } }, 'Fax queued'));
+
+      case pathname.endsWith('/api/media/upload/url'):
+        return json(ok({ url: 'https://upload.example.invalid/put-here', file_name: `e2e-${String(body?.file_name || 'file.pdf')}` }));
 
       /* --- people -------------------------------------------------------- */
       case pathname.endsWith('/api/user/list'):
@@ -308,7 +423,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
          reported free count (add-user-info/index.tsx:192). */
       case pathname.endsWith('/api/user/current-plan-detail'):
         return json(ok({
-          current_plan_details: { original_price: 0, discount_enabled: false, discount_price: 0 },
+          current_plan_details: {
+            original_price: 0, discount_enabled: false, discount_price: 0,
+            /* The fax quote prorates over what is left of the billing period
+               (src/lib/fax-pricing.ts): a one-month plan with 15 days to run. */
+            plan_duration: 1,
+            plan_expiration_date: new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10),
+          },
           license_detail: { total_licenses: 10, used_licenses: 2, free_licenses: 8, free_revoked_licenses: 0 },
         }));
 

@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Adds the fax module to the SMS service.
+#
+# default-api's FaxController forwards four calls to sms-api - fax/send,
+# fax/to-number-list, fax/list and fax/webhook/inbound - and sms-api had none of
+# them (404). So nothing in fax could work: a send was charged, failed and
+# refunded; the history never loaded; an inbound fax was logged and dropped.
+# The module that once answered those calls existed only in a running bundle on
+# a host that has since been retired, and is in no repository.
+#
+# sms-api-fax/ is that module written again, from what default-api sends and the
+# portal reads. This script puts it into the service's source, builds the same
+# single-file bundle the service already runs, tests it, and swaps it in.
+#
+#   bash server/services-104/install-sms-api-fax.sh            # build + test, change nothing
+#   bash server/services-104/install-sms-api-fax.sh --apply    # also install and restart sms-api
+#
+# What a run does:
+#   1. checks the service's source rebuilds to EXACTLY the bundle now running -
+#      otherwise we would be shipping changes nobody chose along with the fax
+#   2. copies the source to a temporary directory, adds the module, builds
+#   3. runs the fax tests (rules, repository on a throwaway MongoDB, the carrier
+#      and media calls on local stand-ins, and the built bundle over HTTP)
+#   -- report-only stops here --
+#   4. writes the module into the service's source, keeps the old bundle beside
+#      the new one, restarts sms-api
+#   5. asks the running service whether the fax routes answer and the SMS routes
+#      still do; if not, puts the old bundle back by itself
+#
+# It needs nothing new installed and no new settings: it reads PRIVATE_CALL_SECRET,
+# MAIN_API_URL and WEBHOOK_URL, which sms-api already has.
+#
+# To back out by hand: --apply prints the exact line.
+set -uo pipefail
+
+case "${1:-}" in
+  "")      APPLY=0 ;;
+  --apply) APPLY=1 ;;
+  *)       echo "STOPPING: unknown argument '$1'. Use no argument to build and test, or exactly --apply." >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "STOPPING: unexpected extra argument '$2'. Nothing was changed." >&2; exit 2; }
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OVERLAY="$HERE/sms-api-fax"
+SRC="${SMS_API_SOURCE:-/root/UCAAS/mcm-repos/sms-api}"
+LIVE="${SMS_API_LIVE:-/var/www/prod/sms-api}"
+BUNDLE="$LIVE/dist/src/index.js"
+DEFAULT_API_ENV=/var/www/prod/default-api/.env
+STAMP=$(date +%Y%m%d-%H%M%S)
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+say() { echo; echo "== $*"; }
+die() { echo; echo "STOPPING: $*" >&2; exit 1; }
+
+[ -d "$OVERLAY/src" ] || die "$OVERLAY/src not found"
+[ -f "$SRC/webpack.config.js" ] && [ -d "$SRC/src" ] && [ -d "$SRC/node_modules" ] || die "no buildable sms-api source at $SRC"
+[ -f "$BUNDLE" ] || die "$BUNDLE not found"
+
+patch_routes() { # $1 = path to routes/api.ts. Idempotent.
+  python3 - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+src = open(path).read()
+if 'FaxController' in src:
+    sys.exit(0)
+steps = [
+    ('import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";\n',
+     'import { FaxController } from "@/controllers/FaxController";\n'
+     'import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";\n', 'after'),
+    ('    public brand = new TendDlcBrandController();\n',
+     '    public fax = new FaxController();\n', 'after'),
+    ('        //Brand Creation\n',
+     '        // Fax. SmsAuth comes FIRST here: these are only ever called by\n'
+     '        // default-api, and a caller without the internal secret should learn\n'
+     '        // nothing - not even what a valid request looks like.\n'
+     "        this.router.post(`${this.path}/fax/send`, SmsAuth, Validator(faxSendValidation, 'body'), this.fax.sendFax);\n"
+     "        this.router.post(`${this.path}/fax/to-number-list`, SmsAuth, Validator(faxToNumberListValidation, 'body'), this.fax.toNumberList);\n"
+     "        this.router.post(`${this.path}/fax/list`, SmsAuth, Validator(faxListValidation, 'body'), this.fax.faxList);\n"
+     '        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);\n\n', 'before'),
+]
+for anchor, addition, where in steps:
+    if src.count(anchor) != 1:
+        sys.stderr.write('anchor not found exactly once: %r\n' % anchor.strip())
+        sys.exit(3)
+    src = src.replace(anchor, anchor + addition if where == 'after' else addition + anchor)
+open(path, 'w').write(src)
+PY
+}
+
+add_module() { # $1 = an sms-api source root
+  cp -a "$OVERLAY/src/." "$1/src/" && mkdir -p "$1/test" && cp -a "$OVERLAY/test/." "$1/test/" && patch_routes "$1/src/routes/api.ts"
+}
+
+build_in() { # $1 = source root; builds dist/src/index.js there
+  ( cd "$1" && rm -rf dist && npx --no-install webpack --config webpack.config.js ) > "$WORK/build.log" 2>&1 \
+    && grep -q 'compiled successfully' "$WORK/build.log" && node --check "$1/dist/src/index.js"
+}
+
+copy_source() { # $1 = destination. node_modules is linked, not copied.
+  mkdir -p "$1" && cp -a "$SRC/src" "$SRC/package.json" "$SRC/webpack.config.js" "$SRC/tsconfig.json" "$1/" \
+    && { [ -d "$SRC/test" ] && cp -a "$SRC/test" "$1/" || true; } && ln -s "$SRC/node_modules" "$1/node_modules"
+}
+
+say "1. is the source the service is running?"
+if grep -q 'fax/webhook/inbound' "$BUNDLE"; then
+  echo "   the running bundle already has the fax routes"
+  ALREADY=1
+else
+  ALREADY=0
+fi
+if grep -q 'FaxController' "$SRC/src/routes/api.ts" 2>/dev/null; then
+  echo "   the source at $SRC already has the fax module"
+  SOURCE_HAS_FAX=1
+else
+  SOURCE_HAS_FAX=0
+  copy_source "$WORK/base" || die "could not copy $SRC"
+  build_in "$WORK/base" || { tail -15 "$WORK/build.log"; die "the service's own source does not build"; }
+  if cmp -s "$WORK/base/dist/src/index.js" "$BUNDLE"; then
+    echo "   yes: $SRC rebuilds to exactly the running bundle ($(sha256sum "$BUNDLE" | cut -c1-12))"
+  else
+    die "$SRC does NOT rebuild to the running bundle.
+  Installing from it would ship whatever else differs, along with the fax module.
+  Find out what the running service was built from first."
+  fi
+fi
+
+say "2. build with the fax module"
+copy_source "$WORK/new" || die "could not copy $SRC"
+add_module "$WORK/new" || die "could not add the module (see the anchor message above)"
+build_in "$WORK/new" || { tail -20 "$WORK/build.log"; die "the bundle with the fax module does not build"; }
+NEW="$WORK/new/dist/src/index.js"
+echo "   built: $(stat -c %s "$NEW") bytes, sha $(sha256sum "$NEW" | cut -c1-12)  (running: $(stat -c %s "$BUNDLE") bytes)"
+
+say "3. tests"
+if ! ( cd "$WORK/new" && bash test/run-fax-tests.sh ) > "$WORK/tests.log" 2>&1; then
+  sed 's/^/   /' "$WORK/tests.log" | tail -40
+  die "the fax tests failed. Nothing was installed."
+fi
+sed 's/^/   /' "$WORK/tests.log"
+
+if [ $APPLY = 0 ]; then
+  say "report only - nothing was changed. Re-run with --apply to install this bundle and restart sms-api."
+  exit 0
+fi
+if [ $ALREADY = 1 ] && cmp -s "$NEW" "$BUNDLE"; then
+  say "nothing to do - the running bundle is already this build"
+  exit 0
+fi
+
+say "4. installing"
+if [ $SOURCE_HAS_FAX = 0 ]; then
+  cp -a "$SRC/src/routes/api.ts" "$SRC/src/routes/api.ts.bak-fax-$STAMP"
+fi
+add_module "$SRC" || die "could not write the module into $SRC. The running service was not touched."
+mkdir -p "$SRC/dist/src" && cp "$NEW" "$SRC/dist/src/index.js"
+echo "   source updated: $SRC"
+BACKUP="$BUNDLE.bak-fax-$STAMP"
+cp -a "$BUNDLE" "$BACKUP" || die "could not back up the running bundle. Nothing was installed."
+cp "$NEW" "$BUNDLE.new-$STAMP" && chown --reference="$BACKUP" "$BUNDLE.new-$STAMP" && chmod --reference="$BACKUP" "$BUNDLE.new-$STAMP" \
+  && mv "$BUNDLE.new-$STAMP" "$BUNDLE" || die "could not put the new bundle in place. The running service was not touched."
+echo "   bundle installed (previous kept as $(basename "$BACKUP"))"
+pm2 restart sms-api > /dev/null || die "pm2 could not restart sms-api. Put the old bundle back: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+echo "   sms-api restarted"
+
+say "5. is the running service right?"
+read_env() { { grep -E "^$2=" "$1" 2>/dev/null || true; } | tail -1 | cut -d= -f2- | tr -d '\r'; }
+SECRET=$(read_env "$LIVE/.env" PRIVATE_CALL_SECRET)
+PORT=$(read_env "$LIVE/.env" PORT); PORT=${PORT:-3004}
+probe() { # route, body, then extra curl args. Prints "<status> <message-or-shape>".
+  local route="$1" body="$2"; shift 2
+  curl -s -m 10 -X POST -H 'Content-Type: application/json' "$@" -d "$body" -w ' %{http_code}' "http://localhost:$PORT/api/v1/$route" |
+    python3 -c 'import sys,json,re
+raw=sys.stdin.read(); m=re.search(r" (\d{3})$",raw); body=raw[:m.start()] if m else raw
+try:
+    d=json.loads(body); msg=(d.get("error") or {}).get("message") or ("rows=%d" % len(d["data"]["result"]["rows"]) if isinstance((d.get("data") or {}).get("result"),dict) and "rows" in d["data"]["result"] else (d.get("data") or {}).get("message") or "")
+except Exception: msg=body[:60]
+print((m.group(1) if m else "000"), msg)'
+}
+TENANT=(-H "x-secure-code: $SECRET" -H 'x-tenant-company_uuid: 00000000-0000-0000-0000-000000000000' -H 'x-user-uuid: 00000000-0000-0000-0000-000000000000')
+for _ in $(seq 1 30); do
+  [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://localhost:$PORT/")" != "000" ] && break
+  sleep 1
+done
+A=$(probe fax/list '{"filters":{"faxMessageId":"10000000000_10000000001"}}' "${TENANT[@]}")
+B=$(probe fax/list '{}')
+C=$(probe sms/did-list '{}' "${TENANT[@]}")
+D=$(probe fax/to-number-list '{}' "${TENANT[@]}")
+echo "   fax/list, as default-api calls it:        $A"
+echo "   fax/list, without the internal secret:    $B"
+echo "   fax/to-number-list with nothing in it:    $D"
+echo "   sms/did-list, as before:                  $C"
+OK=1
+[ "$A" = "200 rows=0" ] || OK=0
+case "$B" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
+case "$D" in "422 "*) ;; *) OK=0 ;; esac
+case "$C" in "200 "*) ;; *) OK=0 ;; esac
+
+if [ $OK = 1 ]; then
+  say "DONE - the fax routes answer and the SMS routes still do"
+  echo
+  echo "To back out:"
+  echo "  cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  exit 0
+fi
+
+echo
+echo "   NOT right - putting the previous bundle back"
+cp -a "$BACKUP" "$BUNDLE" && pm2 restart sms-api > /dev/null \
+  && die "the new bundle did not behave and the previous one was restored. The source at $SRC still has the module; nothing else changed." \
+  || die "the new bundle did not behave AND the previous one could not be restored. Run: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"

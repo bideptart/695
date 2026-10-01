@@ -7,6 +7,7 @@ import { Icon } from '@/assets/icons/icon';
 import type { IconType } from '@/assets/icons/type';
 import { AREA_VIEWS, NAV_AREAS, areaOfPath, type NavArea } from './nav-areas';
 import { navList, navListBottom } from './sidebar';
+import { useMyFaxLines } from '@/hooks/use-my-fax-lines';
 
 /**
  * The console's top-level area nav.
@@ -23,10 +24,11 @@ const AreaNav = () => {
   const { features } = useCompanyFeatures();
   const { user = {} } = useUser();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
+  const { hasFaxLine } = useMyFaxLines();
 
   const items = useMemo(
-    () => [...navList(features, IS_ADMIN), ...navListBottom(features, IS_ADMIN)],
-    [features, IS_ADMIN],
+    () => [...navList(features, IS_ADMIN, hasFaxLine), ...navListBottom(features, IS_ADMIN)],
+    [features, IS_ADMIN, hasFaxLine],
   );
 
   const areas = useMemo(

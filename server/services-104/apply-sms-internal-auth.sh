@@ -38,8 +38,16 @@
 # To back out: the script prints the exact two `cp` lines when it applies.
 set -euo pipefail
 
+# Anything other than nothing or exactly --apply is refused. It used to fall
+# through to report-only, so `--apply.` - the full stop copied along with the
+# command - printed a report that looked like a run and changed nothing.
 APPLY=0
-[ "${1:-}" = "--apply" ] && APPLY=1
+case "${1:-}" in
+  "")      ;;
+  --apply) APPLY=1 ;;
+  *)       echo "STOPPING: unknown argument '$1'. Use no argument to report, or exactly --apply." >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "STOPPING: unexpected extra argument '$2'. Nothing was changed." >&2; exit 2; }
 
 DEFAULT_API=/var/www/prod/default-api
 SMS_API=/var/www/prod/sms-api

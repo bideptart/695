@@ -28,12 +28,13 @@ import { useCanBuyNumbers } from '@/pages/admin-settings/numbers/all-numbers/add
  *
  * The purchase itself is the existing, proven one: reserve the number, then the
  * same checkout the numbers page uses, including its 3-D Secure handling. The
- * only thing this screen adds is the person - and the person cannot be applied
- * here, because the number does not exist yet. `buy-did-numbers` authorizes a
+ * only thing this screen adds is the person. `buy-did-numbers` authorizes a
  * card and returns "processing"; the number is ordered afterwards by the
- * payment webhook. So the intended assignee is written onto the pending record
- * and acted on by the provisioning panel when the number actually arrives.
- * That is also why it survives a reload: waiting people refresh.
+ * payment webhook, so the person is sent WITH the purchase and the server
+ * provisions the number to them. The intended assignee is still written onto
+ * the pending record: the provisioning panel uses it to say who the number is
+ * for while it is being set up, and to finish the assignment itself on a
+ * server that does not yet take the person with the purchase.
  */
 
 interface Person {
@@ -205,7 +206,10 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
               placeholder="212"
               inputMode="numeric"
               maxLength={3}
-              className="w-28"
+              /* The shared input paints its placeholder as dark as real text,
+                 and here that reads as an area code already typed - on a field
+                 whose hint says to leave it blank. */
+              className="w-28 placeholder:text-gray-400"
             />
             <span className="text-xs text-muted-foreground">
               Leave it blank to see what is free anywhere in the US.
@@ -315,6 +319,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
           features={['fax']}
           isFaxNumber
           faxReservationId={reservationId}
+          faxAssignToUserUuid={person?.uuid}
         />
       ) : null}
     </>

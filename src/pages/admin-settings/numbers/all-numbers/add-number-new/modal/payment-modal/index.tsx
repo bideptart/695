@@ -33,6 +33,7 @@ const PaymentModal = ({
   features,
   isFaxNumber,
   faxReservationId,
+  faxAssignToUserUuid,
 }: any) => {
   const queryClient = useQueryClient();
   const paymentRef = useRef<any>(null);
@@ -266,6 +267,12 @@ const PaymentModal = ({
           country_iso: data?.location?.value,
           package_uuid: data?.location?.fax_package_uuid,
           reservation_id: faxReservationId,
+          /* Who the line is for. The server checks this person is in the
+             buyer's company and provisions the number to them, so the line
+             reaches the right person even if this tab is closed before the
+             number arrives. Left out when nobody was named: the purchase
+             validator refuses an empty or unknown field. */
+          ...(faxAssignToUserUuid ? { assign_to_user_uuid: faxAssignToUserUuid } : {}),
           did_type: data?.numberType?.value === 'toll_free' ? 'T' : 'L',
           city: '',
           state: '',
