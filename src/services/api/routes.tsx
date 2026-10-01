@@ -357,6 +357,11 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/user/update',
   },
+  /* Moving a person to another office is its own action, not a field on /update. */
+  USER_OFFICE_TRANSFER: {
+    METHOD: 'POST',
+    URL: '/api/user/office-transfer',
+  },
 
   MEETING_LIST: {
     METHOD: 'POST',
