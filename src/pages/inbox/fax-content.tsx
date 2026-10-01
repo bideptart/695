@@ -29,7 +29,11 @@ const formatStatus = (status?: string) =>
 
 const getStatusTagClassName = (status?: string) => {
   const normalizedStatus = String(status || '').toLowerCase();
-  if (['success', 'completed', 'delivered'].some((value) => normalizedStatus.includes(value))) {
+  /* 'received' is how an inbound fax ends well. Without it a fax that arrived
+     in full was coloured as if it were still pending. */
+  if (
+    ['success', 'completed', 'delivered', 'received'].some((value) => normalizedStatus.includes(value))
+  ) {
     return 'mcm-tag pos';
   }
   if (['failed', 'error'].some((value) => normalizedStatus.includes(value))) {

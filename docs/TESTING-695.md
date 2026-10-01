@@ -14,7 +14,7 @@ Each of these has to be true or the scenarios that depend on it are BLOCKED.
 | # | Needed | Check | Needed by |
 |---|---|---|---|
 | P1 | The SMS session fix is applied | `grep -c MCM_SMS_INTERNAL_AUTH_V1 /var/www/prod/default-api/dist/services/SmsApiService.js` prints `1` | B |
-| P2 | The SMS service has the fax module | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/list` is **not** `404` | D, E, F |
+| P2 | The SMS service has the fax module (`server/services-104/install-sms-api-fax.sh --apply`) | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/list` prints `401`, not `404` | D, E, F |
 | P3 | A Telnyx Fax application for 695, webhook `https://695api.mycountrymobile.com/api/fax/webhook/inbound`, with an outbound voice profile | Telnyx portal | C–F |
 | P4 | Its Application ID and the Telnyx API key are saved in 695's super-admin settings | Super-admin → website settings | C–F |
 | P5 | `TELNYX_PUBLIC_KEY` in default-api's `.env` is the real 44-character key | section G | G |
