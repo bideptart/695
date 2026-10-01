@@ -1,20 +1,29 @@
+import { randomUUID } from "crypto";
 import { HttpException } from "@/exceptions/HttpException";
 import {
-    BillingAction, carrierPages, checkMediaUrl, digitsOf, isFinalStatus, publicApiOrigins,
-    refundFor, shouldAdvance, statusFromEvent, threadIdFor, toE164,
+    BillingAction, carrierPages, checkMediaUrl, claimVerdict, clearsUnread, digitsOf, historyFilter,
+    isFinalStatus, isIdempotencyKey, publicApiOrigins, settlementFor, shouldAdvance, statusFromEvent,
+    threadIdFor, toE164, unreadOf,
 } from "@/helpers/fax";
 import { FaxMessageModel } from "@/models/FaxMessageModel";
+import { FaxSendClaimModel, sendClaimId } from "@/models/FaxSendClaimModel";
 import { FaxThreadModel } from "@/models/FaxThreadModel";
 import { IUser } from "@/RequestWithUser";
 import { FaxCarrierError, FaxCarrierService } from "@/services/FaxCarrierService";
 import { FaxNumberLookup, lookupFaxNumber } from "@/services/FaxDirectory";
 import { FaxMediaStore } from "@/services/FaxMediaStore";
 
-/* What the portal is given about a fax. The settlement fields and the carrier
-   event ids are this service's working state, not the customer's business. */
+/* What the portal is given about a fax. How the charge was taken and settled,
+   and the carrier event ids, are this service's working state, not the
+   customer's business - what they ended up paying for is. */
 const PUBLIC_FIELDS =
-    "faxId faxMessageId direction from to status failureReason pageCount carrierPageCount fileName " +
-    "mediaUrl storedMediaUrl originalMediaUrl previewUrl faxRate faxCost remoteName createdAt updatedAt finishedAt";
+    "faxId faxMessageId direction from to status failureReason pageCount carrierPageCount settledPages settledCost " +
+    "fileName mediaUrl storedMediaUrl originalMediaUrl previewUrl faxRate faxCost remoteName createdAt updatedAt finishedAt";
+
+/* A request's hold on an idempotency key, or the fax the key already sent. */
+type SendClaimOutcome =
+    | { owned: true; id: string; token: string }
+    | { owned: false; fax: object };
 
 const pageOf = (value: unknown, fallback: number, max: number): number => {
     const parsed = Number(value);
@@ -54,7 +63,7 @@ export class FaxRepository {
 
     private static async touchThread(
         companyId: string, ourNumber: string, theirNumber: string, userUuid: string | null,
-        status: string, direction: string, at: Date,
+        status: string, direction: string, at: Date, addUnread = false,
     ): Promise<void> {
         await FaxThreadModel.updateOne(
             { companyId, faxMessageId: threadIdFor(ourNumber, theirNumber) },
@@ -62,9 +71,95 @@ export class FaxRepository {
                 $set: { "metaData.lastMessage": status, "metaData.direction": direction, "metaData.timestamp": at },
                 $setOnInsert: { from: ourNumber, to: theirNumber },
                 ...(userUuid ? { $addToSet: { users: userUuid } } : {}),
+                ...(addUnread ? { $inc: { "metaData.unread": 1 } } : {}),
             },
             { upsert: true },
         );
+    }
+
+    /**
+     * Takes the idempotency key for this request, or says what became of the
+     * request that has it.
+     *
+     * Creating the claim is the whole of the protection: its `_id` is the
+     * (company, key) pair, MongoDB lets one insert of an `_id` succeed, and
+     * only the request whose insert succeeded goes on to the carrier. Two
+     * requests arriving together cannot both get through.
+     */
+    private static async claimSend(user: IUser, key: string, from: string, to: string): Promise<SendClaimOutcome> {
+        const companyId = String(user.companyUuid);
+        const id = sendClaimId(companyId, key);
+        const token = randomUUID();
+        const mine = { userUuid: user.userUuid ?? null, from, to, token, faxId: null as string | null };
+        try {
+            /* More than one round only when the claim changes hands under us -
+               removed after a refusal, or taken over by somebody else. */
+            for (let round = 1; round <= 3; round += 1) {
+                const now = new Date();
+                try {
+                    await FaxSendClaimModel.create({ _id: id, companyId, key, ...mine, claimedAt: now });
+                    return { owned: true, id, token };
+                } catch (error: any) {
+                    if (error?.code !== 11000) throw error;
+                }
+                const held: any = await FaxSendClaimModel.findById(id).lean();
+                if (!held) continue;
+
+                const verdict = claimVerdict(held, { from, to }, now);
+                if (verdict === "different_fax") {
+                    throw new HttpException(422, "That idempotency key was already used for a different fax.");
+                }
+                if (verdict === "in_flight") {
+                    throw new HttpException(409, "This fax is already being sent.");
+                }
+                if (verdict === "duplicate") {
+                    const fax: any = await FaxMessageModel.findOne({ faxId: held.faxId, companyId }).select(PUBLIC_FIELDS).lean();
+                    /* The fax went even if our record of it was never written. */
+                    const known = fax ?? { faxId: held.faxId, faxMessageId: threadIdFor(from, to), direction: "outbound", from, to };
+                    return { owned: false, fax: { ...known, duplicate: true } };
+                }
+                /* Abandoned or expired. Take it only if it is still the claim we
+                   just judged: its owner may have finished, or another request
+                   may have taken it, since we looked. */
+                const taken = await FaxSendClaimModel.findOneAndUpdate(
+                    { _id: id, token: held.token, faxId: held.faxId ?? null },
+                    { $set: { ...mine, claimedAt: now } },
+                ).lean();
+                if (taken) return { owned: true, id, token };
+            }
+        } catch (error: any) {
+            if (error instanceof HttpException) throw error;
+            /* Without the claim we cannot tell a first send from a second, so
+               nothing is sent. default-api gives the charge back. */
+            console.error("FaxRepository ~ sendFax: the idempotency key could not be claimed:", error?.message);
+            throw new HttpException(503, "The fax could not be sent just now. Please try again.");
+        }
+        throw new HttpException(409, "This fax is already being sent.");
+    }
+
+    /** The fax is with the carrier: from now on the key answers with it. */
+    private static async completeClaim(claim: { id: string; token: string }, faxId: string): Promise<void> {
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+                const done = await FaxSendClaimModel.updateOne({ _id: claim.id, token: claim.token }, { $set: { faxId } });
+                if (done.matchedCount === 0) {
+                    console.error(`FaxRepository ~ sendFax: fax ${faxId} took so long to hand over that its idempotency key was taken over; the key may have sent twice.`);
+                }
+                return;
+            } catch (error: any) {
+                console.error(`FaxRepository ~ sendFax: fax ${faxId} is with the carrier but its idempotency key could not be completed (attempt ${attempt}):`, error?.message);
+            }
+        }
+    }
+
+    /** Nothing went out: let the same key try again straight away. */
+    private static async releaseClaim(claim: { id: string; token: string }): Promise<void> {
+        try {
+            await FaxSendClaimModel.deleteOne({ _id: claim.id, token: claim.token });
+        } catch (error: any) {
+            /* It will read as "being sent" for two minutes, then as abandoned. */
+            console.error("FaxRepository ~ sendFax: an idempotency key could not be released after the carrier refused:", error?.message);
+        }
     }
 
     public static async sendFax(body: any, user: IUser): Promise<object> {
@@ -78,6 +173,10 @@ export class FaxRepository {
         if (!apiKey || !connectionId) {
             throw new HttpException(422, "Fax is not configured for this account.");
         }
+        const key = body?.idempotency_key;
+        if (key !== undefined && !isIdempotencyKey(key)) {
+            throw new HttpException(422, "The idempotency key must be 16 to 64 letters, digits, hyphens or underscores");
+        }
 
         await this.assertOwnFaxLine(user, from);
 
@@ -86,6 +185,20 @@ export class FaxRepository {
            and a bare truthiness test does not narrow the union there. */
         if (media.ok === false) {
             throw new HttpException(422, media.reason);
+        }
+
+        /* Claimed last, with every reason to refuse already behind us, and
+           straight before the carrier call it guards. No key, no claim: the
+           send goes exactly as it did before keys existed. */
+        let claim: { id: string; token: string } | null = null;
+        if (key !== undefined) {
+            const outcome = await this.claimSend(user, key, from, to);
+            if (outcome.owned === false) {
+                /* Already sent. default-api sees `duplicate` and gives back the
+                   charge it took for this second request. */
+                return outcome.fax;
+            }
+            claim = { id: outcome.id, token: outcome.token };
         }
 
         let sent: { id: string; status?: string };
@@ -98,9 +211,12 @@ export class FaxRepository {
             });
         } catch (error: any) {
             /* Nothing went out. default-api gives the charge back when this throws. */
+            if (claim) await this.releaseClaim(claim);
             const status = error instanceof FaxCarrierError ? error.status : 502;
             throw new HttpException(status, error?.message || "The fax could not be sent.");
         }
+        /* Before any other bookkeeping: this is what stops a second send. */
+        if (claim) await this.completeClaim(claim, sent.id);
 
         const now = new Date();
         const record = {
@@ -157,7 +273,7 @@ export class FaxRepository {
         const page = pageOf(body?.page, 1, 100000);
         const limit = pageOf(body?.limit, 25, 100);
         const where = { companyId: user.companyUuid, from: ourNumber };
-        const [rows, total] = await Promise.all([
+        const [rows, total, unread] = await Promise.all([
             FaxThreadModel.find(where)
                 .sort({ "metaData.timestamp": -1 })
                 .skip((page - 1) * limit)
@@ -165,13 +281,25 @@ export class FaxRepository {
                 .select("faxMessageId from to metaData createdAt updatedAt")
                 .lean(),
             FaxThreadModel.countDocuments(where),
+            /* Over the whole line, not this page of it: the Fax tab's badge. */
+            FaxThreadModel.aggregate([
+                { $match: where },
+                { $group: { _id: null, unread: { $sum: "$metaData.unread" } } },
+            ]),
         ]);
-        return { limit, currentPage: page, total, totalPages: Math.ceil(total / limit), rows };
+        return {
+            limit, currentPage: page, total, totalPages: Math.ceil(total / limit),
+            unreadTotal: unreadOf(unread[0]?.unread),
+            /* A thread from before the count existed has no `unread`; say 0. */
+            rows: rows.map((row: any) => ({ ...row, metaData: { ...row.metaData, unread: unreadOf(row.metaData?.unread) } })),
+        };
     }
 
     public static async faxList(body: any, user: IUser): Promise<object> {
         const faxMessageId = String(body?.filters?.faxMessageId ?? "").trim();
         if (!faxMessageId) throw new HttpException(422, "A fax conversation is required.");
+        const filter = historyFilter(body?.filters);
+        if (filter.ok === false) throw new HttpException(422, filter.reason);
 
         const page = pageOf(body?.page, 1, 100000);
         const limit = pageOf(body?.limit, 25, 100);
@@ -183,7 +311,22 @@ export class FaxRepository {
         if (!thread) return empty;
         await this.assertOwnFaxLine(user, thread.from);
 
-        const where = { companyId: user.companyUuid, faxMessageId };
+        /* Opening a conversation is reading it. Cleared BEFORE the faxes are
+           fetched: one that arrives in between is then shown and still counted,
+           which is the better mistake than counted as read and never shown. */
+        if (clearsUnread(page, body?.peek)) {
+            try {
+                await FaxThreadModel.updateOne(
+                    { _id: thread._id, "metaData.unread": { $gt: 0 } },
+                    { $set: { "metaData.unread": 0 } },
+                );
+            } catch (error: any) {
+                console.error(`FaxRepository ~ faxList: the unread count of ${faxMessageId} could not be cleared:`, error?.message);
+            }
+        }
+
+        /* Totals and pages are of what the filter lets through. */
+        const where = { companyId: user.companyUuid, faxMessageId, ...filter.where };
         const [rows, total] = await Promise.all([
             FaxMessageModel.find(where)
                 .sort({ createdAt: -1 })
@@ -288,7 +431,10 @@ export class FaxRepository {
 
         /* Settle the charge. Whoever flips usageWebhookFulfilled from false to
            true owns the settlement; a second or concurrent event finds nothing
-           to flip and refunds nothing. */
+           to flip and neither refunds nor charges. What the settlement is worth
+           is then worked out from the record as it was BEFORE the flip, which
+           refuses a record that was already settled - the same rule a second
+           time, on purpose: either one alone stops money moving twice. */
         let billing: BillingAction = { action: "none" };
         if (advance && isFinalStatus(status) && updated?.direction === "outbound") {
             const claimed: any = await FaxMessageModel.findOneAndUpdate(
@@ -296,12 +442,40 @@ export class FaxRepository {
                 { $set: { usageWebhookFulfilled: true, usageRefunded: status === "failed" } },
                 { new: false },
             ).lean();
-            if (claimed) billing = refundFor(claimed, status);
+            if (claimed) {
+                const settlement = settlementFor(claimed, status);
+                billing = settlement.billing;
+                if (settlement.settledPages !== null) {
+                    /* For the customer to read. The settlement is already ours,
+                       so failing to note it down must not lose the answer:
+                       default-api acts on `billing`, and nobody asks twice. */
+                    try {
+                        await FaxMessageModel.updateOne(
+                            { faxId },
+                            { $set: { settledPages: settlement.settledPages, settledCost: settlement.settledCost } },
+                        );
+                    } catch (error: any) {
+                        console.error(`FaxRepository ~ handleWebhook: what fax ${faxId} settled at could not be recorded:`, error?.message);
+                    }
+                }
+            }
         }
 
         if (theirNumber) {
             try {
-                await this.touchThread(companyId, ourNumber, theirNumber, userUuid, updated?.status || status || "queued", direction, now);
+                /* A fax that has just been received is unread. The same flip as
+                   the settlement: replayed or simultaneous "received" events
+                   find it already counted. */
+                let addUnread = false;
+                if (advance && status === "received" && updated?.direction === "inbound") {
+                    const uncounted = await FaxMessageModel.findOneAndUpdate(
+                        { faxId, unreadCounted: { $ne: true } },
+                        { $set: { unreadCounted: true } },
+                        { new: false },
+                    ).lean();
+                    addUnread = Boolean(uncounted);
+                }
+                await this.touchThread(companyId, ourNumber, theirNumber, userUuid, updated?.status || status || "queued", direction, now, addUnread);
             } catch (error: any) {
                 console.error(`FaxRepository ~ handleWebhook: thread for fax ${faxId} could not be updated:`, error?.message);
             }

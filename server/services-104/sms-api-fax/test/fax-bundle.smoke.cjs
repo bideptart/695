@@ -125,13 +125,32 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   check("fax/to-number-list needs a number", [r.status, message(r)], [422, "A fax number is required"]);
   r = await call(port, "fax/send", { from: OUR, to: THEIR, mediaUrl: "x", pageCount: 0, telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" } }, tenant);
   check("fax/send refuses zero pages", [r.status, message(r)], [422, "Page count must be at least 1"]);
-
-  /* --- the numbers table is unreachable: nothing may be sent --------------- */
-  r = await call(port, "fax/send", {
+  const sendable = {
     from: OUR, to: THEIR, pageCount: 2, mediaUrl: `${fake.base}/api/media/direct/${COMPANY}/fax/a.pdf`,
     telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" },
-  }, tenant);
+  };
+  for (const bad of ["too-short", "sixteen chars but with spaces", "", null, 1234567890123456]) {
+    r = await call(port, "fax/send", { ...sendable, idempotency_key: bad }, tenant);
+    check(`fax/send refuses the idempotency key ${JSON.stringify(bad)}`, [r.status, message(r)],
+      [422, "The idempotency key must be 16 to 64 letters, digits, hyphens or underscores"]);
+  }
+  const conversation = { faxMessageId: "12125550100_14155550199" };
+  r = await call(port, "fax/list", { filters: { ...conversation, direction: "sideways" } }, tenant);
+  check("fax/list refuses a direction that is not one", [r.status, message(r)], [422, "Direction must be outbound or inbound"]);
+  r = await call(port, "fax/list", { filters: { ...conversation, status: "queued" } }, tenant);
+  check("fax/list refuses a status that is not one of the four", [r.status, message(r)], [422, "Status must be delivered, received, failed or pending"]);
+  r = await call(port, "fax/list", { filters: { ...conversation, status: { $ne: "failed" } } }, tenant);
+  check("fax/list refuses a status that is a query, not a word", [r.status, message(r)], [422, "Status must be delivered, received, failed or pending"]);
+  r = await call(port, "fax/list", { filters: conversation, peek: "true" }, tenant);
+  check("fax/list refuses a peek that is not a boolean", [r.status, message(r)], [422, "Peek must be true or false"]);
+  r = await call(port, "fax/list", { filters: { ...conversation, direction: "inbound", status: "pending" }, peek: true }, tenant);
+  check("fax/list accepts the filters and peek", [r.status, r.body?.data?.result?.rows], [200, []]);
+
+  /* --- the numbers table is unreachable: nothing may be sent --------------- */
+  r = await call(port, "fax/send", sendable, tenant);
   check("with the numbers table away, a send is refused as temporary", r.status, 503);
+  r = await call(port, "fax/send", { ...sendable, idempotency_key: "smoke-key-0123456789" }, tenant);
+  check("...the same with an idempotency key", r.status, 503);
   check("...and the carrier was never called", fake.seen.filter((s) => s.url.startsWith("/telnyx/")).length, 0);
 
   /* --- an inbound fax, end to end through the real carrier and store code -- */
@@ -160,9 +179,16 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   const thread = await threads.findOne({ companyId: COMPANY });
   check("the thread has our number first", [thread?.faxMessageId, thread?.from, thread?.to, thread?.metaData?.lastMessage],
     ["12125550100_14155550199", OUR, THEIR, "received"]);
+  check("the received fax is unread", thread?.metaData?.unread, 1);
   r = await call(port, "fax/webhook/inbound", inboundEvent("fax.received", "e2", { page_count: 4, media_url: `${fake.base}/carrier/in.pdf` }), tenant);
   check("a replayed event is recognised", [r.status, r.body?.data?.result?.duplicate], [200, true]);
   check("...and the document is not fetched again", fake.seen.filter((s) => s.url === "/carrier/in.pdf").length, 1);
+  r = await call(port, "fax/list", { filters: conversation }, tenant);
+  check("with the numbers table away, the conversation cannot be read", r.status, 503);
+  check("...or marked as read", (await threads.findOne({ companyId: COMPANY }))?.metaData?.unread, 1);
+  r = await call(port, "fax/webhook/inbound", inboundEvent("fax.received", "e3", { page_count: 4 }), tenant);
+  check("...and the fax is not unread twice, even under a new event id",
+    [r.status, (await threads.findOne({ companyId: COMPANY }))?.metaData?.unread], [200, 1]);
 
   /* --- a charged outbound fax that fails ----------------------------------- */
   await messages.insertOne({
@@ -182,6 +208,46 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   r = await call(port, "fax/webhook/inbound", outboundEvent("fax.delivered", "f3", {}), tenant);
   check("a late 'delivered' does not un-fail it", r.body?.data?.result?.fax?.status, "failed");
 
+  /* --- charged outbound faxes the carrier counted differently --------------- */
+  const charged = (faxId, extra) => ({
+    faxId, faxMessageId: "12125550100_14155550199", companyId: COMPANY, userUuid: "user-1",
+    direction: "outbound", from: OUR, to: THEIR, status: "sending", pageCount: 7, faxRate: 0.007, faxCost: 0.049, eventIds: [],
+    usageChargeDeducted: true, usageWebhookFulfilled: false, usageCreditsDeducted: 0.02, usageWalletDeducted: 0.029, ...extra,
+  });
+  const delivered = (faxId, id, pages) => ({
+    data: { id, event_type: "fax.delivered", payload: { fax_id: faxId, direction: "outbound", ...(pages === null ? {} : { page_count: pages }) } },
+    direction: "outbound", fromNumber: OUR, toNumber: THEIR, sender_user_uuid: "user-1",
+  });
+  const settled = async (faxId) => {
+    const row = await messages.findOne({ faxId });
+    return [row?.status, row?.pageCount, row?.carrierPageCount, row?.settledPages, row?.settledCost, row?.usageWebhookFulfilled];
+  };
+  await messages.insertMany([charged("smoke-short"), charged("smoke-long"), charged("smoke-same"), charged("smoke-unsaid")]);
+
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-short", "s1", 1), tenant);
+  check("fewer pages than charged: the difference goes back, wallet first",
+    [r.status, r.body?.data?.result?.billing],
+    [200, { action: "refund", credits_deducted: 0.013, wallet_deducted: 0.029, reason: "fewer_pages", billed_pages: 7, carrier_pages: 1 }]);
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-short", "s2", 1), tenant);
+  check("...once", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
+  check("...and the fax records what it settled at", await settled("smoke-short"), ["delivered", 7, 1, 1, 0.007, true]);
+
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-long", "l1", 10), tenant);
+  check("more pages than charged: the difference is still owed",
+    [r.status, r.body?.data?.result?.billing],
+    [200, { action: "charge", amount: 0.021, reason: "more_pages", billed_pages: 7, carrier_pages: 10 }]);
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-long", "l2", 10), tenant);
+  check("...once", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
+  check("...and the fax records what it settled at", await settled("smoke-long"), ["delivered", 7, 10, 10, 0.07, true]);
+
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-same", "m1", 7), tenant);
+  check("the pages that were charged for: the charge stands", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
+  check("...and is what the fax settled at", await settled("smoke-same"), ["delivered", 7, 7, 7, 0.049, true]);
+  r = await call(port, "fax/webhook/inbound", delivered("smoke-unsaid", "u1", null), tenant);
+  check("no page count from the carrier: the charge stands", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
+  check("...and is what the fax settled at", await settled("smoke-unsaid"), ["delivered", 7, null, 7, 0.049, true]);
+  check("the failed fax above settled at nothing", (await settled("smoke-out-1")).slice(3), [0, 0, true]);
+
   /* --- an event for a fax that belongs to another company ------------------ */
   r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f4", {}), { ...tenant, "x-tenant-company_uuid": "dddddddd-4444-4444-8444-dddddddddddd" });
   check("an event arriving under another company is acknowledged and ignored",
@@ -189,6 +255,12 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
 
   const indexes = (await messages.indexes()).map((i) => `${Object.keys(i.key).join("+")}${i.unique ? " unique" : ""}`).sort();
   check("the fax id is unique in the database", indexes.includes("faxId unique"), true);
+  /* The collection exists, with its index, before any claim has been made:
+     the service made both when it started. */
+  const claims = mongoose.connection.collection("fax_send_claims");
+  const claimIndexes = (await claims.indexes()).map((i) => `${Object.keys(i.key).join("+")}${i.expireAfterSeconds ? ` ttl ${i.expireAfterSeconds}` : ""}`).sort();
+  check("idempotency claims are dropped by the database after a day", claimIndexes, ["_id", "claimedAt ttl 86400"]);
+  check("no claim was left by the sends that were refused", await claims.countDocuments({}), 0);
 
   await mongoose.connection.dropDatabase();
   return stop(failed === 0 ? 0 : 1);
