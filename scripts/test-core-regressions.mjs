@@ -80,6 +80,19 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
   run(process.execPath, [join(tests, 'addons-test.cjs')]);
+  /* What the numbers table says about a number and which actions its row
+     offers - a fax line above all, which is not a voice number with something
+     missing. These three have @/ imports, so they are bundled with the alias. */
+  for (const name of ['number-labels', 'number-row-actions', 'number-export']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  for (const name of ['number-labels-test.cjs', 'number-row-actions-test.cjs']) {
+    copyFileSync(join(root, 'tests', name), join(tests, name));
+    run(process.execPath, [join(tests, name)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

@@ -175,6 +175,18 @@ export const VOICE_NUMBER_ROW = {
   Site: { name: 'Head office' },
 };
 
+/* A voice number nobody has pointed anywhere: no person, no call handling.
+   This is the row "Not routed" is for. */
+export const UNROUTED_NUMBER_ROW = {
+  ...VOICE_NUMBER_ROW,
+  uuid: 'did-voice-0002',
+  did_number: '+13235550177',
+  did_name: 'Spare DID',
+  forward_call_actions: null,
+  owner_type: null,
+  owner_uuid: null,
+};
+
 /* The server's add-on catalogue row for fax (GET /api/company-addon/catalogue,
    from the addon_catalogue table). The price really is 0 there - an unset
    column, not a free product - and it is not sold from the Add-ons screen. The
@@ -196,6 +208,12 @@ export type MockOptions = {
   numbers?: Json[];
   /** The server's add-on catalogue rows. Unset, the catalogue is empty as before. */
   addonCatalogue?: Json[];
+  /**
+   * What the plan lets an admin do to a number (plan_features.virtual_numbers.action),
+   * on top of view / buy / assign_number. Only read together with `fax`, which is
+   * what puts virtual_numbers on the plan at all.
+   */
+  numberActions?: Record<string, boolean>;
   /** Give the company a fax plan, a fax line, conversations and number stock. */
   fax?: {
     threads?: number;
@@ -405,6 +423,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
                   ...PLAN_FEATURES,
                   ...FAX_FEATURES,
                   ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                  ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
                 }
               : PLAN_FEATURES,
           },

@@ -9,7 +9,7 @@ import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
   releasedNumbersList,
-  releaseDidToCarrier,
+  releaseDidToCarrierQuiet,
   removeAssignNumber,
   removeForwarding,
 } from '@/services/api';
@@ -35,15 +35,23 @@ import {
   getDidTypeLabel,
 } from '../utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
-import { featuresLookUp, featuresObj } from '../all-numbers/constants';
+import { featuresLookUp } from '../all-numbers/constants';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   canAssignToPerson,
-  canEditLabel,
-  hasRecordedCapability,
-  isRouted,
+  isFaxLine,
   labelOf,
+  needsCallHandling,
+  recordedFeatures,
 } from '@/lib/number-labels';
+import {
+  canRename,
+  faxLineDestination,
+  numberRowActions,
+  releaseConfirmation,
+  releaseFailure,
+  type NumberRowAction,
+} from '@/lib/number-row-actions';
 import { getSection, saveSection } from '@/lib/company-settings-api';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { downloadCsv } from '@/lib/csv-download';
@@ -366,24 +374,30 @@ const NumberList = () => {
      releaseDidToCarrier sends the termination first and only then marks it
      deleted here. */
   const { mutate: mutateReleaseForwarding, isPending: isPendingReleaseForwarding } = useMutation({
-    mutationFn: releaseDidToCarrier,
-    onSuccess: (data: any) => {
+    /* The whole row is handed in, not just its digits, so that what is said
+       afterwards can be said about the right kind of number. */
+    mutationFn: (did: any) => releaseDidToCarrierQuiet(did?.did_number),
+    onSuccess: (data: any, did: any) => {
       invalidateNumberLists(queryClient);
       handleAlert({
         text:
           data?.data?.data?.message ||
-          'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.',
+          /* The 30 days are a voice number's. A fax line is not promised a way
+             back, in the dialog or here. */
+          (isFaxLine(did)
+            ? `${did?.did_number} has been released.`
+            : 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.'),
         type: 'success',
       });
       closeAlert('releaseConfirmationAlert');
     },
     /* A failed carrier call must not read as success - the number would carry on
-       being billed while the admin believes it is gone. */
-    onError: (error: any) => {
+       being billed while the admin believes it is gone. The request is the
+       quiet one, so this is the only thing said about the failure: it used to
+       be said twice, once by the request and once here. */
+    onError: (error: any, did: any) => {
       handleAlert({
-        text:
-          error?.response?.data?.message ||
-          'The number could not be released with the carrier. It has NOT been given back - please try again.',
+        text: releaseFailure(did, error?.response?.data?.message),
         type: 'error',
       });
     },
@@ -480,18 +494,20 @@ const NumberList = () => {
                   Main
                 </span>
               ) : null}
-              {data?.is_fax_enabled && (
+              {isFaxLine(data) ? (
                 <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                   FAX
                 </span>
-              )}
+              ) : null}
               {/* A number with no call handling at all reaches the switch, finds
                   no destination and the caller gets nothing. Eight of the
                   thirty-six numbers on this platform were in that state and
-                  nothing said so until somebody rang one. `isRouted` already
-                  existed for the label rules; this is the same test, said out
-                  loud where the numbers are listed. */}
-              {!isRouted(data) ? (
+                  nothing said so until somebody rang one.
+
+                  Asked of numbers that take calls. A fax line has no call
+                  handling because it takes none, and wore this badge beside its
+                  FAX one until `needsCallHandling` replaced a bare `!isRouted`. */}
+              {needsCallHandling(data) ? (
                 <span
                   title="This number has no call handling set, so calls to it are not answered. Open it and choose where its calls should go."
                   className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
@@ -514,7 +530,7 @@ const NumberList = () => {
           const data = row?.original || {};
           const label = labelOf(data);
           if (label) return label;
-          return canEditLabel(data).ok && virtualNumberAccess?.action?.update_forwarding ? (
+          return canRename(data).ok && virtualNumberAccess?.action?.update_forwarding ? (
             <span
               className="text-primary cursor-pointer"
               onClick={() => handleNumberState(data, 'editLabel')}
@@ -535,6 +551,16 @@ const NumberList = () => {
             return `${data?.first_name}${data?.last_name ? ` ${data?.last_name}` : ''}`;
           }
           const allowed = canAssignToPerson(row?.original || {});
+          /* A fax line nobody holds is said to be nobody's, with the reason it
+             cannot be handed over from here. "Assign to extension", even
+             greyed out, describes something a fax line does not do. */
+          if (isFaxLine(row?.original)) {
+            return (
+              <p className="text-grey" title={allowed.ok ? undefined : allowed.reason}>
+                Nobody
+              </p>
+            );
+          }
           const canAssign = allowed.ok && virtualNumberAccess?.action?.set_forwarding;
           return canAssign ? (
             <p
@@ -563,7 +589,19 @@ const NumberList = () => {
         cell: ({ row }: any) => {
           const data = row?.original || {};
 
-          if (data?.is_fax_enabled) return '--';
+          /* Not "--". A fax line is not forwarded anywhere, but something does
+             happen to what arrives on it, and that is what the column is for. */
+          if (isFaxLine(data)) {
+            const destination = faxLineDestination(data);
+            return (
+              <span
+                data-testid="fax-destination"
+                className={destination.assigned ? 'text-gray-900' : 'text-amber-800'}
+              >
+                {destination.text}
+              </span>
+            );
+          }
 
           /* Parsed defensively: an unguarded JSON.parse here throws during
              render, and one malformed forward_call_actions row would blank the
@@ -651,7 +689,8 @@ const NumberList = () => {
              every number on the account. Saying so is the honest version, and
              it is the difference between a reader trusting the column and a
              reader quietly concluding our numbers cannot text. */
-          if (!hasRecordedCapability(data)) {
+          const features = recordedFeatures(data);
+          if (features === null) {
             return (
               <div className="flex justify-center px-4">
                 <CustomTooltip
@@ -663,18 +702,29 @@ const NumberList = () => {
               </div>
             );
           }
-          const rowFeatures: any[] = Array.isArray(data.features) ? data.features : [];
-          const known = rowFeatures.filter((v) => featuresLookUp[v]);
-          if (!known.length) {
+          /* "None" is a claim about the number, so it is made only when the
+             record really is empty. It used to be made whenever no recorded
+             feature had an icon - which turned `["fax"]` into "None". A feature
+             with no icon is shown by name instead (lib/number-labels.ts). */
+          if (!features.length) {
             return <div className="flex justify-center px-4 text-xs text-gray-500">None</div>;
           }
           return (
-            <div className="flex justify-center items-center gap-2 px-4">
-              {known.map((v: any) => (
-                <CustomTooltip key={v} text={featuresObj[v]} side="top">
-                  <img src={featuresLookUp[v]} alt={featuresObj[v]} width={24} height={24} />
-                </CustomTooltip>
-              ))}
+            <div className="flex flex-wrap justify-center items-center gap-2 px-4">
+              {features.map((feature) =>
+                featuresLookUp[feature.key] ? (
+                  <CustomTooltip key={feature.key} text={feature.name} side="top">
+                    <img src={featuresLookUp[feature.key]} alt={feature.name} width={24} height={24} />
+                  </CustomTooltip>
+                ) : (
+                  <span
+                    key={feature.key}
+                    className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-800"
+                  >
+                    {feature.name}
+                  </span>
+                ),
+              )}
             </div>
           );
         },
@@ -711,153 +761,80 @@ const NumberList = () => {
 
         const neutral = 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white';
 
-        /* A number goes to one place. The inline link in the Assigned-to column
-           already refused a number that routes somewhere; this action did not,
-           and it is the door through which two live numbers ended up owned by a
-           person while ringing a queue. Same rule, both doors. */
-        const assignNumberAction =
-          !data?.User && virtualNumberAccess?.action?.assign_number && canAssignToPerson(data).ok
-            ? [
-                createAction(
-                  2,
-                  'Assign Number',
-                  'AssignNumberIcon',
-                  'w-5 h-5',
-                  neutral,
-                  'assignDID',
-                ),
-              ]
-            : [];
+        /* How each action is drawn. WHICH actions a row gets is decided in
+           lib/number-row-actions.ts, where it is a function of the row and the
+           permissions and has a test - including what a fax line is offered,
+           and what it is deliberately not. */
+        const drawn: Record<NumberRowAction, any> = {
+          /* Swap: the person keeps a number throughout (audit row 1.2). */
+          'swap-number': createAction(2, 'Swap Number', 'AssignNumberIcon', 'w-5 h-5', neutral, 'swapNumber'),
+          'remove-assignment': createAction(
+            2,
+            'Remove Assignment',
+            'RemoveAssignmentLine',
+            'w-5 h-5 ',
+            neutral,
+            'deleteConfirmationAlert',
+          ),
+          'set-forwarding': createAction(
+            1,
+            'Set Forwarding',
+            'CallForward',
+            'w-5.5 h-5.5',
+            neutral,
+            'updateForwarding',
+          ),
+          'assign-number': createAction(2, 'Assign Number', 'AssignNumberIcon', 'w-5 h-5', neutral, 'assignDID'),
+          'update-forwarding': createAction(
+            1,
+            'Update Forwarding',
+            'EditStrokIcon',
+            'w-5 h-5',
+            neutral,
+            'updateForwarding',
+          ),
+          'remove-forwarding': createAction(
+            3,
+            'Remove Forwarding',
+            'CallCancel',
+            'w-5.5 h-5.5',
+            neutral,
+            'removeConfirmationAlert',
+          ),
+          'edit-label': createAction(5, 'Edit Label', 'EditStrokIcon', 'w-5 h-5', neutral, 'editLabel'),
+          'make-main': {
+            id: 7,
+            tooltipText: 'Make main number',
+            icon: 'Star',
+            iconClass: 'w-5 h-5',
+            className: neutral,
+            cb: () => {
+              if (!isPendingMakeMain) mutateMakeMain(data);
+            },
+          },
+          release: createAction(
+            4,
+            'Release Number',
+            'ReleaseNumber',
+            'w-5 h-5',
+            'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
+            'releaseConfirmationAlert',
+          ),
+        };
 
-        const setForwardingActions =
-          !data?.forward_call_actions && !data?.User
-            ? [
-                virtualNumberAccess?.action?.set_forwarding &&
-                  createAction(
-                    1,
-                    'Set Forwarding',
-                    'CallForward',
-                    'w-5.5 h-5.5',
-                    neutral,
-                    'updateForwarding',
-                  ),
-                ...assignNumberAction,
-              ].filter(Boolean)
-            : [];
-
-        const updateForwardingActions =
-          !data?.User && data?.forward_call_actions
-            ? [
-                virtualNumberAccess?.action?.update_forwarding &&
-                  createAction(
-                    1,
-                    'Update Forwarding',
-                    'EditStrokIcon',
-                    'w-5 h-5',
-                    neutral,
-                    'updateForwarding',
-                  ),
-                virtualNumberAccess?.action?.remove_forwarding &&
-                  createAction(
-                    3,
-                    'Remove Forwarding',
-                    'CallCancel',
-                    'w-5.5 h-5.5',
-                    neutral,
-                    'removeConfirmationAlert',
-                  ),
-              ].filter(Boolean)
-            : [];
-
-        const removeAssignmentAction =
-          data?.User && virtualNumberAccess?.action?.assign_number
-            ? [
-                /* Swap: the person keeps a number throughout (audit row 1.2). */
-                createAction(
-                  2,
-                  'Swap Number',
-                  'AssignNumberIcon',
-                  'w-5 h-5',
-                  neutral,
-                  'swapNumber',
-                ),
-                createAction(
-                  2,
-                  'Remove Assignment',
-                  'RemoveAssignmentLine',
-                  'w-5 h-5 ',
-                  neutral,
-                  'deleteConfirmationAlert',
-                ),
-              ]
-            : [];
-
-        /* Offered wherever a label can actually be kept, assigned or not. The
-           permission is the forwarding one because that is literally the write
-           this makes - there is no endpoint that changes a number's name on its
-           own. */
-        const editLabelAction =
-          canEditLabel(data).ok && virtualNumberAccess?.action?.update_forwarding
-            ? [createAction(5, 'Edit Label', 'EditStrokIcon', 'w-5 h-5', neutral, 'editLabel')]
-            : [];
-
-        const releaseNumberAction = virtualNumberAccess?.action?.release
-          ? [
-              createAction(
-                4,
-                'Release Number',
-                'ReleaseNumber',
-                'w-5 h-5',
-                'bg-red-100 text-red-500 hover:bg-red-500 hover:text-white',
-                'releaseConfirmationAlert',
-              ),
-            ]
-          : [];
-
-        const faxActions = [
-          ...(data?.User ? removeAssignmentAction : assignNumberAction),
-          ...editLabelAction,
-        ];
-
-        /* Only a voice number can be the main number, and only an admin who may
-           set forwarding may choose it; the current main number shows a badge
-           instead of the action. */
-        const makeMainAction =
-          !data?.is_fax_enabled &&
-          !isMainNumber(mainNumber, data) &&
-          virtualNumberAccess?.action?.set_forwarding
-            ? [
-                {
-                  id: 7,
-                  tooltipText: 'Make main number',
-                  icon: 'Star',
-                  iconClass: 'w-5 h-5',
-                  className: neutral,
-                  cb: () => {
-                    if (!isPendingMakeMain) mutateMakeMain(data);
-                  },
-                },
-              ]
-            : [];
-
-        const actions = data?.is_fax_enabled
-          ? faxActions
-          : [
-              ...removeAssignmentAction,
-              ...setForwardingActions,
-              ...updateForwardingActions,
-              ...editLabelAction,
-              ...makeMainAction,
-              ...releaseNumberAction,
-            ];
+        const actions = numberRowActions(data, virtualNumberAccess?.action, {
+          isMainNumber: isMainNumber(mainNumber, data),
+        }).map((key) => ({ key, ...drawn[key] }));
 
         if (actions?.length === 0) return '---';
 
         return (
           <div className="flex items-center justify-end w-full gap-2">
             {actions?.map((action: any) => (
-              <CustomTooltip key={action.id} text={action.tooltipText} side="top">
+              <CustomTooltip key={action.key} text={action.tooltipText} side="top">
                 <div
+                  role="button"
+                  aria-label={action.tooltipText}
                   className={`cursor-pointer flex items-center justify-center rounded-full w-8 h-8 ${action.className}`}
                   onClick={action.cb}
                 >
@@ -874,7 +851,10 @@ const NumberList = () => {
   }, [view.showFeatures, virtualNumberAccess, mainNumber, isPendingMakeMain, mutateMakeMain, destinationNote]);
 
   const selected = numberState.selectedDID;
-  const releaseBlocked = Boolean(selected?.User) || Boolean(selected?.forward_call_actions);
+  /* What the Release dialog says and whether it can be confirmed - different
+     for a fax line, which is released as it stands and with no way back
+     (lib/number-row-actions.ts). */
+  const release = releaseConfirmation(selected);
 
   return (
     <>
@@ -1095,13 +1075,16 @@ const NumberList = () => {
         <AlertConfirm
           {...{
             apiLoading: isPendingReleaseForwarding,
-            onConfirm: () => mutateReleaseForwarding(selected?.did_number),
+            onConfirm: () => mutateReleaseForwarding(selected),
             open: numberState.releaseConfirmationAlert,
             setOpen: () => closeAlert('releaseConfirmationAlert'),
-            descriptionTextComp: releaseBlocked
-              ? ' You must remove the assignment or forwarding before releasing this number.'
-              : 'Release this number? It stops taking calls now and is kept for 30 days, during which you can bring it back from the Released tab. After that it goes back to the carrier and may be issued to somebody else, so you cannot get it back. To stop it taking calls but keep the number, use Remove forwarding instead.',
-            confirmBtnDisabled: releaseBlocked,
+            descriptionTextComp: release.text,
+            confirmBtnDisabled: release.blocked,
+            /* A fax line's release has no way back, so its dialog and its
+               button say what they do rather than "Confirm". */
+            ...(isFaxLine(selected)
+              ? { headerText: 'Release fax number', confirmBtnText: 'Release fax number' }
+              : {}),
           }}
         />
       )}

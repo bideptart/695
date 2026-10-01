@@ -5,6 +5,7 @@ import CustomSelect from '@/components/custom/custom-select';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import TableManager from '@/components/custom/table-manager';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { isFaxLine } from '@/lib/number-labels';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -50,7 +51,11 @@ const AssignDIDNumber: FC<IAsiignDIDProps> = ({ modalState, setModalState, selec
        numbers is pickable. */
     queryKey: ['inventoryNumbersList'],
     queryFn: () => allNumbersList({ type: 'inventory', page: 1, limit: 200 }),
-    select: (data) => data?.data?.data?.result?.rows || [],
+    /* A fax line nobody holds is in this list too - it is unassigned and has no
+       forwarding - and must not be offered here: this dialog assigns a number
+       as somebody's own line, which is not something a fax line can be. */
+    select: (data) =>
+      (data?.data?.data?.result?.rows || []).filter((row: unknown) => !isFaxLine(row)),
   });
 
   const { mutate: mutateAssignNumber, isPending: isPendingAssignNumber } = useMutation({

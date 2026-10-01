@@ -12,11 +12,12 @@ import NumberCallerIdName from '../number-caller-id-name';
 import {
   LABEL_MAX_LENGTH,
   buildLabelPatch,
-  canEditLabel,
   checkLabel,
+  isFaxLine,
   labelOf,
   normaliseLabel,
 } from '@/lib/number-labels';
+import { canRename } from '@/lib/number-row-actions';
 
 /**
  * Naming one number.
@@ -47,7 +48,12 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
   const queryClient = useQueryClient();
   const [value, setValue] = useState<string>(() => labelOf(did));
 
-  const allowed = canEditLabel(did);
+  /* A fax line is named in its own column and nowhere else. It has no call
+     handling to keep a label in and no caller ID to name, so for a fax line
+     this dialog is the label alone: no fallback into the call-handling record,
+     no caller-ID panel, and a footnote that is true of the column. */
+  const fax = isFaxLine(did);
+  const allowed = canRename(did);
   const check = checkLabel(value);
   const normalised = normaliseLabel(value);
   const unchanged = normalised === labelOf(did);
@@ -64,7 +70,7 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
       try {
         return await updateDidLabel({ uuid: String(did.uuid), did_name: durableName });
       } catch (error: any) {
-        if (error?.response?.status === 404) {
+        if (error?.response?.status === 404 && !fax) {
           const patch = buildLabelPatch(did, value);
           if (patch) return await callForwarding(patch);
         }
@@ -94,7 +100,7 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
     /* Guard on the same conditions the blob write needs, so the button never
        fires a save that both paths would reject. The mutation reads did/value
        from closure and picks the durable column route first. */
-    if (!canEditLabel(did).ok || !checkLabel(value).ok) return;
+    if (!canRename(did).ok || !checkLabel(value).ok) return;
     mutate();
   };
 
@@ -120,7 +126,7 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
           <div className="mt-3 flex flex-col gap-2">
             <Input
               label="Label"
-              placeholder="Accounting voicemail"
+              placeholder={fax ? 'Accounts fax' : 'Accounting voicemail'}
               value={value}
               maxLength={LABEL_MAX_LENGTH}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
@@ -135,9 +141,9 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
             {/* Said plainly and up front, because it is the one thing about this
                 label a person cannot work out from the screen. */}
             <p className="mt-1 rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-800">
-              The label is kept with this number&apos;s call handling, so removing its forwarding or
-              releasing the number clears it. It appears on these admin screens only — it is not
-              shown on the softphone or in call history.
+              {fax
+                ? 'The label is kept with the fax number itself, so it stays until you change it.'
+                : "The label is kept with this number's call handling, so removing its forwarding or releasing the number clears it. It appears on these admin screens only — it is not shown on the softphone or in call history."}
             </p>
           </div>
         ) : (
@@ -146,8 +152,9 @@ const EditNumberLabel: FC<EditNumberLabelProps> = ({ did, open, onClose }) => {
           </p>
         )}
 
-        {/* Its own store and its own Save, so it stands apart from the label. */}
-        <NumberCallerIdName did={did} />
+        {/* Its own store and its own Save, so it stands apart from the label.
+            Not for a fax line: a number that makes no calls has no caller ID. */}
+        {fax ? null : <NumberCallerIdName did={did} />}
 
         <DialogFooter>
           <div className="flex justify-end gap-2">

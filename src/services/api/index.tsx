@@ -1939,6 +1939,19 @@ export const releaseDidToCarrier = (didNumber: string) => {
   });
 };
 
+/* The same call without the automatic error toast, for the numbers table,
+   which words a failed release itself: the server's message for a carrier
+   refusal can be as bare as "HTTP 404", and the reader has to be told the
+   number is still theirs. */
+export const releaseDidToCarrierQuiet = (didNumber: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.RELEASE_DID_TO_CARRIER.METHOD,
+    url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 // User Template
 export const upsertTemplate = ({ uuid = '', ...data }) => {
   return apiClient({
