@@ -33,7 +33,10 @@
 #
 # It checks the number is not already recorded, that the person belongs to the
 # company, and - after writing - that the fax service now recognises the line.
-# To back out: --apply prints the exact line.
+# To back out: --apply prints the exact line, right after the row is written.
+# It is a hard delete of that one row. Never back out with a soft delete
+# (deleted_at): that is how a number is released, and the nightly job gives a
+# released fax number back to the carrier 30 days later.
 set -uo pipefail
 
 die() { echo "STOPPING: $*" >&2; exit 2; }
@@ -73,6 +76,19 @@ const quietly = async (fn) => {
   const { log, info, warn } = console;
   console.log = console.info = console.warn = () => {};
   try { return await fn(); } finally { Object.assign(console, { log, info, warn }); }
+};
+
+/* How to undo what --apply wrote: a hard delete of that one row, by its own id.
+   Not a soft delete. A fax number with deleted_at set counts as released, and
+   30 days later default-api's nightly job gives a released fax number back to
+   the carrier - for this number, one that another deployment has on its books
+   and renews. */
+const backOut = (uuid) => {
+  console.log('\n== to back out');
+  console.log('   Delete the row outright. Do NOT set deleted_at instead: a fax number marked that way counts as');
+  console.log('   released, and 30 days later the nightly job gives it back to the carrier - while another');
+  console.log('   deployment still has this number on its books and renews it.');
+  console.log(`   mysql: DELETE FROM did_numbers WHERE uuid = '${uuid}';`);
 };
 
 /* What the carrier holds for this number. Read-only. */
@@ -158,6 +174,7 @@ const askPayments = async () => {
     if (!APPLY) { console.log('\n== report only - nothing changed. Re-run with --apply to fill the owner in.'); await db.end(); process.exit(0); }
     const [done] = await db.query("UPDATE did_numbers SET owner_type = 'person', owner_uuid = ? WHERE uuid = ? AND owner_type IS NULL AND deleted_at IS NULL", [ASSIGNEE, row.uuid]);
     console.log(`\n== owner filled in (${done.affectedRows} row)`);
+    backOut(row.uuid);
     await db.end(); process.exit(0);
   }
   console.log(`   ${NUMBER} is not recorded on 695${existing.length ? ' (a released row exists; a new one will be added)' : ''}`);
@@ -194,6 +211,7 @@ const askPayments = async () => {
     cols.map((c) => row[c]));
   const [[written]] = await db.query('SELECT uuid FROM did_numbers WHERE did_number = ? AND deleted_at IS NULL', [NUMBER]);
   console.log(`   written: row ${written.uuid}`);
+  backOut(written.uuid);
   await db.end();
   process.exit(0);
 })().catch((e) => { console.error(`STOPPING: ${e.code || ''} ${e.message}`); process.exit(1); });
@@ -211,8 +229,4 @@ ask() { curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: a
 MINE=$(ask "$ASSIGNEE"); OTHER=$(ask "00000000-0000-0000-0000-000000000000")
 echo "   asked as the person it is for: $MINE (200 = recognised)"
 echo "   asked as somebody else:        $OTHER (403 = refused, as it should be)"
-
-echo
-echo "== to back out"
-echo "   mysql: UPDATE did_numbers SET deleted_at = NOW() WHERE did_number = '$NUMBER' AND deleted_at IS NULL;"
 [ "$MINE" = "200" ] && [ "$OTHER" = "403" ]
