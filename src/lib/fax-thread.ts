@@ -128,9 +128,23 @@ export const canSendFaxAgain = (fax: any): boolean =>
 
 const resendPages = (fax: any) => positive(countOf(fax?.pageCount)) ?? 1;
 
-/* Asked before anything is sent: this charges again. */
-export const sendAgainQuestion = (fax: any) => {
+/** How many pages sending this fax again asks for. */
+export const sendAgainPages = (fax: any): number => resendPages(fax);
+
+/* Asked before anything is sent: this sends, and may charge, again.
+ *
+ * With nothing known about the line's page allowance the question is the
+ * contract's: the pages will be charged. But a line may include pages each
+ * month (docs/FAX-LICENCE-MODEL.md), and then "will be charged" can be untrue -
+ * a fax wholly inside the allowance costs nothing. So when the screen knows
+ * where the line stands it hands in the sentence that says so (`forecast`,
+ * from lib/fax-billing.ts, the same one the composer shows), and the question
+ * says that instead of promising a charge.
+ */
+export const sendAgainQuestion = (fax: any, forecast?: string | null) => {
   const pages = resendPages(fax);
+  const said = String(forecast ?? '').trim();
+  if (said) return `Send this fax to ${fax?.to} again? It has ${pagesWord(pages)}. ${said}`;
   return `Send this fax to ${fax?.to} again? ${pagesWord(pages)} will be charged.`;
 };
 

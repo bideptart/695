@@ -18,11 +18,20 @@ import {
   faxPagesText,
   faxUnreadOf,
   sendAgainBody,
+  sendAgainPages,
   sendAgainQuestion,
   type FaxFilter,
 } from '@/lib/fax-thread';
+import {
+  composerAllowance,
+  faxSentAllowanceText,
+  readFaxUsage,
+  sendAllowanceOf,
+  usageAfterSend,
+  type FaxUsage,
+} from '@/lib/fax-billing';
 import { cn, formatChatDate, handleAlert } from '@/lib/utils';
-import { getFaxList, sendFax } from '@/services/api';
+import { getFaxList, getFaxUsage, sendFax } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -146,6 +155,24 @@ const FaxContent = ({
     mutationFn: sendFax,
   });
 
+  /* Where this fax's line stands against its monthly pages, so the question
+     can say whether sending again costs anything. The same answer the
+     composer reads; when it cannot be had the question is the plain one. */
+  const { data: faxUsage } = useQuery({
+    queryKey: ['faxUsage'],
+    queryFn: async () => readFaxUsage(await getFaxUsage({})),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const resendForecast = resend
+    ? composerAllowance({
+        usage: faxUsage,
+        didNumber: resend.fax?.from,
+        pages: sendAgainPages(resend.fax),
+        maxPagesPerFax: null,
+      }).faxText
+    : null;
+
   const confirmSendAgain = async () => {
     if (!resend || resendingRef.current) return;
     resendingRef.current = true;
@@ -154,9 +181,17 @@ const FaxContent = ({
       queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'], exact: false });
+      /* What the send did to the line's pages is in its answer. */
+      const sent = wasFaxAlreadySent(response) ? null : sendAllowanceOf(response);
+      if (sent) {
+        queryClient.setQueryData<FaxUsage | null>(['faxUsage'], (held) => usageAfterSend(held, resend.fax?.from, sent));
+      }
+      queryClient.invalidateQueries({ queryKey: ['faxUsage'] });
       handleAlert({
         type: 'success',
-        text: wasFaxAlreadySent(response) ? FAX_ALREADY_SENT_TEXT : FAX_SENT_TEXT,
+        text: wasFaxAlreadySent(response)
+          ? FAX_ALREADY_SENT_TEXT
+          : faxSentAllowanceText(sent) ?? FAX_SENT_TEXT,
       });
       setResend(null);
     } catch (error: any) {
@@ -443,7 +478,7 @@ const FaxContent = ({
           apiLoading={isSendingAgain}
           headerText="Send again"
           confirmBtnText="Send fax"
-          descriptionTextComp={<div className="text-md">{sendAgainQuestion(resend.fax)}</div>}
+          descriptionTextComp={<div className="text-md">{sendAgainQuestion(resend.fax, resendForecast)}</div>}
         />
       ) : null}
     </div>

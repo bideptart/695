@@ -2,8 +2,17 @@ import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { cn, formatFileSize, getEnv, handleAlert } from '@/lib/utils';
-import { mediaUploadUrl, sendFax } from '@/services/api';
+import { getFaxLicence, getFaxUsage, mediaUploadUrl, sendFax } from '@/services/api';
 import { readPdfPageCount } from '@/lib/pdf-page-count';
+import { readFaxLicence } from '@/lib/fax-licence';
+import {
+  composerAllowance,
+  faxSentAllowanceText,
+  readFaxUsage,
+  sendAllowanceOf,
+  usageAfterSend,
+  type FaxUsage,
+} from '@/lib/fax-billing';
 import {
   FAX_ALREADY_SENT_TEXT,
   FAX_NO_ANSWER_TEXT,
@@ -14,7 +23,7 @@ import {
   type FaxKeyHolder,
 } from '@/lib/fax-idempotency';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -85,6 +94,8 @@ const SendFaxModal = ({
      state flags below are only as fresh as the last render: two clicks in the
      same moment both saw "not sending" and both went out. */
   const sendingRef = useRef(false);
+  /* What the last send was asked to send, for reading its answer against. */
+  const variablesRef = useRef<{ from: string } | null>(null);
 
   const {
     handleSubmit,
@@ -101,6 +112,31 @@ const SendFaxModal = ({
   });
 
   const [from, to] = watch(['from', 'to']);
+
+  /* What the chosen line has left of this month's included pages, and the
+     most pages one fax may carry. Both are the server's figures
+     (`POST /api/fax/usage`, `POST /api/fax/licence`); when either cannot be
+     had the composer says nothing about it and the server still decides.
+     The sentences are worked out in lib/fax-billing.ts, where they are tested. */
+  const { data: faxUsage } = useQuery({
+    queryKey: ['faxUsage'],
+    queryFn: async () => readFaxUsage(await getFaxUsage({})),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const { data: faxLicence } = useQuery({
+    queryKey: ['faxLicence'],
+    queryFn: () => getFaxLicence({}),
+    select: readFaxLicence,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const allowance = composerAllowance({
+    usage: faxUsage,
+    didNumber: from?.value,
+    pages: faxFile ? pageCount : null,
+    maxPagesPerFax: faxLicence?.maxPagesPerFax,
+  });
 
   useEffect(() => {
     if (from?.value) return;
@@ -119,13 +155,25 @@ const SendFaxModal = ({
       queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'], exact: false });
+      /* What the send did to the allowance is in its answer, and that is the
+         truth: the sentence shown before sending was a forecast from the last
+         usage answer. The line's figures are put right from it at once, and
+         asked for again. */
+      const sent = wasFaxAlreadySent(response) ? null : sendAllowanceOf(response);
+      if (sent) {
+        const line = String(variablesRef.current?.from || '');
+        queryClient.setQueryData<FaxUsage | null>(['faxUsage'], (held) => usageAfterSend(held, line, sent));
+      }
+      queryClient.invalidateQueries({ queryKey: ['faxUsage'] });
       /* `duplicate` means the server already had this key: the earlier request
          did arrive, the fax went once, and nothing was charged for this one.
          That is the outcome the person wanted, so the composer closes - but it
          does not claim to have sent a fax just now. */
       handleAlert({
         type: 'success',
-        text: wasFaxAlreadySent(response) ? FAX_ALREADY_SENT_TEXT : FAX_SENT_TEXT,
+        text: wasFaxAlreadySent(response)
+          ? FAX_ALREADY_SENT_TEXT
+          : faxSentAllowanceText(sent) ?? FAX_SENT_TEXT,
       });
       handleClose(true);
     },
@@ -135,9 +183,12 @@ const SendFaxModal = ({
          says "This fax is already being sent." - and the composer stays open
          with the same key, so pressing Send later finds the fax it started. */
       if (!response) return;
+      /* Also the two refusals about pages: over the most one fax may carry,
+         and "this line's included pages could not be checked" - which says
+         nothing was charged and to try again, with the same key. */
       handleAlert({
         type: 'error',
-        text: response?.data?.error?.message || 'Failed to send fax',
+        text: response?.data?.error?.message || response?.data?.message || 'Failed to send fax',
       });
     },
   });
@@ -207,8 +258,16 @@ const SendFaxModal = ({
       return;
     }
 
+    /* A document over the most one fax may carry is refused here, with the
+       limit, before anything is uploaded. The server refuses it too. */
+    if (allowance.refusal) {
+      handleAlert({ type: 'error', text: allowance.refusal });
+      return;
+    }
+
     const fromNumber = normalizePhoneNumber(values?.from?.value);
     const toNumber = normalizePhoneNumber(values?.to);
+    variablesRef.current = { from: fromNumber };
     keyHolderRef.current = keyForFaxDraft(keyHolderRef.current, {
       from: fromNumber,
       to: toNumber,
@@ -253,7 +312,7 @@ const SendFaxModal = ({
   };
 
   const isSubmitting = isPending || isUploading;
-  const canSend = Boolean(from?.value && String(to || '').trim() && faxFile);
+  const canSend = Boolean(from?.value && String(to || '').trim() && faxFile) && !allowance.refusal;
 
   return (
     <form
@@ -389,11 +448,33 @@ const SendFaxModal = ({
       </div>
 
       <div className="mcm-composer">
+        {/* The allowance, before the fax is sent: what this line has left this
+            month, and whether this document is inside it. */}
+        {allowance.lineText || allowance.faxText || allowance.refusal ? (
+          <div className="mcm-fax-allowance" data-testid="fax-allowance">
+            {allowance.lineText ? <span data-testid="fax-allowance-line">{allowance.lineText}</span> : null}
+            {allowance.faxText ? (
+              <span className="is-fax" data-testid="fax-allowance-fax">
+                {allowance.faxText}
+              </span>
+            ) : null}
+            {allowance.refusal ? (
+              <span className="is-refused" role="alert" data-testid="fax-page-limit">
+                {allowance.refusal}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mcm-composer-foot" style={{ marginTop: 0 }}>
           <span>
             {faxFile && pageCount === null
               ? 'A fax is one PDF. This one\u2019s page count could not be read, so it will be sent as a single page - check your bill if it is longer.'
-              : 'A fax is one PDF. Attach it above, then send. Faxes are charged per page.'}
+              : /* What a fax costs is said above, from the line's own
+                   figures, when they are known; "charged per page" on its own
+                   is not true of a fax inside the allowance. */
+                allowance.lineText
+                ? 'A fax is one PDF. Attach it above, then send.'
+                : 'A fax is one PDF. Attach it above, then send. Faxes are charged per page.'}
           </span>
           <span className="ml-auto flex items-center gap-2">
             <button

@@ -21,6 +21,7 @@ const {
   faxCostText,
   canSendFaxAgain,
   sendAgainQuestion,
+  sendAgainPages,
   sendAgainBody,
   faxUnreadOf,
   faxUnreadTotalOf,
@@ -107,6 +108,16 @@ check('nor one with no document left', canSendFaxAgain({ ...failedFax, mediaUrl:
 
 check('the question names the number and the pages', sendAgainQuestion(failedFax), 'Send this fax to +14155551000 again? 5 pages will be charged.');
 check('one page is singular', sendAgainQuestion({ ...failedFax, pageCount: 1 }), 'Send this fax to +14155551000 again? 1 page will be charged.');
+/* A line may include pages each month, and a fax inside them costs nothing -
+   so when the screen knows where the line stands, the question says that
+   instead of promising a charge. */
+check('with the allowance known, the question says what it means for this fax',
+  sendAgainQuestion(failedFax, 'This fax is inside the allowance — nothing extra to pay.'),
+  'Send this fax to +14155551000 again? It has 5 pages. This fax is inside the allowance — nothing extra to pay.');
+check('and no longer says the pages will be charged', /will be charged/.test(sendAgainQuestion(failedFax, 'This fax is inside the allowance — nothing extra to pay.')), false);
+check('with nothing known it is the agreed sentence', [sendAgainQuestion(failedFax, null), sendAgainQuestion(failedFax, '  ')],
+  ['Send this fax to +14155551000 again? 5 pages will be charged.', 'Send this fax to +14155551000 again? 5 pages will be charged.']);
+check('the pages it asks for', [sendAgainPages(failedFax), sendAgainPages({ ...failedFax, pageCount: null })], [5, 1]);
 
 check('the body is the fax\'s own, with the stored copy and the new key', sendAgainBody(failedFax, 'a-brand-new-key-0001'), {
   from: '+12125550100',
