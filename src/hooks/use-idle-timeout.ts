@@ -49,8 +49,11 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useAvCall } from '@/hooks/use-av-call';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
+import { tellServerSignedOut } from '@/lib/sign-out';
 import { SESSION_NAME } from '@/lib/utils';
+import { logoutThisSession } from '@/services/api';
 
 const SECURITY_KEY = 'company_security';
 
@@ -127,6 +130,16 @@ export const useIdleTimeout = (options: UseIdleTimeoutOptions = {}): UseIdleTime
 
   const { sessions } = useDialpad();
   const { isRoomJoined } = useAvCall();
+
+  /* Who is signed in and which session this is, for the one call sign-out makes
+     to the server. Read through a ref for the same reason `busyRef` is: the
+     timer is set up once per timeout value, and must see the person as they are
+     when it fires rather than as they were when it was armed. */
+  const { user } = useUser();
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   /* Same key the settings pages use, so this shares their cache entry rather
      than adding a request. `retry: false` because a tenant whose account cannot
@@ -288,10 +301,18 @@ export const useIdleTimeout = (options: UseIdleTimeoutOptions = {}): UseIdleTime
 
     /* --------------------------------------------------------------- sign out */
 
-    /* Deliberately identical to the 401 branch of the axios response
+    /* The same three steps as the 401 branch of the axios response
        interceptor. The header's `unauthorized-session` listener does the rest:
        it dismisses toasts and opens the Session Terminated dialog, whose Okay
-       button runs the user context's own cleanup. */
+       button runs the user context's own cleanup.
+
+       One difference from a 401, and it is the point of an idle sign-out: on a
+       401 the server has already ended the session, and here it has not. So
+       the server is told first (lib/sign-out.ts) - while the token that
+       authorises the call still exists - and the three steps run when it has
+       answered or the bounded wait is up, whichever is sooner. Without that
+       the unattended console was closed and the session behind it stayed
+       open. */
     const signOut = () => {
       if (hasSignedOut) return;
       hasSignedOut = true;
@@ -305,9 +326,11 @@ export const useIdleTimeout = (options: UseIdleTimeoutOptions = {}): UseIdleTime
       } catch {
         /* Private-mode localStorage failures must not stop the sign-out. */
       }
-      (window as any).isSessionTerminated = true;
-      localStorage.removeItem(SESSION_NAME);
-      window.dispatchEvent(new CustomEvent('unauthorized-session'));
+      void tellServerSignedOut(userRef.current, logoutThisSession).finally(() => {
+        (window as any).isSessionTerminated = true;
+        localStorage.removeItem(SESSION_NAME);
+        window.dispatchEvent(new CustomEvent('unauthorized-session'));
+      });
     };
 
     /* ------------------------------------------------------------------ clock */

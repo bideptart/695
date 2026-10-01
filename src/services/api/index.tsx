@@ -3136,6 +3136,29 @@ export const logout = (data: any) => {
   });
 };
 
+/* The same endpoint, as sign-out itself calls it (lib/sign-out.ts).
+   Quiet, because nobody leaving should be shown an error about leaving; and a
+   401 is not passed to the session-expired handler, because "your session has
+   already ended" is the answer sign-out wanted, not a reason to raise the
+   Session Terminated dialog over somebody who pressed Sign out. The timeout
+   stops a request nobody is waiting for any more: sign-out itself gives up
+   after SIGN_OUT_WAIT_MS (four seconds) and carries on. */
+export const logoutThisSession = (data: {
+  type: 'single';
+  user_uuid: string;
+  device_securities: string[];
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.LOGOUT.METHOD,
+    url: routes.LOGOUT.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+    timeout: 8000,
+  };
+  return apiClient(config);
+};
+
 export const renewPlan = (data: any) => {
   return apiClient({
     method: routes.RENEW_PLAN.METHOD,

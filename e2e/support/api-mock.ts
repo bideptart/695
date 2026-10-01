@@ -21,6 +21,8 @@ export const OTHER_UUID = 'bbbbbbbb-0000-0000-0000-000000000002';
 export const AGENT_ROLE_UUID = 'cccccccc-0000-0000-0000-000000000003';
 export const OWNER_ROLE_UUID = 'dddddddd-0000-0000-0000-000000000004';
 export const VALID_OTP = '123456';
+/** This browser's session row, as /api/user/info reports it in `device_token`. */
+export const SESSION_UUID = 'eeeeeeee-0000-0000-0000-000000000005';
 
 type Json = Record<string, unknown>;
 
@@ -304,6 +306,14 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(ok({
           ...person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           company_uuid: COMPANY_UUID,
+          /* The uuid of THIS signed-in session. The real endpoint always sends
+             it (default-api UserController.info: device_token = the session
+             row AuthMiddleware matched the token to), and POST /api/logout
+             cannot end one session without it: its validator requires
+             device_securities to name at least one. Left out, the portal has
+             nothing valid to send, so sign-out could never reach the server
+             here whatever the product did. */
+          device_token: SESSION_UUID,
           /* AuthProvider sends anyone whose company has no main number to
              /phone-lines-auth and nowhere else (src/auth/auth-provider.tsx:30),
              so without this the app never reaches any of these screens. */

@@ -63,6 +63,14 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'pending-number-purchases-test.cjs'), join(tests, 'pending-number-purchases-test.cjs'));
   run(process.execPath, [join(tests, 'pending-number-purchases-test.cjs')]);
+  /* Sign-out tells the server first, and no answer from it - slow, failing or
+     none - can keep somebody signed in. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/sign-out.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'sign-out.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'sign-out-test.cjs'), join(tests, 'sign-out-test.cjs'));
+  run(process.execPath, [join(tests, 'sign-out-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
