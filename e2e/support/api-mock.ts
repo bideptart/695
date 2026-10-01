@@ -91,11 +91,20 @@ const faxThreads = (count: number) =>
     };
   });
 
-const faxMessages = (faxMessageId: string, count: number) => {
+const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean } = {}) => {
   const [ours, theirs] = faxMessageId.split('_').map((digits) => `+${digits}`);
   return Array.from({ length: count }, (_, i) => {
-    const outbound = i % 2 === 0;
-    const failed = i % 6 === 4;
+    /* `failedFax` makes the newest fax one we sent that failed - the fax
+       "Send again" is offered on - whatever its position would have made it. */
+    const forcedFailure = Boolean(extras.failedFax) && i === count - 1;
+    const outbound = forcedFailure || i % 2 === 0;
+    const failed = forcedFailure || i % 6 === 4;
+    /* `settledFax` makes the oldest fax one the carrier cut short: five pages
+       asked for and charged, three sent, and the bill settled on three
+       (docs/FAX-V2-CONTRACT.md, section 2). */
+    const settled = extras.settledFax && i === 0
+      ? { pageCount: 5, carrierPageCount: 3, settledPages: 3, faxCost: 0.035, settledCost: 0.021 }
+      : {};
     return {
       _id: `fax-${i}`,
       faxId: `fax-${i}`,
@@ -111,9 +120,38 @@ const faxMessages = (faxMessageId: string, count: number) => {
       storedMediaUrl: `https://api.example.invalid/api/media/direct/c/fax/document-${i}.pdf`,
       faxCost: outbound ? Number((((i % 9) + 1) * 0.007).toFixed(3)) : null,
       createdAt: new Date(Date.UTC(2026, 8, 28, 9, 0) + i * 5_400_000).toISOString(),
+      ...settled,
     };
   });
 };
+
+/* What the fax endpoints remember between requests, as the real services do:
+   which idempotency keys have been used, and how many faxes are unread in each
+   conversation. One per page, so two tests never share it. The behaviour is
+   docs/FAX-V2-CONTRACT.md sections 1, 3 and 4 - written from that page, since
+   the server halves were being built at the same time as this mock. */
+type FaxState = { usedKeys: Set<string>; sends: number; unread: number[]; arrived: Set<number> };
+const faxStates = new WeakMap<Page, FaxState>();
+const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set() });
+const faxState = (page: Page): FaxState => {
+  const state = faxStates.get(page);
+  if (!state) throw new Error('mockApi(page) has to be installed before the fax mock is used');
+  return state;
+};
+
+/** A fax arrives in a conversation (by its position in the list) while the page is open. */
+export const faxArrives = (page: Page, conversation = 0, faxes = 1) => {
+  const state = faxState(page);
+  state.unread[conversation] = (state.unread[conversation] ?? 0) + faxes;
+  state.arrived.add(conversation);
+};
+
+const FAX_KEY_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
+const FAX_DIRECTIONS = ['outbound', 'inbound'];
+const FAX_STATUSES = ['delivered', 'received', 'failed', 'pending'];
+/* A fax endpoint's refusal, as default-api's FaxController writes it - the
+   message is under `error`, not at the top where `refusal()` above puts it. */
+const faxError = (message: string) => ({ success: false, error: { message } });
 
 export type MockOptions = {
   /** Give the company a fax plan, a fax line, conversations and number stock. */
@@ -125,6 +163,21 @@ export type MockOptions = {
     noLines?: boolean;
     /** The plan and role do NOT carry "send fax". The line alone has to be enough. */
     planWithoutFax?: boolean;
+    /** Unread faxes per conversation, by position in the list: [0, 2] gives the second one two. */
+    unread?: number[];
+    /** The newest fax of every conversation is one we sent that failed. */
+    failedFax?: boolean;
+    /** The oldest fax of every conversation was cut short by the carrier and its bill settled. */
+    settledFax?: boolean;
+    /**
+     * How POST /api/fax/send behaves. Left out, every fax is sent - once per
+     * `idempotency_key`: a key seen before is answered `duplicate: true`.
+     *
+     * 'conflict'    - 409 "This fax is already being sent." every time.
+     * 'answer-lost' - the first request is carried out, then the connection
+     *                 drops before the answer. Later requests are answered.
+     */
+    send?: 'conflict' | 'answer-lost';
   };
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
@@ -223,6 +276,12 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   await page.route(/challenges\.cloudflare\.com|accounts\.google\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|gstatic\.com/, (route) => route.abort());
   // socket.io retries 99999 times (src/lib/utils.ts:572). Cut it off.
   await page.route(/socket\.io|\/ws(\?|$)/, (route) => route.abort());
+
+  /* Fax: what its endpoints remember starts empty for every page, and the
+     composer PUTs its PDF to the address /api/media/upload/url hands out
+     below, which is not under /api/ - without this the send never starts. */
+  faxStates.set(page, newFaxState(options.fax?.unread));
+  await page.route('https://upload.example.invalid/**', (route) => route.fulfill({ status: 200, body: '' }));
 
   await page.route('**/api/**', async (route: Route) => {
     const request = route.request();
@@ -358,12 +417,44 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           { uuid: 'fax-line-2', did_number: FAX_LINE_2, did_name: 'Fax DID' },
         ]));
 
-      case pathname.endsWith('/api/fax/to-number-list'):
-        return json(rows(options.fax ? faxThreads(options.fax.threads ?? 3) : []));
+      /* Each row carries metaData.unread, and the result unreadTotal - the
+         sum over the fax line (contract section 3). */
+      case pathname.endsWith('/api/fax/to-number-list'): {
+        if (!options.fax) return json(rows([]));
+        const state = faxState(page);
+        const list = faxThreads(options.fax.threads ?? 3).map((thread, i) => ({
+          ...thread,
+          metaData: {
+            ...thread.metaData,
+            ...(state.arrived.has(i) ? { lastMessage: 'received', direction: 'inbound' } : {}),
+            unread: state.unread[i] ?? 0,
+          },
+        }));
+        const unreadTotal = list.reduce((sum, thread) => sum + thread.metaData.unread, 0);
+        return json(ok({ rows: list, total: list.length, totalPages: 1, count: list.length, unreadTotal }));
+      }
 
+      /* filters.direction and filters.status narrow the conversation; anything
+         else in them is a 422. Reading page 1 marks the conversation read,
+         unless the body says `peek: true` (contract sections 3 and 4). */
       case pathname.endsWith('/api/fax/list'): {
-        const id = String((body?.filters as any)?.faxMessageId || '');
-        return json(rows(options.fax && id ? faxMessages(id, options.fax.faxesPerThread ?? 4) : []));
+        const filters = (body?.filters || {}) as Record<string, unknown>;
+        const id = String(filters.faxMessageId || '');
+        if (!options.fax || !id) return json(rows([]));
+        if (filters.direction !== undefined && !FAX_DIRECTIONS.includes(String(filters.direction))) {
+          return json(faxError('That is not a fax direction'), 422);
+        }
+        if (filters.status !== undefined && !FAX_STATUSES.includes(String(filters.status))) {
+          return json(faxError('That is not a fax status'), 422);
+        }
+        const state = faxState(page);
+        const conversation = faxThreads(options.fax.threads ?? 3).findIndex((thread) => thread.faxMessageId === id);
+        if (conversation >= 0 && Number(body?.page ?? 1) === 1 && body?.peek !== true) state.unread[conversation] = 0;
+        const final = ['delivered', 'received', 'failed'];
+        const list = faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax)
+          .filter((fax) => !filters.direction || fax.direction === filters.direction)
+          .filter((fax) => !filters.status || (filters.status === 'pending' ? !final.includes(fax.status) : fax.status === filters.status));
+        return json(rows(list));
       }
 
       case pathname.endsWith('/api/fax/did/country/list'):
@@ -386,8 +477,25 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       case pathname.endsWith('/api/fax/reserve-did-number'):
         return json(ok({ reservation_id: 'reservation-1' }, 'Fax DID reserved successfully.'));
 
-      case pathname.endsWith('/api/fax/send'):
-        return json(ok({ fax_details: { page_count: body?.pageCount, fax_cost: 0.007 } }, 'Fax queued'));
+      /* One fax per idempotency_key (contract section 1). The answer is
+         default-api's own shape - data.fax_details, not data.result - read off
+         its FaxController and the contract. */
+      case pathname.endsWith('/api/fax/send'): {
+        const state = faxState(page);
+        const key = body?.idempotency_key;
+        if (key !== undefined && !FAX_KEY_SHAPE.test(String(key))) return json(faxError('That is not a valid idempotency key'), 422);
+        if (options.fax?.send === 'conflict') return json(faxError('This fax is already being sent.'), 409);
+        const pages = Number(body?.pageCount) || 1;
+        const details = { fax_rate: 0.007, page_count: pages };
+        if (key && state.usedKeys.has(String(key))) {
+          return json({ success: true, data: { fax_details: { ...details, duplicate: true, usage_charge_deducted: false, fax_cost: 0 } } });
+        }
+        if (key) state.usedKeys.add(String(key));
+        state.sends += 1;
+        /* The fax went; the sender is never told. */
+        if (options.fax?.send === 'answer-lost' && state.sends === 1) return route.abort('connectionreset');
+        return json({ success: true, data: { fax_details: { ...details, fax_cost: Number((pages * 0.007).toFixed(4)), usage_charge_deducted: true } } });
+      }
 
       case pathname.endsWith('/api/media/upload/url'):
         return json(ok({ url: 'https://upload.example.invalid/put-here', file_name: `e2e-${String(body?.file_name || 'file.pdf')}` }));
