@@ -51,7 +51,6 @@ import QueueSettings from './queue-settings';
 import DispositionModal from '@/pages/auto-dialer/dispositions/add-edit-dispositions';
 import { callForwardingOptions } from '@/components/custom/forwarding-actions';
 import '@/components/mcm/mcm-page.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddCallQueueProps {
   drawerState: boolean;
@@ -100,6 +99,10 @@ const schemaIndex = {
    a ring time is never touched either way. That is also why no company settings
    are needed here: a stored value is returned exactly as stored, so this cannot
    depend on whether the company record has loaded yet. */
+/* One shared empty list. A fresh [] on every render would change the edit
+   effect's dependencies each time and re-fill the form under the user. */
+const NO_SCRIPTS: any[] = [];
+
 const hydrateMemberRingTime = (stored: any) =>
   hasStoredRingTime(stored) ? seedDeviceRingTime(stored, undefined) : undefined;
 
@@ -164,17 +167,14 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   const { settings = {} } = queueDetails || {};
 
-  const { data: scriptList = [] } = useQuery({
+  const { data: scriptList = NO_SCRIPTS } = useQuery({
     queryKey: ['getScriptListAccToTypeForQueue'],
-    queryFn: () => getCallScript({ page: 1, limit: 200 }),
-    /* Published scripts only: a draft is still being written. Decided here
-       rather than asked of the server, which rejects a `status` filter key
-       outright and so returned nothing at all. */
+    /* Queue scripts only. status is not a filter key campaign-api accepts, and
+       asking for it failed the request outright, leaving this list empty. */
+    queryFn: () =>
+      getCallScript({ page: 1, limit: 200, filters: [{ key: 'dialMethod', value: 'QUEUE' }] }),
     select: (data) =>
-      data?.data?.data?.result?.rows?.filter((item: any) => {
-        const status = String(item?.status ?? '').trim().toLowerCase();
-        return item?.dialMethod === 'QUEUE' && (!status || status === 'published');
-      }) || [],
+      data?.data?.data?.result?.rows?.filter((item: any) => item?.dialMethod === 'QUEUE') || [],
   });
 
   /* The company record, read once and shared with every other company-level
@@ -198,6 +198,8 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
      the whole form is snapshotted here instead, once it has actually
      settled, and compared against the live value on every render. */
   const openedQueueSnapshotRef = useRef<string | null>(null);
+  /* The queue whose saved values are already in the form. */
+  const hydratedQueueIdRef = useRef<string | null>(null);
   const formValues = useWatch({ control });
   const hasUnsavedChanges =
     openedQueueSnapshotRef.current !== null &&
@@ -327,7 +329,9 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       }
 
       const numbers = await fetchAllPages(allNumbersList);
-      const chosen = (numbers as any[]).filter((did) => pendingUuids.includes(String(did?.uuid)));
+      const chosen = (numbers as any[]).filter((did) =>
+        pendingUuids.includes(String(did?.uuid)),
+      );
       const patches = chosen
         .map((did) =>
           buildQueueAttachPatch(did, {
@@ -522,22 +526,13 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       waiting: {
         ...WAITING_DEFAULTS,
         ...(watch('settings.waiting') || {}),
-        callback: {
-          ...WAITING_DEFAULTS.callback,
-          ...((watch('settings.waiting') || {}).callback || {}),
-        },
+        callback: { ...WAITING_DEFAULTS.callback, ...((watch('settings.waiting') || {}).callback || {}) },
       },
       after_call: {
         ...AFTER_CALL_DEFAULTS,
         ...(watch('settings.after_call') || {}),
-        last_agent: {
-          ...AFTER_CALL_DEFAULTS.last_agent,
-          ...((watch('settings.after_call') || {}).last_agent || {}),
-        },
-        service_level: {
-          ...AFTER_CALL_DEFAULTS.service_level,
-          ...((watch('settings.after_call') || {}).service_level || {}),
-        },
+        last_agent: { ...AFTER_CALL_DEFAULTS.last_agent, ...((watch('settings.after_call') || {}).last_agent || {}) },
+        service_level: { ...AFTER_CALL_DEFAULTS.service_level, ...((watch('settings.after_call') || {}).service_level || {}) },
       },
       escalation: { ...ESCALATION_DEFAULTS, ...(watch('settings.escalation') || {}) },
       /* Which skills the queue asks for, and the lowest rating that counts. */
@@ -601,7 +596,10 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
         delete memberPayload.label;
         delete memberPayload.value;
         delete memberPayload.ring_time;
-        memberPayload.timeout = seedDeviceRingTime(m.ring_time ?? m.timeout, companySettings).value;
+        memberPayload.timeout = seedDeviceRingTime(
+          m.ring_time ?? m.timeout,
+          companySettings,
+        ).value;
         return memberPayload;
       }) || [];
     /* Keyed on the id, falling back to the extension. Keying on the id alone
@@ -638,6 +636,8 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
 
   useEffect(() => {
     if (!isEditMode || !isFetched || !getObjectLength(queueInfo)) return;
+    if (hydratedQueueIdRef.current === queueDetails?._id) return;
+    hydratedQueueIdRef.current = queueDetails?._id || null;
 
     const media = queueInfo?.settings?.media;
     setValue('name', queueInfo?.name);
@@ -651,12 +651,14 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
     });
     // Reconstruct members with label and value for UI consistency
     const uniqueMembers = queueInfo?.members
-      ? dedupeMembers(queueInfo.members).map((m: any) => ({
-          ...m,
-          label: m.label || m.name || `${m.first_name} ${m.last_name}`,
-          value: m.value || m.extension,
-          ring_time: hydrateMemberRingTime(m.ring_time ?? m.timeout),
-        }))
+      ? dedupeMembers(queueInfo.members).map(
+          (m: any) => ({
+            ...m,
+            label: m.label || m.name || `${m.first_name} ${m.last_name}`,
+            value: m.value || m.extension,
+            ring_time: hydrateMemberRingTime(m.ring_time ?? m.timeout),
+          }),
+        )
       : [];
     setValue('members', uniqueMembers);
 
@@ -859,7 +861,17 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       openedQueueSnapshotRef.current = JSON.stringify(formInstance.getValues());
     }, 300);
     return () => window.clearTimeout(settle);
-  }, [isEditMode, isFetched, queueInfo, scriptList, setValue]);
+  }, [isEditMode, isFetched, queueInfo, queueDetails?._id, setValue]);
+
+  /* The script list often arrives after the form is filled, and only its name
+     is missing until then. Just that one label is completed here. */
+  useEffect(() => {
+    if (!isEditMode || !queueInfo?.script || !scriptList.length) return;
+    if (formInstance.getValues('script')?.label) return;
+    const name = scriptList.find((item: any) => item?._id === queueInfo.script)?.name;
+    if (name) setValue('script', { label: name, value: queueInfo.script });
+  }, [isEditMode, queueInfo?.script, scriptList, setValue]);
+
   return (
     <>
       <FormProvider {...formInstance}>
@@ -867,98 +879,90 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
           onSubmit={formInstance.handleSubmit(onSubmit)}
           className="mcm-page mcm-userform flex h-full min-h-0 w-full flex-col justify-between gap-3 pt-2 sm:gap-4 sm:pt-3"
         >
-          <RequiredFieldsProvider
-            schema={upsertCallQueueSchema[schemaIndex[activeTab]]}
-            context={{ schemaContext }}
+          <Tabs
+            value={activeTab}
+            onValueChange={handleTabChange}
+            className="flex min-h-0 w-full flex-1 flex-col gap-3"
           >
-            <Tabs
-              value={activeTab}
-              onValueChange={handleTabChange}
-              className="flex min-h-0 w-full flex-1 flex-col gap-3"
-            >
-              <div className="w-full overflow-x-auto overflow-y-hidden border-b border-gray-200">
-                <TabsList className="flex min-h-11 w-max min-w-full rounded-none p-0 text-center text-sm font-semibold">
-                  {Object.entries(TAB_CONSTANT).map(([key, value]) => (
-                    <TabsTrigger
-                      key={key}
-                      value={value}
-                      className="relative flex h-full shrink-0 cursor-pointer gap-1 rounded-none border-b-2 px-4 py-3 font-semibold whitespace-nowrap text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:px-6"
-                    >
-                      {value}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
+            <div className="w-full overflow-x-auto overflow-y-hidden border-b border-gray-200">
+              <TabsList className="flex min-h-11 w-max min-w-full rounded-none p-0 text-center text-sm font-semibold">
+                {Object.entries(TAB_CONSTANT).map(([key, value]) => (
+                  <TabsTrigger
+                    key={key}
+                    value={value}
+                    className="relative flex h-full shrink-0 cursor-pointer gap-1 rounded-none border-b-2 px-4 py-3 font-semibold whitespace-nowrap text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:px-6"
+                  >
+                    {value}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            <TabsContent value={TAB_CONSTANT.BASIC_INFORMATION} className="mt-0 min-h-0 flex-1">
+              <BasicInformation {...{ queueDetails }} />
+            </TabsContent>
+            <TabsContent value={TAB_CONSTANT.ADD_MEMBERS} className="mt-0 min-h-0 flex-1">
+              <AddMembers />
+            </TabsContent>
+            <TabsContent value={TAB_CONSTANT.SETTINGS} className="mt-0 min-h-0 flex-1">
+              <div className="h-full min-h-0 overflow-y-auto pr-1">
+                <CommonSettingPermission
+                  isChooseTemplate={false}
+                  customClass="h-full min-h-0"
+                  data={{ settings }}
+                  origin="queue"
+                />
               </div>
-              <TabsContent value={TAB_CONSTANT.BASIC_INFORMATION} className="mt-0 min-h-0 flex-1">
-                <BasicInformation {...{ queueDetails }} />
-              </TabsContent>
-              <TabsContent value={TAB_CONSTANT.ADD_MEMBERS} className="mt-0 min-h-0 flex-1">
-                <AddMembers />
-              </TabsContent>
-              <TabsContent value={TAB_CONSTANT.SETTINGS} className="mt-0 min-h-0 flex-1">
-                <div className="h-full min-h-0 overflow-y-auto pr-1">
-                  <CommonSettingPermission
-                    isChooseTemplate={false}
-                    customClass="h-full min-h-0"
-                    data={{ settings }}
-                    origin="queue"
-                  />
-                </div>
-              </TabsContent>
-              <TabsContent
-                value={TAB_CONSTANT.GREETING_NOTIFICATION}
-                className="mt-0 min-h-0 flex-1"
-              >
-                <GreetingNotification />
-              </TabsContent>
-              <TabsContent value={TAB_CONSTANT.RING_STRATEGY} className="mt-0 min-h-0 flex-1">
-                <RingStrategy />
-              </TabsContent>
-              <TabsContent value={TAB_CONSTANT.QUEUE_SETTINGS} className="mt-0 min-h-0 flex-1">
-                <QueueSettings {...{ scriptList, setModalState }} />
-              </TabsContent>
-            </Tabs>
+            </TabsContent>
+            <TabsContent value={TAB_CONSTANT.GREETING_NOTIFICATION} className="mt-0 min-h-0 flex-1">
+              <GreetingNotification />
+            </TabsContent>
+            <TabsContent value={TAB_CONSTANT.RING_STRATEGY} className="mt-0 min-h-0 flex-1">
+              <RingStrategy />
+            </TabsContent>
+            <TabsContent value={TAB_CONSTANT.QUEUE_SETTINGS} className="mt-0 min-h-0 flex-1">
+              <QueueSettings {...{ scriptList, setModalState }} />
+            </TabsContent>
+          </Tabs>
 
-            <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
-              <Button
-                type="button"
-                variant={'transparent'}
-                onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
-                className="min-w-0 flex-1 px-3 sm:flex-none"
-              >
-                Cancel
-              </Button>
+          <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
+            <Button
+              type="button"
+              variant={'transparent'}
+              onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
+              className="min-w-0 flex-1 px-3 sm:flex-none"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={'outline'}
+              type="button"
+              onClick={handlePrev}
+              disabled={activeTab === TABS_ORDER[0]}
+              className="min-w-0 flex-1 px-3 sm:flex-none"
+            >
+              Prev
+            </Button>
+            {activeTab !== TAB_CONSTANT.GREETING_NOTIFICATION && (
               <Button
                 variant={'outline'}
                 type="button"
-                onClick={handlePrev}
-                disabled={activeTab === TABS_ORDER[0]}
+                onClick={handleNext}
                 className="min-w-0 flex-1 px-3 sm:flex-none"
               >
-                Prev
+                Next
               </Button>
-              {activeTab !== TAB_CONSTANT.GREETING_NOTIFICATION && (
-                <Button
-                  variant={'outline'}
-                  type="button"
-                  onClick={handleNext}
-                  className="min-w-0 flex-1 px-3 sm:flex-none"
-                >
-                  Next
-                </Button>
-              )}
-              {activeTab === TAB_CONSTANT.GREETING_NOTIFICATION && (
-                <Button
-                  variant={'primary'}
-                  type="submit"
-                  disabled={isPending}
-                  className="min-w-0 flex-1 px-3 sm:flex-none"
-                >
-                  {isPending ? 'Submiting...' : 'Submit'}
-                </Button>
-              )}
-            </div>
-          </RequiredFieldsProvider>
+            )}
+            {activeTab === TAB_CONSTANT.GREETING_NOTIFICATION && (
+              <Button
+                variant={'primary'}
+                type="submit"
+                disabled={isPending}
+                className="min-w-0 flex-1 px-3 sm:flex-none"
+              >
+                {isPending ? 'Submiting...' : 'Submit'}
+              </Button>
+            )}
+          </div>
         </form>
       </FormProvider>
       {modalState && (

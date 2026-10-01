@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/cost-centres.ts
 var cost_centres_exports = {};
 __export(cost_centres_exports, {
   CODE_MAX: () => CODE_MAX,
@@ -27,10 +29,10 @@ __export(cost_centres_exports, {
   splitAmount: () => splitAmount
 });
 module.exports = __toCommonJS(cost_centres_exports);
-const MAX_PARTS = 10;
-const CODE_MAX = 20;
-const normaliseCode = (raw) => String(raw ?? "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, CODE_MAX);
-const checkCentre = (centre, existing = []) => {
+var MAX_PARTS = 10;
+var CODE_MAX = 20;
+var normaliseCode = (raw) => String(raw ?? "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, CODE_MAX);
+var checkCentre = (centre, existing = []) => {
   const problems = [];
   const code = normaliseCode(centre.code ?? "");
   if (!code) {
@@ -52,7 +54,7 @@ const checkCentre = (centre, existing = []) => {
   }
   return problems;
 };
-const checkAllocation = (parts, directory = []) => {
+var checkAllocation = (parts, directory = []) => {
   const problems = [];
   const rows = (parts ?? []).filter((p) => p && p.code);
   if (rows.length === 0) return problems;
@@ -99,8 +101,8 @@ const checkAllocation = (parts, directory = []) => {
   });
   return problems;
 };
-const isAllocationUsable = (problems) => !problems.some((p) => p.blocking);
-const resolveAllocation = (levels) => {
+var isAllocationUsable = (problems) => !problems.some((p) => p.blocking);
+var resolveAllocation = (levels) => {
   const order = ["person", "licence", "location"];
   for (const level of order) {
     const parts = levels[level];
@@ -110,7 +112,7 @@ const resolveAllocation = (levels) => {
   }
   return { parts: [], from: "none" };
 };
-const splitAmount = (amount, parts) => {
+var splitAmount = (amount, parts) => {
   const rows = (parts ?? []).filter((p) => p && p.code && Number(p.percent) > 0);
   if (!rows.length || !Number.isFinite(amount)) return [];
   const cents = Math.round(amount * 100);
@@ -126,3 +128,14 @@ const splitAmount = (amount, parts) => {
   }
   return split.map((r) => ({ code: r.code, amount: r.cents / 100 }));
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  CODE_MAX,
+  MAX_PARTS,
+  checkAllocation,
+  checkCentre,
+  isAllocationUsable,
+  normaliseCode,
+  resolveAllocation,
+  splitAmount
+});

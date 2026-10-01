@@ -21,6 +21,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { crmList, crmListProps } from '../constant';
+import { findIntegrationRow, integrationHealth } from '@/lib/integration-health';
 import SideDrawer from '@/components/custom/side-drawer';
 import CRMConfigration from './configration';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -205,6 +206,15 @@ const CRMIntegration = () => {
     return connectedItem?.is_connected || false;
   };
 
+  /* Whether the link still WORKS, which "connected" has never meant here.
+     `is_connected` is a literal true on the server the moment a token row
+     exists, so an expired token reads as connected forever - on 181, two did.
+     `integrationHealth` reads the expiry fields the crm-integration-api health
+     patch adds, and answers `unknown` rather than `healthy` on a server that
+     does not send them. See src/lib/integration-health.ts. */
+  const getHealth = (crmId: string) =>
+    integrationHealth(findIntegrationRow(crmIsConnectedData, crmId));
+
   const getConnectedItem = (crmName: string) => {
     return crmIsConnectedData?.find((item: { type: string }) =>
       crmName?.toLowerCase()?.includes(item?.type?.toLowerCase()),
@@ -270,6 +280,7 @@ const CRMIntegration = () => {
         ) : null}
         {visibleCrmList?.map((crm) => {
           const isConnected = getConnectionStatus(crm.id);
+          const health = getHealth(crm.id);
           return (
             <div key={crm?.name} className="mcm-intcard">
               <div className="flex flex-col gap-5 w-full">
@@ -305,6 +316,20 @@ const CRMIntegration = () => {
                   </div>
                   <h4 className="text-start font-semibold text-primary">{crm.name}</h4>
                   <p className="text-gray-700 text-sm whitespace-normal">{crm.description}</p>
+                  {/* Only when there is something true to say. A healthy link
+                      and an unpatched server both stay silent - a badge that
+                      appears on every card is a badge nobody reads. */}
+                  {health.state === 'expired' || health.state === 'expiring' ? (
+                    <span
+                      className={`mcm-intcard-health w-fit rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                        health.state === 'expired'
+                          ? 'border-red-200 bg-red-50 text-red-700'
+                          : 'border-amber-200 bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {health.label}
+                    </span>
+                  ) : null}
                 </div>
               </div>
               {!isConnected ? (
@@ -328,15 +353,50 @@ const CRMIntegration = () => {
                   </button>
                 )
               ) : (
-                <div className="flex w-full items-center justify-between mt-auto">
+                <div className="flex w-full items-center justify-between gap-3 mt-auto">
                   <Switch className="cursor-pointer" checked={isConnected} />
-                  <div className="flex items-center gap-1.5 text-[11.5px] text-gray-600 bg-primary/5 px-3 py-1.5 rounded-md border border-primary/10">
-                    <Icon name="InfoIcon" className="w-3.5 h-3.5 text-primary" />
-                    <span>
-                      <span className="font-semibold text-primary">Tip:</span> Manage settings from
-                      the menu
-                    </span>
-                  </div>
+                  {/* An expired link is the one thing worth the space here. The
+                      "Manage settings from the menu" tip is genuinely useful and
+                      stays for every other state; it just loses the argument to
+                      "this stopped working yesterday". */}
+                  {/* Deliberately NOT `health.detail`: the `unknown` state also
+                      carries a sentence, and on a server without the health
+                      patch that sentence would appear on every connected card.
+                      Only the two states a person can act on are shown. */}
+                  {health.state === 'expired' || health.state === 'expiring' ? (
+                    <div
+                      className={`flex items-start gap-1.5 text-[11.5px] px-3 py-1.5 rounded-md border ${
+                        health.state === 'expired'
+                          ? 'border-red-200 bg-red-50 text-red-800'
+                          : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      <Icon name="InfoIcon" className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <span>
+                        {health.detail}
+                        {health.needsReconnect ? (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              className="cursor-pointer font-semibold underline underline-offset-2"
+                              onClick={() => handleConnect(crm)}
+                            >
+                              Reconnect
+                            </button>
+                          </>
+                        ) : null}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-[11.5px] text-gray-600 bg-primary/5 px-3 py-1.5 rounded-md border border-primary/10">
+                      <Icon name="InfoIcon" className="w-3.5 h-3.5 text-primary" />
+                      <span>
+                        <span className="font-semibold text-primary">Tip:</span> Manage settings
+                        from the menu
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -25,6 +25,8 @@ __export(plan_catalogue_exports, {
   UNLIMITED_STORED_THRESHOLD: () => UNLIMITED_STORED_THRESHOLD,
   allowanceLeft: () => allowanceLeft,
   describeAllowance: () => describeAllowance,
+  describeBillingInterval: () => describeBillingInterval,
+  describeBillingPeriod: () => describeBillingPeriod,
   describeIncludedAllowance: () => describeIncludedAllowance,
   describeStoredAllowance: () => describeStoredAllowance,
   isUnlimited: () => isUnlimited,
@@ -210,6 +212,21 @@ var describeStoredAllowance = (value, unit) => {
   const n = Number(value);
   return Number.isFinite(n) ? `${n.toLocaleString()} ${unit}` : "Not available yet";
 };
+var describeBillingPeriod = (planDuration) => {
+  if (planDuration === null || planDuration === void 0 || planDuration === "") return null;
+  const months = Number(planDuration);
+  if (!Number.isFinite(months) || months <= 0) return null;
+  if (months === 1) return "month";
+  if (months === 12) return "year";
+  return `${months} months`;
+};
+var describeBillingInterval = (planDuration) => {
+  const period = describeBillingPeriod(planDuration);
+  if (period === null) return null;
+  if (period === "month") return "Billed monthly";
+  if (period === "year") return "Billed yearly";
+  return `Billed every ${period}`;
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   PLANS,
@@ -218,6 +235,8 @@ var describeStoredAllowance = (value, unit) => {
   UNLIMITED_STORED_THRESHOLD,
   allowanceLeft,
   describeAllowance,
+  describeBillingInterval,
+  describeBillingPeriod,
   describeIncludedAllowance,
   describeStoredAllowance,
   isUnlimited,

@@ -101,25 +101,28 @@ var SECTION_LABELS = {
   sites: "Locations",
   "desk-phones": "Desk phones",
   recordings: "Recordings",
-  retention: "Retention"
+  retention: "Retention",
+  user_profile: "User profiles",
+  company_profile: "Company profile",
+  office_policy: "Office policies"
 };
 var sectionLabel = (section) => SECTION_LABELS[section] || section.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-var actorOf = (row) => row.updated_by_name && row.updated_by_name.trim() || row.updated_by || "Unknown";
+var actorOf = (row) => row.updated_by_name?.trim() || row.changed_by_name?.trim() || row.updated_by || row.changed_by || "Unknown";
 var entriesForSection = (section, rows) => {
   const sorted = [...rows].sort((a, b) => {
     const va = Number(a.version ?? 0);
     const vb = Number(b.version ?? 0);
     if (va !== vb) return va - vb;
-    return String(a.updated_at || "").localeCompare(String(b.updated_at || ""));
+    return String(a.updated_at || a.changed_at || "").localeCompare(String(b.updated_at || b.changed_at || ""));
   });
   const out = [];
   sorted.forEach((row, index) => {
-    const at = String(row.updated_at || "");
+    const at = String(row.updated_at || row.changed_at || "");
     const base = {
       at,
       section,
       actor: actorOf(row),
-      actor_uuid: row.updated_by,
+      actor_uuid: row.updated_by || row.changed_by,
       version: row.version,
       source: "settings"
     };
@@ -169,7 +172,18 @@ var entriesForAuditLog = (rows) => {
     const at = String(row.created_at || "");
     const area = auditArea(row.action);
     const actor = row.actor_name && row.actor_name.trim() || row.actor_uuid || "Unknown";
-    const base = { at, section: area, actor, actor_uuid: row.actor_uuid || void 0, source: "audit" };
+    const base = {
+      at,
+      section: area,
+      actor,
+      actor_uuid: row.actor_uuid || void 0,
+      source: row.source === "central" ? "central" : "audit",
+      version: row.version,
+      correlation_id: row.correlation_id,
+      event_id: row.uuid,
+      entity_uuid: row.entity_uuid || void 0,
+      evidence: row.evidence
+    };
     const changes = row.changes && typeof row.changes === "object" ? row.changes : null;
     const keys = changes ? Object.keys(changes) : [];
     if (!keys.length) {
@@ -181,7 +195,7 @@ var entriesForAuditLog = (rows) => {
       out.push({
         ...base,
         field: `${row.summary || row.action} \xB7 ${key}`,
-        before: change.from === null || change.from === void 0 ? NOT_RECORDED : showValue(change.from),
+        before: !row.before_recorded && (change.from === null || change.from === void 0) ? NOT_RECORDED : showValue(change.from),
         after: showValue(change.to)
       });
     });
@@ -205,18 +219,37 @@ var filterChangeLog = (entries, filter) => {
     if (text) {
       const hay = `${entry.field} ${entry.before} ${entry.after} ${entry.actor} ${sectionLabel(
         entry.section
-      )}`.toLowerCase();
+      )} ${entry.correlation_id || ""} ${entry.entity_uuid || ""} ${entry.event_id || ""}`.toLowerCase();
       if (!hay.includes(text)) return false;
     }
     return true;
   });
 };
 var changeLogToCsv = (entries) => {
-  const q = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const lines = [["When", "Section", "Setting", "Before", "After", "Who", "Source"].map(q).join(",")];
+  const q = (value) => {
+    const raw = String(value ?? "");
+    let start = 0;
+    while (start < raw.length && (raw.charCodeAt(start) <= 32 || /\s/.test(raw[start]))) start++;
+    const safe = /^[=+@-]/.test(raw.slice(start)) || /^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const lines = [["When", "Section", "Setting", "Before", "After", "Who", "Source", "Version", "Correlation", "Event", "Subject", "Evidence"].map(q).join(",")];
   entries.forEach((entry) => {
     lines.push(
-      [entry.at, sectionLabel(entry.section), entry.field, entry.before, entry.after, entry.actor, entry.source].map(q).join(",")
+      [
+        entry.at,
+        sectionLabel(entry.section),
+        entry.field,
+        entry.before,
+        entry.after,
+        entry.actor,
+        entry.source,
+        String(entry.version ?? ""),
+        entry.correlation_id || "",
+        entry.event_id || "",
+        entry.entity_uuid || "",
+        entry.evidence || ""
+      ].map(q).join(",")
     );
   });
   return lines.join("\r\n");

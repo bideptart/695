@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DownloadIcon, Loader2 } from 'lucide-react';
-import { getEnv, SESSION_NAME } from '@/lib/utils';
+import { getEnv, SESSION_NAME, handleAlert } from '@/lib/utils';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 
 interface DownloadButtonProps {
@@ -44,6 +44,7 @@ const DownloadButton = ({
       link.remove();
     } catch (error) {
       console.error('Failed to download file:', error);
+      handleAlert({ type: 'error', text: 'Failed to download file. Please try again.' });
     } finally {
       setIsDownloading(false);
     }
@@ -55,7 +56,7 @@ const DownloadButton = ({
       <CustomTooltip text="Download" side="top">
         <button
           type="button"
-          className="inline-flex cursor-pointer h-8 w-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] hover:bg-[#f1f5f9]"
+          className="inline-flex cursor-pointer h-8 w-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white dark:bg-card text-[#64748b] hover:bg-[#f1f5f9] dark:hover:bg-muted"
           onClick={() => {
             if (!isDownloading) {
               downloadFileInBrowser(mediaUrl);

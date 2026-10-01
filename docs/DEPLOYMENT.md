@@ -138,19 +138,30 @@ same road as any other change:
    inside the checkout. `npm run build` there empties the live site while it runs.
    `deploy-release.sh` builds elsewhere and publishes into it.
 
-## Before the first deploy from `staging`
+## Where the source came from
 
-The build live on 695 today (`index-Dq52RuZ1.js`, 30 Sep 2026) was not built from this
-repository: it contains screens — People → "Add a fax line" among them — whose source is
-not on any branch here. The first `--build` will therefore be **refused** by the
-removed-chunk check, correctly. The missing source has to be brought into `develop` by
-pull request first; do not get past it with `--allow-removed-chunks`.
+The build that was live on 695 on 1 Oct 2026 (`index-Dq52RuZ1.js`) had been built from
+`/home/695-web-unified`, a directory with no git history; no branch here could rebuild it.
+That source was imported on 1 Oct 2026 (commit "Import the source of the build that is
+live on 695"). A clean build of the import was compared with the live bundle file by file:
+the same 573 assets, every script chunk identical in content. The one real difference is
+the main stylesheet, which is about 67 KB smaller: Tailwind scans the whole project
+directory, and the old directory also held other projects whose classes ended up in the
+live CSS. None of the 805 classes that dropped out is referenced by the application's code.
+
+From then on **this repository is the only source of the site**. `/home/695-web-unified`
+is not built from again.
+
+The first deploy from `staging` therefore changes three things for a visitor, and
+[TESTING-695.md](TESTING-695.md) checks each: the smaller stylesheet (H8), the pricing
+page's AI band getting its styles back (H9), and `/version.json` appearing (A4).
 
 ## Known gaps
 
 - Lint is report-only in CI (88 findings measured 18 Sep 2026; six are real).
-- CI runs the eight core regression suites; the other standalone suites under `tests/` are
-  not yet part of the gate.
+- CI runs the core regression gate (`scripts/test-core-regressions.mjs`). The standalone
+  suites under `tests/` that it does not list, and the Playwright journeys under `e2e/`,
+  are not yet part of the gate.
 - 695 has one backend. Staging is a frontend environment in front of that one API and
   database, so anything that writes — payments, number purchases — is real.
 - Third-party GitHub Actions are pinned by tag, not by commit hash.

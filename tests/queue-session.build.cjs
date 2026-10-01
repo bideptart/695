@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/queue-session.ts
 var queue_session_exports = {};
 __export(queue_session_exports, {
   QUEUE_FORWARD_TYPE: () => QUEUE_FORWARD_TYPE,
@@ -22,12 +24,18 @@ __export(queue_session_exports, {
   queueIdFromHeaders: () => queueIdFromHeaders
 });
 module.exports = __toCommonJS(queue_session_exports);
-const QUEUE_FORWARD_TYPE = "QUEUE";
-const queueIdFromHeaders = (read) => {
+var QUEUE_FORWARD_TYPE = "QUEUE";
+var queueIdFromHeaders = (read) => {
   const direct = String(read("x-queue") || "").trim();
   if (direct) return direct;
   const forwardType = String(read("x-forwardtype") || "").trim().toUpperCase();
   if (forwardType !== QUEUE_FORWARD_TYPE) return "";
   return String(read("x-forwardvalue") || "").trim();
 };
-const queueIdFromHeaderMap = (headers) => queueIdFromHeaders((name) => String(headers?.[name] ?? ""));
+var queueIdFromHeaderMap = (headers) => queueIdFromHeaders((name) => String(headers?.[name] ?? ""));
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  QUEUE_FORWARD_TYPE,
+  queueIdFromHeaderMap,
+  queueIdFromHeaders
+});

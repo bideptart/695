@@ -48,7 +48,7 @@ const LiveInteractionsTab = () => {
   );
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <PerfStatCard label="Total live calls" value={String(activeCalls.length)} />
         <PerfStatCard

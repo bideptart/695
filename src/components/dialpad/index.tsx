@@ -10,7 +10,7 @@ import {
   isGroupCallerIdOption,
 } from '@/hooks/use-group-caller-id-options';
 import { isCompanyCallerIdOption } from '@/hooks/use-company-caller-id-options';
-import { AppWindow as AppWindowIcon, Minus, Tablet, X } from 'lucide-react';
+import { AppWindow as AppWindowIcon, Minus, Settings, Tablet, X } from 'lucide-react';
 import DialpadGuideModal from './components/dialpad-guide-modal';
 import DialpadMaxiSidePanel, { type DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
 import DialpadCampaignIdleWorkspace from './components/dialpad-campaign-idle-workspace';
@@ -21,17 +21,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-display';
-import { autoAnswerDelayMs } from '@/lib/campaign-timers';
+import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
+import DialpadAudioSettings from './components/dialpad-audio-settings';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadRenderMode = 'route' | 'overlay';
-/* Predictive auto-answer used to wait a fixed 3 s while the wizard collected,
-   saved and displayed "Answer after (seconds)" - a control with no consumer,
-   and two different answers to "when does my phone pick up". The campaign's
-   own number is read below; the old constant survives as the fallback inside
-   autoAnswerDelayMs (src/lib/campaign-timers.ts). */
+/* A campaign leg whose agent's phone answers by itself answers AT ONCE.
+   It used to wait the campaign's "Answer after (seconds)" (2 s by default),
+   which on the switch's own measurement of 15 Sep 2026 was 2.0 s of the
+   3.80 s median between the agent's phone ringing and it picking up - all of
+   it silence for a customer who had already said hello. The stored number is
+   now the window, not the delay: autoAnswerPlan (src/lib/campaign-timers.ts). */
 
 type DialpadProps = {
   mode?: DialpadRenderMode;
@@ -139,6 +141,7 @@ const Dialpad = ({
   const [selectedCallerId, setSelectedCallerId] = useState<CallerIdOption>(defaultCallerIdOption);
   const [isCallerIdOpen, setIsCallerIdOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [isAudioSettingsOpen, setIsAudioSettingsOpen] = useState(false);
   const [dialpadScreen, setDialpadScreen] = useState<DialpadScreenState>('idle');
   const [localMaxiTabOverride, setLocalMaxiTabOverride] = useState<DialpadMaxiTab | null>(null);
   const [, setActiveMaxiTab] = useState<DialpadMaxiTab>('call-history');
@@ -205,9 +208,17 @@ const Dialpad = ({
   const isMuted = Boolean(activeSession?.isMuted);
   const isSpeakerOn = activeSession?.isSpeakerOn ?? true;
   const hasAnySession = allSessions.length > 0;
-  const routeModeSizeSwitcher =
-    hasAnySession && !isMaxiRestrictedForActiveSession && !isMiniOnlyForActiveSession ? (
-      <div className="inline-flex items-center gap-1 rounded-xl border border-[#e3eaf8] bg-[linear-gradient(180deg,#fdfefe_0%,#f6f9ff_100%)] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
+  const routeModeSizeSwitcher = (
+    <div className="flex w-full items-center justify-between gap-2">
+      <button
+        type="button"
+        onClick={() => setIsAudioSettingsOpen(true)}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e3eaf8] bg-white px-2.5 text-[11px] font-semibold text-[#36557f] transition hover:bg-[#edf3ff] hover:text-primary"
+      >
+        <Settings className="h-3.5 w-3.5" /> Audio & network
+      </button>
+      {hasAnySession && !isMaxiRestrictedForActiveSession && !isMiniOnlyForActiveSession ? (
+        <div className="inline-flex items-center gap-1 rounded-xl border border-[#e3eaf8] bg-[linear-gradient(180deg,#fdfefe_0%,#f6f9ff_100%)] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
         <button
           type="button"
           onClick={() => setRouteModalSizeOverride('maxi')}
@@ -236,8 +247,10 @@ const Dialpad = ({
         >
           <Tablet className="h-3.5 w-3.5" />
         </button>
-      </div>
-    ) : null;
+        </div>
+      ) : null}
+    </div>
+  );
   const previousSessionCountRef = useRef(allSessions.length);
   const hasInitializedRouteSessionStatusesRef = useRef(false);
   const previousRouteSessionStatusesRef = useRef<Record<string, string>>({});
@@ -526,20 +539,26 @@ const Dialpad = ({
     const autoAnswerFromHeader = parseBooleanFlag(
       getHeaderFirstValue(ringingSession?.headers, 'x-autoanswer'),
     );
-    const autoAnswerFromCampaign = parseBooleanFlag(
-      autoAnsweringSetting?.enabled ?? autoAnsweringSetting?.enable,
-    );
-    const isAutoAnswerEnabled = autoAnswerFromHeader ?? autoAnswerFromCampaign ?? false;
-    /* The campaign's own number, not a constant: the wizard collected it, the
-       server stored it, and nothing read it. */
-    const autoAnswerDelay = autoAnswerDelayMs(autoAnsweringSetting);
+    /* No delay: the customer said hello before this leg was even created, so
+       every millisecond here is silence on their end. The stored "answer
+       after" number is the window instead - past it the call is left for the
+       agent to take by hand. See autoAnswerPlan. */
+    const plan = autoAnswerPlan({
+      fromHeader: autoAnswerFromHeader,
+      windowSecondsFromHeader: getHeaderFirstValue(
+        ringingSession?.headers,
+        'x-autoanswertimeout',
+      ),
+      autoAnswering: autoAnsweringSetting,
+      ringingForMs: ringingSession?.startedAt ? Date.now() - ringingSession.startedAt : undefined,
+    });
 
     if (autoAnswerTimeoutRef.current) {
       clearTimeout(autoAnswerTimeoutRef.current);
       autoAnswerTimeoutRef.current = null;
     }
 
-    if (!sessionId || !isAutoAnswerEnabled) return;
+    if (!sessionId || !plan.enabled) return;
     if (autoAnsweredSessionIdRef.current === sessionId) return;
 
     autoAnswerTimeoutRef.current = setTimeout(() => {
@@ -552,7 +571,7 @@ const Dialpad = ({
          auto-answer without it leaves out. */
       playZipTone();
       handleAcceptIncomingCall(sessionId);
-    }, autoAnswerDelay);
+    }, plan.delayMs);
 
     return () => {
       if (autoAnswerTimeoutRef.current) {
@@ -793,11 +812,21 @@ const Dialpad = ({
 
             <button
               type="button"
+              onClick={() => setIsAudioSettingsOpen(true)}
+              aria-label="Phone audio and network settings"
+              title="Audio & network"
+              className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#2f4d75] transition hover:bg-[#edf3ff] hover:text-primary"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={handleCloseDialpadFromHeader}
               aria-label="Close dialpad"
               title="Close"
               className={cn(
-                'ml-auto inline-flex items-center justify-center rounded-lg text-[#2f4d75] transition hover:bg-[#edf3ff] hover:text-primary',
+                'inline-flex items-center justify-center rounded-lg text-[#2f4d75] transition hover:bg-[#edf3ff] hover:text-primary',
                 /* Filling the screen, the way out has to be obvious - a 32px
                    icon in an empty corner reads as decoration. */
                 isFullPageCampaign
@@ -1037,6 +1066,7 @@ const Dialpad = ({
       )}
 
       <DialpadGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+      <DialpadAudioSettings open={isAudioSettingsOpen} onOpenChange={setIsAudioSettingsOpen} />
     </>
   );
 };

@@ -14,7 +14,6 @@ import MeetingMembersModal from '../meeting-members-modal';
 import { Button } from '@/components/ui/button';
 import MeetingInfo from '../meeting-info-modal';
 import { CircleX, Clock4Icon, InfoIcon } from 'lucide-react';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 import NotFound from '@/assets/images/not-found-img.svg';
 import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -208,10 +207,7 @@ const OngoingMeetings = () => {
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="vm-section-head flex justify-between items-center">
             <h4 className="vm-section-title text-gray-900 font-semibold text-lg flex items-center gap-1">
-              Ongoing Meetings{' '}
-              <CustomTooltip text="Meetings that are happening right now." side="top">
-                <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
-              </CustomTooltip>
+              Ongoing Meetings <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
             </h4>
             <Button
               variant="outline"

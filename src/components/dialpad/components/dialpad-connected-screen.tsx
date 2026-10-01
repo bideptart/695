@@ -20,11 +20,16 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { DialpadMaxiTab } from './dialpad-maxi-side-panel';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import DialpadAddUserList from './dialpad-add-user-list';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+/* The console's add-a-person screen, lent to this overlay so Add behaves the
+   same on every page as it does on /phone. Lazy, so its stylesheet is fetched
+   the first time Add is pressed rather than on every page the overlay sits on. */
+const AddParticipantEmbed = lazy(() => import('@/pages/phone/console/add-participant-embed'));
 import DialpadConferenceMembersList from './dialpad-conference-members-list';
 import DialpadDTMFPanel from './dialpad-dtmf-panel';
 import DialpadMergeList from './dialpad-merge-list';
+import DialpadCallsInProgress from './dialpad-calls-in-progress';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import DialpadTransferList from './dialpad-transfer-list';
 import { useUser } from '@/hooks/use-user';
@@ -62,7 +67,6 @@ type SentimentScores = {
   negative: number;
 };
 
-type AddUserPanelMode = 'conference' | 'pre-conference';
 
 const parseHeaderBoolean = (rawValue: unknown): boolean => {
   const normalizedValue = String(rawValue || '')
@@ -160,18 +164,18 @@ const DialpadConnectedScreen = ({
   const [activePanel, setActivePanel] = useState<
     'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | null
   >(null);
-  const [addUserPanelMode, setAddUserPanelMode] = useState<AddUserPanelMode | null>(null);
   const [recordingOverrideBySession, setRecordingOverrideBySession] = useState<
     Record<string, boolean>
   >({});
 
   const closeActivePanel = useCallback(() => {
     setActivePanel(null);
-    setAddUserPanelMode(null);
   }, []);
 
-  const openAddUserPanel = useCallback((mode: AddUserPanelMode) => {
-    setAddUserPanelMode(mode);
+  /* Add Call and Add User both land here. The screen that opens works out for
+     itself whether the call is already a conference, so the old
+     'conference' | 'pre-conference' mode no longer travels with the click. */
+  const openAddUserPanel = useCallback(() => {
     setActivePanel('add-user');
   }, []);
 
@@ -416,15 +420,13 @@ const DialpadConnectedScreen = ({
           />
         </div>
       ) : activePanel === 'add-user' ? (
-        <div className="min-h-0 flex-1 overflow-hidden pr-1">
-          <DialpadAddUserList
-            session={sessionForStatus}
-            mode={
-              addUserPanelMode ||
-              (sessionForStatus?.conferenceData ? 'conference' : 'pre-conference')
-            }
-            onBack={closeActivePanel}
-          />
+        <div className="min-h-0 flex-1 overflow-auto pr-1">
+          {/* The screen works out for itself whether this is already a
+              conference, so the old pre-conference / conference mode is no
+              longer passed. */}
+          <Suspense fallback={<div className="p-3 text-xs text-[#6b7891]">Loading…</div>}>
+            <AddParticipantEmbed session={sessionForStatus} onClose={closeActivePanel} />
+          </Suspense>
         </div>
       ) : activePanel === 'merge' ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
@@ -447,6 +449,16 @@ const DialpadConnectedScreen = ({
         </div>
       ) : (
         <div className="w-full min-h-0 flex-1 flex flex-col">
+          {/* Both calls on screen, with swap, hang-up-one and merge on the row
+              itself (20 Sep 2026). The small phone gets the same rows as the
+              full console so the two look like one product. */}
+          <div className="px-0.5 sm:px-2 md:px-3">
+            <DialpadCallsInProgress
+              session={sessionForStatus}
+              compact
+              onOpenConferenceMembers={() => setActivePanel('conference-members')}
+            />
+          </div>
           <div className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
             {!isConferenceSession ? (
               <ConnectedAction
@@ -483,7 +495,7 @@ const DialpadConnectedScreen = ({
                 active={false}
                 className={isCampaignOrQueueCall ? 'hidden' : ''}
                 disabled={!isSessionConnected || shouldLockConnectedActions}
-                onClick={() => openAddUserPanel('conference')}
+                onClick={() => openAddUserPanel()}
                 icon={<UserPlus className="h-5 w-5" />}
               />
             ) : (
@@ -501,7 +513,7 @@ const DialpadConnectedScreen = ({
                   active={false}
                   className={isCampaignOrQueueCall || shouldShowMergeAction ? 'hidden' : ''}
                   disabled={!isSessionConnected || shouldLockConnectedActions}
-                  onClick={() => openAddUserPanel('pre-conference')}
+                  onClick={() => openAddUserPanel()}
                   icon={<UserPlus className="h-5 w-5" />}
                 />
               </>

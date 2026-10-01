@@ -21,7 +21,7 @@ const person = (ext, first, last) => ({
   extension: ext,
   first_name: first,
   last_name: last,
-  email: `${first}@ucaas.co.in`.toLowerCase(),
+  email: `${first}@example.com`.toLowerCase(),
   uuid: 'u-' + ext,
   role: 'AGENT',
 });

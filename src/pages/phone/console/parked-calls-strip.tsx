@@ -81,9 +81,17 @@ interface Props {
   /** the viewer's own extension: their own held calls are already on their stage */
   ownExtension?: string;
   onTaken?: (ok: boolean, error?: string) => void;
+  /** Fresh switch rows let the stage confirm a fire-and-forget Park request. */
+  onRowsChange?: (rows: ParkedCall[]) => void;
 }
 
-const ParkedCallsStrip = ({ socketEventsManager, onPickup, ownExtension = '', onTaken }: Props) => {
+const ParkedCallsStrip = ({
+  socketEventsManager,
+  onPickup,
+  ownExtension = '',
+  onTaken,
+  onRowsChange,
+}: Props) => {
   const [rows, setRows] = useState<ParkedCall[]>([]);
   const [held, setHeld] = useState<HeldCall[]>([]);
   const [taking, setTaking] = useState<string | null>(null);
@@ -95,7 +103,10 @@ const ParkedCallsStrip = ({ socketEventsManager, onPickup, ownExtension = '', on
     const ask = () => {
       try {
         socketEventsManager.emit('park-lots', { data: {} }, (resp: any) => {
-          if (alive) setRows(parkedRowsFrom(resp));
+          if (!alive) return;
+          const nextRows = parkedRowsFrom(resp);
+          setRows(nextRows);
+          onRowsChange?.(nextRows);
         });
         socketEventsManager.emit('held-calls', { data: {} }, (resp: any) => {
           if (alive) setHeld(heldRowsFrom(resp, ownExtension));
@@ -110,7 +121,7 @@ const ParkedCallsStrip = ({ socketEventsManager, onPickup, ownExtension = '', on
       alive = false;
       window.clearInterval(timer);
     };
-  }, [socketEventsManager, ownExtension]);
+  }, [socketEventsManager, ownExtension, onRowsChange]);
 
   /* Wait times tick locally between polls so they read as live. */
   useEffect(() => {

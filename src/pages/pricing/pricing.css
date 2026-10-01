@@ -146,6 +146,17 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   font-size: 14px;
   line-height: 1.5;
 }
+/* The second line a quoted category gets, saying what replaces a price.
+   Quieter than the blurb above it and narrow enough to read as one sentence
+   rather than a banner. */
+.pp-productnote {
+  margin: 0;
+  max-width: 62ch;
+  text-align: center;
+  color: var(--pp-ink-3);
+  font-size: 13px;
+  line-height: 1.55;
+}
 
 /* --- billing switch ----------------------------------------------------
    The same control at a smaller scale, and the only dark fill on the band, so
@@ -232,6 +243,12 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
 }
 @media (min-width: 1200px) {
   .pp-grid { grid-template-columns: repeat(var(--pp-cols-lg, 4), minmax(0, 1fr)); gap: 20px; }
+}
+/* A category with one card - which is what a quoted AI agent line is - keeps
+   that card the width of a card. Left alone the single column takes the whole
+   page and the "Let's talk" panel ends up a metre wide. */
+@media (min-width: 720px) {
+  .pp-grid--solo { max-width: 400px; margin-inline: auto; }
 }
 
 .pp-card {
@@ -471,6 +488,26 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
 .pp-colname { display: block; color: var(--pp-ink); font-size: 17px; font-weight: 700; }
 .pp-coltier { display: block; margin-bottom: 4px; color: var(--pp-accent-ink); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .pp-colprice { display: block; margin-top: 4px; color: var(--pp-ink-2); font-size: 12px; font-weight: 400; line-height: 1.45; }
+/* The quoted column: no price to print, so the head carries the action that
+   takes its place. Sized to sit inside the 250px-ish column without widening
+   the table - the row of ticks below it must stay the thing that lines up. */
+.pp-colcta {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--pp-accent);
+  border-radius: 999px;
+  background: none;
+  color: var(--pp-accent-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pp-colcta:hover { background: var(--pp-accent-wash); }
+.pp-colcta:focus-visible { outline: 2px solid var(--pp-accent); outline-offset: 2px; }
 
 .pp-grouprow th {
   position: sticky;
@@ -554,31 +591,18 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   text-transform: none;
 }
 .pp-groupmark {
-  position: relative;
   flex: none;
-  width: 26px;
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: var(--pp-accent);
-}
-/* Drawn rather than typed: a glyph plus and minus never share a centre, and
-   the bar that rotates away gives the open and shut states one movement. */
-.pp-groupmark::before,
-.pp-groupmark::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 11px;
-  height: 2px;
-  border-radius: 2px;
-  background: #ffffff;
-  transform: translate(-50%, -50%);
-}
-.pp-groupmark::after { transform: translate(-50%, -50%) rotate(90deg); }
-.pp-groupmark[data-open='yes']::after { transform: translate(-50%, -50%) rotate(0deg); }
-@media (prefers-reduced-motion: no-preference) {
-  .pp-groupmark::after { transition: transform 180ms ease; }
+  background: var(--pp-ink);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
 }
 @media (max-width: 640px) {
   .pp-groupbtn { padding: 12px; gap: 8px; }

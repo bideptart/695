@@ -10,9 +10,8 @@ import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
 import { pickableReasons } from '@/lib/break-reasons';
 import { useAgentDayToday } from '@/hooks/use-agent-day';
 import { clockText } from '@/lib/agent-day';
-import { clock, describeDuty, describePending, dutyTone, overBy, secondsInState } from '@/lib/agent-duty';
+import { clock, describeDuty, describePending, dutyTone, isWorkingAway, overBy, secondsInState } from '@/lib/agent-duty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import InfoTip from './info-tip';
 
 /* The duty cell and the supervisor's actions on it. Duty (on duty / on break
    with a reason / off duty) is a different axis from the live status beside
@@ -25,6 +24,9 @@ const DUTY_TONE_CLASS: Record<string, string> = {
   good: 'bg-green-100 text-green-800',
   warn: 'bg-amber-100 text-amber-800',
   busy: 'bg-red-100 text-red-800',
+  /* Working away from the queues (Busy, a meeting, training) is neither a
+     rest break nor a fault, so it is neither amber nor red. */
+  work: 'bg-sky-100 text-sky-800',
   idle: 'bg-gray-100 text-gray-700',
 };
 
@@ -36,8 +38,11 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
   if (!duty) return <span className="text-xs" style={{ color: 'var(--ink-4)' }}>Not on a queue</span>;
   const reason = reasons.find((r) => r.id === duty.reason_id || r.name === duty.reason);
   const over = overBy(duty, reason?.limit_minutes ?? null, now);
-  const tone = over ? 'warn' : dutyTone(duty);
-  const pending = describePending(duty);
+  const tone = over ? 'warn' : dutyTone(duty, reason);
+  /* The pending state carries its own reason, which need not be the one the
+     person is in now - "on a break, going Busy next" is an ordinary thing. */
+  const pendingReason = reasons.find((r) => r.id === duty.pending?.reason_id || r.name === duty.pending?.reason);
+  const pending = describePending(duty, pendingReason);
   /* My own row asks duty.own (refused for an agent under the company lock);
      anybody else's asks duty.others. The same two answers the server gives. */
   const isMe = userUuid === myUuid;
@@ -52,7 +57,7 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
   };
   const chip = (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${DUTY_TONE_CLASS[tone]}`}>
-      {describeDuty(duty)}
+      {describeDuty(duty, reason)}
       {duty.since ? <span className="tabular-nums font-normal opacity-80">{clock(secondsInState(duty, now))}</span> : null}
     </span>
   );
@@ -60,7 +65,7 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
     <div className="flex flex-col gap-0.5">
       {canAct ? (
         <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger className="text-left" aria-label="Change this person's duty">{chip}</PopoverTrigger>
+          <PopoverTrigger className="text-left" title="Change this person's duty">{chip}</PopoverTrigger>
           <PopoverContent className="w-60 p-2 flex flex-col gap-0.5 shadow-xl ring-1 ring-black/5">
             {duty.missed_too_many ? (
               <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving} onClick={() => act('ready')}>
@@ -69,12 +74,14 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
             ) : null}
             {duty.duty !== 'on_duty' ? (
               <button type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving} onClick={() => act('start')}>
-                {duty.duty === 'on_break' ? 'Back from break' : 'Set on duty'}
+                {duty.duty === 'on_break' ? (isWorkingAway(reason) ? 'Back on duty' : 'Back from break') : 'Set on duty'}
               </button>
             ) : null}
             {duty.duty !== 'off_duty' ? (
               <>
-                <span className="text-[10px] uppercase tracking-widest text-gray-500 px-2 pt-1">Break</span>
+                {/* Break, Lunch and Busy all live in this one list: every
+                    reason the person is signed in but must not be rung. */}
+                <span className="text-[10px] uppercase tracking-widest text-gray-500 px-2 pt-1">Stop taking calls</span>
                 {pickableReasons(reasons).map((r) => (
                   <button key={r.id} type="button" className="text-left text-sm px-2 py-1.5 rounded-lg hover:bg-gray-100" disabled={isSaving || (duty.duty === 'on_break' && duty.reason_id === r.id)} onClick={() => act('break', r)}>
                     {r.name}
@@ -88,9 +95,7 @@ export const DutyCell = ({ userUuid, now }: { userUuid: string; now: number }) =
           </PopoverContent>
         </Popover>
       ) : (
-        <InfoTip tip={refusal || undefined}>
-          <span aria-disabled="true">{chip}</span>
-        </InfoTip>
+        <span title={refusal || undefined} aria-disabled="true">{chip}</span>
       )}
       {!canAct && isMe && refusal ? (
         <span className="text-[11px]" style={{ color: 'var(--ink-4)' }}>{refusal}</span>
@@ -121,6 +126,9 @@ export const TodayCell = ({ row }: { row: any }) => {
     <div className="flex flex-col" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
       <span>On duty: {clockText(row.on_duty_s)}</span>
       <span>On calls: ≈{clockText(row.on_call_s)}</span>
+      {/* Wrap-up was measured on every campaign call and shown nowhere until
+          21 Sep 2026. It is half of occupancy, so it earns its own line. */}
+      <span title="After-call work on campaign calls, today so far">Wrap-up: {clockText(row.wrapup_s)}</span>
       {/* Occupancy = time on calls over time on duty. The reference products
           include wrap-up in the numerator; ours holds it only for campaign
           calls, because nothing records when a queue wrap-up started or
@@ -128,18 +136,14 @@ export const TodayCell = ({ row }: { row: any }) => {
           invented. Adherence needs a schedule we do not hold, so it is not
           shown at all. */}
       {Number(row.on_duty_s) > 0 ? (
-        <InfoTip tip="Time on calls as a share of time on duty today. A running call counts once it ends.">
-          <span>
-            Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%
-          </span>
-        </InfoTip>
-      ) : null}
-      <InfoTip tip={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks taken today.'}>
-        <span>
-          Breaks: {clockText(row.break_s)}
-          {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
+        <span title="Time on calls divided by time on duty, today so far">
+          Occupancy: ≈{Math.min(100, Math.round((100 * Number(row.on_call_s || 0)) / Number(row.on_duty_s)))}%
         </span>
-      </InfoTip>
+      ) : null}
+      <span title={breaks.map((b) => `${b.reason} ×${b.count} ${clockText(b.seconds)}`).join(', ') || 'No breaks yet'}>
+        Breaks: {clockText(row.break_s)}
+        {breaks.length ? ` (${breaks.map((b) => `${b.reason} ${clockText(b.seconds)}`).join(', ')})` : ''}
+      </span>
     </div>
   );
 };
@@ -307,7 +311,7 @@ const AgentsTab = ({
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
         {/* "Online" read as "signed in", which is a different question and a
             much larger number - somebody signed in with the tab closed counts

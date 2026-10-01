@@ -10,16 +10,12 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { CAMPAIGN_SCEHAM } from './schema';
 import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS, leadEditLock } from './consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  allNumbersList,
-  createCampaign,
-  getCallScript,
-  getCampaignDetail,
-  playPauseCampaign,
-} from '@/services/api';
+import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
-import { useGetGroupList, useGetSite } from '@/hooks/common';
+import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { dialModeAccess, planLineOf } from '@/lib/campaign-dial-tiers';
 import DispositionModal from '../../dispositions/add-edit-dispositions';
 import SettingsAndPermission from './settings-and-permission';
 import { useUser } from '@/hooks/use-user';
@@ -36,7 +32,8 @@ import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/cam
 import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 import CustomSelect from '@/components/custom/custom-select';
 import './wizard-polish.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
+
+const SCRIPT_DIAL_METHODS = ['PREDICTIVE', 'PROGRESSIVE', 'PREVIEW', 'QUEUE'];
 
 const TABS_ORDER = [
   CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
@@ -70,8 +67,15 @@ const collectFormErrorMessages = (errorNode: any): string[] => {
 const DialModeOption = ({ option, context }: any) => {
   if (context !== 'menu') return <span className="truncate">{option?.label}</span>;
   return (
-    <div className="flex flex-col gap-0.5 py-0.5">
-      <span className="text-[13px] font-medium text-gray-900">{option?.label}</span>
+    <div className={`flex flex-col gap-0.5 py-0.5${option?.locked ? ' opacity-60' : ''}`}>
+      <span className="flex items-center gap-2 text-[13px] font-medium text-gray-900">
+        {option?.label}
+        {option?.locked && (
+          <span className="rounded-full border border-gray-300 px-1.5 text-[11px] font-normal text-gray-600">
+            {option.locked}
+          </span>
+        )}
+      </span>
       <span className="text-xs font-normal text-gray-500">{option?.description}</span>
     </div>
   );
@@ -89,6 +93,28 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const { data: dataSiteList = [] } = useGetSite();
   const { data: groupList = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const [dialMethod, setDialMethod] = useState<string>();
+  /* Which modes the plan includes (src/lib/campaign-dial-tiers.ts, the rule the API
+     enforces). A new campaign offers a locked mode as a disabled option naming the
+     plan that has it; an existing campaign keeps whatever mode it was created in. */
+  const { companyPlanFeatures } = useCompanyFeatures();
+  const { data: planCatalogue = [] } = useGetPlans(!isEditMode);
+  const planUuid = (user as any)?.company_info?.plan_uuid;
+  const dialAccess = useMemo(
+    () =>
+      dialModeAccess({
+        planLine: planLineOf(planCatalogue, planUuid),
+        campaignFeature: (companyPlanFeatures as Record<string, unknown> | undefined)?.campaign,
+      }),
+    [planCatalogue, planUuid, companyPlanFeatures],
+  );
+  const dialModeOptions = useMemo(
+    () =>
+      CAMPAIGN_TYPE_LIST.map((option) => {
+        const locked = isEditMode ? null : dialAccess.lockedReason(option.value);
+        return locked ? { ...option, isDisabled: true, locked } : option;
+      }),
+    [dialAccess, isEditMode],
+  );
 
   const [schemaContext, setSchemaContext] = useState(null);
   const [modalState, setModalState] = useState<boolean>(false);
@@ -124,22 +150,20 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       getCallScript({
         page: 1,
         limit: 200,
+        /* campaign-api accepts only name, dialMethod and isTemplate as filter keys,
+           and only PREDICTIVE/PROGRESSIVE/PREVIEW/QUEUE as dialMethod values. Asking
+           it for status failed the whole request, so this dropdown was always empty.
+           INBOUND is a campaign mode, not a script mode, so it sends no filter and
+           gets every non-template script, which is what the API already defaults to. */
+        filters: SCRIPT_DIAL_METHODS.includes(dialMethod as string)
+          ? [{ key: 'dialMethod', value: dialMethod }]
+          : [],
         sort: {
           key: 'createdAt',
           desc: true,
         },
       }),
-    /* A draft is not offered: it is still being written. This used to be asked
-       of the server as `filters: [{ key: 'status' }]`, which that endpoint
-       does not accept - it only takes name, dialMethod and isTemplate - so the
-       request failed, no scripts loaded at all, and the validator's own
-       message ("filters[0].key must be one of ...") was shown as a toast. A
-       row with no status recorded is kept rather than silently dropped. */
-    select: (data) =>
-      (data?.data?.data?.result?.rows || []).filter((item: any) => {
-        const status = String(item?.status ?? '').trim().toLowerCase();
-        return !status || status === 'published';
-      }),
+    select: (data) => data?.data?.data?.result?.rows || [],
   });
   const formInstance = useForm<any>({
     /* The dates start from the browser's day only until the Hours step has
@@ -156,7 +180,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     ),
     resolver: yupResolver(CAMPAIGN_SCEHAM[activeTab]),
     mode: 'onChange',
-    context: { schemaContext },
+    context: { schemaContext: schemaContext ? { ...(schemaContext as any), __isEditMode: isEditMode } : schemaContext },
   });
   const {
     trigger,
@@ -196,10 +220,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
      date of their own. An existing campaign keeps what it saved. */
   const campaignZone = String(watch('settings.operational_hours.regional.timezone')?.value || '');
   const datesTouched = Boolean(
-    dirtyFields?.startDate ||
-    dirtyFields?.endDate ||
-    touchedFields?.startDate ||
-    touchedFields?.endDate,
+    dirtyFields?.startDate || dirtyFields?.endDate || touchedFields?.startDate || touchedFields?.endDate,
   );
   useEffect(() => {
     /* The rule itself lives in src/lib/campaign-dates.ts (followZoneDates),
@@ -212,10 +233,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       endDate: getValues('endDate'),
     });
     if (!next) return;
-    if (getValues('startDate') !== next.startDate)
-      setValue('startDate', next.startDate, { shouldValidate: true });
-    if (getValues('endDate') !== next.endDate)
-      setValue('endDate', next.endDate, { shouldValidate: true });
+    if (getValues('startDate') !== next.startDate) setValue('startDate', next.startDate, { shouldValidate: true });
+    if (getValues('endDate') !== next.endDate) setValue('endDate', next.endDate, { shouldValidate: true });
   }, [campaignZone, datesTouched, getValues, isEditMode, setValue]);
 
   const notifyValidationErrors = (fallback?: string) => {
@@ -267,10 +286,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       /* A new campaign lands on its own page, where the Start button is. */
       if (!isEditMode) {
         const newId = response?.data?.data?.result?.campaignObjId;
-        if (newId)
-          navigate('/campaign/all-campaigns/compaign-record', {
-            state: { campaignId: String(newId) },
-          });
+        if (newId) navigate('/campaign/all-campaigns/compaign-record', { state: { campaignId: String(newId) } });
       }
     },
     /* A refused save used to arrive only as a red toast in the corner, while the
@@ -343,7 +359,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       try {
         /* The same shape the resolver is given (index.tsx `context`), so a
            conditional rule reads the same values here as it does there. */
-        await schema.validate(values, { abortEarly: false, context: { schemaContext: values } });
+        await schema.validate(values, { abortEarly: false, context: { schemaContext: { ...values, __isEditMode: isEditMode } } });
       } catch (err: any) {
         const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
         inner.forEach((validationError: any) => {
@@ -424,10 +440,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         <AgentsList scriptList={scriptList} dialMethod={dialMethod} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND]: (
-        <InboundAndCallbacks
-          campaignStatus={campaignStatus}
-          inventoryNumberList={inventoryNumberList}
-        />
+        <InboundAndCallbacks campaignStatus={campaignStatus} inventoryNumberList={inventoryNumberList} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: (
         <Review dialMethod={dialMethod} groupList={groupList} isEditMode={isEditMode} />
@@ -616,11 +629,11 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 isEditMode ? 'Reading the campaign\u2026' : 'Choose how this campaign places calls'
               }
               isDisabled={isEditMode}
-              options={CAMPAIGN_TYPE_LIST}
+              options={dialModeOptions}
               FormatOptionLabel={DialModeOption}
               value={CAMPAIGN_TYPE_LIST.find((item) => item.value === dialMethod) || null}
               handleChange={(option: any) => {
-                if (!option?.value) return;
+                if (!option?.value || option?.isDisabled) return;
                 setDialMethod(option.value);
                 setValue('dialMethod', option.value);
                 setValue('script', { label: '', value: '' });
@@ -640,29 +653,15 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
             <div className="mcm-cw-banner flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <span>
-                This campaign is running, so its settings are locked. Pause it to make changes;
-                start it again when done.
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="shadow-none whitespace-nowrap"
-                disabled={isPausing}
-                onClick={() =>
-                  mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })
-                }
-              >
+              <span>This campaign is running, so its settings are locked. Pause it to make changes; start it again when done.</span>
+              <Button type="button" variant="secondary" size="sm" className="shadow-none whitespace-nowrap" disabled={isPausing} onClick={() => mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })}>
                 {isPausing ? 'Pausing…' : 'Pause and edit'}
               </Button>
             </div>
           ) : leadEditLock(campaignStatus, dialMethod).locked ? (
             /* Completed: say what it keeps rather than leaving dead
                controls unexplained. */
-            <p className="mcm-cw-status-note text-xs text-gray-500">
-              {leadEditLock(campaignStatus, dialMethod).reason}
-            </p>
+            <p className="mcm-cw-status-note text-xs text-gray-500">{leadEditLock(campaignStatus, dialMethod).reason}</p>
           ) : campaignStatus && campaignStatus !== 'NEW' ? (
             /* Paused. It used to say the number and the lead list were fixed
                for good once a campaign had started, which was both the old
@@ -707,61 +706,52 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
               onSubmit={formInstance.handleSubmit(onSubmit)}
               className="mcm-cw-form flex h-full w-full flex-col gap-4 justify-between"
             >
-              <RequiredFieldsProvider
-                schema={CAMPAIGN_SCEHAM[activeTab]}
-                context={{ schemaContext }}
-              >
-                {stepLookUp?.[activeTab]}
-                <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
+              {stepLookUp?.[activeTab]}
+              <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
+                <Button
+                  className="mcm-cw-btn mcm-cw-btn--cancel"
+                  variant={'transparent'}
+                  type="button"
+                  onClick={() => setDrawerState(false)}
+                >
+                  Cancel
+                </Button>
+                <div className="mcm-cw-footer-actions flex flex-row items-center gap-2">
                   <Button
-                    className="mcm-cw-btn mcm-cw-btn--cancel"
-                    variant={'transparent'}
+                    className="mcm-cw-btn mcm-cw-btn--back"
+                    variant={'outline'}
                     type="button"
-                    onClick={() => setDrawerState(false)}
+                    onClick={handlePrev}
+                    disabled={activeTab === TABS_ORDER[0]}
                   >
-                    Cancel
+                    Prev
                   </Button>
-                  <div className="mcm-cw-footer-actions flex flex-row items-center gap-2">
+                  {activeTab !== LAST_TAB && (
                     <Button
-                      className="mcm-cw-btn mcm-cw-btn--back"
+                      className="mcm-cw-btn mcm-cw-btn--next"
                       variant={'outline'}
                       type="button"
-                      onClick={handlePrev}
-                      disabled={activeTab === TABS_ORDER[0]}
+                      onClick={handleNext}
                     >
-                      Prev
+                      Next
                     </Button>
-                    {activeTab !== LAST_TAB && (
-                      <Button
-                        className="mcm-cw-btn mcm-cw-btn--next"
-                        variant={'outline'}
-                        type="button"
-                        onClick={handleNext}
-                      >
-                        Next
-                      </Button>
-                    )}
-                    {activeTab === LAST_TAB && (
-                      <Button
-                        className="mcm-cw-btn mcm-cw-btn--save"
-                        variant={'primary'}
-                        type="submit"
-                        disabled={isPendingAddCampaign}
-                      >
-                        {/* "Launch" promised a campaign that starts dialling and
+                  )}
+                  {activeTab === LAST_TAB && (
+                    <Button
+                      className="mcm-cw-btn mcm-cw-btn--save"
+                      variant={'primary'}
+                      type="submit"
+                      disabled={isPendingAddCampaign}
+                    >
+                      {/* "Launch" promised a campaign that starts dialling and
                           delivered a saved campaign on a page whose only
                           primary button is "Start campaign". Say what the
                           button does. */}
-                        {isPendingAddCampaign
-                          ? 'Saving...'
-                          : isEditMode
-                            ? 'Save changes'
-                            : 'Create campaign'}
-                      </Button>
-                    )}
-                  </div>
+                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Create campaign'}
+                    </Button>
+                  )}
                 </div>
-              </RequiredFieldsProvider>
+              </div>
             </form>
           </FormProvider>
         </div>

@@ -61,12 +61,17 @@ jobs:
         continue-on-error: true
         run: npx eslint .
 
-      # This proves the code compiles and bundles. It is NOT a deployable build:
-      # the runner has no env file, so the bundle has no API origin in it. The
+      # This proves the code compiles and bundles. It is NOT a deployable build.
+      # vite.config.ts refuses to build without an API origin (the guard that
+      # stops an empty bundle being shipped), and the runner has no env file, so
+      # it is given a stand-in that could never be mistaken for a real one. The
       # build that reaches a site is made by scripts/deploy-release.sh on the
-      # server, from the same commit.
+      # server, from the same commit, with the real env file.
       - name: Build
-        run: npx vite build
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-env"
+          echo 'VITE_API_BASE_URL=https://ci.invalid' > "$RUNNER_TEMP/ci-env/.env"
+          MCM_ENV_DIR="$RUNNER_TEMP/ci-env" npx vite build
 
   # A pull request may only move work one step along the line. Without this, a
   # feature branch can be opened straight against main and the only thing

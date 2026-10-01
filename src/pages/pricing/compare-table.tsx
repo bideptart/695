@@ -19,10 +19,10 @@ import {
   TALK_TO_SALES_PATH,
   plansForProduct,
   popularUuid,
-  withEnterprise,
   type Cycle,
   type PricingPlan,
   type ProductLine,
+  withEnterprise,
 } from '@/lib/pricing-cards';
 
 const Cell = ({ cell }: { cell: CompareCell }) => {
@@ -53,11 +53,9 @@ const CompareTable = ({
 }) => {
   const navigate = useNavigate();
   const [diffOnly, setDiffOnly] = useState(false);
-  /* Only the first section starts open - six open ones buried the plan
-     columns, and all six shut left the table looking empty. */
-  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const found = plansForProduct(plans || [], product);
-  /* The quoted rung is a column here too, the way the reference lays it out. */
+  /* The quoted rung is a column here too, the way the cards show it. */
   const shown = withEnterprise(found, product);
   const table = buildParity(shown, cycle, popularUuid(found), product);
   /* "Only show what differs" hides rows every plan answers the same way. */
@@ -70,9 +68,6 @@ const CompareTable = ({
     }))
     .filter((sec) => sec.rows.length);
   const rows = sections.reduce((n, sec) => n + sec.rows.length, 0);
-  /* Anchored to the real first section, not the filtered one, so ticking
-     "only show what differs" does not move which section is open. */
-  const firstKey = table.sections[0]?.key;
 
   if (!table.columns.length)
     return (
@@ -122,12 +117,25 @@ const CompareTable = ({
                   <span className="pp-colname">{col.name}</span>
                   <span className="pp-colprice">{col.priceLine}</span>
                   {col.popular && <span className="sr-only">Most popular</span>}
+                  {/* A quoted column has no price and so no "Buy now" either.
+                      The action that replaces the price belongs in the column
+                      it belongs to, not only in the corner of the table. */}
+                  {col.quoted && (
+                    <button
+                      type="button"
+                      className="pp-colcta"
+                      onClick={() => navigate(TALK_TO_SALES_PATH)}
+                    >
+                      Talk to sales
+                      <span className="sr-only"> about {col.name}</span>
+                    </button>
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           {sections.map((section) => {
-            const open = section.key in opened ? opened[section.key] : section.key === firstKey;
+            const open = !closed[section.key];
             return (
               <tbody key={section.key}>
                 <tr className="pp-grouprow">
@@ -136,13 +144,15 @@ const CompareTable = ({
                       type="button"
                       className="pp-groupbtn"
                       aria-expanded={open}
-                      onClick={() => setOpened((o) => ({ ...o, [section.key]: !open }))}
+                      onClick={() => setClosed((c) => ({ ...c, [section.key]: open }))}
                     >
                       <span className="pp-groupname">{section.title}</span>
                       <span className="pp-groupcount">
                         {section.have} of {section.total}
                       </span>
-                      <span className="pp-groupmark" data-open={open ? 'yes' : 'no'} aria-hidden="true" />
+                      <span className="pp-groupmark" aria-hidden="true">
+                        {open ? '−' : '+'}
+                      </span>
                     </button>
                   </th>
                 </tr>

@@ -14,7 +14,6 @@ import { Clock4Icon, InfoIcon, X } from 'lucide-react';
 import NotFound from '@/assets/images/not-found-img.svg';
 import { ListErrorState, getApiErrorMessage } from '../lib/list-feedback';
 import AlertConfirm from '@/components/custom/alert-confirm';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import {
   DropdownMenu,
@@ -200,10 +199,7 @@ const PastMeetings = () => {
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="vm-section-head flex justify-between items-center">
             <h4 className="vm-section-title text-gray-900 font-semibold text-lg flex items-center gap-1">
-              Past Meetings{' '}
-              <CustomTooltip text="Meetings that have already finished." side="top">
-                <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
-              </CustomTooltip>
+              Past Meetings <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
             </h4>
             <Button
               variant="outline"

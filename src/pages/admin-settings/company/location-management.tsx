@@ -41,7 +41,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Globe2,
   Loader2,
   MapPin,
   SlidersHorizontal,
@@ -68,6 +67,8 @@ import {
   type CompanyDefaultTemplate,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
+import { describeTimezoneChangeFromHeadcount } from '@/lib/location-clock';
 import { readCompanyHolidays } from '@/lib/company-holiday-import';
 import { SITE_HOURS_KEY, readSiteHours, setSiteHours, siteHoursFor, type OperationalHoursBlock } from '@/lib/site-hours';
 import LocationHoursDialog from './location-hours-dialog';
@@ -244,7 +245,11 @@ const LocationManagement = () => {
 
   /* The company opening hours and holiday list. Both live on the reserved
      company template, which is where every other company-wide rule is kept. */
-  const { data: companyDefaults } = useQuery<CompanyDefaultTemplate | null>({
+  const {
+    data: companyDefaults,
+    isLoading: companyDefaultsLoading,
+    isError: companyDefaultsFailed,
+  } = useQuery<CompanyDefaultTemplate | null>({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     queryFn: fetchCompanyDefaults,
     enabled: canView,
@@ -294,6 +299,19 @@ const LocationManagement = () => {
       setHoursFor(null);
     },
     onError: () => handleAlert({ text: 'Could not save the opening hours. Nothing was changed.', type: 'error' }),
+  });
+
+  /* Saving a location's hours is refused while the company record is still
+     loading, already saving, or - the one that loses data - failed to load.
+     Every location's hours live in ONE section keyed by site, and `setSiteHours`
+     builds the next section from `siteHours`. With the read failed that is `{}`,
+     so saving one location writes a section holding that location alone and
+     every other location's hours are gone. `only` cannot help: the section being
+     emptied is the one this screen declares. */
+  const hoursGate = companySaveGate({
+    loading: companyDefaultsLoading,
+    loadFailed: companyDefaultsFailed,
+    saving: savingSiteHours,
   });
 
   /* Two lists, both marked with where they came from so the precedence rule in
@@ -535,7 +553,7 @@ const LocationManagement = () => {
         text:
           moved === total
             ? `Timezone set on ${moved} ${moved === 1 ? 'location' : 'locations'}.`
-            : `${moved} of ${total} locations were changed. The rest were not accepted by the server and are unchanged.`,
+            : `${moved} of ${total} locations were changed. The rest were refused.`,
         type: moved === total ? 'success' : 'error',
       });
     },
@@ -600,14 +618,14 @@ const LocationManagement = () => {
         text: result.preview_only
           ? `Nothing was changed. ${failed} update${failed === 1 ? '' : 's'} require review before this command can run.`
           : failed
-          ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review the selected offices.`
-          : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}. Every change is versioned and audited.`,
+          ? `${changed} updates saved; ${failed} failed${conflicts ? ` (${conflicts} changed by another admin)` : ''}. Refresh and review.`
+          : `${changed} updates saved${unchanged ? `; ${unchanged} already matched` : ''}.`,
         type: failed ? 'error' : 'success',
       });
     },
     onError: () => {
       handleAlert({
-        text: 'The bulk office-policy command could not be completed. No successful result was reported.',
+        text: 'Could not complete the bulk update.',
         type: 'error',
       });
     },
@@ -631,7 +649,7 @@ const LocationManagement = () => {
     <AdminPage
       section="Company"
       title="Location management"
-      description="Every location your company works from, side by side — so you can compare them without opening each one."
+      description="Every location, side by side."
       actions={
         <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}>
           <Download className="h-3.5 w-3.5" />
@@ -706,51 +724,14 @@ const LocationManagement = () => {
       }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <SettingCard
-          title="What this table is telling you"
-          description="Two of these columns are worked out rather than stored, so it is worth knowing where the numbers come from."
-          icon={<Globe2 className="h-4 w-4" />}
-          note={
-            <>
-              &ldquo;Right now&rdquo; uses a location&rsquo;s own opening hours when it has them
-              (the Hours column), otherwise your company opening hours (
-              {describeWeeklyHours(companyHours)}), plus your company holidays, all read on that
-              location&rsquo;s own clock. A call to a number at a closed location is sent where that
-              number, queue or menu sends closed-hours calls once the router update is live.
-            </>
-          }
-        >
-          <SettingRow
-            label="Right now"
-            description="Your company opening hours and holidays, judged on the location's timezone rather than yours. A location with no timezone is judged on your own clock, and is flagged as incomplete below."
-            control={
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
-                <Clock className="h-3.5 w-3.5 text-gray-400" />
-                {describeWeeklyHours(companyHours)}
-              </span>
-            }
-          />
-          <SettingRow
-            label="To complete"
-            description="Address, city, country and timezone are what a location needs before people and numbers can safely be put in it. Filter to “Needs attention” to see only the locations missing something."
-            control={
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700">
-                <AlertTriangle className="h-3.5 w-3.5 text-gray-400" />
-                {attentionCount} of {rows.length}
-              </span>
-            }
-          />
-        </SettingCard>
-
         {canEdit ? (
           <SettingCard
             title="Change several locations at once"
-            description="Tick the locations in the table, then set the one thing that changes behaviour for everybody there."
+            description="Tick locations in the table, then apply a change."
             icon={<Clock className="h-4 w-4" />}
           >
             <SettingRow
               label="Timezone"
-              description="Assigning somebody to a location fills in their working-hours timezone from it, so a branch with no timezone hands its people the account default. Only the zones belonging to the selected locations' countries are offered — picking one automatically would move a branch to the wrong clock in every country that has more than one."
             >
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[260px]">
@@ -780,10 +761,39 @@ const LocationManagement = () => {
                   </span>
                 ) : null}
               </div>
+
+              {/* WHAT THIS BUTTON WILL AND WILL NOT DO, before it is pressed.
+                *
+                * An admin moving a branch to a new zone reasonably expects that
+                * branch's people to move with it. They do not. The zone reaches
+                * a call only by having been copied onto a person at assignment,
+                * so this changes the record and nobody's working hours.
+                *
+                * Counted, not listed: the headcount already on this screen comes
+                * from one `limit: 1` request per location, and pulling four
+                * thousand people's settings to say something this screen can say
+                * without them would be the wrong trade. The wording is in
+                * `src/lib/location-clock.ts` with its own tests. */}
+              {bulkZone?.value && selectedRows.length > 0 ? (
+                <ul className="mt-3 flex flex-col gap-1.5">
+                  {selectedRows.map((row: any) => (
+                    <li
+                      key={row.uuid}
+                      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                    >
+                      {describeTimezoneChangeFromHeadcount(
+                        row?.site?.name,
+                        counts[row.uuid],
+                        bulkZone.value,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </SettingRow>
             <SettingRow
               label="Phone and AI policy"
-              description="Apply one versioned office rule to every selected location in a single command. Enabling AI also enables transcription; disabling transcription also disables AI. Company locks are never bypassed."
+              description="Enabling AI also enables transcription."
             >
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[220px]">
@@ -844,8 +854,7 @@ const LocationManagement = () => {
                   </span>
                 ) : (
                   <span className="max-w-[360px] text-xs text-gray-500">
-                    Changes apply immediately and appear in each office&rsquo;s history with one shared
-                    correlation ID.
+                    Changes apply immediately.
                   </span>
                 )}
               </div>
@@ -1022,7 +1031,13 @@ const LocationManagement = () => {
         timezone={`${hoursFor?.timezone || ''}`.trim() || undefined}
         block={hoursFor ? siteHoursFor(siteHours, `${hoursFor?.uuid || ''}`) : null}
         saving={savingSiteHours}
-        onSave={(block) => hoursFor && saveSiteHours({ uuid: `${hoursFor.uuid}`, block })}
+        onSave={(block) => {
+          if (!hoursGate.canSave) {
+            handleAlert({ text: hoursGate.reason as string, type: 'error' });
+            return;
+          }
+          if (hoursFor) saveSiteHours({ uuid: `${hoursFor.uuid}`, block });
+        }}
         onClose={() => setHoursFor(null)}
       />
 </AdminPage>

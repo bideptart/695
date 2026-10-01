@@ -1,0 +1,26 @@
+{
+  /* A measurement aid, not part of the build.
+   *
+   * `tsc -b` cannot run clean in this checkout: src/lib/pricing-cards.ts imports
+   * CURRENCY_SYMBOL and MONEY_LOCALE from src/lib/billing-money.ts, and the
+   * committed billing-money.ts declares the first without exporting it and does
+   * not have the second at all. The working copy in the shared checkout does
+   * export both; somebody is holding an uncommitted file.
+   *
+   * Until that lands there is no way to show that a new module type-checks,
+   * because the whole project build stops on those three errors. This config
+   * type-checks the three Lane B modules on their own, under the app's exact
+   * compiler options, so the claim has a command behind it:
+   *
+   *     npx tsc -p tsconfig.laneb.json --noEmit
+   *
+   * Delete this file once `npx tsc -b` exits 0.
+   */
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": { "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.laneb.tsbuildinfo" },
+  "include": [
+    "src/lib/effective-policy.ts",
+    "src/lib/location-clock.ts",
+    "src/lib/greeting-in-use.ts"
+  ]
+}

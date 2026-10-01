@@ -19,7 +19,7 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
-import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
+import { DirectoryPager, pageSlice } from './pager';
 import { usePeopleRows } from './people-rows';
 
 /**
@@ -63,7 +63,7 @@ const Locations = () => {
   const canDelete = Boolean(siteAccess?.delete);
 
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(25);
   const { data: sites = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ['siteList'],
     queryFn: () => siteList({ page: 1, limit: 1000 }),
@@ -215,12 +215,12 @@ const Locations = () => {
                       {canEdit ? (
                         <button
                           type="button"
-                          className="mcm-rowact"
+                          className="mini"
                           title={`Edit ${site?.name || 'location'}`}
                           aria-label={`Edit ${site?.name || 'location'}`}
                           onClick={() => setEditing(site)}
                         >
-                          <Ic n="sliders" size={20} />
+                          <Ic n="sliders" size={12} />
                         </button>
                       ) : null}
                       {/* The default site anchors numbers and users, so the
@@ -228,12 +228,12 @@ const Locations = () => {
                       {canDelete && site?.is_default !== '1' ? (
                         <button
                           type="button"
-                          className="mcm-rowact is-danger"
+                          className="mini"
                           title={`Delete ${site?.name || 'location'}`}
                           aria-label={`Delete ${site?.name || 'location'}`}
                           onClick={() => setDeleting(site)}
                         >
-                          <Ic n="trash" size={20} />
+                          <Ic n="trash" size={12} />
                         </button>
                       ) : null}
                     </span>

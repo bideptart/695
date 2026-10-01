@@ -18,10 +18,13 @@
  * group's members instead.
  *
  * The scope is saved on the person's own record through POST /api/person/scope/:uuid
- * and the server enforces the EFFECTIVE scope on every request that acts on a
- * person (remove, edit, change role, restore, suspend, reactivate): a request
- * outside the caller's scope is refused. Lists and reports do not filter by
- * scope yet, so an administrator still sees everybody. The card says exactly that.
+ * and the server reads the EFFECTIVE scope on every request that acts on a
+ * person (remove, edit, change role, restore, suspend, reactivate). What it
+ * does with the answer is a second, separate switch, and on 181 that switch is
+ * set to record rather than to stop anybody — so this page used to overstate
+ * its own guard. The card's sentence is `ADMIN_SCOPE_RECORDED_NOTE` in
+ * `lib/server-enforcement-truth.ts`, which carries the measurement, the date
+ * and why a flat claim in either direction would go stale silently.
  *
  * The rules — who may set a scope, what a valid one is — are in
  * `lib/admin-scope.ts`, the same rules the server applies. This file is only the
@@ -40,6 +43,7 @@ import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
+import { ADMIN_SCOPE_RECORDED_NOTE } from '@/lib/server-enforcement-truth';
 import { useUser } from '@/hooks/use-user';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { getDepartmentList, getPersonScopes, getUserList, setPersonScope, siteList } from '@/services/api';
@@ -64,8 +68,22 @@ import {
   type ScopeRow,
   type SystemRole,
 } from '@/lib/admin-scope';
+import OfficeScopeCard, {
+  type OfficeScopePerson,
+} from '@/pages/admin-settings/roles/admin-scope/office-scope-card';
+import {
+  ALL_OFFICES,
+  readOfficeScope,
+  type OfficeScope,
+  type PersonAxes,
+} from '@/lib/account-role-model';
 
 export const PERSON_SCOPES_QUERY_KEY = ['personScopes'];
+
+/* The row the server sends today, plus C3's office list. It defaults to "covers
+   nobody", so a server that has not shipped it cannot be read as having granted
+   anybody anything. */
+type OfficeAxisRow = ScopeRow & { admin_office_ids: OfficeScope };
 
 const nameOf = (person: any): string =>
   `${person?.first_name || ''} ${person?.last_name || ''}`.trim() ||
@@ -87,7 +105,7 @@ const AdminScopePage = () => {
   const { data: scopeRows = [], isLoading: scopesLoading } = useQuery({
     queryKey: PERSON_SCOPES_QUERY_KEY,
     queryFn: getPersonScopes,
-    select: (res: any): ScopeRow[] => {
+    select: (res: any): OfficeAxisRow[] => {
       const list = res?.data?.data?.result?.rows;
       return (Array.isArray(list) ? list : []).map((row: any) => ({
         uuid: String(row?.uuid || ''),
@@ -99,16 +117,29 @@ const AdminScopePage = () => {
         scope_source: row?.scope_source ?? null,
         managed_group_uuids: Array.isArray(row?.managed_group_uuids) ? row.managed_group_uuids : null,
         member_group_uuids: Array.isArray(row?.member_group_uuids) ? row.member_group_uuids : null,
+        /* C3's second axis. Absent on every live row today, and absent reads
+           as "no office", never as "every office". There is no is_admin here:
+           the flag is derived from the role, not stored beside the scope. */
+        admin_office_ids: readOfficeScope(row?.admin_office_ids ?? row?.admin_scope?.admin_office_ids),
       }));
     },
   });
 
-  const { data: people = [], isLoading: peopleLoading } = useQuery({
+  const {
+    data: people = [],
+    isLoading: peopleLoading,
+    isError: peopleFailed,
+    refetch: refetchPeople,
+  } = useQuery({
     queryKey: ['adminScopePeople'],
     queryFn: () => fetchAllPages(getUserList),
   });
 
-  const { data: sites = [] } = useQuery({
+  const {
+    data: sites = [],
+    isError: sitesFailed,
+    refetch: refetchSites,
+  } = useQuery({
     queryKey: ['adminScopeSites'],
     queryFn: () => fetchAllPages(siteList),
   });
@@ -133,7 +164,7 @@ const AdminScopePage = () => {
   );
 
   const roleByUuid = useMemo(() => {
-    const map = new Map<string, ScopeRow>();
+    const map = new Map<string, OfficeAxisRow>();
     scopeRows.forEach((row) => map.set(row.uuid, row));
     return map;
   }, [scopeRows]);
@@ -217,6 +248,49 @@ const AdminScopePage = () => {
     [scopeRows, roster, myUuid],
   );
 
+  /* C3's second axis, for the office card below. The admin flag is DERIVED from
+     the role, never sent to the server: being an administrator is a grant, and
+     grants come from the role guard. The card shows the flag and points at the
+     screen where a role is really changed. */
+  const officeAdmins: OfficeScopePerson[] = useMemo(
+    () =>
+      scopeRows
+        .filter(
+          (row) =>
+            row.system_role === 'MANAGER' ||
+            row.system_role === 'SUB-ADMIN' ||
+            row.system_role === 'SUPERVISOR',
+        )
+        .map((row) => ({
+          uuid: row.uuid,
+          name: personName(row.uuid),
+          isAdmin: row.system_role === 'MANAGER' || row.system_role === 'SUB-ADMIN',
+          roleLabel: roleDisplayName(row.system_role || ''),
+          scope: row.admin_office_ids,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [scopeRows, roster],
+  );
+
+  const peopleWithNoOffice = useMemo(
+    () => roster.filter((person) => !person.locationUuid).length,
+    [roster],
+  );
+
+  /* The account owner covers every office; everybody else covers what is
+     stored, which today is nothing. */
+  const myAxes: PersonAxes = useMemo(() => {
+    const row = roleByUuid.get(myUuid);
+    const owner = row?.system_role === 'ADMIN';
+    return {
+      uuid: myUuid,
+      is_account_owner: owner,
+      is_admin: owner || row?.system_role === 'MANAGER' || row?.system_role === 'SUB-ADMIN',
+      admin_office_ids: owner ? ALL_OFFICES : (row?.admin_office_ids ?? []),
+      memberships: [],
+    };
+  }, [roleByUuid, myUuid]);
+
   const { mutate: save, isPending } = useMutation({
     mutationFn: ({ uuid, scope }: { uuid: string; scope: AdminScope }) => setPersonScope(uuid, scope),
     onSuccess: () => {
@@ -279,15 +353,12 @@ const AdminScopePage = () => {
                   ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
                   : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
               }
-              status="active"
-              note={
-                <>
-                  Enforced on the server for remove, edit, role change, restore and suspend: a
-                  request outside somebody's scope is refused. Lists and reports do not filter by
-                  scope yet, so an administrator still sees everybody. The account owner always
-                  covers the whole company.
-                </>
-              }
+              /* PE-7. This card said "a request outside somebody's scope is
+                 refused". On 181 the refusal switch is set to record, so it
+                 was not. The measurement, and why every sentence about it
+                 carries its date, are in lib/server-enforcement-truth.ts. */
+              status="coming-soon"
+              note={ADMIN_SCOPE_RECORDED_NOTE}
             >
               {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
                 <SettingRow
@@ -322,6 +393,23 @@ const AdminScopePage = () => {
                 />
               ))}
             </SettingCard>
+
+            <OfficeScopeCard
+              people={officeAdmins}
+              offices={directory.locations.map((location) => ({
+                uuid: location.uuid,
+                name: location.name || 'Unnamed office',
+                people: roster.filter((person) => person.locationUuid === location.uuid).length,
+              }))}
+              peopleWithNoOffice={peopleWithNoOffice}
+              me={myAxes}
+              loading={scopesLoading || peopleLoading}
+              error={peopleFailed || sitesFailed}
+              onRetry={() => {
+                refetchPeople();
+                refetchSites();
+              }}
+            />
 
             {draft && chosen ? (
               <SettingCard

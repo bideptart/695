@@ -53,7 +53,7 @@ export const SCRIPT_VARIABLES: ScriptVariable[] = [
     label: "Customer's email",
     description: 'From the lead, when the list carried one.',
     availableOn: ['campaign'],
-    example: 'priya@ucaas.co.in',
+    example: 'priya@example.com',
   },
   {
     token: 'Agent.Name',
@@ -81,7 +81,7 @@ export const SCRIPT_VARIABLES: ScriptVariable[] = [
     label: "Agent's email",
     description: 'For "I will send that to you from".',
     availableOn: ['campaign', 'queue'],
-    example: 'sam@ucaas.co.in',
+    example: 'sam@example.com',
   },
   {
     token: 'Company.Name',

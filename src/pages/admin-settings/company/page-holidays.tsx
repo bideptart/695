@@ -20,7 +20,7 @@ const CompanyHolidaysPage = () => {
       <CompanyHolidays ref={list} />
       <CompanyHolidayApply />
       <div className="cs-savebar">
-        <p>Saved for your whole company. Holiday dates apply to every menu, queue and person.</p>
+        <p>Applies to the whole company.</p>
         <SectionActions>
           <Button
             type="button"

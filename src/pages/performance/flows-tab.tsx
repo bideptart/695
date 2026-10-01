@@ -91,7 +91,7 @@ const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string
   ];
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <p className="page-note">
         IVR call flows configured for this account. "Entries" counts calls routed through each
         flow's name over the selected date range — deeper per-path (which key was pressed,

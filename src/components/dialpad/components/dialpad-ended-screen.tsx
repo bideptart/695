@@ -1,5 +1,6 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -46,6 +47,8 @@ import { formatDialpadDuration } from './dialpad-call-timer';
 import { handleAlert } from '@/lib/utils';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
+import { isInsufficientInternationalCredit } from '../session-status';
+import DialpadCreditNotice from './dialpad-credit-notice';
 
 type DialpadEndedScreenProps = {
   session: DialpadSession | null;
@@ -169,8 +172,10 @@ const DialpadEndedScreen = ({
 
   const normalizedCause = (session?.cause || '').toLowerCase();
   const isRejectedCause = normalizedCause.includes('rejected');
-  const endStatus =
-    session?.status === 'ended'
+  const isCreditRefusal = isInsufficientInternationalCredit(session);
+  const endStatus = isCreditRefusal
+    ? 'No credit'
+    : session?.status === 'ended'
       ? session?.eventOriginator === 'remote'
         ? 'Remote Hung Up'
         : 'Call Ended'
@@ -185,7 +190,9 @@ const DialpadEndedScreen = ({
             ? 'Rejected'
             : 'Call Failed';
 
-  const causeLabel = session?.cause || 'No reason available';
+  const causeLabel = isCreditRefusal
+    ? 'Insufficient international credit'
+    : session?.cause || 'No reason available';
   const queueWrapupTimeSeconds = Number(
     session?.queueMetaData?.response?.settings?.wrapup_time ?? 0,
   );
@@ -489,9 +496,8 @@ const DialpadEndedScreen = ({
         try {
           const availabilityResponse = await makeCallQueueAvailable({
             campaign_uuid: normalizedCampaignId,
-            status: 'Available',
-            state: 'Waiting',
-            sip_contact: sipContact,
+            ...AUTOMATIC_AVAILABILITY_REFRESH,
+            ...sipContactField(sipContact),
           });
           console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {
@@ -544,8 +550,7 @@ const DialpadEndedScreen = ({
     try {
       await makeCallQueueAvailable({
         queue_uuid: queueId,
-        status: 'Available',
-        state: 'Waiting',
+        ...AUTOMATIC_AVAILABILITY_REFRESH,
       });
       clearAllSessions();
     } catch (error) {
@@ -1177,10 +1182,14 @@ const DialpadEndedScreen = ({
           <DialpadSessionSummaryCard session={session} statusLabel={endStatus} showTimer={false} />
         </div>
 
-        <div className="rounded-xl border border-red-100  px-2.5 py-1.5 text-[11px] font-medium text-red-600  bg-red-50  max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs flex items-center gap-2 ">
-          <PhoneOff className="h-3 w-3 max-[380px]:h-3 max-[380px]:w-3 sm:h-3.5 sm:w-3.5" />
-          {endStatus}
-        </div>
+        {isCreditRefusal ? (
+          <DialpadCreditNotice />
+        ) : (
+          <div className="rounded-xl border border-red-100  px-2.5 py-1.5 text-[11px] font-medium text-red-600  bg-red-50  max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs flex items-center gap-2 ">
+            <PhoneOff className="h-3 w-3 max-[380px]:h-3 max-[380px]:w-3 sm:h-3.5 sm:w-3.5" />
+            {endStatus}
+          </div>
+        )}
 
         <p className="mt-2.5 rounded-xl border border-[#e8edf6] bg-[#f9fbff] px-2.5 py-1.5 text-[11px] font-medium text-primary max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:mt-3 sm:px-3 sm:py-2 sm:text-xs">
           Cause: {causeLabel}
@@ -1381,6 +1390,7 @@ const DialpadEndedScreen = ({
                 {isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
+                    onCancel={() => setIsScheduleCallbackOpen(false)}
                     isLoading={isScheduling}
                     zone={callbackTimeZone}
                     requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}
@@ -1440,6 +1450,7 @@ const DialpadEndedScreen = ({
                 isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
+                    onCancel={() => setIsScheduleCallbackOpen(false)}
                     isLoading={isScheduling}
                     zone={callbackTimeZone}
                     requiredNote={pendingCallback.satisfied ? '' : pendingCallback.message}

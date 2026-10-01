@@ -20,6 +20,7 @@ import {
   writeRuleFlags,
   type RuleFlags,
 } from '@/lib/company-rule-flags';
+import { fieldForNodePath, readPolicyInstruction } from '@/lib/policy-instruction';
 
 interface DaySchedule {
   open: boolean;
@@ -133,8 +134,43 @@ const SettingPermission: FC<any> = ({ data, intro, footer, containerClass, hideN
             />
           }
         />
+        <RuleConsequence node={node} />
       </>
     );
+  };
+
+  /* WHAT THE PAIR OF SWITCHES ACTUALLY INSTRUCTS, said before Save.
+   *
+   * A LOCK DOES NOT ASSERT A VALUE. It freezes whatever is in force. "Lock it"
+   * on with "Give this to everyone" off is the combination an admin reaches for
+   * when they mean "this is not optional" — and it copies the company value
+   * onto nobody. On 181, 4,162 of 4,166 people have automatic recording off, so
+   * that pair leaves every one of them unrecorded AND unable to switch it on,
+   * while the admin believes they have turned recording on for the company.
+   *
+   * The sentence is read from the same form state the switches write, so it
+   * updates as they are moved rather than after the record is saved. The
+   * decision itself is in `src/lib/policy-instruction.ts` with its own tests;
+   * nothing here knows any field's shape. */
+  const RuleConsequence = ({ node }: { node: string }) => {
+    const settings = watch('settings');
+    const field = fieldForNodePath(node);
+    if (!field) return null;
+
+    const instruction = readPolicyInstruction(settings, field);
+
+    if (instruction.warning) {
+      return (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {instruction.warning}
+        </p>
+      );
+    }
+
+    /* No warning still gets a sentence — an admin who only ever sees text when
+       something is wrong learns to read the text as an error rather than as the
+       answer to "what did I just choose". */
+    return <p className="px-1 text-xs text-gray-500">{instruction.consequence}</p>;
   };
 
   return (

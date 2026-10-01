@@ -25,19 +25,22 @@ __export(plan_compare_exports, {
   compareRowCount: () => compareRowCount,
   flagLabel: () => flagLabel,
   flagOn: () => flagOn,
+  inheritSources: () => inheritSources,
   moduleKeys: () => moduleKeys,
   moduleLabel: () => moduleLabel,
   onlyDifferences: () => onlyDifferences,
-  tidyKey: () => tidyKey
+  tidyKey: () => tidyKey,
+  withInheritedTicks: () => withInheritedTicks
 });
 module.exports = __toCommonJS(plan_compare_exports);
 
 // src/lib/pricing-cards.ts
-var PRODUCT_ORDER = ["BUSINESS", "SUPPORT", "SELL", "AI"];
+var PRODUCT_ORDER = ["BUSINESS", "SELL", "CX", "SUPPORT", "AI"];
 var PRODUCT_SLUG = {
   BUSINESS: "business-phone",
+  CX: "support",
   SUPPORT: "contact-centre",
-  SELL: "sales-dialer",
+  SELL: "sell",
   AI: "ai-agent"
 };
 var SLUG_TO_PRODUCT = (() => {
@@ -47,6 +50,8 @@ var SLUG_TO_PRODUCT = (() => {
     out[p.toLowerCase()] = p;
   }
   out["contact-center"] = "SUPPORT";
+  out["sales-dialer"] = "SELL";
+  out["support"] = "CX";
   out["business_phone"] = "BUSINESS";
   out["sales_dialer"] = "SELL";
   out["ai_agent"] = "AI";
@@ -68,9 +73,13 @@ var priceView = (plan, cycle) => {
   if (billingModelOf(plan) === "QUOTE") return { kind: "quote", reason: "priced on a quote" };
   const monthlyCost = costFor(plan, "MONTHLY");
   const yearlyCost = costFor(plan, "YEARLY");
-  const monthly = num(monthlyCost?.original_price);
+  const monthlyList = num(monthlyCost?.original_price);
+  const monthlyDiscounted = monthlyCost?.discount_enabled ? num(monthlyCost?.discount_price) : null;
+  const monthly = monthlyDiscounted !== null && monthlyDiscounted > 0 ? monthlyDiscounted : monthlyList;
   if (monthly === null) return { kind: "quote", reason: "no monthly price on the record" };
   if (monthly < 0) return { kind: "quote", reason: "negative monthly price" };
+  if (monthlyList !== null && monthlyDiscounted !== null && monthlyDiscounted > monthlyList)
+    return { kind: "quote", reason: "discounted month above the list month" };
   const yearList = num(yearlyCost?.original_price);
   const yearDiscounted = yearlyCost?.discount_enabled ? num(yearlyCost?.discount_price) : null;
   const yearTotal = yearDiscounted !== null && yearDiscounted > 0 ? yearDiscounted : yearList;
@@ -95,7 +104,15 @@ var priceView = (plan, cycle) => {
       savePct: savePct > 0 ? savePct : null
     };
   }
-  return { kind: "priced", cycle: "MONTHLY", perMonth: monthly, perYear: null, listPerMonth: null, savePct: null };
+  const monthSavePct = monthlyList !== null && monthlyList > 0 && monthly < monthlyList ? Math.round((1 - monthly / monthlyList) * 100) : 0;
+  return {
+    kind: "priced",
+    cycle: "MONTHLY",
+    perMonth: monthly,
+    perYear: null,
+    listPerMonth: monthSavePct > 0 ? monthlyList : null,
+    savePct: monthSavePct > 0 ? monthSavePct : null
+  };
 };
 var money = (n) => Number.isInteger(n) ? `$${n.toLocaleString("en-US")}` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var tierLabel = (plan) => {
@@ -105,7 +122,9 @@ var tierLabel = (plan) => {
 var tierBadge = (plan) => {
   const t = tierLabel(plan);
   if (!t) return null;
-  return t.toLowerCase() === String(plan.plan_name || "").trim().toLowerCase() ? null : t;
+  const name = String(plan.plan_name || "").trim().toLowerCase();
+  const rung = t.toLowerCase();
+  return name === rung || name.endsWith(` ${rung}`) ? null : t;
 };
 var poolSize = (plan) => {
   if (billingModelOf(plan) !== "POOL") return null;
@@ -139,7 +158,8 @@ var compareColumns = (plans, cycle, popularUuid) => plans.map((plan) => ({
   name: plan.plan_name,
   tier: tierBadge(plan),
   priceLine: columnPriceLine(plan, cycle),
-  popular: plan.uuid === popularUuid
+  popular: plan.uuid === popularUuid,
+  quoted: billingModelOf(plan) === "QUOTE"
 }));
 var seatsCell = (plan) => {
   if (billingModelOf(plan) === "QUOTE") return text("As agreed");
@@ -160,14 +180,15 @@ var SPEC_ROWS = [
   {
     key: "pool",
     label: "Conversations included",
+    negotiable: true,
     cell: (p) => {
       const line = poolLine(p);
       return line ? text(line.replace(" a month", "")) : NONE;
     }
   },
-  { key: "minutes", label: "Calling minutes a month", cell: (p) => countCell(p.free_calls) },
-  { key: "texts", label: "Texts a month", cell: (p) => countCell(p.free_sms) },
-  { key: "numbers", label: "Phone numbers included", cell: (p) => countCell(p.did_count) },
+  { key: "minutes", label: "Calling minutes a month", negotiable: true, cell: (p) => countCell(p.free_calls) },
+  { key: "texts", label: "Texts a month", negotiable: true, cell: (p) => countCell(p.free_sms) },
+  { key: "numbers", label: "Phone numbers included", negotiable: true, cell: (p) => countCell(p.did_count) },
   {
     key: "number-types",
     label: "Number types you can buy",
@@ -181,6 +202,7 @@ var SPEC_ROWS = [
   {
     key: "storage",
     label: "Recording storage",
+    negotiable: true,
     cell: (p) => {
       const gb = num2(p.free_storage);
       return gb === null || gb <= 0 ? NONE : text(`${gb.toLocaleString("en-US")} GB`);
@@ -189,13 +211,14 @@ var SPEC_ROWS = [
   {
     key: "credit",
     label: "Calling credit to start",
+    negotiable: true,
     cell: (p) => {
       const c = num2(p.credits);
       return c === null || c <= 0 ? NONE : text(money(c));
     }
   },
-  { key: "ai-replies", label: "AI replies included", cell: (p) => countCell(p.ai_message_free_reply) },
-  { key: "ai-minutes", label: "AI voice minutes included", cell: (p) => countCell(p.ai_call_free_minutes) },
+  { key: "ai-replies", label: "AI replies included", negotiable: true, cell: (p) => countCell(p.ai_message_free_reply) },
+  { key: "ai-minutes", label: "AI voice minutes included", negotiable: true, cell: (p) => countCell(p.ai_call_free_minutes) },
   {
     key: "trial",
     label: "Free trial",
@@ -332,22 +355,37 @@ var moduleKeys = (plans) => {
   const rest = [...seen].filter((k) => !MODULE_ORDER.includes(k)).sort();
   return [...known, ...rest];
 };
+var inheritSources = (plans) => {
+  const out = [];
+  const pricedSoFar = [];
+  plans.forEach((plan, i) => {
+    const quoted = billingModelOf(plan) === "QUOTE";
+    out.push(quoted ? [...pricedSoFar] : []);
+    if (!quoted) pricedSoFar.push(i);
+  });
+  return out;
+};
+var withInheritedTicks = (cells, from) => cells.map(
+  (cell, i) => cell.kind === "none" && from[i].some((src) => cells[src].kind === "check") ? CHECK : cell
+);
 var featureGroups = (plans) => {
   const groups = [];
+  const from = inheritSources(plans);
   for (const key of moduleKeys(plans)) {
     const flags = [];
     for (const p of plans) for (const f of Object.keys(accessOf(p, key))) if (!flags.includes(f)) flags.push(f);
     const rows = [];
     if (flags.length) {
       for (const flag of flags) {
-        const cells = plans.map(
-          (p) => moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE
+        const cells = withInheritedTicks(
+          plans.map((p) => moduleShown(p, key) && flagOn(accessOf(p, key)[flag]) ? CHECK : NONE),
+          from
         );
         if (cells.some((c) => c.kind === "check"))
           rows.push({ key: `${key}.${flag}`, label: flagLabel(key, flag), cells });
       }
     } else {
-      const cells = plans.map((p) => moduleShown(p, key) ? CHECK : NONE);
+      const cells = withInheritedTicks(plans.map((p) => moduleShown(p, key) ? CHECK : NONE), from);
       if (cells.some((c) => c.kind === "check"))
         rows.push({ key: `${key}.included`, label: MODULE_ONLY_ROW[key] || moduleLabel(key), cells });
     }
@@ -358,8 +396,10 @@ var featureGroups = (plans) => {
 var specGroup = (plans) => {
   const rows = [];
   for (const spec of SPEC_ROWS) {
-    const cells = plans.map(spec.cell);
-    if (cells.some((c) => c.kind !== "none")) rows.push({ key: spec.key, label: spec.label, cells });
+    const raw = plans.map(spec.cell);
+    if (!raw.some((c) => c.kind !== "none")) continue;
+    const cells = spec.negotiable ? raw.map((c, i) => c.kind === "none" && billingModelOf(plans[i]) === "QUOTE" ? text("As agreed") : c) : raw;
+    rows.push({ key: spec.key, label: spec.label, cells });
   }
   return rows.length ? { key: "plan", label: "What's included", rows } : null;
 };
@@ -383,8 +423,10 @@ var compareRowCount = (table) => table.groups.reduce((n, g) => n + g.rows.length
   compareRowCount,
   flagLabel,
   flagOn,
+  inheritSources,
   moduleKeys,
   moduleLabel,
   onlyDifferences,
-  tidyKey
+  tidyKey,
+  withInheritedTicks
 });

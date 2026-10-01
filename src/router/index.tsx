@@ -7,6 +7,8 @@ import {
 import { JitsiContextProvider } from '@/context/jitsi-context';
 import { lazy, type ReactElement } from 'react';
 import ProtectedRoute from './protected-route';
+import LegacyRedirect from './legacy-redirect';
+import { ACCOUNT_TREE_FALLBACK, ACCOUNT_URL_TWINS } from './account-url-tree';
 import { SocketEventsProvider } from '@/context/socket-events-context';
 import { QUEUE_TYPE } from '@/pages/monitoring/constants';
 import VideoSection from '@/pages/meetings/video-section';
@@ -91,6 +93,8 @@ const CompanyDutyPolicyPage = lazy(() => import('@/pages/admin-settings/company/
 const CompanyCampaignTimersPage = lazy(() => import('@/pages/admin-settings/company/company-campaign-timers'));
 const CompanyAlertsPage = lazy(() => import('@/pages/admin-settings/company/company-alerts'));
 const CompanySecurityPage = lazy(() => import('@/pages/admin-settings/company/company-security'));
+const CompanyProfileFieldsPage = lazy(() => import('@/pages/admin-settings/company/company-profile-fields'));
+const CompanyCallerIdNamePage = lazy(() => import('@/pages/admin-settings/company/company-caller-id-name'));
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
@@ -164,6 +168,7 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
+const WhatsappTemplates = lazy(() => import('@/pages/admin-settings/whatsapp-templates'));
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
@@ -177,21 +182,6 @@ const Leads = lazy(() => import('@/pages/leads'));
 const CampaignRecord = lazy(() => import('@/pages/auto-dialer/campaign/campagin-summary'));
 const CampaignCallLogs = lazy(() => import('@/pages/auto-dialer/campaign/campaign-call-logs'));
 const Campaign = lazy(() => import('@/pages/auto-dialer/campaign'));
-const AgentRunningCampign = lazy(
-  () => import('@/pages/auto-dialer/campaign/agent-running-campaign'),
-);
-const ConfigureAiAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/configure-ai-agent'),
-);
-const BrowseTemplates = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/browse-templates-tabs'),
-);
-const AiAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/ai-chatbot-agents'),
-);
-const CreateAgent = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-agent/create-chatbot-agent'),
-);
 const CampaignLogs = lazy(() => import('@/pages/auto-dialer/campaign-logs'));
 const CampaignCompliance = lazy(() => import('@/pages/auto-dialer/compliance'));
 const DispositionLogs = lazy(() => import('@/pages/auto-dialer/disposition-logs'));
@@ -207,19 +197,6 @@ const MyCampaignListStandalone = lazy(
   () => import('@/components/running-campaign-outer/my-campaigns-list-standalone'),
 );
 const LeadContactLogs = lazy(() => import('@/pages/leads/lead-contact-logs'));
-const OngoingMeetings = lazy(() => import('@/pages/video-meetings/ongoing-meetings'));
-const KnowledgeBaseList = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/all-knowledge-base/know-base-list'),
-);
-const AllKnowledgeBase = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/all-knowledge-base'),
-);
-const AISettings = lazy(() => import('@/pages/admin-settings/knowledge-base/AI-settings'));
-const Playground = lazy(() => import('@/pages/admin-settings/knowledge-base/playground'));
-const AIDomain = lazy(() => import('@/pages/admin-settings/knowledge-base/domain'));
-const AiReceptionist = lazy(
-  () => import('@/pages/admin-settings/knowledge-base/ai-receptionist/new-ai-receptionist'),
-);
 const DLCCompaigns = lazy(() => import('@/pages/admin-settings/compliance/10DLC-compaigns'));
 const IdentitiesAndAddressesPageLayout = lazy(
   () => import('@/pages/admin-settings/numbers/identities-and-address-page-layout'),
@@ -265,9 +242,9 @@ const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
 const Authentication = lazy(() => import('@/pages/admin-settings/people/authentication'));
 const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/default-permissions'));
+const OngoingMeetings = lazy(() => import('@/pages/video-meetings/ongoing-meetings'));
 const AccessControl = lazy(() => import('@/pages/admin-settings/roles/access-control'));
 const CapabilityMatrix = lazy(() => import('@/pages/admin-settings/roles/capability-matrix'));
-const AiBotSession = lazy(() => import('@/pages/admin-settings/knowledge-base/ai-bot-session'));
 const CallHistory = lazy(() => import('@/pages/reports/call-logs/call-history'));
 const LocalCallList = lazy(() => import('@/pages/reports/call-logs/local-call-list'));
 const CallRecording = lazy(() => import('@/pages/reports/call-logs/call-recording'));
@@ -307,6 +284,36 @@ function OAuthSuccess() {
     </p>
   );
 }
+
+const AdminHubShell = lazy(() => import('@/pages/admin-settings/admin-hub-shell'));
+const Channels = lazy(() => import('@/pages/channels'));
+const AddInboxWizardShell = lazy(() => import('@/pages/channels/inboxes/wizard-shell'));
+const ChooseChannelStep = lazy(() => import('@/pages/channels/inboxes/choose-channel-step'));
+const FacebookStep = lazy(() => import('@/pages/channels/inboxes/facebook-step'));
+const InstagramStep = lazy(() => import('@/pages/channels/inboxes/instagram-step'));
+const WhatsappProviderStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-provider-step'));
+const WhatsappCloudStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-cloud-step'));
+const WhatsappInfobipStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-infobip-step'));
+const WhatsappTwilioStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-twilio-step'));
+const SmsProviderStep = lazy(() => import('@/pages/channels/inboxes/sms-provider-step'));
+const SmsNumbersStep = lazy(() => import('@/pages/channels/inboxes/sms-numbers-step'));
+const SmsTwilioStep = lazy(() => import('@/pages/channels/inboxes/sms-twilio-step'));
+const TelegramStep = lazy(() => import('@/pages/channels/inboxes/telegram-step'));
+const WebsiteStep = lazy(() => import('@/pages/channels/inboxes/website-step'));
+const EmailStep = lazy(() => import('@/pages/channels/inboxes/email-step'));
+const InboxSettingsRoute = lazy(() => import('@/pages/channels/inboxes/inbox-settings-route'));
+const CreateInboxStep = lazy(() => import('@/pages/channels/inboxes/create-inbox-step'));
+const AddAgentsStep = lazy(() => import('@/pages/channels/inboxes/add-agents-step'));
+const InboxDoneStep = lazy(() => import('@/pages/channels/inboxes/done-step'));
+
+const Teams = lazy(() => import('@/pages/teams'));
+const CreateTeam = lazy(() => import('@/pages/teams/create-team'));
+const EditTeam = lazy(() => import('@/pages/teams/edit-team'));
+const TeamMembersPage = lazy(() => import('@/pages/teams/team-members'));
+const RcsBroadcast = lazy(() => import('@/pages/admin-settings/broadcast/rcs'));
+const CascadeCampaignsPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/campaigns-page'));
+const CascadeBuilderPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/builder-page'));
+const CSATSurveyPage = lazy(() => import('@/pages/survey/CSATSurveyPage').then(m => ({ default: m.CSATSurveyPage })));
 
 export const router = createBrowserRouter([
   {
@@ -491,6 +498,61 @@ export const router = createBrowserRouter([
           />
         ),
         id: 'messenger',
+      },
+      {
+        // Channels is free on every plan - no feature/permission guard.
+        path: 'channels',
+        id: 'channels',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Channels /> },
+          {
+            // Settings for an EXISTING inbox - a sibling of the wizard below,
+            // so it renders without the wizard's step rail.
+            path: 'inboxes/:inboxId/settings/:tab?',
+            id: 'channels-inbox-settings',
+            element: <InboxSettingsRoute />,
+          },
+          {
+            // Add Inbox wizard; the shell stays mounted so the in-progress
+            // draft survives moving between steps.
+            path: 'inboxes',
+            id: 'channels-inboxes',
+            element: <AddInboxWizardShell />,
+            children: [
+              { index: true, element: <Navigate to="new" replace /> },
+              { path: 'new', id: 'inboxes-new', element: <ChooseChannelStep /> },
+              { path: 'new/facebook', id: 'inboxes-new-facebook', element: <FacebookStep /> },
+              { path: 'new/instagram', id: 'inboxes-new-instagram', element: <InstagramStep /> },
+              { path: 'new/whatsapp', id: 'inboxes-new-whatsapp', element: <WhatsappProviderStep /> },
+              { path: 'new/whatsapp/cloud', id: 'inboxes-new-whatsapp-cloud', element: <WhatsappCloudStep /> },
+              { path: 'new/whatsapp/infobip', id: 'inboxes-new-whatsapp-infobip', element: <WhatsappInfobipStep /> },
+              { path: 'new/whatsapp/twilio', id: 'inboxes-new-whatsapp-twilio', element: <WhatsappTwilioStep /> },
+              { path: 'new/sms', id: 'inboxes-new-sms', element: <SmsProviderStep /> },
+              { path: 'new/sms/numbers', id: 'inboxes-new-sms-numbers', element: <SmsNumbersStep /> },
+              { path: 'new/sms/twilio', id: 'inboxes-new-sms-twilio', element: <SmsTwilioStep /> },
+              { path: 'new/telegram', id: 'inboxes-new-telegram', element: <TelegramStep /> },
+              { path: 'new/website', id: 'inboxes-new-website', element: <WebsiteStep /> },
+              { path: 'new/email/:provider?', id: 'inboxes-new-email', element: <EmailStep /> },
+              { path: 'new/agents', id: 'inboxes-new-agents', element: <AddAgentsStep /> },
+              // Catch-all for the rest; the static paths above are matched first.
+              { path: 'new/:channelType', id: 'inboxes-new-channel-type', element: <CreateInboxStep /> },
+              { path: ':inboxId/done', id: 'inboxes-done', element: <InboxDoneStep /> },
+            ],
+          },
+        ],
+      },
+      {
+        // Teams is inbox-api backed like Inboxes; free on every plan.
+        path: 'teams',
+        id: 'teams',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Teams /> },
+          { path: 'new', id: 'teams-new', element: <CreateTeam /> },
+          { path: ':teamId/edit', id: 'teams-edit', element: <EditTeam /> },
+          { path: ':teamId/members', id: 'teams-members', element: <TeamMembersPage /> },
+        ],
       },
       {
         path: 'agent-chat',
@@ -784,6 +846,33 @@ export const router = createBrowserRouter([
                     ),
                   },
                   {
+                    /* C12. Administrator-only: it decides what every outbound
+                       call from this company presents. The screen says plainly
+                       that the switch half is written and not installed. */
+                    path: 'caller-id-name',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyCallerIdNamePage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Caller ID name"
+                      />
+                    ),
+                  },
+                  {
+                    /* Administrator-only, matching Security next door. These
+                       definitions shape every person's record, so they are not
+                       a phone-system setting — and the values are filled in by
+                       an admin on a person, never by the person themselves. */
+                    path: 'profile-fields',
+                    element: (
+                      <ProtectedRoute
+                        element={<CompanyProfileFieldsPage />}
+                        guard={{ adminOnly: true }}
+                        sectionName="Profile fields"
+                      />
+                    ),
+                  },
+                  {
                     /* Administrator-only like Security: it shows who changed
                        what, which is nobody else's business. */
                     path: 'change-log',
@@ -927,125 +1016,270 @@ export const router = createBrowserRouter([
               { path: 'security', element: <Security /> },
             ],
           },
+          /* Captain is administrator-only: its screens edit, and captain-api does not check role. */
           {
             path: 'captain/playground',
             id: 'captain-playground',
-            element: <CaptainPlayground />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainPlayground />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/assistants',
             id: 'captain-assistants',
-            element: <CaptainAssistants />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainAssistants />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/documents',
             id: 'captain-documents',
-            element: <CaptainDocuments />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainDocuments />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/faqs',
             id: 'captain-faqs',
-            element: <CaptainFaqs />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainFaqs />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/scenarios',
             id: 'captain-scenarios',
-            element: <CaptainScenarios />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainScenarios />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions',
             id: 'captain-actions',
-            element: <CaptainActions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainActions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/actions/toolkit/:slug',
             id: 'captain-toolkit-detail',
-            element: <CaptainToolkitDetail />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolkitDetail />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/new',
             id: 'captain-tool-new',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/tools/edit',
             id: 'captain-tool-edit',
-            element: <CaptainToolWizard />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainToolWizard />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets',
             id: 'captain-widgets',
-            element: <CaptainWidgets />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgets />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/widgets/:widgetId',
             id: 'captain-widget-builder',
-            element: <CaptainWidgetBuilder />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainWidgetBuilder />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/submissions',
             id: 'captain-submissions',
-            element: <CaptainSubmissions />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSubmissions />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes',
             id: 'captain-inboxes',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations',
             id: 'captain-inbox-conversations',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/conversations/:conversationId',
             id: 'captain-inbox-conversation-detail',
-            element: <CaptainInboxConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId',
             id: 'captain-inbox-detail',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/inboxes/:inboxId/:tab',
             id: 'captain-inbox-detail-tab',
-            element: <CaptainInboxes />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainInboxes />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations',
             id: 'captain-conversations',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/conversations/:conversationId',
             id: 'captain-conversation-detail',
-            element: <CaptainConversations />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainConversations />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
           path: 'captain/settings',
             id: 'captain-settings',
-            element: <CaptainSettings />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainSettings />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/guardrails',
             id: 'captain-guardrails',
-            element: <CaptainGuardrails />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainGuardrails />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/settings/response-guidelines',
             id: 'captain-response-guidelines',
-            element: <CaptainResponseGuidelines />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainResponseGuidelines />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls',
             id: 'captain-voice-calls',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             path: 'captain/voice-calls/:inboxId',
             id: 'captain-voice-calls-detail',
-            element: <CaptainVoiceCalls />,
+            element: (
+              <ProtectedRoute
+                element={<CaptainVoiceCalls />}
+                guard={{ adminOnly: true }}
+                sectionName="Captain"
+              />
+            ),
           },
           {
             /* People, not "users/extension". An extension is a number a person
@@ -1486,151 +1720,22 @@ export const router = createBrowserRouter([
           },
 
           {
-            path: 'knowledge',
-            id: 'knowledge',
-            children: [
-              {
-                path: 'all-knowledge',
-                id: 'all-knowledge',
-                element: (
-                  <ProtectedRoute
-                    element={<KnowledgeBaseList />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.knowledge_base.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'all-knowledge-base',
-                id: 'all-knowledge-base',
-                element: (
-                  <ProtectedRoute
-                    element={<AllKnowledgeBase />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.knowledge_base.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<AiAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-settings',
-                element: (
-                  <ProtectedRoute
-                    element={<AISettings />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'playground',
-                element: (
-                  <ProtectedRoute
-                    element={<Playground />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-bot-session',
-                element: (
-                  <ProtectedRoute
-                    element={<AiBotSession />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'ai-receptionist',
-                element: (
-                  <ProtectedRoute
-                    element={<AiReceptionist />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.IS_SHOW',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'domain',
-                element: (
-                  <ProtectedRoute
-                    element={<AIDomain />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.domain.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'create-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<CreateAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-
-              {
-                path: 'browse-templates',
-                element: (
-                  <ProtectedRoute
-                    element={<BrowseTemplates />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-              {
-                path: 'configure-ai-agent',
-                element: (
-                  <ProtectedRoute
-                    element={<ConfigureAiAgent />}
-                    guard={{
-                      feature: 'ai.IS_SHOW',
-                      permission: 'ai.action.agent.view',
-                    }}
-                  />
-                ),
-              },
-            ],
-          },
-          {
             path: 'social-media-channels',
             element: (
               <ProtectedRoute
                 element={<SocialMediaChannels />}
+                guard={{
+                  feature: 'omni_channel.IS_SHOW',
+                  permission: 'omni_channel.action.view',
+                }}
+              />
+            ),
+          },
+          {
+            path: 'whatsapp-templates',
+            element: (
+              <ProtectedRoute
+                element={<WhatsappTemplates />}
                 guard={{
                   feature: 'omni_channel.IS_SHOW',
                   permission: 'omni_channel.action.view',
@@ -1652,7 +1757,11 @@ export const router = createBrowserRouter([
             path: 'billing',
             id: 'billing',
             children: [
-              { index: true, element: <BillingSummary /> },
+              {
+                /* Admin-only like every section below: it is the company's money. */
+                index: true,
+                element: <ProtectedRoute element={<BillingSummary />} guard={{ adminOnly: true }} />,
+              },
               ...BILLING_SECTIONS.map((section) => ({
                 path: section.path,
                 element: (
@@ -1729,6 +1838,36 @@ export const router = createBrowserRouter([
                   />
                 ),
               },
+            ],
+          },
+          {
+            path: 'broadcast',
+            children: [
+              {
+                // Old bookmarks; superseded by the broadcasting/* tabs below.
+                path: 'rcs',
+                element: <Navigate to="/admin-settings/broadcasting/send-sms?channel=rcs" replace />,
+              },
+              {
+                path: 'cascade',
+                children: [
+                  { index: true, element: <ProtectedRoute element={<CascadeCampaignsPage />} guard={{ adminOnly: true }} /> },
+                  { path: 'new', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                  { path: ':campaignId/edit', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                ],
+              },
+            ],
+          },
+          {
+            // Five routes on one RcsBroadcast shell; it reads its tab from the
+            // path so a refresh stays put.
+            path: 'broadcasting',
+            children: [
+              { path: 'send-sms', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'rcs-brands', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'templates', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'delivery', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'schedule', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
             ],
           },
           {
@@ -1947,55 +2086,26 @@ export const router = createBrowserRouter([
 
       {
         path: 'settings',
-        /* These screens are the same components rendered under
-           `/admin-settings/account`, which is where the navigation points and
-           where they sit inside the Admin shell. Two live URLs for one screen
-           meant Video existed only here and so had no navigation at all, and a
-           person following an old link landed outside the shell they had just
-           been in. Redirected rather than deleted: these paths are bookmarked
-           and are linked from support articles. */
+        /* The old tree. Every path here is the same screen as one under
+           `/admin-settings/account`, which is the tree the navigation, the
+           prefetcher, the global search and `ACCOUNT_PAGES` all point at, and
+           the one that renders inside the Admin shell. The table and the
+           reasoning are in `router/account-url-tree.ts`; this loop is only the
+           wiring, so a screen cannot be added to one tree and forgotten in the
+           other.
+
+           `LegacyRedirect` rather than `Navigate`: a plain Navigate to a fixed
+           string drops `?tab=…` and `#…`, and old links are exactly the ones
+           that carry them. */
         children: [
-          { index: true, element: <Navigate to="/admin-settings/account/profile" replace /> },
-          {
-            path: 'basic-info',
-            element: <Navigate to="/admin-settings/account/profile" replace />,
-          },
-          {
-            path: 'general',
-            element: <Navigate to="/admin-settings/account/preferences" replace />,
-          },
-          { path: 'video', element: <Navigate to="/admin-settings/account/video" replace /> },
-          { path: 'phone', element: <Navigate to="/admin-settings/account/phone" replace /> },
-          {
-            path: 'notification',
-            element: <Navigate to="/admin-settings/account/notifications" replace />,
-          },
-          {
-            path: 'greetings',
-            element: <Navigate to="/admin-settings/account/greetings" replace />,
-          },
-          {
-            path: 'media',
-            children: [
-              { index: true, element: <Navigate to="/admin-settings/account/media" replace /> },
-              {
-                path: 'type-greeting',
-                element: <Navigate to="/admin-settings/account/media/greetings" replace />,
-              },
-              {
-                path: 'type-prompt',
-                element: <Navigate to="/admin-settings/account/media/prompts" replace />,
-              },
-              {
-                path: 'type-voicemail',
-                element: <Navigate to="/admin-settings/account/media/voicemail" replace />,
-              },
-            ],
-          },
-          {
-            path: 'security',
-            element: <Navigate to="/admin-settings/account/security" replace />,
-          },
+          { index: true, element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
+          ...ACCOUNT_URL_TWINS.map(({ legacy, target }) => ({
+            path: legacy,
+            element: <LegacyRedirect to={target} />,
+          })),
+          /* Anything under /settings nobody listed. It used to fall through to
+             "not found", outside the shell, with no navigation to leave by. */
+          { path: '*', element: <LegacyRedirect to={ACCOUNT_TREE_FALLBACK} /> },
         ],
       },
       {
@@ -2247,10 +2357,13 @@ export const router = createBrowserRouter([
       //     },
       //   ],
       // },
+      /* /running-campaign retired 21 Sep 2026: a second agent console nothing
+         linked to. A bookmark to it lands on the live path instead of a 404. */
       {
         path: 'running-campaign',
-        element: <AgentRunningCampign />,
+        element: <Navigate to="/my-campaigns" replace />,
       },
+
       {
         path: 'my-campaigns',
         element: <MyCampaignListStandalone />,
@@ -2301,6 +2414,12 @@ export const router = createBrowserRouter([
       </SocketEventsProvider>
     ),
     id: 'video-meet',
+  },
+  {
+    // Public CSAT response page - outside the app shell on purpose.
+    path: 'survey/responses/:conversationId',
+    element: <CSATSurveyPage />,
+    id: 'csat-survey',
   },
   {
     path: '*',

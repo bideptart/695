@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import moment from 'moment';
 import { createMeeting } from '@/services/api';
-import { browserTimeZone, handleAlert } from '@/lib/utils';
+import { handleAlert } from '@/lib/utils';
 
 /**
  * Start a video call with someone, right now.
@@ -14,15 +14,20 @@ import { browserTimeZone, handleAlert } from '@/lib/utils';
  * meeting` makes — with the person added as a member so they are invited
  * rather than left to find the room.
  *
- * Timezone note: `browserTimeZone` normalises the legacy `Asia/Calcutta`
- * spelling some browsers still report, which the platform's report and
- * meeting endpoints reject outright.
+ * Timezone note: the platform rejects the legacy `Asia/Calcutta` spelling that
+ * some browsers still report, so it is normalised the way the meetings page
+ * does it.
  */
 
 export type MeetingInvitee = {
   user_uuid: string;
   name?: string;
   email?: string;
+};
+
+const browserTimezone = () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz;
 };
 
 export const useInstantMeeting = () => {
@@ -53,7 +58,7 @@ export const useInstantMeeting = () => {
         name: name || '',
         startTime: moment().format('YYYY-MM-DD HH:mm:ss'),
         allowHost: 'Y',
-        timezone: browserTimeZone(),
+        timezone: browserTimezone(),
         meetingType: 'INSTANT',
         mode: 'VIDEO',
         duration: 0,

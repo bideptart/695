@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { QRow, Triple } from './qp-utils';
 import { bandOf, belowGoal, clock, plural } from './qp-utils';
-import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * QUEUES TABLE (sheet 2): full width, last on the page. Sort chips re-order
@@ -81,21 +80,21 @@ const QueuesTable = ({
         <div className="qp-table" role="table" aria-label="Queues">
           <div className="qp-tr is-head" role="row">
             <span role="columnheader">Queue</span>
-            <InfoTip tip="Every call that reached the queue, answered or not.">
-              <span role="columnheader" className="num">Offered</span>
-            </InfoTip>
-            <InfoTip tip="Offered calls a member came on the line for.">
-              <span role="columnheader" className="num">Answered</span>
-            </InfoTip>
-            <InfoTip tip="Callers who hung up before anyone answered.">
-              <span role="columnheader" className="num">Abandoned</span>
-            </InfoTip>
-            <InfoTip tip="Hold time before someone answered. Abandoned calls are left out.">
-              <span role="columnheader" className="num">Avg wait</span>
-            </InfoTip>
-            <InfoTip tip="The share of calls answered inside the queue's own target wait.">
-              <span role="columnheader">Service level</span>
-            </InfoTip>
+            <span role="columnheader" className="num" title="Calls that reached the queue">
+              Offered
+            </span>
+            <span role="columnheader" className="num" title="Calls an agent came on the line for">
+              Answered
+            </span>
+            <span role="columnheader" className="num" title="Callers who hung up before an answer">
+              Abandoned
+            </span>
+            <span role="columnheader" className="num" title="Average wait before an answer">
+              Avg wait
+            </span>
+            <span role="columnheader" title="Share of calls answered within the queue's target seconds">
+              Service level
+            </span>
           </div>
           {visible.map((r) => {
             const tone = bandOf(r.sla);
@@ -107,7 +106,7 @@ const QueuesTable = ({
                 className="qp-tr"
                 role="row"
                 onClick={() => onOpen(r.uuid)}
-                aria-label={`Open ${r.name}`}
+                title={`Open ${r.name}`}
               >
                 <span className="qp-tname" role="cell">
                   <i

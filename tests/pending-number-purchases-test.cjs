@@ -19,6 +19,7 @@ global.window = {
 };
 
 const {
+  getPendingPurchase,
   rememberPendingPurchase,
   forgetPendingPurchase,
   viewPendingPurchases,
@@ -90,6 +91,32 @@ try { rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 }); vie
 catch { threw = true; }
 global.window.localStorage = realStorage;
 check('blocked storage never throws', threw, false);
+
+
+/* --- the regression that cost the whole feature --- */
+/* Two writes land for one number on every fax purchase: the dialog records WHO
+   it is for, then the checkout records the purchase without an assignee. When
+   the second replaced the first, `assignTo` was erased microseconds after being
+   set and the number always arrived unassigned - the exact bug that buying from
+   a person's row exists to prevent. The outcome must not depend on which write
+   lands last. */
+reset();
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true, assignTo: { uuid: 'u-1', name: 'Priya Raman' } });
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 + 40, isFax: true });
+check('a later write without an assignee does not erase one',
+  getPendingPurchase('+12125550100')?.assignTo, { uuid: 'u-1', name: 'Priya Raman' });
+check('and the earliest startedAt is kept - it is what the customer has waited since',
+  getPendingPurchase('+12125550100')?.startedAt, T0);
+
+/* The reverse order must work too, or the fix only holds for one call order. */
+reset();
+rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0, isFax: true });
+rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0 + 40, isFax: true, assignTo: { uuid: 'u-2', name: 'Umar Ansari' } });
+check('an assignee arriving in the later write is kept',
+  getPendingPurchase('+13105550199')?.assignTo?.uuid, 'u-2');
+
+check('no record for an unknown number', getPendingPurchase('+19995550000'), null);
+check('a blank lookup is null', getPendingPurchase(''), null);
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

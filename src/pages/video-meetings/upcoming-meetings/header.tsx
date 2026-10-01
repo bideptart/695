@@ -7,7 +7,7 @@ import JoinMeetingModal from './join-meeting-modal';
 import ScheduleMeeting from '../schedule-meeting';
 import SideDrawer from '@/components/custom/side-drawer';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { browserTimeZone, handleAlert } from '@/lib/utils';
+import { handleAlert } from '@/lib/utils';
 import { getApiErrorMessage } from '../lib/list-feedback';
 
 const MeetingHeader = ({ formInstance }: any) => {
@@ -35,7 +35,8 @@ const MeetingHeader = ({ formInstance }: any) => {
   });
 
   const InstantMeeting = async () => {
-    const normalizedTz = browserTimeZone();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const normalizedTz = tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz;
     const now = new Date();
     const payload = {
       name: '',

@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "npm run test:core && tsc -b && vite build",
     "test:core": "node scripts/test-core-regressions.mjs",
+    "test:e2e": "playwright test --project=mocked",
+    "test:e2e:live": "playwright test --project=live",
     "lint": "tsc -b && eslint .",
     "test": "npm run test:core && tsc -b && eslint .",
     "preview": "vite preview",
@@ -88,6 +90,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
+    "@playwright/test": "^1.55.0",
     "@types/dom-to-image": "^2.6.7",
     "@types/is-url": "^1.2.32",
     "@types/node": "^22.15.29",

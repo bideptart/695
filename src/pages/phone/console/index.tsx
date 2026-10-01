@@ -11,6 +11,7 @@ import { useCallerName } from './use-caller-name';
 import { checklistState, scoreSentiment, talkRatio, toConsoleTurns } from './copilot-adapter';
 import './console.css';
 import './console-polish.css';
+import './console-incall.css';
 
 /**
  * MCM Unified Console — phone console.
@@ -27,7 +28,7 @@ import './console-polish.css';
  */
 const PhoneConsole = () => {
   const { user } = useUser();
-  const { dialpad, session, state, secs, endWrapup } = useConsoleCall();
+  const { dialpad, session, state, secs, wrapupRemaining, endWrapup } = useConsoleCall();
 
   /* A call placed from this page did not show up in the list beside it until
      the query happened to refetch. This watches for hangup and refreshes. */
@@ -38,10 +39,11 @@ const PhoneConsole = () => {
      shows a leg from the group you just left. */
   const [selectedLeg, setSelectedLeg] = useState<any>(null);
   const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
-  // a request from the stage to open a specific panel tab (transcript for a leg)
+  // A request from the stage to open a specific panel tab. `at` makes repeat
+  // requests focus the composer even when the same tab is already selected.
   const [panelRequest, setPanelRequest] = useState<{
-    tab: 'transcript';
-    leg: any;
+    tab: 'transcript' | 'notes';
+    leg?: any;
     at: number;
   } | null>(null);
 
@@ -108,6 +110,7 @@ const PhoneConsole = () => {
           turns={spoken}
           checklist={checklist}
           onEndWrapup={endWrapup}
+          wrapupRemaining={wrapupRemaining}
           selectedCall={selectedCall}
           onBackToDialer={() => {
             setSelectedCall(null);
@@ -115,6 +118,7 @@ const PhoneConsole = () => {
           }}
           onSelectLeg={setSelectedLeg}
           onOpenTranscript={(leg) => setPanelRequest({ tab: 'transcript', leg, at: Date.now() })}
+          onOpenNotes={() => setPanelRequest({ tab: 'notes', at: Date.now() })}
         />
         <PanelColumn
           state={state}

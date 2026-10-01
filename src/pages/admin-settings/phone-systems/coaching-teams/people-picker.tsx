@@ -4,6 +4,7 @@ import { CloseIcon, SearchLine } from '@/assets/icons';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Input } from '@/components/ui/input';
 import { forwardActionType } from '@/services/api';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 /* One person on a coaching team, stored as the switch and the screens need
    it: the uuid ties back to the person, the extension is what a call carries,
@@ -33,12 +34,16 @@ export const useCompanyDirectory = () => {
   const directory = useQuery({
     queryKey: ['coachingDirectory'],
     queryFn: () =>
-      forwardActionType({ page: 1, limit: 1000, filters: [], search: '', type: 'EXTENSION' }),
+      fetchAllPages(
+        forwardActionType,
+        { filters: [], search: '', type: 'EXTENSION' },
+        { maxPages: PEOPLE_MAX_PAGES },
+      ),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
   });
   const people: DirectoryPerson[] = useMemo(
-    () => directory?.data?.data?.data?.result?.rows || [],
+    () => (directory?.data as DirectoryPerson[]) || [],
     [directory?.data],
   );
   return { people, isLoading: directory.isLoading };

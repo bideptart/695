@@ -1,6 +1,5 @@
 import type { QRow, Triple } from './qp-utils';
 import { plural } from './qp-utils';
-import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * BREAKDOWN (sheet 2): the outcome mix donut and offered-by-queue bars. Both
@@ -27,7 +26,7 @@ export const OutcomeMix = ({
       key: 'senton',
       label: 'Other outcomes',
       value: triple?.sentOn ?? 0,
-      hint: 'Offered but neither answered nor abandoned: voicemail, a callback, or still running.',
+      hint: 'Offered but neither answered nor abandoned: sent to voicemail, a callback or another destination, or still in progress.',
     },
   ];
   /* One stroked circle per segment, with a 2px gap between neighbours. */
@@ -53,8 +52,7 @@ export const OutcomeMix = ({
         </div>
       </div>
       <div className="qp-mix-body">
-        <InfoTip tip={answeredShare === null ? 'No queue calls in this range yet.' : `${answeredShare}% of the calls offered to a queue were answered.`}>
-        <div className="qp-donut">
+        <div className="qp-donut" title={answeredShare === null ? 'No queue calls yet' : `${answeredShare}% of offered calls were answered`}>
           <svg viewBox="0 0 132 132" width="132" height="132" aria-hidden="true">
             <g transform="rotate(-90 66 66)">
               <circle cx="66" cy="66" r="52" className="track" />
@@ -76,17 +74,14 @@ export const OutcomeMix = ({
             <span>Answered</span>
           </div>
         </div>
-        </InfoTip>
         <ul className="qp-mix-legend">
           {parts.map((p) => (
-            <InfoTip key={p.key} tip={p.hint}>
-            <li>
+            <li key={p.key} title={p.hint}>
               <i className={p.key} aria-hidden="true" />
               <span className="l">{p.label}</span>
               <b className="qp-mono">{hasTraffic ? p.value.toLocaleString() : '—'}</b>
               <span className="qp-mono p">{hasTraffic && offered ? `${Math.round((p.value / offered) * 100)}%` : '—'}</span>
             </li>
-            </InfoTip>
           ))}
         </ul>
       </div>
@@ -132,7 +127,7 @@ export const OfferedByQueue = ({
             const abandoned = Math.min(r.abandoned ?? 0, Math.max(0, offered - answered));
             return (
               <li key={r.uuid}>
-                <button type="button" onClick={() => onOpen(r.uuid)} aria-label={`Open ${r.name}`}>
+                <button type="button" onClick={() => onOpen(r.uuid)} title={`Open ${r.name}`}>
                   <span className="top">
                     <span className="n">{r.name}</span>
                     <b className="qp-mono">{r.offered === null ? '—' : offered.toLocaleString()}</b>

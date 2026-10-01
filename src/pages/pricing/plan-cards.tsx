@@ -12,8 +12,10 @@ import { Check } from '@/assets/icons';
 import Loader from '@/components/custom/loader';
 import {
   PRODUCT_BLURB,
-  PRODUCT_NAME,
+  PRODUCT_NOTE,
   PRODUCT_SLUG,
+  cardTitle,
+  publicTabName,
   billingModelOf,
   bullets,
   cardColumns,
@@ -23,16 +25,18 @@ import {
   money,
   plansForProduct,
   popularUuid,
-  showsPriceList,
-  withEnterprise,
   priceCadence,
   priceView,
   seatLine,
+  showsBillingSwitch,
+  showsPriceList,
+  withEnterprise,
   tierBadge,
   type Cycle,
   type PricingPlan,
   type ProductLine,
 } from '@/lib/pricing-cards';
+import { CATALOGUE_NOTE, isCatalogueOnly } from '@/lib/pricing-fallback';
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
 
 type Props = {
@@ -104,7 +108,7 @@ const ProductTabs = ({
               else if (e.key === 'End') { e.preventDefault(); jump(products[products.length - 1]); }
             }}
           >
-            {PRODUCT_NAME[p]}
+            {publicTabName(p)}
           </button>
         ))}
       </div>
@@ -186,7 +190,7 @@ const PlanCard = ({
         {popular && <span className="pp-badge">Most popular</span>}
       </div>
       <h2 className="pp-name" id={`pp-plan-${plan.uuid}`}>
-        {plan.plan_name}
+        {cardTitle(plan)}
       </h2>
       <p className="pp-desc">{plan.description || ''}</p>
       <PriceBlock plan={plan} cycle={cycle} />
@@ -237,9 +241,16 @@ const PlanCards = ({
   onCompare,
 }: Props) => {
   const priced = showsPriceList(product);
+  const catalogueOnly = isCatalogueOnly(plans, product);
   const found = plansForProduct(plans || [], product);
-  const shown = withEnterprise(found, product);
+  /* Every priced ladder ends on a quoted rung. withEnterprise adds one only
+     when the admin has not published a QUOTE plan of their own - a real
+     record always wins. It was live until 23 Sep and is back. */
+  const shown = priced ? withEnterprise(found, product) : found;
   const popular = popularUuid(found);
+  /* `pp-grid--solo` caps the width of a one-card category - which is the shape
+     a quoted AI line takes. Without it the single column is the whole page and
+     a "Let's talk" panel ends up a metre wide. */
   const cols = {
     '--pp-cols-md': String(cardColumns(shown.length, 2)),
     '--pp-cols-lg': String(cardColumns(shown.length, 4)),
@@ -257,17 +268,26 @@ const PlanCards = ({
         <div className="flex flex-col items-center gap-3">
           <ProductTabs products={products} product={product} onProduct={onProduct} />
           <p className="pp-blurb">{PRODUCT_BLURB[product]}</p>
+          {/* Only the quoted category carries one, and only because it is the
+              one tab with no price to read. */}
+          {(PRODUCT_NOTE[product] || (catalogueOnly && CATALOGUE_NOTE[product])) && (
+            <p className="pp-productnote">{PRODUCT_NOTE[product] || CATALOGUE_NOTE[product]}</p>
+          )}
         </div>
       )}
-      {priced && <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />}
+      {/* A Monthly / Annual switch above a tab whose only card says "Let's
+          talk" changes nothing on the page, so it is not drawn. */}
+      {priced && showsBillingSwitch(shown) && (
+        <BillingSwitch cycle={cycle} onCycle={onCycle} saving={maxSavingPct(found)} />
+      )}
       {priced && (
       <div id={panelId(product)} role="tabpanel" aria-labelledby={tabId(product)} tabIndex={-1}>
         {isLoading ? (
           <div className="flex justify-center py-16">
             <Loader variant="blue" />
           </div>
-        ) : found.length ? (
-          <div className="pp-grid" style={cols}>
+        ) : shown.length ? (
+          <div className={`pp-grid${shown.length === 1 ? ' pp-grid--solo' : ''}`} style={cols}>
             {shown.map((plan) => (
               <PlanCard
                 key={plan.uuid}
@@ -291,13 +311,13 @@ const PlanCards = ({
         )}
       </div>
       )}
-      {priced && (
-        <p className="pp-foot">
-          Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
-          <button type="button" className="pp-link" onClick={onCompare}>
-            Compare every feature
-          </button>
-        </p>
+      {priced && !catalogueOnly && (
+      <p className="pp-foot">
+        Prices exclude taxes and regulatory fees, added at checkout. Cancel anytime.{' '}
+        <button type="button" className="pp-link" onClick={onCompare}>
+          Compare every feature
+        </button>
+      </p>
       )}
     </section>
   );

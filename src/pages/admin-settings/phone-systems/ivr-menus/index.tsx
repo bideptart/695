@@ -17,6 +17,7 @@ import { Icon, IconName } from '@/assets/icons/icon';
 import useDebounce from '@/hooks/use-debounce';
 import { Input } from '@/components/ui/input';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import PointsHereWarning, { usePointsHere } from '@/components/mcm/points-here-warning';
 
 interface IIVR {
   name: string;
@@ -55,6 +56,12 @@ const IvrMenus: FC = () => {
   const phoneSystem = features?.plan_features?.phone_system_action;
   const hasIvrAccess = Boolean(phoneSystem?.access?.IVR);
   const ivrActions = phoneSystem?.action;
+
+  /* The delete dialog's warning is the shared one, so this screen, the
+     department screen and the contact-centre screen all say the same thing.
+     It reads the same ['numbersByLine'] query this screen already used, and
+     only once the dialog is open. */
+  const menuImpact = usePointsHere('IVR', deleteIVRMenu?.uuid, !!deleteIVRMenu);
 
   const { mutate: deleteIvrMutate, isPending: isDeletePending } = useMutation({
     mutationFn: deleteIvr,
@@ -226,6 +233,16 @@ const IvrMenus: FC = () => {
         <AlertConfirm
           {...{
             apiLoading: isDeletePending,
+            headerText: 'Delete this menu',
+            descriptionTextComp: (
+              <PointsHereWarning
+                thing="menu"
+                name={deleteIVRMenu?.name}
+                found={menuImpact.found}
+                loading={menuImpact.loading}
+                failed={menuImpact.failed}
+              />
+            ),
             onConfirm: () => {
               deleteIvrMutate({ uuid: deleteIVRMenu?.uuid });
             },

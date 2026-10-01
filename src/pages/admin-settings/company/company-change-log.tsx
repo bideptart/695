@@ -10,6 +10,8 @@ import {
   entriesForAuditLog,
   changeLogToCsv,
   filterChangeLog,
+  isRefusal,
+  outcomeLabel,
   sectionLabel,
   type AuditLogRow,
   type ChangeLogEntry,
@@ -208,9 +210,6 @@ const PropagationDashboardPanel = () => {
       <section className="rounded-xl border bg-background p-4">
         <div className="mb-3">
           <h3 className="font-semibold">Central connections</h3>
-          <p className="text-sm text-muted-foreground">
-            A fresh dispatcher heartbeat (within five minutes) shows the delivery worker is registered. An acknowledgement shows a consumer accepted a change; neither proves live call behaviour.
-          </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {data.systems.map((item) => {
@@ -235,9 +234,7 @@ const PropagationDashboardPanel = () => {
 
       <section className="rounded-xl border bg-background p-4">
         <h3 className="font-semibold">Stored name verification</h3>
-        <p className="text-sm text-muted-foreground">
-          Read-only comparison of central names and profile versions with video and campaign records. Checks up to 25 newest users per company, cached for up to one minute. This does not test a live call, company settings, PBX or billing behaviour.
-        </p>
+        <p className="text-sm text-muted-foreground">Read-only check of the 25 newest users.</p>
         {data.projection_verification?.generated_at ? <p className="mt-2 text-xs text-muted-foreground">
           {data.projection_verification.sampled_users} of {data.projection_verification.total_users} users checked · {data.projection_verification.unverified_users} outside this sample · {whenLabel(data.projection_verification.generated_at)}
         </p> : null}
@@ -257,9 +254,6 @@ const PropagationDashboardPanel = () => {
       <section className="overflow-hidden rounded-xl border bg-background">
         <div className="border-b p-4">
           <h3 className="font-semibold">Coverage map</h3>
-          <p className="text-sm text-muted-foreground">
-            “Stale / absent” means no fresh dispatcher heartbeat. Historical acknowledgements are listed below; every listed target is required.
-          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -345,11 +339,12 @@ const CompanyChangeLog = () => {
   });
   const entries = useMemo(() => [...(data?.entries ?? []), ...entriesForAuditLog(central.data?.rows ?? [])]
     .sort((a, b) => b.at.localeCompare(a.at)), [data, central.data]);
-  const auditAvailable = data?.auditAvailable ?? false;
 
   const [section, setSection] = useState('');
   const [actor, setActor] = useState('');
   const [text, setText] = useState('');
+  /* "Show me every refusal" is the question the outcome column exists for. */
+  const [outcome, setOutcome] = useState<'' | 'refusals' | 'succeeded' | 'denied' | 'rejected' | 'failed'>('');
 
   const sections = useMemo(
     () => Array.from(new Set(entries.map((entry) => entry.section))).sort(),
@@ -360,9 +355,14 @@ const CompanyChangeLog = () => {
     [entries],
   );
   const rows = useMemo(
-    () => filterChangeLog(entries, { section, actor, text }),
-    [entries, section, actor, text],
+    () => filterChangeLog(entries, { section, actor, text, outcome }),
+    [entries, section, actor, text, outcome],
   );
+
+  /* How many rows could carry an outcome at all. Until the server change is
+     deployed this is 0, and the screen says so rather than showing an empty
+     refusal list as if it meant there were none. */
+  const withOutcome = useMemo(() => entries.filter((entry) => entry.outcome !== undefined).length, [entries]);
 
   const exportCsv = () => {
     const blob = new Blob([changeLogToCsv(rows)], { type: 'text/csv;charset=utf-8' });
@@ -381,11 +381,7 @@ const CompanyChangeLog = () => {
       <SectionHeading
         icon={<History className="size-5" />}
         title="Change and propagation log"
-        description={
-          <>
-            One audit record says what changed. Delivery receipts say whether each required product actually received it. Missing integrations stay visible instead of being mistaken for success.
-          </>
-        }
+        description="What changed, and whether each product received it."
         actions={view === 'history' ? (
           <Button variant="outline" size="sm" onClick={exportCsv} disabled={!rows.length}>
             Export CSV
@@ -400,8 +396,7 @@ const CompanyChangeLog = () => {
 
       {view === 'delivery' ? <PropagationDashboardPanel /> : <>
       <div className="rounded-md border p-3 text-sm">
-        <p>Central history includes committed user profiles, company profiles and office policies, with versions and correlation IDs. A commit does not prove delivery or live-call behaviour.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Central page {centralCursors.length + 1} · {central.data?.rows.length ?? 0} events</span>
           <Button variant="outline" size="sm" disabled={!centralCursors.length || central.isFetching} onClick={() => setCentralCursors((items) => items.slice(0, -1))}>Newer central events</Button>
           <Button variant="outline" size="sm" disabled={!central.data?.next_cursor || central.isFetching} onClick={() => {
@@ -409,7 +404,6 @@ const CompanyChangeLog = () => {
           }}>Older central events</Button>
           <Button variant="outline" size="sm" disabled={isFetching || central.isFetching} onClick={() => { void refetch(); void central.refetch(); }}>Refresh history</Button>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">Each page also includes the latest 50 company-rule versions per section and 200 general audit events. CSV exports only the visible, filtered rows. Values are redacted and size-limited; this is not yet complete coverage of every application action.</p>
       </div>
       {central.isError || data?.warnings.length ? <div role="alert" className="rounded-md border p-3 text-sm text-red-600">
         Partial history — do not treat missing rows as no changes.
@@ -444,6 +438,19 @@ const CompanyChangeLog = () => {
             </option>
           ))}
         </select>
+        <select
+          className="h-9 rounded-md border bg-background px-2 text-sm"
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value as typeof outcome)}
+          aria-label="Filter by what happened"
+        >
+          <option value="">Anything that happened</option>
+          <option value="refusals">Refusals only</option>
+          <option value="denied">Refused (not allowed)</option>
+          <option value="rejected">Rejected</option>
+          <option value="failed">Failed</option>
+          <option value="succeeded">Done</option>
+        </select>
         <Input
           className="h-9 w-64"
           placeholder="Search setting, value or correlation"
@@ -455,6 +462,12 @@ const CompanyChangeLog = () => {
           {rows.length} of {entries.length} changes
         </span>
       </div>
+
+      {withOutcome === 0 ? (
+        <p className="text-xs text-amber-700">
+          No row records an outcome, so outcome filters show nothing.
+        </p>
+      ) : null}
 
       {isLoading ? (
         <Loader />
@@ -474,6 +487,7 @@ const CompanyChangeLog = () => {
                 <th className="px-3 py-2 font-medium">When</th>
                 <th className="px-3 py-2 font-medium">Section</th>
                 <th className="px-3 py-2 font-medium">Setting</th>
+                <th className="px-3 py-2 font-medium">What happened</th>
                 <th className="px-3 py-2 font-medium">Before</th>
                 <th className="px-3 py-2 font-medium">After</th>
                 <th className="px-3 py-2 font-medium">Who</th>
@@ -486,6 +500,15 @@ const CompanyChangeLog = () => {
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums">{whenLabel(entry.at)}</td>
                   <td className="px-3 py-2">{sectionLabel(entry.section)}</td>
                   <td className="px-3 py-2 font-mono text-xs">{entry.field || '—'}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    <span className={
+                      entry.outcome === undefined ? 'italic text-muted-foreground/70'
+                        : isRefusal(entry.outcome) ? 'font-medium text-red-700'
+                          : entry.outcome === 'failed' ? 'font-medium text-amber-700'
+                            : 'text-muted-foreground'
+                    }>{outcomeLabel(entry.outcome)}</span>
+                    {entry.status_code ? <span className="ml-1 text-muted-foreground/70">{entry.status_code}</span> : null}
+                  </td>
                   <td className={`max-w-[16rem] break-words px-3 py-2 ${entry.before === NOT_RECORDED ? 'italic text-muted-foreground/70' : 'text-muted-foreground'}`}>{entry.before}</td>
                   <td className="max-w-[16rem] break-words px-3 py-2">{entry.after}</td>
                   <td className="whitespace-nowrap px-3 py-2">{entry.actor}</td>
@@ -499,7 +522,7 @@ const CompanyChangeLog = () => {
               ))}
               {!rows.length ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">
                     Nothing matches these filters.
                   </td>
                 </tr>
@@ -509,12 +532,6 @@ const CompanyChangeLog = () => {
         </div>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        Configuration history combines central transactional history, company-rule versions, security decisions and the server audit trail.
-        {auditAvailable
-          ? ' Server audit rows record what was set; some older rows do not include the value they replaced.'
-          : ' General audit history is unavailable; people, number and recording-access edits may be absent.'}
-      </p>
       </>}
 
       <div className="flex justify-start border-t pt-4">

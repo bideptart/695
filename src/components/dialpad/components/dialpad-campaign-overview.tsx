@@ -5,6 +5,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import {
   getCampaignDetail,
   getDispositions,
@@ -34,6 +35,7 @@ import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { emitWithAck } from '@/lib/socket-ack';
 import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
+import { previewSkipReason, type PreviewEndReason } from '@/lib/preview-event-reason';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
 type DialpadCampaignOverviewProps = {
@@ -368,6 +370,10 @@ const DialpadCampaignOverview = ({
       name: 'preview_offered' | 'preview_skipped' | 'preview_dialled' | 'wrapup_ended',
       seconds: number,
       card?: any,
+      /* Only preview_skipped carries one: the countdown running out and a
+         person pressing Skip used to write the identical row, so no report
+         could say which of the two a day's skips were. */
+      reason?: PreviewEndReason,
     ) => {
       if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid) return;
       try {
@@ -381,6 +387,7 @@ const DialpadCampaignOverview = ({
             at: new Date().toISOString(),
             contact_id: String(card?.contactId || '').trim(),
             campaign_number_id: String(card?._id || '').trim(),
+            ...(reason ? { reason } : {}),
           },
         });
       } catch {
@@ -947,7 +954,21 @@ const DialpadCampaignOverview = ({
   useEffect(() => {
     if (!isPreviewDialMethod) return;
     const cardId = String(firstCampaignCard?._id || '').trim();
-    if (!cardId || offeredPreviewCardIdsRef.current.has(cardId)) return;
+    /* One offer per time the lead reaches the screen, not one per lead per
+       session. The set was never cleared, so a lead the countdown returned
+       and the pool handed back emitted its second skip or dial with no
+       matching offer: 511 offers against 650 endings in the first six days,
+       which made every "skipped of offered" figure wrong in the denominator.
+       The set now holds only the card currently on screen, so React re-running
+       this effect for the same card (a re-render, a changed campaign field)
+       still does not double-count, and an empty screen forgets it so the same
+       lead coming back is a new offer. */
+    if (!cardId) {
+      offeredPreviewCardIdsRef.current.clear();
+      return;
+    }
+    if (offeredPreviewCardIdsRef.current.has(cardId)) return;
+    offeredPreviewCardIdsRef.current.clear();
     offeredPreviewCardIdsRef.current.add(cardId);
     emitPreviewEvent('preview_offered', 0, firstCampaignCard);
   }, [emitPreviewEvent, firstCampaignCard, isPreviewDialMethod]);
@@ -1116,8 +1137,10 @@ const DialpadCampaignOverview = ({
         campaign_uuid: resolvedCampaignId,
         status: 'Available',
         state: 'Waiting',
-        /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
-        sip_contact: sipContact,
+        /* This tab's SIP identity: the queue rings this tab, not every tab
+           of the login. See lib/ring-contact-payload.ts for why the key is
+           omitted rather than sent empty. */
+        ...sipContactField(sipContact),
       });
       console.log('makeCallQueueAvailable response:', availabilityResponse);
     } catch (error) {
@@ -1161,7 +1184,13 @@ const DialpadCampaignOverview = ({
 
       setIsSkipLoading(true);
       lastSkipAtRef.current = Date.now();
-      if (isPreviewDialMethod) emitPreviewEvent('preview_skipped', durationSnapshot, firstCampaignCard);
+      if (isPreviewDialMethod)
+        emitPreviewEvent(
+          'preview_skipped',
+          durationSnapshot,
+          firstCampaignCard,
+          previewSkipReason(status),
+        );
       if (options?.isManual) {
         handleAlert({ text: 'Contact Skipped', type: 'success' });
       }

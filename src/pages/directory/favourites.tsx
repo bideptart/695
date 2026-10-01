@@ -8,7 +8,7 @@ import SendWhatsappMessage from '@/pages/messenger/drawers/send-whatsapp-message
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { Ic } from '@/components/mcm/icons';
 import { DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
-import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
+import { DirectoryPager, pageSlice } from './pager';
 import { usePeopleRows, type PersonRow } from './people-rows';
 import { useDirectoryFavourites } from './use-directory-favourites';
 
@@ -46,6 +46,8 @@ type FavouriteRow = {
   whatsapp: string;
   presence?: string;
   tone?: string;
+  /** How a colleague wants to be referred to. Empty for an outside contact. */
+  pronouns: string;
 };
 
 const TONE_CLASS: Record<string, string> = {
@@ -69,7 +71,7 @@ const Favourites = () => {
   const { rows: people, isLoading: peopleLoading } = usePeopleRows();
 
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(25);
   const { data: contacts = [], isPending: contactsLoading, refetch, isFetching } = useQuery({
     /* Shares the ['getContactList'] prefix, so editing a contact refreshes
        this list too. */
@@ -97,6 +99,7 @@ const Favourites = () => {
         whatsapp: '',
         presence: person.presence,
         tone: person.tone,
+        pronouns: person.pronouns,
       }));
 
     const fromContacts = (contacts as any[])
@@ -117,6 +120,9 @@ const Favourites = () => {
         whatsapp: contact?.social?.whatsapp || contact?.contact?.phone || '',
         presence: undefined,
         tone: undefined,
+        /* A contact record has no pronouns field, so there is nothing honest to
+           show. Blank rather than borrowed from anywhere. */
+        pronouns: '',
       }));
 
     return [...fromPeople, ...fromContacts];
@@ -199,7 +205,18 @@ const Favourites = () => {
                         type={row.kind === 'contact' ? 'contact' : undefined}
                         size="30"
                       />
-                      <span style={{ fontWeight: 700 }}>{row.name}</span>
+                      <span style={{ fontWeight: 700 }}>
+                        {row.name}
+                        {/* Shown only when the person set them, exactly as the
+                            People row and drawer do. Nothing is drawn for
+                            somebody who set none - an absent optional field is
+                            not a gap to fill with a dash. */}
+                        {row.pronouns ? (
+                          <span style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: 6 }}>
+                            ({row.pronouns})
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
                   </td>
                   <td>
@@ -227,7 +244,7 @@ const Favourites = () => {
                     <span className="flex items-center gap-1">
                       <button
                         type="button"
-                        className="mcm-rowact"
+                        className="mini"
                         title={`Call ${row.name}`}
                         aria-label={`Call ${row.name}`}
                         disabled={!row.dialTarget}
@@ -236,17 +253,17 @@ const Favourites = () => {
                           dial(row.dialTarget, { forceRefreshContactInfo: true })
                         }
                       >
-                        <Ic n="phone" size={20} />
+                        <Ic n="phone" size={12} />
                       </button>
                       <button
                         type="button"
-                        className="mcm-rowact"
+                        className="mini"
                         title={`Send an SMS to ${row.name}`}
                         aria-label={`Send an SMS to ${row.name}`}
                         disabled={!row.phone}
                         onClick={() => sendSms(row.phone)}
                       >
-                        <Ic n="chat" size={20} />
+                        <Ic n="chat" size={12} />
                       </button>
                       {/* WhatsApp routes off a real number, which colleagues are
                           not reachable on from here — so it is offered only for
@@ -254,7 +271,7 @@ const Favourites = () => {
                       {row.kind === 'contact' ? (
                         <button
                           type="button"
-                          className="mcm-rowact"
+                          className="mini"
                           title={
                             row.whatsapp ? `WhatsApp ${row.name}` : `${row.name} has no WhatsApp number`
                           }
@@ -262,12 +279,12 @@ const Favourites = () => {
                           disabled={!row.whatsapp}
                           onClick={() => setWhatsappTo(row.whatsapp)}
                         >
-                          <Ic n="send" size={20} />
+                          <Ic n="send" size={12} />
                         </button>
                       ) : null}
                       <button
                         type="button"
-                        className="mcm-rowact"
+                        className="mini"
                         title={`${row.name}'s activity`}
                         aria-label={`${row.name}'s activity`}
                         onClick={() =>
@@ -278,16 +295,16 @@ const Favourites = () => {
                             : navigate(`/department/extension/${row.id}`)
                         }
                       >
-                        <Ic n="clock" size={20} />
+                        <Ic n="clock" size={12} />
                       </button>
                       <button
                         type="button"
-                        className="mcm-rowact mcm-fav-on"
+                        className="mini mcm-fav-on"
                         title={`Remove ${row.name} from favourites`}
                         aria-label={`Remove ${row.name} from favourites`}
                         onClick={() => toggleFavourite(row.kind, row.id)}
                       >
-                        <Ic n="star" size={20} fill />
+                        <Ic n="star" size={12} fill />
                       </button>
                     </span>
                   </td>

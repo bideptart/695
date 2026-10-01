@@ -10,7 +10,6 @@ import Roles from './roles';
 import Favourites from './favourites';
 import Blocked from './blocked';
 import '@/components/mcm/mcm-page.css';
-import './directory-polish.css';
 
 /**
  * Directory.
@@ -49,7 +48,7 @@ const Directory = () => {
   const view = VIEW_KEYS.includes(requested) ? requested : DEFAULT_VIEW;
 
   return (
-    <div className="mcm-page mcm-directory">
+    <div className="mcm-page">
       <Suspense
         fallback={
           <div className="flex h-full items-center justify-center">

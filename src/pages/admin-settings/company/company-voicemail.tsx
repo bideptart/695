@@ -15,6 +15,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Company voicemail
@@ -257,7 +258,20 @@ const CompanyVoicemail = () => {
 
   const updateForm = (patch: Partial<VoicemailForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateForm(form);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -317,7 +331,7 @@ const CompanyVoicemail = () => {
         <SectionHeading
           icon={<Voicemail className="h-[18px] w-[18px]" />}
           title="Voicemail"
-          description="The voicemail settings the company starts people on, and whether a person may change them on their own phone."
+          description="Company voicemail defaults and personal overrides."
         />
       </div>
 
@@ -329,8 +343,7 @@ const CompanyVoicemail = () => {
                 We could not load the saved settings
               </p>
               <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values. Reload before
-                you save, or you may overwrite settings you cannot currently see.
+                Showing defaults, not saved values. Saving is off. Reload the page.
               </p>
             </div>
           )}
@@ -338,22 +351,18 @@ const CompanyVoicemail = () => {
           {!companyDefaultTemplate && !isError && (
             <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
               <p className="text-sm font-semibold text-gray-900">No company voicemail saved yet</p>
-              <p className="text-xs text-gray-500">
-                Nothing has been set for your company yet. Choose what you want below and save.
-              </p>
             </div>
           )}
 
           <SettingCard
             icon={<Voicemail className="h-5 w-5" />}
             title="Who may change voicemail settings"
-            description="The one setting on this page that something already acts on — and it is read in two different ways."
+            description="Lock voicemail settings to admins."
             status="app-only"
-            note="Works in this app. When this is off, a person cannot open their own voicemail settings here and an admin changes them instead."
           >
             <SettingRow
               label="Let people change their own voicemail settings"
-              description="Left off, a person cannot open their own voicemail settings and an admin changes them instead. Be aware of the second reading: a new person set up from this record also starts with the voicemail-to-text choice below, and with any PIN already stored against the company."
+              description="Off means only an admin can change them."
               control={
                 <Switch
                   checked={form.override}
@@ -369,12 +378,12 @@ const CompanyVoicemail = () => {
           <SettingCard
             icon={<Mail className="h-5 w-5" />}
             title="Email a copy of new voicemail"
-            description="Send an email the moment somebody leaves a message, so nobody has to dial in to find out."
-            note="Saved here, but nothing sends the email yet. The switch records a voicemail to disk and stops there — it does not tell anything a message arrived. Everything else is ready: the mail service is running and configured to send through Gmail."
+            description="Email each new message as it arrives."
+            note="Saved only. No email is sent yet."
           >
             <SettingRow
               label="Send an email for every new message"
-              description="One email per message, as soon as the caller hangs up. It carries who rang, the number they rang, when, and how long the message is."
+              description="One email per message."
               control={
                 <Switch
                   checked={form.notify_enabled}
@@ -386,7 +395,7 @@ const CompanyVoicemail = () => {
             <SettingNest when={form.notify_enabled}>
               <SettingRow
                 label="Send it to the person whose mailbox it is"
-                description="Uses the email address already on their own record, so this works for everybody without an address being typed here. Turn it off to send every message to one fixed inbox instead — right for a shared line like reception or sales, where no single person owns the mailbox."
+                description="Off sends everything to one fixed inbox."
                 control={
                   <Switch
                     checked={form.notify_target === 'person'}
@@ -409,17 +418,13 @@ const CompanyVoicemail = () => {
                     error={errors.notify_address}
                     onChange={(event) => updateForm({ notify_address: event.target.value })}
                   />
-                  <p className="text-xs text-gray-500">
-                    One address. Every message from every mailbox goes here, whoever it was left
-                    for — so use a shared inbox rather than one person&apos;s, or messages stop
-                    arriving the day they leave.
-                  </p>
+                  <p className="text-xs text-gray-500">Use a shared inbox, not a person&apos;s.</p>
                 </div>
               </SettingNest>
 
               <SettingRow
                 label="Attach the recording to the email"
-                description="Off, the email says a message is waiting and links back here to hear it. On, the audio travels with it and can be played from any mail app — but it also sits in an inbox outside this system, forwardable, and outside any retention rule set here. A voicemail can carry card numbers or health details, so leave this off unless you have decided otherwise."
+                description="On sends the audio outside this system. Leave off if unsure."
                 control={
                   <Switch
                     checked={form.notify_attach_audio}
@@ -432,7 +437,7 @@ const CompanyVoicemail = () => {
 
               <SettingRow
                 label="Let people change this for themselves"
-                description="On — a person can turn their own voicemail emails on or off, and change where they go. Off — only an admin can."
+                description="Off means only an admin can change it."
                 control={
                   <Switch
                     checked={form.notify_override}
@@ -446,13 +451,12 @@ const CompanyVoicemail = () => {
           <SettingCard
             icon={<ScrollText className="h-5 w-5" />}
             title="Voicemail to text"
-            description="Whether a message is written out as text as well as left as audio."
+            description="Transcribe messages as well as keeping audio."
             status="active"
-            note="Read for every new message. When the rule is locked this applies to everyone; otherwise a person's own Voicemail to text switch wins and this is the default for people who have not chosen. The text shows under Reports > Voicemails and in the voicemail email."
           >
             <SettingRow
               label="Write messages out as text"
-              description="On — each message is transcribed after it is saved and can be read next to the recording. Off — messages are kept as audio only."
+              description="Off keeps audio only."
               control={
                 <Switch
                   checked={form.voicemail_to_text}
@@ -463,9 +467,7 @@ const CompanyVoicemail = () => {
           </SettingCard>
 
           <div className="cs-savebar">
-            <p className="text-xs text-gray-500">
-              Saved for your whole company. Your other settings are not affected.
-            </p>
+            <p className="text-xs text-gray-500">Applies to the whole company.</p>
             <SectionActions>
               <Button
                 type="button"
@@ -473,7 +475,8 @@ const CompanyVoicemail = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

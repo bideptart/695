@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/contact-blocking.ts
 var contact_blocking_exports = {};
 __export(contact_blocking_exports, {
   BLOCK_REASONS: () => BLOCK_REASONS,
@@ -48,7 +50,7 @@ __export(contact_blocking_exports, {
   splitNumbers: () => splitNumbers
 });
 module.exports = __toCommonJS(contact_blocking_exports);
-const DEFAULT_BLOCK_CHOICE = {
+var DEFAULT_BLOCK_CHOICE = {
   kind: "number",
   scope: "both",
   treatment: "reject",
@@ -58,39 +60,39 @@ const DEFAULT_BLOCK_CHOICE = {
   reason: "",
   note: ""
 };
-const TREATMENT_LABELS = {
+var TREATMENT_LABELS = {
   reject: "Block everything",
   voicemail: "Send to voicemail",
   spam: "Mark as spam"
 };
-const TREATMENT_DESCRIPTIONS = {
+var TREATMENT_DESCRIPTIONS = {
   reject: "The caller hears the out-of-service tones and the call ends. Nothing reaches you.",
   voicemail: "Calls go straight to voicemail without ringing. You still see them in your call history.",
   spam: "Calls go straight to voicemail, and the record is marked as spam so you can tell it apart."
 };
-const SCOPE_LABELS = {
+var SCOPE_LABELS = {
   both: "Calls, faxes and texts",
   calls: "Calls and faxes",
   messages: "Texts"
 };
-const KIND_LABELS = {
+var KIND_LABELS = {
   number: "A number",
   prefix: "Every number starting with\u2026",
   anonymous: "Callers who withhold their number"
 };
-const LINE_LABELS = {
+var LINE_LABELS = {
   personal: "My numbers",
   shared: "Lines I run",
   company: "Every number the company owns"
 };
-const lineChoices = (reach) => {
+var lineChoices = (reach) => {
   const out = ["personal"];
   if (reach?.lines?.length) out.push("shared");
   if (reach?.level === "company") out.push("company");
   return out;
 };
-const lineKey = (dids) => (Array.isArray(dids) ? dids : []).map(numberDigits).filter(Boolean).sort().join(",");
-const BLOCK_REASONS = [
+var lineKey = (dids) => (Array.isArray(dids) ? dids : []).map(numberDigits).filter(Boolean).sort().join(",");
+var BLOCK_REASONS = [
   "Spam or robocall",
   "Telemarketing",
   "Fraud attempt",
@@ -98,7 +100,7 @@ const BLOCK_REASONS = [
   "Wrong number",
   "Other"
 ];
-const EMERGENCY_NUMBERS = /* @__PURE__ */ new Set([
+var EMERGENCY_NUMBERS = /* @__PURE__ */ new Set([
   "000",
   "100",
   "101",
@@ -116,34 +118,34 @@ const EMERGENCY_NUMBERS = /* @__PURE__ */ new Set([
   "933",
   "999"
 ]);
-const SHORT_CODE_MAX_DIGITS = 6;
-const PREFIX_MAX_DIGITS = 8;
-const numberDigits = (raw) => String(raw ?? "").replace(/\D/g, "");
-const matchKey = (raw) => {
+var SHORT_CODE_MAX_DIGITS = 6;
+var PREFIX_MAX_DIGITS = 8;
+var numberDigits = (raw) => String(raw ?? "").replace(/\D/g, "");
+var matchKey = (raw) => {
   const digits = numberDigits(raw);
   return digits.length > 9 ? digits.slice(-9) : digits;
 };
-const isSameNumber = (a, b) => {
+var isSameNumber = (a, b) => {
   const left = matchKey(a);
   const right = matchKey(b);
   return Boolean(left) && left === right;
 };
-const isEmergencyNumber = (raw) => EMERGENCY_NUMBERS.has(numberDigits(raw));
-const isShortCode = (raw) => {
+var isEmergencyNumber = (raw) => EMERGENCY_NUMBERS.has(numberDigits(raw));
+var isShortCode = (raw) => {
   const digits = numberDigits(raw);
   return digits.length > 0 && digits.length <= SHORT_CODE_MAX_DIGITS;
 };
-const splitNumbers = (text) => String(text ?? "").split(/[\n,;]+/).map((part) => part.trim()).filter(Boolean);
-const contactName = (contact) => `${contact?.name?.first || ""} ${contact?.name?.last || ""}`.trim();
-const contactsForNumber = (contacts, number) => {
+var splitNumbers = (text) => String(text ?? "").split(/[\n,;]+/).map((part) => part.trim()).filter(Boolean);
+var contactName = (contact) => `${contact?.name?.first || ""} ${contact?.name?.last || ""}`.trim();
+var contactsForNumber = (contacts, number) => {
   const key = matchKey(number);
   if (!key) return [];
   return contacts.filter(
     (contact) => matchKey(contact?.contact?.phone) === key || (contact?.contact?.phones || []).some((extra) => matchKey(extra?.number) === key)
   );
 };
-const canBlock = (plan) => !plan.problems.some((problem) => problem.blocking);
-const isAlreadyBlocked = (entries, number, kind, line, dids = []) => {
+var canBlock = (plan) => !plan.problems.some((problem) => problem.blocking);
+var isAlreadyBlocked = (entries, number, kind, line, dids = []) => {
   const digits = numberDigits(number);
   return entries.some((entry) => {
     if (entry.line !== line || entry.kind !== kind) return false;
@@ -153,7 +155,7 @@ const isAlreadyBlocked = (entries, number, kind, line, dids = []) => {
     return isSameNumber(entry.number, number);
   });
 };
-const planBlock = (choice, entries, ownNumbers = [], reach = null) => {
+var planBlock = (choice, entries, ownNumbers = [], reach = null) => {
   const problems = [];
   const numbers = [];
   const already = [];
@@ -235,7 +237,7 @@ const planBlock = (choice, entries, ownNumbers = [], reach = null) => {
   }
   return { problems, numbers, already };
 };
-const addRequest = (choice, plan, country) => ({
+var addRequest = (choice, plan, country) => ({
   numbers: choice.kind === "anonymous" ? [] : plan.numbers,
   kind: choice.kind,
   scope: choice.scope,
@@ -248,14 +250,14 @@ const addRequest = (choice, plan, country) => ({
   source: "directory",
   ...country ? { country } : {}
 });
-const describeChoice = (choice) => {
+var describeChoice = (choice) => {
   const what = SCOPE_LABELS[choice.scope].toLowerCase();
   const who = choice.kind === "anonymous" ? "callers who withhold their number" : choice.kind === "prefix" ? "every number starting with this prefix" : splitNumbers(choice.numbers).length > 1 ? "these numbers" : "this number";
   const where = choice.line === "company" ? "every number the company owns" : choice.line === "shared" ? choice.dids.length === 1 ? prettyNumber(choice.dids[0]) : `${choice.dids.length} lines` : "your numbers";
   const outcome = choice.scope === "messages" ? "Their texts are not delivered." : TREATMENT_DESCRIPTIONS[choice.treatment] + (choice.scope === "both" ? " Their texts are not delivered." : "");
   return `${what.charAt(0).toUpperCase()}${what.slice(1)} from ${who} to ${where} will be blocked. ${outcome}`;
 };
-const prettyNumber = (raw) => {
+var prettyNumber = (raw) => {
   const text = String(raw ?? "").trim();
   const digits = numberDigits(text);
   if (!digits) return text;
@@ -267,13 +269,13 @@ const prettyNumber = (raw) => {
   }
   return `+${digits}`;
 };
-const entryTitle = (entry) => {
+var entryTitle = (entry) => {
   if (entry.label) return entry.label;
   if (entry.kind === "anonymous") return "Anonymous callers";
   if (entry.kind === "prefix") return `Every number starting ${prettyNumber(entry.number)}`;
   return prettyNumber(entry.number);
 };
-const rowsFromEntries = (entries, currentUserUuid, isAdmin) => entries.map((entry) => ({
+var rowsFromEntries = (entries, currentUserUuid, isAdmin) => entries.map((entry) => ({
   key: `entry:${entry._id}`,
   id: entry._id,
   title: entryTitle(entry),
@@ -291,7 +293,7 @@ const rowsFromEntries = (entries, currentUserUuid, isAdmin) => entries.map((entr
   lastHit: entry.last_hit_at || "",
   mine: isAdmin || entry.line === "personal" && String(entry.user_uuid || "") === currentUserUuid || entry.line === "shared" && String(entry.created_by?.uuid || "") === currentUserUuid
 }));
-const rowsFromContacts = (contacts, isAdmin) => contacts.filter((contact) => contact?.is_blocked).map((contact) => ({
+var rowsFromContacts = (contacts, isAdmin) => contacts.filter((contact) => contact?.is_blocked).map((contact) => ({
   key: `contact:${contact._id || contact.contact?.phone}`,
   contactId: contact._id,
   title: contactName(contact) || prettyNumber(contact.contact?.phone),
@@ -309,7 +311,7 @@ const rowsFromContacts = (contacts, isAdmin) => contacts.filter((contact) => con
   lastHit: "",
   mine: isAdmin
 }));
-const filterRows = (rows, search) => {
+var filterRows = (rows, search) => {
   const needle = search.trim().toLowerCase();
   if (!needle) return rows;
   const digits = numberDigits(needle);
@@ -319,8 +321,8 @@ const filterRows = (rows, search) => {
     ) || digits.length > 0 && numberDigits(row.number).includes(digits)
   );
 };
-const appliesTo = (row) => row.line === "company" ? "Whole company" : row.line === "shared" ? row.dids.length === 1 ? prettyNumber(row.dids[0]) : `${row.dids.length} lines` : "My numbers";
-const rowsToCsv = (rows) => {
+var appliesTo = (row) => row.line === "company" ? "Whole company" : row.line === "shared" ? row.dids.length === 1 ? prettyNumber(row.dids[0]) : `${row.dids.length} lines` : "My numbers";
+var rowsToCsv = (rows) => {
   const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
   const header = ["Number", "Label", "Type", "Stops", "Caller gets", "Applies to", "Reason", "Note", "Blocked by", "Blocked on", "Times stopped", "Last stopped"];
   const lines = rows.map(
@@ -341,3 +343,35 @@ const rowsToCsv = (rows) => {
   );
   return [header.map(cell).join(","), ...lines].join("\n");
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  BLOCK_REASONS,
+  DEFAULT_BLOCK_CHOICE,
+  KIND_LABELS,
+  LINE_LABELS,
+  SCOPE_LABELS,
+  TREATMENT_DESCRIPTIONS,
+  TREATMENT_LABELS,
+  addRequest,
+  appliesTo,
+  canBlock,
+  contactName,
+  contactsForNumber,
+  describeChoice,
+  entryTitle,
+  filterRows,
+  isAlreadyBlocked,
+  isEmergencyNumber,
+  isSameNumber,
+  isShortCode,
+  lineChoices,
+  lineKey,
+  matchKey,
+  numberDigits,
+  planBlock,
+  prettyNumber,
+  rowsFromContacts,
+  rowsFromEntries,
+  rowsToCsv,
+  splitNumbers
+});

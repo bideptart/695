@@ -70,7 +70,7 @@ const asPlans = (rows: unknown): PricingPlan[] =>
 /* Only a per-seat plan is "per user": a pool is one price for the company
    however many people use it, and saying "per user" on it would misquote it. */
 const cadence = (plan: PricingPlan): string =>
-  billingModelOf(plan) === 'PER_SEAT' ? 'per user a month' : 'a month';
+  billingModelOf(plan) === 'PER_SEAT' ? 'per seat a month' : 'a month';
 
 /* The monthly price line under a plan name. A quoted plan prints no number,
    whatever leftover figure its cost rows carry — priceView already refuses. */

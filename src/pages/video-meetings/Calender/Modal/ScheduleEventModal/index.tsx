@@ -44,7 +44,6 @@ import RegionalModal from '@/components/common-settings/regional-dialog';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { v4 as uuidV4 } from 'uuid';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const normalizeMemberValue = (value?: string | number) => String(value || '').trim();
 
@@ -849,426 +848,414 @@ const ScheduleEventModal = ({
               className="flex h-full min-h-0 w-full flex-col gap-2"
               onSubmit={handleSubmit(onSubmit)}
             >
-              <RequiredFieldsProvider schema={scheduleMeetingSchema}>
-                <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pt-2 pr-1 sm:pr-2">
-                  <div className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-2">
-                      {/* <Icon className="w-4 h-4 text-slate-400" /> */}
-                      <span className="text-sm font-medium text-slate-600">
-                        {watchTimezone?.label || 'Select Timezone'}
-                        {watchCountry?.label ? `, ${watchCountry?.label}` : ''}
-                      </span>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-8 w-full border-slate-200 text-slate-600 hover:text-slate-600 hover:bg-slate-100 sm:w-auto"
-                      onClick={() => handleOpenModal('regionalModal')}
-                    >
-                      Change
-                    </Button>
+              <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pt-2 pr-1 sm:pr-2">
+                <div className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    {/* <Icon className="w-4 h-4 text-slate-400" /> */}
+                    <span className="text-sm font-medium text-slate-600">
+                      {watchTimezone?.label || 'Select Timezone'}
+                      {watchCountry?.label ? `, ${watchCountry?.label}` : ''}
+                    </span>
                   </div>
-                  <Input
-                    {...register('name')}
-                    placeholder={'Enter Topic'}
-                    type="text"
-                    maxLength={50}
-                    label={`${isCategoryEvent ? 'Meeting' : 'Task'} Topic`}
-                    error={errors?.name?.message}
-                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-full border-slate-200 text-slate-600 hover:text-slate-600 hover:bg-slate-100 sm:w-auto"
+                    onClick={() => handleOpenModal('regionalModal')}
+                  >
+                    Change
+                  </Button>
+                </div>
+                <Input
+                  {...register('name')}
+                  placeholder={'Enter Topic'}
+                  type="text"
+                  maxLength={50}
+                  label={`${isCategoryEvent ? 'Meeting' : 'Task'} Topic`}
+                  error={errors?.name?.message}
+                />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div className="flex flex-col gap-2">
-                      <Label className="text-slate-700 font-semibold">{`${isCategoryEvent ? 'Meeting' : 'Task'} Date`}</Label>
-                      <Controller
-                        name="meeting_date"
-                        control={control}
-                        render={({ field }) => (
-                          <CustomDatePicker
-                            minDate={moment().toDate()}
-                            value={field.value ? new Date(field.value) : null}
-                            onChange={(date) =>
-                              field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
-                            }
-                            disabled={!watchTimezone}
-                          />
-                        )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="flex flex-col gap-2">
+                    <Label className="text-slate-700 font-semibold">{`${isCategoryEvent ? 'Meeting' : 'Task'} Date`}</Label>
+                    <Controller
+                      name="meeting_date"
+                      control={control}
+                      render={({ field }) => (
+                        <CustomDatePicker
+                          minDate={moment().toDate()}
+                          value={field.value ? new Date(field.value) : null}
+                          onChange={(date) =>
+                            field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
+                          }
+                          disabled={!watchTimezone}
+                        />
+                      )}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label className="text-slate-700 font-semibold">Start Time</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <CustomSelect
+                        placeholder="Hours"
+                        options={startMeetHourArr?.map((item) => {
+                          const shouldDisable =
+                            isTodayInTimezone(WatchDate, watchTimezone?.value) &&
+                            currentHourTZ !== null &&
+                            Number(item.val) < Number(currentHourTZ);
+
+                          return {
+                            label: item?.val,
+                            value: item?.val,
+                            isDisabled: shouldDisable,
+                          };
+                        })}
+                        handleChange={(value) => setValue('hr', value)}
+                        value={watch('hr')}
+                        isDisabled={!watchTimezone}
+                      />
+                      <CustomSelect
+                        placeholder="Mins"
+                        options={startMeetMinutesArr?.map((item) => {
+                          const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
+                          const isCurrentHour =
+                            currentHourTZ !== null &&
+                            Number(WatchHour?.value) === Number(currentHourTZ);
+                          const shouldDisable =
+                            isToday &&
+                            isCurrentHour &&
+                            currentMinuteTZ !== null &&
+                            Number(item.val) < Number(currentMinuteTZ);
+
+                          return {
+                            label: item?.val,
+                            value: item?.val,
+                            isDisabled: shouldDisable,
+                          };
+                        })}
+                        handleChange={(value) => setValue('mins', value)}
+                        value={watch('mins')}
+                        isDisabled={!watchTimezone}
                       />
                     </div>
-
-                    <div className="flex flex-col gap-2">
-                      <Label className="text-slate-700 font-semibold">Start Time</Label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <CustomSelect
-                          placeholder="Hours"
-                          options={startMeetHourArr?.map((item) => {
-                            const shouldDisable =
-                              isTodayInTimezone(WatchDate, watchTimezone?.value) &&
-                              currentHourTZ !== null &&
-                              Number(item.val) < Number(currentHourTZ);
-
-                            return {
-                              label: item?.val,
-                              value: item?.val,
-                              isDisabled: shouldDisable,
-                            };
-                          })}
-                          handleChange={(value) => setValue('hr', value)}
-                          value={watch('hr')}
-                          isDisabled={!watchTimezone}
-                        />
-                        <CustomSelect
-                          placeholder="Mins"
-                          options={startMeetMinutesArr?.map((item) => {
-                            const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
-                            const isCurrentHour =
-                              currentHourTZ !== null &&
-                              Number(WatchHour?.value) === Number(currentHourTZ);
-                            const shouldDisable =
-                              isToday &&
-                              isCurrentHour &&
-                              currentMinuteTZ !== null &&
-                              Number(item.val) < Number(currentMinuteTZ);
-
-                            return {
-                              label: item?.val,
-                              value: item?.val,
-                              isDisabled: shouldDisable,
-                            };
-                          })}
-                          handleChange={(value) => setValue('mins', value)}
-                          value={watch('mins')}
-                          isDisabled={!watchTimezone}
-                        />
+                  </div>
+                </div>
+                {isCategoryEvent && (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label>Estimated Duration</Label>
+                      <div className="flex gap-2 flex-wrap">
+                        {durationOptions?.map((item: any) => (
+                          <div
+                            key={item.value}
+                            onClick={() => setDuration(item.value)}
+                            className={`border rounded-lg px-4 py-2 cursor-pointer text-sm font-medium transition-all ${duration === item.value ? 'bg-[var(--primary)] border-[var(--primary)] text-white shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                          >
+                            {item.label}
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  </div>
-                  {isCategoryEvent && (
-                    <>
-                      <div className="flex flex-col gap-1.5">
-                        <Label>Estimated Duration</Label>
-                        <div className="flex gap-2 flex-wrap">
-                          {durationOptions?.map((item: any) => (
-                            <div
-                              key={item.value}
-                              onClick={() => setDuration(item.value)}
-                              className={`border rounded-lg px-4 py-2 cursor-pointer text-sm font-medium transition-all ${duration === item.value ? 'bg-[var(--primary)] border-[var(--primary)] text-white shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
-                            >
-                              {item.label}
-                            </div>
-                          ))}
-                        </div>
+
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between min-h-10">
+                        <Label>Allow join meeting before host</Label>
+                        <Switch
+                          className="cursor-pointer"
+                          onCheckedChange={(checked) =>
+                            setValue('allowHost', checked ? 'Yes' : 'No')
+                          }
+                          checked={watch('allowHost') === 'Yes'}
+                        />
                       </div>
 
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between min-h-10">
-                          <Label>Allow join meeting before host</Label>
+                      <div className="flex items-center justify-between min-h-10 mb-4">
+                        <Label>Need Password to join meeting</Label>
+                        <div className=" flex gap-3 items-center">
+                          {watch('need_password') === 'Yes' && (
+                            <div className="w-50">
+                              <Input
+                                {...register('pin')}
+                                placeholder={'Enter Password'}
+                                error={errors?.pin?.message}
+                                maxLength={13}
+                              />
+                            </div>
+                          )}
                           <Switch
                             className="cursor-pointer"
                             onCheckedChange={(checked) =>
-                              setValue('allowHost', checked ? 'Yes' : 'No')
+                              setValue('need_password', checked ? 'Yes' : 'No')
                             }
-                            checked={watch('allowHost') === 'Yes'}
+                            checked={watch('need_password') === 'Yes'}
+                          />
+                        </div>
+                      </div>
+
+                      {videoAccess?.invite && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger className="ml-auto bg-white border border-[var(--primary)] rounded-xl py-2 px-4 text-[var(--primary)] font-semibold hover:bg-[var(--primary)] hover:text-white transition-all text-sm cursor-pointer shadow-sm active:scale-95">
+                            <div className="flex items-center gap-2">
+                              <Icon name="Invite" className="w-4.5 h-4.5" /> Invite Participants
+                            </div>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuItem
+                              onClick={() => setModalState({ inviteMembers: true })}
+                            >
+                              Invite Members
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setModalState({ inviteOthers: true })}>
+                              Invite Others
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                      {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex justify-between items-center px-4">
+                            <p className="font-medium">Participants</p>
+                            <div
+                              className="text-red-500 text-sm font-medium cursor-pointer"
+                              onClick={() => {
+                                setValue('inviteOthers', []);
+                                setValue('members', []);
+                              }}
+                            >
+                              Remove All
+                            </div>
+                          </div>
+                          <ul className="flex flex-col px-4">
+                            {allParticipants?.map((member) => {
+                              const participantKey = getParticipantKey(member);
+                              return (
+                                participantKey && (
+                                  <li
+                                    key={participantKey}
+                                    className="flex justify-between items-center py-2"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <Icon
+                                        name="CheckMarkIcon"
+                                        className="text-green-500 w-4 h-4"
+                                      />
+                                      <p className="text-gray-800">{getParticipantLabel(member)}</p>
+                                    </div>
+                                    <span
+                                      className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"
+                                      onClick={() => handleRemoveMember(member)}
+                                    >
+                                      <Icon name="CloseIcon" className="w-2 h-2" />
+                                    </span>
+                                  </li>
+                                )
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+                <>
+                  {!isCategoryEvent && (
+                    <>
+                      <div
+                        onClick={() => handleOpenModal('inviteMembers')}
+                        className="ml-auto bg-white border border-[var(--primary)] rounded-xl py-2 px-4 text-[var(--primary)] font-semibold hover:bg-[var(--primary)] hover:text-white transition-all text-sm cursor-pointer shadow-sm active:scale-95"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Icon name="Invite" className="w-4.5 h-4.5" /> Assign users
+                        </div>
+                      </div>
+                      {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex justify-between items-center px-4">
+                            <p className="font-medium">Users</p>
+                            <div
+                              className="text-red-500 text-sm font-medium cursor-pointer"
+                              onClick={() => {
+                                setValue('inviteOthers', []);
+                                setValue('members', []);
+                              }}
+                            >
+                              Remove All
+                            </div>
+                          </div>
+                          <ul className="flex flex-col px-4">
+                            {allParticipants?.map((member) => {
+                              const participantKey = getParticipantKey(member);
+                              return (
+                                participantKey && (
+                                  <li
+                                    key={participantKey}
+                                    className="flex justify-between items-center py-2"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <Icon
+                                        name="CheckMarkIcon"
+                                        className="text-green-500 w-4 h-4"
+                                      />
+                                      <p className="text-gray-800">{getParticipantLabel(member)}</p>
+                                    </div>
+                                    <span
+                                      className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"
+                                      onClick={() => handleRemoveMember(member)}
+                                    >
+                                      <Icon name="CloseIcon" className="w-2 h-2" />
+                                    </span>
+                                  </li>
+                                )
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="space-y-4">
+                    {isChatSource ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-col gap-0.5">
+                            <Label className="text-slate-800 font-bold">Notify Users</Label>
+                            <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
+                              Select recipients for this message
+                            </p>
+                          </div>
+                          <Switch
+                            className="cursor-pointer"
+                            checked={notifyUsers}
+                            onCheckedChange={(checked) => setNotifyUsers(Boolean(checked))}
                           />
                         </div>
 
-                        <div className="flex items-center justify-between min-h-10 mb-4">
-                          <Label>Need Password to join meeting</Label>
-                          <div className=" flex gap-3 items-center">
-                            {watch('need_password') === 'Yes' && (
-                              <div className="w-50">
-                                <Input
-                                  {...register('pin')}
-                                  placeholder={'Enter Password'}
-                                  error={errors?.pin?.message}
-                                  maxLength={13}
+                        {notifyUsers ? (
+                          <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2 max-h-52 overflow-y-auto">
+                            <div className="flex flex-col gap-2 border-b border-slate-100 pb-2 sm:flex-row sm:items-center sm:justify-between">
+                              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                {isPersonalChat ? 'Assigned Users' : 'Team Members'}
+                              </span>
+                              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                                <Checkbox
+                                  checked={areAllNotifyUsersSelected}
+                                  onCheckedChange={(checked: any) =>
+                                    toggleSelectAllNotifyUsers(Boolean(checked))
+                                  }
                                 />
-                              </div>
-                            )}
-                            <Switch
-                              className="cursor-pointer"
-                              onCheckedChange={(checked) =>
-                                setValue('need_password', checked ? 'Yes' : 'No')
-                              }
-                              checked={watch('need_password') === 'Yes'}
-                            />
-                          </div>
-                        </div>
+                                Select all
+                              </label>
+                            </div>
 
-                        {videoAccess?.invite && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger className="ml-auto bg-white border border-[var(--primary)] rounded-xl py-2 px-4 text-[var(--primary)] font-semibold hover:bg-[var(--primary)] hover:text-white transition-all text-sm cursor-pointer shadow-sm active:scale-95">
-                              <div className="flex items-center gap-2">
-                                <Icon name="Invite" className="w-4.5 h-4.5" /> Invite Participants
-                              </div>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent>
-                              <DropdownMenuItem
-                                onClick={() => setModalState({ inviteMembers: true })}
-                              >
-                                Invite Members
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => setModalState({ inviteOthers: true })}
-                              >
-                                Invite Others
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                        {isAllParticipantsNull &&
-                          allParticipants &&
-                          allParticipants?.length > 0 && (
-                            <div className="flex flex-col gap-2">
-                              <div className="flex justify-between items-center px-4">
-                                <p className="font-medium">Participants</p>
-                                <div
-                                  className="text-red-500 text-sm font-medium cursor-pointer"
-                                  onClick={() => {
-                                    setValue('inviteOthers', []);
-                                    setValue('members', []);
-                                  }}
+                            {chatRecipientUsers.map((chatUser: any) => {
+                              const isChecked = selectedNotifyUserIds.includes(chatUser?.uuid);
+                              return (
+                                <label
+                                  key={chatUser?.uuid}
+                                  className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50 cursor-pointer"
                                 >
-                                  Remove All
-                                </div>
-                              </div>
-                              <ul className="flex flex-col px-4">
-                                {allParticipants?.map((member) => {
-                                  const participantKey = getParticipantKey(member);
-                                  return (
-                                    participantKey && (
-                                      <li
-                                        key={participantKey}
-                                        className="flex justify-between items-center py-2"
-                                      >
-                                        <div className="flex items-center gap-2">
-                                          <Icon
-                                            name="CheckMarkIcon"
-                                            className="text-green-500 w-4 h-4"
-                                          />
-                                          <p className="text-gray-800">
-                                            {getParticipantLabel(member)}
-                                          </p>
-                                        </div>
-                                        <span
-                                          className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"
-                                          onClick={() => handleRemoveMember(member)}
-                                        >
-                                          <Icon name="CloseIcon" className="w-2 h-2" />
-                                        </span>
-                                      </li>
-                                    )
-                                  );
-                                })}
-                              </ul>
-                            </div>
-                          )}
-                      </div>
-                    </>
-                  )}
-                  <>
-                    {!isCategoryEvent && (
-                      <>
-                        <div
-                          onClick={() => handleOpenModal('inviteMembers')}
-                          className="ml-auto bg-white border border-[var(--primary)] rounded-xl py-2 px-4 text-[var(--primary)] font-semibold hover:bg-[var(--primary)] hover:text-white transition-all text-sm cursor-pointer shadow-sm active:scale-95"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Icon name="Invite" className="w-4.5 h-4.5" /> Assign users
-                          </div>
-                        </div>
-                        {isAllParticipantsNull &&
-                          allParticipants &&
-                          allParticipants?.length > 0 && (
-                            <div className="flex flex-col gap-2">
-                              <div className="flex justify-between items-center px-4">
-                                <p className="font-medium">Users</p>
-                                <div
-                                  className="text-red-500 text-sm font-medium cursor-pointer"
-                                  onClick={() => {
-                                    setValue('inviteOthers', []);
-                                    setValue('members', []);
-                                  }}
-                                >
-                                  Remove All
-                                </div>
-                              </div>
-                              <ul className="flex flex-col px-4">
-                                {allParticipants?.map((member) => {
-                                  const participantKey = getParticipantKey(member);
-                                  return (
-                                    participantKey && (
-                                      <li
-                                        key={participantKey}
-                                        className="flex justify-between items-center py-2"
-                                      >
-                                        <div className="flex items-center gap-2">
-                                          <Icon
-                                            name="CheckMarkIcon"
-                                            className="text-green-500 w-4 h-4"
-                                          />
-                                          <p className="text-gray-800">
-                                            {getParticipantLabel(member)}
-                                          </p>
-                                        </div>
-                                        <span
-                                          className="cursor-pointer flex items-center justify-center rounded-full w-8 h-8 bg-red-100   text-red-500 hover:bg-red-500 hover:text-white"
-                                          onClick={() => handleRemoveMember(member)}
-                                        >
-                                          <Icon name="CloseIcon" className="w-2 h-2" />
-                                        </span>
-                                      </li>
-                                    )
-                                  );
-                                })}
-                              </ul>
-                            </div>
-                          )}
-                      </>
-                    )}
-                    <div className="space-y-4">
-                      {isChatSource ? (
-                        <div className="space-y-3">
-                          <div className="flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex flex-col gap-0.5">
-                              <Label className="text-slate-800 font-bold">Notify Users</Label>
-                              <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
-                                Select recipients for this message
-                              </p>
-                            </div>
-                            <Switch
-                              className="cursor-pointer"
-                              checked={notifyUsers}
-                              onCheckedChange={(checked) => setNotifyUsers(Boolean(checked))}
-                            />
-                          </div>
-
-                          {notifyUsers ? (
-                            <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2 max-h-52 overflow-y-auto">
-                              <div className="flex flex-col gap-2 border-b border-slate-100 pb-2 sm:flex-row sm:items-center sm:justify-between">
-                                <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                                  {isPersonalChat ? 'Assigned Users' : 'Team Members'}
-                                </span>
-                                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                                  <span className="text-sm text-slate-700 truncate pr-3">
+                                    {chatUser?.name}
+                                  </span>
                                   <Checkbox
-                                    checked={areAllNotifyUsersSelected}
+                                    checked={isChecked}
                                     onCheckedChange={(checked: any) =>
-                                      toggleSelectAllNotifyUsers(Boolean(checked))
+                                      toggleNotifyUser(chatUser?.uuid, Boolean(checked))
                                     }
                                   />
-                                  Select all
                                 </label>
-                              </div>
-
-                              {chatRecipientUsers.map((chatUser: any) => {
-                                const isChecked = selectedNotifyUserIds.includes(chatUser?.uuid);
-                                return (
-                                  <label
-                                    key={chatUser?.uuid}
-                                    className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50 cursor-pointer"
-                                  >
-                                    <span className="text-sm text-slate-700 truncate pr-3">
-                                      {chatUser?.name}
-                                    </span>
-                                    <Checkbox
-                                      checked={isChecked}
-                                      onCheckedChange={(checked: any) =>
-                                        toggleNotifyUser(chatUser?.uuid, Boolean(checked))
-                                      }
-                                    />
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-
-                      <div className="flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex flex-col gap-0.5">
-                          <Label className="text-slate-800 font-bold">Reminder</Label>
-                          <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
-                            Notify before 5 min
-                          </p>
-                        </div>
-                        <Switch
-                          className="cursor-pointer"
-                          onCheckedChange={(checked) => {
-                            setValue('reminder', checked);
-                            if (!checked) {
-                              setValue('reminder_mode', []);
-                            }
-                          }}
-                          checked={watchReminder}
-                        />
+                              );
+                            })}
+                          </div>
+                        ) : null}
                       </div>
+                    ) : null}
 
-                      {watchReminder && (
-                        <CustomSelect
-                          isMulti
-                          label={'Reminder Mode'}
-                          options={reminderModeSelectOption}
-                          handleChange={(value) =>
-                            setValue('reminder_mode', value, { shouldValidate: true })
+                    <div className="flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-col gap-0.5">
+                        <Label className="text-slate-800 font-bold">Reminder</Label>
+                        <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
+                          Notify before 5 min
+                        </p>
+                      </div>
+                      <Switch
+                        className="cursor-pointer"
+                        onCheckedChange={(checked) => {
+                          setValue('reminder', checked);
+                          if (!checked) {
+                            setValue('reminder_mode', []);
                           }
-                          value={watchReminderMode}
-                          error={errors?.reminder_mode?.message}
-                          isDisabled={!watchReminder}
-                        />
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <Label className="text-slate-700 font-semibold">Description</Label>
-                      <textarea
-                        rows={4}
-                        maxLength={500}
-                        className="border border-slate-200 rounded-2xl text-sm resize-none p-4 bg-slate-50/50 hover:border-slate-300 focus:border-primary focus:bg-white transition-all focus-visible:outline-none placeholder:text-slate-400"
-                        placeholder="Add any additional details..."
-                        value={watchDescription}
-                        onChange={(e) => {
-                          setValue('description', e.target.value);
                         }}
+                        checked={watchReminder}
                       />
                     </div>
-                  </>
-                </div>
 
-                <div className="shrink-0 border-t border-slate-200 bg-white px-2 pt-4 ">
-                  <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleClose}
-                      className="w-full rounded-xl border-slate-200 px-6 text-slate-600 hover:bg-transparent hover:text-slate-600 sm:w-auto"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={isPendingEventAndTask || isPendingMeeting}
-                      className="w-full rounded-xl bg-[var(--primary)] px-8 text-white shadow-lg transition-all hover:bg-[var(--primary)]/90 active:scale-95 sm:w-auto"
-                    >
-                      {isPendingEventAndTask || isPendingMeeting ? (
-                        <div className="flex items-center justify-center">
-                          <Loader variant="white" size="sm" />
-                        </div>
-                      ) : (
-                        <>
-                          {isCategoryEvent
-                            ? isEdit
-                              ? 'Update Meeting'
-                              : 'Schedule Meeting'
-                            : isEdit
-                              ? 'Update Task'
-                              : 'Create Task'}
-                        </>
-                      )}
-                    </Button>
+                    {watchReminder && (
+                      <CustomSelect
+                        isMulti
+                        label={'Reminder Mode'}
+                        options={reminderModeSelectOption}
+                        handleChange={(value) =>
+                          setValue('reminder_mode', value, { shouldValidate: true })
+                        }
+                        value={watchReminderMode}
+                        error={errors?.reminder_mode?.message}
+                        isDisabled={!watchReminder}
+                      />
+                    )}
                   </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label className="text-slate-700 font-semibold">Description</Label>
+                    <textarea
+                      rows={4}
+                      maxLength={500}
+                      className="border border-slate-200 rounded-2xl text-sm resize-none p-4 bg-slate-50/50 hover:border-slate-300 focus:border-primary focus:bg-white transition-all focus-visible:outline-none placeholder:text-slate-400"
+                      placeholder="Add any additional details..."
+                      value={watchDescription}
+                      onChange={(e) => {
+                        setValue('description', e.target.value);
+                      }}
+                    />
+                  </div>
+                </>
+              </div>
+
+              <div className="shrink-0 border-t border-slate-200 bg-white px-2 pt-4 ">
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleClose}
+                    className="w-full rounded-xl border-slate-200 px-6 text-slate-600 hover:bg-transparent hover:text-slate-600 sm:w-auto"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isPendingEventAndTask || isPendingMeeting}
+                    className="w-full rounded-xl bg-[var(--primary)] px-8 text-white shadow-lg transition-all hover:bg-[var(--primary)]/90 active:scale-95 sm:w-auto"
+                  >
+                    {isPendingEventAndTask || isPendingMeeting ? (
+                      <div className="flex items-center justify-center">
+                        <Loader variant="white" size="sm" />
+                      </div>
+                    ) : (
+                      <>
+                        {isCategoryEvent
+                          ? isEdit
+                            ? 'Update Meeting'
+                            : 'Schedule Meeting'
+                          : isEdit
+                            ? 'Update Task'
+                            : 'Create Task'}
+                      </>
+                    )}
+                  </Button>
                 </div>
-              </RequiredFieldsProvider>
+              </div>
             </form>
             {modalState?.regionalModal && (
               <RegionalModal

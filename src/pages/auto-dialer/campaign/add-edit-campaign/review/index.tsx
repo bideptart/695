@@ -210,10 +210,10 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
                 /* The pacing numbers and Automatic Answer were set on the
                    Settings step and never read back here (row #19, 9 Sep). */
                 `Pacing: up to ${ds?.max_calls_per_agent ?? 3} calls per free agent, abandon cap ${ds?.target_abandon_rate ?? 3}% (a customer counts as abandoned after ${ds?.compliance_abandon_seconds ?? 2} s waiting), ${
-                  Number(ds?.max_lines) > 0 ? `at most ${Number(ds.max_lines)} lines at once` : 'no line ceiling'
+                  Number(ds?.max_lines) > 0 ? `at most ${Number(ds.max_lines)} lines at once` : 'held to the company line ceiling'
                 }.`,
                 ds?.auto_answering?.enabled
-                  ? `Automatic Answer: the agent's phone answers each campaign call by itself after ${ds?.auto_answering?.timeout ?? 2} s.`
+                  ? `Automatic Answer: the agent's phone answers each campaign call by itself, straight away. If the call has been ringing more than ${ds?.auto_answering?.timeout ?? 2} s by the time the workspace can act, it is left for the agent to answer by hand.`
                   : 'Automatic Answer: off; agents answer each campaign call themselves.',
               ]
             : []),

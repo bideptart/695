@@ -4,7 +4,6 @@ import { router } from './router';
 import UserProvider from './context/user-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastContainer } from 'react-toastify';
-import ModalLockGuard from '@/components/custom/modal-lock-guard';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -85,7 +84,6 @@ const App = () => {
               <CampaignProvider>
                 <DialpadProvider>
                   <GoogleOAuthProviderWrapper>
-                    <ModalLockGuard />
                     <RouterProvider router={router} />
                   </GoogleOAuthProviderWrapper>
                 </DialpadProvider>

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { GlobeIcon } from '@/assets/icons';
 import { listConversations, type WebsiteConversation } from '@/services/agentic-api';
+import Loader from '@/components/custom/loader';
 
 const WebsiteChats = ({
   setSelectedChat,
@@ -21,7 +22,7 @@ const WebsiteChats = ({
   });
 
   if (isLoading) {
-    return <div className="p-4 text-sm text-gray-400">Loading…</div>;
+    return <div className="flex items-center justify-center p-6"><Loader variant="blue" size="md" /></div>;
   }
 
   if (!conversations.length) {
@@ -30,7 +31,7 @@ const WebsiteChats = ({
         <div className="w-10 h-10 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center">
           <GlobeIcon className="w-5 h-5" />
         </div>
-        <p className="text-sm text-gray-500">No website conversations yet</p>
+        <p className="text-sm text-gray-500 dark:text-muted-foreground">No website conversations yet</p>
       </div>
     );
   }
@@ -45,7 +46,7 @@ const WebsiteChats = ({
             key={c.id}
             type="button"
             onClick={() => setSelectedChat(c)}
-            className={`flex items-center gap-3 p-3 text-left border-b border-gray-100 hover:bg-gray-50 ${
+            className={`flex items-center gap-3 p-3 text-left border-b border-gray-100 dark:border-border hover:bg-gray-50 dark:hover:bg-muted ${
               isActive ? 'bg-indigo-50' : ''
             }`}
           >
@@ -54,8 +55,8 @@ const WebsiteChats = ({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-medium text-gray-900 truncate">{label}</p>
-                <span className="text-[11px] text-gray-400 shrink-0">{moment(c.lastMessageAt).fromNow()}</span>
+                <p className="text-sm font-medium text-gray-900 dark:text-foreground truncate">{label}</p>
+                <span className="text-[11px] text-gray-400 dark:text-muted-foreground shrink-0">{moment(c.lastMessageAt).fromNow()}</span>
               </div>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span
@@ -65,7 +66,7 @@ const WebsiteChats = ({
                 >
                   {c.aiPaused ? 'You' : 'AI'}
                 </span>
-                <span className="text-xs text-gray-400 truncate">{c.inboxName || 'Website'}</span>
+                <span className="text-xs text-gray-400 dark:text-muted-foreground truncate">{c.inboxName || 'Website'}</span>
               </div>
             </div>
           </button>

@@ -2,7 +2,6 @@ import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import NotFound from '@/assets/images/not-found-img.svg';
 import {
-  browserTimeZone,
   canDeleteMeeting,
   canEditMeeting,
   formatMeetingDate,
@@ -223,7 +222,8 @@ const VideoDashboard = () => {
   }, [selectedMeeting?.members]);
   const InstantMeeting = () => {
     const now = new Date();
-    const normalizedTz = browserTimeZone();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const normalizedTz = tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz;
     const payload = {
       name: '',
       startTime: moment(now).format('YYYY-MM-DD HH:mm:ss'),

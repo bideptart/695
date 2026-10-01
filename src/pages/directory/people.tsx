@@ -5,7 +5,7 @@ import { Ic } from '@/components/mcm/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import UpdateForwarding from '@/pages/admin-settings/people/update-forwarding';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
-import { DEFAULT_PAGE_SIZE, DirectoryPager } from './pager';
+import { DirectoryPager } from './pager';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useInstantMeeting } from '@/hooks/use-instant-meeting';
@@ -43,6 +43,7 @@ import {
 } from '@/hooks/use-presence-control';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import RoleChangeModal from '@/pages/admin-settings/people/role-change-modal';
+import AddFaxLineDialog from './add-fax-line-dialog';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import AssignCallerIdModal from '@/pages/admin-settings/people/add-users/assign-caller-id-modal';
 import AddUsers from '@/pages/admin-settings/people/add-users';
@@ -56,6 +57,7 @@ import {
   MessageSquare,
   Phone,
   PhoneOff,
+  Printer,
   PhoneOutgoing,
   PlayCircle,
   Send,
@@ -196,7 +198,7 @@ const PersonRowActions = ({
         aria-label={`More actions for ${name}`}
         title="More actions"
       >
-        <MoreHorizontal className="h-5 w-5" />
+        <MoreHorizontal className="h-4 w-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -264,8 +266,10 @@ const SortHeader = ({
   );
 };
 
-/* The starting page size comes from the shared pager, so People opens at
-   the same length as every other list; the bar under the table changes it. */
+/* The default page size. It is a starting value now rather than a constant:
+   the bar under the table lets you change it, the way every other Directory
+   list does. */
+const DEFAULT_PAGE_SIZE = 50;
 
 const People = () => {
   const navigate = useNavigate();
@@ -334,6 +338,15 @@ const People = () => {
     features?.plan_features?.virtual_numbers?.action?.assign_number,
   );
 
+  /* Adding a fax line BUYS a number as well as assigning one, so it needs both
+     permissions - the Numbers page gates its own "Add number" button on
+     `action.buy` alone. Assign-only was wrong in a way the server will not
+     catch: `/api/fax/buy-did-numbers` is one of the few routes that passes an
+     explicit `mode: "report"` to the permission guard, so it logs the refusal
+     and lets the purchase through. On these two menus the browser is the only
+     gate there is. */
+  const canBuyFaxLine = canAssignCallerId && Boolean(features?.plan_features?.virtual_numbers?.action?.buy);
+
   /* Trial accounts and people without the add permission don't get an invite
      button that would fail. */
   const canInvite = Boolean(userAccess?.add) && user?.company_info?.is_trial !== 'Y';
@@ -351,6 +364,7 @@ const People = () => {
      administrator?" needs everybody, so the check fetches its own list. */
   const removal = useRemovalImpact((deleting?.raw ?? null) as any, Boolean(deleting));
   const [unassigning, setUnassigning] = useState<PersonRow | null>(null);
+  const [addingFaxLine, setAddingFaxLine] = useState<PersonRow | null>(null);
 
   const { mutate: removePerson, isPending: isDeletingPerson } = useMutation({
     mutationKey: ['deleteMember'],
@@ -913,6 +927,18 @@ const People = () => {
                       <span style={{ minWidth: 0 }}>
                         <span className="mcm-cell-main" style={{ fontWeight: 650 }}>
                           {row.name}
+                          {/* Beside the name, quietly, because that is the
+                              moment it is useful: somebody about to write to
+                              this person. Nothing at all is drawn when they
+                              have not set any - an absent optional field is
+                              not a gap to be filled with a dash. */}
+                          {row.pronouns ? (
+                            <span
+                              style={{ color: 'var(--ink-3)', fontWeight: 400, marginLeft: 6 }}
+                            >
+                              ({row.pronouns})
+                            </span>
+                          ) : null}
                         </span>
                         {row.jobTitle ? (
                           <span className="mcm-cell-sub" style={{ color: 'var(--ink-3)' }}>
@@ -1125,6 +1151,16 @@ const People = () => {
                               icon: PhoneOff,
                               onSelect: () => setUnassigning(row),
                             },
+                          /* Fax attaches to a person, so it is bought from the
+                             person's own row. The numbers wizard asks which
+                             number and never asks for whom, so a fax line
+                             bought there lands on whoever was signed in. */
+                          canBuyFaxLine && {
+                            key: 'fax-line',
+                            label: 'Add a fax line',
+                            icon: Printer,
+                            onSelect: () => setAddingFaxLine(row),
+                          },
                           canSuspendOf(row) &&
                             row.state !== 'SUSPENDED' && {
                               key: 'suspend',
@@ -1277,6 +1313,16 @@ const People = () => {
               <span className="k">Job title</span>
               <span className="v">{open.jobTitle || '—'}</span>
             </div>
+            {/* The row is not drawn when they have set none. Every other row
+                here is a field an administrator fills in, so a dash reads as
+                "not filled in yet"; pronouns are the person's own and "none"
+                is a complete answer, not a missing one. */}
+            {open.pronouns ? (
+              <div className="kv">
+                <span className="k">Pronouns</span>
+                <span className="v">{open.pronouns}</span>
+              </div>
+            ) : null}
             <div className="kv">
               <span className="k">Location</span>
               <span className="v">
@@ -1693,6 +1739,21 @@ const People = () => {
         setOpen={(val: boolean) => {
           if (!val) setChangingRole(null);
         }}
+      />
+
+      <AddFaxLineDialog
+        open={Boolean(addingFaxLine)}
+        person={
+          addingFaxLine
+            ? {
+                uuid: addingFaxLine.raw?.user_uuid || addingFaxLine.raw?.uuid,
+                first_name: addingFaxLine.raw?.first_name,
+                last_name: addingFaxLine.raw?.last_name,
+                name: addingFaxLine.name,
+              }
+            : null
+        }
+        onClose={() => setAddingFaxLine(null)}
       />
 
       {/* The Extension page normalises the key before handing the record over,

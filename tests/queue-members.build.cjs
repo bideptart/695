@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/queue-members.ts
 var queue_members_exports = {};
 __export(queue_members_exports, {
   MANAGER_ROLES: () => MANAGER_ROLES,
@@ -30,16 +32,16 @@ __export(queue_members_exports, {
   toggleMember: () => toggleMember
 });
 module.exports = __toCommonJS(queue_members_exports);
-const memberKey = (member) => {
+var memberKey = (member) => {
   const row = member ?? {};
   return String(row.value ?? row.extension ?? "").trim();
 };
-const isOnQueue = (list, person) => {
+var isOnQueue = (list, person) => {
   const key = memberKey(person) || String(person?.extension ?? "").trim();
   if (!key) return false;
   return (Array.isArray(list) ? list : []).some((row) => memberKey(row) === key);
 };
-const buildMember = (person) => {
+var buildMember = (person) => {
   const extension = String(person?.extension ?? person?.value ?? "").trim();
   if (!extension) return null;
   const full = person?.last_name ? `${person?.first_name} ${person?.last_name}` : person?.label || person?.first_name || "";
@@ -58,7 +60,7 @@ const buildMember = (person) => {
     user_uuid: person?.user_uuid || person?.uuid || ""
   };
 };
-const dedupeMembers = (list) => {
+var dedupeMembers = (list) => {
   const seen = /* @__PURE__ */ new Map();
   for (const row of Array.isArray(list) ? list : []) {
     const key = String(row?.user_uuid || "").trim() || memberKey(row);
@@ -67,7 +69,7 @@ const dedupeMembers = (list) => {
   }
   return [...seen.values()];
 };
-const toggleMember = (list, person, on) => {
+var toggleMember = (list, person, on) => {
   const current = Array.isArray(list) ? [...list] : [];
   const built = buildMember(person);
   if (!built) return current;
@@ -79,15 +81,15 @@ const toggleMember = (list, person, on) => {
   }
   return current.filter((row) => memberKey(row) !== memberKey(built));
 };
-const removesManager = (person, manager) => {
+var removesManager = (person, manager) => {
   const extension = String(person?.extension ?? "").trim();
   if (!extension) return false;
   return String(manager?.value ?? "").trim() === extension;
 };
-const MANAGER_ROLES = ["MANAGER", "ADMIN", "SUB-ADMIN", "SUPER-ADMIN"];
-const roleOf = (person) => person?.custom_role_data?.name || person?.role_data?.name || person?.role || "";
-const canManage = (person) => MANAGER_ROLES.includes(String(roleOf(person)).toUpperCase());
-const chooseManager = (list, currentManager) => {
+var MANAGER_ROLES = ["MANAGER", "ADMIN", "SUB-ADMIN", "SUPER-ADMIN"];
+var roleOf = (person) => person?.custom_role_data?.name || person?.role_data?.name || person?.role || "";
+var canManage = (person) => MANAGER_ROLES.includes(String(roleOf(person)).toUpperCase());
+var chooseManager = (list, currentManager) => {
   const members = Array.isArray(list) ? list : [];
   const chosen = memberKey(currentManager);
   if (chosen) {
@@ -96,7 +98,7 @@ const chooseManager = (list, currentManager) => {
   }
   return members.find((row) => canManage(row)) || null;
 };
-const sortForQueue = (people, list, currentManager) => {
+var sortForQueue = (people, list, currentManager) => {
   const rows = Array.isArray(people) ? [...people] : [];
   const managerKey = memberKey(currentManager);
   const rank = (person) => {
@@ -106,3 +108,17 @@ const sortForQueue = (people, list, currentManager) => {
   };
   return rows.map((person, index) => ({ person, index, rank: rank(person) })).sort((a, b) => a.rank - b.rank || a.index - b.index).map((entry) => entry.person);
 };
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  MANAGER_ROLES,
+  buildMember,
+  canManage,
+  chooseManager,
+  dedupeMembers,
+  isOnQueue,
+  memberKey,
+  removesManager,
+  roleOf,
+  sortForQueue,
+  toggleMember
+});

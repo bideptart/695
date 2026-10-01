@@ -46,7 +46,7 @@ type Props = {
   selectedCall?: ConsoleCallRow | null;
   /** The one call inside the selected row that the panel should describe. */
   selectedLeg?: any;
-  panelRequest?: { tab: 'transcript'; leg: any; at: number } | null;
+  panelRequest?: { tab: 'transcript' | 'notes'; leg?: any; at: number } | null;
 };
 
 /* ---------------------------------------------------------------- meters ---- */
@@ -394,10 +394,12 @@ const CopilotPane = ({
                 </p>
               ) : (
                 <p>
-                  <strong style={{ color: 'var(--ink)' }}>Live transcription isn’t connected yet.</strong>
+                  {/* Transcripts run through the phone system; only proactive suggestions need the AI socket. */}
+                  <strong style={{ color: 'var(--ink)' }}>Live transcript appears during a call.</strong>
                     <br />
-                    The live transcript and proactive suggestions switch on once the AI service is
-                    linked to this site. You can still ask Copilot about the call below.
+                    When transcription is on for your account, the transcript shows here once the
+                    call connects. Proactive suggestions are not switched on yet. You can still ask
+                    Copilot about the call below.
                 </p>
               )}
             </div>
@@ -643,7 +645,13 @@ const PanelColumn = (props: Props) => {
                 />
               ) : null}
               {tab === 'notes' ? (
-                <NotesPane session={session} selectedCall={props.selectedCall} />
+                <NotesPane
+                  session={session}
+                  selectedCall={props.selectedCall}
+                  focusRequestAt={
+                    props.panelRequest?.tab === 'notes' ? props.panelRequest.at : undefined
+                  }
+                />
               ) : null}
               {tab === 'history' ? (
                 <HistoryPane

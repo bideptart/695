@@ -86,7 +86,7 @@ const TelegramChats = ({
     <div className="h-full min-h-0 flex flex-col overflow-hidden">
       <div className="p-2">
         <Input
-          className="w-full hover:border-gray-300 focus:border-gray-300"
+          className="w-full hover:border-gray-300 dark:hover:border-border focus:border-gray-300 dark:focus:border-border"
           placeholder="Search..."
           value={searchKey}
           onChange={(e) => {
@@ -97,7 +97,7 @@ const TelegramChats = ({
         />
       </div>
       <div className="flex flex-col w-full flex-1 min-h-0 overflow-auto">
-        <ul role="list" className="divide-y divide-gray-200 overflow-auto h-full">
+        <ul role="list" className="divide-y divide-gray-200 dark:divide-border overflow-auto h-full">
           {isOmniTelegramDataPending ? (
             <div className="flex justify-center  mt-2">
               <Loader variant="blue" />
@@ -105,7 +105,7 @@ const TelegramChats = ({
           ) : filteredChats?.length > 0 ? (
             filteredChats?.map((item: any) => (
               <li
-                className={`flex  hover:bg-gray cursor-pointer ${selectedChat?.chatId === item.chatId ? 'bg-gray-100' : ''} `}
+                className={`flex  hover:bg-gray dark:hover:bg-gray cursor-pointer ${selectedChat?.chatId === item.chatId ? 'bg-gray-100 dark:bg-muted' : ''} `}
                 onClick={() => {
                   setSelectedChat(item);
                   navigate(`${location.pathname}?chatType=telegram&chatId=${item?.chatId}`);
@@ -120,18 +120,18 @@ const TelegramChats = ({
                   >
                     <div className="flex justify-between gap-2">
                       <div className="flex items-center gap-1 w-[calc(100%_-_7rem)]">
-                        <p className=" text-gray-900 truncate font-medium">
+                        <p className=" text-gray-900 dark:text-foreground truncate font-medium">
                           {item?.toName || item?.to || 'Unknown Contact'}
                         </p>
                       </div>
-                      <p className="text-gray-800 text-end  whitespace-nowrap text-xs">
+                      <p className="text-gray-800 dark:text-foreground text-end  whitespace-nowrap text-xs">
                         {item?.metaData?.timestamp
                           ? moment(item?.metaData?.timestamp).fromNow()
                           : ''}
                       </p>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <p className="text-gray-800 text-end  whitespace-nowrap text-xs truncate">
+                      <p className="text-gray-800 dark:text-foreground text-end  whitespace-nowrap text-xs truncate">
                         {item?.metaData?.lastMessage || ''}
                       </p>
                     </div>
@@ -143,8 +143,8 @@ const TelegramChats = ({
             <div className="flex items-center justify-center w-full h-full">
               <div className="flex flex-col justify-center items-center gap-1 py-5 h-full w-full mx-auto">
                 <img src={NotFound} alt="BusyImage" className="min-w-28 w-28" />
-                <p className="text-md font-medium text-gray-900 text-sm">No conversations yet</p>
-                <p className="text-md  text-gray-700 text-sm">
+                <p className="text-md font-medium text-gray-900 dark:text-foreground text-sm">No conversations yet</p>
+                <p className="text-md  text-gray-700 dark:text-foreground text-sm">
                   Please add a user first to begin chatting.
                 </p>
               </div>

@@ -1,15 +1,17 @@
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import FileCropper from '@/components/custom/file-cropper';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
-import { personName } from '@/lib/schema';
+import { requiredString } from '@/lib/schema';
 import { Icon } from '@/assets/icons/icon';
 import { handleAlert, MAX_FILE_SIZE, validateFileSize } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { basicInitialState } from '@/pages/admin-settings/constants';
 import ProfileForm, { JOB_TITLE_MAX } from './profile-form';
 import '@/components/mcm/mcm-page.css';
-import { userProfileUpdate } from '@/services/api';
+import { getUserDetails, userProfileUpdate } from '@/services/api';
+import { accountLoadState, accountSaveGate } from '@/lib/account-record-save';
+import { STALE_UNCHECKED_REASON } from '@/lib/account-section-isolation';
+import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -36,8 +38,8 @@ import {
 
 export const BasicInfoSettingSchema = yup.object().shape({
   basic: yup.object().shape({
-    first_name: personName('First name', 2, 50),
-    last_name: personName('Last name', 2, 50),
+    first_name: requiredString('First name', 2, 50),
+    last_name: requiredString('Last name', 2, 50),
     /* The column is varchar(30) and the database is strict: one character
        over and the whole save fails, name and photo with it. The field stops
        typing at the limit; this catches a pasted value. */
@@ -72,7 +74,14 @@ const BasicInfoSettings = () => {
 
   const { handleSubmit, setValue, watch } = methods;
 
-  const { data: userInfoData, isPending: PendingUserData } = useUserDetails();
+  /* The whole query. The legacy write below is `/api/user/update`, which
+     REPLACES the record: a column the request does not carry comes back
+     cleared. buildProfileUpdatePayload reads call_forwarding, greetings and
+     settings off the loaded record and omits any it cannot resolve - correct
+     when the record arrived, and a three-column wipe when it did not. */
+  const userDetailsQuery = useUserDetails();
+  const { data: userInfoData, isPending: PendingUserData } = userDetailsQuery;
+  const { loadFailed } = accountLoadState(userDetailsQuery);
 
   /* Pronouns and interface language live on the new five-field endpoint;
      /api/user/info does not return them. `null` here means the server has no
@@ -84,6 +93,11 @@ const BasicInfoSettings = () => {
     retry: false,
   });
   const selfProfileAvailable: boolean | null = PendingSelfProfile ? null : selfProfile !== null;
+
+  /* Loading and load-failure only. The two in-flight mutations are already on
+     the button's own `disabled`, and folding them in here would mean moving
+     this above their declarations for no gain. */
+  const gate = accountSaveGate(userDetailsQuery);
 
   const afterSave = (message: string, type: 'success' | 'warning' = 'success') => {
     handleAlert({ text: message, type });
@@ -189,6 +203,12 @@ const BasicInfoSettings = () => {
      and the page says pronouns and language were not saved rather than
      letting them vanish quietly. */
   const onSubmit = async () => {
+    /* Refused rather than sent. This is the one account screen whose save can
+       clear three other screens' columns at once, so it does not get to guess. */
+    if (loadFailed) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
     const basic = {
       first_name: watch('basic.first_name'),
       last_name: watch('basic.last_name'),
@@ -201,12 +221,31 @@ const BasicInfoSettings = () => {
     const uploadedProfile = watch('profile');
     const photoChanged = !!uploadedProfile || isImageRemoved;
 
-    const legacyPayload = buildProfileUpdatePayload({
-      userInfoData,
-      basic,
-      uploadedProfile,
-      isImageRemoved,
-    });
+    /* MA-5. buildProfileUpdatePayload reads call_forwarding, greetings and
+       settings off the record and writes them straight back — correct, and
+       correct only if that record is CURRENT. `/api/user/update` replaces the
+       whole row, so a copy loaded ten minutes ago puts ten minutes of somebody
+       else's changes back: a voicemail PIN set on a phone, an admin's
+       international-calling switch, a greeting recorded in another tab. None of
+       it is deleted, so no erasure check fires.
+
+       The five-field endpoint below does not have this problem — it writes five
+       named columns — so only the legacy whole-record path is re-read, and only
+       when it is about to be used. A screen that cannot re-read does not send:
+       sending the stale copy anyway is exactly the fault. */
+    const freshRecord = async (): Promise<any> => {
+      const raw: any = await getUserDetails();
+      const record = raw?.data?.data?.result;
+      if (!record) throw new Error(STALE_UNCHECKED_REASON);
+      return record;
+    };
+    const buildLegacyPayload = async () =>
+      buildProfileUpdatePayload({
+        userInfoData: await freshRecord(),
+        basic,
+        uploadedProfile,
+        isImageRemoved,
+      });
 
     try {
       const outcome =
@@ -221,7 +260,7 @@ const BasicInfoSettings = () => {
       if (outcome.kind === 'saved') {
         if (photoChanged) {
           try {
-            await mutateProfileUpdate(legacyPayload);
+            await mutateProfileUpdate(await buildLegacyPayload());
           } catch {
             /* The five fields are already on the record; say what did and did
                not happen rather than reporting the whole save as failed. The
@@ -237,7 +276,7 @@ const BasicInfoSettings = () => {
         return;
       }
 
-      const legacy: any = await mutateProfileUpdate(legacyPayload);
+      const legacy: any = await mutateProfileUpdate(await buildLegacyPayload());
       /* sendSuccess puts the text at data.data.message; the older shape had it
          one level up. Read both so the toast is the server's own words. */
       afterSave(
@@ -298,6 +337,11 @@ const BasicInfoSettings = () => {
           </div>
         ) : (
           <div className="w-full flex-1 overflow-y-auto p-4">
+            {loadFailed ? (
+              <div className="mb-4 w-full">
+                <SaveBlockedNote reason={gate.reason} show={loadFailed} />
+              </div>
+            ) : null}
             <div className="mb-4 w-full">
               {/* Reads the extension and location off `user_info` and fetches
                   the person's own assigned numbers itself. */}
@@ -409,9 +453,8 @@ const BasicInfoSettings = () => {
                 >
                   <FormProvider {...methods}>
                     <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-5">
-                      <RequiredFieldsProvider schema={BasicInfoSettingSchema}>
-                        <ProfileForm selfProfile={selfProfileAvailable} />
-                        {/* Always shown. This is the person's own name, title and
+                      <ProfileForm selfProfile={selfProfileAvailable} />
+                      {/* Always shown. This is the person's own name, title and
                         photo, and saving those is theirs to do. The button used
                         to hide behind the People-admin permission
                         (account_setting.USER.action.edit), which is the key that
@@ -423,18 +466,16 @@ const BasicInfoSettings = () => {
                         just floated over the last field instead of sitting
                         below it. The button now sits at the true bottom of
                         the form, reached the same way the rest of it is. */}
-                        <div className="flex justify-end border-t border-gray-200 pt-4">
-                          <Button
-                            variant={'primary'}
-                            type="submit"
-                            disabled={PendingProfileUpdate || PendingSelfUpdate}
-                          >
-                            {PendingProfileUpdate || PendingSelfUpdate
-                              ? 'Saving...'
-                              : 'Save profile'}
-                          </Button>
-                        </div>
-                      </RequiredFieldsProvider>
+                      <div className="flex justify-end border-t border-gray-200 pt-4">
+                        <Button
+                          variant={'primary'}
+                          type="submit"
+                          disabled={gate.disabled || PendingProfileUpdate || PendingSelfUpdate}
+                          title={gate.reason || undefined}
+                        >
+                          {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
+                        </Button>
+                      </div>
                     </form>
                   </FormProvider>
                 </div>

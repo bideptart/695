@@ -24,7 +24,7 @@ type Entry = { title: string; path: string };
 type Group = { title: string; icon: string; entries: Entry[] };
 
 const AdminHome = () => {
-  const { features, user_info } = useCompanyFeatures();
+  const { features, companyFeatures, user_info } = useCompanyFeatures();
   const { loader } = useUser();
   const [search, setSearch] = useState('');
 
@@ -37,7 +37,7 @@ const AdminHome = () => {
      rules the nav applies. A section with no reachable screens is dropped. */
   const groups: Group[] = useMemo(() => {
     if (!user_info) return [];
-    return adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN)
+    return adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures)
       .filter((section: any) => canShowItem(section, IS_ADMIN))
       .map((section: any) => {
         const entries: Entry[] =
