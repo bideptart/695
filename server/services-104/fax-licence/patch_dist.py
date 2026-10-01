@@ -13,8 +13,10 @@ and writes nothing at all: every file is worked out before the first is written.
 A file that already carries the marker is left alone.
 
 It sits ON TOP of the fax settlement patch (MCM_FAX_SETTLEMENT_V1,
-MCM_FAX_RELEASE_V1) and uses text that patch wrote as anchors. A tree without
-it is refused before anything is worked out: exit 4, nothing written.
+MCM_FAX_RELEASE_V1, MCM_FAX_RELEASE_V2, helpers/faxCarrier.js): it uses text
+that patch wrote as anchors, and its helper to find a number at the carrier. A
+tree without it - or with an earlier form of it - is refused before anything
+is worked out: exit 4, nothing written.
 
 Marker: MCM_FAX_LICENCE_V1. docs/FAX-LICENCE-MODEL.md is the specification.
 """
@@ -30,6 +32,8 @@ NEEDS = [
     ("controllers/FaxController.js", "MCM_FAX_SETTLEMENT_V1"),
     ("controllers/CronController.js", "MCM_FAX_SETTLEMENT_V1"),
     ("controllers/CronController.js", "MCM_FAX_RELEASE_V1"),
+    ("controllers/CronController.js", "MCM_FAX_RELEASE_V2"),
+    ("helpers/faxCarrier.js", "waitForNumber"),
     ("controllers/DID/DidwwController.js", "MCM_FAX_RELEASE_V1"),
     ("controllers/DID/DidwwControllerOwn.js", "MCM_FAX_RELEASE_V1"),
     ("helpers/faxSettlement.js", "isDuplicateSend"),
@@ -447,7 +451,15 @@ METHODS = '''    /*MCM_FAX_LICENCE_V1*/
                 const refused = faxLicence.carrierOrderError(orderError);
                 throw this.createAppError(refused.message, refused.status);
             }
-            const row = faxLicence.lineRow(Object.assign({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, order }, faxLicenceStore.lineDates()));
+            /* The id an order answers with is the order line's, not the
+               number's: a release by it fails. The number's own id comes
+               from the carrier's list of numbers, where a number just
+               ordered can take a moment to appear - so it is waited for, a
+               few short tries (helpers/faxCarrier). If it is still not
+               listed the row is written without an id rather than with a
+               wrong one: a release finds the number by itself anyway. */
+            const atCarrier = yield faxCarrier.waitForNumber(didNumber, companyUuid);
+            const row = faxLicence.lineRow(Object.assign({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, order, carrierId: atCarrier.listed ? atCarrier.id : null }, faxLicenceStore.lineDates()));
             try {
                 const created = yield DIDNumber_1.default.create(row);
                 return { did_number: created.did_number || didNumber, uuid: created.uuid };
@@ -455,18 +467,18 @@ METHODS = '''    /*MCM_FAX_LICENCE_V1*/
             catch (recordError) {
                 const about = { companyUuid, didNumber, carrierId: row.did_id, orderId: row.did_order_id };
                 console.error(faxLicence.lineNotRecordedLine(Object.assign({ error: recordError }, about)));
+                /* Given back by its number: the carrier is asked for it again
+                   and it is released by the id that answer carries. */
                 let givenBack = false;
-                if (row.did_id) {
-                    try {
-                        yield TelnyxService_1.TelnyxService.releaseFaxDidNumber(row.did_id, companyUuid);
-                        givenBack = true;
-                    }
-                    catch (releaseError) {
-                        console.error(faxLicence.lineNotReturnedLine(Object.assign({ error: releaseError }, about)));
+                try {
+                    const back = yield faxCarrier.releaseNumber(didNumber, companyUuid);
+                    givenBack = back.released === true;
+                    if (!givenBack) {
+                        console.error(faxLicence.lineNotReturnedLine(Object.assign({ notListed: true }, about)));
                     }
                 }
-                else {
-                    console.error(faxLicence.lineNotReturnedLine(about));
+                catch (releaseError) {
+                    console.error(faxLicence.lineNotReturnedLine(Object.assign({ error: releaseError }, about)));
                 }
                 throw this.createAppError(givenBack ? faxLicence.LINE_GIVEN_BACK : faxLicence.LINE_NOT_GIVEN_BACK, 500);
             }
@@ -477,7 +489,7 @@ METHODS = '''    /*MCM_FAX_LICENCE_V1*/
 
 def fax_controller(src):
     src = after(src, '/*MCM_FAX_SETTLEMENT_V1*/\nconst faxSettlement = require("../helpers/faxSettlement");\n',
-                '/*MCM_FAX_LICENCE_V1*/\nconst faxLicence = require("../helpers/faxLicence");\nconst faxLicenceStore = require("../helpers/faxLicenceStore");\n',
+                '/*MCM_FAX_LICENCE_V1*/\nconst faxLicence = require("../helpers/faxLicence");\nconst faxLicenceStore = require("../helpers/faxLicenceStore");\nconst faxCarrier = require("../helpers/faxCarrier");\n',
                 'controller imports')
     src = edit(src, SEND_CHARGE_WAS, SEND_CHARGE, 'send: the charge and the SMS service call')
     src = edit(src, DUPLICATE_WAS, DUPLICATE, 'send: a fax already sent')
@@ -600,6 +612,54 @@ def addon_controller(src):
             }
             let payment_method;
 ''', 'add-on purchase: included in the plan')
+
+    src = edit(src, '''            return (0, responseHelper_1.sendSuccess)(res, "Success", { addons: AddonCatalogue_1.ADDON_CATALOGUE });
+''', '''            /*MCM_FAX_LICENCE_V1*/
+            /* Each add-on as THIS company would be sold it: the price after
+               its plan's override, "Not available on your plan." where the
+               plan does not sell it, price 0 and `included` where the plan
+               includes it - so a card says what the quote will charge. Every
+               field that was here is still here; `included` is new. If the
+               overrides cannot be read the list as it was is answered, and
+               one line says so: the quote is still what decides a price. */
+            let addons;
+            try {
+                addons = yield faxLicenceStore.catalogueForCompany(req.auth && req.auth.company_uuid);
+            }
+            catch (catalogueError) {
+                console.error("ADDON_CATALOGUE_PLAN_UNREAD the add-on list was answered without the plan's overrides:", (catalogueError && catalogueError.message) || catalogueError);
+                addons = AddonCatalogue_1.ADDON_CATALOGUE.map((addon) => Object.assign({}, addon, { included: false }));
+            }
+            return (0, responseHelper_1.sendSuccess)(res, "Success", { addons });
+''', 'add-on catalogue')
+
+    src = after(src, '''            else if (intent.status === "succeeded") {
+                responsePayload.payment_verified = true;
+                message = "Payment completed successfully";
+''', '''                /*MCM_FAX_LICENCE_V1*/
+                /* The payment has succeeded, so the add-on is recorded now,
+                   in this request, rather than left to a payment webhook that
+                   may be late or may never arrive. It writes what the webhook
+                   writes and is idempotent on the same ledger row
+                   (faxLicenceStore.fulfilPaidAddon), so whichever of the two
+                   runs second does nothing. Any other status - a card that
+                   needs authentication, a payment still processing - is left
+                   to the webhook exactly as before.
+
+                   If it cannot be recorded here the card has still been
+                   charged: the answer is still a success for the payment - it
+                   must not invite a second purchase - it says the add-on will
+                   appear shortly, and one line is logged. */
+                try {
+                    yield faxLicenceStore.fulfilPaidAddon({ intent, company, userUuid: uuid });
+                    responsePayload.fulfilled = true;
+                }
+                catch (fulfilError) {
+                    console.error(require("../helpers/faxLicence").fulfilDeferredLine({ intent, companyUuid: company_uuid, error: fulfilError }));
+                    responsePayload.fulfilled = false;
+                    message = "Payment completed successfully. The add-on will appear on your account shortly.";
+                }
+''', 'add-on purchase: the payment succeeded')
 
     src = after(src, '''            if (!row)
                 return (0, responseHelper_1.sendError)(res, "Add-on not found.");

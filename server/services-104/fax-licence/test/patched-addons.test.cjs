@@ -34,6 +34,125 @@ const CARD = { type: "new", payment_method_id: "pm_test_1" };
 const cacheReady = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
 /* =============================================================================
+ * GET /api/company-addon/catalogue
+ * ========================================================================== */
+
+const catalogue = async () => (await call(addons.catalogue)).body.data.result.addons;
+const cardOf = async (id) => (await catalogue()).find((addon) => addon.id === id);
+const OLD_FIELDS = ["id", "name", "price", "setup_fee", "per", "max_qty", "purchasable", "reason", "entitlement_key", "grants"];
+
+test("catalogue: with no override every card is the catalogue row as before, with every old field and `included: false`", async () => {
+    reset();
+    const cards = await catalogue();
+    assert.deepEqual(cards, [
+        { id: "fax", name: "Internet fax", price: 10, setup_fee: 0, per: "number", max_qty: 0, purchasable: true, reason: null, entitlement_key: "messages.action.send_fax", grants: null, included: false },
+        { id: "ai-copilot", name: "AI Copilot", price: 10, setup_fee: 0, per: "seat", max_qty: 500, purchasable: true, reason: null, entitlement_key: "advance_call_management.access.TRANSCRIPTION", grants: null, included: false },
+    ]);
+    for (const card of cards) assert.deepEqual(Object.keys(card), [...OLD_FIELDS, "included"]);
+});
+
+test("catalogue: the card shows the plan's own price - the price the quote will charge", async () => {
+    reset();
+    world.overrides = [overrideOf("addon-copilot", "ADD_ON", "4.0000")];
+    const card = await cardOf("ai-copilot");
+    assert.deepEqual([card.price, card.purchasable, card.included, card.reason], [4, true, false, null]);
+    const quoted = (await call(addons.quote, { addon_id: "ai-copilot", qty: 1 })).body.data.result;
+    assert.equal(quoted.monthly_price, card.price, "the card and the quote agree");
+    /* an override with no price, or on another plan, leaves the catalogue's */
+    reset();
+    world.overrides = [overrideOf("addon-copilot", "ADD_ON", null), overrideOf("addon-fax", "ADD_ON", "3.0000", OTHER_PLAN)];
+    assert.deepEqual([(await cardOf("ai-copilot")).price, (await cardOf("fax")).price], [10, 10]);
+});
+
+test("catalogue: an add-on the plan does not sell is not purchasable, and says so", async () => {
+    reset();
+    world.overrides = [overrideOf("addon-copilot", "NOT_AVAILABLE")];
+    const card = await cardOf("ai-copilot");
+    assert.deepEqual([card.purchasable, card.reason, card.included, card.price], [false, "Not available on your plan.", false, 10]);
+    assert.equal((await call(addons.quote, { addon_id: "ai-copilot", qty: 1 })).statusCode, 422, "and the quote refuses it");
+    /* the other card is untouched */
+    assert.deepEqual([(await cardOf("fax")).purchasable, (await cardOf("fax")).reason], [true, null]);
+    /* the same override on another plan does not apply here */
+    reset();
+    world.overrides = [overrideOf("addon-copilot", "NOT_AVAILABLE", null, OTHER_PLAN)];
+    assert.equal((await cardOf("ai-copilot")).purchasable, true);
+});
+
+test("catalogue: an add-on the plan includes is price 0, no one-off fee, `included: true` - and the quote is free", async () => {
+    reset();
+    world.catalogue[1].setup_fee = "25.00";
+    world.overrides = [overrideOf("addon-copilot", "INCLUDED")];
+    const card = await cardOf("ai-copilot");
+    assert.deepEqual([card.price, card.setup_fee, card.included, card.purchasable], [0, 0, true, true]);
+    const quoted = (await call(addons.quote, { addon_id: "ai-copilot", qty: 1 })).body.data.result;
+    assert.deepEqual([quoted.free, quoted.total_amount], [true, 0]);
+    /* without the override: the catalogue's price and fee, and not included */
+    reset();
+    world.catalogue[1].setup_fee = "25.00";
+    const plain = await cardOf("ai-copilot");
+    assert.deepEqual([plain.price, plain.setup_fee, plain.included], [10, 25, false]);
+});
+
+test("catalogue: the fax card and POST /api/fax/licence never disagree about whether a licence can be bought", async () => {
+    const FaxController = require(at("controllers/FaxController.js")).default;
+    const fax = new FaxController();
+    const licence = async () => { const out = res(); await catchErrors(fax.faxLicence)({ auth: { company_uuid: COMPANY, uuid: ADMIN }, body: {}, headers: {} }, out); return out.body.data.result; };
+    const cases = [
+        ["priced and on", () => {}],
+        ["no price yet", () => { world.catalogue[0].price = "0.0000"; }],
+        ["switched off", () => { world.catalogue[0].purchasable = 0; world.catalogue[0].reason = "Coming soon."; }],
+        ["not sold on the plan", () => { world.overrides = [overrideOf("addon-fax", "NOT_AVAILABLE")]; }],
+        ["included in the plan", () => { world.catalogue[0].price = "0.0000"; world.overrides = [overrideOf("addon-fax", "INCLUDED")]; }],
+        ["the plan's own price", () => { world.overrides = [overrideOf("addon-fax", "ADD_ON", "6.0000")]; }],
+        ["a one-off fee and no monthly price", () => { world.catalogue[0].price = "0.0000"; world.catalogue[0].setup_fee = "5.00"; }],
+    ];
+    for (const [what, arrange] of cases) {
+        reset();
+        arrange();
+        const card = await cardOf("fax");
+        const answer = await licence();
+        assert.equal(card.purchasable, answer.on_sale, what);
+        if (answer.on_sale) assert.equal(card.price, answer.price === null ? 0 : answer.price, what);
+    }
+    /* the no-price rule, on the card itself */
+    reset();
+    world.catalogue[0].price = "0.0000";
+    const unpriced = await cardOf("fax");
+    assert.deepEqual([unpriced.purchasable, unpriced.reason], [false, "Fax licences have no price yet."]);
+    /* it is fax's rule alone: another add-on with no price keeps its switch as the back office set it */
+    world.catalogue[1].price = "0.0000";
+    assert.equal((await cardOf("ai-copilot")).purchasable, true);
+    /* a plan that does not sell fax is said in the same words as any other add-on */
+    reset();
+    world.overrides = [overrideOf("addon-fax", "NOT_AVAILABLE")];
+    assert.equal((await cardOf("fax")).reason, "Not available on your plan.");
+});
+
+test("catalogue: a deactivated add-on is not listed, and a back-office edit is in the very next answer", async () => {
+    reset();
+    world.catalogue[1].status = "D";
+    assert.deepEqual((await catalogue()).map((addon) => addon.id), ["fax"]);
+    world.catalogue[1].status = "A";
+    world.catalogue[1].price = "12.0000";
+    assert.equal((await cardOf("ai-copilot")).price, 12);
+});
+
+test("catalogue: if the plan's overrides cannot be read the list is still answered - as it was, with a line in the log", async () => {
+    reset();
+    await new Promise((resolve) => setImmediate(resolve));
+    const Company = require(at("models/Company.js")).default;
+    const { findOne } = Company;
+    Company.findOne = async () => { throw new Error("Connection lost: The server closed the connection."); };
+    let out;
+    let lines;
+    try { lines = await errorLines(async () => { out = await call(addons.catalogue); }); } finally { Company.findOne = findOne; }
+    assert.equal(out.statusCode, 200);
+    assert.ok(out.body.data.result.addons.length >= 1);
+    assert.ok(out.body.data.result.addons.every((addon) => addon.included === false));
+    assert.match(lines[0], /^ADDON_CATALOGUE_PLAN_UNREAD .* Connection lost/);
+});
+
+/* =============================================================================
  * quote
  * ========================================================================== */
 
@@ -153,13 +272,14 @@ test("buy: a paid add-on is charged the server's own sum, and the payment carrie
     world.catalogue[0].setup_fee = "2.00";
     const out = await call(addons.buy, { addon_id: "fax", qty: 2, payment: CARD });
     assert.equal(out.statusCode, 200, JSON.stringify(out.body));
-    assert.deepEqual(out.body.data.result, { requires_action: false, payment_intent: "pi_test_1_secret_x", payment_verified: true });
+    assert.deepEqual(out.body.data.result, { requires_action: false, payment_intent: "pi_test_1_secret_x", payment_verified: true, fulfilled: true });
     assert.equal(world.payments.length, 1);
     const paid = world.payments[0];
     assert.equal(paid.cents, 1900, "(7.50 + 2.00) x 2");
     assert.deepEqual([paid.metadata.triggered_by, paid.metadata.addon_id, paid.metadata.qty, paid.metadata.unit_price, paid.metadata.monthly_price, paid.metadata.setup_fee, paid.metadata.actual_cost],
         ["buy_addon", "fax", 2, 7.5, 15, 2, 9.5]);
-    assert.deepEqual([world.held, world.bills], [[], []], "the row and the ledger entry are the payment webhook's to write, as before");
+    /* the payment succeeded, so the licence is recorded there and then - at the plan's price (./patched-fulfil.test.cjs) */
+    assert.deepEqual([world.held.length, world.held[0].qty, world.held[0].unit_price, world.held[0].charge_token, world.bills.length], [1, 2, 7.5, "pi_test_1", 1]);
 });
 
 test("buy: NOT_AVAILABLE on the plan refuses before any card is touched", async () => {

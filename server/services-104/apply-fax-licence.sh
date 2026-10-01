@@ -26,8 +26,12 @@
 #                                                              the company holds, what one more costs
 #                                   POST /api/fax/assign-line  adds a line with a spare licence: no
 #                                                              payment; one at a time per company;
-#                                                              the number goes back to the carrier
-#                                                              if it cannot be recorded
+#                                                              the number's OWN id at the carrier is
+#                                                              looked up and stored (an order answers
+#                                                              with the order line's id, which is not
+#                                                              it); the number goes back to the
+#                                                              carrier, found by its number, if it
+#                                                              cannot be recorded
 #                                   POST /api/fax/usage        pages used of pages included, per line
 #                                   POST /api/fax/reassign-line  gives a line to another person, or
 #                                                              to nobody: that one field, the owner
@@ -44,9 +48,13 @@
 #                                   person's extension, mark it as included with the plan, and perhaps
 #                                   make it their outgoing caller ID
 #   controllers/CompanyAddonController.js
-#                                   EVERY add-on, in quote and buy: not sold on the plan / the plan's
-#                                   own price / included in the plan (recorded with no payment and a
-#                                   ledger row for no charge). Fax: licences held may not pass the
+#                                   EVERY add-on, in the card list, quote and buy: not sold on the
+#                                   plan / the plan's own price / included in the plan (recorded with
+#                                   no payment and a ledger row for no charge). A purchase whose
+#                                   payment SUCCEEDS is recorded in the request itself - what the
+#                                   payment webhook writes, idempotent on the same ledger row, so
+#                                   whichever runs second does nothing; the webhook is no longer the
+#                                   only way an add-on arrives. Fax: licences held may not pass the
 #                                   limit; a licence a line is using cannot be cancelled
 #   helpers/AddonRenewal.js         EVERY add-on: one the plan includes is not charged at renewal,
 #                                   and its switch is put back
@@ -59,10 +67,12 @@
 #   bash server/services-104/apply-fax-licence.sh --apply    # also patch the live files and restart default-api
 #
 # IT GOES ON TOP OF THE SETTLEMENT PATCH (apply-fax-settlement.sh; markers
-# MCM_FAX_SETTLEMENT_V1, MCM_FAX_RELEASE_V1), which goes on top of the purchase
-# rules. With no argument, on a live tree that does not carry the settlement
-# patch yet, the copy is given it first, so the copy is "live + settlement +
-# this". --apply on such a tree refuses and changes nothing.
+# MCM_FAX_SETTLEMENT_V1, MCM_FAX_RELEASE_V1, MCM_FAX_RELEASE_V2 and its
+# helpers/faxCarrier.js), which goes on top of the purchase rules. With no
+# argument, on a live tree that does not carry the settlement patch yet - or
+# carries it in an earlier form - the copy is given it first, so the copy is
+# "live + settlement + this". --apply on such a tree refuses and changes
+# nothing.
 #
 # ONE THING CHANGES FOR EVERY ADD-ON, NOT ONLY FAX: what a purchase costs on a
 # plan longer than one month. The price in the catalogue is monthly. The
@@ -122,8 +132,8 @@ GROUNDWORK=1
 case $LIVE_RC in
   0) cat "$WORK/live.check" ;;
   4) GROUNDWORK=0
-     [ $APPLY = 0 ] || { cat "$WORK/live.err" >&2; die "the settlement patch is not on the live files. Run apply-fax-settlement.sh --apply first. Nothing was changed."; }
-     echo "   the live files do not carry the settlement patch yet (apply-fax-settlement.sh --apply)."
+     [ $APPLY = 0 ] || { cat "$WORK/live.err" >&2; die "the settlement patch, as it now stands, is not on the live files. Run apply-fax-settlement.sh --apply first. Nothing was changed."; }
+     echo "   the live files do not carry the settlement patch as it now stands (apply-fax-settlement.sh --apply)."
      echo "   This run puts it on the COPY first and tests the copy; --apply will refuse until it is live." ;;
   *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
 esac
@@ -154,6 +164,7 @@ run "the licence rules:" "$WORK/rules.out" node --test "$RULES/test/licence.test
 run "the licence rules, as installed:" "$WORK/installed.out" env FAX_LICENCE_HELPER="$WORK/dist/helpers/faxLicence.js" node --test "$RULES/test/licence.test.cjs"
 run "fax: licence, lines, send, usage:" "$WORK/dist.out" env FAX_LICENCE_DIST="$WORK/dist" node --test "$RULES/test/patched-dist.test.cjs"
 run "add-ons: quote, buy, cancel, renew:" "$WORK/addons.out" env FAX_LICENCE_DIST="$WORK/dist" node --test "$RULES/test/patched-addons.test.cjs"
+run "a paid add-on, with the real webhook:" "$WORK/fulfil.out" env FAX_LICENCE_DIST="$WORK/dist" node --test "$RULES/test/patched-fulfil.test.cjs"
 run "assign-did refuses a fax line:" "$WORK/numbers.out" env FAX_LICENCE_DIST="$WORK/dist" node --test "$RULES/test/patched-numbers.test.cjs"
 run "what the two scripts would write:" "$WORK/scripts.out" node --test "$RULES/test/scripts.test.cjs"
 # The two earlier patches are in the same files. Their own tests are run on this
@@ -162,7 +173,7 @@ run "settlement, same copy:" "$WORK/settle.out" env FAX_SETTLEMENT_DIST="$WORK/d
 run "releasing a number, same copy:" "$WORK/release.out" env FAX_SETTLEMENT_DIST="$WORK/dist" node --test "$SETTLEMENT/test/patched-release.test.cjs"
 run "the purchase rules, same copy:" "$WORK/purchase.out" env FAX_RULES_DIST="$WORK/dist" node --test "$PURCHASE/test/patched-dist.test.cjs"
 if [ $FAILED != 0 ]; then
-  grep -h -E '^not ok' -A10 "$WORK"/rules.out "$WORK"/installed.out "$WORK"/dist.out "$WORK"/addons.out "$WORK"/numbers.out "$WORK"/scripts.out "$WORK"/settle.out "$WORK"/release.out "$WORK"/purchase.out | head -80
+  grep -h -E '^not ok' -A10 "$WORK"/rules.out "$WORK"/installed.out "$WORK"/dist.out "$WORK"/addons.out "$WORK"/fulfil.out "$WORK"/numbers.out "$WORK"/scripts.out "$WORK"/settle.out "$WORK"/release.out "$WORK"/purchase.out | head -80
   die "the tests failed on the patched copy. The live files were not touched."
 fi
 
@@ -217,6 +228,9 @@ echo "   POST /api/fax/list with no session: ${code:-no answer}   process: ${STA
 # With no session each of these is refused before its handler is reached: 401
 # says the route exists and is behind sign-in. A route that is not there is 404.
 ROUTES_OK=1
+answer=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/api/company-addon/catalogue")
+echo "   GET /api/company-addon/catalogue with no session: $answer"
+[ "$answer" = "401" ] || ROUTES_OK=0
 for route in /api/fax/licence /api/fax/assign-line /api/fax/reassign-line /api/fax/usage /api/fax/buy-did-numbers /api/fax/send /api/did/assign-did/0 /api/company-addon/quote /api/company-addon/buy /api/company-addon/cancel; do
   answer=$(probe "$route")
   echo "   POST $route with no session: $answer"

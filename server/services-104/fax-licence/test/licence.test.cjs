@@ -85,6 +85,12 @@ test("an override price that is not a price is not replaced by one from the code
     }
 });
 
+test("an override price that cannot be read is not on sale even with a one-off fee: the quote could not price it either", () => {
+    const config = L.licenceConfig(row({ setup_fee: "3.00" }), override("ADD_ON", "abc"));
+    assert.deepEqual([config.on_sale, config.reason, config.price], [false, "Fax licences have no price yet.", null]);
+    assert.equal(L.quote(L.effectiveAddon(row({ setup_fee: "3.00" }), override("ADD_ON", "abc")), 1, { months: 1, planDays: 30, remainingDays: 30 }).ok, false);
+});
+
 test("a licence nobody has priced is not on sale - price 0 is free only when the plan says INCLUDED", () => {
     const unpriced = L.licenceConfig(row({ price: "0.0000", setup_fee: "0.00" }), null);
     assert.deepEqual([unpriced.on_sale, unpriced.reason, unpriced.price, unpriced.setup_fee], [false, "Fax licences have no price yet.", null, 0]);
@@ -179,6 +185,45 @@ test("an override that names a state nobody defined is treated as no override", 
     assert.equal(L.planState({ state: "HALF_PRICE" }), "ADD_ON");
     assert.equal(L.planState(null), "ADD_ON");
     assert.equal(L.effectiveAddon(copilot(), { state: "HALF_PRICE", override_price: "1.0000" }).price, 10);
+});
+
+test("a card: the catalogue row as the plan sells it, with every field it always had and `included`", () => {
+    const base = { id: "ai-copilot", name: "AI Copilot", price: 10, setup_fee: 0, per: "seat", max_qty: 500, purchasable: true, reason: null, entitlement_key: null, grants: null, included: false };
+    assert.deepEqual(L.catalogueCard(copilot(), null), base);
+    assert.deepEqual(L.catalogueCard(copilot(), override("ADD_ON", "4.0000")), Object.assign({}, base, { price: 4 }));
+    assert.deepEqual(L.catalogueCard(copilot(), override("ADD_ON", null)), base);
+    assert.deepEqual(L.catalogueCard(copilot(), override("NOT_AVAILABLE", "4.0000")), Object.assign({}, base, { purchasable: false, reason: "Not available on your plan." }));
+    assert.deepEqual(L.catalogueCard(copilot({ setup_fee: "25.00" }), override("INCLUDED")), Object.assign({}, base, { price: 0, setup_fee: 0, included: true }));
+    assert.deepEqual(L.catalogueCard(copilot(), override("ADD_ON", "abc")), Object.assign({}, base, { purchasable: false, reason: "This add-on has no usable price on your plan." }));
+    assert.equal(L.catalogueCard(null, null), null);
+});
+
+test("a card for something not purchasable stays not purchasable, with its own reason, whatever the plan says", () => {
+    const off = copilot({ purchasable: 0, reason: "Bought on the Numbers page." });
+    for (const state of ["INCLUDED", "ADD_ON"]) {
+        const card = L.catalogueCard(off, override(state, "4.0000"));
+        assert.deepEqual([card.purchasable, card.reason], [false, "Bought on the Numbers page."], state);
+    }
+});
+
+test("the fax card is on sale exactly when the licence answer says so", () => {
+    const cases = [
+        [row(), null], [row({ price: "0.0000", setup_fee: "0.00" }), null], [row({ purchasable: 0 }), null], [row({ status: "D" }), null],
+        [row(), override("NOT_AVAILABLE")], [row({ price: "0.0000", setup_fee: "0.00" }), override("INCLUDED")], [row(), override("ADD_ON", "0.0000")],
+        [row({ setup_fee: "0.00" }), override("ADD_ON", "0.0000")], [row({ price: "0.0000", setup_fee: "5.00" }), null], [row(), override("ADD_ON", "x")],
+    ];
+    for (const [entry, over] of cases) {
+        assert.equal(L.catalogueCard(entry, over).purchasable, L.licenceConfig(entry, over).on_sale, JSON.stringify([entry.price, entry.setup_fee, entry.purchasable, entry.status, over]));
+    }
+    assert.deepEqual([L.catalogueCard(row({ price: "0.0000", setup_fee: "0.00" }), null).reason], ["Fax licences have no price yet."]);
+});
+
+test("the line for a purchase that was paid for and could not be recorded", () => {
+    const intent = { id: "pi_3Qx", client_secret: "pi_3Qx_secret_abc", amount: 2850, metadata: { addon_id: "fax", qty: "3" } };
+    const line = L.fulfilDeferredLine({ intent, companyUuid: "c-1", error: new Error("Lock wait\n timeout exceeded") });
+    assert.equal(line, "ADDON_FULFIL_DEFERRED intent=pi_3Qx company=c-1 addon=fax qty=3 amount=28.50 reason=Lock wait timeout exceeded - the card WAS charged; the add-on is not on the account until the payment webhook records it, or somebody does.");
+    assert.equal(line.includes("secret"), false);
+    assert.match(L.fulfilDeferredLine(), /^ADDON_FULFIL_DEFERRED intent=unknown company=unknown addon=unknown qty=unknown amount=unknown reason=unknown /);
 });
 
 /* =============================================================================
@@ -456,19 +501,21 @@ test("a period is a month written YYYY-MM", () => {
 test("the row of a line added with a licence: the licence carries the number, so its own costs are 0", () => {
     const made = L.lineRow({
         companyUuid: "c-1", siteUuid: "site-1", ownerUuid: "u-2", callerUuid: "u-1", didNumber: "+16145550100",
-        order: { id: "order-1", phone_numbers: [{ id: "1293384261075731499", phone_number: "+16145550100" }] }, buyDate: "2026-10-01", renewalDate: "2026-10-31",
+        order: { id: "order-1", phone_numbers: [{ id: "order-line-1", phone_number: "+16145550100" }] }, carrierId: "3061122464919586658", buyDate: "2026-10-01", renewalDate: "2026-10-31",
     });
     assert.deepEqual(made, {
         company_uuid: "c-1", site_uuid: "site-1", user_uuid: "u-2", created_by: "u-1", did_number: "+16145550100",
         did_country: "United States", did_city: null, did_state: null, did_name: "Fax DID", buy_date: "2026-10-01", renewal_date: "2026-10-31",
-        monthly_cost: 0, setup_cost: 0, type: "P", did_type: "L", is_fax_enabled: true, did_order_id: "order-1", did_id: "1293384261075731499",
+        monthly_cost: 0, setup_cost: 0, type: "P", did_type: "L", is_fax_enabled: true, did_order_id: "order-1", did_id: "3061122464919586658",
         package_uuid: null, features: ["fax"], forward_call_actions: null, settings: null, status: "A",
     });
 });
 
-test("with nobody named the line is the caller's; an order with no number id leaves did_id empty rather than guessed", () => {
-    const made = L.lineRow({ companyUuid: "c-1", ownerUuid: "", callerUuid: "u-1", didNumber: "+16145550100", order: { id: "order-1", phone_numbers: [{ phone_number: "+16145550100" }] } });
+test("with nobody named the line is the caller's; the order's own ids are never stored as the number's", () => {
+    const order = { id: "order-1", phone_numbers: [{ id: "order-line-1", phone_number: "+16145550100" }] };
+    const made = L.lineRow({ companyUuid: "c-1", ownerUuid: "", callerUuid: "u-1", didNumber: "+16145550100", order });
     assert.deepEqual([made.user_uuid, made.created_by, made.did_id, made.did_order_id, made.site_uuid], ["u-1", "u-1", null, "order-1", null]);
+    for (const none of [null, undefined, "", "  "]) assert.equal(L.lineRow({ order, carrierId: none }).did_id, null, String(none));
 });
 
 test("what was asked for: the three fields of the document, and a reservation id of a sane length", () => {
@@ -491,9 +538,10 @@ test("a number that could not be recorded is one line, and one more if it could 
     const about = { companyUuid: "c-1", didNumber: "+16145550100", carrierId: "129", orderId: "order-1" };
     assert.equal(L.lineNotRecordedLine(Object.assign({ error: new Error("Deadlock found") }, about)),
         "FAX_LINE_NOT_RECORDED company=c-1 number=+16145550100 carrier_id=129 order=order-1 reason=Deadlock found");
-    assert.match(L.lineNotReturnedLine(Object.assign({ error: Object.assign(new Error("403"), { error: { errors: [{ detail: "Not allowed." }] } }) }, about)),
-        /^FAX_LINE_NOT_RETURNED company=c-1 number=\+16145550100 carrier_id=129 order=order-1 reason=Not allowed\. - the number is still at the carrier/);
-    assert.match(L.lineNotReturnedLine({ companyUuid: "c-1", didNumber: "+16145550100", orderId: "order-1" }), /carrier_id=none order=order-1 reason=the order carried no carrier id/);
+    assert.equal(L.lineNotReturnedLine(Object.assign({ error: Object.assign(new Error("403"), { error: { errors: [{ detail: "Not allowed." }] } }) }, about)),
+        "FAX_LINE_NOT_RETURNED company=c-1 number=+16145550100 carrier_id=129 order=order-1 reason=Not allowed. - the number is, or will be, at the carrier and is on nobody's account here. Release it in the carrier's portal.");
+    assert.match(L.lineNotReturnedLine({ companyUuid: "c-1", didNumber: "+16145550100", orderId: "order-1", notListed: true }),
+        /carrier_id=none order=order-1 reason=the carrier does not list the number on the account yet, so there was nothing to release - the order may still deliver it - /);
 });
 
 /* =============================================================================

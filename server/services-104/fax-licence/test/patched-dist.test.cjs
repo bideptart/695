@@ -170,7 +170,9 @@ test("assign-line: a spare licence orders the number at the carrier and records 
     const row = world.did.created[0];
     assert.deepEqual(
         [row.company_uuid, row.user_uuid, row.created_by, row.did_number, row.type, row.did_type, row.is_fax_enabled, row.monthly_cost, row.setup_cost, row.did_id, row.did_order_id, row.features, row.status, row.site_uuid],
-        [COMPANY, ADMIN, ADMIN, NEW_NUMBER, "P", "L", true, 0, 0, "1293384261075731499", "order-1", ["fax"], "A", "site-1"]);
+        [COMPANY, ADMIN, ADMIN, NEW_NUMBER, "P", "L", true, 0, 0, world.telnyx.numberId, world.telnyx.orderId, ["fax"], "A", "site-1"]);
+    assert.notEqual(row.did_id, world.telnyx.lineId, "the order line's id is not the number's, and is not stored as it");
+    assert.deepEqual(world.telnyx.lookups, [NEW_NUMBER], "the number's own id is asked of the carrier, by the number");
     assert.match(String(row.buy_date), /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(row.renewal_date instanceof Date, "the renewal job needs a date to move");
     /* no money anywhere */
@@ -291,7 +293,7 @@ test("assign-line: the carrier refuses - nothing is recorded, the licence is sti
     world.telnyx.orderFails = Object.assign(new Error("400 bad"), { status: 400, error: { errors: [{ detail: "The number is no longer available." }] } });
     const out = await assign();
     assert.deepEqual([out.statusCode, out.body.message], [422, "The carrier could not supply that number: The number is no longer available. Your fax licence is still spare - pick another number."]);
-    assert.deepEqual([world.did.created, world.telnyx.releases], [[], []]);
+    assert.deepEqual([world.did.created, world.telnyx.releases, world.telnyx.deletes], [[], [], []]);
     assert.equal((await call(fax.faxLicence)).body.data.result.spare, 1);
     /* default-api's own carrier errors keep their status and words */
     oneSpare();
@@ -300,40 +302,87 @@ test("assign-line: the carrier refuses - nothing is recorded, the licence is sti
     assert.deepEqual([gone.statusCode, gone.body.message], [410, "The reserved number is no longer available. Please reserve it again."]);
 });
 
-test("assign-line: if the row cannot be written the number goes straight back to the carrier", async () => {
+test("assign-line: a number just ordered can take a moment to appear at the carrier - it is waited for, a few short tries", async () => {
+    oneSpare();
+    world.telnyx.appearsAfter = 3;
+    const out = await assign();
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.equal(world.telnyx.lookups.length, 4, "three empty answers, then the number");
+    assert.equal(world.did.created[0].did_id, world.telnyx.numberId);
+});
+
+test("assign-line: a number that never appears is recorded with NO id rather than a wrong one - the order's id is still kept", async () => {
+    oneSpare();
+    world.telnyx.appearsAfter = 99;
+    const out = await assign();
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.equal(world.telnyx.lookups.length, 5, "a bounded wait");
+    assert.deepEqual([world.did.created[0].did_id, world.did.created[0].did_order_id], [null, world.telnyx.orderId]);
+    /* the same when the carrier cannot be asked at all: the line is still the customer's */
+    oneSpare();
+    world.telnyx.lookupFails = W.telnyxError(503, "Service unavailable");
+    const unasked = await assign();
+    assert.equal(unasked.statusCode, 200);
+    assert.deepEqual([world.did.created[0].did_id, world.telnyx.lookups.length], [null, 5]);
+    /* and when its answer cannot be read */
+    oneSpare();
+    world.telnyx.listAnswer = { errors: [{ detail: "nope" }] };
+    await assign();
+    assert.equal(world.did.created[0].did_id, null);
+});
+
+test("assign-line: if the row cannot be written the number goes straight back to the carrier - found by its number, released by its own id", async () => {
     oneSpare();
     world.did.createFails = new Error("Deadlock found when trying to get lock");
     let out;
     const lines = await errorLines(async () => { out = await assign(); });
     assert.deepEqual([out.statusCode, out.body.message], [500, "The number could not be recorded, so it was given back to the carrier. Your fax licence is still spare - please pick a number again."]);
-    assert.deepEqual(world.telnyx.releases, [["1293384261075731499", COMPANY]], "by the carrier's id for the number, on this company's account");
-    assert.deepEqual(lines, [`FAX_LINE_NOT_RECORDED company=${COMPANY} number=${NEW_NUMBER} carrier_id=1293384261075731499 order=order-1 reason=Deadlock found when trying to get lock`]);
+    assert.deepEqual(world.telnyx.deletes, [world.telnyx.numberId], "by the number's own id");
+    assert.equal(world.telnyx.deletes.includes(world.telnyx.lineId), false, "never by the order line's id");
+    assert.deepEqual(world.telnyx.releases, [], "and not through the old release-by-whatever-id");
+    assert.deepEqual(world.telnyx.held, [], "the carrier no longer holds it");
+    assert.deepEqual(lines, [`FAX_LINE_NOT_RECORDED company=${COMPANY} number=${NEW_NUMBER} carrier_id=${world.telnyx.numberId} order=${world.telnyx.orderId} reason=Deadlock found when trying to get lock`]);
     assert.equal(world.numbers.length, 0);
     assert.equal((await call(fax.faxLicence)).body.data.result.spare, 1, "the licence was never used");
     /* the opposite: a row that IS written is not given back */
     oneSpare();
     await assign();
-    assert.deepEqual(world.telnyx.releases, []);
+    assert.deepEqual([world.telnyx.deletes, world.telnyx.held.length], [[], 1]);
+});
+
+test("assign-line: why the order line's id is not used - the carrier answers 404 to it while it holds the number", async () => {
+    oneSpare();
+    await assign();
+    await assert.rejects(new W.FakeTelnyx({ apiKey: "k" }).phoneNumbers.delete(world.telnyx.lineId), { status: 404 });
+    assert.equal(world.telnyx.held.length, 1);
 });
 
 test("assign-line: a number that could neither be recorded nor given back is said plainly, and logged for somebody to release", async () => {
     oneSpare();
     world.did.createFails = new Error("Lock wait timeout exceeded");
-    world.telnyx.releaseFails = Object.assign(new Error("403"), { status: 403, error: { errors: [{ detail: "You are not allowed to delete this number." }] } });
+    world.telnyx.deleteFails = W.telnyxError(403, "You are not allowed to delete this number.");
     let out;
     let lines = await errorLines(async () => { out = await assign(); });
     assert.deepEqual([out.statusCode, out.body.message], [500, "The number could not be recorded, and it could not be given back to the carrier automatically. Your fax licence is still spare; please contact support about this number before trying again."]);
     assert.equal(lines.length, 2);
-    assert.match(lines[1], /^FAX_LINE_NOT_RETURNED company=c0000000-0000-4000-8000-000000000001 number=\+16145550100 carrier_id=1293384261075731499 order=order-1 reason=You are not allowed to delete this number\. - the number is still at the carrier/);
-    /* the order named no id for the number: there is nothing to release by, and it does not pretend otherwise */
+    assert.equal(lines[1], `FAX_LINE_NOT_RETURNED company=${COMPANY} number=${NEW_NUMBER} carrier_id=${world.telnyx.numberId} order=${world.telnyx.orderId} reason=You are not allowed to delete this number. - the number is, or will be, at the carrier and is on nobody's account here. Release it in the carrier's portal.`);
+    /* the carrier does not list it yet: there is nothing to release by, and it does not pretend otherwise */
     oneSpare();
     world.did.createFails = new Error("Lock wait timeout exceeded");
-    world.telnyx.numberId = null;
+    world.telnyx.appearsAfter = 99;
     lines = await errorLines(async () => { out = await assign(); });
     assert.equal(out.statusCode, 500);
     assert.match(out.body.message, /could not be given back to the carrier automatically/);
-    assert.deepEqual(world.telnyx.releases, []);
-    assert.match(lines[1], /carrier_id=none order=order-1 reason=the order carried no carrier id/);
+    assert.deepEqual([world.telnyx.deletes, world.telnyx.releases], [[], []]);
+    assert.match(lines[1], /carrier_id=none order=c713e35c-5117-4c0e-8a52-0d3b9a6f2c11 reason=the carrier does not list the number on the account yet, so there was nothing to release - the order may still deliver it/);
+    /* the carrier cannot be asked: the same */
+    oneSpare();
+    world.did.createFails = new Error("Lock wait timeout exceeded");
+    world.telnyx.lookupFails = new Error("connect ETIMEDOUT");
+    lines = await errorLines(async () => { out = await assign(); });
+    assert.match(out.body.message, /could not be given back to the carrier automatically/);
+    assert.match(lines[1], /^FAX_LINE_NOT_RETURNED .* reason=connect ETIMEDOUT - /);
+    assert.deepEqual(world.telnyx.deletes, []);
 });
 
 test("assign-line: the lock is given back whether the request succeeds or fails", async () => {

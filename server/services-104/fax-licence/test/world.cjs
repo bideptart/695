@@ -64,10 +64,20 @@ const matches = (row, where = {}) => Object.entries(where).every(([key, value]) 
     if ("not" in rule) return !same(row[key], rule.not);
     return same(row[key], rule.is);
 });
+/* What a transaction wrote is put back if it is rolled back - and only what
+   was written WITH that transaction, as on a real database. */
+const undoable = (options, undo) => { if (options && options.transaction && options.transaction.undo) options.transaction.undo.push(undo); };
+const change = (row, values, options) => {
+    const before = {};
+    for (const key of Object.keys(values)) before[key] = row[key];
+    Object.assign(row, values);
+    undoable(options, () => Object.assign(row, before));
+    return row;
+};
 /* A row as a model instance: plain fields, `get`, `update`. */
 const instance = (row) => {
     Object.defineProperty(row, "get", { enumerable: false, configurable: true, value: () => Object.assign({}, row) });
-    Object.defineProperty(row, "update", { enumerable: false, configurable: true, value: async (values) => Object.assign(row, values) });
+    Object.defineProperty(row, "update", { enumerable: false, configurable: true, value: async (values, options) => change(row, values, options) });
     return row;
 };
 const live = (rows, options = {}) => (options.paranoid === false ? rows : rows.filter((row) => !row.deleted_at));
@@ -104,6 +114,20 @@ const lineRowOf = (extra = {}) => {
     return row;
 };
 
+/* The company row's lock (SELECT ... FOR UPDATE): one transaction at a time
+   holds it, from the locking read to its commit or rollback. */
+let rowLock = Promise.resolve();
+const takeRowLock = async (transaction) => {
+    if (!transaction || transaction.release) return;
+    const before = rowLock;
+    let release;
+    const mine = new Promise((resolve) => { release = resolve; });
+    rowLock = before.then(() => mine);
+    await before;
+    transaction.release = release;
+};
+const dropRowLock = (transaction) => { if (transaction && transaction.release) { const release = transaction.release; transaction.release = null; release(); } };
+
 const reset = () => {
     world.company = instance({
         uuid: COMPANY, credits: 0, amount: 10, plan_uuid: PLAN, plan_duration: 1, plan_expiration_date: "2099-01-01",
@@ -127,7 +151,14 @@ const reset = () => {
        keys the caller's role tree holds. */
     world.permissions = null;
     world.permissionCheckFails = false;
-    world.telnyx = { orders: [], releases: [], orderFails: null, releaseFails: null, orderId: "order-1", numberId: "1293384261075731499" };
+    /* The carrier. An order answers with the ORDER's id and the order LINE's
+       id - both uuids. The number's own id is what the carrier's list of
+       numbers gives, and what a release is made by. `appearsAfter` is how many
+       lookups go by before a number just ordered is listed. */
+    world.telnyx = {
+        orders: [], releases: [], orderFails: null, orderId: "c713e35c-5117-4c0e-8a52-0d3b9a6f2c11", lineId: "21007106-a87a-4b0e-9d5c-3f1e5a9c0b11",
+        numberId: "3061122464919586658", appearsAfter: 0, held: [], pending: [], lookups: [], deletes: [], keys: [], lookupFails: null, listAnswer: undefined, deleteFails: null,
+    };
     world.telnyxDetails = { telnyx_api_key: "key-for-tests", telnyx_fax_connection_id: "conn-1" };
     world.did = { created: [], createFails: null, saved: [], saveFails: null, bulkUpdates: [] };
     world.sms = {
@@ -137,44 +168,53 @@ const reset = () => {
     };
     world.reserveCalls = []; world.rollbackCalls = [];
     world.payments = []; world.cards = {};
+    /* The payments provider. `intentStatus` is what a new payment comes back
+       as; `onIntent` runs when one has been made, before the purchase request
+       goes on - where a test lets the payment webhook get in first. */
+    world.stripe = { details: { stripe_secret_key: "sk_test_standin", stripe_webhook_secret: "whsec_standin" }, intentStatus: "succeeded", onIntent: null, cardFails: null, cardLookups: [] };
+    world.notifications = [];
+    world.webhookEvents = [];
+    rowLock = Promise.resolve();
     world.lock = { asked: [], released: [], heldElsewhere: false, throws: null, answer: undefined };
     world.transactions = { committed: 0, rolledBack: 0 };
     world.billingCreateFails = null;
+    world.addonCreateFails = null;
+    world.commitFails = null;
 };
 reset();
 
 /* --- the database ------------------------------------------------------------- */
-const snapshot = () => ({
-    held: world.held.map((row) => ({ row, values: Object.assign({}, row) })),
-    bills: world.bills.slice(),
-    company: Object.assign({}, world.company),
-    numbers: world.numbers.slice(),
-});
-const restore = (saved) => {
-    world.held = saved.held.map(({ row, values }) => Object.assign(row, values));
-    world.bills = saved.bills;
-    Object.assign(world.company, saved.company);
-    world.numbers = saved.numbers;
+const handle = () => {
+    const transaction = {
+        LOCK: { UPDATE: "UPDATE" },
+        release: null,
+        undo: [],
+        commit: async () => {
+            if (world.commitFails) throw world.commitFails;
+            world.transactions.committed += 1; transaction.undo = []; dropRowLock(transaction);
+        },
+        rollback: async () => {
+            world.transactions.rolledBack += 1;
+            for (const undo of transaction.undo.reverse()) undo();
+            transaction.undo = [];
+            dropRowLock(transaction);
+        },
+    };
+    return transaction;
 };
-const handle = () => ({
-    LOCK: { UPDATE: "UPDATE" },
-    commit: async () => { world.transactions.committed += 1; },
-    rollback: async () => { world.transactions.rolledBack += 1; },
-});
 stub("config/database.js", {
     sequelize: {
-        /* A managed transaction really is all or nothing here: what the work
-           wrote is put back if it throws. */
+        /* A managed transaction commits when its work returns and is rolled
+           back when it throws. */
         transaction: async (work) => {
-            if (typeof work !== "function") return handle();
-            const saved = snapshot();
+            const transaction = handle();
+            if (typeof work !== "function") return transaction;
             try {
-                const result = await work(handle());
-                world.transactions.committed += 1;
+                const result = await work(transaction);
+                await transaction.commit();
                 return result;
             } catch (error) {
-                restore(saved);
-                world.transactions.rolledBack += 1;
+                await transaction.rollback();
                 throw error;
             }
         },
@@ -194,8 +234,11 @@ stub("config/database.js", {
 
 /* --- the models --------------------------------------------------------------- */
 stub("models/Company.js", asDefault({
-    findOne: async ({ where }) => (where.uuid === world.company.uuid ? world.company : null),
-    update: async (values, { where }) => { if (where.uuid === world.company.uuid) Object.assign(world.company, values); return [1]; },
+    findOne: async ({ where, transaction, lock }) => {
+        if (lock) await takeRowLock(transaction);
+        return matches(world.company, where) ? world.company : null;
+    },
+    update: async (values, options) => { if (matches(world.company, options.where)) change(world.company, values, options); return [1]; },
 }));
 stub("models/User.js", asDefault({
     findOne: async ({ where }) => Object.values(world.users).find((user) => matches(user, where)) || null,
@@ -237,12 +280,23 @@ stub("models/CompanyAddon.js", asDefault({
     findOne: async ({ where }) => world.held.find((row) => matches(row, where)) || null,
     findAll: async ({ where }) => world.held.filter((row) => matches(row, where)),
     count: async ({ where }) => world.held.filter((row) => matches(row, where)).length,
-    create: async (row) => { const created = heldRow(Object.assign({ charge_token: null }, row, { uuid: nextUuid("held") })); world.held.push(created); return created; },
-    update: async (values, { where }) => { const hit = world.held.filter((row) => matches(row, where)); hit.forEach((row) => Object.assign(row, values)); return [hit.length]; },
+    create: async (row, options) => {
+        if (world.addonCreateFails) throw world.addonCreateFails;
+        const created = heldRow(Object.assign({ charge_token: null }, row, { uuid: nextUuid("held") }));
+        world.held.push(created);
+        undoable(options, () => { world.held = world.held.filter((held) => held !== created); });
+        return created;
+    },
+    update: async (values, options) => { const hit = world.held.filter((row) => matches(row, options.where)); hit.forEach((row) => change(row, values, options)); return [hit.length]; },
 }));
 stub("models/Billing.js", asDefault({
-    findOne: async () => null,
-    create: async (row) => { if (world.billingCreateFails) throw world.billingCreateFails; world.bills.push(row); return row; },
+    findOne: async ({ where }) => world.bills.find((bill) => matches(bill, where)) || null,
+    create: async (row, options) => {
+        if (world.billingCreateFails) throw world.billingCreateFails;
+        world.bills.push(row);
+        undoable(options, () => { world.bills = world.bills.filter((bill) => bill !== row); });
+        return row;
+    },
 }));
 stub("models/Card.js", asDefault({ findOne: async ({ where }) => world.cards[where.uuid] && world.cards[where.uuid].company_uuid === where.company_uuid ? world.cards[where.uuid] : null }));
 stub("models/Plan.js", asDefault({ findOne: async () => ({ fax_rate_card_uuid: "rate-card-1" }) }));
@@ -254,6 +308,7 @@ stub("models/Admin/DidCountryModel.js", asDefault({ findOne: async () => null, f
 class TelnyxSearchError extends Error {
     constructor(status, message) { super(message); this.name = "TelnyxSearchError"; this.status = status; }
 }
+const telnyxError = (status, detail) => Object.assign(new Error(`${status} ${detail}`), { status, error: { errors: [{ detail }] } });
 stub("services/TelnyxService.js", {
     TelnyxService: {
         buyFaxDidNumber: async (requestData, companyUuid) => {
@@ -261,16 +316,60 @@ stub("services/TelnyxService.js", {
             await new Promise((resolve) => setImmediate(resolve));
             world.telnyx.orders.push([requestData, companyUuid]);
             if (world.telnyx.orderFails) throw world.telnyx.orderFails;
-            return { id: world.telnyx.orderId, phone_numbers: world.telnyx.numberId ? [{ id: world.telnyx.numberId, phone_number: requestData.did_number }] : [{ phone_number: requestData.did_number }] };
+            world.telnyx.pending.push({ after: world.telnyx.appearsAfter, number: { id: world.telnyx.numberId && `${world.telnyx.numberId}${world.telnyx.orders.length > 1 ? world.telnyx.orders.length : ""}`, phone_number: requestData.did_number, status: "active", connection_id: "conn-1" } });
+            return { id: world.telnyx.orderId, phone_numbers: [{ id: world.telnyx.lineId, phone_number: requestData.did_number }] };
         },
-        releaseFaxDidNumber: async (carrierId, companyUuid) => {
-            world.telnyx.releases.push([carrierId, companyUuid]);
-            if (world.telnyx.releaseFails) throw world.telnyx.releaseFails;
-        },
+        /* The old way: a release by whatever id it is handed. Nothing in this
+           patch may call it. */
+        releaseFaxDidNumber: async (carrierId, companyUuid) => { world.telnyx.releases.push([carrierId, companyUuid]); },
         reserveFaxDidNumber: async () => { throw new Error("nothing in these tests reserves a number"); },
         availableDidNumbers: async () => [],
     },
 });
+/* The carrier's own library, as helpers/faxCarrier uses it: numbers are listed
+   by a filter that matches any number CONTAINING the digits, and a number is
+   deleted by the carrier's id for it - any other id is a 404, as it is at the
+   real carrier. */
+class FakeTelnyx {
+    constructor({ apiKey }) {
+        world.telnyx.keys.push(apiKey);
+        this.phoneNumbers = {
+            list: async (query) => {
+                const asked = query.filter.phone_number;
+                world.telnyx.lookups.push(asked);
+                /* a number that was ordered appears once enough lookups have gone by */
+                world.telnyx.pending = world.telnyx.pending.filter((entry) => {
+                    if (entry.number.phone_number !== asked) return true;
+                    if (entry.after > 0) { entry.after -= 1; return true; }
+                    if (entry.number.id) world.telnyx.held.push(entry.number);
+                    return false;
+                });
+                if (world.telnyx.lookupFails) throw world.telnyx.lookupFails;
+                if (world.telnyx.listAnswer !== undefined) return world.telnyx.listAnswer;
+                const digits = String(asked).replace(/\D/g, "");
+                return { data: world.telnyx.held.filter((held) => held.phone_number.replace(/\D/g, "").includes(digits)), meta: {} };
+            },
+            delete: async (id) => {
+                world.telnyx.deletes.push(id);
+                if (world.telnyx.deleteFails) throw world.telnyx.deleteFails;
+                const index = world.telnyx.held.findIndex((held) => held.id === id);
+                if (index < 0) throw telnyxError(404, "The requested resource doesn't exist.");
+                world.telnyx.held.splice(index, 1);
+                return { data: { id } };
+            },
+        };
+    }
+}
+{
+    const filename = require.resolve("telnyx", { paths: [DIST] });
+    const mod = new Module(filename);
+    mod.filename = filename;
+    mod.loaded = true;
+    mod.exports = Object.assign(FakeTelnyx, { default: FakeTelnyx });
+    require.cache[filename] = mod;
+}
+/* The wait for a number just ordered is real time in default-api; here it is none. */
+require(at("helpers/faxCarrier.js")).settings.delayMs = 0;
 
 /* --- the SMS service ---------------------------------------------------------- */
 class SmsApiError extends Error {
@@ -315,16 +414,47 @@ stub("helpers/CommonHelper.js", asDefault({
     generateUniqueTimeString: async () => "t-1",
     getClientIp: async () => "203.0.113.5",
     calculateRemainingAndPlanDays: async () => Object.assign({}, world.period),
-    getStripeDetails: async () => ({ stripe_secret_key: "" }),
+    getStripeDetails: async () => world.stripe.details,
     saveCard: async () => ({ success: true, customer_id: "cus_test" }),
     getCalculatedTaxDetail: async () => ({}),
 }));
+/* A payment, as the payments provider hands it back: metadata is text, and a
+   value that was never set is not there at all. */
 stub("helpers/stripeHelper.js", {
     createPaymentIntent: async (cents, currency, customer, paymentMethod, metadata, companyUuid) => {
         world.payments.push({ cents, currency, customer, paymentMethod, metadata, companyUuid });
-        return { success: true, data: { id: "pi_test_1", client_secret: "pi_test_1_secret_x", status: "succeeded" } };
+        const intent = {
+            id: `pi_test_${world.payments.length}`, client_secret: `pi_test_${world.payments.length}_secret_x`, status: world.stripe.intentStatus,
+            amount: cents, customer, payment_method: paymentMethod,
+            metadata: Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined && value !== null).map(([key, value]) => [key, String(value)])),
+        };
+        world.payments[world.payments.length - 1].intent = intent;
+        if (world.stripe.onIntent) await world.stripe.onIntent(intent);
+        return { success: true, data: intent };
     },
 });
+/* The payments provider's own library: no tax service, a card that can be
+   read, and a webhook signature that is taken on trust. */
+class FakeStripe {
+    constructor(key) {
+        this.key = key;
+        this.tax = { calculations: { create: async () => { throw new Error("Stripe Tax is not set up in the stand-in"); } } };
+        this.paymentMethods = { retrieve: async (id) => {
+            world.stripe.cardLookups.push(id);
+            if (world.stripe.cardFails) throw world.stripe.cardFails;
+            return { id, customer: "cus_test", card: { last4: "4242", brand: "visa", exp_month: 12, exp_year: 2030 } };
+        } };
+        this.webhooks = { constructEvent: (body) => (Buffer.isBuffer(body) ? JSON.parse(body.toString("utf8")) : (typeof body === "string" ? JSON.parse(body) : body)) };
+    }
+}
+{
+    const filename = require.resolve("stripe", { paths: [DIST] });
+    const mod = new Module(filename);
+    mod.filename = filename;
+    mod.loaded = true;
+    mod.exports = Object.assign(FakeStripe, { default: FakeStripe, __esModule: true });
+    require.cache[filename] = mod;
+}
 stub("services/PermissionTreeService.js", asDefault({
     decide: async (auth, key) => {
         if (world.permissionCheckFails) throw new Error("role table unreadable");
@@ -387,6 +517,6 @@ const withEnv = async (values, work) => {
 
 module.exports = {
     DIST, at, stub, asDefault, world, reset, res, errorLines, balances, withEnv, catchErrors,
-    faxEntry, otherEntry, heldRow, lineRowOf, instance, SmsApiError, TelnyxSearchError, smsEnvelope,
+    faxEntry, otherEntry, heldRow, lineRowOf, instance, SmsApiError, TelnyxSearchError, smsEnvelope, telnyxError, FakeTelnyx,
     COMPANY, OTHER_COMPANY, ADMIN, COLLEAGUE, STRANGER, PLAN, OTHER_PLAN, FAX_LINE, SECOND_LINE, DESTINATION, PERIOD, TODAY,
 };

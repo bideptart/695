@@ -134,6 +134,134 @@ async function dueTodayForOne(company, period, config) {
 }
 exports.dueTodayForOne = dueTodayForOne;
 
+/** Every add-on on sale, as this company's plan sells it: what
+    `GET /api/company-addon/catalogue` answers. Read now, in the catalogue's
+    own order. */
+async function catalogueForCompany(companyUuid) {
+    const company = await model("Company").findOne({ where: { uuid: companyUuid }, attributes: ["uuid", "plan_uuid"] });
+    const entries = await model("AddonCatalogueEntry").findAll({ where: { status: "A" }, order: [["sort_order", "ASC"], ["created_at", "ASC"]] });
+    const plan = text(company && company.plan_uuid);
+    const overrides = plan && entries.length
+        ? await model("AddonPlanOverride").findAll({ where: { plan_uuid: plan, addon_uuid: entries.map((entry) => entry.uuid) } })
+        : [];
+    const byAddon = {};
+    for (const override of overrides) byAddon[override.addon_uuid] = override;
+    return entries.map((entry) => faxLicence.catalogueCard(entry, byAddon[entry.uuid] || null)).filter(Boolean);
+}
+exports.catalogueForCompany = catalogueForCompany;
+
+/* --- a paid add-on, recorded when the payment succeeds ------------------------------ */
+
+/** Records an add-on whose payment has just SUCCEEDED, in the request that
+ *  made the payment - instead of waiting for a payment webhook that may be
+ *  late, or may never come.
+ *
+ *  It writes exactly what the webhook's `buy_addon` branch writes
+ *  (controllers/Stripe/PaymentController), from the same things the webhook
+ *  reads: the payment intent as the payments provider returned it (its
+ *  metadata, amount and payment method), the card's last four digits and
+ *  brand asked of the provider, helpers/AddonCatalogue's recordShape and
+ *  entitlementPatch. And it is idempotent the way the webhook is: the
+ *  company's row is locked, and a `billings` row with this intent's id as
+ *  `charge_token` and status Completed means it has been done - whichever of
+ *  the two runs second finds that row and writes nothing.
+ *
+ *    { written: true, addon }      recorded here
+ *    { written: false }            already recorded (the webhook was first)
+ *
+ *  Throws when it cannot be done faithfully - the caller logs it and leaves
+ *  the webhook to do it. It does not send the webhook's notification. */
+async function fulfilPaidAddon({ intent, company, userUuid }) {
+    const meta = (intent && intent.metadata) || {};
+    const intentId = text(intent && intent.id);
+    if (!intentId || intent.status !== "succeeded") throw new Error("the payment has not succeeded");
+    if (text(meta.triggered_by) !== "buy_addon") throw new Error("the payment is not an add-on purchase");
+    const paymentMethodId = text(intent.payment_method && typeof intent.payment_method === "object" ? intent.payment_method.id : intent.payment_method);
+    const amount = Number(intent.amount) / 100;
+    if (!paymentMethodId || !Number.isFinite(amount)) throw new Error("the payment carries no payment method or no amount");
+    const catalogue = require("./AddonCatalogue");
+    const helper = commonHelper();
+    /* The date the webhook writes: today, at midnight. */
+    const day = new Date(today());
+    /* The card, as the webhook asks for it. */
+    const stripeDetails = await helper.getStripeDetails(company.uuid, null);
+    const stripeKey = text(stripeDetails && stripeDetails.stripe_secret_key);
+    if (!stripeKey) throw new Error("Stripe is not configured for this company");
+    const stripeLibrary = require("stripe");
+    const paymentMethod = await new (stripeLibrary.default || stripeLibrary)(stripeKey).paymentMethods.retrieve(paymentMethodId);
+    if (!paymentMethod || !paymentMethod.card) throw new Error("the payment method's card could not be read");
+    const addonDef = catalogue.findAddon(meta.addon_id);
+    const addonRow = catalogue.recordShape(meta, company.uuid, userUuid, intentId, day);
+    /* The webhook would write the ledger row and no add-on here. That is not
+       something to do on purpose: leave all of it to the webhook, which reads
+       the catalogue again when it runs. */
+    if (!addonRow) throw new Error("the add-on is not in the catalogue this process holds yet");
+    const Company = model("Company");
+    const Billing = model("Billing");
+    const tx = await database().transaction();
+    try {
+        const lockedCompany = await Company.findOne({ where: { uuid: company.uuid }, transaction: tx, lock: tx.LOCK.UPDATE });
+        const alreadyProcessed = await Billing.findOne({ where: { charge_token: intentId, status: "Completed" }, transaction: tx, lock: tx.LOCK.UPDATE });
+        if (alreadyProcessed) {
+            await tx.rollback();
+            return { written: false };
+        }
+        const createdAddon = await model("CompanyAddon").create(addonRow, { transaction: tx });
+        const addonUuid = (createdAddon && createdAddon.uuid) || null;
+        const patchedFeatures = catalogue.entitlementPatch(lockedCompany && lockedCompany.plan_features, addonDef);
+        if (patchedFeatures) {
+            await Company.update({ plan_features: patchedFeatures }, { where: { uuid: company.uuid }, transaction: tx });
+        }
+        let taxDetail = {};
+        try {
+            taxDetail = JSON.parse(meta.tax_detail || "{}");
+        }
+        catch (error) {
+            taxDetail = {};
+        }
+        await Billing.create({
+            bill_no: await helper.generateUniqueTimeString(),
+            user_uuid: userUuid,
+            company_uuid: company.uuid,
+            type: "Add-on Purchase",
+            mode: "Credit Card",
+            desc: `Add-on: ${meta.addon_name || meta.addon_id} x ${meta.qty}`,
+            amount: meta.actual_cost,
+            total_amount: amount,
+            payment_method_id: paymentMethodId,
+            paid_date: day,
+            last_four_digit: paymentMethod.card.last4,
+            brand: paymentMethod.card.brand,
+            status: "Completed",
+            total_license: Number(meta.qty) || 0,
+            purchase_detail: {
+                addon_id: meta.addon_id,
+                addon_uuid: addonUuid,
+                qty: Number(meta.qty) || 0,
+                unit_price: meta.unit_price,
+                monthly_price: meta.monthly_price,
+                setup_fee: meta.setup_fee,
+                prorated_unit: meta.actual_cost,
+                entitlement_key: meta.entitlement_key || null,
+            },
+            ip_address: meta.ip_address,
+            user_agent: meta.user_agent,
+            tax_calculation_id: meta.tax_calculation_id,
+            tax_amount: meta.tax_amount,
+            tax_percentage: meta.tax_percentage,
+            tax_detail: taxDetail,
+            charge_token: intentId,
+        }, { transaction: tx });
+        await tx.commit();
+        return { written: true, addon: createdAddon };
+    }
+    catch (error) {
+        await tx.rollback().catch(() => null);
+        throw error;
+    }
+}
+exports.fulfilPaidAddon = fulfilPaidAddon;
+
 /* --- an add-on the plan includes -------------------------------------------------- */
 
 /** Records an add-on that costs nothing on the company's plan. There is no

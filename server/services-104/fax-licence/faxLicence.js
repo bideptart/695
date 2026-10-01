@@ -35,6 +35,7 @@ exports.RETIRED = "Fax lines are added with a fax licence. Buy a licence, then a
 exports.RELEASE_FIRST = "Release a fax line first.";
 exports.ADDON_NOT_SOLD_HERE = "This add-on cannot be bought here.";
 exports.ADDON_NOT_ON_PLAN = "This add-on is not available on your plan.";
+exports.CARD_NOT_ON_PLAN = "Not available on your plan.";
 exports.ADDON_NO_PRICE = "This add-on has no usable price on your plan.";
 exports.NOTHING_TO_CHARGE = "Nothing left to charge for this period.";
 exports.ALLOWANCE_UNAVAILABLE = "The fax was not sent: this line's included pages could not be checked. Nothing was charged. Please try again in a moment.";
@@ -154,7 +155,7 @@ function licenceConfig(entry, override) {
     else if (addon.plan_state === "NOT_AVAILABLE") reason = exports.NOT_ON_PLAN;
     /* Sold, but with nothing it could be sold for: that is a licence nobody
        has priced yet, not a free one. Free is said with INCLUDED. */
-    else if (!free && price === null && !(setupFee > 0)) reason = exports.NO_PRICE;
+    else if (!free && (addon.price === null || (price === null && !(setupFee > 0)))) reason = exports.NO_PRICE;
     return {
         on_sale: reason === null,
         reason,
@@ -167,6 +168,75 @@ function licenceConfig(entry, override) {
     };
 }
 exports.licenceConfig = licenceConfig;
+
+/** One add-on as its card should show it to this company: the catalogue row
+ *  after the plan's override, in the shape `GET /api/company-addon/catalogue`
+ *  has always answered (`id`, `name`, `price`, `setup_fee`, `per`, `max_qty`,
+ *  `purchasable`, `reason`, `entitlement_key`, `grants`) plus `included`.
+ *
+ *    not sold on the plan    purchasable false, reason "Not available on your plan."
+ *    the plan's own price    that price
+ *    included in the plan    price 0, no one-off fee, included true
+ *
+ *  So the card states what the quote will charge. For the `fax` row the
+ *  licence's own "not on sale" - no price yet - is applied as well, so the card
+ *  and `POST /api/fax/licence` cannot disagree about whether it can be bought. */
+function catalogueCard(entry, override) {
+    const row = plain(entry);
+    const addon = effectiveAddon(row, override);
+    if (!addon) return null;
+    const card = {
+        id: addon.id,
+        name: row.name,
+        price: Number(row.price),
+        setup_fee: Number(row.setup_fee),
+        per: row.per,
+        max_qty: Number(row.max_qty),
+        purchasable: Boolean(row.purchasable === true || Number(row.purchasable) === 1),
+        reason: row.reason === undefined ? null : row.reason,
+        entitlement_key: row.entitlement_key === undefined ? null : row.entitlement_key,
+        grants: row.grants === undefined ? null : row.grants,
+        included: false,
+    };
+    if (addon.plan_state === "NOT_AVAILABLE") {
+        card.purchasable = false;
+        card.reason = exports.CARD_NOT_ON_PLAN;
+    }
+    else if (addon.plan_state === "INCLUDED") {
+        card.price = 0;
+        card.setup_fee = 0;
+        card.included = true;
+    }
+    else if (addon.price === null) {
+        card.purchasable = false;
+        card.reason = exports.ADDON_NO_PRICE;
+    }
+    else {
+        card.price = addon.price;
+    }
+    if (addon.id === exports.ADDON_KEY && card.purchasable) {
+        const config = licenceConfig(row, override);
+        if (!config.on_sale) {
+            card.purchasable = false;
+            card.reason = config.reason;
+        }
+    }
+    return card;
+}
+exports.catalogueCard = catalogueCard;
+
+/** The payment went through and the add-on could not be recorded in the same
+    request. One line, with what is needed to record it by hand; the payment
+    webhook is the backup. The intent's id is not a secret (its client secret
+    is, and is not here). */
+function fulfilDeferredLine({ intent, companyUuid, error } = {}) {
+    const meta = (intent && intent.metadata) || {};
+    return `ADDON_FULFIL_DEFERRED intent=${text(intent && intent.id) || "unknown"} company=${text(companyUuid) || "unknown"}`
+        + ` addon=${text(meta.addon_id) || "unknown"} qty=${text(meta.qty) || "unknown"} amount=${Number.isFinite(Number(intent && intent.amount)) ? (Number(intent.amount) / 100).toFixed(2) : "unknown"}`
+        + ` reason=${oneLine(error && error.message) || "unknown"}`
+        + " - the card WAS charged; the add-on is not on the account until the payment webhook records it, or somebody does.";
+}
+exports.fulfilDeferredLine = fulfilDeferredLine;
 
 /* --- what a purchase costs today --------------------------------------------- */
 
@@ -338,10 +408,15 @@ function assignRequest(body) {
 exports.assignRequest = assignRequest;
 
 /** The `did_numbers` row for a line added with a licence. The licence carries
-    the number: its own monthly cost and set-up cost are 0, so the number
-    renewal charges nothing for it. */
-function lineRow({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, order, buyDate, renewalDate } = {}) {
-    const ordered = (order && Array.isArray(order.phone_numbers) && order.phone_numbers[0]) || {};
+ *  the number: its own monthly cost and set-up cost are 0, so the number
+ *  renewal charges nothing for it.
+ *
+ *  `carrierId` is the carrier's own id for the NUMBER, as the carrier's list
+ *  of numbers gave it (helpers/faxCarrier) - or nothing, when the number had
+ *  not appeared there yet. It is never taken from the order: an order answers
+ *  with the order's id and the order line's, and neither is the number's. The
+ *  order's id is kept as `did_order_id`. */
+function lineRow({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, order, carrierId, buyDate, renewalDate } = {}) {
     return {
         company_uuid: companyUuid,
         site_uuid: siteUuid || null,
@@ -360,7 +435,7 @@ function lineRow({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, orde
         did_type: "L",
         is_fax_enabled: true,
         did_order_id: (order && order.id) || null,
-        did_id: ordered.id || null,
+        did_id: text(carrierId) || null,
         package_uuid: null,
         features: ["fax"],
         forward_call_actions: null,
@@ -399,11 +474,13 @@ function lineNotRecordedLine({ companyUuid, didNumber, carrierId, orderId, error
         + ` carrier_id=${text(carrierId) || "none"} order=${text(orderId) || "none"} reason=${oneLine(error && error.message) || "unknown"}`;
 }
 exports.lineNotRecordedLine = lineNotRecordedLine;
-function lineNotReturnedLine({ companyUuid, didNumber, carrierId, orderId, error } = {}) {
+function lineNotReturnedLine({ companyUuid, didNumber, carrierId, orderId, error, notListed } = {}) {
+    const why = notListed
+        ? "the carrier does not list the number on the account yet, so there was nothing to release - the order may still deliver it"
+        : (carrierDetail(error) || "unknown");
     return `FAX_LINE_NOT_RETURNED company=${text(companyUuid) || "unknown"} number=${text(didNumber) || "unknown"}`
-        + ` carrier_id=${text(carrierId) || "none"} order=${text(orderId) || "none"}`
-        + ` reason=${text(carrierId) ? (carrierDetail(error) || "unknown") : "the order carried no carrier id for the number, so it could not be given back from here"}`
-        + " - the number is still at the carrier and is on nobody's account here. Release it in the carrier's portal.";
+        + ` carrier_id=${text(carrierId) || "none"} order=${text(orderId) || "none"} reason=${why}`
+        + " - the number is, or will be, at the carrier and is on nobody's account here. Release it in the carrier's portal.";
 }
 exports.lineNotReturnedLine = lineNotReturnedLine;
 exports.LINE_GIVEN_BACK = "The number could not be recorded, so it was given back to the carrier. Your fax licence is still spare - please pick a number again.";
