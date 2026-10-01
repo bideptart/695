@@ -29,7 +29,11 @@ const formatStatus = (status?: string) =>
 
 const getStatusTagClassName = (status?: string) => {
   const normalizedStatus = String(status || '').toLowerCase();
-  if (['success', 'completed', 'delivered'].some((value) => normalizedStatus.includes(value))) {
+  /* 'received' is how an inbound fax ends well. Without it a fax that arrived
+     in full was coloured as if it were still pending. */
+  if (
+    ['success', 'completed', 'delivered', 'received'].some((value) => normalizedStatus.includes(value))
+  ) {
     return 'mcm-tag pos';
   }
   if (['failed', 'error'].some((value) => normalizedStatus.includes(value))) {
@@ -142,12 +146,21 @@ const FaxContent = ({
           <div className="mcm-thread-name">{name}</div>
           <div className="mcm-thread-num">
             <NumberWithFlag number={otherNumber} className="mcm-num truncate" />
-            <span className="mcm-tag neu hidden sm:inline-flex">FAX</span>
+            {/* The wrappers carry the show/hide rule. On the element itself it does
+            nothing: `.mcm-inbox .mcm-chip` and `.mcm-inbox .mcm-tag` set their own
+            `display`, which outranks Tailwind's `hidden`, so both were showing at
+            every width - and on a phone the "From" chip left no room for the
+            number of the person the thread is with. */}
+            <span className="hidden sm:inline-flex">
+              <span className="mcm-tag neu">FAX</span>
+            </span>
           </div>
         </div>
-        <span className="mcm-chip hidden lg:inline-flex">
-          <span className="mcm-eyebrow">From</span>
-          <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+        <span className="hidden lg:inline-flex">
+          <span className="mcm-chip">
+            <span className="mcm-eyebrow">From</span>
+            <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+          </span>
         </span>
         <button
           type="button"

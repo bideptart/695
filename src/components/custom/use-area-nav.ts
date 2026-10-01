@@ -4,6 +4,7 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import { AREA_VIEWS, areaOfItem, areaOfPath, type AreaId } from './nav-areas';
 import { navList, navListBottom, type NavItem } from './sidebar';
+import { useMyFaxLines } from '@/hooks/use-my-fax-lines';
 
 /**
  * Which area the app is in, and what belongs in the rail for it.
@@ -24,7 +25,11 @@ export const useAreaNav = (areaOverride?: AreaId) => {
   const { user = {} } = useUser();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
 
-  const topItems = useMemo(() => navList(features, IS_ADMIN), [features, IS_ADMIN]);
+  const { hasFaxLine } = useMyFaxLines();
+  const topItems = useMemo(
+    () => navList(features, IS_ADMIN, hasFaxLine),
+    [features, IS_ADMIN, hasFaxLine],
+  );
   const bottomItems = useMemo(() => navListBottom(features, IS_ADMIN), [features, IS_ADMIN]);
 
   const currentArea: AreaId = useMemo(

@@ -1,5 +1,4 @@
 import CustomSelect from '@/components/custom/custom-select';
-import Flag, { toFlagNumber } from '@/components/flag';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { cn, formatFileSize, getEnv, handleAlert } from '@/lib/utils';
@@ -232,7 +231,8 @@ const SendFaxModal = ({
       <div className="mcm-addr">
         <span className="mcm-addr-label">From:</span>
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          {from?.value ? <Flag phoneNumber={toFlagNumber(from.value)} /> : null}
+          {/* No flag of its own: each option carries one (inbox/index.tsx
+              builds them), so a second here showed the flag twice. */}
           <CustomSelect
             className="mcm-addr-select"
             options={faxDIDOptions}

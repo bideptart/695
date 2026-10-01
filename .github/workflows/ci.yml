@@ -130,6 +130,18 @@ jobs:
       - name: Release script sandbox test
         run: bash tests/deploy-release-sandbox-test.sh
 
+      # The rules the backend patches install, which need no database: who may
+      # buy a fax number and what, and how a fax moves, is refunded and is
+      # threaded. The tests that need the services themselves run inside the
+      # install scripts, on the server, before anything is changed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fax rules
+        run: |
+          node --test server/services-104/fax-purchase-rules/test/rules.test.cjs
+          node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
+
       # main stays undeployable until the owner lifts the freeze. This does not
       # fail the build - the change that lifts it has to travel up through
       # develop and staging like any other - but it puts a warning on every
