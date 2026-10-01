@@ -58,6 +58,11 @@ const VoicemailPinRollout = lazy(
   () => import('@/pages/admin-settings/company/voicemail-pin-rollout'),
 );
 const CaptainPlayground = lazy(() => import('@/pages/admin-settings/captain/playground'));
+/* Captain's original agent playground, which embeds the real chat/call widget
+   in a sandbox preview. Kept alongside CaptainPlayground rather than replacing
+   it: that one is an assistant test chat against captain-api, this one is a
+   widget sandbox, so they answer different questions. */
+const AgentPlayground = lazy(() => import('@/pages/admin-settings/knowledge-base/playground'));
 const CaptainAssistants = lazy(() => import('@/pages/admin-settings/captain/assistants'));
 const CaptainDocuments = lazy(() => import('@/pages/admin-settings/captain/documents'));
 const CaptainFaqs = lazy(() => import('@/pages/admin-settings/captain/faqs'));
@@ -1027,6 +1032,16 @@ export const router = createBrowserRouter([
             ],
           },
           /* Captain is administrator-only: its screens edit, and captain-api does not check role. */
+          {
+            path: 'captain/agent-playground',
+            id: 'captain-agent-playground',
+            element: (
+              <ProtectedRoute
+                element={<AgentPlayground />}
+                guard={{ feature: 'ai.IS_SHOW', permission: 'ai.IS_SHOW' }}
+              />
+            ),
+          },
           {
             path: 'captain/playground',
             id: 'captain-playground',
