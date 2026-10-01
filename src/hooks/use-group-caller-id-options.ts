@@ -67,6 +67,7 @@
  */
 
 import { useMemo } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { splitMenuTarget } from '@/lib/menu-target';
 import { useQuery } from '@tanstack/react-query';
 
@@ -382,6 +383,8 @@ export const useGroupCallerIdOptions = (): GroupCallerIdOptions => {
     (allNumbers as any[]).forEach((did: any) => {
       const number = cleanId(did?.did_number);
       if (!number) return;
+      /* A fax line is never a caller ID, whatever routing its row may carry. */
+      if (isFaxLine(did)) return;
 
       const businessHours = parseForwardActions(did?.forward_call_actions)?.call_handling
         ?.business_hours;

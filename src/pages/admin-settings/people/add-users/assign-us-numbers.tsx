@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Hash, MapPin, Phone } from 'lucide-react';
@@ -59,7 +60,11 @@ const AssignUsNumbers = ({ users, onDone }: { users: NewUser[]; onDone: () => vo
       allNumbersList({ type: 'inventory', filters: [{ did_type: 'L' }], page: 1, limit: 500 }),
     select: (res: any) =>
       ((res?.data?.data?.result?.rows || []) as any[]).filter(
-        (row) => String(row?.did_country || '').toUpperCase() === 'US' && !row?.user_uuid,
+        /* An unassigned fax line is US, local and in inventory too. It is not
+           a number a new person can be given to call from, and counting it
+           would promise one more spare number than there is. */
+        (row) =>
+          String(row?.did_country || '').toUpperCase() === 'US' && !row?.user_uuid && !isFaxLine(row),
       ),
   });
 

@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -651,7 +652,9 @@ const InboxListPage = () => {
     queryFn: () => allNumbersList({ limit: 100 }),
     select: (res: any) => {
       const raw = res?.data?.data?.result?.rows || res?.data?.result?.rows || res?.data?.data?.rows || [];
-      return Array.isArray(raw) ? raw : [];
+      /* A fax line takes no calls, so it is not a number a voice agent can
+         answer. */
+      return (Array.isArray(raw) ? raw : []).filter((row: unknown) => !isFaxLine(row));
     },
   });
 
