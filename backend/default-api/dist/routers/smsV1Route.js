@@ -41,14 +41,20 @@ smsV1Route.get(`/webhook/inbound`, (0, responseHelper_1.catchErrors)(saveWebhook
 smsV1Route.post(`/webhook/inbound`, (0, responseHelper_1.catchErrors)(saveWebhookResponse));
 smsV1Route.get(`/webhook/facebook`, (0, responseHelper_1.catchErrors)(saveWebhookResponse));
 smsV1Route.post(`/webhook/facebook`, (0, responseHelper_1.catchErrors)(saveWebhookResponse));
+/*MCM_FAX_PURCHASE_RULES_V1*/
+/* The two older fax webhook addresses store whatever is posted to them. Nothing
+   is configured to call them any more, but they answered anybody. They now sit
+   behind the same signature check as /api/fax/webhook/*: logged while that is
+   in observe mode, refused once it is set to enforce. */
+const legacyFaxWebhookAuth = require("../middlewares/TelnyxWebhookAuth").default;
 smsV1Route.get(`/webhook/fax`, (_req, res) => {
     res.status(200).send("OK");
 });
-smsV1Route.post(`/webhook/fax`, (0, responseHelper_1.catchErrors)(webhookFax));
+smsV1Route.post(`/webhook/fax`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFax));
 smsV1Route.get(`/webhook/fax-failover`, (_req, res) => {
     res.status(200).send("OK");
 });
-smsV1Route.post(`/webhook/fax-failover`, (0, responseHelper_1.catchErrors)(webhookFaxFailover));
+smsV1Route.post(`/webhook/fax-failover`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFaxFailover));
 //smsV1Route.post(`/webhook/instagram`, catchErrors(saveInstagramWebhookResponse));
 //smsV1Route.post(`/webhook/facebook`, catchErrors(saveFacebookWebhookResponse));
 //smsV1Route.get(`/webhook/instagram`, catchErrors(saveInstagramWebhookResponse));

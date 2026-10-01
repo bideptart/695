@@ -30,6 +30,8 @@ const SmsApiService_1 = require("../services/SmsApiService");
 const ResponseModel_1 = require("../base/ResponseModel");
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const CompanyUsageBillingHelper_1 = __importDefault(require("../helpers/CompanyUsageBillingHelper"));
+/*MCM_FAX_PURCHASE_RULES_V1*/
+const faxPurchaseRules = require("../helpers/faxPurchaseRules");
 class FaxController extends BaseController_1.default {
     constructor() {
         super(...arguments);
@@ -69,7 +71,7 @@ class FaxController extends BaseController_1.default {
                             deleted_at: null,
                         },
                         /*MCM_FAX_SENDER_OWNERSHIP_V1*/
-                        attributes: ["company_uuid", "did_number", "is_fax_enabled"],
+                        attributes: ["company_uuid", "did_number", "is_fax_enabled", "user_uuid"],
                     }),
                     DIDNumber_1.default.findOne({
                         where: {
@@ -98,6 +100,12 @@ class FaxController extends BaseController_1.default {
                    read, and only after the usage has been reserved. */
                 if (!senderDid.is_fax_enabled) {
                     throw this.createAppError("That number is not set up for fax.", 422);
+                }
+                /*MCM_FAX_PURCHASE_RULES_V2*/
+                /* The line is the licence: only the person it is assigned to
+                   sends from it. Checked here, before anything is charged. */
+                if (String(senderDid.user_uuid || "").trim() !== String((req === null || req === void 0 ? void 0 : req.uuid) || "").trim()) {
+                    throw this.createAppError("That fax number is not assigned to you.", 403);
                 }
                 if (receiverDid && String(senderDid.company_uuid) === String(receiverDid.company_uuid)) {
                     throw this.createAppError("You can not send fax to your own company DID number.", 422);
@@ -192,6 +200,13 @@ class FaxController extends BaseController_1.default {
             if (!company_uuid || !user_uuid || !didNumber) {
                 throw this.createAppError("Invalid fax DID reservation request.", 422);
             }
+            /* A reservation takes the number off the carrier's shelf, so it is
+               held to the same rules as the purchase it leads to. */
+            const reserveRule = faxPurchaseRules.checkUsLocalNumber(didNumber);
+            if (!reserveRule.ok) {
+                throw this.createAppError(reserveRule.message, 422);
+            }
+            yield this.assertFaxPurchaseAllowed(company_uuid);
             const existingDid = yield DIDNumber_1.default.findOne({
                 where: { did_number: didNumber },
                 attributes: ["uuid"],
@@ -345,6 +360,10 @@ class FaxController extends BaseController_1.default {
                 if (!companyUuid) {
                     return this.sendError(res, "Company UUID not found for logged in user.", null, 422);
                 }
+                const searchRule = faxPurchaseRules.checkFaxOffer({ countryIso: request.body.country_code, numberType: request.body.number_type });
+                if (!searchRule.ok) {
+                    return this.sendError(res, searchRule.message, null, 422);
+                }
                 const result = yield TelnyxService_1.TelnyxService.availableDidNumbers(request.body, companyUuid);
                 return this.sendSuccess(res, globalResponse_1.default.SUCCESS, result, 200);
             }
@@ -362,6 +381,30 @@ class FaxController extends BaseController_1.default {
             const didNumber = CommonHelper_1.default.sanitizePhoneNumber(request.body.did_number, false);
             if (!companyUuid || !userUuid || !didNumber) {
                 throw this.createAppError("Invalid fax DID purchase request.", 422);
+            }
+            const offerRule = faxPurchaseRules.checkFaxOffer({ countryIso: request.body.country_iso, didType: request.body.did_type || "L" });
+            if (!offerRule.ok) {
+                throw this.createAppError(offerRule.message, 422);
+            }
+            const numberRule = faxPurchaseRules.checkUsLocalNumber(didNumber);
+            if (!numberRule.ok) {
+                throw this.createAppError(numberRule.message, 422);
+            }
+            yield this.assertFaxPurchaseAllowed(companyUuid);
+            /* Who the line is for. The number used to be provisioned to whoever
+               paid, and the browser then moved it - which never happened if the
+               tab was closed first. Named here, checked here, and carried on the
+               payment so the webhook can provision it to the right person. */
+            const assignToUserUuid = String(request.body.assign_to_user_uuid === null || request.body.assign_to_user_uuid === undefined ? "" : request.body.assign_to_user_uuid).trim();
+            if (assignToUserUuid) {
+                const assignee = yield User_1.default.findOne({
+                    where: { uuid: assignToUserUuid },
+                    attributes: ["uuid", "company_uuid"],
+                });
+                const assigneeRule = faxPurchaseRules.checkAssignee(assignee, companyUuid);
+                if (!assigneeRule.ok) {
+                    throw this.createAppError(assigneeRule.message, 422);
+                }
             }
             const existingDid = yield DIDNumber_1.default.findOne({
                 where: { did_number: didNumber },
@@ -414,6 +457,7 @@ class FaxController extends BaseController_1.default {
                 user_uuid: userUuid,
                 company_uuid: companyUuid,
                 did_ids: didNumber,
+                did_assign_user_uuid: assignToUserUuid,
                 did_country: String(didPackage.country_name || request.body.country_name).trim(),
                 did_country_iso: String(request.body.country_iso).toUpperCase(),
                 did_city: String((_e = request.body.city) !== null && _e !== void 0 ? _e : "").trim(),
@@ -519,6 +563,20 @@ class FaxController extends BaseController_1.default {
                     getResponseData: webhookData,
                 },
             }));
+        });
+    }
+    /* Trial and expired plans cannot add numbers. The portal says so before the
+       request is sent; this is the same rule for a request sent by hand. */
+    assertFaxPurchaseAllowed(companyUuid) {
+        return __awaiter(this, void 0, void 0, function* () {
+            const company = yield Company_1.default.findOne({
+                where: { uuid: companyUuid },
+                attributes: ["uuid", "is_trial", "plan_status"],
+            });
+            const planRule = faxPurchaseRules.checkPlanState(company);
+            if (!planRule.ok) {
+                throw this.createAppError(planRule.message, 403);
+            }
         });
     }
     createAppError(message, statusCode) {

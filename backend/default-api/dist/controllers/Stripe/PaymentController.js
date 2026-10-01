@@ -743,7 +743,10 @@ class PaymentController extends BaseController_1.default {
                     const createdDid = yield DIDNumber_1.default.create({
                         company_uuid: companyUuid,
                         site_uuid: requestedData.site || null,
-                        user_uuid: resolvedUser.uuid,
+                        /*MCM_FAX_PURCHASE_RULES_V1*/
+                        /* The person the line was bought for, checked when the
+                           payment was authorised; the buyer when nobody was named. */
+                        user_uuid: require("../../helpers/faxPurchaseRules").ownerOfPurchasedNumber(metadata, resolvedUser.uuid),
                         created_by: resolvedUser.uuid,
                         did_number: didNumber,
                         did_country: requestedData.country,

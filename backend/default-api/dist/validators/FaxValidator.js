@@ -83,5 +83,9 @@ exports.buyFaxDidNumberValidation = joi_1.default.object().options({ abortEarly:
         "string.empty": "Payment method id is required.",
         "any.required": "Payment method id is required.",
     }),
+    /*MCM_FAX_PURCHASE_RULES_V1*/
+    assign_to_user_uuid: joi_1.default.string().trim().uuid().allow("", null).optional().messages({
+        "string.guid": "assign_to_user_uuid must be a valid UUID.",
+    }),
     save: joi_1.default.boolean().default(false),
 }).unknown(false);

@@ -11,16 +11,34 @@ const validator_1 = require("../middlewares/validator");
 const FaxValidator_1 = require("../validators/FaxValidator");
 const faxRoute = express_1.default.Router();
 const fax = new FaxController_1.default();
+/*MCM_FAX_PURCHASE_RULES_V1*/
+/*MCM_FAX_PURCHASE_RULES_V2*/
+/* BUYING a fax number needs the permissions the portal gates on. The keys are
+   the ones the saved role trees actually carry (`virtual_numbers.action.buy`,
+   not `virtual_numbers.access.VIRTUAL_NUMBER.action.buy`, which no tree has).
+   They follow PERMISSION_ENFORCE like every other guarded route; if a role is
+   locked out that should not be, FAX_PERMISSION_MODE=report turns these (and
+   only these) back into log lines until the role is fixed.
+
+   USING a fax line - send, the two lists, "my fax lines" - carries no role key.
+   The line is the licence: it is bought for one person, and FaxController and
+   the SMS service both refuse a line that is not assigned to the caller. A role
+   tick-box on top of that meant a line could be bought for somebody who was
+   then refused the use of it. */
+const PermissionGuard_1 = require("../middlewares/PermissionGuard");
+const faxGuardMode = String(process.env.FAX_PERMISSION_MODE || "").trim().toLowerCase() === "report" ? { mode: "report" } : {};
+const canBuyNumbers = (0, PermissionGuard_1.RequirePermission)("virtual_numbers.action.buy", faxGuardMode);
+const canAssignNumbers = (0, PermissionGuard_1.RequirePermission)("virtual_numbers.action.assign_number", faxGuardMode);
 /** Fax Routes **/
 faxRoute.post("/send", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.sendFax));
 faxRoute.post("/to-number-list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxToNumberList));
 faxRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxList));
-faxRoute.post("/reserve-did-number", AuthMiddleware_1.default, (0, validator_1.validate)(FaxValidator_1.reserveFaxDidNumberValidation), (0, responseHelper_1.catchErrors)(fax.reserveFaxDidNumber));
+faxRoute.post("/reserve-did-number", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, validator_1.validate)(FaxValidator_1.reserveFaxDidNumberValidation), (0, responseHelper_1.catchErrors)(fax.reserveFaxDidNumber));
 faxRoute.post("/did/number/assigned", AuthMiddleware_1.default, (0, validator_1.validate)(FaxValidator_1.listDidSchema), (0, responseHelper_1.catchErrors)(fax.faxAssignedNumberList));
 /** DID Number FAX Routes **/
-faxRoute.post("/did/country/list", AuthMiddleware_1.default, (0, validator_1.validate)(FaxValidator_1.paginationCountryListSchema), (0, responseHelper_1.catchErrors)(fax.faxDidCountryList));
-faxRoute.post("/available-did-numbers", AuthMiddleware_1.default, (0, validator_1.validate)(FaxValidator_1.availableDidNumbersValidation), (0, responseHelper_1.catchErrors)(fax.forFaxAvailableDidNumbers));
-faxRoute.post("/buy-did-numbers", AuthMiddleware_1.default, (0, validator_1.validate)(FaxValidator_1.buyFaxDidNumberValidation), (0, responseHelper_1.catchErrors)(fax.buyFaxDidNumber));
+faxRoute.post("/did/country/list", AuthMiddleware_1.default, canBuyNumbers, (0, validator_1.validate)(FaxValidator_1.paginationCountryListSchema), (0, responseHelper_1.catchErrors)(fax.faxDidCountryList));
+faxRoute.post("/available-did-numbers", AuthMiddleware_1.default, canBuyNumbers, (0, validator_1.validate)(FaxValidator_1.availableDidNumbersValidation), (0, responseHelper_1.catchErrors)(fax.forFaxAvailableDidNumbers));
+faxRoute.post("/buy-did-numbers", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, validator_1.validate)(FaxValidator_1.buyFaxDidNumberValidation), (0, responseHelper_1.catchErrors)(fax.buyFaxDidNumber));
 /*MCM_TELNYX_WEBHOOK_SIGNATURE_V1*/
 const TelnyxWebhookAuth_1 = require("../middlewares/TelnyxWebhookAuth");
 /* Telnyx has no session, so these cannot sit behind `auth` - they sit behind a
