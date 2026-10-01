@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "faxSettlement.js and requestLogRedaction.js are installed into default-api, which is CommonJS. The repository root is an ES module package, so this folder says otherwise."
+}
