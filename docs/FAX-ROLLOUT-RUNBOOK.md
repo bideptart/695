@@ -60,6 +60,10 @@ On 695 today this writes one licence, for +16146359495, at 0.00 a month (that
 number was recorded at no monthly cost because another deployment took its
 payment). Change that licence's price afterwards if it should be charged here.
 
+That number's row was also written without its owner columns. Once step 6 is
+done, **Numbers -> the fax row -> Reassign -> the same person** fills them in
+(or run `adopt-fax-number.sh` with the same arguments as before and `--apply`).
+
 ## 5. Set what a fax licence is
 
 These figures are the provider's to choose. Nothing in the code supplies them;
