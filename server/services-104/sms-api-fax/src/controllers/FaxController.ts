@@ -13,9 +13,10 @@ import { Request, Response } from "express";
  *   POST /api/v1/fax/list              the faxes in one conversation
  *   POST /api/v1/fax/webhook/inbound   one carrier event, already authenticated
  *
- * default-api owns the money (it charges before `send` and refunds when the
- * webhook answers `billing.action = "refund"`); this service owns the carrier
- * call, the history, and the decision that a refund is due.
+ * default-api owns the money (it charges before `send`, and gives back or takes
+ * more when the webhook answers `billing.action = "refund"` or `"charge"`); this
+ * service owns the carrier call, the history, and the decision that money is
+ * owed back or still owed.
  */
 export class FaxController extends BaseController {
     private run = (work: (body: any, user: RequestWithUser["user"]) => Promise<any>, message: string) =>

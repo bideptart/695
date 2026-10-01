@@ -28,6 +28,11 @@ const faxMessageSchema = new Schema(
            differ: the first comes from the sender's browser. */
         pageCount: { type: Number, default: 0 },
         carrierPageCount: { type: Number, default: null },
+        /* What the customer ended up paying for, once the fax has finished and
+           the two counts above have been reconciled. null until then, and for
+           a fax nobody was charged for. */
+        settledPages: { type: Number, default: null },
+        settledCost: { type: Number, default: null },
 
         fileName: { type: String, default: null },
         mediaUrl: { type: String, default: null },
@@ -38,13 +43,18 @@ const faxMessageSchema = new Schema(
         faxRate: { type: Number, default: null },
         faxCost: { type: Number, default: null },
         usageChargeDeducted: { type: Boolean, default: false },
-        /* True once the charge is settled either way - kept on delivery,
-           returned on failure. Claimed atomically, so a repeated or concurrent
-           "failed" webhook can refund at most once. */
+        /* True once the charge is settled - kept, returned in full or in part,
+           or added to. Claimed atomically, so a repeated or concurrent final
+           webhook can refund or charge at most once. */
         usageWebhookFulfilled: { type: Boolean, default: false },
         usageCreditsDeducted: { type: Number, default: 0 },
         usageWalletDeducted: { type: Number, default: 0 },
+        /* The whole charge went back, because the fax failed. */
         usageRefunded: { type: Boolean, default: false },
+
+        /* True once a received fax has been added to its thread's unread count.
+           Claimed atomically like the settlement, so it is added once. */
+        unreadCounted: { type: Boolean, default: false },
 
         /* The other party, when they are also on this platform. */
         remoteUserUuid: { type: String, default: null },
