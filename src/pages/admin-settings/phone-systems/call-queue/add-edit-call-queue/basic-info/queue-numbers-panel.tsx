@@ -1,4 +1,5 @@
 import { FC, useMemo, useState } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import Loader from '@/components/custom/loader';
@@ -113,6 +114,8 @@ const QueueNumbersPanel: FC<QueueNumbersPanelProps> = ({
     const needle = search.trim().toLowerCase();
     return (numbers as any[])
       .filter((did) => !pool.includes(did))
+      /* Fax lines are not offered: they take no calls. */
+      .filter((did) => !isFaxLine(did))
       .filter((did) => {
         if (!needle) return true;
         return (

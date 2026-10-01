@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { isFaxLine } from '@/lib/number-labels';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import Loader from '@/components/custom/loader';
 import TableManager from '@/components/custom/table-manager';
@@ -172,7 +173,10 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
         type: 'inventory',
         filters: [{ did_type: 'L' }],
       }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
+    /* A spare fax line is in inventory too, and is not a number to give
+       somebody as their own line. */
+    select: (data: any) =>
+      ((data?.data?.data?.result?.rows || []) as unknown[]).filter((row) => !isFaxLine(row)),
     enabled: watchChooseInventory,
   });
 

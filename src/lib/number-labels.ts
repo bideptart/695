@@ -150,6 +150,42 @@ export const isFaxLine = (did: any): boolean => {
   return flag === true || flag === 1 || flag === '1' || flag === 'true';
 };
 
+/**
+ * A person's numbers without their fax lines.
+ *
+ * A fax line is a number of theirs, so the two places a person's own numbers
+ * come from - `POST /api/did/user-assigned` and `assigned_did` on the session -
+ * list it with the rest, and neither says which one it is: those rows carry no
+ * `is_fax_enabled`. Left in, somebody's fax line is offered as the number they
+ * call or text from. So it is taken out by what IS known: the person's fax
+ * lines, from the fax endpoint (`faxLines`), compared by their digits. A row
+ * that does carry the flag is taken out on the flag, for the day those
+ * endpoints send it.
+ */
+export const withoutFaxLines = <T,>(numbers: T[] | null | undefined, faxLines: any[] | null | undefined = []): T[] => {
+  const digitsOf = (value: unknown): string => String(value ?? '').replace(/\D/g, '');
+  const fax = new Set(
+    (faxLines || [])
+      .map((line: any) => digitsOf(line?.did_number ?? line?.number ?? line?.phone_number))
+      .filter(Boolean),
+  );
+  return (numbers || []).filter(
+    (row: any) => !isFaxLine(row) && !fax.has(digitsOf(row?.did_number ?? row?.number) || '-'),
+  );
+};
+
+/**
+ * Is there a number here that could be the company's main number?
+ *
+ * The main number is the caller ID the switch presents and the home country
+ * for the calling rules, so only a number that makes calls can be it. A fax
+ * line cannot. This is what the "No main number is set" prompt on Numbers
+ * asks before telling somebody to pick one: a company whose only number is a
+ * fax line has nothing to pick, and no row with a star to pick it with.
+ */
+export const anyNumberCouldBeMain = (numbers: unknown): boolean =>
+  Array.isArray(numbers) && numbers.some((row) => Boolean(row) && !isFaxLine(row));
+
 export const numberTypeOf = (did: any): string => {
   if (isFaxLine(did)) return 'Fax';
   const key = String(did?.did_type ?? '')
@@ -384,20 +420,21 @@ export const needsCallHandling = (did: any): boolean => !isFaxLine(did) && !isRo
  */
 export const canAssignToPerson = (did: any): LabelBlock => {
   /* A fax line is refused before anything else, and for a reason that has
-     nothing to do with who should have it. The only endpoint that puts a number
-     on a person (`POST /api/did/assign-did/:uuid`) was written for a voice
-     number being handed to somebody as their own line, and it does three other
+     nothing to do with who should have it. The endpoint that puts a number on
+     a person (`POST /api/did/assign-did/:uuid`) was written for a voice number
+     being handed to somebody as their own line, and it does three other
      things in the same write: it stores call handling that rings the person's
-     extension, it marks the number as one included with the plan (type "F",
-     which the renewal job never bills), and it makes the number the person's
-     outgoing caller ID if they have none. On a fax line each of those is
-     wrong, and the middle one changes what the company is charged. Until there
-     is a way to change only whose line it is, this screen does not offer one. */
+     extension, it marks the number as one included with the plan, and it
+     makes the number the person's outgoing caller ID if they have none. On a
+     fax line each of those is wrong. The server refuses it for a fax line
+     now; this is the screen's half of the same rule. Whose fax line it is
+     changes through its own action, `POST /api/fax/reassign-line`
+     (lib/number-row-actions.ts). */
   if (isFaxLine(did)) {
     return {
       ok: false,
       reason:
-        'A fax line is bought for one person and cannot be moved to somebody else from here yet. To give another person a fax line, add one from their row in People.',
+        'A fax line is not a call number, so it is not assigned as one. Use Assign fax line or Reassign fax line on its row.',
     };
   }
 

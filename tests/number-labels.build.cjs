@@ -21,6 +21,7 @@ var number_labels_exports = {};
 __export(number_labels_exports, {
   LABEL_MAX_LENGTH: () => LABEL_MAX_LENGTH,
   TYPE_WORDS: () => TYPE_WORDS,
+  anyNumberCouldBeMain: () => anyNumberCouldBeMain,
   buildLabelPatch: () => buildLabelPatch,
   canAssignToPerson: () => canAssignToPerson,
   canEditLabel: () => canEditLabel,
@@ -40,7 +41,8 @@ __export(number_labels_exports, {
   numbersWithoutLine: () => numbersWithoutLine,
   parseActions: () => parseActions,
   recordedFeatures: () => recordedFeatures,
-  smsCapability: () => smsCapability
+  smsCapability: () => smsCapability,
+  withoutFaxLines: () => withoutFaxLines
 });
 module.exports = __toCommonJS(number_labels_exports);
 
@@ -130,6 +132,16 @@ var isFaxLine = (did) => {
   const flag = did?.is_fax_enabled;
   return flag === true || flag === 1 || flag === "1" || flag === "true";
 };
+var withoutFaxLines = (numbers, faxLines = []) => {
+  const digitsOf = (value) => String(value ?? "").replace(/\D/g, "");
+  const fax = new Set(
+    (faxLines || []).map((line) => digitsOf(line?.did_number ?? line?.number ?? line?.phone_number)).filter(Boolean)
+  );
+  return (numbers || []).filter(
+    (row) => !isFaxLine(row) && !fax.has(digitsOf(row?.did_number ?? row?.number) || "-")
+  );
+};
+var anyNumberCouldBeMain = (numbers) => Array.isArray(numbers) && numbers.some((row) => Boolean(row) && !isFaxLine(row));
 var numberTypeOf = (did) => {
   if (isFaxLine(did)) return "Fax";
   const key = String(did?.did_type ?? "").trim().toUpperCase();
@@ -225,7 +237,7 @@ var canAssignToPerson = (did) => {
   if (isFaxLine(did)) {
     return {
       ok: false,
-      reason: "A fax line is bought for one person and cannot be moved to somebody else from here yet. To give another person a fax line, add one from their row in People."
+      reason: "A fax line is not a call number, so it is not assigned as one. Use Assign fax line or Reassign fax line on its row."
     };
   }
   const type = String(did?.did_type ?? "").trim().toUpperCase();
@@ -297,6 +309,7 @@ var matchesLineSearch = (group, query) => {
 0 && (module.exports = {
   LABEL_MAX_LENGTH,
   TYPE_WORDS,
+  anyNumberCouldBeMain,
   buildLabelPatch,
   canAssignToPerson,
   canEditLabel,
@@ -316,5 +329,6 @@ var matchesLineSearch = (group, query) => {
   numbersWithoutLine,
   parseActions,
   recordedFeatures,
-  smsCapability
+  smsCapability,
+  withoutFaxLines
 });

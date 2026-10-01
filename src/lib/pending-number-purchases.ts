@@ -1,6 +1,15 @@
 /* Numbers that have been paid for but have not arrived yet.
  *
- * WHY THIS EXISTS. `POST /api/fax/buy-did-numbers` only AUTHORIZES a card. The
+ * NOTHING WRITES THESE ANY MORE (1 Oct 2026). The only purchase that ever
+ * made one was the old fax purchase described below, and it is retired: a fax
+ * line is now added with a fax licence, the number is ordered when the line
+ * is added, and the dialog does not say "done" before the line exists
+ * (docs/FAX-LICENCE-MODEL.md, pages/directory/add-fax-line-dialog.tsx). The
+ * file stays for the notes already sitting in people's browsers - somebody
+ * whose old purchase stalled still has to be told what to do about it - and
+ * can go when those have been dismissed or have caught up with the inventory.
+ *
+ * WHY THIS EXISTED. `POST /api/fax/buy-did-numbers` only AUTHORIZES a card. The
  * number is ordered afterwards by the Stripe webhook, and the `did_numbers` row
  * is created only when that succeeds. So between "payment authorized" and "the
  * number exists" there is a gap in which the server has no record the customer

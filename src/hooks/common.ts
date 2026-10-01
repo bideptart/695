@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { useMyFaxLines, withoutFaxLines } from './use-my-fax-lines';
+import { useUser } from './use-user';
 import {
   callQueueList,
   getAssignDidList,
@@ -83,6 +85,17 @@ export const useGetGreetings = (params?: any) => {
 };
 
 export const useGetAssignedDIDNumbers = (uuid?: string) => {
+  /* These are the numbers somebody makes and takes calls on: every consumer is
+     a caller-ID picker or a "numbers that ring you" list. A fax line is one of
+     the person's numbers and is not one of those, so it is left out. The
+     endpoint does not say which rows are fax lines, so for the signed-in
+     person they are told apart by their own fax lines; for somebody else's
+     numbers only a row that carries the flag can be (hooks/use-my-fax-lines.ts). */
+  const { faxLines } = useMyFaxLines();
+  const { user } = useUser();
+  /* Personal settings ask for the signed-in person's numbers by their uuid. */
+  const isOwn = !uuid || uuid === user?.uuid;
+  const ownFaxLines = isOwn ? faxLines : undefined;
   return useQuery({
     // The uuid goes into the request body, so it has to go into the key too:
     // without it every caller shares one cache entry and an admin looking at a
@@ -97,7 +110,10 @@ export const useGetAssignedDIDNumbers = (uuid?: string) => {
         search: '',
         ...(uuid && { user_uuid: uuid || '' }),
       }),
-    select: (data) => data?.data?.data?.result?.rows,
+    select: (data) => {
+      const rows = data?.data?.data?.result?.rows;
+      return Array.isArray(rows) ? withoutFaxLines(rows, ownFaxLines) : rows;
+    },
   });
 };
 

@@ -729,13 +729,28 @@ export const reserveFaxDidNumber = (data: { did_number: string }) => {
     data,
   });
 };
-export const buyFaxDidNumbers = (data: any) => {
-  return apiClient({
-    method: routes.FAX_BUY_DID_NUMBERS.METHOD,
-    url: routes.FAX_BUY_DID_NUMBERS.URL,
-    data,
-  });
-};
+/* Fax licences (docs/FAX-LICENCE-MODEL.md). All four are quiet: the screens
+   that call them word a refusal themselves, in the place it applies to, so a
+   second toast from the request layer would only say it twice.
+
+   `faxAssignLine` orders the chosen number at the carrier and records it for
+   the named person, using a spare licence. It is never a payment.
+   `faxReassignLine` changes who a fax line belongs to and nothing else;
+   `assign_to_user_uuid: null` has to be sent to unassign - a missing field is
+   refused, so a slip cannot take a line off somebody. */
+const quietFax = (route: { METHOD: string; URL: string }) => (data: object = {}) =>
+  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const getFaxLicence = quietFax(routes.FAX_LICENCE);
+export const faxAssignLine = quietFax(routes.FAX_ASSIGN_LINE) as (data: {
+  did_number: string;
+  reservation_id?: string;
+  assign_to_user_uuid?: string;
+}) => ReturnType<typeof apiClient>;
+export const faxReassignLine = quietFax(routes.FAX_REASSIGN_LINE) as (data: {
+  uuid: string;
+  assign_to_user_uuid: string | null;
+}) => ReturnType<typeof apiClient>;
+export const getFaxUsage = quietFax(routes.FAX_USAGE) as (data?: { period?: string }) => ReturnType<typeof apiClient>;
 export const getDIDBillingDetails = (data: any) => {
   return apiClient({
     method: routes.DID_BILLING_DETAILS.METHOD,

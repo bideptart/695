@@ -32,7 +32,7 @@ import moment from 'moment';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { useUserDetails } from '@/hooks/use-user-details';
-import { useMyFaxLines } from '@/hooks/use-my-fax-lines';
+import { useMyFaxLines, withoutFaxLines } from '@/hooks/use-my-fax-lines';
 import { count } from 'sms-length';
 import { useSmsRateCredits } from '@/hooks/use-sms-rate-credits';
 import { useNameForNumber } from '@/hooks/use-contact-suggestions';
@@ -737,7 +737,13 @@ const InnerSidebarInbox = (props: any) => {
   const debouncedSearch = useDebounce<string>(search, 300);
   const { user } = useUser();
   const did_number = getParam('did_number');
-  const allDIDNumbers = useMemo(() => user?.assigned_did || [], [user?.assigned_did]);
+  /* The numbers this person texts from. Their fax line is one of their numbers
+     and is not one of these: it has its own picker on the Fax tab. */
+  const { faxLines: myFaxLines } = useMyFaxLines();
+  const allDIDNumbers = useMemo(
+    () => withoutFaxLines<any>(user?.assigned_did || [], myFaxLines),
+    [user?.assigned_did, myFaxLines],
+  );
   /* Unread faxes on the selected fax line, for the Fax tab. Lives here because
      this column is mounted on both tabs: the count has to be visible from SMS,
      which is where somebody who is not looking at faxes will be. */

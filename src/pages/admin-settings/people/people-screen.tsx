@@ -660,14 +660,11 @@ const PeopleScreen: FC = () => {
                                     </div>
                                   )}
                                   {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => openFor(row, 'assignUser')}>Assign a number</DropdownMenuItem>}
-                                  {/* Fax attaches to a person, so it is bought from their row. Same
-                                      permission as assigning a number: both hand this person a
-                                      number, one of them by buying it first. */}
-                                  {/* Both permissions: this BUYS a number as well as assigning
-                                      one, and `/api/fax/buy-did-numbers` passes an explicit
-                                      `mode: "report"` to the permission guard, so the server
-                                      logs the refusal and lets the purchase through. Here the
-                                      browser is the only gate there is. */}
+                                  {/* Fax attaches to a person, so a line is added from their row.
+                                      Both permissions, because `POST /api/fax/assign-line` asks
+                                      for both: it orders a number and gives it to this person.
+                                      It uses a fax licence; with none spare the dialog sells one
+                                      first (docs/FAX-LICENCE-MODEL.md). */}
                                   {virtualNumbersAccess?.assign_number && virtualNumbersAccess?.buy && <DropdownMenuItem onSelect={() => setAddingFaxLine(row)}>Add a fax line</DropdownMenuItem>}
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem onSelect={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</DropdownMenuItem>

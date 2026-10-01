@@ -798,6 +798,26 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* What the fax line has left of this month's pages, above the Send row.
+   Wraps inside the composer; a long sentence must not push Send off a phone. */
+.mcm-inbox .mcm-fax-allowance {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--mcm-ink-3);
+  overflow-wrap: anywhere;
+}
+.mcm-inbox .mcm-fax-allowance .is-fax {
+  color: var(--mcm-ink);
+  font-weight: 600;
+}
+.mcm-inbox .mcm-fax-allowance .is-refused {
+  color: var(--mcm-crit);
+  font-weight: 600;
+}
 .mcm-inbox .mcm-composer-foot {
   display: flex;
   align-items: center;

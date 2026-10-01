@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { getFaxAssignedDidNumbers } from '@/services/api';
+import { withoutFaxLines } from '@/lib/number-labels';
 
 /* The fax lines assigned to the signed-in person.
  *
- * A fax line is its own licence: it is bought for one person, and having one is
- * what lets that person fax. So whether somebody can use fax is answered by
- * asking for their lines, not by a tick-box in their role - which is how a line
- * could be bought for a person who then had no Fax tab to use it from.
+ * A fax line belongs to one person, and having one is what lets that person
+ * fax. So whether somebody can use fax is answered by asking for their lines,
+ * not by a tick-box in their role - which is how a line could be added for a
+ * person who then had no Fax tab to use it from.
  *
  * One query key, shared by the navigation rail and the Inbox, so the question
  * is asked once per page load however many places read the answer.
@@ -21,6 +22,11 @@ export const readFaxLines = (response: any): any[] => {
   if (Array.isArray(result?.data)) return result.data;
   return NO_LINES;
 };
+
+/* A person's numbers without their fax lines - the rule and its reasons are in
+   lib/number-labels.ts, where it is tested. Re-exported here because it is
+   used with the lines this hook fetches. */
+export { withoutFaxLines };
 
 export const useMyFaxLines = () => {
   const { data = NO_LINES, isLoading } = useQuery({

@@ -19,11 +19,16 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/lib/number-row-actions.ts
 var number_row_actions_exports = {};
 __export(number_row_actions_exports, {
+  FAX_LINE_NOBODY: () => FAX_LINE_NOBODY,
+  RELEASED_TEXT: () => RELEASED_TEXT,
   canRename: () => canRename,
   faxLineDestination: () => faxLineDestination,
   holderName: () => holderName,
   isAssigned: () => isAssigned,
   numberRowActions: () => numberRowActions,
+  reassignFaxLineBody: () => reassignFaxLineBody,
+  reassignFaxLineIntro: () => reassignFaxLineIntro,
+  reassignedFaxLineText: () => reassignedFaxLineText,
   releaseConfirmation: () => releaseConfirmation,
   releaseFailure: () => releaseFailure
 });
@@ -132,7 +137,7 @@ var canAssignToPerson = (did) => {
   if (isFaxLine(did)) {
     return {
       ok: false,
-      reason: "A fax line is bought for one person and cannot be moved to somebody else from here yet. To give another person a fax line, add one from their row in People."
+      reason: "A fax line is not a call number, so it is not assigned as one. Use Assign fax line or Reassign fax line on its row."
     };
   }
   const type = String(did?.did_type ?? "").trim().toUpperCase();
@@ -177,10 +182,12 @@ var canRename = (did) => {
   }
   return canEditLabel(did);
 };
+var mayMoveFaxLine = (did, may) => Boolean(may.buy) && Boolean(may.assign_number) && Boolean(clean(did?.uuid));
 var numberRowActions = (did, permissions, context = {}) => {
   const may = permissions || {};
   if (isFaxLine(did)) {
     return [
+      ...mayMoveFaxLine(did, may) ? [isAssigned(did) ? "reassign-fax-line" : "assign-fax-line"] : [],
       ...may.update_forwarding && canRename(did).ok ? ["edit-label"] : [],
       ...may.release ? ["release"] : []
     ];
@@ -213,10 +220,10 @@ var releaseConfirmation = (did) => {
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || "this fax number";
     const name = holderName(did);
-    const loses = name ? `${name} will no longer be able to send or receive faxes on it.` : isAssigned(did) ? "The person it is assigned to will no longer be able to send or receive faxes on it." : "Nobody is assigned to it at the moment.";
+    const loses = name ? `${name} loses this fax line at once and can no longer send or receive faxes on it.` : isAssigned(did) ? "The person it is assigned to loses this fax line at once and can no longer send or receive faxes on it." : "Nobody is assigned to it at the moment.";
     return {
       blocked: false,
-      text: `Release ${number}? This gives the fax number back to the carrier. It cannot be undone: once released the number cannot be recovered, and the carrier may issue it to somebody else. ${loses}`
+      text: `Release ${number}? ${loses} The number is kept for 30 days, during which you can bring it back from the Released tab; it comes back unassigned. After that it is given back to the carrier and cannot be recovered. Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.`
     };
   }
   const blocked = Boolean(holderOf(did)) || Boolean(did?.forward_call_actions);
@@ -225,21 +232,43 @@ var releaseConfirmation = (did) => {
     text: blocked ? " You must remove the assignment or forwarding before releasing this number." : "Release this number? It stops taking calls now and is kept for 30 days, during which you can bring it back from the Released tab. After that it goes back to the carrier and may be issued to somebody else, so you cannot get it back. To stop it taking calls but keep the number, use Remove forwarding instead."
   };
 };
-var releaseFailure = (did, serverMessage) => {
+var RELEASED_TEXT = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+var releaseFailure = (did, serverMessage, status) => {
   const detail = clean(serverMessage);
+  if (status === 404) return `${detail || "That number is not on this account."} Nothing was released.`;
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || "The fax number";
-    return `${number} was NOT released. It has not been given back to the carrier and is still on your account.${detail ? ` (${detail})` : ""}`;
+    return `${number} was NOT released. It is still on your account, and nothing about it has changed.${detail ? ` (${detail})` : ""}`;
   }
   return detail || "The number could not be released with the carrier. It has NOT been given back - please try again.";
 };
+var FAX_LINE_NOBODY = "__nobody__";
+var reassignFaxLineBody = (did, choice) => ({
+  uuid: clean(did?.uuid),
+  assign_to_user_uuid: choice === FAX_LINE_NOBODY ? null : clean(choice)
+});
+var reassignFaxLineIntro = (did) => {
+  const number = clean(did?.did_number) || "This fax line";
+  const name = holderName(did);
+  const now = name ? `${number} is ${name}'s fax line.` : isAssigned(did) ? `${number} is somebody's fax line.` : `${number} is not assigned to anyone, so its faxes reach no Inbox.`;
+  return `${now} This changes who it belongs to and nothing else: the number, its label and its licence stay as they are. From then on its faxes arrive in the new person's Inbox, and only they can send from it.`;
+};
+var reassignedFaxLineText = (did, personName) => {
+  const number = clean(did?.did_number) || "The fax line";
+  return personName ? `${number} is now ${personName}'s fax line.` : `${number} is no longer assigned to anyone. Its faxes reach no Inbox until it is given to somebody.`;
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  FAX_LINE_NOBODY,
+  RELEASED_TEXT,
   canRename,
   faxLineDestination,
   holderName,
   isAssigned,
   numberRowActions,
+  reassignFaxLineBody,
+  reassignFaxLineIntro,
+  reassignedFaxLineText,
   releaseConfirmation,
   releaseFailure
 });

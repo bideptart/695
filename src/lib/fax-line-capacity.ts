@@ -1,34 +1,37 @@
 /* How many fax lines this company may still add.
  *
- * Fax is sold as a per-number add-on (docs/FAX-BILLING-MODEL.md). Buying the
- * add-on buys CAPACITY - a licence - and adding a fax line to a person spends
+ * Fax is sold as a licence per line (docs/FAX-LICENCE-MODEL.md). Buying the
+ * add-on buys CAPACITY - a licence - and adding a fax line to a person uses
  * one. That split is what lets an admin buy ten up front and hand them out over
  * a month without returning to Billing each time.
  *
- * Capacity is therefore two numbers that come from two different places and
- * must be read together:
+ * Capacity is three numbers, and the SERVER counts all three:
  *
- *   held      the `fax` add-on rows on the company (what was paid for)
- *   consumed  the fax-enabled numbers that exist (what was spent)
+ *   held      the licences on the company's `fax` add-on rows (what was paid for)
+ *   consumed  its fax numbers that are not released (what is in use)
+ *   spare     held - consumed, never below 0
  *
- * NOTHING HERE INVENTS A ZERO. Every function returns `null` when the data it
- * needs has not arrived, and the dialog renders `null` as "checking…" rather
- * than as "none left". The failure this avoids is specific and expensive: a
- * list that has not loaded looks exactly like a list with nothing in it, so an
- * admin who already owns five spare licences would be told to buy an eleventh.
+ * This file used to work them out itself, from the add-on rows and the numbers
+ * list. `POST /api/fax/licence` answers with them now, so the two requests and
+ * the subtraction are gone and what is left is what was always the point: the
+ * state those numbers put the company in, and the sentence that says it.
+ *
+ * NOTHING HERE INVENTS A ZERO. A number the server did not send is `null`, and
+ * the dialog renders that as "checking…" rather than as "none left". The
+ * failure this avoids is specific and expensive: an answer that has not
+ * arrived looks exactly like an answer of nothing, so an admin who already
+ * owns five spare licences would be told to buy an eleventh.
  */
 
-import { heldQty } from './addon-purchase';
-
-/** The catalogue key. Same string in the client catalogue and the server's
-    `addon_catalogue.addon_key`, which is what lets a held row be matched. */
+/** The catalogue key. Same string as the server's `addon_catalogue.addon_key`,
+    which is what the add-on quote and purchase are asked for. */
 export const FAX_ADDON_KEY = 'fax';
 
 export type CapacityState =
   | 'unknown' /* still loading, or the request failed - never say "none" */
   | 'spare' /* at least one licence free */
-  | 'none' /* licences held, all of them spent */
-  | 'unlicensed'; /* none ever bought */
+  | 'none' /* licences held, all of them in use */
+  | 'unlicensed'; /* none held */
 
 export interface FaxCapacity {
   state: CapacityState;
@@ -37,37 +40,33 @@ export interface FaxCapacity {
   spare: number | null;
 }
 
-const countFaxNumbers = (numbers: unknown): number | null => {
-  if (!Array.isArray(numbers)) return null;
-  return numbers.filter((row: any) => Boolean(row?.is_fax_enabled)).length;
-};
+const known = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
 
-/* `heldAddons` is the company's add-on rows, `numbers` the company's DIDs.
-   Either being absent makes the whole answer unknown - a half-answer here is
-   worse than none, because it would be acted on. */
+/* `licence` is the server's answer as lib/fax-licence.ts reads it, or anything
+   else carrying the three counts. A missing answer, or a missing count, makes
+   the whole thing unknown - a half-answer here is worse than none, because it
+   would be acted on. */
 export const faxCapacity = (
-  heldAddons: unknown,
-  numbers: unknown,
+  licence: { held?: number | null; consumed?: number | null; spare?: number | null } | null | undefined,
 ): FaxCapacity => {
-  const consumed = countFaxNumbers(numbers);
-  const held = Array.isArray(heldAddons) ? heldQty(heldAddons, FAX_ADDON_KEY) : null;
+  const held = known(licence?.held);
+  const consumed = known(licence?.consumed);
+  const spare = known(licence?.spare);
 
-  if (held === null || consumed === null) {
-    return { state: 'unknown', held, consumed, spare: null };
-  }
+  if (held === null || spare === null) return { state: 'unknown', held, consumed, spare: null };
 
-  const spare = Math.max(0, held - consumed);
-
-  /* "Never bought one" and "bought some, spent them all" are different
-     sentences to a customer, and conflating them produces the wrong offer:
-     one needs explaining, the other just needs a button. */
+  /* "Never bought one" and "bought some, all in use" are different sentences
+     to a customer, and conflating them produces the wrong offer: one needs
+     explaining, the other just needs a button. */
+  if (spare > 0) return { state: 'spare', held, consumed, spare };
   if (held === 0) return { state: 'unlicensed', held, consumed, spare: 0 };
-  return { state: spare > 0 ? 'spare' : 'none', held, consumed, spare };
+  return { state: 'none', held, consumed, spare: 0 };
 };
 
 /* What the dialog says about capacity, before it says anything about price.
    Deliberately returns the sentence rather than a code, so the wording lives
-   next to the arithmetic that justifies it and the two cannot drift. */
+   next to the state that justifies it and the two cannot drift. */
 export const capacityNote = (capacity: FaxCapacity): string => {
   switch (capacity.state) {
     case 'unknown':
@@ -84,8 +83,13 @@ export const capacityNote = (capacity: FaxCapacity): string => {
   }
 };
 
-/* Whether adding a line costs money today, on top of the number itself.
-   `null` while capacity is unknown, so the dialog can withhold a figure it
-   cannot yet stand behind rather than printing an optimistic one. */
-export const addingSpendsNewLicence = (capacity: FaxCapacity): boolean | null =>
-  capacity.state === 'unknown' ? null : capacity.state !== 'spare';
+/* The three counts in one line, for the Add-ons card and the Billing page:
+   "3 held · 2 in use · 1 spare". `consumed` can be missing on its own; then
+   only what is known is said. Unknown is said as unknown. */
+export const capacitySummary = (capacity: FaxCapacity, loading = false): string => {
+  if (capacity.state === 'unknown') return loading ? 'Checking…' : 'Could not be read just now';
+  const parts = [`${capacity.held} held`];
+  if (capacity.consumed !== null) parts.push(`${capacity.consumed} in use`);
+  parts.push(`${capacity.spare} spare`);
+  return parts.join(' · ');
+};

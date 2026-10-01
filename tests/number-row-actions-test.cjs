@@ -9,9 +9,11 @@
  *   permission. A refactor that changed one button for one kind of number
  *   fails here.
  *
- *   A FAX LINE must get something different: the two actions the API supports
- *   for it without side effects, none of the ones that would damage it, and a
- *   release warning that promises no way back.
+ *   A FAX LINE must get something different: the actions the API supports for
+ *   it without side effects - a label, a change of owner through the fax
+ *   line's own call, a release - none of the ones that would damage it, and a
+ *   release warning that says what now happens: its owner loses it at once,
+ *   the number is kept for 30 days, and its licence is spare but still billed.
  */
 
 const {
@@ -19,6 +21,11 @@ const {
   faxLineDestination,
   releaseConfirmation,
   releaseFailure,
+  reassignFaxLineBody,
+  reassignFaxLineIntro,
+  reassignedFaxLineText,
+  FAX_LINE_NOBODY,
+  RELEASED_TEXT,
   canRename,
   holderName,
   isAssigned,
@@ -124,16 +131,25 @@ is('missing permissions are no permissions', numberRowActions(voiceRows.spare, u
 
 /* ---- a fax line -------------------------------------------------------- */
 
-is('a fax line offers a label and a release', numberRowActions(faxLine, ALL), ['edit-label', 'release']);
+/* `ALL` is what a voice row needs. Changing whose fax line it is also needs
+   the buy permission, because the server asks for both on reassign-line. */
+const FAX_ALL = { ...ALL, buy: true };
+
+is('a fax line offers a change of owner, a label and a release', numberRowActions(faxLine, FAX_ALL), ['reassign-fax-line', 'edit-label', 'release']);
+is('an unassigned one is assigned, not reassigned', numberRowActions(orphanFax, FAX_ALL), ['assign-fax-line', 'edit-label', 'release']);
+is('without the buy permission its owner cannot be changed', numberRowActions(faxLine, ALL), ['edit-label', 'release']);
+is('nor without the assign permission', numberRowActions(faxLine, { ...FAX_ALL, assign_number: false }), ['edit-label', 'release']);
+is('nor without a record to name the line by', numberRowActions({ ...faxLine, uuid: undefined }, FAX_ALL), ['release']);
 is('the reported bug: with only the permissions a voice row needs, it had nothing',
   numberRowActions(faxLine, { set_forwarding: true, update_forwarding: true, remove_forwarding: true, release: true }),
   ['edit-label', 'release']);
-is('an unassigned fax line offers the same two', numberRowActions(orphanFax, ALL), ['edit-label', 'release']);
-is('being the main number changes nothing for it', numberRowActions(faxLine, ALL, { isMainNumber: true }), ['edit-label', 'release']);
+is('being the main number changes nothing for it', numberRowActions(faxLine, FAX_ALL, { isMainNumber: true }), ['reassign-fax-line', 'edit-label', 'release']);
 
 /* What it must never be offered, under any permissions and in any state -
    including the state the old checkout leaves a fax line in, with an
-   extension's call handling written onto it. */
+   extension's call handling written onto it. Above all the number-assign a
+   call number uses: the server refuses it for a fax line, and it writes call
+   handling onto the number. */
 const faxStates = {
   'as bought': faxLine,
   unassigned: orphanFax,
@@ -141,18 +157,44 @@ const faxStates = {
   'unassigned, with call handling': { ...orphanFax, forward_call_actions: routing('EXTENSION', '1002', 'Grace Hopper') },
 };
 const NEVER = ['assign-number', 'swap-number', 'remove-assignment', 'set-forwarding', 'update-forwarding', 'remove-forwarding', 'make-main'];
+const FAX_KEYS = [...KEYS, 'buy'];
 for (const [label, row] of Object.entries(faxStates)) {
-  for (let mask = 0; mask < 2 ** KEYS.length; mask += 1) {
-    const may = Object.fromEntries(KEYS.map((key, bit) => [key, Boolean(mask & (1 << bit))]));
+  for (let mask = 0; mask < 2 ** FAX_KEYS.length; mask += 1) {
+    const may = Object.fromEntries(FAX_KEYS.map((key, bit) => [key, Boolean(mask & (1 << bit))]));
     const actions = numberRowActions(row, may);
     const forbidden = actions.filter((action) => NEVER.includes(action));
     if (forbidden.length) is(`fax ${label} with ${JSON.stringify(may)} offers nothing that would damage it`, forbidden, []);
     else passed += 1;
-    const expected = [...(may.update_forwarding ? ['edit-label'] : []), ...(may.release ? ['release'] : [])];
+    const move = row.user_uuid ? 'reassign-fax-line' : 'assign-fax-line';
+    const expected = [
+      ...(may.buy && may.assign_number ? [move] : []),
+      ...(may.update_forwarding ? ['edit-label'] : []),
+      ...(may.release ? ['release'] : []),
+    ];
     if (JSON.stringify(actions) !== JSON.stringify(expected)) is(`fax ${label} with ${JSON.stringify(may)}`, actions, expected);
     else passed += 1;
   }
 }
+/* And a voice number is never offered the fax line's actions. */
+for (const [label, row] of Object.entries(voiceRows)) {
+  const offered = numberRowActions(row, FAX_ALL).filter((action) => action.endsWith('fax-line'));
+  is(`voice row "${label}" is not offered a fax action`, offered, []);
+}
+
+/* ---- whose fax line it is ----------------------------------------------- */
+
+is('giving it to somebody names them', reassignFaxLineBody(faxLine, 'user-9'), { uuid: 'did-fax', assign_to_user_uuid: 'user-9' });
+/* The server takes a line off somebody only for an explicit null. The field
+   is always sent, so leaving something out can never unassign. */
+const nobody = reassignFaxLineBody(faxLine, FAX_LINE_NOBODY);
+is('taking it off somebody sends an explicit null', nobody, { uuid: 'did-fax', assign_to_user_uuid: null });
+is('the field is there, not missing', Object.prototype.hasOwnProperty.call(nobody, 'assign_to_user_uuid'), true);
+is('the body is the row\'s id and the person, and nothing else', Object.keys(reassignFaxLineBody(faxLine, 'user-9')), ['uuid', 'assign_to_user_uuid']);
+is('the dialog says whose it is now', reassignFaxLineIntro(faxLine).startsWith("+16146359495 is Grace Hopper's fax line."), true);
+is('and that nothing else changes', reassignFaxLineIntro(faxLine).includes('This changes who it belongs to and nothing else'), true);
+is('an unassigned line says so', reassignFaxLineIntro(orphanFax).startsWith('+16146359495 is not assigned to anyone'), true);
+is('afterwards: whose it is', reassignedFaxLineText(faxLine, 'Ada Lovelace'), "+16146359495 is now Ada Lovelace's fax line.");
+is('afterwards: nobody\'s', reassignedFaxLineText(faxLine, null), '+16146359495 is no longer assigned to anyone. Its faxes reach no Inbox until it is given to somebody.');
 
 is('release needs the release permission', numberRowActions(faxLine, { update_forwarding: true }), ['edit-label']);
 is('the label needs the permission that guards the write', numberRowActions(faxLine, { release: true }), ['release']);
@@ -189,14 +231,18 @@ const faxRelease = releaseConfirmation(faxLine);
 const has = (text, needle) => text.toLowerCase().includes(needle.toLowerCase());
 is('a fax line is released as it stands, although somebody holds it', faxRelease.blocked, false);
 is('the dialog names the number', has(faxRelease.text, '+16146359495'), true);
-is('says it goes back to the carrier', has(faxRelease.text, 'gives the fax number back to the carrier'), true);
-is('says it cannot be undone', has(faxRelease.text, 'cannot be undone'), true);
-is('says it cannot be recovered', has(faxRelease.text, 'cannot be recovered'), true);
-is('says who loses their fax line', has(faxRelease.text, 'Grace Hopper will no longer be able to send or receive faxes on it'), true);
-/* A voice number is kept for 30 days and can be brought back. Nothing of the
-   kind is promised for a fax line. */
-is('promises no 30 days', has(faxRelease.text, '30 days'), false);
-is('and no Released tab', has(faxRelease.text, 'Released tab'), false);
+/* What now happens, in the order it matters to whoever is pressing the
+   button (docs/FAX-LICENCE-MODEL.md: released number, 30 days to recover). */
+is('says who loses their fax line, and that it is at once', has(faxRelease.text, 'Grace Hopper loses this fax line at once and can no longer send or receive faxes on it'), true);
+is('says the number is kept for 30 days', has(faxRelease.text, 'kept for 30 days'), true);
+is('says it can be brought back from the Released tab', has(faxRelease.text, 'bring it back from the Released tab'), true);
+is('says it comes back unassigned', has(faxRelease.text, 'it comes back unassigned'), true);
+is('says it then goes back to the carrier for good', has(faxRelease.text, 'given back to the carrier and cannot be recovered'), true);
+is('says its licence becomes spare', has(faxRelease.text, 'Its fax licence becomes spare'), true);
+is('and is still billed until removed on the Add-ons page', has(faxRelease.text, 'still billed until you remove it on the Add-ons page'), true);
+/* The old dialog said the release could not be undone. For 30 days it can. */
+is('no longer says it cannot be undone', has(faxRelease.text, 'cannot be undone'), false);
+is('and names no price', /\$/.test(faxRelease.text), false);
 is('an unassigned line says nobody loses it', has(releaseConfirmation(orphanFax).text, 'Nobody is assigned to it'), true);
 is('and is not blocked either', releaseConfirmation(orphanFax).blocked, false);
 is('a fax line with call handling on it is still not blocked',
@@ -215,6 +261,13 @@ is('a failed fax release says it was NOT released', has(failure, 'was NOT releas
 is('says the number is still on the account', has(failure, 'still on your account'), true);
 is('and adds what the server said, after', failure.endsWith('(HTTP 404: Not Found)'), true);
 is('with no server message it still says it', has(releaseFailure(faxLine), 'was NOT released'), true);
+/* "That number is not on this account." must not be wrapped in "it is still on
+   your account". */
+const gone = releaseFailure(faxLine, 'That number is not on this account.', 404);
+is('a number the server does not know is said in its words', gone, 'That number is not on this account. Nothing was released.');
+is('and not contradicted', has(gone, 'still on your account'), false);
+is('what is said when the server sends no sentence after a release', RELEASED_TEXT,
+  'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.');
 is('a voice number keeps the server\'s own message', releaseFailure(voiceRows.spare, 'Carrier refused.'), 'Carrier refused.');
 is('or the standing sentence when there is none', has(releaseFailure(voiceRows.spare), 'has NOT been given back'), true);
 
