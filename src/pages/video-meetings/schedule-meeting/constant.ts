@@ -197,3 +197,23 @@ export const getMeetingStatus = (isActive: boolean, isFutureTime: boolean) => {
 
   return { label: 'Completed', classes: 'bg-green-100 text-green-500' };
 };
+
+/** Country list of the redesigned schedule modal (prototype's "Country (optional)"). */
+export const SCHEDULE_COUNTRIES = [
+  { label: 'India', value: 'IN' },
+  { label: 'United States', value: 'US' },
+  { label: 'United Kingdom', value: 'GB' },
+  { label: 'United Arab Emirates', value: 'AE' },
+  { label: 'Australia', value: 'AU' },
+];
+
+/** Duration pills of the redesigned schedule modal, in minutes. */
+export const SCHEDULE_DURATIONS = [
+  { label: '15 min', value: 15 },
+  { label: '30 min', value: 30 },
+  { label: '45 min', value: 45 },
+  { label: '1 hr', value: 60 },
+  { label: '1:30 hr', value: 90 },
+  { label: '2 hr', value: 120 },
+  { label: '3 hr', value: 180 },
+];

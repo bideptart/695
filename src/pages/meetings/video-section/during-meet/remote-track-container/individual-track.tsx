@@ -1,241 +1,80 @@
-import CustomAvatar from '@/components/custom/custom-avatar';
-import AudioLevelMeter from '@/components/custom/audio-level-meter';
-import ConnectionStateBadge from '@/components/custom/connection-state-badge';
 import { useJitsi } from '@/hooks/use-jitsi';
-import { Hand, LucideMicOff, LucideVideoOff, Maximize, Minimize } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { useSocketEvents } from '@/hooks/use-socket-events';
+import { useEffect } from 'react';
+import { isSpeakingLevel } from '../room-utils';
+import { findConnectionStats, LiveTile, type TileModel, type TileVariant } from '../stage/tile';
+
+const isTrackMuted = (track: any) => Boolean(!track || track?.muted || track?.isMuted?.());
+
+/** Tile model for one remote participant. As before, the tile prefers a live
+    desktop track over the camera, unless the stage is already showing that
+    screen in its share area (`preferCamera`). */
+export const useRemoteTileModel = (participantId: string, preferCamera = false): TileModel => {
+  const { remoteTracks, participantsListing, remoteHandRaised, audioLevels, connectionQuality } =
+    useJitsi();
+  const tracks = remoteTracks?.[participantId] || {};
+  const desktop = tracks?.desktop;
+  const videoTrack =
+    !preferCamera && desktop && !isTrackMuted(desktop) ? desktop : tracks?.camera || null;
+  const audioTrack = tracks?.audio || null;
+  const participant = participantsListing?.find((p: any) => p?._id === participantId);
+  const name = participant?._displayName || 'Guest';
+  const isScreen = videoTrack?.videoType === 'desktop';
+  const videoMuted = isTrackMuted(videoTrack);
+  const audioMuted = audioTrack ? Boolean(audioTrack?.isMuted?.()) : true;
+  const level = audioLevels?.[participantId] || 0;
+
+  return {
+    id: participantId,
+    name,
+    isLocal: false,
+    isParticipantHost: participant?.getProperty?.('isHost') === 'true',
+    stream: videoTrack?.stream || null,
+    hasVideo: !videoMuted && Boolean(videoTrack?.stream),
+    mirrored: false,
+    contain: isScreen,
+    audioMuted,
+    videoMuted,
+    handRaised: Boolean(remoteHandRaised?.includes(participantId)),
+    speaking: !audioMuted && isSpeakingLevel(level),
+    stats: findConnectionStats(connectionQuality || {}, participantId),
+    cameraCaption: videoTrack ? (videoMuted ? 'Camera off' : '') : 'Camera off',
+  };
+};
 
 const IndividualTrack = ({
   participantId,
-  audioTrack,
-  videoTrack,
-  displayName = '',
-  isParticipantHost,
-  onTileClick,
+  variant,
+  selected = false,
+  preferCamera = false,
 }: {
   participantId: string;
-  audioTrack: any;
-  videoTrack: any;
-  displayName: string;
-  isParticipantHost: boolean;
-  isMember: boolean;
-  onTileClick?: (participantId: string) => void;
+  variant: TileVariant;
+  selected?: boolean;
+  preferCamera?: boolean;
 }) => {
-  const {
-    remoteHandRaised,
-    handlePresentatingView,
-    dominantSpeaker,
-    audioLevels,
-    connectionQuality,
-    roomCode,
-  } = useJitsi();
-  const { allChats = [] } = useSocketEvents();
-  const participantType = allChats
-    ?.find((chat: any) => chat?.chatId === roomCode)
-    ?.users?.find((user: any) => user?.jid?.includes(participantId))?.isGuest
-    ? '(Guest)'
-    : '(Member)';
+  const { remoteTracks } = useJitsi();
+  const tile = useRemoteTileModel(participantId, preferCamera);
+  const audioTrack = remoteTracks?.[participantId]?.audio;
 
-  const [fullscreen, setFullscreen] = useState(false);
-
-  // Get audio level for this participant
-  const currentAudioLevel = useMemo(
-    () => audioLevels[participantId] || 0,
-    [audioLevels, participantId],
-  );
-  const currentConnectionStats = useMemo(() => {
-    const map = connectionQuality || {};
-    if (map?.[participantId]) return map[participantId];
-
-    const matchedKey = Object.keys(map).find(
-      (key) =>
-        key === participantId || key.endsWith(`/${participantId}`) || key.endsWith(participantId),
-    );
-    return matchedKey ? map[matchedKey] : null;
-  }, [connectionQuality, participantId]);
-
+  /* Unchanged from the old tile: make sure this participant has an <audio> in
+     #RemoteAudioContainer. DuringMeet also keeps that container in sync. */
   useEffect(() => {
-    if (!currentConnectionStats) {
-      console.log('[JITSI-CQ][TILE] no stats match for participant', {
-        participantId,
-        connectionQualityKeys: Object.keys(connectionQuality || {}),
-      });
+    if (!audioTrack) return;
+    const isElementAvailable = document.getElementById(`audio_remote_${participantId}`);
+    if (isElementAvailable) return;
+    const audioElement = document.createElement('audio');
+    audioElement.autoplay = true;
+    audioElement.controls = false;
+    audioElement.muted = false;
+    audioElement.id = `audio_remote_${participantId}`;
+    const container = document.getElementById('RemoteAudioContainer');
+    if (container) {
+      container.appendChild(audioElement);
+      audioTrack.attach(audioElement);
     }
-  }, [participantId, currentConnectionStats, connectionQuality]);
+  }, [audioTrack, participantId]);
 
-  useEffect(() => {
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, []);
-
-  useEffect(() => {
-    if (videoTrack && !videoTrack.isMuted()) {
-      const video = document.querySelector(`#remote_${participantId}`) as HTMLVideoElement;
-      try {
-        if (video) {
-          video.srcObject = videoTrack?.stream;
-          const vidPromise = video?.play();
-          if (vidPromise !== undefined) {
-            vidPromise
-              .then(() => {
-                video?.play();
-              })
-              .catch(() => {
-                video?.pause();
-              });
-          }
-        }
-      } catch (err) {
-        console.log('remote Video Container', err);
-      }
-    }
-    if (audioTrack) {
-      const isElementAvailable = document.getElementById(`audio_remote_${participantId}`);
-      if (!isElementAvailable) {
-        const AudioElement = document.createElement('audio');
-        AudioElement.autoplay = true;
-        AudioElement.controls = false;
-        AudioElement.muted = false;
-        AudioElement.id = `audio_remote_${participantId}`;
-        const element = document.getElementById('RemoteAudioContainer');
-        if (element) {
-          element.appendChild(AudioElement);
-          audioTrack.attach(AudioElement);
-        }
-      }
-    }
-  }, [videoTrack, audioTrack?.isMuted(), videoTrack?.isMuted()]);
-
-  function handleFullscreenChange() {
-    if (document.fullscreenElement) {
-      setFullscreen(true);
-    } else {
-      setFullscreen(false);
-    }
-  }
-
-  const isHandRaised = useMemo(
-    () => remoteHandRaised?.includes(participantId),
-    [remoteHandRaised?.length, participantId],
-  );
-  const isAudioMuted = useMemo(() => audioTrack?.isMuted(), [audioTrack?.isMuted()]);
-  const isVideoMuted = useMemo(() => videoTrack?.isMuted(), [videoTrack?.isMuted()]);
-
-  const isScreenSharing = useMemo(
-    () => videoTrack?.videoType === 'desktop',
-    [videoTrack?.videoType],
-  );
-  const shouldShowStatus = useMemo(
-    () => isAudioMuted || isHandRaised || isVideoMuted || isScreenSharing,
-    [isHandRaised, isAudioMuted, isVideoMuted, isScreenSharing],
-  );
-  const participantRoleLabel = isParticipantHost ? '(Host)' : participantType;
-  const participantDisplayLabel = `${displayName || ''} ${participantRoleLabel}`.trim();
-
-  return (
-    <div
-      className={`bg-[#161a21] rounded-xl aspect-video relative flex items-center justify-center overflow-hidden w-full h-full min-h-0 min-w-0 cursor-pointer ${dominantSpeaker === participantId ? 'ring-2 ring-inset ring-primary' : ''}`}
-      key={participantId}
-      id={participantId}
-      onClick={() => {
-        handlePresentatingView(participantId);
-        onTileClick?.(participantId);
-      }}
-    >
-      {isVideoMuted || !videoTrack ? (
-        <>
-          <div
-            id={participantId + 'profile'}
-            className="flex justify-center flex-col items-center w-[5em]"
-          >
-            <CustomAvatar name={displayName} />
-
-            {displayName && (
-              <span
-                className="inline-flex max-w-[70%] items-center rounded-md bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm absolute top-3 left-3"
-                title={participantDisplayLabel}
-              >
-                <small className="block w-full truncate">{participantDisplayLabel}</small>
-              </span>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <video
-            className={`cursor-pointer w-full h-full min-h-0 min-w-0 ${isScreenSharing ? 'object-contain' : 'object-cover'}`}
-            autoPlay
-            id={`remote_${participantId}`}
-            style={{
-              transform: isScreenSharing ? undefined : 'rotateY(180deg)',
-            }}
-          ></video>
-          {displayName && (
-            <span
-              className="inline-flex max-w-[70%] items-center rounded-full bg-purple-400 px-4 py-1 font-medium text-secondary absolute top-3 left-3"
-              title={participantDisplayLabel}
-            >
-              <small className="block w-full truncate">{participantDisplayLabel}</small>
-            </span>
-          )}
-        </>
-      )}
-      {/* Network quality is always visible. Audio quality is shown when audio is active. */}
-      <div className="absolute bottom-3 right-3 flex items-center gap-2">
-        {!isAudioMuted && audioTrack && <AudioLevelMeter audioLevel={currentAudioLevel} />}
-        <ConnectionStateBadge participantId={participantId} stats={currentConnectionStats} />
-      </div>
-      {shouldShowStatus && (
-        <div className="absolute right-3 top-3 flex gap-2">
-          {isHandRaised && (
-            <a
-              href="javascript:void(0)"
-              className="bg-white rounded-xl p-1 w-8 h-8 flex items-center justify-center"
-            >
-              <Hand className="w-5 h-5" />
-            </a>
-          )}
-          {isAudioMuted && (
-            <a
-              href="javascript:void(0)"
-              className="bg-white rounded-xl p-1 w-8 h-8 flex items-center justify-center"
-            >
-              <LucideMicOff className="w-5 h-5" />
-            </a>
-          )}
-          {isVideoMuted && (
-            <a
-              href="javascript:void(0)"
-              className="bg-white rounded-xl p-1 w-8 h-8 flex items-center justify-center"
-            >
-              <LucideVideoOff className="w-5 h-5" />
-            </a>
-          )}
-          {isScreenSharing && (
-            <div
-              className="bg-white rounded-xl p-1 w-8 h-8 cursor-pointer flex items-center justify-center"
-              onClick={(e: any) => {
-                e.stopPropagation();
-                const elm: any = document.getElementById(participantId);
-                if (fullscreen) {
-                  if (document.exitFullscreen) {
-                    document.exitFullscreen();
-                  }
-                } else {
-                  if (elm.requestFullscreen) {
-                    elm.requestFullscreen();
-                  }
-                }
-              }}
-            >
-              {fullscreen ? <Minimize className="w-30 h-30" /> : <Maximize className="w-30 h-30" />}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  return <LiveTile tile={tile} variant={variant} selected={selected} />;
 };
 
 export default IndividualTrack;

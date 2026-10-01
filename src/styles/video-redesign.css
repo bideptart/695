@@ -326,3 +326,30 @@ html:not(.dark) .vmx-room {
   --live-tool-border: #e2e8f0;
   --live-scrim: rgba(15, 23, 42, 0.35);
 }
+
+/*
+ * index.css paints every disabled control with `background: var(--color-gray-100)
+ * !important` (and gray-500 text) inside a cascade layer, which no unlayered rule
+ * can outrank. In dark mode that turned disabled Join/Start buttons, the calendar's
+ * other-month days and the lobby's background tiles into near-white blocks, and in
+ * light mode it greyed out the primary buttons the design dims instead. The rule
+ * reads two variables, so re-point those for the disabled controls in these scopes.
+ * It also forces `opacity: 50` (clamped to 1), so the dimming has to be in the
+ * colours themselves.
+ */
+.vmx :is(button, input, select, textarea):disabled {
+  --color-gray-100: var(--bg-surface-alt);
+  --color-gray-500: var(--text-tertiary);
+}
+.vmx .vmx-btn-primary:disabled {
+  --color-gray-100: color-mix(in srgb, var(--blue-600) 50%, var(--bg-surface));
+  --color-gray-500: color-mix(in srgb, #fff 85%, var(--blue-600));
+}
+.vmx-room :is(button, input, select, textarea):disabled {
+  --color-gray-100: var(--live-surface-2);
+  --color-gray-500: var(--live-muted);
+}
+.vmx-room .live-btn-primary:disabled {
+  --color-gray-100: color-mix(in srgb, var(--live-blue) 50%, var(--live-surface));
+  --color-gray-500: color-mix(in srgb, #fff 85%, var(--live-blue));
+}

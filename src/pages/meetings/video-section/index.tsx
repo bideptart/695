@@ -9,6 +9,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import PreMeetLayout from './pre-meet';
 import DuringMeet from './during-meet';
 import PostMeetLayout from './post-meet';
+import MeetingEndedCountdown, { HOST_ENDED_REASONS } from './post-meet/meeting-ended-countdown';
 import MeetError from './meet-error-modal';
 import { AxiosError } from 'axios';
 import {
@@ -77,8 +78,17 @@ const VideoSection = () => {
     message: '',
   });
   const latestGuestStateRef = useRef({ isGuest: false, hasUuid: false });
+  /* Whether this tab was in the call, so the "host ended it" countdown is
+     shown only to people who were actually in the meeting. */
+  const wasInRoomRef = useRef(false);
+  const [endedCountdownDone, setEndedCountdownDone] = useState(false);
+  const finishEndedCountdown = useCallback(() => setEndedCountdownDone(true), []);
   const navigate = useNavigate();
   const postMeetingRedirectPath = user?.isGuest && !user?.uuid ? '/' : '/dashboard';
+
+  useEffect(() => {
+    if (isRoomJoined) wasInRoomRef.current = true;
+  }, [isRoomJoined]);
 
   useEffect(() => {
     latestGuestStateRef.current = {
@@ -415,50 +425,51 @@ const VideoSection = () => {
   const showAppChrome = isPortalUser && !isRoomJoined;
   const Shell = showAppChrome ? MeetingAppShell : Fragment;
 
-  const isConnecting = !isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched);
+  const isConnecting =
+    !isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched);
   if (isConnecting) {
     return (
       <Shell>
-      <MeetingShell
-        status="Connecting"
-        meetingName={meetState?.meetName}
-        hostName={meetState?.hostName}
-        meetingCode={meetState?.meetUniqueKey || searchParams.get('meetCode') || ''}
-        width="narrow"
-      >
-        <div className="flex w-full flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white p-7 text-center shadow-sm">
-          {connectStalled ? (
-            <>
-              <h5 className="font-semibold text-gray-800">Still trying to connect</h5>
-              <p className="text-sm text-gray-600">
-                We haven&apos;t been able to reach the meeting. Check your internet connection,
-                then try again.
-              </p>
-              <div className="mt-1 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="rounded-lg border border-primary bg-white px-4 py-2 text-sm font-medium text-primary hover:bg-primary hover:text-white"
-                >
-                  Try again
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate(postMeetingRedirectPath)}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
-                >
-                  Leave
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Loader variant="blue" size="lg" />
-              <p className="text-sm text-gray-600">Getting the meeting ready…</p>
-            </>
-          )}
-        </div>
-      </MeetingShell>
+        <MeetingShell
+          status="Connecting"
+          meetingName={meetState?.meetName}
+          hostName={meetState?.hostName}
+          meetingCode={meetState?.meetUniqueKey || searchParams.get('meetCode') || ''}
+          width="narrow"
+        >
+          <div className="flex w-full flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white p-7 text-center shadow-sm">
+            {connectStalled ? (
+              <>
+                <h5 className="font-semibold text-gray-800">Still trying to connect</h5>
+                <p className="text-sm text-gray-600">
+                  We haven&apos;t been able to reach the meeting. Check your internet connection,
+                  then try again.
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="rounded-lg border border-primary bg-white px-4 py-2 text-sm font-medium text-primary hover:bg-primary hover:text-white"
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(postMeetingRedirectPath)}
+                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
+                  >
+                    Leave
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <Loader variant="blue" size="lg" />
+                <p className="text-sm text-gray-600">Getting the meeting ready…</p>
+              </>
+            )}
+          </div>
+        </MeetingShell>
       </Shell>
     );
   }
@@ -493,7 +504,19 @@ const VideoSection = () => {
           )}
         </>
       )}
-      {isMeetingEnded && isMeetingEnded?.value && !meetingData?.isHost && <PostMeetLayout meetState={meetState} />}
+      {/* The host used to be excluded here, so ending the meeting for everyone
+          left them on a blank page; the End dialog now also sends them to
+          /video. Participants whose host ended the call first get the
+          5-second "Meeting ended" countdown. */}
+      {isMeetingEnded?.value &&
+        (!meetingData?.isHost &&
+        wasInRoomRef.current &&
+        !endedCountdownDone &&
+        HOST_ENDED_REASONS.includes(String(isMeetingEnded?.reason || '')) ? (
+          <MeetingEndedCountdown onDone={finishEndedCountdown} />
+        ) : (
+          <PostMeetLayout meetState={meetState} />
+        ))}
       {modalState && (
         <MeetError
           startUtcTime={startUtcTime}
