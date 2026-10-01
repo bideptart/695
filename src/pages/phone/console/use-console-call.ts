@@ -163,7 +163,24 @@ export const useConsoleCall = () => {
     }
   }, [dialpad, wrapupId, sessions]);
 
-  const session = liveSession || wrapupSession;
+  /* The settle delay above leaves a gap: the call has ended, so there is no
+     live session, but Wrap-up has not been queued yet. With nothing to show,
+     the console fell back to `idle` and the agent saw the dial pad for a
+     second between the call and its wrap-up. Hold the call that just ended on
+     screen for that gap instead; a replacement leg from a merge or transfer
+     still takes over the moment it arrives, because `liveSession` wins. */
+  const settlingSession = useMemo(() => {
+    if (liveSession || wrapupSession) return null;
+    const allSessions = Object.values(sessions || {});
+    if (wrapupSettleDelay(allSessions) === null) return null;
+    const pendingIds = selectWrapupSessionIds(allSessions).filter(
+      (id) => !queuedRef.current.has(id),
+    );
+    const pendingId = pendingIds[pendingIds.length - 1];
+    return pendingId ? sessions?.[pendingId] || null : null;
+  }, [liveSession, wrapupSession, sessions]);
+
+  const session = liveSession || wrapupSession || settlingSession;
 
   const state: ConsoleCallState = useMemo(() => {
     if (liveSession) {
@@ -176,8 +193,9 @@ export const useConsoleCall = () => {
       return 'active';
     }
     if (wrapupSession) return 'wrapup';
+    if (settlingSession) return 'active';
     return 'idle';
-  }, [liveSession, wrapupSession]);
+  }, [liveSession, wrapupSession, settlingSession]);
 
   // Ticking clock for the on-screen timer. Only runs while a call is up.
   const [now, setNow] = useState(() => Date.now());
