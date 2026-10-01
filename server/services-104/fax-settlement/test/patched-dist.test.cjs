@@ -52,6 +52,8 @@ const reset = () => {
     /* the nightly job */
     world.softDeleted = []; world.archived = []; world.destroyed = []; world.unrouted = [];
     world.voiceReleases = []; world.telnyxReleases = []; world.telnyxRefuses = null;
+    /* what Telnyx holds, and what it was asked */
+    world.carrier = { numbers: [], lookups: [], deletes: [], keys: [], lookupFails: null, listAnswer: undefined, deleteFails: null };
     world.telnyxDetails = { telnyx_api_key: "key-for-tests", telnyx_fax_connection_id: "conn-1" };
 };
 reset();
@@ -105,6 +107,42 @@ stub("services/TelnyxService.js", {
         },
     },
 });
+/* The carrier's own library, as helpers/faxCarrier uses it: numbers are listed
+   by a filter that matches any number CONTAINING the digits, and a number is
+   deleted by the carrier's id for it - any other id is a 404, as it is at the
+   real carrier. */
+const telnyxError = (status, detail) => Object.assign(new Error(`${status} ${detail}`), { status, error: { errors: [{ detail }] } });
+class FakeTelnyx {
+    constructor({ apiKey }) {
+        world.carrier.keys.push(apiKey);
+        this.phoneNumbers = {
+            list: async (query) => {
+                const asked = query.filter.phone_number;
+                world.carrier.lookups.push(asked);
+                if (world.carrier.lookupFails) throw world.carrier.lookupFails;
+                if (world.carrier.listAnswer !== undefined) return world.carrier.listAnswer;
+                const digits = String(asked).replace(/\D/g, "");
+                return { data: world.carrier.numbers.filter((held) => held.phone_number.replace(/\D/g, "").includes(digits)), meta: {} };
+            },
+            delete: async (id) => {
+                world.carrier.deletes.push(id);
+                if (world.carrier.deleteFails) throw world.carrier.deleteFails;
+                const index = world.carrier.numbers.findIndex((held) => held.id === id);
+                if (index < 0) throw telnyxError(404, "The requested resource doesn't exist.");
+                world.carrier.numbers.splice(index, 1);
+                return { data: { id } };
+            },
+        };
+    }
+}
+{
+    const filename = require.resolve("telnyx", { paths: [DIST] });
+    const mod = new Module(filename);
+    mod.filename = filename;
+    mod.loaded = true;
+    mod.exports = Object.assign(FakeTelnyx, { default: FakeTelnyx });
+    require.cache[filename] = mod;
+}
 stub("helpers/CommonHelper.js", asDefault({
     sanitizePhoneNumber: (value) => { const d = String(value || "").replace(/\D/g, ""); return d ? `+${d}` : ""; },
     getTelnyxDetails: async () => world.telnyxDetails,
@@ -413,8 +451,13 @@ stub("controllers/DID/DidwwControllerOwn.js", asDefault(class DidwwControllerOwn
 const CronController = require(at("controllers/CronController.js")).default;
 const cron = new CronController();
 
-const FAX_ROW = { uuid: "d-fax", did_number: "+16145550100", company_uuid: COMPANY, user_uuid: null, created_by: SENDER, is_fax_enabled: true, did_id: "1293384261075731499", did_type: "L" };
+/* The id the row carries is what a number ORDER answered with: the order
+   line's id, a uuid. The number's own id at the carrier is something else. */
+const ORDER_LINE_ID = "21007106-a87a-4b0e-9d5c-3f1e5a9c0b11";
+const NUMBER_ID = "3061122464919586658";
+const FAX_ROW = { uuid: "d-fax", did_number: "+16145550100", company_uuid: COMPANY, user_uuid: null, created_by: SENDER, is_fax_enabled: true, did_id: ORDER_LINE_ID, did_type: "L" };
 const VOICE_ROW = { uuid: "d-voice", did_number: "+12055550111", company_uuid: COMPANY, user_uuid: null, created_by: SENDER, is_fax_enabled: false, did_id: null, did_type: "L" };
+const heldAtTelnyx = (extra = {}) => Object.assign({ id: NUMBER_ID, phone_number: "+16145550100", status: "active", connection_id: "conn-1" }, extra);
 const nightly = async (rows, env = {}) => {
     world.softDeleted = rows;
     const saved = process.env.FAX_NUMBER_RELEASE_MODE;
@@ -425,82 +468,138 @@ const nightly = async (rows, env = {}) => {
         if (saved === undefined) delete process.env.FAX_NUMBER_RELEASE_MODE; else process.env.FAX_NUMBER_RELEASE_MODE = saved;
     }
 };
+const keptUntouched = () => assert.deepEqual([world.voiceReleases, world.archived, world.destroyed, world.unrouted], [[], [], [], []]);
 
-test("a fax number whose 30 days are up is released at Telnyx by its carrier id, then archived", async () => {
+test("a fax number whose 30 days are up is found at Telnyx by its number and released by the id Telnyx gives - not by the id on the row", async () => {
     reset();
+    world.carrier.numbers = [heldAtTelnyx()];
     const lines = await nightly([FAX_ROW]);
-    assert.deepEqual(world.telnyxReleases, [["1293384261075731499", COMPANY]]);
+    assert.deepEqual(world.carrier.lookups, ["+16145550100"]);
+    assert.deepEqual(world.carrier.deletes, [NUMBER_ID], "the number's own id, which is not the one stored");
+    assert.deepEqual(world.carrier.numbers, [], "Telnyx no longer holds it");
+    assert.deepEqual(world.telnyxReleases, [], "nothing was released by the stored id");
     assert.deepEqual(world.voiceReleases, [], "the voice carrier does not hold a fax number");
     assert.deepEqual(world.archived.map((row) => row.did_number), ["+16145550100"]);
     assert.deepEqual(world.destroyed, [{ uuid: "d-fax" }]);
     assert.deepEqual(lines, []);
+    assert.equal(world.logged.some((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED")), false);
 });
 
-test("Telnyx refuses: the row stays, nothing is archived, and the refusal is logged", async () => {
+test("why the stored id cannot be used: Telnyx answers 404 to it while it still holds the number", async () => {
     reset();
-    world.telnyxRefuses = Object.assign(new Error("Request failed"), { statusCode: 403, raw: { errors: [{ detail: "You are not allowed to delete this number." }] } });
+    world.carrier.numbers = [heldAtTelnyx()];
+    await assert.rejects(new FakeTelnyx({ apiKey: "k" }).phoneNumbers.delete(ORDER_LINE_ID), { status: 404 });
+    assert.equal(world.carrier.numbers.length, 1, "the number is still there, and still billed");
+    /* ... which is exactly what the job used to read as "already released". It no longer is: */
+    reset();
+    world.carrier.numbers = [heldAtTelnyx()];
+    world.carrier.deleteFails = telnyxError(404, "The requested resource doesn't exist.");
     const lines = await nightly([FAX_ROW]);
-    assert.equal(world.telnyxReleases.length, 1);
-    assert.deepEqual([world.archived, world.destroyed, world.voiceReleases], [[], [], []]);
-    assert.equal(lines.length, 1);
-    assert.match(lines[0], /failed to archive\/purge DID \+16145550100 \(uuid=d-fax\): FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 carrier_id=1293384261075731499 status=403 reason=You are not allowed to delete this number\./);
+    assert.deepEqual([world.archived, world.destroyed], [[], []], "a 404 from a release keeps the row");
+    assert.match(lines[0], /FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 carrier_id=3061122464919586658 status=404 /);
+    assert.equal(world.logged.some((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED")), false);
 });
 
-/* What the carrier's library (telnyx 4.x) throws: .status, and the body under .error */
-const telnyxError = (status, detail) => Object.assign(new Error(`${status} ${detail}`), { status, error: { errors: [{ detail }] } });
-
-test("Telnyx no longer has the number (404): it is archived as released, with one line saying so", async () => {
+test("Telnyx does not list the number on the account: it is archived as released, with one line saying so", async () => {
     reset();
-    world.telnyxRefuses = telnyxError(404, "The requested resource doesn't exist.");
     const lines = await nightly([FAX_ROW]);
-    assert.deepEqual(world.telnyxReleases, [["1293384261075731499", COMPANY]], "Telnyx is asked first, once");
-    assert.deepEqual(world.voiceReleases, []);
+    assert.deepEqual(world.carrier.lookups, ["+16145550100"], "Telnyx is asked first, once");
+    assert.deepEqual([world.carrier.deletes, world.voiceReleases, world.telnyxReleases], [[], [], []], "and nothing is released, by any id");
     assert.deepEqual(world.archived.map((row) => row.did_number), ["+16145550100"]);
     assert.deepEqual(world.destroyed, [{ uuid: "d-fax" }]);
     assert.deepEqual(lines, [], "it is not an error");
     const said = world.logged.filter((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED"));
-    assert.deepEqual(said, ["CRON:- cleanupDeletedDIDNumbersCron FAX_NUMBER_ALREADY_RELEASED number=+16145550100 carrier_id=1293384261075731499 reason=Telnyx no longer holds this number (404), so there is nothing to give back; the row is archived as released."]);
+    assert.deepEqual(said, [`CRON:- cleanupDeletedDIDNumbersCron FAX_NUMBER_ALREADY_RELEASED number=+16145550100 carrier_id=${ORDER_LINE_ID} reason=Telnyx does not list this number on the account, so there is nothing to give back; the row is archived as released.`]);
     assert.ok(world.logged.some((line) => /completed\. Processed=1, Failed=0\./.test(line)));
 });
 
-test("any other answer from Telnyx is still a refusal: a wrong key, a forbidden number, an outage all keep the row", async () => {
-    for (const status of [401, 403, 422, 429, 500, 503]) {
+test("another number that merely contains the same digits is not this number: it is neither released nor taken for it", async () => {
+    reset();
+    world.carrier.numbers = [heldAtTelnyx({ id: "9990001", phone_number: "+161455501009" })];
+    await nightly([FAX_ROW]);
+    assert.deepEqual(world.carrier.deletes, [], "somebody else's number is never deleted");
+    assert.equal(world.carrier.numbers.length, 1);
+    assert.deepEqual(world.destroyed, [{ uuid: "d-fax" }], "our number is not on the account, so its row is archived");
+});
+
+test("if Telnyx cannot be asked whether it holds the number, the row is kept - not knowing is not 'released'", async () => {
+    const failures = [
+        ["a wrong key", () => { world.carrier.lookupFails = telnyxError(401, "Authentication failed"); }, /status=401 reason=Telnyx could not be asked whether it still holds the number: Authentication failed/],
+        ["an outage", () => { world.carrier.lookupFails = telnyxError(503, "Service unavailable"); }, /status=503 reason=Telnyx could not be asked/],
+        ["no connection", () => { world.carrier.lookupFails = new Error("connect ETIMEDOUT"); }, /reason=Telnyx could not be asked whether it still holds the number: connect ETIMEDOUT/],
+        ["a 404 from the lookup itself", () => { world.carrier.lookupFails = telnyxError(404, "Not found"); }, /status=404 reason=Telnyx could not be asked/],
+        ["an answer that is not a list", () => { world.carrier.listAnswer = { errors: [{ detail: "nope" }] }; }, /reason=Telnyx could not be asked whether it still holds the number: the carrier's list of numbers could not be read/],
+        ["no answer at all", () => { world.carrier.listAnswer = null; }, /could not be read/],
+        ["a number listed without an id", () => { world.carrier.listAnswer = { data: [{ phone_number: "+16145550100" }] }; }, /without an id to release it by/],
+    ];
+    for (const [what, arrange, expected] of failures) {
         reset();
-        world.telnyxRefuses = telnyxError(status, "no");
+        world.carrier.numbers = [heldAtTelnyx()];
+        arrange();
         const lines = await nightly([FAX_ROW]);
-        assert.deepEqual([world.archived, world.destroyed], [[], []], String(status));
-        assert.match(lines[0], new RegExp(`FAX_NUMBER_RELEASE_REFUSED number=\\+16145550100 carrier_id=1293384261075731499 status=${status} reason=no`));
+        keptUntouched();
+        assert.deepEqual(world.carrier.deletes, [], what);
+        assert.equal(world.carrier.numbers.length, 1, what);
+        assert.equal(lines.length, 1, what);
+        assert.match(lines[0], /failed to archive\/purge DID \+16145550100 \(uuid=d-fax\): FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 carrier_id=21007106-a87a-4b0e-9d5c-3f1e5a9c0b11 /, what);
+        assert.match(lines[0], expected, what);
+        assert.equal(world.logged.some((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED")), false, what);
+    }
+});
+
+test("Telnyx refuses the release: the row stays, nothing is archived, and the refusal is logged with the id it was asked by", async () => {
+    for (const status of [401, 403, 404, 422, 429, 500, 503]) {
+        reset();
+        world.carrier.numbers = [heldAtTelnyx()];
+        world.carrier.deleteFails = telnyxError(status, "You are not allowed to delete this number.");
+        const lines = await nightly([FAX_ROW]);
+        assert.deepEqual(world.carrier.deletes, [NUMBER_ID], String(status));
+        assert.deepEqual([world.archived, world.destroyed, world.voiceReleases], [[], [], []], String(status));
+        assert.equal(lines.length, 1);
+        assert.match(lines[0], new RegExp(`failed to archive/purge DID \\+16145550100 \\(uuid=d-fax\\): FAX_NUMBER_RELEASE_REFUSED number=\\+16145550100 carrier_id=${NUMBER_ID} status=${status} reason=You are not allowed to delete this number\\.`));
         assert.equal(world.logged.some((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED")), false);
     }
 });
 
-test("a fax number with no carrier id is kept and reported - and is not sent to the voice carrier instead", async () => {
+test("a fax number with no id on its row is released all the same: it is found by its number - and still never sent to the voice carrier", async () => {
     reset();
+    world.carrier.numbers = [heldAtTelnyx()];
     const lines = await nightly([{ ...FAX_ROW, did_id: null }]);
-    assert.deepEqual([world.telnyxReleases, world.voiceReleases, world.archived, world.destroyed, world.unrouted], [[], [], [], [], []]);
-    assert.match(lines[0], /FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 reason=the row has no carrier id/);
+    assert.deepEqual([world.carrier.deletes, world.voiceReleases, world.destroyed], [[NUMBER_ID], [], [{ uuid: "d-fax" }]]);
+    assert.deepEqual(lines, []);
+});
+
+test("a row whose stored id happens to be the number's own is released by what Telnyx says, which is the same id", async () => {
+    reset();
+    world.carrier.numbers = [heldAtTelnyx()];
+    await nightly([{ ...FAX_ROW, did_id: NUMBER_ID }]);
+    assert.deepEqual([world.carrier.lookups, world.carrier.deletes], [["+16145550100"], [NUMBER_ID]]);
 });
 
 test("no Telnyx key stored: Telnyx is not asked and the row is kept, not quietly deleted", async () => {
     reset();
+    world.carrier.numbers = [heldAtTelnyx()];
     world.telnyxDetails = { telnyx_api_key: "  " };
     const lines = await nightly([FAX_ROW]);
-    assert.deepEqual([world.telnyxReleases, world.voiceReleases, world.archived, world.destroyed, world.unrouted], [[], [], [], [], []]);
-    assert.match(lines[0], /FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 carrier_id=1293384261075731499 reason=no Telnyx key is stored/);
+    keptUntouched();
+    assert.deepEqual([world.carrier.keys, world.carrier.lookups, world.carrier.deletes], [[], [], []]);
+    assert.match(lines[0], /FAX_NUMBER_RELEASE_REFUSED number=\+16145550100 carrier_id=21007106-a87a-4b0e-9d5c-3f1e5a9c0b11 reason=Telnyx could not be asked whether it still holds the number: no Telnyx key is stored/);
 });
 
 test("FAX_NUMBER_RELEASE_MODE=report keeps a fax number untouched and says what it would have done", async () => {
     reset();
+    world.carrier.numbers = [heldAtTelnyx()];
     const lines = await nightly([FAX_ROW], { mode: "report" });
-    assert.deepEqual([world.telnyxReleases, world.voiceReleases, world.archived, world.destroyed, world.unrouted], [[], [], [], [], []]);
-    assert.match(lines[0], /FAX_NUMBER_RELEASE_REPORT number=\+16145550100 carrier_id=1293384261075731499 /);
+    keptUntouched();
+    assert.deepEqual([world.carrier.lookups, world.carrier.deletes], [[], []], "Telnyx is not even asked");
+    assert.match(lines[0], /FAX_NUMBER_RELEASE_REPORT number=\+16145550100 carrier_id=21007106-a87a-4b0e-9d5c-3f1e5a9c0b11 /);
 });
 
 test("an ordinary number still goes back to the voice carrier exactly as before", async () => {
     reset();
     const lines = await nightly([VOICE_ROW]);
     assert.deepEqual(world.voiceReleases, ["+12055550111"]);
-    assert.deepEqual(world.telnyxReleases, []);
+    assert.deepEqual([world.carrier.lookups, world.carrier.deletes, world.telnyxReleases], [[], [], []]);
     assert.deepEqual(world.unrouted, ["+12055550111"]);
     assert.deepEqual(world.destroyed, [{ uuid: "d-voice" }]);
     assert.deepEqual(lines, []);
@@ -512,11 +611,18 @@ test("an ordinary number still goes back to the voice carrier exactly as before"
 
 test("one refused fax number does not hold up the other numbers in the same night", async () => {
     reset();
-    world.telnyxRefuses = new Error("socket hang up");
+    world.carrier.numbers = [heldAtTelnyx()];
+    world.carrier.deleteFails = new Error("socket hang up");
     const lines = await nightly([FAX_ROW, VOICE_ROW]);
     assert.deepEqual(world.destroyed, [{ uuid: "d-voice" }]);
     assert.deepEqual(world.archived.map((row) => row.did_number), ["+12055550111"]);
     assert.equal(lines.length, 1);
+});
+
+test("the purchase rollback's own release is left as it was: the payment controller still calls it, by the id it has", () => {
+    const service = fs.readFileSync(at("services/TelnyxService.js"), "utf8");
+    assert.equal(service.includes("MCM_FAX_"), false, "services/TelnyxService.js is not patched");
+    assert.match(fs.readFileSync(at("controllers/Stripe/PaymentController.js"), "utf8"), /TelnyxService_1\.TelnyxService\.releaseFaxDidNumber\(providerId, /);
 });
 
 /* =============================================================================

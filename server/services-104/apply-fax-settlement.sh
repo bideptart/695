@@ -39,13 +39,19 @@
 #                                   cannot be, one FAX_SETTLEMENT_SHORTFALL line
 #                                   and the carrier is still answered 200
 #   controllers/CronController.js   a fax number whose 30 days after release are
-#                                   up is released at Telnyx by its carrier id.
-#                                   If Telnyx refuses, or there is no id or no
-#                                   key, the row is KEPT and the reason logged
-#                                   (FAX_NUMBER_RELEASE_REFUSED); it is tried
-#                                   again the next night. If Telnyx no longer
-#                                   has the number (404) it is archived as
-#                                   released (FAX_NUMBER_ALREADY_RELEASED)
+#                                   up is found at Telnyx BY ITS NUMBER and
+#                                   released by the id Telnyx answers with. The
+#                                   id kept on the row is not used: a number
+#                                   order answers with the order line's id, not
+#                                   the number's, and a release by it fails.
+#                                   If Telnyx cannot be asked, or refuses, or
+#                                   there is no key, the row is KEPT and the
+#                                   reason logged (FAX_NUMBER_RELEASE_REFUSED);
+#                                   it is tried again the next night. Only when
+#                                   Telnyx answers and does not list the number
+#                                   on the account is the row archived as
+#                                   released (FAX_NUMBER_ALREADY_RELEASED) - a
+#                                   404 from a release no longer means that
 #   controllers/DID/DidwwController.js
 #                                   DELETE /api/did/delete-did, the portal's
 #                                   Release: the number is looked up on the
@@ -62,6 +68,9 @@
 #                                   The request and the response are not touched
 #   helpers/faxSettlement.js        new: the decisions, with no database in them
 #   helpers/requestLogRedaction.js  new: what the log may not hold
+#   helpers/faxCarrier.js           new: finding a fax number at Telnyx by its
+#                                   number, and releasing it by the id found.
+#                                   services/TelnyxService is not changed
 #
 #   bash server/services-104/apply-fax-settlement.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-fax-settlement.sh --apply    # also patch the live files and restart default-api
@@ -116,7 +125,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 PATCHED_FILES="controllers/FaxController.js middlewares/Logger.js controllers/CronController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
-HELPER_FILES="helpers/faxSettlement.js helpers/requestLogRedaction.js"
+HELPER_FILES="helpers/faxSettlement.js helpers/requestLogRedaction.js helpers/faxCarrier.js"
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
@@ -131,7 +140,7 @@ python3 "$RULES/patch_dist.py" "$WORK/dist" > /dev/null || die "the copy could n
 for f in $PATCHED_FILES $HELPER_FILES; do
   node --check "$WORK/dist/$f" || die "$f does not parse after patching"
 done
-echo "   all seven files parse"
+echo "   all eight files parse"
 python3 "$RULES/patch_dist.py" "$WORK/dist" --check | grep -q 'would' && die "patching the copy a second time would change it again - the patch is not repeatable"
 echo "   a second run finds nothing left to do"
 summary() { grep -E '^# (tests|pass|fail) ' "$1" | tr '\n' ' '; echo; }
@@ -230,7 +239,7 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ "$SEND" = "401" ] && [ "$RELEASE" = "401" 
   echo "in $LIVE/.env, then restart default-api."
   echo
   echo "To back out: copy each *.bak-faxsettle-$STAMP file under $LIVE/dist back over its original,"
-  echo "remove dist/helpers/faxSettlement.js and dist/helpers/requestLogRedaction.js, and restart default-api."
+  echo "remove dist/helpers/faxSettlement.js, dist/helpers/requestLogRedaction.js and dist/helpers/faxCarrier.js, and restart default-api."
   exit 0
 fi
 

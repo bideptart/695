@@ -25,6 +25,14 @@ rather than left alone or patched twice:
                             on a fax number starts the 30 days instead of going
                             to the voice carrier; the nightly job takes Telnyx's
                             "not found" as already released
+    MCM_FAX_RELEASE_V2      the nightly job finds the number at Telnyx BY ITS
+                            NUMBER and releases it by the id Telnyx answers
+                            with. The id kept on the row is an order line's,
+                            not the number's: a release by it fails, and V1 read
+                            that failure (404) as "already released" - which
+                            would have archived a number Telnyx still holds.
+                            Only "Telnyx does not list this number" means that
+                            now; a lookup that fails keeps the row
 """
 import os
 import shutil
@@ -32,6 +40,7 @@ import sys
 
 MARKER = "MCM_FAX_SETTLEMENT_V1"
 MARKER_RELEASE = "MCM_FAX_RELEASE_V1"
+MARKER_RELEASE_V2 = "MCM_FAX_RELEASE_V2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -242,6 +251,69 @@ def cron_already_released(src):
 ''', 'cron: Telnyx said no')
 
 
+RELEASE_BY_NUMBER = '''    /*MCM_FAX_SETTLEMENT_V1*/
+    /*MCM_FAX_RELEASE_V1*/
+    /*MCM_FAX_RELEASE_V2*/
+    /* The last step for a fax number that was let go. It is held at Telnyx,
+       not at the voice carrier, so that is where it is given back - and it is
+       given back BY ITS NUMBER.
+
+       The id on the row (did_id) is not trusted: what a number order answers
+       with is the order line's id, not the number's, and a release by it
+       fails. So Telnyx is asked for the number first (helpers/faxCarrier):
+
+         it lists the number    released by the id Telnyx has just given
+         it does not list it    there is nothing to give back and nothing
+                                being paid for: the row is archived as
+                                released. This is the ONLY thing that means
+                                "already released" - not a 404 from a release
+         it cannot be asked     no key, no answer, an answer that cannot be
+                                read: thrown
+
+       Anything thrown here is logged by the caller, which keeps the row; the
+       number is tried again the next night and is never forgotten while it
+       may still be being paid for. */
+    releaseFaxNumberForPurge(dbName, didNumber, did, faxRelease) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (faxRelease.refuse) {
+                throw new Error(faxRelease.refuse);
+            }
+            let held;
+            try {
+                held = yield faxCarrier.findNumber(didNumber, did.company_uuid);
+            }
+            catch (lookupError) {
+                throw new Error(faxSettlement.releaseRefusedLine({ didNumber, carrierId: faxRelease.carrierId, error: lookupError, asking: true }));
+            }
+            yield this.releaseDidForwardingForPurge(dbName, didNumber);
+            if (!held.listed) {
+                console.log(`CRON:- cleanupDeletedDIDNumbersCron ${faxSettlement.alreadyReleasedLine({ didNumber, carrierId: faxRelease.carrierId })}`);
+                return;
+            }
+            try {
+                yield faxCarrier.deleteNumber(held.id, did.company_uuid);
+            }
+            catch (carrierError) {
+                throw new Error(faxSettlement.releaseRefusedLine({ didNumber, carrierId: held.id, error: carrierError }));
+            }
+        });
+    }
+'''
+
+
+def cron_release_by_number(src):
+    """On top of cron_controller and cron_already_released: the whole method
+    they wrote is the anchor, so a tree in any earlier form is brought here."""
+    earlier = cron_already_released(RELEASE_METHOD)
+    src = after(src, '''/*MCM_FAX_SETTLEMENT_V1*/
+const TelnyxService_1 = require("../services/TelnyxService");
+const faxSettlement = require("../helpers/faxSettlement");
+''', '''/*MCM_FAX_RELEASE_V2*/
+const faxCarrier = require("../helpers/faxCarrier");
+''', 'cron imports: the carrier lookup')
+    return edit(src, earlier, RELEASE_BY_NUMBER, 'cron: the release method')
+
+
 # --- controllers/DID/DidwwController.js and DidwwControllerOwn.js -------------
 
 RELEASE_IMPORT = '''/*MCM_FAX_RELEASE_V1*/
@@ -309,7 +381,7 @@ def cooling_off_handler(src):
 FILES = [
     ("controllers/FaxController.js", [(MARKER, fax_controller)]),
     ("middlewares/Logger.js", [(MARKER, request_logger)]),
-    ("controllers/CronController.js", [(MARKER, cron_controller), (MARKER_RELEASE, cron_already_released)]),
+    ("controllers/CronController.js", [(MARKER, cron_controller), (MARKER_RELEASE, cron_already_released), (MARKER_RELEASE_V2, cron_release_by_number)]),
     ("controllers/DID/DidwwController.js", [(MARKER_RELEASE, release_handler)]),
     ("controllers/DID/DidwwControllerOwn.js", [(MARKER_RELEASE, cooling_off_handler)]),
 ]
@@ -317,6 +389,7 @@ FILES = [
 HELPERS = [
     ("faxSettlement.js", "helpers/faxSettlement.js"),
     ("requestLogRedaction.js", "helpers/requestLogRedaction.js"),
+    ("faxCarrier.js", "helpers/faxCarrier.js"),
 ]
 
 
