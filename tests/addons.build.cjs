@@ -22,14 +22,18 @@ __export(addons_exports, {
   ADD_ONS: () => ADD_ONS,
   GROUP_LABEL: () => GROUP_LABEL,
   GROUP_ORDER: () => GROUP_ORDER,
+  PRICED_ELSEWHERE: () => PRICED_ELSEWHERE,
   STATE_LABEL: () => STATE_LABEL,
   addOnState: () => addOnState,
   addOnsInGroup: () => addOnsInGroup,
   canPurchaseHere: () => canPurchaseHere,
   countByState: () => countByState,
   estimateMonthlyCost: () => estimateMonthlyCost,
+  faxLineCount: () => faxLineCount,
+  faxLineCountText: () => faxLineCountText,
   findAgentPlan: () => findAgentPlan,
   includedLines: () => includedLines,
+  priceLine: () => priceLine,
   priceText: () => priceText,
   pricedAddOns: () => pricedAddOns,
   userLicenceView: () => userLicenceView
@@ -438,15 +442,20 @@ var CATALOGUE_ADD_ONS = [
     id: "fax",
     name: "Internet fax",
     summary: "Send and receive fax from the portal, on its own fax number.",
-    /* Deliberately null. The model is settled - a per-number add-on, on every
-       plan - but the figure is not, and a price invented here would be
-       budgeted against. Setting it, with `available: true` and `per: 'number a
-       month'`, is the single change that puts fax on sale. The arithmetic that
-       will consume it is already written and tested in lib/fax-billing.ts. */
+    /* Deliberately null, and not because fax is unsold. A fax line is a number,
+           bought for one person, and what it costs is that number's own price -
+           quoted where the number is chosen, from the number packages. This
+           catalogue has no figure of its own for it (the server's row carries 0,
+           meaning "not set here"), and one invented here would be budgeted
+           against. `available` stays false for the same reason it always was: it
+           means "can be priced and ordered from this list", and fax cannot.
+    
+           The sentence used to read "Not on sale until its price is set", which
+           stopped being true when fax went on sale with the number. */
     price: null,
     per: "number a month",
     available: false,
-    soldElsewhere: "Approved as a per-number add-on on every plan. Not on sale until its price is set."
+    soldElsewhere: "Bought per fax number, one number for one person. Its monthly price is the number's own, shown where the number is chosen, before you pay."
   },
   {
     id: "porting",
@@ -596,6 +605,7 @@ var fromCatalogue = (catalogueId, prose) => {
     detail: prose.detail,
     available,
     soldElsewhere: entry?.soldElsewhere,
+    soldAt: prose.soldAt,
     /* A price on an unbuilt add-on is a price nobody can pay. */
     monthlyPrice: available && entry && entry.price !== null ? entry.price : void 0,
     per: entry?.per
@@ -689,7 +699,15 @@ var ADD_ONS = [
   fromCatalogue("fax", {
     id: "fax",
     group: "number",
-    replaces: "Replaces a physical fax line."
+    replaces: "Replaces a physical fax line.",
+    /* A fax line is bought for one person, so it is bought where that person
+       is: their row in People. The numbers wizard stopped selling fax when it
+       turned out to ask "which number" and never "for whom". */
+    soldAt: {
+      to: "/admin-settings/people",
+      label: "Add a fax line",
+      how: "Open People, then the menu on the row of the person the line is for, and choose Add a fax line."
+    }
   }),
   fromCatalogue("porting", {
     id: "porting",
@@ -746,6 +764,7 @@ var pricedAddOns = (planRows, addOns = ADD_ONS) => addOns.map(
 );
 var addOnsInGroup = (addOns, group) => addOns.filter((addOn) => addOn.group === group);
 var addOnState = (features, addOn) => {
+  if (addOn.soldAt) return "sold-elsewhere";
   if (!addOn.available) return "unavailable";
   if (!addOn.featureKey) return "unknown";
   if (!features || typeof features !== "object") return "unknown";
@@ -766,20 +785,47 @@ var STATE_LABEL = {
      and a card wearing it for the wrong reason would tell a customer a $12
      number cannot be had. */
   unknown: "Cannot tell from your plan",
-  unavailable: "Not available yet"
+  unavailable: "Not available yet",
+  "sold-elsewhere": "Bought with the number"
 };
 var countByState = (features, addOns = ADD_ONS) => {
-  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0 };
+  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0, soldElsewhere: 0 };
   addOns.forEach((addOn) => {
     const state = addOnState(features, addOn);
     if (state === "included") counts.included += 1;
     else if (state === "not-included") counts.notIncluded += 1;
     else if (state === "unavailable") counts.unavailable += 1;
+    else if (state === "sold-elsewhere") counts.soldElsewhere += 1;
     else counts.unknown += 1;
   });
   return counts;
 };
 var priceText = () => "Not available yet";
+var PRICED_ELSEWHERE = "Priced with the number";
+var priceLine = (addOn, pricePending = false) => {
+  if (addOn.soldAt) return { kind: "words", text: PRICED_ELSEWHERE };
+  if (!addOn.available) return { kind: "words", text: priceText() };
+  const amount = Number(addOn.monthlyPrice);
+  if (addOn.monthlyPrice === void 0 || !Number.isFinite(amount) || amount <= 0) {
+    return {
+      kind: "words",
+      text: pricePending && addOn.source.kind === "plan" ? "Loading price\u2026" : priceText()
+    };
+  }
+  return { kind: "money", amount, per: addOn.per ?? "month" };
+};
+var faxLineCount = (numbers) => {
+  if (!Array.isArray(numbers)) return null;
+  return numbers.filter((row) => {
+    const flag = row?.is_fax_enabled;
+    return flag === true || flag === 1 || flag === "1" || flag === "true";
+  }).length;
+};
+var faxLineCountText = (count, loading = false) => {
+  if (count === null) return loading ? "Counting\u2026" : "Could not be counted just now";
+  if (count === 0) return "None yet";
+  return count === 1 ? "1 fax line" : `${count} fax lines`;
+};
 var canPurchaseHere = () => false;
 var INCLUDED_FIELDS = [
   { field: "free_calls", label: "Domestic calling", unit: "minutes", perSeat: true },
@@ -830,14 +876,18 @@ var userLicenceView = (input) => {
   ADD_ONS,
   GROUP_LABEL,
   GROUP_ORDER,
+  PRICED_ELSEWHERE,
   STATE_LABEL,
   addOnState,
   addOnsInGroup,
   canPurchaseHere,
   countByState,
   estimateMonthlyCost,
+  faxLineCount,
+  faxLineCountText,
   findAgentPlan,
   includedLines,
+  priceLine,
   priceText,
   pricedAddOns,
   userLicenceView

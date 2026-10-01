@@ -1939,6 +1939,19 @@ export const releaseDidToCarrier = (didNumber: string) => {
   });
 };
 
+/* The same call without the automatic error toast, for the numbers table,
+   which words a failed release itself: the server's message for a carrier
+   refusal can be as bare as "HTTP 404", and the reader has to be told the
+   number is still theirs. */
+export const releaseDidToCarrierQuiet = (didNumber: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.RELEASE_DID_TO_CARRIER.METHOD,
+    url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 // User Template
 export const upsertTemplate = ({ uuid = '', ...data }) => {
   return apiClient({
@@ -3136,6 +3149,29 @@ export const logout = (data: any) => {
   });
 };
 
+/* The same endpoint, as sign-out itself calls it (lib/sign-out.ts).
+   Quiet, because nobody leaving should be shown an error about leaving; and a
+   401 is not passed to the session-expired handler, because "your session has
+   already ended" is the answer sign-out wanted, not a reason to raise the
+   Session Terminated dialog over somebody who pressed Sign out. The timeout
+   stops a request nobody is waiting for any more: sign-out itself gives up
+   after SIGN_OUT_WAIT_MS (four seconds) and carries on. */
+export const logoutThisSession = (data: {
+  type: 'single';
+  user_uuid: string;
+  device_securities: string[];
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.LOGOUT.METHOD,
+    url: routes.LOGOUT.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+    timeout: 8000,
+  };
+  return apiClient(config);
+};
+
 export const renewPlan = (data: any) => {
   return apiClient({
     method: routes.RENEW_PLAN.METHOD,
@@ -4211,6 +4247,10 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+/* The numbers list, for the Add-ons page to count fax lines with. Quiet: a
+   count that cannot be read is said on the card ("Could not be counted just
+   now"), not raised as an error over a billing page. */
+export const allNumbersListQuiet = quiet(routes.ALL_NUMBERS_LIST);
 
 export const getSmsTemplateList = (data?: any) => {
   return apiClient({

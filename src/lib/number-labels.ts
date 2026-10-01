@@ -131,8 +131,27 @@ const DID_TYPE_NAMES: Record<string, string> = {
   M: 'Mobile',
 };
 
+/**
+ * Whether this number is a fax line.
+ *
+ * A fax line is a different thing from the numbers around it in the list, and
+ * every rule in this file that is about CALLS has to ask this first. It is
+ * bought for one person - "the line is the licence" - it carries faxes to that
+ * person's Inbox, and it takes no calls at all. So it has no call handling, and
+ * that absence is how it is meant to be: a fax line with no routing is not a
+ * number somebody forgot to set up.
+ *
+ * Read strictly rather than by truthiness. The column is a tinyint, and
+ * depending on who serialises it a row arrives carrying true, 1 or "1" - or
+ * "0", which is truthy and is not a fax line.
+ */
+export const isFaxLine = (did: any): boolean => {
+  const flag = did?.is_fax_enabled;
+  return flag === true || flag === 1 || flag === '1' || flag === 'true';
+};
+
 export const numberTypeOf = (did: any): string => {
-  if (did?.is_fax_enabled) return 'Fax';
+  if (isFaxLine(did)) return 'Fax';
   const key = String(did?.did_type ?? '')
     .trim()
     .toUpperCase();
@@ -177,7 +196,72 @@ const featureList = (did: any): string[] | null => {
 };
 
 /** Whether anything at all is known about what this number can do. */
-export const hasRecordedCapability = (did: any): boolean => featureList(did) !== null;
+export const hasRecordedCapability = (did: any): boolean => recordedFeatures(did) !== null;
+
+/* What each recorded feature is called on screen. The four the carrier reports
+   for a voice number keep the wording the number tables have always used. */
+const FEATURE_NAMES: Record<string, string> = {
+  sms_in: 'SMS-IN',
+  sms_out: 'SMS-OUT',
+  voice_in: 'VOICE-IN',
+  voice_out: 'VOICE-OUT',
+  fax: 'Fax',
+};
+
+/**
+ * A feature's name for a reader.
+ *
+ * A key nobody has named yet is still shown, tidied into words, rather than
+ * dropped. That is the whole lesson of this function - see `recordedFeatures`.
+ */
+export const featureName = (key: unknown): string => {
+  const raw = String(key ?? '').trim();
+  const known = FEATURE_NAMES[raw.toLowerCase()];
+  if (known) return known;
+  const words = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
+};
+
+export type RecordedFeature = { key: string; name: string };
+
+/**
+ * Every feature recorded for this number, named - or null when nothing is.
+ *
+ * The Features column used to keep only the features it had an icon for, and
+ * print "None" when that left nothing. The icon table knows four voice and
+ * text features. So the first fax line, whose row says `features: ["fax"]`,
+ * was listed as having none: a recorded feature was thrown away for want of a
+ * picture, and the screen then reported its absence as a fact about the number.
+ *
+ * So nothing recorded is ever dropped here. Whether a feature has an icon is
+ * the table's business; whether the number has the feature is not.
+ *
+ * Three answers, as with `Capability`:
+ *   null        nobody recorded anything             -> "Not recorded"
+ *   []          recorded, and the number has none    -> "None"
+ *   [ ... ]     what it has
+ *
+ * A fax line always has Fax, whatever its `features` column holds. Being a fax
+ * line is itself the record - `is_fax_enabled` is what every fax rule on the
+ * platform reads - so a line bought before the column was filled in must not
+ * read "Not recorded" beside a badge that says FAX.
+ */
+export const recordedFeatures = (did: any): RecordedFeature[] | null => {
+  const listed = featureList(did);
+  const keys = (listed ?? []).map((key) => key.trim()).filter(Boolean);
+  if (isFaxLine(did) && !keys.some((key) => key.toLowerCase() === 'fax')) keys.push('fax');
+  if (listed === null && keys.length === 0) return null;
+
+  const seen = new Set<string>();
+  const features: RecordedFeature[] = [];
+  for (const key of keys) {
+    const id = key.toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    features.push({ key: id, name: featureName(key) });
+  }
+  return features;
+};
 
 /** Whether this number can carry text messages: yes, no, or nobody recorded it. */
 export const smsCapability = (did: any): Capability => {
@@ -263,6 +347,21 @@ export const isRouted = (did: any): boolean =>
   Boolean(parseActions(did?.forward_call_actions)?.call_handling?.business_hours?.type);
 
 /**
+ * Whether this number is one whose callers are going unanswered: it takes
+ * calls, and nothing says where they go.
+ *
+ * This is the question behind the "Not routed" badge, and behind every count
+ * of numbers that need attention. `isRouted` alone is not that question: it
+ * answers "is there routing", and a fax line has none because it takes no
+ * calls. Asked of the first fax line it produced a yellow NOT ROUTED badge
+ * beside the blue FAX one, on a number that was working exactly as bought.
+ *
+ * Anything that warns about, counts or offers to fix unrouted numbers should
+ * ask this, not `!isRouted`.
+ */
+export const needsCallHandling = (did: any): boolean => !isFaxLine(did) && !isRouted(did);
+
+/**
  * Whether this number may be handed to a person, and if not, why not.
  *
  * A number has one owner. The switch proves it: an inbound call is resolved from
@@ -284,6 +383,24 @@ export const isRouted = (did: any): boolean =>
  * against a second client.
  */
 export const canAssignToPerson = (did: any): LabelBlock => {
+  /* A fax line is refused before anything else, and for a reason that has
+     nothing to do with who should have it. The only endpoint that puts a number
+     on a person (`POST /api/did/assign-did/:uuid`) was written for a voice
+     number being handed to somebody as their own line, and it does three other
+     things in the same write: it stores call handling that rings the person's
+     extension, it marks the number as one included with the plan (type "F",
+     which the renewal job never bills), and it makes the number the person's
+     outgoing caller ID if they have none. On a fax line each of those is
+     wrong, and the middle one changes what the company is charged. Until there
+     is a way to change only whose line it is, this screen does not offer one. */
+  if (isFaxLine(did)) {
+    return {
+      ok: false,
+      reason:
+        'A fax line is bought for one person and cannot be moved to somebody else from here yet. To give another person a fax line, add one from their row in People.',
+    };
+  }
+
   const type = String(did?.did_type ?? '')
     .trim()
     .toUpperCase();

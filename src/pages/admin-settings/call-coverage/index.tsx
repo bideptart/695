@@ -27,6 +27,7 @@ import {
   type Coverage,
 } from '@/lib/call-standard';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { isFaxLine } from '@/lib/number-labels';
 import '@/components/mcm/mcm-page.css';
 
 /**
@@ -115,8 +116,17 @@ const CallCoverage = () => {
     },
   });
 
+  /* Fax lines are left out of the audit altogether. This screen asks what a
+     CALLER experiences, and a fax line takes no calls: it has no call handling
+     because it needs none. Left in, an assigned fax line was scored "No call
+     handling - calls are dropped in silence", counted as a gap, and offered the
+     standard - one click from writing an extension's call handling onto a
+     number that carries faxes. */
   const numberRows = useMemo(
-    () => (numbers as any[]).map((did) => ({ did, coverage: evaluateNumber(did) })),
+    () =>
+      (numbers as any[])
+        .filter((did) => !isFaxLine(did))
+        .map((did) => ({ did, coverage: evaluateNumber(did) })),
     [numbers],
   );
 

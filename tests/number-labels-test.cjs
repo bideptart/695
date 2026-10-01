@@ -21,6 +21,12 @@ const {
   groupByLine,
   numbersWithoutLine,
   matchesLineSearch,
+  isFaxLine,
+  needsCallHandling,
+  recordedFeatures,
+  featureName,
+  hasRecordedCapability,
+  canAssignToPerson,
 } = require('./number-labels.build.cjs');
 
 let passed = 0;
@@ -293,5 +299,75 @@ is('an unrelated search does not', matchesLineSearch(groups[0], 'warehouse'), fa
   is('no columns falls back to the blob', lineOf({ forward_call_actions: withCols.forward_call_actions }).value, 'q-blob');
   is('owner group maps to DEPARTMENT', lineOf({ owner_type: 'group', owner_uuid: 'd1' }).type, 'DEPARTMENT');
 }
+
+/* ---- a fax line is not a voice number with something missing (1 Oct 2026) ---- */
+{
+  /* The first real fax line, as the numbers list sent it: bought for one
+     person, no call routing because it takes no calls, `features: ["fax"]`.
+     The list drew it with a NOT ROUTED warning and "None" under Features. */
+  const faxLine = {
+    uuid: 'did-fax',
+    did_number: '+16146359495',
+    did_name: 'Fax DID',
+    is_fax_enabled: 1,
+    type: 'P',
+    did_type: 'L',
+    features: ['fax'],
+    forward_call_actions: null,
+    owner_type: 'person',
+    owner_uuid: 'user-1',
+    user_uuid: 'user-1',
+  };
+  const spareVoice = { uuid: 'did-v', did_number: '+15551234567', did_type: 'L', is_fax_enabled: 0, features: null, forward_call_actions: null };
+  const routedVoice = { ...spareVoice, forward_call_actions: JSON.stringify(supportActions) };
+
+  is('the live fax row is a fax line', isFaxLine(faxLine), true);
+  is('true is a fax line', isFaxLine({ is_fax_enabled: true }), true);
+  is('"1" is a fax line', isFaxLine({ is_fax_enabled: '1' }), true);
+  is('0 is not', isFaxLine({ is_fax_enabled: 0 }), false);
+  /* Truthy, and not a fax line: the reason the flag is read strictly. */
+  is('"0" is not', isFaxLine({ is_fax_enabled: '0' }), false);
+  is('a row without the flag is not', isFaxLine({}), false);
+  is('nothing is not', isFaxLine(null), false);
+
+  /* The badge, and every count behind it. */
+  is('a fax line has no routing', isRouted(faxLine), false);
+  is('and does not need any', needsCallHandling(faxLine), false);
+  is('a voice number with no routing does', needsCallHandling(spareVoice), true);
+  is('a routed voice number does not', needsCallHandling(routedVoice), false);
+  is('an unassigned fax line still does not', needsCallHandling({ ...faxLine, user_uuid: null, owner_type: null }), false);
+  is('only the voice number is counted as unrouted',
+    [faxLine, spareVoice, routedVoice].filter(needsCallHandling).map((d) => d.uuid), ['did-v']);
+
+  /* Features: nothing recorded is dropped for want of an icon. */
+  is('["fax"] is Fax, not "None"', recordedFeatures(faxLine), [{ key: 'fax', name: 'Fax' }]);
+  is('a fax line with nothing in the column still has Fax', recordedFeatures({ ...faxLine, features: null }), [{ key: 'fax', name: 'Fax' }]);
+  is('and with an empty list', recordedFeatures({ ...faxLine, features: [] }), [{ key: 'fax', name: 'Fax' }]);
+  is('fax is not listed twice', recordedFeatures({ ...faxLine, features: ['FAX', 'fax'] }), [{ key: 'fax', name: 'Fax' }]);
+  is('so a fax line never reads "Not recorded"', hasRecordedCapability({ ...faxLine, features: null }), true);
+  is('a voice number with nothing recorded is still "not recorded"', recordedFeatures(spareVoice), null);
+  is('and says so', hasRecordedCapability(spareVoice), false);
+  is('an empty list on a voice number is a real "none"', recordedFeatures({ ...spareVoice, features: [] }), []);
+  is('the four carrier features keep their names',
+    recordedFeatures({ features: ['sms_in', 'sms_out', 'voice_in', 'voice_out'] }).map((f) => f.name),
+    ['SMS-IN', 'SMS-OUT', 'VOICE-IN', 'VOICE-OUT']);
+  is('the column arriving as a JSON string is read', recordedFeatures({ features: '["fax","sms_in"]' }).map((f) => f.name), ['Fax', 'SMS-IN']);
+  /* The general rule, not the fax case: tomorrow's feature is shown too. */
+  is('a feature nobody has named yet is shown, not dropped', recordedFeatures({ features: ['mms_in'] }), [{ key: 'mms_in', name: 'Mms in' }]);
+  is('an unknown key is tidied into words', featureName('emergency-calling'), 'Emergency calling');
+  is('a blank key names nothing', featureName('  '), '');
+  is('blank entries are not features', recordedFeatures({ features: ['', '  '] }), []);
+
+  /* Not movable from this screen: the only assign endpoint also writes call
+     handling, the "included" billing type and a caller ID. */
+  const refusal = canAssignToPerson(faxLine);
+  is('a fax line cannot be assigned from the numbers table', refusal.ok, false);
+  is('and the reason says where a fax line does come from', /People/.test(refusal.reason), true);
+  is('an unassigned fax line is refused too', canAssignToPerson({ ...faxLine, user_uuid: null }).ok, false);
+  is('a spare voice number still can be', canAssignToPerson(spareVoice).ok, true);
+  is('the type shown for it is Fax', numberTypeOf(faxLine), 'Fax');
+  is('and "0" does not make a voice number a fax', numberTypeOf({ did_type: 'L', is_fax_enabled: '0' }), 'Local');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -67,6 +67,45 @@ try {
   run(process.execPath, [join(root, 'tests/phone-socket-control-confirmation-test.cjs')]);
   run(process.execPath, [join(root, 'tests/dialpad-control-failures-test.cjs')]);
   run(process.execPath, [join(root, 'tests/intl-credit-message-test.cjs')]);
+  /* What the "setting up" strip on Numbers says about a purchase the browser
+     cannot see the end of. Compiled fresh like everything above: the bundle
+     checked in beside the test predates the wording it now checks. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/pending-number-purchases.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'pending-number-purchases.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'pending-number-purchases-test.cjs'), join(tests, 'pending-number-purchases-test.cjs'));
+  run(process.execPath, [join(tests, 'pending-number-purchases-test.cjs')]);
+  /* Sign-out tells the server first, and no answer from it - slow, failing or
+     none - can keep somebody signed in. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/sign-out.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'sign-out.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'sign-out-test.cjs'), join(tests, 'sign-out-test.cjs'));
+  run(process.execPath, [join(tests, 'sign-out-test.cjs')]);
+  /* What each add-on card may claim - above all that a catalogue price of 0
+     is an unset price and is never printed as one. Reads the product-plans
+     bundle the first loop built. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
+  run(process.execPath, [join(tests, 'addons-test.cjs')]);
+  /* What the numbers table says about a number and which actions its row
+     offers - a fax line above all, which is not a voice number with something
+     missing. These three have @/ imports, so they are bundled with the alias. */
+  for (const name of ['number-labels', 'number-row-actions', 'number-export']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  for (const name of ['number-labels-test.cjs', 'number-row-actions-test.cjs']) {
+    copyFileSync(join(root, 'tests', name), join(tests, name));
+    run(process.execPath, [join(tests, name)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

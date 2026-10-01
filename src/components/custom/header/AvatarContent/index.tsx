@@ -1,5 +1,5 @@
 import { useUser } from '@/hooks/use-user';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -8,8 +8,8 @@ import { useMyPresenceControl } from '@/hooks/use-presence-control';
 import { statusImageLookup } from '../constants';
 import CustomAvatar from '../../custom-avatar';
 import packageJson from '../../../../../package.json';
-import { useMutation } from '@tanstack/react-query';
-import { logout } from '@/services/api';
+import { logoutThisSession } from '@/services/api';
+import { tellServerSignedOut } from '@/lib/sign-out';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { handleAlert } from '@/lib/utils';
 import { Check, Copy, KeyRound, LogOut, UserRound, Wallet } from 'lucide-react';
@@ -84,37 +84,31 @@ const AvatarContent = ({ setProfileState }: any) => {
     setProfileState(false);
   };
 
-  const { mutate: logoutMutate } = useMutation({
-    mutationFn: logout,
-    onSuccess: () => {
-      // Disconnect socket first to prevent any socket events from firing
-      disconnectSocket();
-      // Small delay to ensure socket cleanup completes before clearing user data
-      setTimeout(() => {
-        handleRemoveUser();
-      }, 100);
-    },
-    onError: () => {
-      // Still clear local session if the API fails (e.g. socket-api down locally).
-      disconnectSocket();
-      setTimeout(() => {
-        handleRemoveUser();
-      }, 100);
-    },
-  });
+  /* Signing out, in the order that actually ends the session.
 
+     The server is told first - it holds the session, and the request is
+     authorised by the token the next step deletes. Only then is the socket
+     stopped and the local session cleared. The wait is bounded (lib/sign-out.ts):
+     a slow or failing server delays leaving by a few seconds at most and never
+     prevents it, and no outcome of the call changes what happens next.
+
+     It used to wait on the request for as long as the request took, and to
+     put the request's error on screen as the person left. */
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutStarted = useRef(false);
   const logoutDevice = async () => {
-    const payload = {
-      type: 'single',
-      device_securities: [user?.device_token].filter(Boolean),
-      user_uuid: user?.uuid,
-    };
-    if (!payload.user_uuid || payload.device_securities.length === 0) {
-      disconnectSocket();
+    /* A ref as well as the state: two presses inside one render would both see
+       the state as false, and the server would be told twice. */
+    if (signOutStarted.current) return;
+    signOutStarted.current = true;
+    setSigningOut(true);
+    await tellServerSignedOut(user, logoutThisSession);
+    // Disconnect socket first to prevent any socket events from firing
+    disconnectSocket();
+    // Small delay to ensure socket cleanup completes before clearing user data
+    setTimeout(() => {
       handleRemoveUser();
-      return;
-    }
-    logoutMutate(payload);
+    }, 100);
   };
   const menuItem =
     'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary';
@@ -256,10 +250,13 @@ const AvatarContent = ({ setProfileState }: any) => {
           onClick={() => {
             logoutDevice();
           }}
-          className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500"
+          disabled={signingOut}
+          className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500 disabled:opacity-70"
         >
           <LogOut className="h-4 w-4 shrink-0" />
-          Sign out
+          {/* Said while the server is being told, so a press that takes a
+              moment does not look like a press that did nothing. */}
+          {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
         <span className="pr-2.5 text-[11px] tabular-nums text-gray-400">v{packageJson.version}</span>
       </div>

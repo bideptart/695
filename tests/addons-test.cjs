@@ -24,6 +24,10 @@ const {
   findAgentPlan,
   includedLines,
   userLicenceView,
+  priceLine,
+  PRICED_ELSEWHERE,
+  faxLineCount,
+  faxLineCountText,
 } = require('./addons.build.cjs');
 const { CATALOGUE_ADD_ONS } = require('./product-plans.build.cjs');
 
@@ -81,7 +85,8 @@ is('large meeting is the catalogue price', addOn('large-meeting').monthlyPrice, 
    pricing page cannot describe the same thing two ways. */
 is('the name is the catalogue name', addOn('ai-copilot').name, 'AI copilot');
 
-/* Designed but not built: no price, and the card says so. */
+/* Not orderable from this list: no price here. Porting because it is designed
+   and not built; fax because it is bought with a number on another screen. */
 is('fax is not available', addOn('fax').available, false);
 is('and carries no price', addOn('fax').monthlyPrice, undefined);
 is('porting is not available', addOn('porting').available, false);
@@ -138,7 +143,12 @@ is('a feature simply absent is not included', addOnState({ video: true }, ai), '
    included just because AI copilot is. */
 is('an add-on with no flag is unknown even on a full plan', addOnState({ ai: { IS_SHOW: true } }, voice), 'unknown');
 /* An unbuilt add-on is neither on nor off any plan. */
-is('an unbuilt add-on is unavailable whatever the plan says', addOnState({ messages: true }, addOn('fax')), 'unavailable');
+is('an unbuilt add-on is unavailable whatever the plan says', addOnState({ messages: true }, addOn('porting')), 'unavailable');
+/* Fax is built and on sale - with the number, on another screen. Calling it
+   "Not available yet" told customers they could not have something their
+   colleagues were already using. */
+is('an add-on bought on another screen is not "unavailable"', addOnState({ messages: true }, addOn('fax')), 'sold-elsewhere');
+is('nor does an unreadable plan change that', addOnState(null, addOn('fax')), 'sold-elsewhere');
 is('and the agent card is unavailable until its record is read', addOnState({ ai: true }, addOn('ai_voice')), 'unavailable');
 
 /* The distinction this module exists for. */
@@ -155,21 +165,25 @@ is('not included reads plainly', STATE_LABEL['not-included'], 'Not on your plan'
 is('unknown does not claim absence', STATE_LABEL.unknown, 'Cannot tell from your plan');
 is('unavailable says not yet', STATE_LABEL.unavailable, 'Not available yet');
 is('the two are different sentences', STATE_LABEL.unknown === STATE_LABEL.unavailable, false);
+is('bought elsewhere says how it is bought', STATE_LABEL['sold-elsewhere'], 'Bought with the number');
 
 /* ---- counting --------------------------------------------------------- */
 
 const someOn = countByState({ ai: { IS_SHOW: true }, virtual_numbers: true, calling_rates: { IS_SHOW: false } }, priced);
-const unbuilt = priced.filter((a) => !a.available).length;
+const elsewhere = priced.filter((a) => a.soldAt).length;
+const unbuilt = priced.filter((a) => !a.available && !a.soldAt).length;
 const keyless = priced.filter((a) => a.available && !a.featureKey).length;
 is('included are counted', someOn.included, 2);
 is('switched-off ones are counted as not included', someOn.notIncluded, 1);
 is('add-ons with no flag stay unknown', someOn.unknown, keyless);
 is('unbuilt ones are counted apart', someOn.unavailable, unbuilt);
 is('at least one add-on has no flag of its own', keyless > 0, true);
-is('the four counts cover every card', someOn.included + someOn.notIncluded + someOn.unknown + someOn.unavailable, priced.length);
+is('ones bought on another screen are counted apart, not as unbuilt', someOn.soldElsewhere, elsewhere);
+is('fax is one of them', elsewhere >= 1, true);
+is('the five counts cover every card', someOn.included + someOn.notIncluded + someOn.unknown + someOn.unavailable + someOn.soldElsewhere, priced.length);
 
 const noPlan = countByState(null, priced);
-is('an unreadable plan makes every built one unknown', noPlan.unknown, priced.length - unbuilt);
+is('an unreadable plan makes every built one unknown', noPlan.unknown, priced.length - unbuilt - elsewhere);
 is('and claims none are included', noPlan.included, 0);
 is('and claims none are excluded either', noPlan.notIncluded, 0);
 
@@ -286,6 +300,59 @@ for (const card of catalogueCards) {
 is('the seven renamed cards are addressable by catalogue key',
   ['ai-copilot', 'screen-capture', 'toll-free', 'extra-number', 'spam-watch', 'room-device', 'large-meeting']
     .every((k) => ADD_ONS.some((a) => a.id === k)), true);
+
+/* ---- a price of zero is not a price ------------------------------------ */
+
+/* Reported 1 Oct 2026: Internet fax beside a price of nought. The server's
+   catalogue row for fax is { price: 0, per: "number", purchasable: false } -
+   0 there is an unset column, not a free product. Whatever reaches the card,
+   the price cell must answer in words. */
+const fax = addOn('fax');
+is('fax has somewhere it is bought', typeof fax.soldAt?.to, 'string');
+is('and that is the people screen, where a line is added for a person', fax.soldAt.to, '/admin-settings/people');
+is('the button says what it does', fax.soldAt.label, 'Add a fax line');
+is('fax: the price cell is words', priceLine(fax), { kind: 'words', text: PRICED_ELSEWHERE });
+is('fax: the words say where the price is, not what it is', PRICED_ELSEWHERE, 'Priced with the number');
+is('fax: the words carry no figure', /[$\d]/.test(PRICED_ELSEWHERE), false);
+is('fax: how it is charged says per number', /per fax number/i.test(fax.soldElsewhere), true);
+is('fax: and no longer says it is not on sale', /not on sale/i.test(fax.soldElsewhere), false);
+is('fax: and names no figure of its own', /\$\s?\d/.test(fax.soldElsewhere), false);
+
+/* The server's 0 forced onto the card, every way it could arrive. */
+for (const zero of [0, '0', 0.0, -1, NaN, null]) {
+  is(`fax with a catalogue price of ${String(zero)} still prints no figure`,
+    priceLine({ ...fax, available: true, monthlyPrice: zero }).kind, 'words');
+}
+/* And the guard is not special to fax: any card whose price is unset. */
+const tollFree = addOn('toll-free');
+is('a real price is printed as money', priceLine(tollFree), { kind: 'money', amount: 12, per: 'number a month' });
+is('the same card with a price of 0 is not', priceLine({ ...tollFree, monthlyPrice: 0 }), { kind: 'words', text: 'Not available yet' });
+is('nor with no price at all', priceLine({ ...tollFree, monthlyPrice: undefined }), { kind: 'words', text: 'Not available yet' });
+is('an unbuilt card prints no figure whatever it carries', priceLine({ ...addOn('porting'), monthlyPrice: 9 }), { kind: 'words', text: 'Not available yet' });
+is('a plan-priced card whose record is still loading says so', priceLine(addOn('ai_voice', pricedAddOns(rows).map((a) => (a.id === 'ai_voice' ? { ...a, monthlyPrice: undefined } : a))), true).text, 'Loading price…');
+
+/* ---- how many fax lines the company has -------------------------------- */
+
+const numbers = [
+  { did_number: '+16146359495', is_fax_enabled: 1 },
+  { did_number: '+12135103420', is_fax_enabled: 0 },
+  { did_number: '+13105550144', is_fax_enabled: true },
+  { did_number: '+15551234567', is_fax_enabled: false },
+  { did_number: '+15551234568' },
+];
+is('fax lines are counted off the numbers list', faxLineCount(numbers), 2);
+is('a list with none is nought', faxLineCount([{ is_fax_enabled: 0 }]), 0);
+is('"0" from a loose serialiser is not a fax line', faxLineCount([{ is_fax_enabled: '0' }]), 0);
+is('"1" is', faxLineCount([{ is_fax_enabled: '1' }]), 1);
+/* A list that has not arrived is not an empty list. */
+is('no list is unknown, not nought', faxLineCount(undefined), null);
+is('rubbish is unknown, not nought', faxLineCount('rows'), null);
+
+is('one reads as one', faxLineCountText(1), '1 fax line');
+is('several read as several', faxLineCountText(3), '3 fax lines');
+is('none reads as none', faxLineCountText(0), 'None yet');
+is('still loading says so', faxLineCountText(null, true), 'Counting…');
+is('a failed count never reads as none', faxLineCountText(null), 'Could not be counted just now');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

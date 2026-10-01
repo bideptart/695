@@ -34,8 +34,14 @@ import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import { moneyOrUnavailable } from '@/lib/billing-money';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useGetPlans } from '@/hooks/common';
-import { getAddonCatalogueQuiet, listCompanyAddonsQuiet, cancelAddon } from '@/services/api';
+import {
+  allNumbersListQuiet,
+  getAddonCatalogueQuiet,
+  listCompanyAddonsQuiet,
+  cancelAddon,
+} from '@/services/api';
 import { heldQty, type HeldAddon } from '@/lib/addon-purchase';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { getFullFormateDate, handleAlert } from '@/lib/utils';
 import { AddonBuyDialog } from './buy-dialog';
 import {
@@ -45,7 +51,9 @@ import {
   addOnState,
   addOnsInGroup,
   countByState,
-  priceText,
+  faxLineCount,
+  faxLineCountText,
+  priceLine,
   pricedAddOns,
   type AddOn,
   type AddOnState,
@@ -56,6 +64,7 @@ const PILL: Record<AddOnState, string> = {
   'not-included': 'border-gray-200 bg-gray-50 text-gray-600',
   unknown: 'border-amber-200 bg-amber-50 text-amber-800',
   unavailable: 'border-gray-200 bg-gray-100 text-gray-500',
+  'sold-elsewhere': 'border-primary/30 bg-primary/5 text-primary',
 };
 
 /* What the server's catalogue says about selling this add-on here. Undefined
@@ -73,6 +82,7 @@ const AddOnCard = ({
   pricePending,
   sell,
   held,
+  owned,
   onAdd,
   onStop,
 }: {
@@ -81,27 +91,31 @@ const AddOnCard = ({
   pricePending: boolean;
   sell?: SellInfo;
   held: HeldAddon[];
+  /* For an add-on bought on another screen: what the company already has of
+     it, counted from where it lives rather than from the add-on rows. */
+  owned?: { label: string; value: string };
   onAdd?: () => void;
   onStop?: (row: HeldAddon) => void;
 }) => {
   const [open, setOpen] = useState(false);
   const holding = heldQty(held, addOn.id);
 
-  /* What the price line prints, in order of honesty: not built → no price;
-     priced from a plan record we have not read yet → say it is loading rather
-     than "not available"; no price on the source → say so. */
-  const price = !addOn.available ? (
-    <span className="text-xs text-gray-500">{priceText()}</span>
-  ) : addOn.monthlyPrice === undefined ? (
-    <span className="text-xs text-gray-500">
-      {pricePending && addOn.source.kind === 'plan' ? 'Loading price…' : priceText()}
-    </span>
-  ) : (
-    <span className="text-sm font-semibold tabular-nums text-gray-900">
-      {moneyOrUnavailable(addOn.monthlyPrice)}
-      <span className="ml-1 text-xs font-normal text-gray-500">per {addOn.per ?? 'month'}</span>
-    </span>
-  );
+  /* What the price line prints is decided in lib/addons.ts (`priceLine`), where
+     it is tested: a figure only for a real, positive price on something sold
+     from this list. A catalogue price of 0 is an unset price, and an add-on
+     bought on another screen is priced there - both are said in words. */
+  const line = priceLine(addOn, pricePending);
+  const price =
+    line.kind === 'money' ? (
+      <span className="text-sm font-semibold tabular-nums text-gray-900">
+        {moneyOrUnavailable(line.amount)}
+        <span className="ml-1 text-xs font-normal text-gray-500">per {line.per}</span>
+      </span>
+    ) : (
+      <span className="text-xs text-gray-500" data-testid="addon-price-words">
+        {line.text}
+      </span>
+    );
 
   return (
     <SettingCard
@@ -123,6 +137,29 @@ const AddOnCard = ({
         }
         control={price}
       />
+
+      {/* Bought on another screen. Three things, each of them true whether or
+          not the server's catalogue has loaded: how many the company has, how
+          to get one, and a button that goes there. The server's own reason
+          for not selling it here is added underneath when it sends one. */}
+      {addOn.soldAt ? (
+        <>
+          <SettingRow
+            label={owned ? `${owned.label}: ${owned.value}` : 'Where it is bought'}
+            description={addOn.soldAt.how}
+            control={
+              <Link to={addOn.soldAt.to}>
+                <Button type="button" variant="outline">
+                  {addOn.soldAt.label}
+                </Button>
+              </Link>
+            }
+          />
+          {sell?.reason ? (
+            <SettingRow label="Why it is not added on this page" description={sell.reason} />
+          ) : null}
+        </>
+      ) : null}
 
       {sell && addOn.available ? (
         <SettingRow
@@ -242,8 +279,31 @@ const AddOns = () => {
   });
   const shopOpen = Boolean(sellable);
 
+  /* How many fax lines the company has. A fax line is a number, so it is
+     counted off the numbers list - every page of it, because a first page that
+     happens to hold no fax line would read as "None yet". Keyed under the
+     numbers lists so buying or releasing a line marks it stale with them.
+     Failing or still loading, the card says so; it never says nought. */
+  const {
+    data: allNumbers,
+    isPending: numbersPending,
+    isError: numbersFailed,
+  } = useQuery({
+    queryKey: ['allNumbersList', 'faxLineCount'],
+    queryFn: () => fetchAllPages(allNumbersListQuiet),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const faxLines = faxLineCountText(
+    faxLineCount(numbersFailed ? undefined : allNumbers),
+    numbersPending,
+  );
+
   const counts = useMemo(() => countByState(planFeatures, addOns), [planFeatures, addOns]);
-  const built = addOns.length - counts.unavailable;
+  /* "On your plan already" is a statement about plan features, so the cards it
+     is counted over are the ones a plan feature can answer for: not the
+     unbuilt, and not the ones bought on another screen. */
+  const built = addOns.length - counts.unavailable - counts.soldElsewhere;
   const unreadable = counts.unknown === built;
 
   return (
@@ -314,6 +374,11 @@ const AddOns = () => {
                   pricePending={plansPending}
                   sell={sellable?.[addOn.id]}
                   held={held}
+                  owned={
+                    addOn.id === 'fax'
+                      ? { label: 'Fax lines on this account', value: faxLines }
+                      : undefined
+                  }
                   onAdd={() => setBuying(addOn)}
                   onStop={(row) => stop({ uuid: row.uuid })}
                 />

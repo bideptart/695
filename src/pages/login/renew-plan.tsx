@@ -10,7 +10,14 @@ import {
   SESSION_NAME,
 } from '@/lib/utils';
 import { useGetMyPlanDetails } from '@/hooks/common';
-import { getTaxesAndFees, getUserDetails, renewPlan, upgradeTrialPlan } from '@/services/api';
+import {
+  getTaxesAndFees,
+  getUserDetails,
+  logoutThisSession,
+  renewPlan,
+  upgradeTrialPlan,
+} from '@/services/api';
+import { tellServerSignedOut } from '@/lib/sign-out';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { CloseIcon } from '@/assets/icons';
@@ -166,14 +173,32 @@ const RenewPlan = () => {
     }
   };
 
+  /* Both ways out of this page end the session, so both tell the server before
+     the token is deleted (lib/sign-out.ts) - the request is authorised by that
+     token. The wait is bounded and nothing about the answer changes what
+     happens next.
+
+     Today the answer here is a refusal: this page runs on a plan-renewal
+     token, which the API allows five routes and /api/logout is not one of
+     them. That is the API's to change; the call is made so that the day it is
+     allowed, leaving this page ends the session rather than only hiding it. */
+  const isLeavingRef = useRef(false);
+
   const handleLogoutWithSuccess = (msg: string) => {
+    if (isLeavingRef.current) return;
+    isLeavingRef.current = true;
     isIntentionalExitRef.current = true;
-    clearRenewPlanState();
-    queryClient.clear();
     handleAlert({ text: msg, type: 'success' });
-    setTimeout(() => {
-      window.location.replace('/');
-    }, 2000);
+    /* The two seconds the message is on screen for are also the time the
+       server has to answer, so telling it costs nobody a longer wait. */
+    const messageRead = new Promise<void>((resolve) => setTimeout(resolve, 2000));
+    void Promise.all([tellServerSignedOut(userInfoData, logoutThisSession), messageRead]).then(
+      () => {
+        clearRenewPlanState();
+        queryClient.clear();
+        window.location.replace('/');
+      },
+    );
   };
 
   const paymentSuccess = (message: string) => {
@@ -184,8 +209,11 @@ const RenewPlan = () => {
     handleLogoutWithSuccess(message);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (isLeavingRef.current) return;
+    isLeavingRef.current = true;
     isIntentionalExitRef.current = true;
+    await tellServerSignedOut(userInfoData, logoutThisSession);
     clearRenewPlanState();
     queryClient.clear();
     window.location.replace('/');

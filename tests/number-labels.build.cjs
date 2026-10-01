@@ -25,17 +25,21 @@ __export(number_labels_exports, {
   canAssignToPerson: () => canAssignToPerson,
   canEditLabel: () => canEditLabel,
   checkLabel: () => checkLabel,
+  featureName: () => featureName,
   groupByLine: () => groupByLine,
   hasRecordedCapability: () => hasRecordedCapability,
+  isFaxLine: () => isFaxLine,
   isRouted: () => isRouted,
   isSmsCapable: () => isSmsCapable,
   labelOf: () => labelOf,
   lineOf: () => lineOf,
   matchesLineSearch: () => matchesLineSearch,
+  needsCallHandling: () => needsCallHandling,
   normaliseLabel: () => normaliseLabel,
   numberTypeOf: () => numberTypeOf,
   numbersWithoutLine: () => numbersWithoutLine,
   parseActions: () => parseActions,
+  recordedFeatures: () => recordedFeatures,
   smsCapability: () => smsCapability
 });
 module.exports = __toCommonJS(number_labels_exports);
@@ -122,8 +126,12 @@ var DID_TYPE_NAMES = {
   T: "Toll free",
   M: "Mobile"
 };
+var isFaxLine = (did) => {
+  const flag = did?.is_fax_enabled;
+  return flag === true || flag === 1 || flag === "1" || flag === "true";
+};
 var numberTypeOf = (did) => {
-  if (did?.is_fax_enabled) return "Fax";
+  if (isFaxLine(did)) return "Fax";
   const key = String(did?.did_type ?? "").trim().toUpperCase();
   return DID_TYPE_NAMES[key] ?? "--";
 };
@@ -141,7 +149,36 @@ var featureList = (did) => {
   }
   return null;
 };
-var hasRecordedCapability = (did) => featureList(did) !== null;
+var hasRecordedCapability = (did) => recordedFeatures(did) !== null;
+var FEATURE_NAMES = {
+  sms_in: "SMS-IN",
+  sms_out: "SMS-OUT",
+  voice_in: "VOICE-IN",
+  voice_out: "VOICE-OUT",
+  fax: "Fax"
+};
+var featureName = (key) => {
+  const raw = String(key ?? "").trim();
+  const known = FEATURE_NAMES[raw.toLowerCase()];
+  if (known) return known;
+  const words = raw.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
+};
+var recordedFeatures = (did) => {
+  const listed = featureList(did);
+  const keys = (listed ?? []).map((key) => key.trim()).filter(Boolean);
+  if (isFaxLine(did) && !keys.some((key) => key.toLowerCase() === "fax")) keys.push("fax");
+  if (listed === null && keys.length === 0) return null;
+  const seen = /* @__PURE__ */ new Set();
+  const features = [];
+  for (const key of keys) {
+    const id = key.toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    features.push({ key: id, name: featureName(key) });
+  }
+  return features;
+};
 var smsCapability = (did) => {
   const features = featureList(did);
   if (!features) return "unknown";
@@ -183,7 +220,14 @@ var lineOf = (did) => {
   };
 };
 var isRouted = (did) => Boolean(parseActions(did?.forward_call_actions)?.call_handling?.business_hours?.type);
+var needsCallHandling = (did) => !isFaxLine(did) && !isRouted(did);
 var canAssignToPerson = (did) => {
+  if (isFaxLine(did)) {
+    return {
+      ok: false,
+      reason: "A fax line is bought for one person and cannot be moved to somebody else from here yet. To give another person a fax line, add one from their row in People."
+    };
+  }
   const type = String(did?.did_type ?? "").trim().toUpperCase();
   if (type === "T") {
     return {
@@ -257,16 +301,20 @@ var matchesLineSearch = (group, query) => {
   canAssignToPerson,
   canEditLabel,
   checkLabel,
+  featureName,
   groupByLine,
   hasRecordedCapability,
+  isFaxLine,
   isRouted,
   isSmsCapable,
   labelOf,
   lineOf,
   matchesLineSearch,
+  needsCallHandling,
   normaliseLabel,
   numberTypeOf,
   numbersWithoutLine,
   parseActions,
+  recordedFeatures,
   smsCapability
 });
