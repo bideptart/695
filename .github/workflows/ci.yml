@@ -131,15 +131,19 @@ jobs:
         run: bash tests/deploy-release-sandbox-test.sh
 
       # The rules the backend patches install, which need no database: who may
-      # buy a fax number and what, and how a fax moves, is refunded and is
-      # threaded. The tests that need the services themselves run inside the
-      # install scripts, on the server, before anything is changed.
+      # buy a fax number and what, how a fax moves, is refunded and is threaded,
+      # what a fax ends up costing and which carrier a fax number goes back to,
+      # and what the request log may not hold. The tests that need the services
+      # themselves run inside the install scripts, on the server, before
+      # anything is changed.
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Fax rules
         run: |
           node --test server/services-104/fax-purchase-rules/test/rules.test.cjs
+          node --test server/services-104/fax-settlement/test/settlement.test.cjs
+          node --test server/services-104/fax-settlement/test/redaction.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
 
       # main stays undeployable until the owner lifts the freeze. This does not
