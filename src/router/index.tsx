@@ -58,6 +58,11 @@ const VoicemailPinRollout = lazy(
   () => import('@/pages/admin-settings/company/voicemail-pin-rollout'),
 );
 const CaptainPlayground = lazy(() => import('@/pages/admin-settings/captain/playground'));
+/* Captain's original agent playground, which embeds the real chat/call widget
+   in a sandbox preview. Kept alongside CaptainPlayground rather than replacing
+   it: that one is an assistant test chat against captain-api, this one is a
+   widget sandbox, so they answer different questions. */
+const AgentPlayground = lazy(() => import('@/pages/admin-settings/knowledge-base/playground'));
 const CaptainAssistants = lazy(() => import('@/pages/admin-settings/captain/assistants'));
 const CaptainDocuments = lazy(() => import('@/pages/admin-settings/captain/documents'));
 const CaptainFaqs = lazy(() => import('@/pages/admin-settings/captain/faqs'));
@@ -157,6 +162,15 @@ const UserSettings = lazy(() => import('@/pages/admin-settings/templates/user-se
 const OutboundRates = lazy(() => import('@/pages/admin-settings/calling-rates/outbound-rates'));
 const Destinations = lazy(() => import('@/pages/admin-settings/calling-rates/destinations'));
 const CallHandling = lazy(() => import('@/pages/admin-settings/templates/call-handling'));
+/* Broadcasting > SMS is a workspace, not one screen: the layout supplies the
+   grouped rail the Admin Hub sidebar cannot, being two levels deep. */
+const SmsBroadcastingLayout = lazy(() => import('@/pages/admin-settings/templates/sms/layout'));
+const SmsTemplates = lazy(() => import('@/pages/admin-settings/templates/sms'));
+const SmsCompose = lazy(() => import('@/pages/admin-settings/templates/sms/compose'));
+const SmsCompliance = lazy(() => import('@/pages/admin-settings/templates/sms/compliance'));
+const SmsDelivery = lazy(() => import('@/pages/admin-settings/templates/sms/delivery'));
+const SmsScheduled = lazy(() => import('@/pages/admin-settings/templates/sms/scheduled'));
+const WhatsappBroadcast = lazy(() => import('@/pages/admin-settings/templates/whatsapp'));
 const Pricing = lazy(() => import('@/pages/pricing'));
 const SignUp = lazy(() => import('@/pages/signup'));
 const SignUpPayment = lazy(() => import('@/pages/signup/payment'));
@@ -1025,6 +1039,16 @@ export const router = createBrowserRouter([
           },
           /* Captain is administrator-only: its screens edit, and captain-api does not check role. */
           {
+            path: 'captain/agent-playground',
+            id: 'captain-agent-playground',
+            element: (
+              <ProtectedRoute
+                element={<AgentPlayground />}
+                guard={{ feature: 'ai.IS_SHOW', permission: 'ai.IS_SHOW' }}
+              />
+            ),
+          },
+          {
             path: 'captain/playground',
             id: 'captain-playground',
             element: (
@@ -1829,6 +1853,35 @@ export const router = createBrowserRouter([
           {
             path: 'templates',
             children: [
+              {
+                path: 'sms',
+                element: (
+                  <ProtectedRoute element={<SmsBroadcastingLayout />} guard={{ adminOnly: true }} />
+                ),
+                children: [
+                  { index: true, element: <Navigate to="compose" replace /> },
+                  { path: 'compose', element: <SmsCompose /> },
+                  { path: 'dlt-verify', element: <SmsCompliance tab="entities" /> },
+                  { path: 'sender-ids', element: <SmsCompliance tab="senders" /> },
+                  { path: 'templates', element: <SmsTemplates /> },
+                  { path: 'delivery', element: <SmsDelivery /> },
+                  { path: 'scheduled', element: <SmsScheduled /> },
+                ],
+              },
+              {
+                path: 'whatsapp',
+                children: [
+                  {
+                    index: true,
+                    element: <Navigate to="/admin-settings/templates/whatsapp/send" replace />,
+                  },
+                  { path: 'send', element: <ProtectedRoute element={<WhatsappBroadcast />} guard={{ adminOnly: true }} /> },
+                  { path: 'numbers', element: <ProtectedRoute element={<WhatsappBroadcast />} guard={{ adminOnly: true }} /> },
+                  { path: 'templates', element: <ProtectedRoute element={<WhatsappBroadcast />} guard={{ adminOnly: true }} /> },
+                  { path: 'delivery', element: <ProtectedRoute element={<WhatsappBroadcast />} guard={{ adminOnly: true }} /> },
+                  { path: 'scheduled', element: <ProtectedRoute element={<WhatsappBroadcast />} guard={{ adminOnly: true }} /> },
+                ],
+              },
               {
                 index: true,
                 path: 'user-settings',

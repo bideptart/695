@@ -142,12 +142,17 @@ export const getContactList = (data: any) => {
     data: sanitizedData,
   });
 };
-export const getContactDetail = (data: any) => {
+/* `hideToastOnError`: contact-api has no /contact/detail route deployed, so
+   every call 404s and the response interceptor turned that into a red toast on
+   the conversation list. Callers already fall back to the conversation's own
+   contact fields, so they answer the failure themselves. */
+export const getContactDetail = (data: any, options?: { hideToastOnError?: boolean }) => {
   return apiClient({
     method: routes.CONTACT_DETAIL.METHOD,
     url: routes.CONTACT_DETAIL.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 /* `hideToastOnError` is for the one caller that answers a failure itself: a
