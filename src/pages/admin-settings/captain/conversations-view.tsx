@@ -6,17 +6,19 @@ import ConversationList from './conversation-list';
 import ConversationThread from './conversation-thread';
 import ConversationComposer from './conversation-composer';
 import ConversationInfoPanel from './conversation-info-panel';
-import ConversationAssistPanel from './conversation-assist-panel';
-import { useConversationAssist } from './use-conversation-assist';
 import { ConfirmDialog, TranscriptDialog, ConfirmOptions } from './conversation-dialogs';
 import {
   Conversation, ThreadMessage, InboxOption, ListMeta, Agent, Priority,
   AssigneeTab, StatusFilter, SortOrder, agentName,
 } from './conversation-helpers';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { useCaptainLive, CaptainLiveEvent } from '@/hooks/use-captain-live';
 
-const POLL_MS = 8000;
+
 const EMPTY_META: ListMeta = { all: 0, mine: 0, unassigned: 0 };
+// A resolve can announce a goodbye message and a status together, and a busy
+// inbox can deliver several events at once. One counts request covers them all.
+const META_REFRESH_DEBOUNCE_MS = 400;
 
 type Props = {
   activeConversationId: string | null;
@@ -38,8 +40,6 @@ const ConversationsView = (props: Props) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [meta, setMeta] = useState<ListMeta>(EMPTY_META);
   const [thread, setThread] = useState<ThreadMessage[]>([]);
-  const [threadFor, setThreadFor] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState<{ text: string; key: number } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -53,6 +53,15 @@ const ConversationsView = (props: Props) => {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const actor = useMemo(() => agentName(user), [user]);
+  // Which thread is open, readable from callbacks that must not be rebuilt when
+  // it changes — fetchList is one, and making it depend on this would re-fetch
+  // the whole list on every click. Written in an effect rather than during
+  // render: React may render without committing, and a ref written on a render
+  // that is thrown away is a ref holding something that never happened.
+  const activeIdRef = useRef(activeConversationId);
+  useEffect(() => {
+    activeIdRef.current = activeConversationId;
+  }, [activeConversationId]);
   const listUrl = useCallback(() => {
     const p = new URLSearchParams();
     if (user?.uuid) p.set('agent_user_id', user.uuid);
@@ -62,13 +71,35 @@ const ConversationsView = (props: Props) => {
     return `${CAPTAIN_API_BASE}/conversations?${p}`;
   }, [scopeInboxId, inboxFilter, assigneeTab, user?.uuid]);
 
+  // Counts are over every conversation the agent can see, including those past
+  // the list's own cap, so they cannot be derived from the rows in hand.
+  const metaUrl = useCallback(() => {
+    const p = new URLSearchParams();
+    if (user?.uuid) p.set('agent_user_id', user.uuid);
+    if (scopeInboxId) return `${CAPTAIN_API_BASE}/inboxes/${scopeInboxId}/conversations/meta?${p}`;
+    if (inboxFilter) p.set('inbox_id', inboxFilter);
+    return `${CAPTAIN_API_BASE}/conversations/meta?${p}`;
+  }, [scopeInboxId, inboxFilter, user?.uuid]);
+
+  const fetchMeta = useCallback(async () => {
+    try {
+      const res = await captainFetch(metaUrl());
+      const json = await res.json();
+      setMeta({ ...EMPTY_META, ...(json.data || {}) });
+    } catch {
+      /* leave the last counts rather than blanking the tabs */
+    }
+  }, [metaUrl]);
+
   const fetchList = useCallback(
     async (showSpinner = false) => {
       if (showSpinner) setIsLoading(true);
       try {
         const res = await captainFetch(listUrl());
         const json = await res.json();
-        setConversations(json.data || []);
+        const rows: Conversation[] = json.data || [];
+        const openId = activeIdRef.current;
+        setConversations(openId ? rows.map((c) => (c.id === openId ? { ...c, unread_count: 0 } : c)) : rows);
         setMeta({ ...EMPTY_META, ...(json.meta || {}) });
       } catch {
         setConversations([]);
@@ -94,7 +125,9 @@ const ConversationsView = (props: Props) => {
         const pending = prev.filter((m) => m.pending && !serverIds.has(m.id));
         return [...server, ...pending];
       });
-      setThreadFor(activeConversationId);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeConversationId && (c.unread_count || 0) > 0 ? { ...c, unread_count: 0 } : c)),
+      );
     } catch {
       /* keep last thread on transient error */
     }
@@ -124,22 +157,104 @@ const ConversationsView = (props: Props) => {
     fetchThread();
   }, [fetchThread]);
 
-  // polling — paused while the tab is hidden
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => {
-    const tick = () => {
-      if (document.visibilityState !== 'visible') return;
-      fetchList(false);
-      fetchThread();
-    };
-    pollRef.current = setInterval(tick, POLL_MS);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
+  // Reconciliation, for the one case the socket cannot cover: while it was
+  // down, nothing was told to us. This is the only fetch on this screen that
+  // is not the direct result of something the agent did — there is no polling.
+  const resync = useCallback(() => {
+    fetchList(false);   // this response carries the counts as well
+    fetchThread();
   }, [fetchList, fetchThread]);
 
-  const assist = useConversationAssist(activeConversationId, threadFor === activeConversationId ? thread : null);
-  const applyReply = (text: string) => setReplyDraft({ text, key: Date.now() });
+  // A pushed event is applied to the view as it arrives. The event carries the
+  // message and the conversation it belongs to, so there is nothing to go and
+  // fetch: the socket is the transport, not a hint that something changed.
+  // Which conversations the sidebar already knows about, so a pushed event can
+  // tell "a new conversation" from "one we are already showing" without
+  // reaching into state from inside an updater.
+  const knownIds = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    knownIds.current = new Set(conversations.map((c) => c.id));
+  }, [conversations]);
+
+  // Counts move when a conversation appears or changes hands — not when a
+  // message arrives in one the sidebar is already counting. Bursts are
+  // coalesced so a flurry of events is one request.
+  const metaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleMetaRefresh = useCallback(() => {
+    if (metaTimer.current) clearTimeout(metaTimer.current);
+    metaTimer.current = setTimeout(fetchMeta, META_REFRESH_DEBOUNCE_MS);
+  }, [fetchMeta]);
+  useEffect(
+    () => () => {
+      if (metaTimer.current) clearTimeout(metaTimer.current);
+    },
+    [],
+  );
+
+  const applyLiveEvent = useCallback(
+    (ev: CaptainLiveEvent) => {
+      const summary = ev.conversation as Conversation | undefined;
+      const incomingId = String(ev.conversation_id ?? summary?.id ?? '');
+      const isActive = incomingId !== '' && incomingId === String(activeConversationId ?? '');
+      const incomingRole = (ev.message as ThreadMessage | undefined)?.role;
+      const isVisitorMsg = ev.type === 'message' && incomingRole === 'visitor';
+      const isNewConversation = !!summary?.id && !knownIds.current.has(summary.id);
+      // An assignment, priority, label or block change comes through as this;
+      // the first two of those move mine/unassigned.
+      if (isNewConversation || ev.type === 'conversation') scheduleMetaRefresh();
+
+      if (summary?.id || (incomingId && isVisitorMsg)) {
+        setConversations((prev) => {
+          const id = summary?.id || incomingId;
+          const i = prev.findIndex((c) => c.id === id);
+          const unreadBase = i === -1 ? 0 : prev[i].unread_count || 0;
+          const unread_count = isActive ? 0 : unreadBase + (isVisitorMsg ? 1 : 0);
+          const prior = i === -1 ? summary : prev[i];
+          if (!prior && !summary) return prev;
+          const merged: Conversation = {
+            ...(prior as Conversation),
+            ...(summary || {}),
+            unread_count,
+            last_message_role: incomingRole || summary?.last_message_role || prior?.last_message_role,
+          };
+          if (i === -1) return [merged, ...prev];
+          const next = [...prev];
+          next[i] = merged;
+          return next;
+        });
+      }
+
+      if (isActive && isVisitorMsg && incomingId) {
+        captainFetch(`${CAPTAIN_API_BASE}/widget-conversations/${incomingId}/read`, { method: 'POST' }).catch(() => {});
+      }
+
+      if (ev.type !== 'message' || !ev.message) return;
+      if (!isActive) return;
+      const msg = ev.message as unknown as ThreadMessage;
+      setThread((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        // The sender's own console gets this event too, and its optimistic copy
+        // is still on screen until the POST resolves. Drop it here rather than
+        // show the message twice for that moment.
+        const withoutEcho = prev.filter(
+          (m) => !(m.pending && m.role === msg.role && m.content === msg.content),
+        );
+        return [...withoutEcho, msg];
+      });
+    },
+    [activeConversationId, scheduleMetaRefresh],
+  );
+
+  const live = useCaptainLive(applyLiveEvent);
+
+  // Reconnecting is the moment to reconcile — not the first connect, where the
+  // load above has already fetched everything.
+  const hasConnected = useRef(false);
+  useEffect(() => {
+    if (!live) return;
+    if (hasConnected.current) resync();
+    hasConnected.current = true;
+  }, [live, resync]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) || null,
@@ -192,10 +307,24 @@ const ConversationsView = (props: Props) => {
     ]);
     try {
       const res = await post('reply', { message, private: isPrivate });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to send'));
-      if (!isPrivate) patchActive({ owner: 'human', last_message: message });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || 'Failed to send');
+      if (!isPrivate) patchActive({ owner: 'human', last_message: message, last_message_role: 'agent', unread_count: 0 });
       if (isPrivate) handleAlert({ text: 'Private note added', type: 'success' });
-      await fetchThread();
+      // Swap the optimistic row for the saved one out of this response, rather
+      // than refetching the thread. The endpoint returns the message it just
+      // created, so the round trip told us nothing the reply did not — and it
+      // was the one API call left on this screen that looked like polling.
+      const saved = json?.data as ThreadMessage | undefined;
+      setThread((prev) => {
+        if (!saved?.id) return prev.filter((m) => m.id !== tempId);
+        if (prev.some((m) => m.id === saved.id)) return prev.filter((m) => m.id !== tempId);
+        // Swapped where the optimistic row already sits, not appended: a
+        // visitor message can land on the socket between the send and this
+        // response, and appending would then put the agent's reply after a
+        // message it was written before.
+        return prev.map((m) => (m.id === tempId ? saved : m));
+      });
     } catch (e: any) {
       setError(e?.message || 'Failed to send');
       handleAlert({ text: e?.message || 'Failed to send message', type: 'error' });
@@ -263,10 +392,18 @@ const ConversationsView = (props: Props) => {
     await runAction('labels', { labels }, 'Labels updated', () => patchActive({ labels: prev }));
   };
 
-  const snooze = async () => {
+  // `until` is an ISO timestamp, or undefined to snooze until the customer
+  // writes again. It used to always be undefined, which meant every snooze was
+  // open-ended and nothing ever brought the conversation back.
+  const snooze = async (until?: string) => {
     const prev = activeConversation?.status ?? 'open';
     patchActive({ status: 'snoozed' });
-    await runAction('snooze', undefined, 'Conversation snoozed', () => patchActive({ status: prev }));
+    await runAction(
+      'snooze',
+      until ? { until } : undefined,
+      until ? 'Conversation snoozed' : 'Snoozed until the customer replies',
+      () => patchActive({ status: prev }),
+    );
   };
 
   const markPending = async () => {
@@ -309,7 +446,7 @@ const ConversationsView = (props: Props) => {
   const requestTranscript = async (send: boolean, email = '') => {
     const res = await post('transcript', { email, send });
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(captainErrorMessage(payload, 'Request failed'));
+    if (!res.ok) throw new Error(payload?.detail || payload?.message || 'Request failed');
     return payload?.data || {};
   };
 
@@ -396,8 +533,8 @@ const ConversationsView = (props: Props) => {
         <button
           type="button"
           onClick={() => setInfoOpen((v) => !v)}
-          className={`flex size-9 items-center justify-center rounded-lg border border-border transition-colors ${
-            infoOpen ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'
+          className={`flex size-9 items-center justify-center rounded-lg border border-gray-200 dark:border-gray-700 transition-colors cursor-pointer ${
+            infoOpen ? 'bg-primary/10 text-primary dark:text-blue-400' : 'text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-800'
           }`}
           title="Toggle contact panel"
         >
@@ -450,9 +587,7 @@ const ConversationsView = (props: Props) => {
             onToggleBlock={toggleBlock}
             onSendTranscript={() => setTranscriptOpen(true)}
           />
-          {activeConversation && (
-            <ConversationComposer onSend={handleSend} signatureName={actor} draft={replyDraft} onSuggest={assist.bestReply} />
-          )}
+          {activeConversation && <ConversationComposer onSend={handleSend} signatureName={actor} />}
         </div>
 
         {infoOpen && (
@@ -466,17 +601,6 @@ const ConversationsView = (props: Props) => {
             onSetLabels={setLabels}
             onToggleResolved={toggleResolved}
             onClose={() => setInfoOpen(false)}
-            assist={
-              activeConversation && threadFor === activeConversationId ? (
-                <ConversationAssistPanel
-                  entry={assist.entry}
-                  thread={thread}
-                  onSummarize={assist.summarize}
-                  onSuggest={() => assist.suggest()}
-                  onUseReply={applyReply}
-                />
-              ) : null
-            }
           />
         )}
       </div>

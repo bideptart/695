@@ -59,7 +59,14 @@ export function DeleteConfirmDialog({
           >
             Cancel
           </Button>
-          <Button type="button" variant="destructive" disabled={isDeleting} onClick={handleConfirm}>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={isDeleting}
+            onClick={handleConfirm}
+            className="!text-white cursor-pointer active:scale-[0.98]"
+            style={{ color: '#ffffff' }}
+          >
             {isDeleting ? 'Deleting...' : 'Delete'}
           </Button>
         </div>

@@ -81,7 +81,7 @@ export type CustomTool = {
   title: string;
   description: string | null;
   kind: 'http' | 'lead' | 'form' | 'button' | 'widget' | 'api_widget';
-  config: { widget?: WidgetConfig; source_widget_id?: number; [k: string]: unknown } | null;
+  config: { widget?: WidgetConfig; [k: string]: unknown } | null;
   created_at: string;
   updated_at: string;
 };

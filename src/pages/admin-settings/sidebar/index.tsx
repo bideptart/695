@@ -69,6 +69,49 @@ export const adminSettingArr = (
       ],
     },
     {
+      // Channels is free on every plan, so it is always visible and enabled.
+      key: 'admin-settings.channels',
+      id: 'channels',
+      title: 'Channels',
+      type: 'accordion',
+      value: 'channels',
+      icon: 'WebChat',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Inboxes', path: '/channels', icon: 'InboxIcon', enabled: true },
+        {
+          // extraActiveTab keeps this row lit through every wizard step.
+          title: 'New Inbox',
+          path: '/channels/inboxes/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/channels/inboxes/new'],
+          enabled: true,
+        },
+      ],
+    },
+    {
+      // Teams is inbox-api backed like Inboxes; free on every plan.
+      key: 'admin-settings.teams',
+      id: 'teams',
+      title: 'Teams',
+      type: 'accordion',
+      value: 'teams',
+      icon: 'UsersIcon',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Teams', path: '/teams', icon: 'UsersIcon', enabled: true },
+        {
+          title: 'New Team',
+          path: '/teams/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/teams/new'],
+          enabled: true,
+        },
+      ],
+    },
+    {
       /* Company-wide phone rules used to sit under Phone System, so an admin
          looking for company settings found a name and a list of locations and
          concluded there were none. Established systems keep organisation
@@ -194,6 +237,15 @@ export const adminSettingArr = (
            in the order they happened to be built. The reference table sits last:
            it explains the model but decides nothing. */
         {
+          /* The front door: what the four screens below are for and the order to
+             use them in. Decides nothing itself. */
+          title: 'How access works',
+          icon: 'RoleIcon',
+          path: '/admin-settings/access-control',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
           /* What a role can do. */
           title: 'Roles',
           icon: 'RoleIcon',
@@ -221,6 +273,24 @@ export const adminSettingArr = (
           title: 'Authentication',
           icon: 'RoleIcon',
           path: '/admin-settings/authentication',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          /* What a brand new person gets before anybody edits them. */
+          title: 'Default permissions',
+          icon: 'RoleIcon',
+          path: '/admin-settings/default-permissions',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          /* The reference table the comment above promises: every capability
+             against every kind of person. Explains the model, saves nothing, so
+             it sits last. */
+          title: 'What each role can do',
+          icon: 'RoleIcon',
+          path: '/admin-settings/capability-matrix',
           enabled: IS_ADMIN,
           visible: IS_ADMIN,
         },
@@ -379,6 +449,85 @@ export const adminSettingArr = (
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
 
+    {
+      /* Saved replies agents reuse. Removed with AI Tools on 19 Sep, brought
+         back on 30 Sep: it is a messaging feature, not an AI one. */
+      key: 'admin-settings.canned_messages',
+      id: 'canned_messages',
+      title: 'Canned Messages',
+      path: '/admin-settings/canned-responses',
+      icon: 'ChatLine',
+      enabled: IS_ADMIN,
+      visible: IS_ADMIN,
+    },
+    {
+      /* The two company-wide defaults applied to people and to departments.
+         Both screens already existed and were routed; only the way in from the
+         menu was missing. */
+      key: 'admin-settings.template',
+      id: 'template',
+      title: 'Templates',
+      icon: 'Templates',
+      type: 'accordion',
+      value: 'template',
+      visible: IS_ADMIN,
+      enabled: IS_ADMIN,
+      children: [
+        {
+          title: 'User Settings',
+          icon: 'RoleIcon',
+          path: '/admin-settings/templates/user-settings',
+          enabled: IS_ADMIN,
+          visible: IS_ADMIN,
+        },
+        {
+          title: 'Call Handling',
+          icon: 'RoleIcon',
+          path: '/admin-settings/templates/call-handling',
+          enabled:
+            IS_ADMIN && Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
+          visible: IS_ADMIN,
+        },
+        {
+          title: 'WhatsApp',
+          icon: 'ShareIcon',
+          path: '/admin-settings/templates/whatsapp',
+          enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
+          visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
+        },
+      ].filter(Boolean),
+    },
+    {
+      key: 'admin-settings.broadcasting',
+      id: 'broadcasting',
+      title: 'Broadcasting',
+      icon: 'SoundWave',
+      type: 'accordion',
+      value: 'broadcasting',
+      visible: true,
+      enabled: true,
+      children: [
+        {
+          id: 'broadcasting_rcs',
+          title: 'RCS',
+          path: '/admin-settings/broadcasting/send-sms',
+          icon: 'MessageLine',
+          extraActiveTab: [
+            '/admin-settings/broadcasting/rcs-brands',
+            '/admin-settings/broadcasting/templates',
+            '/admin-settings/broadcasting/delivery',
+            '/admin-settings/broadcasting/schedule',
+          ],
+          enabled: true,
+        },
+        { id: 'broadcasting_cascade', title: 'Cascade', path: '/admin-settings/broadcast/cascade', icon: 'SoundWave', enabled: true },
+        // These need the templates screens, which are not ported yet. Shown
+        // disabled rather than linking somewhere that does not exist.
+        { id: 'broadcasting_sms', title: 'SMS', icon: 'SMSLogIcon', path: '', enabled: false },
+        { id: 'broadcasting_whatsapp', title: 'WhatsApp', icon: 'WhatsappIcon', path: '', enabled: false },
+        { id: 'broadcasting_email', title: 'Email', icon: 'MessageLine', path: '', enabled: false },
+      ],
+    },
     {
       key: 'admin-settings.calling_rates',
       id: 'calling_rates',

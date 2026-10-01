@@ -24,6 +24,7 @@ import parsePhoneNumberFromString from 'libphonenumber-js';
 import countriesData from '@/assets/json/countries.json';
 import { COMMON_ZONE_BY_COUNTRY } from '@/lib/campaign-timezone';
 import { outcomeGroupOf } from '@/lib/campaign-outcome-words';
+import { REACH_WORDS, countsAsLeadOutcome, reachOf } from '@/lib/campaign-reach';
 
 export type CampaignContactRow = {
   contactName?: string | null;
@@ -75,7 +76,7 @@ export const contactHold = (row?: CampaignContactRow | null, now: Date = new Dat
 export type ContactStatusWords = {
   key: string;
   label: string;
-  tone: 'pos' | 'neu' | 'warn' | 'crit' | 'acc';
+  tone: 'pos' | 'neu' | 'warn' | 'neg' | 'acc';
 };
 
 const num = (value: unknown): number => {
@@ -108,14 +109,14 @@ const REQUEST_STATUS_WORDS: Record<string, ContactStatusWords> = {
   CALLBACK_SCHEDULED: { key: 'CALLBACK_SCHEDULED', label: 'Callback booked', tone: 'acc' },
   PAUSED: { key: 'PAUSED', label: 'Held', tone: 'neu' },
   CANCELLED: { key: 'CANCELLED', label: 'Cancelled', tone: 'neu' },
-  INSUFFICIENT_CREDIT: { key: 'INSUFFICIENT_CREDIT', label: 'No credit to call', tone: 'crit' },
-  ERROR: { key: 'ERROR', label: 'Could not be called', tone: 'crit' },
+  INSUFFICIENT_CREDIT: { key: 'INSUFFICIENT_CREDIT', label: 'No credit to call', tone: 'neg' },
+  ERROR: { key: 'ERROR', label: 'Could not be called', tone: 'neg' },
   NO_CONSENT: { key: 'NO_CONSENT', label: 'No consent on file', tone: 'warn' },
 };
 
 const UNKNOWN_STATUS: ContactStatusWords = { key: '', label: 'Unknown', tone: 'neu' };
 
-const DNC_STATUS: ContactStatusWords = { key: 'DNC', label: 'Do not call', tone: 'crit' };
+const DNC_STATUS: ContactStatusWords = { key: 'DNC', label: 'Do not call', tone: 'neg' };
 
 /**
  * Where this contact stands right now.
@@ -148,7 +149,8 @@ const RESULT_SENTENCE: Record<string, string> = {
   machine: 'Answering machine',
   abandoned: 'Nobody was free to take it',
   skipped: 'On the do-not-call list',
-  failed: 'Carrier refused the call',
+  /* Only reached when campaign-reach cannot say more; see contactLastResult. */
+  failed: 'The call did not get through',
 };
 
 /**
@@ -165,7 +167,14 @@ export const contactLastResult = (row?: CampaignContactRow | null): string => {
   if (!outcome) return attempts > 0 ? 'Dialled, nothing reported back' : 'Not called yet';
 
   const group = outcomeGroupOf(outcome);
-  let sentence = RESULT_SENTENCE[group] || prettify(outcome);
+  /* The server's "failed" bucket is two different things wearing one word:
+     calls the phone network refused - which never rang this person and say
+     nothing about them - and calls whose record does not explain itself.
+     "Carrier refused the call" was right for the first and wrong for the
+     second, and it is a lead's own row, so it has to be right. */
+  const reach = reachOf({ status: outcome, billsec: row?.billSec, isVoicemail: row?.isVoicemail });
+  let sentence =
+    group === 'failed' ? REACH_WORDS[reach].label : RESULT_SENTENCE[group] || prettify(outcome);
   /* A machine that took a message is a different thing from one that did
      not, and the record knows which. */
   if (group === 'machine' && row?.isVoicemail) sentence = 'Answering machine, message left';
@@ -173,6 +182,14 @@ export const contactLastResult = (row?: CampaignContactRow | null): string => {
     return 'Connected, callback booked';
   }
   if (group !== 'connected' && upper(row?.requestStatus) === 'ATTEMPT_LIMIT_EXHAUSTED') {
+    /* The worst combination on this screen: every attempt this person had was
+       spent on calls that never reached them, and the row said "attempts used
+       up" as though they had refused three times. It is worth a whole
+       sentence, because the fix is to give the lead its attempts back once
+       the network is working, not to write the lead off. */
+    if (!countsAsLeadOutcome(reach)) {
+      return `${sentence} — all ${attempts || 0} attempt${attempts === 1 ? '' : 's'} used up without reaching them`;
+    }
     return `${sentence} (attempts used up)`;
   }
   return sentence;
@@ -231,9 +248,14 @@ export const CONTACT_FILTERS: ContactFilter[] = [
   },
   {
     id: 'tried',
+    /* The server's bucket is "dialled and not answered", which is not the same
+       as "rung and not answered": a call the phone network refused is in here
+       too, and that one never rang at all. The hint used to say "rung at least
+       once", which was untrue for about half of them on the busiest tenant.
+       Each row's own Last result column says which it was. */
     label: 'Tried, not reached',
     serverKey: 'DialedButNotAnswered',
-    hint: 'Rung at least once and never answered',
+    hint: 'We dialled and did not get them — including calls the phone network refused before they rang',
   },
   {
     id: 'dnc',

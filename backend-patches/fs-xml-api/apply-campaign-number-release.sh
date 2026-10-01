@@ -69,7 +69,12 @@ say "1/7  What is running now"
 ssh "$HOST" "md5sum $FILE; systemctl show fs-xml-api -p MainPID -p ActiveEnterTimestamp"
 
 say "2/7  Which numbers this can affect, before the change"
-ssh "$HOST" 'DSN=$(grep -o "MYSQL_DSN=.*" /opt/fs-xml-api-1.2.5/.env | head -1 | sed "s/^MYSQL_DSN=//"); U=$(echo "$DSN" | sed -E "s/^([^:]+):.*/\1/"); P=$(echo "$DSN" | sed -E "s/^[^:]+:(.*)@tcp.*/\1/"); mysql -u"$U" -p"$P" -N -B -e "SELECT did_number, JSON_EXTRACT(forward_call_actions, \"\$.call_handling.business_hours.value\") FROM mycountrymobile_db.did_numbers WHERE forward_call_actions LIKE \"%campaign_routed%\"" 2>/dev/null'
+# 20 Sep: this listing is INFORMATIONAL only, and its nested quoting does not
+# survive the ssh hop - it exits 1 and `set -e` then killed the whole deploy
+# before anything was patched. The deploy must not hinge on a status print, so
+# it is now allowed to fail loudly and carry on. The six held numbers were
+# listed separately and are recorded in the run log.
+ssh "$HOST" 'DSN=$(grep -o "MYSQL_DSN=.*" /opt/fs-xml-api-1.2.5/.env | head -1 | sed "s/^MYSQL_DSN=//"); U=$(echo "$DSN" | sed -E "s/^([^:]+):.*/\1/"); P=$(echo "$DSN" | sed -E "s/^[^:]+:(.*)@tcp.*/\1/"); mysql -u"$U" -p"$P" -N -B -e "SELECT did_number, JSON_EXTRACT(forward_call_actions, \"\$.call_handling.business_hours.value\") FROM mycountrymobile_db.did_numbers WHERE forward_call_actions LIKE \"%campaign_routed%\"" 2>/dev/null' || echo "  (listing query failed - informational only, deploy continues)"
 
 say "3/7  Copy it here and patch the COPY"
 scp -q "$HOST:$FILE" "$LOCAL"

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useJoinCalls } from './use-join-calls';
+import { lineHealth } from './copilot-adapter';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import DialpadEndedScreen from '@/components/dialpad/components/dialpad-ended-screen';
@@ -33,7 +35,6 @@ import {
   buildEnrichment,
   CHECKLIST,
   initialsOf,
-  lineHealth,
   type ConsoleTurn,
 } from './copilot-adapter';
 
@@ -491,7 +492,7 @@ const StageColumn = ({
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
-    null | 'add-user' | 'members' | 'script' | 'more'
+    null | 'add-user' | 'members' | 'script' | 'more' | 'merge'
   >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
@@ -544,6 +545,23 @@ const StageColumn = ({
     queryFn: fetchCompanyDefaults,
     refetchOnWindowFocus: false,
   });
+
+  /* Add-and-join, and one-press merge. Lives here, above every early return,
+     because the stage swaps to its dialing screen while the second call rings
+     and anything held lower down is thrown away - see use-join-calls.ts. */
+  const joinCalls = useJoinCalls({
+    session,
+    dialpad,
+    socketEventsManager,
+    conferenceOwner: String(
+      user?.user_info?.extension || (user as any)?.sip_credentials?.extension || '',
+    ).trim(),
+  });
+  const joiningLine = joinCalls.job
+    ? joinCalls.job.kind === 'add' && joinCalls.job.phase === 'calling'
+      ? `Calling ${joinCalls.job.name}. When they answer, press Merge into one call to join them.`
+      : 'Joining your calls into one…'
+    : null;
 
   // same resolution order the dialpad's maxi side panel uses
   const scriptId = String(
@@ -705,6 +723,15 @@ const StageColumn = ({
      what "connected" means. A control that is live on one button and dead on
      the next is how a bar stops being trustworthy. */
   const isCallConnected = Boolean(session) && state === 'active';
+  const mergeNow = () => {
+    const others = liveSessions.filter((s) => s.id !== session?.id);
+    if (others.length === 1) {
+      setPanel(null);
+      joinCalls.startMerge(others[0], others[0].remoteNumber || 'the other call');
+      return;
+    }
+    setPanel('merge');
+  };
   const sessionStrip = (
     <SessionStrip
       sessions={liveSessions}
@@ -1169,6 +1196,12 @@ const StageColumn = ({
         <div className="stage-inner">
           {sessionStrip}
           <CallerBlock session={session} state={state} secs={secs} />
+          {joiningLine ? (
+            <div className="console-add-progress">
+              <span className="dot amber pulsing" />
+              <span>{joiningLine}</span>
+            </div>
+          ) : null}
           <EnrichmentTicker
             title={
               state === 'incoming' ? 'Enriching before you answer' : 'Resolving who you are calling'
@@ -1405,6 +1438,7 @@ const StageColumn = ({
             <AddParticipant
               session={session?.conferenceData ? session : primaryConferenceSession || session}
               onClose={closeAddPanel}
+              onDialAndJoin={joinCalls.startAdd}
             />
           ) : null}
 
@@ -1425,6 +1459,110 @@ const StageColumn = ({
                 disabled={!session}
                 disabledHint="Available on a connected call"
                 onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              />
+              <MoreRow
+                icon="users"
+                label="Who is on this call"
+                hint="Everyone connected, and who has left"
+                disabled={!session?.conferenceData}
+                disabledHint="Only a conference has more than two people on it"
+                onClick={() => setPanel('members')}
+              />
+              {scriptId ? (
+                <MoreRow
+                  icon="list"
+                  label="Call script"
+                  hint="The script for this campaign"
+                  onClick={() => setPanel('script')}
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Adding somebody. Rendered on the stage, not inside the titled
+              sub-panel below: adding a person to a live call is a primary act
+              and it needs to sit beside the call it is changing. */}
+          {panel === 'add-user' ? (
+            <AddParticipant
+              session={session}
+              onClose={() => setPanel(null)}
+              onDialAndJoin={(target, name) => {
+                /* The panel closes the moment the call is placed: a keypad left
+                   open under a ringing call pushed the merge off the screen. */
+                setPanel(null);
+                joinCalls.startAdd(target, name);
+              }}
+            />
+          ) : null}
+
+          {joinCalls.failed ? (
+            <p className="console-add-fail" style={{ display: 'flex', gap: 8 }}>
+              <span style={{ flex: 1 }}>{joinCalls.failed}</span>
+              <button type="button" className="thumb" onClick={joinCalls.clearFailed} aria-label="Dismiss">
+                <Ic n="x" size={13} />
+              </button>
+            </p>
+          ) : null}
+
+          {/* The overflow sheet. Rows rather than tiles, because each of these
+              needs a sentence saying what it does - they are the controls an
+              agent uses rarely and therefore does not remember. */}
+          {panel === 'more' ? (
+            <div className="card card-pad console-more-sheet">
+              <MoreRow
+                icon="rec"
+                label={session?.isRecording ? 'Stop recording' : 'Record this call'}
+                hint={
+                  session?.isRecording
+                    ? 'Recording. Press to stop.'
+                    : 'Start recording from this point on'
+                }
+                active={Boolean(session?.isRecording)}
+                disabled={!isCallConnected}
+                disabledHint="Available once the call connects"
+                onClick={() => session && dialpad.toggleRecordingCall(session.id)}
+              />
+              <MoreRow
+                icon="park"
+                label="Park the call"
+                hint="Puts the caller in a numbered slot so any colleague can pick them up"
+                disabled={!session || state !== 'active' || !socketEventsManager}
+                disabledHint="Available on a connected call"
+                onClick={() => {
+                  if (!session || !socketEventsManager) return;
+                  socketEventsManager.emit('park-call', {
+                    data: {
+                      type: 'park-call',
+                      sipCallId: getSessionSipCallId(session),
+                      conferenceOwner: String(user?.user_info?.extension || '').trim(),
+                    },
+                  });
+                  setPanel(null);
+                  toast.info(
+                    'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
+                  );
+                }}
+              />
+              <MoreRow
+                icon="mega"
+                label={session?.isSpeakerOn !== false ? 'Silence the other side' : 'Hear the other side'}
+                hint={
+                  session?.isSpeakerOn !== false
+                    ? 'You can hear them now. This stops their audio reaching you.'
+                    : 'Their audio is silenced. Press to hear them again.'
+                }
+                active={session?.isSpeakerOn === false}
+                disabled={!session}
+                disabledHint="Available on a connected call"
+                onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
+              />
+              <MoreRow
+                icon="merge"
+                label="Merge two calls"
+                hint="Joins your separate calls so everyone hears each other"
+                disabled={liveSessions.length < 2}
+                disabledHint="Needs a second call before there is anything to merge"
+                onClick={mergeNow}
               />
               <MoreRow
                 icon="users"
@@ -1576,8 +1714,8 @@ const StageColumn = ({
             ))}
           </div>
           <div style={{ fontSize: 11, color: 'var(--ink-4)' }}>
-            MOS and jitter need WebRTC stats piped through the SIP layer — not wired yet, so they
-            read <strong>n/a</strong> rather than showing a made-up score.
+            Live browser WebRTC measurements refresh every two seconds. MOS is an estimate from
+            delay, jitter and packet loss; it is labelled separately from switch-side call records.
           </div>
         </div>
       </div>

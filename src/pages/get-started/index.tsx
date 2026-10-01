@@ -11,6 +11,7 @@ import {
   getSignupStatus,
   getTaxesAndFeesQuiet,
   googleLogin,
+  resendSignupCredentials,
   retrySignupProvision,
   sendOtpForSignUPQuiet,
   signup,
@@ -63,6 +64,8 @@ import {
   addressProblems,
   buyNumberPayload,
   buyNumberProblems,
+  credentialsSentFromBuyResult,
+  signupResultPayload,
   clampSeats,
   companyNameHint,
   countdownLabel,
@@ -435,6 +438,12 @@ const GetStarted = () => {
   const [tax, setTax] = useState<any>(null);
   const [agreed, setAgreed] = useState(false);
   const [result, setResult] = useState<any>(saved?.result || null);
+  const [mainNumber, setMainNumber] = useState(() => String(saved?.mainNumber || ''));
+  /* null = not known yet (before buy). Only `true` means the email went out. */
+  const [credentialsSent, setCredentialsSent] = useState<boolean | null>(() =>
+    typeof saved?.credentialsSent === 'boolean' ? saved.credentialsSent : null,
+  );
+  const [credentialsResendError, setCredentialsResendError] = useState('');
   const [resumedNote, setResumedNote] = useState(saved ? 'Welcome back. Carrying on where you left off.' : '');
   /* Every step change clears the previous step's toasts, so an old error
      never sits on top of a new screen. */
@@ -551,11 +560,11 @@ const GetStarted = () => {
      never the code or a card. Cleared when the customer leaves for log in. */
   useEffect(() => {
     try {
-      sessionStorage.setItem(FLOW_STORAGE_KEY, serializeFlow({ step, path, form, planUuid: plan?.uuid || planUuid, cycle, seats, team, verifiedEmail, result, mainNumber: '' }));
+      sessionStorage.setItem(FLOW_STORAGE_KEY, serializeFlow({ step, path, form, planUuid: plan?.uuid || planUuid, cycle, seats, team, verifiedEmail, result, mainNumber, credentialsSent }));
     } catch {
       /* storage unavailable: the flow still works, it just cannot survive a reload */
     }
-  }, [step, path, form, planUuid, plan, cycle, seats, team, verifiedEmail, result]);
+  }, [step, path, form, planUuid, plan, cycle, seats, team, verifiedEmail, result, mainNumber, credentialsSent]);
 
   /* Cross-device draft: after OTP, push step/form to the server (debounced). */
   useEffect(() => {
@@ -732,15 +741,52 @@ const GetStarted = () => {
   const googleCredentialRef = useRef('');
   const { mutate: mutateGoogleLogin, isPending: googleChecking } = useMutation({
     mutationFn: googleLogin,
-    onSuccess: () => {
+    onSuccess: (response: any) => {
+      /* Same shapes verify-otp returns: unpaid resume, mid-funnel draft, or a
+         finished account (send them to sign-in). */
+      const { draftToken: nextToken, draft, incomplete } = readSignupDraftFromVerify(response);
+      if (incomplete) {
+        if (googleCredentialRef.current) setGoogleCredential(googleCredentialRef.current);
+        applyIncompleteResume(incomplete);
+        return;
+      }
+      if (draft) {
+        const result = response?.data?.result ?? response?.data?.data?.result ?? {};
+        const email = String(result?.email || form.email || '').trim();
+        const name = String(result?.name || '').trim();
+        if (googleCredentialRef.current) {
+          setGoogleCredential(googleCredentialRef.current);
+          setGoogleNote('Verified with Google — pick up where you left off.');
+        }
+        if (name) {
+          const [first, ...rest] = name.split(/\s+/).filter(Boolean);
+          setForm((f) => ({
+            ...f,
+            email: email || f.email,
+            first_name: f.first_name || first || '',
+            last_name: f.last_name || rest.join(' ') || '',
+          }));
+        }
+        applySignupDraft(draft, email, nextToken);
+        return;
+      }
       handleAlert({ text: 'That Google account already has a sign-in. Continue there.', type: 'success' });
       navigate('/');
     },
     onError: (error: any) => {
+      const incomplete = readIncompleteSignupPayload(error);
+      if (incomplete) {
+        if (googleCredentialRef.current) {
+          setGoogleCredential(googleCredentialRef.current);
+        }
+        applyIncompleteResume(incomplete);
+        return;
+      }
       const data = error?.response?.data;
       if (data?.code === 'SSO_NEW_USER') {
         const email = String(data?.email || '').trim();
         const name = String(data?.name || '').trim();
+        const nextDraftToken = String(data?.draft_token || '').trim();
         const [first, ...rest] = name.split(/\s+/).filter(Boolean);
         setForm((f) => ({
           ...f,
@@ -748,6 +794,12 @@ const GetStarted = () => {
           first_name: first || f.first_name,
           last_name: rest.join(' ') || f.last_name,
         }));
+        /* OTP verify always mints a draft token; Google must too or later
+           steps never PUT /signup/draft and resume has nothing to find. */
+        if (nextDraftToken) {
+          saveDraftToken(nextDraftToken);
+          setDraftToken(nextDraftToken);
+        }
         continueAfterIdentity({
           email,
           name,
@@ -1017,8 +1069,12 @@ const GetStarted = () => {
         setPolls((n) => n + 1);
       }
     },
-    enabled: step === 'creating' && Boolean(token) && provision === 'working' && !setupExpired,
-    refetchInterval: PROVISION_POLL_MS,
+    enabled:
+      Boolean(token) &&
+      !setupExpired &&
+      ((step === 'creating' && provision === 'working') ||
+        (step === 'done' && credentialsSent !== true)),
+    refetchInterval: step === 'creating' ? PROVISION_POLL_MS : false,
   });
   const { mutate: retry, isPending: retrying } = useMutation({
     mutationFn: () => retrySignupProvision(token),
@@ -1031,6 +1087,19 @@ const GetStarted = () => {
   useEffect(() => {
     if (step === 'creating' && Number(status?.numbers) > 0) setStep('done');
   }, [step, status?.numbers]);
+  /* Done screen: never claim email went out unless the server says so. */
+  useEffect(() => {
+    if (step !== 'done' || credentialsSent === true) return;
+    if (typeof (status as any)?.credentials_sent === 'boolean') {
+      setCredentialsSent(Boolean((status as any).credentials_sent));
+      return;
+    }
+    /* Buy already finished with no flag in memory (reload) — treat as not sent
+       so Resend is offered instead of a false "emailed" claim. */
+    if (credentialsSent === null && (mainNumber || Number(status?.numbers) > 0)) {
+      setCredentialsSent(false);
+    }
+  }, [step, status, credentialsSent, mainNumber]);
 
   /* --- step submits --- */
   /* The pop-up: one box, one check. The server is asked about the email on
@@ -1120,6 +1189,10 @@ const GetStarted = () => {
       handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
       return;
     }
+    if (!taxCalculationId) {
+      handleAlert({ text: 'Tax could not be worked out for this address. Check the company address and try again.', type: 'error' });
+      return;
+    }
     if (incompleteResume) {
       resumePayment({
         email: incompleteResume.email,
@@ -1149,6 +1222,10 @@ const GetStarted = () => {
       taxCalculationId = String((res?.data?.data?.result || res?.data?.data || {})?.tax_calculation_id || '');
     } catch (error: any) {
       handleAlert({ text: errorText(error, 'The plan could not be priced.'), type: 'error' });
+      return;
+    }
+    if (!taxCalculationId) {
+      handleAlert({ text: 'Tax could not be worked out for this address. Check the company address and try again.', type: 'error' });
       return;
     }
     createPaid({
@@ -1187,6 +1264,15 @@ const GetStarted = () => {
       handleAlert({ text: 'Tick the agreement first.', type: 'error' });
       return;
     }
+    const taxCalculationId = String(tax?.tax_calculation_id || '').trim();
+    if (!taxCalculationId) {
+      handleAlert({
+        text: 'Tax could not be worked out for this address yet. Check the company address, wait for the quote, then try again.',
+        type: 'error',
+      });
+      void refreshQuote();
+      return;
+    }
     if (path === 'trial') {
       submitTrial(card?.id);
       return;
@@ -1198,7 +1284,7 @@ const GetStarted = () => {
         company_uuid: incompleteResume.company_uuid,
         is_trial: 'N',
         licenses: seats,
-        tax_calculation_id: tax?.tax_calculation_id,
+        tax_calculation_id: taxCalculationId,
         payment: { payment_method_id: card?.id },
         device_id: getDeviceId(),
       });
@@ -1211,7 +1297,7 @@ const GetStarted = () => {
         seats,
         cycle,
         isTrial: false,
-        taxCalculationId: tax?.tax_calculation_id,
+        taxCalculationId,
         amount: tax?.total_amount || subtotal(plan, seats, cycle),
         paymentMethodId: card?.id,
         deviceId: getDeviceId(),
@@ -1233,7 +1319,6 @@ const GetStarted = () => {
   const [country, setCountry] = useState('');
   const [pickId, setPickId] = useState('');
   const [buyError, setBuyError] = useState('');
-  const [mainNumber, setMainNumber] = useState('');
   const [deadline, setDeadline] = useState(0);
   const [clock, setClock] = useState(Date.now());
 
@@ -1305,12 +1390,30 @@ const GetStarted = () => {
 
   const { mutate: buyNumber, isPending: buying } = useMutation({
     mutationFn: (payload: any) => buyVirtualDID(payload, auth),
-    onSuccess: () => {
+    onSuccess: (response: any) => {
+      const payload = signupResultPayload(response);
       setMainNumber(String(pick?.number || ''));
+      setCredentialsSent(credentialsSentFromBuyResult(payload));
+      setCredentialsResendError('');
       setStep('done');
     },
     onError: (error: any) => {
       if (!setupSessionEnded(error)) setBuyError(errorText(error, 'The number could not be added.'));
+    },
+  });
+  const { mutate: resendCredentials, isPending: resendingCredentials } = useMutation({
+    mutationFn: () => resendSignupCredentials(token),
+    onSuccess: (response: any) => {
+      const sent = credentialsSentFromBuyResult(signupResultPayload(response));
+      if (sent) {
+        setCredentialsSent(true);
+        setCredentialsResendError('');
+      } else {
+        setCredentialsResendError('We could not send your login details. Please try again.');
+      }
+    },
+    onError: (error: any) => {
+      setCredentialsResendError(errorText(error, 'We could not send your login details. Please try again.'));
     },
   });
   const submitNumber = () => {
@@ -1839,8 +1942,29 @@ const GetStarted = () => {
               <li className="done"><Ic n="check" size={12} /> Company workspace created</li>
               <li className="done"><Ic n="check" size={12} /> Main number active</li>
             </ul>
-            <p className="gs-sub">Your sign-in details were emailed to <strong>{form.email.trim()}</strong>. Use them to log in; you can change the password from your profile.</p>
+            {credentialsSent === true ? (
+              <p className="gs-sub">Your sign-in details were emailed to <strong>{form.email.trim()}</strong>. Use them to log in; you can change the password from your profile.</p>
+            ) : (
+              <>
+                <p className="gs-sub">Your main number is ready, but we could not email your sign-in details to <strong>{form.email.trim()}</strong>. Resend them, or use Forgot password on the login screen.</p>
+                {credentialsResendError ? <p className="gs-fault">{credentialsResendError}</p> : null}
+              </>
+            )}
             <div className="gs-actions">
+              {credentialsSent !== true ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={resendingCredentials || !token}
+                  aria-busy={resendingCredentials}
+                  onClick={() => {
+                    setCredentialsResendError('');
+                    resendCredentials();
+                  }}
+                >
+                  {resendingCredentials ? 'Sending…' : 'Resend login details'}
+                </button>
+              ) : null}
               <button type="button" className="btn primary" onClick={leaveForLogin}>Log in <Ic n="arrow-in" size={14} /></button>
             </div>
           </section>

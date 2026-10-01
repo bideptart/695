@@ -187,18 +187,29 @@ one "$PKG/apply-tenant-report-permission.sh" "$D" "routers/tenantRoute.js" \
     'const mcmShadow = { mode: "report" };' 'const mcmShadow = { mode: "enforce" };'
 
 # --------------------------------------------------------------------------
-# The hang-up pair. These run against live-bytes/20260921-1403, the bytes that
-# were actually running on 181 when this lane read them - another lane patched
-# both bundles at 14:03 on 21 Sep - and each one is CHAINED on its predecessor,
-# so the lifecycle exercises the stack the ORDER actually deploys.
-# The foreign-tree alteration has to break an anchor THIS edit reads.
+# The hang-up pair. Socket-api's half runs against live-bytes/20260921-1403,
+# the bytes that were actually running on 181 when this lane read them -
+# another lane patched both bundles at 14:03 on 21 Sep - and each one is
+# CHAINED on its predecessor, so the lifecycle exercises the stack the ORDER
+# actually deploys. The foreign-tree alteration has to break an anchor THIS
+# edit reads.
 L="20260921-1403"
+
+# esl-manager's half moved off that base on 23 Sep 2026, CA-Q6: e15 dropped
+# its removeCallToConf edit (section 7's confMemberControl already gates it)
+# and gained POSITIVE-CONTROL anchors that REFUSE unless section 7's gate is
+# on the bundle. The 21 Sep 14:03 bytes predate that gate, so e15 (and e17,
+# chained on it) can only be exercised for real against live-bytes/
+# 20260923-0856, a copy of 3b77824f70499e575aaccdf566b028fd (181, 23 Sep
+# 08:56:44, the codex/multileg-controls deploy). See
+# backend-patches/c1-guard-dist/edits/e15_esl_hangup_tenant.py.
+LESL="20260923-0856"
 
 one "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" \
     'static async ensureVerifiedUser(socket) {' 'static async ensureVerifiedPerson(socket) {' \
     "apply-socket-monitor-scope.sh"
 
-one "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" \
+one "$PKG/apply-esl-hangup-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     'static async hangupUuid(e){' 'static async hangupUuidRenamed(e){' \
     "apply-esl-monitor-reach.sh"
 
@@ -212,7 +223,7 @@ one "$PKG/apply-socket-callctl-identity.sh" "$L/socket-api/dist" "src/index.js" 
     'delete data.bLegUuid;' 'delete data.bLegUuidRenamed;' \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh"
 
-one "$PKG/apply-esl-callctl-tenant.sh" "$L/esl-manager/lib" "index.js" \
+one "$PKG/apply-esl-callctl-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     'static async seperateCall(e){' 'static async seperateCallRenamed(e){' \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh"
 
@@ -226,7 +237,17 @@ one "$PKG/apply-socket-transcript-identity.sh" "$L/socket-api/dist" "src/index.j
     'NatsController_1.NatsController.eslTranscriptEventsRenamed(data);' \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh"
 
-one "$PKG/apply-esl-transcript-tenant.sh" "$L/esl-manager/lib" "index.js" \
+# e19 is exercised as a full lifecycle again. CA-Q9, 23 Sep 2026, DECIDED:
+# e19's Row 9 (OLD_CONFMEM, "our tenant proof in front of the other lane's
+# member decision") is retired - the same rule CA-Q6 already applied to e15's
+# removeCallToConf edit - because section 7's own confMemberControl gate
+# genuinely refuses on today's bytes. e19 re-cut to prove that gate is present
+# (three positive-control anchors) instead of duplicating it, so it applies
+# cleanly on the SAME 20260923-0856 base e15/e17 already moved to. See the
+# board (CA-Q9) and the edit's own docstring.
+E19_APPLIED="yes"
+
+one "$PKG/apply-esl-transcript-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     'static async stopTrans(e){' 'static async stopTransRenamed(e){' \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
 
@@ -235,10 +256,17 @@ one "$PKG/apply-default-socket-internal-sender.sh" "$L/default-api/dist" "servic
     'const response = yield breakerRenamed.fire(config);' \
     ""
 
+# e31 (24 Sep 2026): the in-call audit hop. Inserted between e18 and e21 -
+# e21's own prereqs below now include it.
+one "$PKG/apply-socket-incall-audit.sh" "$L/socket-api/dist" "src/index.js" \
+    'NatsController_1.NatsController.eslPublishConfernceEvents(data);' \
+    'NatsController_1.NatsController.eslPublishConfernceEventsRenamed(data);' \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+
 one "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
     'req === null || req === void 0 ? void 0 : req.hostname;' \
     'req === null || req === void 0 ? void 0 : req.hostnameRenamed;' \
-    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh"
 
 # --------------------------------------------------------------------------
 # The internal-secret pair, two links further on again: e22 deletes the secret
@@ -255,7 +283,7 @@ one "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js
 # CONVERGE, because the literal is gone from both, so e23's pin is enforced
 # here exactly as it will be on 181.
 
-SOCKET_CHAIN="apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-internal-call-auth.sh"
+SOCKET_CHAIN="apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh apply-socket-internal-call-auth.sh"
 
 one "$PKG/apply-socket-internal-secret-source.sh" "$L/socket-api/dist" "src/index.js" \
     'dotenv_1.default.config();' 'dotenv_1.default.configRenamed();' \
@@ -337,17 +365,19 @@ chainpin() { # chainpin <script> <live-subdir> <target-rel> <prereq...>
     check "  CONTROL: the same tree on the pinned base is accepted" "0" "$?"
 }
 chainpin "$PKG/apply-socket-hangup-identity.sh" "$L/socket-api/dist" "src/index.js" "apply-socket-monitor-scope.sh"
-chainpin "$PKG/apply-esl-hangup-tenant.sh" "$L/esl-manager/lib" "index.js" "apply-esl-monitor-reach.sh"
+chainpin "$PKG/apply-esl-hangup-tenant.sh" "$LESL/esl-manager/lib" "index.js" "apply-esl-monitor-reach.sh"
 chainpin "$PKG/apply-socket-callctl-identity.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh"
-chainpin "$PKG/apply-esl-callctl-tenant.sh" "$L/esl-manager/lib" "index.js" \
+chainpin "$PKG/apply-esl-callctl-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh"
 chainpin "$PKG/apply-socket-transcript-identity.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh"
-chainpin "$PKG/apply-esl-transcript-tenant.sh" "$L/esl-manager/lib" "index.js" \
+chainpin "$PKG/apply-esl-transcript-tenant.sh" "$LESL/esl-manager/lib" "index.js" \
     "apply-esl-monitor-reach.sh apply-esl-hangup-tenant.sh apply-esl-callctl-tenant.sh"
-chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
+chainpin "$PKG/apply-socket-incall-audit.sh" "$L/socket-api/dist" "src/index.js" \
     "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh"
+chainpin "$PKG/apply-socket-internal-call-auth.sh" "$L/socket-api/dist" "src/index.js" \
+    "apply-socket-monitor-scope.sh apply-socket-hangup-identity.sh apply-socket-callctl-identity.sh apply-socket-transcript-identity.sh apply-socket-incall-audit.sh"
 # e23's pin is enforced on the replica because the trees converge at e22. e22's
 # own pin names the live bytes and is REPORTED here, not enforced, so it is not
 # chainpin-tested against the redacted replica - that would be testing the
@@ -472,10 +502,16 @@ note "  the transcript loop, the queue cache and the internal HTTP routes -"
 note "  asserted on the COMMANDS ISSUED, with a generative sweep over every"
 note "  payload key and six mutants that must be caught"
 note "==========================================================================="
-node "$HERE/verify-transcript-tenant.cjs" "$WORK" > "$LOGS/transcript.log" 2>&1
-TRC=$?
-sed 's/^/  /' "$LOGS/transcript.log"
-check "transcript / queue / internal-route checks all passed" "0" "$TRC"
+if [ "$E19_APPLIED" != "yes" ]; then
+    note "  FAIL: e19 was not applied above, so there is no patched bundle to run"
+    note "  these checks against."
+    FAIL=$((FAIL + 1))
+else
+    node "$HERE/verify-transcript-tenant.cjs" "$WORK" > "$LOGS/transcript.log" 2>&1
+    TRC=$?
+    sed 's/^/  /' "$LOGS/transcript.log"
+    check "transcript / queue / internal-route checks all passed" "0" "$TRC"
+fi
 
 note ""
 note "==========================================================================="

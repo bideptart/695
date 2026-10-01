@@ -796,22 +796,320 @@ failure to be in the write path, not the screen — the screen has been fine all
 
 ### C5 · Default, Lock and Required-value as three separate things
 
-**Problem.** They are conflated. And the lock leaks on two screens (§10.4).
+> **Expanded and corrected 24 September.** This section absorbed the file
+> `C5-SPECIFICATION-ADDENDUM-2026-09-24.md`, which existed only because this document was
+> briefly unwritable. **This is the governing specification for C5.**
 
-**Build.** Implement the three instructions of §3.2, **per feature**, with the cascade of §3.1.
-Include the lock-with-no-value case. Wire `settings/phone` and `settings/greetings` to
-`useCompanyPolicy` the way `settings/general` already does — a locked control must be **visible but
-not editable, and must say who locked it.** A greyed control with no explanation reads as broken.
+#### Why C5 moved to the front
 
-**Where.** `default-api` · company / office / user settings · `src/lib/company-policy.ts`.
+**A measurement on the live API box moved it, on 24 September:**
 
-**Test.** Pick one named feature. Three tests, three different results:
-1. A company **value with no lock** → a user can override it.
-2. A **lock with a value** → the user cannot override it.
-3. A **lock with no value** → each person is frozen on whatever they already hold, and two people
-   holding different values stay different.
+```
+  people on the platform                4,198
+  carrying a recording preference       4,176
+  DISTINCT SHAPES of that preference        4
+      byte-identical, incl. a shared embedded id   4,172
+      enabled = true                                   3
+      empty                                            1
+
+  CONTROL — voicemail PIN, a setting people genuinely change:  7 distinct shapes
+```
+
+4,172 people share one preference, identical down to an embedded identifier. **That is a template
+stamped at signup, not four thousand choices.** The control matters: the same method over a setting
+people really do change finds seven shapes, so it can see variation when variation exists.
+
+The stamped value reads `"value": "all"` with `"enabled": false` — **the company's intent and its
+negation in the same object.**
+
+##### What that does to a rule that is working correctly
+
+The precedence rule on this platform is:
+
+> *Applying a setting without locking it reaches only the people who never chose for themselves.*
+
+**That rule is correct. The owner settled it. Three tests protect it. It does not change.**
+
+But it assumes **a stored preference means somebody chose.** Stamp one on everybody and *nobody on
+the platform counts as "never chose"* — so a company asking to record every call correctly reaches
+**no one**. The rule behaves exactly as specified. The data underneath it is lying about consent.
+
+**So the ask is not "change precedence."** **Anyone proposing to change the precedence rule has
+misread this item.**
+
+---
+
+##### ⚠ CORRECTION, 24 September — "the company needs a lock" was WRONG
+
+**An earlier version of this addendum said a company has only ever had a default and needs a lock.
+That is false, I wrote it, and it would have funded the building of something that already exists.**
+
+Measured by me, across every tenant's `company_settings` row where `section='recording'` — and note
+this table is **one row per section**, not one blob, which is what my first query got wrong and why
+it returned zeros with an uninformative all-zero control:
+
+```
+  companies recording SOMETHING (automatic.enabled = true) : 15
+    of which recording EVERYTHING (…and value = "all")     : 13
+    the other 2 record incoming or outgoing only
+
+  Those 15, by their apply / locked flags:
+                              true  / true                3
+                              true  / false               2
+                              false / false               2
+                              false / true                1
+                              (absent) / (absent)         7      <-- neither key exists
+  CONTROL: an invented key inside the same object returns 0 on every row
+```
+
+**Always name the filter beside the count.** Say *"13 recording everything"* or *"15 recording
+something"* — never a bare number. Two sessions produced 13 and 15 today and **both were right**;
+they were answering different questions, and an afternoon went into noticing that.
+
+**`apply` and `locked` exist as separate stored keys.** The lock is not missing. **C5 adds no lock.**
+
+**What is actually wrong is worse, and it is the same disease one level up: three flags for one
+idea, read by different layers.**
+
+| Flag | Where it lives | Who reads it |
+|---|---|---|
+| `apply` | the stored company section | the resolvers |
+| `locked` | the stored company section | the resolvers |
+| `override` | the same stored object | **the website** — `src/lib/company-policy-fields.ts` maps `recording` to `recording.override` |
+
+So the screen an admin uses decides "locked" from **`override`**, while the stored setting also
+carries **`apply`** and **`locked`**. Three flags, overlapping meanings, different readers. That is
+the overloading this item exists to end — I had simply named the wrong instance of it.
+
+**And 7 of the 15 carry neither `apply` nor `locked` at all**, which is a second
+failure with a known cause: see the note on destructive saves below.
+
+##### The third flag is a trap that has not sprung — which is the argument for fixing it
+
+Measured across every tenant's recording section, my own query, control clean:
+
+```
+  apply and override AGREE      12
+  they DISAGREE                  0
+  no override key at all        19
+  override present, apply absent 0
+```
+
+**No company currently has the two disagreeing.** So the website reading `recording.override` while
+the resolvers read `apply` is a **real structural defect that has not yet bitten anyone** — the two
+are in step, by luck or by a writer that happens to keep them so.
+
+**That makes it more worth fixing, not less, and this table is why the item survives challenge.** A
+defect nobody has hit is easy to argue away as theoretical. The honest framing is: three stored
+flags for one idea, with different readers, currently agreeing. Nothing enforces that agreement.
+The first writer that touches one and not the other produces an admin screen that says *locked*
+over a setting the resolver treats as open — and by the time anyone notices, the recordings it was
+supposed to guarantee do not exist.
+
+**So the revised job of C5 is:** define what each of the four `apply`/`locked` states means, make one
+concept have one flag with one reader, and fix the three measured failures — **not** to add an
+instruction the system already has.
+
+---
+
+#### C5.0 · The remedy already exists in this codebase — copy it, do not invent it
+
+**Added 24 September, and it makes this build considerably smaller.** The behaviour C5 asks for is
+not hypothetical. **Two keys in the same settings blob already do it.**
+
+Distinct shapes per key across 4,178 people — my own query, control `zzqq_not_a_key` returning 0/0:
+
+```
+  STAMPED ON EVERYONE                     NOT STAMPED
+    group            4,176 carried / 1 shape        transcription        52 / 2
+    recording        4,176 / 4                      ai_call_monitoring   55 / 2
+    role             4,176 / 16                     profile_fields        1 / 1
+    display_number   4,176 / 13
+    voicemail_pin    4,177 / 7
+```
+
+**`transcription` and `ai_call_monitoring` are written only when somebody actually chooses, or a
+company rule applies.** Fifty-two people, against four thousand one hundred and seventy-six.
+
+**That is an existence proof inside our own system.** The precedence rule is not broken — *it works
+today, for transcription, for exactly the reason it fails for recording.* The difference is not the
+resolver, not the cascade and not the rule. **It is that one key is stamped at signup and the other
+is not.**
+
+So the specification does not have to design a mechanism. **It has to make `recording` behave the
+way `transcription` already behaves.** Anyone estimating this item should price it as "make one key
+match another key in the same object", not as a settings-engine rewrite.
+
+**And `group` is the cleanest exhibit of the defect** — 4,176 people, **one shape**. Not "hardly
+anybody changes it". *Nobody, ever.* If a reader doubts the template argument, that row settles it
+without rhetoric.
+
+**It also confirms C5.3 from the other side.** Transcription has no provenance marker and does not
+need one, **because it never writes a value nobody chose.** Absence carries the provenance. That is
+the "write nothing at signup" recommendation, already implemented, three keys away.
+
+---
+
+#### C5.1 · The three instructions, distinguished
+
+The present defect is **one flag carrying two meanings.** The first job of this build is to make
+sure that overloading is not reproduced under new names. Each instruction must answer *both* cases —
+the level below holding a stored value, and holding nothing:
+
+| Instruction | Person HAS a stored value | Person has NO stored value | May they change it afterwards? |
+|---|---|---|---|
+| **Default** (value, no lock) | **Their value wins.** The default never reaches them | The default applies | **Yes** |
+| **Lock only** (no value) | **They are frozen where they are** | Frozen on the inherited value — see the warning | **No** |
+| **Value + lock** | **The set value wins and overrides theirs** | The set value applies | **No** |
+| **Required value** (value + lock + no exceptions) | The set value wins | The set value applies | **No, and no exception list may be created** |
+
+**Lock and Required-value differ only in the last column, and that is the whole difference.** A lock
+freezes; a required value additionally forbids anyone writing an exception later. **Build them as
+two fields.** The moment they share a flag, this item has been reproduced under new names.
+
+##### The warning: "lock with no value, person with no value"
+
+Two defensible readings. **The build must choose one and write it down.**
+
+- **(a) Snapshot** — freeze on the effective value at the moment of locking. Later parent changes do
+  not move them.
+- **(b) Freeze the ability only** — and keep following the parent.
+
+**Recommendation: (a).** Under (b) a lock silently becomes "follow the parent", which is a *third*
+instruction wearing the lock's name — precisely the overloading this item exists to end. Whichever
+is chosen, **say it on the screen**; an admin cannot infer it.
+
+---
+
+#### C5.2 · The migration — 4,172 stamped rows
+
+They do not disappear when a lock is added. Three options were put to me. **This is not a choice
+between three migrations. Two of them fix recording; one fixes the class.**
+
+| Option | What it does | Verdict |
+|---|---|---|
+| **Leave them; the lock overrides** | Recording gets fixed | **No.** The lie persists. Every future "apply to those who never chose" reaches nobody, for every setting this system will ever govern |
+| **Clear them** | Recording gets fixed | **No.** Irreversible, and it destroys the 3 people who *did* choose unless they are excluded by hand. Afterwards nobody can tell whether someone genuinely chose "off" |
+| **Mark them as unchosen** — add provenance | The precedence rule can finally tell *chose* from *was stamped* | **Yes** |
+
+**The reasoning, which is stronger than "it is the tidiest of three".** The defect is not the
+values. **The defect is missing provenance.** A settings system that cannot distinguish *set by a
+person* from *stamped by a template* will regenerate this fault for **every setting it governs** —
+recording is simply where it surfaced first. Options 1 and 2 fix a symptom; option 3 fixes the
+mechanism.
+
+**And it can be targeted precisely, because the stamp has a fingerprint.** The 4,172 rows are
+byte-identical including a shared embedded identifier. Mark exactly those; leave anything that
+diverges alone — which automatically protects the 3 real choices without a hand-built exclusion list.
+
+**This is a production data change.** It needs the owner's approval, a dry run, and a proven reverse
+before it touches anything.
+
+##### The cause underneath, which is bigger than C5 and is boarded separately
+
+**7 of the 15 companies recording something carry no `apply` or `locked` key at all.** One of them is known to have
+had them and lost them, so this is a **destructive write, proven rather than inferred**: the company
+settings save issues `UPDATE … SET settings = :settings`, **replacing the document instead of
+merging it.** Any client posting a partial section silently destroys whatever it left out.
+
+**That is not a recording defect. It is any section, any flag, any company** — the same sentence
+this document uses about C5, now true one level further down. It is boarded above C5, because C5
+fixes a consequence and that fixes the cause of a class.
+
+**Consequence for this migration:** repairing flags is pointless while the save still overwrites.
+**Sequence the destructive-save fix first**, or the 4,172 marks and any repaired flags can be erased
+by the next partial save from any screen.
+
+---
+
+#### C5.3 · The signup default — or the fix regenerates behind you
+
+**If accounts keep being stamped, every account created after the migration recreates the defect.**
+Fix the emission in the same release as the migration, or the migration is a one-off tidy-up of a
+tap that is still running.
+
+**Recommendation: write nothing at signup**, exactly as `transcription` already does (C5.0). The
+cleanest representation of "this person has made no choice" is the absence of a value. If something
+genuinely depends on the key existing, write it **with explicit provenance marking it system-set** —
+never as a value indistinguishable from a choice.
+
+##### Where the stamp is written — verified, and it is NOT one call site
+
+I was told this lands in a single call site. **It does not, and the difference decides the build.**
+Read from the source on 215, `default-api`:
+
+| Caller | What it is |
+|---|---|
+| `src/controllers/UserController.ts:1648` | Creating a person — the expected one |
+| `src/controllers/DID/DidController.ts:91` | **The numbers controller.** Takes a `user` and a `userUuid` |
+| `src/controllers/DID/DidController.ts:1959` | **The numbers controller again** |
+
+All three call `CommonHelper.generateDefaultGeneralSetting` (defined at `CommonHelper.ts:1391`).
+
+**The function is one. The callers are three, and two of them are in the numbers path.** So a person
+who already exists can be **re-stamped when a number is touched** — which means a remedy applied
+only to user creation leaves a second tap running, and the migration of C5.2 would be silently
+undone for any person whose number is later reassigned.
+
+**Consequence for the build:** fix it in `generateDefaultGeneralSetting` itself, or fix all three
+callers deliberately and say why. **Do not fix `UserController` alone.**
+
+**Test.** Assign a number to a person who has genuinely chosen a recording setting. **Their choice
+survives.** *Control: a person carrying only a stamped value is still reachable by a company default
+afterwards — the assignment must not convert a stamp into a choice.*
+
+---
+
+#### C5.4 · Build, and the tests that close it
+
+**Build.** The three instructions, **per feature**, with the cascade — including the
+lock-with-no-value case. Wire `settings/phone` and `settings/greetings` to `useCompanyPolicy` the
+way `settings/general` already does. A locked control must be **visible but not editable, and must
+say who locked it**; a greyed control with no explanation reads as broken.
+
+**Where.** `default-api` · company / office / person settings · `src/lib/company-policy.ts`.
+
+**Tests — seven, each with its control.**
+
+| # | Test | Control |
+|---|---|---|
+| 1 | A company **value with no lock** is overridable by a person | — |
+| 2 | A **lock with a value** is not overridable | — |
+| 3 | A **lock with no value** freezes each person where they are | Two people holding different values stay different |
+| 4 | After the migration, a company default **reaches** a person carrying only a stamped value | It does **not** reach a person who genuinely chose |
+| 5 | A **required value** refuses the creation of an exception | A plain lock permits one |
+| 6 | A newly created account is reachable by a company default | A person who has genuinely set the value is still not reached |
+| 7 | The screen states which level supplied the effective value, and which level locked it | — |
 
 Say in your report which features you **verified** and which you **assumed**.
+
+---
+
+#### Sequencing and ownership
+
+- **Design and specification may proceed now.** None of it touches code.
+- **The build is ordered behind CA-B6b**, because both touch the same resolver, and building on a
+  file that is about to change is how collisions happen.
+- **This session owns the specification. The other Section 6 session owns the build.**
+- **If this specification and the code disagree, escalate it.** Neither side resolves it quietly.
+
+#### What is measured here, and what is not
+
+**Measured by me on 24 September, on the live API box, read-only:** the 4,198 / 4,176 / 4-shapes /
+4,172-identical counts and the voicemail-PIN control; the per-key table in C5.0 with its
+`zzqq_not_a_key` control; and the three call sites in C5.3, read from the `default-api` source on 215.
+
+**One relayed figure corrected:** the settings blob was described to me as carrying fourteen
+top-level keys. Measured, **the widest carries nine** and the narrowest one, across 4,178 people.
+Nothing in this document depended on the fourteen, but it was repeated in conversation and should
+not survive into anyone's estimate.
+
+**Not measured, and stated as a hypothesis with its own falsification:** that this stamped
+preference is what suppresses call recording. *If a meaningful number of calls armed for recording
+belong to people carrying the `enabled:false` template, that hypothesis is dead.* Three teams built
+outside-in models of the recording gap on 24 September and **all three were refuted** — the honest
+conclusion, shared across all three, is that nobody outside the switch code can see which branch it
+takes. **Do not let this specification be read as having settled that.** It has not.
 
 ---
 

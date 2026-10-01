@@ -257,6 +257,11 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   align-items: center;
   gap: 48px;
   width: 100%;
+  /* .gs-main centres its children, so a panel wider than the viewport hangs
+     off both edges and the left half can never be scrolled back into view.
+     Without this the panel's automatic minimum size (its min-content width,
+     which the fixed-width Google button drives) silently beats width: 100%. */
+  min-width: 0;
   max-width: 1080px;
   margin: 0 auto;
   background: var(--surface);
@@ -269,7 +274,13 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 .gs-eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); }
 .gs-welcome-left h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
 .gs-welcome-sub { margin: 0; max-width: 46ch; }
-.gs-oauth-wrap { margin-top: 6px; min-height: 44px; }
+/* Google renders its button itself, at a pixel width we hand it, so it cannot
+   shrink with the card. Clipping it here stops it forcing the panel wider than
+   the screen, and - because a clipped box has a min-content width of zero -
+   lets this wrapper report the width actually available, which is what the
+   measurement below feeds back to the button. Left uncontained the two ratchet
+   each other upwards and the button never comes back down after a resize. */
+.gs-oauth-wrap { margin-top: 6px; min-height: 44px; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
 .gs-oauth-status { margin: 6px 0 0; }
 .gs-email-link {
   align-self: flex-start;
@@ -348,7 +359,20 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
 
 @media (max-width: 860px) {
   .gs-welcome { flex-direction: column; padding: 32px 24px; gap: 32px; }
-  .gs-welcome-right { width: 100%; }
+  /* flex-basis sizes the main axis, so the 420px and 380px bases above stop
+     being column widths the moment the panel stacks and become column
+     heights - padding the card out with several hundred pixels of empty
+     space that has nothing in it. */
+  .gs-welcome-left, .gs-welcome-right { flex: 0 0 auto; }
+  /* The panel centres its children on the cross axis, which stacked means
+     horizontally: the copy ends up a narrow ribbon floating in the middle
+     with dead space either side. Full width matches the desktop layout,
+     where the copy starts at the panel's padding edge. */
+  .gs-welcome-left { align-self: stretch; }
+  /* The 260px floor keeps the illustration readable beside the copy; stacked
+     it has the full width and the floor only causes overflow on the
+     narrowest phones. */
+  .gs-welcome-right { width: 100%; min-width: 0; }
   .gs-hero-panel {
     min-height: 0;
     display: flex;
@@ -361,6 +385,14 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   /* Overlapping, rotated cards only read well with room to spare; below the
      fold split they stack instead, plain and static. */
   .gs-hero-dialer, .gs-hero-video { position: static; width: 190px; transform: none; }
+}
+/* Tablets and big phones in landscape: stacked, but with room to spare. One
+   illustration above the other makes a band taller than the viewport, so the
+   sign-up form is pushed off screen by artwork. Side by side it is a short
+   strip under the copy, which is what it is for. */
+@media (min-width: 561px) and (max-width: 860px) {
+  .gs-hero-panel { flex-direction: row; align-items: center; gap: 28px; padding: 32px 24px; }
+  .gs-hero-dialer, .gs-hero-video { width: 210px; }
 }
 @media (max-width: 480px) {
   .gs-main-welcome { padding: 40px 16px; }
@@ -482,3 +514,84 @@ html:has(.gs-page) body, html:has(.gs-page) #root { height: auto; min-height: 10
   cursor: pointer;
 }
 .gs-verified-change:hover { text-decoration: underline; }
+
+/* --- responsive hardening -----------------------------------------------
+   The breakpoints above shape the layout. This block covers the cases a
+   width breakpoint alone does not: a notched phone, a phone held sideways,
+   a 320px screen, and the on-screen keyboard. It is ordered last on purpose
+   so the small-screen values here win over the base rules they refine. */
+
+/* Nothing in a flex or grid cell may force the card wider than the screen.
+   Without this a long email, a wide select or the Stripe frame pushes the
+   whole page sideways, which on a phone means the Continue button sits off
+   the right edge with no way to reach it. */
+.gs-card, .gs-gate-card { min-width: 0; }
+.gs-grid2 > *, .gs-grid3 > *, .gs-actions > *, .gs-order > div > * { min-width: 0; }
+.gs-card h1, .gs-sub, .gs-fine, .gs-err, .gs-fault, .gs-note, .gs-ok, .gs-warn { overflow-wrap: break-word; }
+
+/* Anything tappable clears the 44px target Apple and Android both ask for.
+   The tiles were laid out for a mouse and several sat at 38-40px. */
+.gs-choice, .gs-pick, .gs-plan, .gs-number, .gs-page .btn { min-height: 44px; }
+@media (hover: none) {
+  .gs-gate-x { width: 38px; height: 38px; }
+  .gs-email-link { padding: 6px 0; }
+}
+
+/* The rail wraps instead of overflowing: the longest path is six steps, which
+   does not fit on one line at 320px even as bare dots. */
+@media (max-width: 560px) {
+  .gs-rail { flex-wrap: wrap; justify-content: center; row-gap: 6px; max-width: 100%; }
+}
+
+/* Notched phones, both orientations. The values repeat the ones from the
+   width breakpoints above so the inset is a floor, never a change of design. */
+@media (max-width: 720px) {
+  .gs-header {
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+}
+@media (max-width: 480px) {
+  .gs-header {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .gs-main { padding-bottom: max(32px, env(safe-area-inset-bottom)); }
+  .gs-loading { bottom: max(16px, env(safe-area-inset-bottom)); left: max(16px, env(safe-area-inset-left)); }
+
+  /* Safari zooms the page in when a focused field is under 16px, and it does
+     not zoom back out. Every field on this flow is a first impression. */
+  .gs-page input:not([type='checkbox']):not([type='radio']),
+  .gs-page select,
+  .gs-page textarea { font-size: 16px; }
+}
+@media (max-width: 560px) {
+  .gs-gate-card {
+    padding-top: max(56px, calc(env(safe-area-inset-top) + 44px));
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+}
+
+/* 320-360px: the two-up grids stop being two-up. Below this width a pair of
+   number tiles leaves roughly nine characters per tile, and the numbers are
+   the one thing on the screen that must stay readable. */
+@media (max-width: 360px) {
+  .gs-card { padding: 16px 12px 18px; }
+  .gs-picks, .gs-numbers { grid-template-columns: 1fr; }
+  .gs-welcome-left h1 { font-size: 23px; }
+  .gs-otp { font-size: 20px; letter-spacing: 0.18em; height: 50px; }
+  .gs-main-number { font-size: 19px; letter-spacing: 0; }
+  .gs-stepper input { width: 56px; }
+}
+
+/* A phone held sideways is about 360px tall. A sticky header and 56px of
+   padding leave almost nothing for the card, and a centred pop-up taller
+   than the viewport hides its own heading behind the top edge. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .gs-header { position: static; }
+  .gs-main { padding-top: 16px; padding-bottom: 24px; }
+  .gs-main-welcome { padding: 20px 16px; }
+  .gs-hero-panel { min-height: 0; }
+  .gs-gate { align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
+  .gs-gate-card { margin: 0 auto; }
+}

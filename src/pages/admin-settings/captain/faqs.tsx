@@ -1,19 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, Trash2, Plus, Search, HelpCircle, Bot } from 'lucide-react';
+import { Pencil, Trash2, Plus, Search, HelpCircle, Bot, MoreVertical, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
+import { handleAlert } from '@/lib/utils';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
 import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import Loader from '@/components/custom/loader';
 
 
 type Faq = {
@@ -21,11 +21,10 @@ type Faq = {
   assistant_id: string;
   question: string;
   answer: string;
-  status: 'draft' | 'approved';
   created_at: string;
 };
 
-const emptyForm = { question: '', answer: '', status: 'approved' as const };
+const emptyForm = { question: '', answer: '' };
 // The Documents page leaves this hint (per assistant) when a document is added,
 // so this page knows FAQs are being generated in the background and polls for
 // them instead of showing a stale "No FAQs yet" until a manual reload.
@@ -37,15 +36,11 @@ const textAreaClass =
 const CaptainFaqs = () => {
   const { assistants, selectedId, selectAssistant } = useSelectedAssistant();
   const [faqs, setFaqs] = useState<Faq[]>([]);
-  // captain-api sends 25 at a time plus a total; this page used to read
-  // neither, so everything past the 25th FAQ was unreachable.
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<{ question: string; answer: string; status: 'draft' | 'approved' }>(emptyForm);
+  const [form, setForm] = useState<{ question: string; answer: string }>(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -54,23 +49,27 @@ const CaptainFaqs = () => {
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ totalCount: 0, perPage: 25 });
 
   // `silent` re-fetches in place (used by the background-generation poll) without
-  // flashing the full-page loader or clearing an existing error.
-  const fetchFaqs = async (assistantId: string, searchTerm = '', pageNo = 1, opts?: { silent?: boolean }) => {
+  // flashing the full-page loader or clearing an existing error. Server-paginated,
+  // same as Chatwoot's Responses (FAQ) page — one page of results + a total count.
+  const fetchFaqs = async (assistantId: string, searchTerm = '', pageNum = 1, opts?: { silent?: boolean }) => {
     if (!assistantId) return;
     if (!opts?.silent) {
       setIsLoading(true);
       setError('');
     }
     try {
-      const params = new URLSearchParams({ assistant_id: assistantId, page: String(pageNo) });
+      const params = new URLSearchParams({ assistant_id: assistantId, page: String(pageNum) });
       if (searchTerm) params.set('search', searchTerm);
       const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs?${params.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load FAQs'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to load FAQs');
       setFaqs(json.data || []);
-      setTotalCount(json.meta?.total_count ?? (json.data || []).length);
+      setMeta({ totalCount: json.meta?.total_count ?? 0, perPage: json.meta?.per_page ?? 25 });
+      setPage(pageNum);
     } catch (err: any) {
       if (!opts?.silent) setError(err?.message || 'Failed to load FAQs');
     } finally {
@@ -83,15 +82,19 @@ const CaptainFaqs = () => {
       setIsLoading(false);
       return;
     }
-    const timer = setTimeout(() => fetchFaqs(selectedId, search, page), 300);
+    // A search or assistant change starts over from page 1.
+    const timer = setTimeout(() => fetchFaqs(selectedId, search, 1), 300);
     return () => clearTimeout(timer);
-  }, [search, selectedId, page]);
-
-  // A new search or a different assistant is a different list — page 2 of the
-  // old one would otherwise be requested against it.
-  useEffect(() => {
-    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, selectedId]);
+
+  const totalPages = Math.max(1, Math.ceil(meta.totalCount / meta.perPage));
+  const rangeStart = meta.totalCount === 0 ? 0 : (page - 1) * meta.perPage + 1;
+  const rangeEnd = Math.min(page * meta.perPage, meta.totalCount);
+  const goToPage = (p: number) => {
+    if (!selectedId || p < 1 || p > totalPages) return;
+    fetchFaqs(selectedId, search, p);
+  };
 
   // Poll for freshly-generated FAQs after a document was added on the Documents
   // page. Runs only while the hint is fresh and the list is still empty; stops
@@ -126,27 +129,21 @@ const CaptainFaqs = () => {
         }
         return;
       }
-      fetchFaqs(selectedId, search, page, { silent: true });
+      fetchFaqs(selectedId, search, 1, { silent: true });
     }, 5000);
     return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, faqs.length]);
-
-  /* What the modal opened with, captured the same moment `form` is set, so
-     Cancel can tell typing from a truly blank/unchanged form. */
-  const openedFormRef = useRef<typeof form>(emptyForm);
 
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
-    openedFormRef.current = emptyForm;
     setIsModalOpen(true);
   };
 
   const openEditModal = (faq: Faq) => {
     setEditingId(faq.id);
-    const nextForm = { question: faq.question, answer: faq.answer, status: faq.status };
-    setForm(nextForm);
-    openedFormRef.current = nextForm;
+    setForm({ question: faq.question, answer: faq.answer });
     setIsModalOpen(true);
   };
 
@@ -161,17 +158,18 @@ const CaptainFaqs = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(form),
         });
-        if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to update FAQ'));
+        if (!res.ok) throw new Error((await res.json())?.message || 'Failed to update FAQ');
       } else {
         const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...form, assistant_id: selectedId }),
         });
-        if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to create FAQ'));
+        if (!res.ok) throw new Error((await res.json())?.message || 'Failed to create FAQ');
       }
       setIsModalOpen(false);
-      fetchFaqs(selectedId, search, page);
+      // A new FAQ sorts first (created_at desc); an edit stays on this page.
+      fetchFaqs(selectedId, search, editingId ? page : 1);
     } catch (err: any) {
       setError(err?.message || 'Failed to save FAQ');
     } finally {
@@ -179,25 +177,19 @@ const CaptainFaqs = () => {
     }
   };
 
-  const { attemptClose: attemptCloseFaqModal, discardConfirmProps: faqDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: JSON.stringify(form) !== JSON.stringify(openedFormRef.current),
-      onClose: () => setIsModalOpen(false),
-      headerText: editingId ? 'Discard these changes?' : 'Discard this FAQ?',
-      message: editingId
-        ? "What you've changed hasn't been saved."
-        : "What you've entered hasn't been saved.",
-    });
-
   const handleDelete = async (id: string) => {
     setDeletingId(id);
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs/${id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) throw new Error('Failed to delete FAQ');
-      setFaqs((prev) => prev.filter((f) => f.id !== id));
-      setTotalCount((prev) => Math.max(0, prev - 1));
+      // Step back a page if that was the last item on it, otherwise reload
+      // the current page from the server so the count/pagination stay correct.
+      const pageToFetch = faqs.length === 1 && page > 1 ? page - 1 : page;
+      fetchFaqs(selectedId, search, pageToFetch);
     } catch (err: any) {
-      setError(err?.message || 'Failed to delete FAQ');
+      const message = err?.message || 'Failed to delete FAQ';
+      setError(message);
+      handleAlert({ type: 'error', text: message });
     } finally {
       setDeletingId(null);
     }
@@ -228,9 +220,10 @@ const CaptainFaqs = () => {
           captainFetch(`${CAPTAIN_API_BASE}/faqs/${id}`, { method: 'DELETE' }),
         ),
       );
-      setFaqs((prev) => prev.filter((f) => !selectedIds.has(f.id)));
-      setTotalCount((prev) => Math.max(0, prev - selectedIds.size));
+      const hasNoneLeft = faqs.length === selectedIds.size;
+      const pageToFetch = hasNoneLeft && page > 1 ? page - 1 : page;
       setSelectedIds(new Set());
+      fetchFaqs(selectedId, search, pageToFetch);
     } catch (err: any) {
       setError(err?.message || 'Failed to delete FAQs');
     } finally {
@@ -243,10 +236,15 @@ const CaptainFaqs = () => {
       <div className="flex h-full w-full flex-col gap-5 p-6">
         <div className="flex items-center justify-between gap-3">
           <AssistantSwitcher assistants={assistants} selectedId={selectedId} onSelect={selectAssistant} pageTitle="FAQs" />
-          <Button type="button" variant="primary" disabled>
-            <Plus className="size-4" />
-            Add FAQ
-          </Button>
+          <button
+            type="button"
+            disabled
+            className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+          >
+            <Plus className="size-4 stroke-[2.5]" />
+            <span>Add FAQ</span>
+          </button>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-gray-200 bg-white p-8 text-center dark:border-gray-700 dark:bg-gray-800">
           <Bot className="size-10 text-gray-300 dark:text-muted-foreground" />
@@ -256,10 +254,11 @@ const CaptainFaqs = () => {
           </p>
           <Link
             to="/admin-settings/captain/assistants"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            className="btn primary inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
+            style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
           >
-            <Plus className="size-3.5" />
-            Create Assistant
+            <Plus className="size-4 stroke-[2.5]" />
+            <span>Create Assistant</span>
           </Link>
         </div>
       </div>
@@ -270,10 +269,16 @@ const CaptainFaqs = () => {
     <div className="flex h-full w-full flex-col gap-5 p-6">
       <div className="flex items-center justify-between gap-3">
         <AssistantSwitcher assistants={assistants} selectedId={selectedId} onSelect={selectAssistant} pageTitle="FAQs" />
-        <Button type="button" variant="primary" onClick={openCreateModal} disabled={!selectedId}>
-          <Plus className="size-4" />
-          Add FAQ
-        </Button>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          disabled={!selectedId}
+          className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Add FAQ</span>
+        </button>
       </div>
 
       <div className="relative w-full max-w-sm">
@@ -306,7 +311,7 @@ const CaptainFaqs = () => {
 
       <div className="flex-1 overflow-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         {isLoading ? (
-          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400"><Loader variant="blue" size="sm" /></div>
         ) : faqs.length === 0 ? (
           <div className="flex h-40 flex-col items-center justify-center gap-2 text-center">
             <HelpCircle className="size-6 text-gray-300 dark:text-gray-600" />
@@ -333,36 +338,29 @@ const CaptainFaqs = () => {
                     />
                   </div>
                   <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <div className="text-sm font-semibold text-gray-950 dark:text-gray-100">{faq.question}</div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          faq.status === 'approved'
-                            ? 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300'
-                            : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/50 dark:text-yellow-300'
-                        }`}
-                      >
-                        {faq.status}
-                      </span>
-                    </div>
+                    <div className="text-sm font-semibold text-gray-950 dark:text-gray-100">{faq.question}</div>
                     <div className="mt-1 text-sm text-gray-600 dark:text-gray-300">{faq.answer}</div>
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => openEditModal(faq)}>
-                    <Pencil className="size-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructiveOutline"
-                    size="sm"
-                    disabled={deletingId === faq.id}
-                    onClick={() => setPendingDeleteId(faq.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                    {deletingId === faq.id ? 'Deleting...' : 'Delete'}
-                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      disabled={deletingId === faq.id}
+                      className="flex size-7 items-center justify-center rounded-md text-gray-400 outline-none hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                    >
+                      <MoreVertical className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="dark:border-gray-700 dark:bg-gray-800">
+                      <DropdownMenuItem onClick={() => openEditModal(faq)} className="dark:text-gray-200 dark:focus:bg-gray-700">
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onClick={() => setPendingDeleteId(faq.id)}>
+                        <Trash2 className="size-3.5" />
+                        {deletingId === faq.id ? 'Deleting...' : 'Delete'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </div>
             ))}
@@ -370,17 +368,36 @@ const CaptainFaqs = () => {
         )}
       </div>
 
-      {!isLoading && (
-        <CaptainListPager
-          page={page}
-          perPage={CAPTAIN_PAGE_SIZE}
-          totalCount={totalCount}
-          onPageChange={setPage}
-          itemLabel="FAQ"
-        />
+      {!isLoading && faqs.length > 0 && (
+        <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+          <span>
+            Showing {rangeStart} – {rangeEnd} of {meta.totalCount} item{meta.totalCount === 1 ? '' : 's'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-gray-700 disabled:opacity-40"
+              disabled={page <= 1}
+              onClick={() => goToPage(page - 1)}
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <span>
+              {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              className="flex size-7 items-center justify-center rounded-md border border-gray-200 dark:border-gray-700 disabled:opacity-40"
+              disabled={page >= totalPages}
+              onClick={() => goToPage(page + 1)}
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
       )}
 
-      <Dialog open={isModalOpen} onOpenChange={(open) => (open ? setIsModalOpen(true) : attemptCloseFaqModal())}>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="w-full max-w-lg rounded-2xl p-6">
           <DialogTitle className="text-base font-bold text-gray-950 dark:text-gray-100">
             {editingId ? 'Edit FAQ' : 'Add FAQ'}
@@ -408,29 +425,10 @@ const CaptainFaqs = () => {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label>Status</Label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as 'draft' | 'approved' }))}
-                className="min-h-10 rounded-xl border border-gray-300 dark:border-border bg-white dark:bg-card px-3 text-sm text-gray-700 dark:text-foreground shadow-sm outline-none transition-all hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10"
-              >
-                <option value="approved">Approved</option>
-                <option value="draft">Draft</option>
-              </select>
-              {/* A brand-new FAQ defaults to Approved, which this assistant
-                  can use with customers the moment it's saved - said here so
-                  that is a choice, not a surprise. */}
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {form.status === 'approved'
-                  ? 'Approved: the assistant can use this with customers right away.'
-                  : 'Draft: hidden from the assistant until you approve it.'}
-              </p>
-            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={attemptCloseFaqModal}>
+            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -438,6 +436,7 @@ const CaptainFaqs = () => {
               variant="primary"
               disabled={isSaving || !form.question.trim() || !form.answer.trim()}
               onClick={handleSave}
+              className="bg-blue-600 hover:bg-blue-500 text-white cursor-pointer active:scale-[0.98]"
             >
               {isSaving ? 'Saving...' : 'Save'}
             </Button>
@@ -459,8 +458,6 @@ const CaptainFaqs = () => {
         itemLabel="FAQ"
         onConfirm={() => handleDelete(pendingDeleteId!)}
       />
-
-      <AlertConfirm {...faqDiscardConfirmProps} />
     </div>
   );
 };

@@ -411,7 +411,9 @@ is('rubbish settings lock nothing',
  */
 
 const all = readAllPolicyInstructions(COMPANY);
-is('every governed field gets an answer', Object.keys(all).length, 8);
+// CA-B6 added five more POLICY_FIELDS rows (barge_announce and friends), so
+// RULE_FIELDS grew from 8 to 13. This count is meant to move with the registry.
+is('every governed field gets an answer', Object.keys(all).length, 13);
 ok('every answer carries both flags and the value state',
   Object.keys(all).every((field) =>
     typeof all[field].apply === 'boolean' &&

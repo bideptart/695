@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, SendHorizontal, Mic, Loader2 } from 'lucide-react';
+import MicRecorder from 'mic-recorder-to-mp3';
+import { handleAlert } from '@/lib/utils';
 
 interface AudioRecorderProps {
   onCancel: () => void;
@@ -7,6 +9,33 @@ interface AudioRecorderProps {
   isLoading?: boolean;
 }
 
+/**
+ * BUG FIX (2026-09-15): this used to build the outbound file with
+ * `new Blob(chunks, { type: 'audio/mp3' })` straight from the raw
+ * MediaRecorder output — but MediaRecorder never actually encodes mp3
+ * (Chrome/Firefox produce audio/webm;codecs=opus; Safari produces
+ * audio/mp4), so that file was webm/opus bytes wearing a false
+ * "audio/mp3" label and a ".mp3" extension. Meta's Instagram Send API
+ * validates/decodes the attachment it's given (documented supported
+ * audio formats: aac, m4a, wav, mp4 — webm isn't one of them), so every
+ * outbound voice message to Instagram silently failed to send. Facebook
+ * Messenger's API is apparently more lenient about this, which is why
+ * the same bug wasn't noticed there.
+ *
+ * Fixed by switching to `mic-recorder-to-mp3` (already a project
+ * dependency — see src/pages/greetings/recorder/index.tsx for the
+ * existing usage this mirrors), which encodes genuine MP3 via a bundled
+ * LAME encoder rather than just relabeling whatever the browser's
+ * MediaRecorder happens to produce. `MicRecorder#start()` resolves with
+ * the raw MediaStream, which is reused here to drive the existing
+ * waveform/volume visualization exactly as before — no second
+ * getUserMedia() call needed. One minor behavior change: the previous
+ * getUserMedia call passed explicit echoCancellation/noiseSuppression/
+ * autoGainControl constraints; MicRecorder's own start() doesn't expose
+ * passing those through, so they're no longer requested. Not worth a
+ * bigger workaround for — the mp3-vs-webm mismatch was the actual
+ * send-failure bug, this is a best-effort browser hint either way.
+ */
 const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderProps) => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
@@ -15,8 +44,7 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
   const [permissionGranted, setPermissionGranted] = useState(false);
   const rippleIdRef = useRef(0);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const micRecorderRef = useRef<MicRecorder | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -43,9 +71,11 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
+    // MicRecorder#stop() is safe to call more than once (each internal
+    // step is itself guarded/idempotent — see the ambient type's header
+    // comment / node_modules/mic-recorder-to-mp3/dist/index.js) so this
+    // doesn't need a state check the way the old raw MediaRecorder did.
+    micRecorderRef.current?.stop();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
     }
@@ -56,27 +86,14 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
 
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      const recorder = new MicRecorder({ bitRate: 128 });
+      micRecorderRef.current = recorder;
+      // Resolves with the same MediaStream MicRecorder feeds into its own
+      // LAME encoder internally — reused below to drive the waveform
+      // visualization instead of requesting a second, separate stream.
+      const stream = await recorder.start();
       streamRef.current = stream;
       setPermissionGranted(true);
-
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
-      audioChunksRef.current = [];
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      mediaRecorder.start();
       setIsRecording(true);
 
       const audioContext = new AudioContext();
@@ -93,8 +110,13 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
       }, 1000);
 
       visualize();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error accessing microphone:', error);
+      const message =
+        error?.name === 'NotAllowedError'
+          ? 'Microphone permission denied. Please allow access to record audio.'
+          : 'Unable to access microphone. Please try again.';
+      handleAlert({ type: 'error', text: message });
       onCancel();
     }
   };
@@ -167,20 +189,34 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
   const handleSend = () => {
     setIsRecording(false);
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/mp3' });
-        const audioFile = new File([audioBlob], `voice-message-${Date.now()}.mp3`, {
-          type: 'audio/mp3',
+    const recorder = micRecorderRef.current;
+    if (!recorder) {
+      cleanup();
+      onCancel();
+      return;
+    }
+
+    // .stop() tears down the mic/AudioContext MicRecorder used for
+    // encoding; .getMp3() then flushes the LAME encoder and resolves
+    // with genuinely mp3-encoded bytes (see the component header
+    // comment for why this replaced the old raw-MediaRecorder-Blob
+    // approach).
+    recorder
+      .stop()
+      .getMp3()
+      .then(([, blob]) => {
+        const audioFile = new File([blob], `voice-message-${Date.now()}.mp3`, {
+          type: blob.type,
+          lastModified: Date.now(),
         });
         cleanup();
         onSend(audioFile);
-      };
-      mediaRecorderRef.current.stop();
-    } else {
-      cleanup();
-      onCancel();
-    }
+      })
+      .catch((error) => {
+        console.error('Error encoding voice message to mp3:', error);
+        cleanup();
+        onCancel();
+      });
   };
 
   const formatTime = (seconds: number) => {
@@ -191,8 +227,8 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
 
   if (!permissionGranted) {
     return (
-      <div className="w-full h-14   bg-white flex items-center justify-center">
-        <div className="text-gray-500 text-xs">Requesting microphone access...</div>
+      <div className="w-full h-14   bg-white dark:bg-card flex items-center justify-center">
+        <div className="text-gray-500 dark:text-muted-foreground text-xs">Requesting microphone access...</div>
       </div>
     );
   }
@@ -215,7 +251,7 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
           <div
             className={`w-2 h-2 rounded-full bg-red-500 shrink-0 ${isRecording ? 'animate-pulse' : ''}`}
           />
-          <div className="text-sm font-semibold text-gray-800 whitespace-nowrap font-mono min-w-[4rem] text-right">
+          <div className="text-sm font-semibold text-gray-800 dark:text-foreground whitespace-nowrap font-mono min-w-[4rem] text-right">
             {formatTime(recordingTime)}
           </div>
           {recordingTime >= 270 && (
@@ -236,14 +272,13 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
               />
             ))}
             <div
-              className={`relative z-10 flex items-center justify-center w-12 h-12 min-h-12 min-w-12 rounded-full transition-all duration-200 ${
-                volumeLevel > 0.015 ? 'bg-red-500 ' : 'bg-gray-300 scale-100'
-              }`}
+              className={`relative z-10 flex items-center justify-center w-12 h-12 min-h-12 min-w-12 rounded-full transition-all duration-200 ${volumeLevel > 0.015 ? 'bg-red-500 ' : 'bg-gray-300 scale-100'
+                }`}
             >
               <Mic
                 width={20}
                 height={20}
-                className={volumeLevel > 0.015 ? 'text-white' : 'text-gray-600'}
+                className={volumeLevel > 0.015 ? 'text-white' : 'text-gray-600 dark:text-muted-foreground'}
               />
             </div>
           </div>
@@ -255,7 +290,7 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
             type="button"
             onClick={handleCancel}
             disabled={isLoading}
-            className="flex items-center justify-center w-7 h-7 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-full transition-colors disabled:opacity-50"
+            className="flex items-center justify-center w-7 h-7 bg-gray-200 dark:bg-muted hover:bg-gray-300 dark:hover:bg-muted text-gray-700 dark:text-foreground rounded-full transition-colors disabled:opacity-50"
           >
             <X width={14} height={14} />
           </button>
@@ -263,7 +298,7 @@ const AudioRecorder = ({ onCancel, onSend, isLoading = false }: AudioRecorderPro
             type="button"
             onClick={handleSend}
             disabled={isLoading}
-            className="flex items-center justify-center w-7 h-7 bg-primary hover:opacity-90 text-white rounded-full transition-colors disabled:opacity-50"
+            className="flex items-center justify-center w-7 h-7 bg-primary hover:opacity-90 text-primary-foreground rounded-full transition-colors disabled:opacity-50"
           >
             {isLoading ? (
               <Loader2 width={12} height={12} className="animate-spin" />

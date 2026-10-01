@@ -13,10 +13,15 @@ import {
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
+import { toCountryCode } from '@/lib/home-country';
+import { toE164DialTarget } from '@/lib/outgoing-dial-number';
+import type { CountryCode } from 'libphonenumber-js/max';
 import { INCOMING_UNANSWERED_EVENT } from '@/lib/agent-duty';
 import { conferenceMatchesSession } from '@/lib/conference-association';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
+import { decideRingRefresh } from '@/lib/ring-contact-refresh';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
@@ -32,9 +37,15 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { Mic, Video } from 'lucide-react';
+import { Mic } from 'lucide-react';
 import { getHeaderFirstValue } from '@/components/dialpad/session-display';
 import { toNullableString } from '@/components/notes';
+import {
+  microphoneConstraint,
+  readWebRtcAudioDevicePreferences,
+  setAudioOutputDevice,
+  WEBRTC_AUDIO_DEVICE_EVENT,
+} from '@/lib/webrtc-audio-devices';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -230,6 +241,8 @@ export type DialpadSession = {
      collapsed into a single "Call Failed" before these were recorded. */
   sipStatusCode?: number;
   sipReasonPhrase?: string;
+  // The Reason header's text on its own, since sipReasonPhrase prefers the response phrase.
+  sipReasonHeaderText?: string;
   /* Set when the failure arrived on a Reason header rather than a response. */
   q850Cause?: number;
   q850Protocol?: string;
@@ -324,6 +337,8 @@ interface DialpadContextType {
   ensureSessionContactInfo: (session: DialpadSession | null) => Promise<any | null>;
   refreshSessionContactInfo: (sessionId: string, contactInfo: any) => void;
   updateConferenceDataBySipCallIds: (conferenceData: any) => void;
+  // The calls a merge was just sent for, so the switch's first update can find them.
+  expectConference: (sessionIds: string[]) => void;
   toggleRecordingCall: (sessionId: string) => void;
   sendDtmf: (sessionId: string, tone: string) => void;
   patchSessionAiInfo: (sessionId: string, aiInfo: DialpadSessionAiInfo | null) => void;
@@ -331,6 +346,7 @@ interface DialpadContextType {
   patchSession: (sessionId: string, patch: Partial<DialpadSession>) => void;
   dialpadAiSocket: any | null;
   requestDialpadAiSocketAuth: (token: string) => void;
+  getSessionPeerConnection: (sessionId: string) => RTCPeerConnection | null;
 }
 
 const EMPTY_FN = () => void 0;
@@ -393,31 +409,22 @@ export const DialpadContext = createContext<DialpadContextType>({
   ensureSessionContactInfo: EMPTY_NULL_ASYNC_FN,
   refreshSessionContactInfo: EMPTY_FN,
   updateConferenceDataBySipCallIds: EMPTY_FN,
+  expectConference: EMPTY_FN,
   toggleRecordingCall: EMPTY_FN,
   sendDtmf: EMPTY_FN,
   patchSessionAiInfo: EMPTY_FN,
   patchSession: EMPTY_FN,
   dialpadAiSocket: null,
   requestDialpadAiSocketAuth: EMPTY_FN,
+  getSessionPeerConnection: EMPTY_NULL_FN,
 });
 
 const normalizeDialTarget = (target: string) => target?.replace(/\s+/g, '')?.trim();
-const normalizeOutgoingDialTarget = (target: string) => {
-  const normalizedTarget = normalizeDialTarget(target);
-  if (!normalizedTarget) return normalizedTarget;
-
-  const isSipUri = normalizedTarget.toLowerCase().startsWith('sip:');
-  const isFeatureCode = normalizedTarget.startsWith('*') || normalizedTarget.startsWith('#');
-  const isDigitsOnly = /^\d+$/.test(normalizedTarget);
-  const shouldPrependPlus =
-    normalizedTarget.length > 4 &&
-    !normalizedTarget.startsWith('+') &&
-    !isSipUri &&
-    !isFeatureCode &&
-    isDigitsOnly;
-
-  return shouldPrependPlus ? `+${normalizedTarget}` : normalizedTarget;
-};
+/* The switch is handed a fully qualified number, so a national one is read in
+   the account's own country first. See lib/outgoing-dial-number.ts for why a
+   bare "+" prepend sent US and Indian calls to Switzerland and Iran. */
+const normalizeOutgoingDialTarget = (target: string, homeCountry?: CountryCode | null) =>
+  toE164DialTarget(normalizeDialTarget(target), homeCountry);
 const SELF_CALL_ERROR_MESSAGE = 'You cannot call yourself';
 const DUPLICATE_CALL_ERROR_MESSAGE = 'Call already running for this number or extension';
 const STRICT_SWITCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -455,7 +462,7 @@ const normalizeSelfCallTarget = (target?: string) => {
   const targetUserPart = normalizedTarget.replace(/^sip:/i, '').split('@')[0];
   return targetUserPart.replace(/_web$/i, '');
 };
-const getDialTargetVariants = (target?: string): string[] => {
+const getDialTargetVariants = (target?: string, homeCountry?: CountryCode | null): string[] => {
   const normalizedTarget = normalizeDialTarget(target || '');
   if (!normalizedTarget) return [];
 
@@ -467,18 +474,21 @@ const getDialTargetVariants = (target?: string): string[] => {
   };
 
   pushVariant(normalizedTarget);
-  pushVariant(normalizeOutgoingDialTarget(normalizedTarget));
+  pushVariant(normalizeOutgoingDialTarget(normalizedTarget, homeCountry));
 
   const selfTarget = normalizeSelfCallTarget(normalizedTarget);
   pushVariant(selfTarget);
-  pushVariant(normalizeOutgoingDialTarget(selfTarget));
+  pushVariant(normalizeOutgoingDialTarget(selfTarget, homeCountry));
 
   return Array.from(variants);
 };
-const getContactInfoLookupKeysForTarget = (target?: string): string[] => {
+const getContactInfoLookupKeysForTarget = (
+  target?: string,
+  homeCountry?: CountryCode | null,
+): string[] => {
   const lookupValues = new Set<string>();
 
-  getDialTargetVariants(target).forEach((variant) => {
+  getDialTargetVariants(target, homeCountry).forEach((variant) => {
     const normalizedVariant = normalizeDialTarget(variant);
     if (!normalizedVariant) return;
 
@@ -528,22 +538,11 @@ const DIALPAD_MANDATORY_PERMISSION_PROMPTS: DialpadMandatoryPermissionPrompt[] =
     constraints: { audio: true, video: false },
     prePromptTitle: 'Microphone Access Required',
     prePromptMessage:
-      'Microphone permission is mandatory for audio and video calls. Please click "Allow" in the next browser popup.',
+      'Microphone permission is required for phone calls. Please click "Allow" in the next browser popup.',
     allowActionLabel: 'Allow Microphone',
     blockedTitle: 'Microphone Access Blocked',
     blockedMessage:
-      'Microphone permission is mandatory for audio and video calls. Please allow microphone access from browser site settings and reload the page.',
-  },
-  {
-    permissionName: 'camera',
-    constraints: { audio: false, video: true },
-    prePromptTitle: 'Camera Access Required',
-    prePromptMessage:
-      'Camera permission is mandatory for video calls. Please click "Allow" in the next browser popup.',
-    allowActionLabel: 'Allow Camera',
-    blockedTitle: 'Camera Access Blocked',
-    blockedMessage:
-      'Camera permission is mandatory for video calls. Please allow camera access from browser site settings and reload the page.',
+      'Microphone permission is required for phone calls. Please allow microphone access from browser site settings and reload the page.',
   },
 ];
 
@@ -790,7 +789,7 @@ const parseRemoteMetaDataHeader = (request: any): SessionRemoteMetaData => {
   return {};
 };
 
-const buildPcConfig = (credentials: SipCredentials) => {
+export const buildWebRtcPeerConfiguration = (credentials: SipCredentials): RTCConfiguration => {
   const { stun_url, turn_url, turn_urls, turn_username, turn_password } = credentials;
   const stunUrl = stun_url || DEFAULT_STUN_URL;
   const turnUsername = turn_username || '';
@@ -953,6 +952,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const speakerStateRef = useRef<Record<string, boolean>>({});
   const answeredSessionIdsRef = useRef<Set<string>>(new Set());
   const incomingRingtoneRef = useRef<HTMLAudioElement | null>(null);
+  const selectedAudioInputRef = useRef(readWebRtcAudioDevicePreferences().inputId);
   const incomingRingingSessionIdsRef = useRef<Set<string>>(new Set());
   const speakFirstTransferRef = useRef<SpeakFirstTransferState | null>(null);
   const serverHangupRequestedRef = useRef<Set<string>>(new Set());
@@ -970,6 +970,19 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const aiConnectAuthHandlerRef = useRef<(() => void) | null>(null);
   const aiLastAuthMetaRef = useRef<{ token: string; socketId: string; at: number } | null>(null);
   const { user, loader } = useUser();
+
+  /* The account's own country, used to read a number dialled the national way.
+     Same field the caller-ID flag and the toll-fraud gates already read. */
+  const homeCountry = useMemo(
+    () => toCountryCode(user?.countryInfo?.alpha2code),
+    [user?.countryInfo?.alpha2code],
+  );
+  /* Read at call time, not closure time: the callbacks below are memoised with
+     empty dependency lists, and the country is null until the user loads. */
+  const homeCountryRef = useRef<CountryCode | null>(null);
+  useEffect(() => {
+    homeCountryRef.current = homeCountry;
+  }, [homeCountry]);
 
   const clearCampaignClearingTimer = useCallback((resetSeconds = true) => {
     if (campaignClearingIntervalRef.current) {
@@ -1017,55 +1030,60 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
    * touched, and the resend is skipped while a call is up, because the status
    * it carries (Available / Waiting) is not true of an agent mid-call; the
    * change is remembered and sent when the line is clear.
+   *
+   * The decision itself lives in lib/ring-contact-refresh.ts, as a pure
+   * function - see its header for the 30 Sep bug this fixes (a fresh mount's
+   * empty ref was read as "the server already agrees", which is exactly the
+   * one case that cannot be known, and left every reload of an
+   * already-joined tab silently stuck on the dead pre-reload contact).
    */
   const joinedRingContactRef = useRef<string>('');
   const pendingRingRefreshRef = useRef(false);
   useEffect(() => {
-    const campaignId = String(joinedCampaignId || '').trim();
-    if (!campaignId) {
-      joinedRingContactRef.current = '';
-      pendingRingRefreshRef.current = false;
-      return;
-    }
-    /* Only the server-dialled modes are rung through the campaign queue; a
-       preview agent dials from this tab and has no stored ring target. */
-    if (!isServerDialed(activeCampaign?.dialMethod)) return;
-    if (!isRegistered || !sipContact) return;
-
-    if (!joinedRingContactRef.current) {
-      /* First sight of the contact for this join: it is what the join sent. */
-      joinedRingContactRef.current = sipContact;
-      return;
-    }
-    if (sameSipContact(joinedRingContactRef.current, sipContact)) {
-      if (!pendingRingRefreshRef.current) return;
-    }
-
     const hasLiveCall = Object.values(sessions || {}).some(
       (session: any) =>
         Boolean(session?.status) &&
         !['ended', 'failed'].includes(String(session.status).toLowerCase()),
     );
-    if (hasLiveCall) {
+    const decision = decideRingRefresh({
+      campaignId: String(joinedCampaignId || '').trim(),
+      isServerDialledCampaign: isServerDialed(activeCampaign?.dialMethod),
+      isRegistered,
+      sipContact: String(sipContact || ''),
+      rememberedContact: joinedRingContactRef.current,
+      pendingRefresh: pendingRingRefreshRef.current,
+      hasLiveCall,
+    });
+
+    if (decision.type === 'clear') {
+      joinedRingContactRef.current = '';
+      pendingRingRefreshRef.current = false;
+      return;
+    }
+    if (decision.type === 'skip') return;
+    if (decision.type === 'defer') {
       /* Remembered, not dropped: sent as soon as the call is over. */
       pendingRingRefreshRef.current = true;
       return;
     }
 
-    const previousContact = joinedRingContactRef.current;
+    const campaignId = String(joinedCampaignId || '').trim();
+    const { previousContact } = decision;
     joinedRingContactRef.current = sipContact;
     pendingRingRefreshRef.current = false;
     /* One line per change, not per tick. */
     console.log(
-      sameSipContact(previousContact, sipContact)
-        ? `[campaign] re-sending the campaign ring contact ${sipContact} now the line is clear`
-        : `[campaign] softphone re-registered; moving the campaign ring from ${previousContact} to ${sipContact}`,
+      !previousContact
+        ? `[campaign] publishing this tab's ring contact ${sipContact} on first sight of the join this session`
+        : sameSipContact(previousContact, sipContact)
+          ? `[campaign] re-sending the campaign ring contact ${sipContact} now the line is clear`
+          : `[campaign] softphone re-registered; moving the campaign ring from ${previousContact} to ${sipContact}`,
     );
     void makeCallQueueAvailable({
       campaign_uuid: campaignId,
       status: 'Available',
       state: 'Waiting',
-      sip_contact: sipContact,
+      ...sipContactField(sipContact),
     })
       .then(() => {
         writeCampaignRingContact(campaignId, sipContact);
@@ -1148,7 +1166,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const invalidateSessionContactInfoCache = useCallback((target?: string) => {
-    getContactInfoLookupKeysForTarget(target).forEach((lookupKey) => {
+    getContactInfoLookupKeysForTarget(target, homeCountryRef.current).forEach((lookupKey) => {
       sessionContactInfoCacheBustRef.current[lookupKey] =
         (sessionContactInfoCacheBustRef.current[lookupKey] || 0) + 1;
       delete sessionContactInfoCacheRef.current[lookupKey];
@@ -1538,7 +1556,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
-  const ensureMandatoryAvPermissions = useCallback(async () => {
+  const ensureMandatoryMicrophonePermission = useCallback(async () => {
     if (typeof window === 'undefined') return;
     if (!navigator?.mediaDevices?.getUserMedia) return;
 
@@ -1564,7 +1582,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       await showPermissionPopup({
         title: 'Permissions Blocked',
         description:
-          'Microphone and Camera access are blocked. Please allow them in your browser settings to make calls.',
+          'Microphone access is blocked. Please allow it in your browser settings to make calls.',
         actionLabel: 'I Understand',
       });
       return;
@@ -1573,13 +1591,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     const confirmed = await showPermissionPopup({
       title: 'Permissions Required',
       description:
-        'Microphone and camera permissions are mandatory for audio and video calls. Please click "Allow Access" and then "Allow" in the browser popup.',
+        'Microphone access is required for phone calls. Click "Allow Access" and then "Allow" in the browser popup.',
       actionLabel: 'Allow Access',
       pendingPermissions: pendingPermissions.map((p) => p.permissionName),
     });
 
     if (!confirmed) {
-      setLastError('Microphone and camera permissions are mandatory for audio and video calls.');
+      setLastError('Microphone access is required for phone calls.');
       return;
     }
 
@@ -1602,10 +1620,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         await showPermissionPopup({
           title: 'Access Blocked',
           description:
-            'Permission was denied. Please allow microphone and camera access from browser site settings and reload the page.',
+            'Permission was denied. Please allow microphone access from browser site settings and reload the page.',
           actionLabel: 'I Understand',
         });
-        setLastError('Permissions mandatory for audio/video calls.');
+        setLastError('Microphone access is required for phone calls.');
       } else {
         const fallbackMessage = error?.message || 'Unable to access media devices.';
         setLastError(fallbackMessage);
@@ -1615,8 +1633,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     if (loader || !user?.token) return;
-    void ensureMandatoryAvPermissions();
-  }, [ensureMandatoryAvPermissions, loader, user?.token]);
+    void ensureMandatoryMicrophonePermission();
+  }, [ensureMandatoryMicrophonePermission, loader, user?.token]);
 
   useEffect(() => {
     return () => {
@@ -1626,6 +1644,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       }
     };
   }, []);
+
+  const applyPreferredAudioSink = useCallback(
+    (element: HTMLMediaElement, kind: 'call' | 'ringer') => {
+      const preferences = readWebRtcAudioDevicePreferences();
+      const deviceId = kind === 'ringer' ? preferences.ringerId : preferences.outputId;
+      void setAudioOutputDevice(element, deviceId).catch(() => undefined);
+    },
+    [],
+  );
 
   const ensureSessionAudioElement = useCallback((sessionId: string) => {
     if (typeof window === 'undefined') return null;
@@ -1641,6 +1668,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       existingElement.setAttribute('webkit-playsinline', 'true');
       existingElement.hidden = true;
       existingElement.muted = !(speakerStateRef.current[sessionId] ?? true);
+      applyPreferredAudioSink(existingElement, 'call');
       sessionAudioRef.current[sessionId] = existingElement;
       return existingElement;
     }
@@ -1652,10 +1680,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     audioElement.setAttribute('webkit-playsinline', 'true');
     audioElement.hidden = true;
     audioElement.muted = !(speakerStateRef.current[sessionId] ?? true);
+    applyPreferredAudioSink(audioElement, 'call');
     document.body.appendChild(audioElement);
     sessionAudioRef.current[sessionId] = audioElement;
     return audioElement;
-  }, []);
+  }, [applyPreferredAudioSink]);
 
   const ensureIncomingRingtoneElement = useCallback(() => {
     if (typeof window === 'undefined') return null;
@@ -1671,6 +1700,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       existingElement.src = INCOMING_RINGTONE_SOURCE;
       existingElement.setAttribute('playsinline', 'true');
       existingElement.setAttribute('webkit-playsinline', 'true');
+      applyPreferredAudioSink(existingElement, 'ringer');
       incomingRingtoneRef.current = existingElement;
       return existingElement;
     }
@@ -1683,10 +1713,56 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     audioElement.hidden = true;
     audioElement.setAttribute('playsinline', 'true');
     audioElement.setAttribute('webkit-playsinline', 'true');
+    applyPreferredAudioSink(audioElement, 'ringer');
     document.body.appendChild(audioElement);
     incomingRingtoneRef.current = audioElement;
     return audioElement;
-  }, []);
+  }, [applyPreferredAudioSink]);
+
+  useEffect(() => {
+    const applySelectedDevices = async (event: Event) => {
+      Object.values(sessionAudioRef.current).forEach((element) =>
+        applyPreferredAudioSink(element, 'call'),
+      );
+      if (incomingRingtoneRef.current) {
+        applyPreferredAudioSink(incomingRingtoneRef.current, 'ringer');
+      }
+
+      const eventPreferences = (event as CustomEvent)?.detail;
+      const preferences = eventPreferences || readWebRtcAudioDevicePreferences();
+      if (preferences.inputId === selectedAudioInputRef.current) return;
+      selectedAudioInputRef.current = preferences.inputId;
+
+      const audioSenders = Object.values(sessionRef.current)
+        .map((session: any) => session?.connection as RTCPeerConnection | undefined)
+        .filter(Boolean)
+        .flatMap((connection) => connection?.getSenders?.() || [])
+        .filter((sender) => sender.track?.kind === 'audio');
+      if (audioSenders.length === 0) return;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: microphoneConstraint(preferences.inputId),
+          video: false,
+        });
+        const sourceTrack = stream.getAudioTracks()[0];
+        if (!sourceTrack) return;
+        await Promise.all(
+          audioSenders.map(async (sender, index) => {
+            const oldTrack = sender.track;
+            const replacement = index === audioSenders.length - 1 ? sourceTrack : sourceTrack.clone();
+            await sender.replaceTrack(replacement);
+            oldTrack?.stop();
+          }),
+        );
+      } catch (error: any) {
+        setLastError(error?.message || 'Unable to switch microphone.');
+      }
+    };
+    const handleSelectedDevices = (event: Event) => void applySelectedDevices(event);
+    window.addEventListener(WEBRTC_AUDIO_DEVICE_EVENT, handleSelectedDevices);
+    return () => window.removeEventListener(WEBRTC_AUDIO_DEVICE_EVENT, handleSelectedDevices);
+  }, [applyPreferredAudioSink]);
 
   const playIncomingRingtone = useCallback(
     (sessionId: string) => {
@@ -1761,6 +1837,25 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             // Allow a later SIP end/failure or pagehide signal to retry when
             // the server did not confirm that it handled the hangup.
             serverHangupRequestedRef.current.delete(sipCallId);
+            return;
+          }
+
+          // The switch may successfully end a channel without JsSIP receiving
+          // a final BYE (for example after a merge, transport loss, or a stale
+          // browser dialog). The server response is authoritative: remove the
+          // call from the live UI immediately so the surviving call becomes
+          // the active card instead of leaving the ended caller on screen.
+          if (result?.ended === true) {
+            patchSession(sessionId, {
+              status: 'ended',
+              isOnHold: false,
+              isMuted: false,
+              isRecording: false,
+              endedAt: Date.now(),
+              cause: 'NORMAL_CLEARING',
+              eventOriginator: 'local',
+            });
+            stopIncomingRingtone(sessionId);
           }
         })
         .catch(() => {
@@ -1770,7 +1865,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     } catch {
       serverHangupRequestedRef.current.delete(sipCallId);
     }
-  }, []);
+  }, [patchSession, stopIncomingRingtone]);
 
   const hangupLiveSessions = useCallback(() => {
     Object.entries(sessionsStateRef.current).forEach(([sessionId, sessionState]) => {
@@ -1839,13 +1934,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     if (!sessionState) return;
 
     const speakFirstTargetVariants = new Set(
-      getDialTargetVariants(currentSpeakFirstTransfer.target),
+      getDialTargetVariants(currentSpeakFirstTransfer.target, homeCountryRef.current),
     );
     if (speakFirstTargetVariants.size === 0) return;
 
     const sessionTargetVariants = new Set([
-      ...getDialTargetVariants(sessionState.remoteNumber),
-      ...getDialTargetVariants(sessionState.extension || ''),
+      ...getDialTargetVariants(sessionState.remoteNumber, homeCountryRef.current),
+      ...getDialTargetVariants(sessionState.extension || '', homeCountryRef.current),
     ]);
     const matchesSpeakFirstTarget = Array.from(sessionTargetVariants).some((sessionTargetVariant) =>
       speakFirstTargetVariants.has(sessionTargetVariant),
@@ -2152,6 +2247,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sipStatusCode: event?.message?.status_code,
           sipReasonPhrase:
             event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          sipReasonHeaderText: readReasonHeader(event?.message).text,
           q850Cause: readReasonHeader(event?.message).code,
           q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
@@ -2212,6 +2308,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sipStatusCode: event?.message?.status_code,
           sipReasonPhrase:
             event?.message?.reason_phrase || readReasonHeader(event?.message).text,
+          sipReasonHeaderText: readReasonHeader(event?.message).text,
           q850Cause: readReasonHeader(event?.message).code,
           q850Protocol: readReasonHeader(event?.message).protocol,
           eventOriginator: event?.originator || 'system',
@@ -2342,11 +2439,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             !currentSpeakFirstTransfer.consultSessionId
           ) {
             const speakFirstTargetVariants = new Set(
-              getDialTargetVariants(currentSpeakFirstTransfer.target),
+              getDialTargetVariants(currentSpeakFirstTransfer.target, homeCountryRef.current),
             );
             const outgoingSessionTargetVariants = new Set([
-              ...getDialTargetVariants(remoteNumber),
-              ...getDialTargetVariants(remoteMetaData.extension || ''),
+              ...getDialTargetVariants(remoteNumber, homeCountryRef.current),
+              ...getDialTargetVariants(remoteMetaData.extension || '', homeCountryRef.current),
             ]);
             const isLikelyConsultSession = Array.from(outgoingSessionTargetVariants).some(
               (outgoingSessionTargetVariant) =>
@@ -2757,7 +2854,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   const makeCall = useCallback(
     (target: string, makeCallOptions?: DialpadMakeCallOptions) => {
-      const normalizedTarget = normalizeOutgoingDialTarget(target);
+      const normalizedTarget = normalizeOutgoingDialTarget(target, homeCountryRef.current);
       if (!normalizedTarget) return false;
 
       if (makeCallOptions?.forceRefreshContactInfo) {
@@ -2779,13 +2876,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      const targetVariants = new Set(getDialTargetVariants(normalizedTarget));
+      const targetVariants = new Set(
+        getDialTargetVariants(normalizedTarget, homeCountryRef.current),
+      );
       const hasMatchingLiveSession = Object.values(sessionsStateRef.current)
         .filter((session) => isLiveSessionStatus(session.status))
         .some((session) => {
           const sessionTargetVariants = new Set([
-            ...getDialTargetVariants(session.remoteNumber),
-            ...getDialTargetVariants(session.extension || ''),
+            ...getDialTargetVariants(session.remoteNumber, homeCountryRef.current),
+            ...getDialTargetVariants(session.extension || '', homeCountryRef.current),
           ]);
 
           return Array.from(sessionTargetVariants).some((variant) => targetVariants.has(variant));
@@ -2808,7 +2907,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      const pcConfig = buildPcConfig(sipCredentials);
+      const pcConfig = buildWebRtcPeerConfiguration(sipCredentials);
+      const audioPreferences = readWebRtcAudioDevicePreferences();
       const campaignAutomaticRecordingEnabled = Boolean(
         activeCampaign?.settings?.recording?.automatic?.enabled,
       );
@@ -2872,7 +2972,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const options: any = {
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: {
+          audio: microphoneConstraint(audioPreferences.inputId),
+          video: false,
+        },
         RTCConstraints: {
           optional: [{ DtlsSrtpKeyAgreement: 'false' }],
         },
@@ -2961,12 +3064,16 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
          `pcConfig`. The answer needs the same STUN/TURN configuration, and
          the same audio-only constraints: JsSIP defaults `answer` to
          {audio: true, video: true}, which would ask for the camera. */
+      const audioPreferences = readWebRtcAudioDevicePreferences();
       const answerOptions: any = {
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: {
+          audio: microphoneConstraint(audioPreferences.inputId),
+          video: false,
+        },
         rtcAnswerConstraints: { offerToReceiveAudio: 1, offerToReceiveVideo: 0 },
       };
       if (sipCredentials) {
-        const pcConfig = buildPcConfig(sipCredentials);
+        const pcConfig = buildWebRtcPeerConfiguration(sipCredentials);
         if (pcConfig) answerOptions.pcConfig = pcConfig;
       }
 
@@ -3625,6 +3732,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
+  const pendingConferenceRef = useRef<{ sessionIds: string[]; at: number } | null>(null);
+  const expectConference = useCallback((sessionIds: string[]) => {
+    pendingConferenceRef.current = { sessionIds: sessionIds.filter(Boolean), at: Date.now() };
+  }, []);
+
   const updateConferenceDataBySipCallIds = useCallback((conferenceData: any) => {
     setSessions((prev) => {
       let hasChanges = false;
@@ -3926,6 +4038,11 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [clearCampaignClearingTimer, removeSessionAudioResources, stopIncomingRingtone]);
 
+  const getSessionPeerConnection = useCallback((sessionId: string): RTCPeerConnection | null => {
+    const connection = sessionRef.current[sessionId]?.connection;
+    return connection instanceof RTCPeerConnection ? connection : null;
+  }, []);
+
   return (
     <DialpadContext.Provider
       value={{
@@ -3979,12 +4096,14 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         ensureSessionContactInfo,
         refreshSessionContactInfo,
         updateConferenceDataBySipCallIds,
+        expectConference,
         toggleRecordingCall,
         sendDtmf,
         patchSessionAiInfo,
         patchSession,
         dialpadAiSocket,
         requestDialpadAiSocketAuth,
+        getSessionPeerConnection,
       }}
     >
       {children}
@@ -4022,11 +4141,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
                     {permissionPopup.pendingPermissions.map((permission) => (
                       <div key={permission} className="flex items-center gap-3">
                         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-primary/10">
-                          {permission === 'microphone' ? (
-                            <Mic className="h-4 w-4 text-primary" />
-                          ) : (
-                            <Video className="h-4 w-4 text-primary" />
-                          )}
+                          <Mic className="h-4 w-4 text-primary" />
                         </div>
                         <span className="text-sm font-medium capitalize text-gray-800">
                           {permission} Access

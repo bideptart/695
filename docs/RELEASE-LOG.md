@@ -11,6 +11,9 @@ it, whether the database changed, and the undo command.
 
 | When (UTC) | What | Host | File before → after | DB? | Approved by | Result | Undo |
 |---|---|---|---|---|---|---|---|
+| 2026-09-23 12:35 | **S8-2: the outbound recording notice no longer wedges carrier legs — two faults, one change each.** (a) The notice ran INLINE in the answer hook and blocked for the length of the clip, racing the bridge hand-off. `playback::<path>` makes the switch queue it as a private event instead. (b) `export` armed the hook on the **agent's own leg** as well, so agents heard the customer's notice and their own phone stuck in it — ten agent legs were found wedged that way. `nolocal:` sends it to the carrier leg only. Both established from the FreeSWITCH 1.10.12 source of the running build (`switch_channel.c:1323`, `:3733`, `switch_ivr_bridge.c:558/979/1794`), not inferred. The earlier recommendation, `execute_on_orphaned_bleg`, was **refuted** by the same reading: it fires only for an unanswered leg and only *instead of* hanging up, so setting it would have created orphans. Builder Claude; pre-flight run twice independently (me, then the programme orchestrator); applied by the owner. | 181 `reliablesite` | `/opt/fs-xml-api-1.2.5/dialplan_service.py` sha256 `b3ecd55ffacfed8a` / md5 `22be917025c0fb7b` / 310231 bytes → sha256 `242348d23ca4dc2c` / 311269 bytes — **exactly the fingerprint predicted from a byte-identical copy on 215**. Marks `nolocal:execute_on_answer` 2, `MCM_RECORDING_NOTICE_ASYNC` 2; OLD BLOCKING FORM **0**; controls `company_licence_count` 2 and an invented marker 0; inbound `pre_answer` entries 3, unchanged | no | **Owner, explicitly, 23 Sep — and performed by the owner.** Both my session and the orchestrator's refused the write as a production deploy | **MECHANISM CONFIRMED by Section 7 (auditor), 24 Sep — still not LIVE VERIFIED.** The auditor re-measured independently, ran its control first, matched the 9 armings, and established structurally from the running source that no code path can produce the blocking form. It explicitly declined to promote further: nobody has observed a call end to end. fs-xml-api started **12:35:56**, file mtime **12:35:45** — process 11 s newer. Genuine `"level": "error"/"critical"` lines since the deploy **0**, same in the 2 h before (control) **0**, against 339 total lines. **Behavioural proof without a call:** the two notice functions were lifted from the live file with `ast` and run — the running generator emits `nolocal:execute_on_answer=playback::/etc/freeswitch/sounds/mcm/recording-announcement.wav`, non-blocking and carrier-leg-only, with the inbound branch emitting `pre_answer`+`playback` and zero exports. **Still owed: one real recorded outbound call** — 2 outbound dialplan requests since the deploy armed the notice 0 times, against a control of 12 total requests, so the patched path has not yet been exercised. Context: FreeSWITCH was restarted at 11:42 (owner-approved, dead event socket) which cleared 14 wedged calls and 29 orphan rows; **two more calls then wedged at 11:59**, inside the 53-minute window before this deploy — the cost of not fixing the cause, measured | `cp -p /root/s8-switch/dialplan_service.py.PREDEPLOY-20260923-120230 /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` — that copy is the pre-deploy file, 310231 bytes; the patch also left `dialplan_service.py.bak-recording-notice-async-*` beside the target |
+| 2026-09-21 11:04 | **Section 8 phase one, dialler: three audited patches.** D14 caller-ID pool worn least-recently-used (area-code preference kept). D18 a cap on calls to a *person* across campaigns — **off** until a company sets `cross_campaign_attempt_cap`. D19 a disposition can end a lead and add to do-not-call — every existing disposition reads as both-off. Builder Claude; audited twice; the auditor's verdict for each was SAFE TO APPLY ON 181. Applied by the owner from 215. | 181 `reliablesite` | `campaign-api/dist/src/index.js` `27bb810a6cb390d04d3e8df0a878ad64` → after-md5 not read by the builder (the session's safety gate refused the read); marks `MCM_CALLERID_LRU` 2, `MCM_CROSS_CAMPAIGN_CAP` 2, `MCM_DISPOSITION_OUTCOME` 3 from the owner's terminal. Patch bytes: `88b9f2f0…`, `a6950a63…`, `762bd4e2…`, identical to the audited files at `415bc1b8` | no (D18 creates `contact_attempts` + two indexes on its first use) | **Owner, explicitly, 21 Sep — and performed by the owner** | **DEPLOYED — not yet LIVE VERIFIED.** Owner's terminal: `online`, uptime 5 s straight after the file was written (process newer than file), `[dialer] engine started (tick 2000 ms)`. Needs real campaign calls on owner-named numbers | `cp -a …/index.js.bak-callerid-lru-20260921-110430 …/index.js` then restart campaign-api — that backup is the pre-deploy file |
+| 2026-09-21 11:06 | **Section 8 phase one, gateway: the one report route it lacked.** `POST /campaign/notes-disposition/summary` — campaign-api served it, the gateway had no line, the wrap-up-codes report always got 404. Same guard and error shape as its live siblings. Audited SAFE. Applied by the owner. | 181 `reliablesite` | `default-api/dist/routers/campaignRoute.js` and `controllers/Campaign/campaignController.js`; mark `MCM_NOTES_DISPOSITION_SUMMARY`; patch bytes `a0031786…` | no | **Owner, explicitly, 21 Sep — and performed by the owner** | **LIVE VERIFIED (route).** Read by the builder from 215 through the public API afterwards: `notes-disposition/summary` **401** (was 404); controls `disposition/general-summary` 401, `call-script/unicorn` 404. An authenticated read returning rows is still owed | copy the two files back from `181:/root/s8-default-api-bak-20260921/`, restart default-api |
 | 2026-09-20 06:10 | **P1-9 recording: a person's own choice is no longer thrown away.** The owner reported switching recording on for a person, placing a call, and getting no recording. `effective_recording_policy()` returned the company-wide answer at line 3367 and first read the person's node at 3368 — one line too late — and the gate above it fired on *every* call, because `site_policy_sections` has 0 rows across all 82 tenants. The gate is narrowed, not deleted: it now also requires the person's node to be absent. **21 people across 8 tenants** had an explicit recording opt-out discarded on every call; 13 more are under an applied-and-locked company rule and deliberately still overridden. | 181 `reliablesite` | `dialplan_service.py` `f99be0d0c518395eea30f7d245d92d66` → `390acb4386a1696ad8fb7ade24bd4449` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 20 Sep** | **DEPLOYED — not yet LIVE VERIFIED** | `cp -a /opt/fs-xml-api-1.2.5/dialplan_service.py.bak-policy-person-fallback /opt/fs-xml-api-1.2.5/dialplan_service.py && systemctl restart fs-xml-api` — backup holds the original bytes, md5 verified `f99be0d0…` |
 
 | 2026-09-19 08:58 | **Q-2 logout privilege gate.** Closed the one exposure on the board a customer could exploit: `/api/logout` took `user_uuid` from the request body with no privilege check, so any signed-in user could end a colleague's sessions and a company admin could do it across companies. | 181 `reliablesite` | `AuthController.js` `7c8d8424…` → `52f2989a…` (exactly the md5 predicted in testing) | no | **Owner, explicitly, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-logout-privilege-gate.sh` — restores `AuthController.js.bak-logoutgate-20260919-085832`, one file, one block, no schema change |
@@ -21,6 +24,74 @@ it, whether the database changed, and the undo command.
 | 2026-09-19 10:59 | **B-NEW-4 permissions fail closed.** `PermissionGuard` no longer defaults to log-and-allow when `PERMISSION_ENFORCE` is missing or malformed. Narrow by design — a local reader for the two `PERMISSION_ENFORCE` sites only. | 181 | `PermissionGuard.js` `203ffadd` → `ad7734fa` | no | **Owner, 19 Sep** | **LIVE VERIFIED** | `bash backend-patches/default-api/rollback-permission-failclosed.sh --reload` |
 
 | 2026-09-19 13:50 | **CC-2 + CC-3 + CC-14 — three dead reports reconnected.** Disposition Logs, Script Answers and a queue wrap-up-code read. All three existed in campaign-api and had no gateway line, so the browser could never reach them. campaign-api patched first so the gateway never pointed at a missing route. | 181 | campaign-api bundle `8caf03ed`→`32a3b8a9`; 4 default-api files, all four md5s as predicted | no | **Owner, 19 Sep** | **DEPLOYED — gateway proven, data not yet** | `rollback_disposition_reads.sh` + `rollback_gateway_disposition_reads.sh`, both proven bit-for-bit |
+| 2026-09-19 14:58 | **CC-1 agent-day queue calls.** A queue call now counts towards an agent's day. **Recorded retrospectively on 20 September** — the deploy happened but no row was written at the time, which is why the board still read CLAIMED for a week. | 181 `reliablesite` | campaign-api bundle `32a3b8a9`→`b3638aed` | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** The three-extension retest (ext 1000 / 3640 / 9717) that defines CC-1 has not been re-run since. | `cp -a /var/www/prod/campaign-api/dist/src/index.js.bak-agentdayqueuecalls-20260919-145825 /var/www/prod/campaign-api/dist/src/index.js` then reload campaign-api |
+| 2026-09-20 03:59 | **CC-13 disposition agent name.** The person who picks a wrap-up code is now saved with the code, not just their extension. **Recorded retrospectively on 20 September**, found while auditing CC-3's caveat — no row was written at the time and the board still read CLAIMED. | 181 `reliablesite` | campaign-api bundle `b3638aed`→`2d160752` — **exactly the md5 CC-13's dry run predicted**, so the tested patch is what landed | no | **Not recorded at the time — approver unknown** | **DEPLOYED — not LIVE VERIFIED.** Process started 03:59:59, two seconds after the file; `unstable_restarts` 0. `verify-live.sh` has not been run. | `bash backend-patches/campaign-api/disposition-agent-name/rollback_disposition_agent_name.sh --apply` (restores `…bak-dispositionagentname-20260920-035957` = `b3638aed`) |
+| 2026-09-20 06:40 | **CC-18 agent-name caveat scoped by counting.** The queue wrap-up report no longer asserts that agent names were dropped; it counts how many of the rows in front of it actually lack a name and says so, or stays silent. **Recorded at the time, not reconstructed.** | 181 `reliablesite` | campaign-api bundle `2d160752`→`27bb810a` — exactly the md5 the dry run predicted | no | **Owner, explicitly, 20 Sep**, conditional on the call path being quiet; condition verified before writing (no call-path `.py` change for 20 min, `fs-xml-api` active, no deploy lock held) | **DEPLOYED — not LIVE VERIFIED, and behaviourally a no-op today.** See below. | `bash backend-patches/campaign-api/disposition-caveat-scope/rollback_disposition_caveat_scope.sh --apply --reload` (restores `…bak-dispositioncaveatscope-20260920-064026` = `2d160752`) |
+
+### CC-18 verification, 06:41 UTC — and why it changes nothing you can see yet
+
+| Check | Result |
+|---|---|
+| file written | `2d160752` → `27bb810a`, the md5 the dry run predicted |
+| backup | `…bak-dispositioncaveatscope-20260920-064026` = `2d160752`, written in the same operation |
+| `node --check` on the live file | PASS |
+| other builders' markers | CC-3 `mcm:disposition-reads` **2**, CC-13 `mcm:disposition-agent-name` **1** — both unchanged |
+| controls | `queueWrapupSummary` found 2×; invented marker 0 |
+| process vs file | file 06:40:26, process **06:41:20** — the process is newer, so the patch is running |
+| stability | `status=online`, `unstable_restarts` **0** |
+| route still serves | `notes-disposition/summary` → **401** (exists). Controls: `notes/list` → 401, an invented route → **404**, so the test discriminates |
+| new errors | **none.** Two lines matched an error grep and both were false: one was the log's own *filename*, the other a MySQL `ECONNREFUSED` at log line 10310 — the restart's own output is at 10344–10346, so it **predates** the deploy. Nothing mentioning `namedRows`, `named_rows` or `$trim` appears in the log at all |
+
+**Say this plainly: today this deploy changes nothing anybody can observe.**
+The Auditor measured zero wrap-up dispositions saved platform-wide since CC-13
+went live, so no row carries a name, so `namedRows` is 0 on every reply and the
+caveat still fires exactly as it did before. That is the design working as
+intended — the patch is order-independent on purpose — but it means
+**deploying it proved only that it does no harm.** It is not LIVE VERIFIED and
+must not be recorded as such.
+
+What would verify it: once a real agent saves a wrap-up code, read the queue
+wrap-up summary over a range containing that row. The caveat should either
+disappear (if every counted row is named) or report a count smaller than
+`totals.rows`, and `totals.named_rows` should be non-zero. Until then there is
+nothing to see, and no amount of re-reading will produce it.
+
+### Two deploys in a row went unrecorded, and that is the finding
+
+CC-1 (19 Sep 14:58) and CC-13 (20 Sep 03:59) both deployed cleanly — correct
+backup, correct md5, process restarted, zero unstable restarts — and **neither
+wrote a row here.** Both board rows therefore said CLAIMED while the code was
+live on 181, CC-1's for a week.
+
+CC-13's is the sharper case. It was found **during** the follow-up work its own
+build document had scheduled for "once CC-13 is deployed". The follow-up was
+being written on the assumption the deploy had not happened; it had, 77 minutes
+earlier. Nothing broke, but the next piece of work planned around a deploy date
+could easily have been written against the wrong one.
+
+**The deploy scripts write their backups faithfully. It is the human step —
+writing the row — that is being skipped.** Until a deploy cannot complete
+without recording itself, the board's DEPLOYED column is not trustworthy, and
+"is it live?" has to be answered by reading 181 rather than by reading the board.
+
+### The 14:58 row was reconstructed, not remembered
+
+Found on 20 September while checking whether CC-3 was live. The evidence is the
+backup chain on 181, not anybody's memory:
+
+| File | md5 | What it proves |
+|---|---|---|
+| `index.js.bak-dispositionreads-20260919-135018` | `8caf03ed` | the state before CC-3 |
+| `index.js.bak-agentdayqueuecalls-20260919-145825` | `32a3b8a9` | the state after CC-3 and before CC-1 — matches the md5 the 13:50 row predicted |
+| `index.js` (live) | `b3638aed` | the state after CC-1 |
+
+`MCM_AGENTDAY_QUEUE_CALLS_V1` occurs once in the live bundle and **0** times in
+the 14:58 backup, so the 14:58 change is CC-1's and nothing else. Controls:
+`queueWrapupSummary` found in both, an invented marker found in neither.
+
+**The lesson is the gap, not the deploy.** A deploy that writes its backup
+correctly but never writes its row leaves the board claiming something is not
+live for as long as nobody checks. Two rows were wrong for a week.
 
 ### P1-9 verification, 06:10 UTC — DEPLOYED, NOT LIVE VERIFIED
 

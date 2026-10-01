@@ -390,8 +390,7 @@
   "pricing_bullets": [
     "Everything in Support Essentials",
     "An AI agent that answers web chat on its own",
-    "Hands the conversation to a person the moment it should",
-    "Live transcripts while the conversation is running"
+    "Hands the conversation to a person the moment it should"
   ],
   "product_line": "CX",
   "tier": "Advanced",
@@ -399,5 +398,6 @@
   "billing_model": "PER_SEAT",
   "pool_size": null,
   "min_seats": 3,
-  "status": "A"
+  "status": "A",
+  "sales_led": 1
 }

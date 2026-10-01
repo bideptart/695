@@ -182,6 +182,7 @@ export const iconMap: Record<IconType, (typeof Icons)[keyof typeof Icons]> = {
   NotificationLine: Icons.NotificationLine,
   VideoLine: Icons.VideoLine,
   MessageLine: Icons.MessageLine,
+  Send: Icons.Send,
   UserBlockLine: Icons.UserBlockLine,
   NotebookLine: Icons.NotebookLine,
   PlainLine: Icons.PlainLine,

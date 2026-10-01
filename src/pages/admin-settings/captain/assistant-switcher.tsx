@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, Pencil, Plus, Bot, Check } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '@/components/ui/dropdown-menu';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
-
-export const SELECTED_ASSISTANT_KEY = 'captain_selected_assistant_id';
+import { useCaptainAssistant } from '@/context/captain-assistant-context';
 
 export type Assistant = { id: string; name: string };
 
@@ -16,10 +15,12 @@ function colorFor(id: string) {
 }
 
 // Shared "which assistant am I looking at" state for Captain's per-assistant
-// pages (Documents, FAQs, ...) — persisted so it survives navigating between them.
+// pages. The selection lives in CaptainAssistantProvider (in memory, for this
+// browser session) so every page — and the Settings sub-pages — edit the same
+// assistant; it is intentionally not written to localStorage.
 export function useSelectedAssistant() {
+  const { selectedAssistantId, setSelectedAssistantId } = useCaptainAssistant();
   const [assistants, setAssistants] = useState<Assistant[]>([]);
-  const [selectedId, setSelectedId] = useState<string>(() => localStorage.getItem(SELECTED_ASSISTANT_KEY) || '');
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -31,22 +32,16 @@ export function useSelectedAssistant() {
           id: String(a.id),
         }));
         setAssistants(list);
-        setSelectedId((prev) => {
-          const next = prev && list.some((a) => a.id === String(prev)) ? String(prev) : list[0]?.id || '';
-          if (next) localStorage.setItem(SELECTED_ASSISTANT_KEY, next);
-          return next;
-        });
+        // Keep the current selection if it still exists; otherwise start on the first.
+        setSelectedAssistantId((prev) => (prev && list.some((a) => a.id === prev) ? prev : list[0]?.id || ''));
       })
       .catch(() => {})
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [setSelectedAssistantId]);
 
-  const selectAssistant = (id: string) => {
-    setSelectedId(id);
-    localStorage.setItem(SELECTED_ASSISTANT_KEY, id);
-  };
+  const selectAssistant = (id: string) => setSelectedAssistantId(String(id));
 
-  return { assistants, selectedId, selectAssistant, isLoading };
+  return { assistants, selectedId: selectedAssistantId, selectAssistant, isLoading };
 }
 
 export function AssistantSwitcher({

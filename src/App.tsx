@@ -25,6 +25,7 @@ import { CampaignProvider } from './context/campaign-context';
 import { OrganizationProvider } from './context/organization-context';
 import { DialpadProvider } from './context/dialpad-context';
 import { UsersDirectoryProvider } from './context/users-directory-context';
+import { CaptainAssistantProvider } from './context/captain-assistant-context';
 import NewBuildNotice from '@/components/custom/new-build-notice';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
@@ -84,7 +85,9 @@ const App = () => {
               <CampaignProvider>
                 <DialpadProvider>
                   <GoogleOAuthProviderWrapper>
-                    <RouterProvider router={router} />
+                    <CaptainAssistantProvider>
+                      <RouterProvider router={router} />
+                    </CaptainAssistantProvider>
                   </GoogleOAuthProviderWrapper>
                 </DialpadProvider>
               </CampaignProvider>

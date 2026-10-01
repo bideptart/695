@@ -17,6 +17,16 @@ export const POLICY_FIELDS = {
   business_hours: 'operational_hours.override',
   regional: 'operational_hours.regional.override',
   role: 'role.override',
+  /* CA-B6, 24 Sep. Five new rows, same engine, same default/lock shape as the
+     eight above. None is in the deployed server registry and none is acted on
+     by anything yet - see ENFORCEMENT in company-supervision-policy.ts, which
+     is the honesty gate a screen must ask before it lets one of these look
+     like a working control. */
+  barge_announce: 'barge_announce.override',
+  recording_direction: 'recording_direction.override',
+  recording_pause_allowed: 'recording_pause_allowed.override',
+  recording_on_conference: 'recording_on_conference.override',
+  external_transfer_scope: 'external_transfer_scope.override',
 } as const;
 
 export type PolicyField = keyof typeof POLICY_FIELDS;

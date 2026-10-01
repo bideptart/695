@@ -1,0 +1,80 @@
+--- a/opt/esl-manager/src/controllers/CallController.ts
++++ b/opt/esl-manager/src/controllers/CallController.ts
+@@ -82,6 +82,7 @@
+    two callers parked a minute apart never share a number. The switch is asked
+    which slots are taken right before parking; "" means let the switch choose. */
+ const __lastParkSlot: Map<string, number> = new Map();
++const __parkRequestsInFlight = new Set<string>();
+ async function __nextParkSlot(lot: string): Promise<string> {
+   const first = 71;
+   const last = 79;
+@@ -92,7 +93,7 @@
+     const m = block.match(/<lot name="([^"]*)">([\s\S]*?)<\/lot>/g) || [];
+     for (const part of m) {
+       if (!part.includes(`<lot name="${lot}">`)) continue;
+-      for (const ext of part.match(/<extension>(\d+)<\/extension>/g) || []) {
++      for (const ext of part.match(/<extension\b[^>]*>(\d+)<\/extension>/g) || []) {
+         taken.add(ext.replace(/<[^>]+>/g, ""));
+       }
+     }
+@@ -365,7 +366,11 @@
+   public static async parkCall(data) {
+     const owner = __normalizeUser(data?.conferenceOwner || data?.owner || "");
+     const sipCallId = String(data?.sipCallId || data?.callerSipCallId || "").trim();
+-    const leg = __resolveLocalLegBySipCallId(sipCallId, owner);
++    if (!sipCallId || __parkRequestsInFlight.has(sipCallId)) {
++      console.warn(`Park: duplicate or missing request sipCallId=${sipCallId || "none"}`);
++      return;
++    }
++    const leg = __resolveRemoteLegBySipCallId(sipCallId, owner);
+     const bridgeCalls = ((store.getState() as any).bridgeCalls || []) as any[];
+     const record = bridgeCalls.find((call) =>
+       [call?.sipCallId, call?.xCid, call?.callerUniqueId, call?.calledUniqueId]
+@@ -378,9 +383,15 @@
+       return;
+     }
+     const lot = `park-${domain}`;
+-    const slot = await __nextParkSlot(lot);
+-    console.log(`Park: valet_park on ${leg} lot=${lot} slot=${slot || "auto"} owner=${owner}`);
+-    ESLController.execute("valet_park", slot ? `${lot} ${slot}` : `${lot} auto in 71 79`, leg);
++    __parkRequestsInFlight.add(sipCallId);
++    try {
++      const slot = await __nextParkSlot(lot);
++      console.log(`Park: valet_park customer leg=${leg} lot=${lot} slot=${slot || "auto"} owner=${owner}`);
++      ESLController.execute("valet_park", slot ? `${lot} ${slot}` : `${lot} auto in 71 79`, leg);
++    } finally {
++      const timer = setTimeout(() => __parkRequestsInFlight.delete(sipCallId), 15000);
++      timer.unref?.();
++    }
+   }
+ 
+   public static async hangupUuid(data) {
+@@ -512,6 +523,28 @@
+   return "";
+ };
+ 
++// Resolve the party opposite the browser/agent. Valet parking must run on this
++// channel so the customer remains in the lot while the agent leg is released.
++const __resolveRemoteLegBySipCallId = (sipCallId: string, owner: string): string => {
++  const wanted = String(sipCallId || "").trim();
++  if (!wanted) return "";
++  const bridgeCalls = ((store.getState() as any).bridgeCalls || []) as any[];
++  const hit = bridgeCalls.find((call) =>
++    [call?.sipCallId, call?.xCid, call?.callerUniqueId, call?.calledUniqueId]
++      .map((value) => String(value || "").trim())
++      .includes(wanted),
++  );
++  if (!hit) return "";
++  const localLeg = __resolveLocalLegBySipCallId(wanted, owner);
++  if (localLeg && String(hit.callerUniqueId || "") === localLeg) {
++    return hit.calledUniqueId || "";
++  }
++  if (localLeg && String(hit.calledUniqueId || "") === localLeg) {
++    return hit.callerUniqueId || "";
++  }
++  return "";
++};
++
+ const __createConferenceFromBridgedCalls = async (data) => {
+   // Expected input:
+   // - callerUniqueId: the local/common leg of the first call to anchor in conference

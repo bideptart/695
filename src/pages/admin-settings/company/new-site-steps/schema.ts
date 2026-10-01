@@ -3,14 +3,26 @@ import * as yup from 'yup';
 import { postcodeValidator, postcodeValidatorExistsForCountry } from 'postcode-validator';
 import countryList from '@/lib/countries.json';
 
+/* These rules guard the OFFICE DETAILS step only. The billing contact and the
+   emergency address are validated by src/lib/office-contacts.ts instead, so the
+   rules that decide whether a save is allowed live in one tested place rather
+   than being written twice and drifting apart.
+
+   The gate used to be `$currentStep === 1`, which was correct while details was
+   step 1 of 2 and the last step was a read-only summary. With billing and the
+   emergency address in between, the last step is no longer adjacent to the
+   details step, and an admin could go back, break a required field and jump
+   forward to a save the schema no longer looked at. `$validateDetails` is set
+   true on the details step AND on the review step, so the office row is checked
+   again immediately before it is written. */
 export const upsertSiteSchema = yup.object().shape({
-  name: yup.string().when('$currentStep', {
-    is: 1,
+  name: yup.string().when('$validateDetails', {
+    is: true,
     then: () => requiredString('Name', 2, 50),
     otherwise: (schema) => schema,
   }),
-  address: yup.string().when('$currentStep', {
-    is: 1,
+  address: yup.string().when('$validateDetails', {
+    is: true,
     then: () =>
       yup
         .string()
@@ -21,23 +33,23 @@ export const upsertSiteSchema = yup.object().shape({
         .max(50, 'Address must not exceed 50 characters'),
     otherwise: (schema) => schema,
   }),
-  state: yup.string().when('$currentStep', {
-    is: 1,
+  state: yup.string().when('$validateDetails', {
+    is: true,
     then: () => requiredAllString('State'),
     otherwise: (schema) => schema,
   }),
-  city: yup.string().when('$currentStep', {
-    is: 1,
+  city: yup.string().when('$validateDetails', {
+    is: true,
     then: () => requiredAllString('City'),
     otherwise: (schema) => schema,
   }),
-  country: yup.mixed().when('$currentStep', {
-    is: 1,
+  country: yup.mixed().when('$validateDetails', {
+    is: true,
     then: () => selectFieldRequired('Country'),
     otherwise: (schema) => schema,
   }),
-  postal_code: yup.string().when('$currentStep', {
-    is: 1,
+  postal_code: yup.string().when('$validateDetails', {
+    is: true,
     then: () =>
       yup
         .string()
@@ -76,8 +88,8 @@ export const upsertSiteSchema = yup.object().shape({
      the error landing beside a Location Name box that often holds the company
      name. A blank custom name is normalised to the company main number on save
      instead, which heals the old records as people touch them. */
-  caller_id_name: yup.string().when('$currentStep', {
-    is: 1,
+  caller_id_name: yup.string().when('$validateDetails', {
+    is: true,
     then: () =>
       yup
         .string()
@@ -91,8 +103,8 @@ export const upsertSiteSchema = yup.object().shape({
      not set up an extension pool has no prefix to give, and refusing to save a
      location over a field that does nothing yet is exactly the trap the caller
      ID name above was fixed for. */
-  extension_prefix: yup.string().when('$currentStep', {
-    is: 1,
+  extension_prefix: yup.string().when('$validateDetails', {
+    is: true,
     then: () =>
       yup
         .string()
@@ -102,8 +114,8 @@ export const upsertSiteSchema = yup.object().shape({
     otherwise: (schema) => schema,
   }),
 
-  timezone: yup.mixed().when('$currentStep', {
-    is: 1,
+  timezone: yup.mixed().when('$validateDetails', {
+    is: true,
     then: () =>
       yup
         .object({

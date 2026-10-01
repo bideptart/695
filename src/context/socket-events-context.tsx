@@ -34,6 +34,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Socket } from 'socket.io-client';
 import notificationSound from '@/assets/audio/new-notification.mp3';
 import { chatEvents } from '@/context/socket-events';
+import { guardSocketSession } from '@/lib/socket-session-guard';
 import { v4 as uuidV4 } from 'uuid';
 import { toast } from 'react-toastify';
 import AIChatRequestModal from '@/components/custom/ai-chat-request-modal';
@@ -477,6 +478,9 @@ interface SocketEventsType {
   threadsManager: Array<any>;
   setThreadsManager: any;
   typingList: any;
+  // Per-conversation 'the contact is typing' flags, keyed by chat id.
+  // Populated by a 'contact-typing' socket event - see the note in the chat port.
+  contactTypingList: Record<string, boolean>;
   chatPageList: any;
   isFetchingMessages: any;
   hasMessagesTopNextPage: any;
@@ -687,6 +691,7 @@ export const SocketEvents = createContext<SocketEventsType>({
   threadsManager: [],
   setThreadsManager: () => void 0,
   typingList: {},
+  contactTypingList: {},
   chatPageList: {},
   isFetchingMessages: {},
   hasMessagesTopNextPage: {},
@@ -869,6 +874,9 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const [notesList, setNotesList] = useState<any>([]);
   const [folderList, setFolderList] = useState<any>([]);
   const [typingList, setTypingList] = useState<any>({});
+  const [contactTypingList, setContactTypingList] = useState<Record<string, boolean>>({});
+  // Clears a stuck 'true' if no further contact-typing event arrives.
+  const contactTypingTimersRef = useRef<Record<string, number>>({});
   const [chatPageList, setChatPageList] = useState<any>({});
   const [isFetchingMessages, setIsFetchingMessages] = useState<any>({});
   const [hasMessagesTopNextPage, setHasMessagesTopNextPage] = useState<any>({});
@@ -1402,6 +1410,11 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
     let areDomainListenersRegistered = false;
 
     if (getSocketConnection) {
+      /* Signed-in sessions only: stop reconnecting with a session the server
+         has already ended (see socket-session-guard). */
+      const releaseSessionGuard = isAuthenticatedSocketUser
+        ? guardSocketSession(getSocketConnection, String(user?.token || ''))
+        : () => {};
       getSocketConnection.on(chatEvents.CONNECT, () => {
         setIsSocketConnected(true);
         setTimeout(() => {
@@ -1499,6 +1512,36 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
           }
         });
         getSocketConnection.on('conf-upd', handleConferenceUpdate);
+        // Inbox conversation typing, contact -> agent direction. The backend
+        // emits 'contact-typing' with a plain { chatId, isTyping } payload.
+        getSocketConnection.on('contact-typing', (data: any) => {
+          try {
+            if (!data || typeof data !== 'object') return;
+            const { chatId, isTyping } = data;
+            if (!chatId) return;
+
+            const nowTyping = Boolean(isTyping);
+            setContactTypingList((prev) => {
+              if (Boolean(prev[chatId]) === nowTyping) return prev;
+              return { ...prev, [chatId]: nowTyping };
+            });
+
+            const existing = contactTypingTimersRef.current[chatId];
+            if (existing) window.clearTimeout(existing);
+            if (nowTyping) {
+              contactTypingTimersRef.current[chatId] = window.setTimeout(() => {
+                delete contactTypingTimersRef.current[chatId];
+                setContactTypingList((prev) =>
+                  prev[chatId] ? { ...prev, [chatId]: false } : prev,
+                );
+              }, 8000);
+            } else {
+              delete contactTypingTimersRef.current[chatId];
+            }
+          } catch (error) {
+            console.error('Error in contact-typing listener:', error);
+          }
+        });
         /* A refused call-control action, said once in the server's own words:
            hang-ups carry the older name as well, and both bodies are the same. */
         const announceCallControlRefusal = createRefusalDedupe();
@@ -3492,6 +3535,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
       getSocketConnection.connect();
       setSocketEventsManager(getSocketConnection);
       return () => {
+        releaseSessionGuard();
         getSocketConnection.removeAllListeners();
         getSocketConnection.disconnect();
       };
@@ -4516,7 +4560,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetDecline(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.MEETING_DECLINE, payload, (response: any) => {
         callback?.(response);
       });
@@ -4532,7 +4577,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleMeetMissed(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.MEETING_MISSED, payload, (response: any) => {
         callback?.(response);
       });
@@ -4585,7 +4631,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleTerminateCall(payload: any, callback?: (response: any) => void) {
-    if (socketEventsManager) {
+    // Meetings without a chat room have no chatId; the server rejects an empty one.
+    if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.TERMINATE_CALL, payload, (response: any) => {
         callback?.(response);
       });
@@ -4834,6 +4881,7 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
         threadsManager,
         setThreadsManager,
         typingList,
+        contactTypingList,
         chatPageList,
         isFetchingMessages,
         hasMessagesTopNextPage,

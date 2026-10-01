@@ -27,18 +27,19 @@ import {
   XIcon,
   LucideUser,
   Loader2,
-  ChevronDown,
-  Check,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import Chat from './chat';
 import { useQuery } from '@tanstack/react-query';
 import { allOmniChannelsList } from '@/services/api';
-import { capitalizeFirstLetter, cn } from '@/lib/utils';
+import { capitalizeFirstLetter, cn, handleAlert } from '@/lib/utils';
 import { chatEvents } from '@/context/socket-events';
-import { toast } from 'react-toastify';
-import Sidebar from './sidebar';
+import ChatNavColumn from './sidebar/chat-nav-column';
+import ConversationList from './sidebar/conversation-list';
+import ConversationWorkspace from './sidebar/conversation-workspace';
+import { useConversationList } from '@/hooks/messenger/use-conversation-list';
+import { useChatNav } from '@/hooks/messenger/use-chat-nav';
 import { CHANNELS_ICON, ChatChannels } from './constants';
 import Content from './content';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
@@ -46,7 +47,6 @@ import { canUseOmniChannel, getAllowedOmniChannels } from './omni-permissions';
 import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
-import './messenger-polish.css';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
 
@@ -54,7 +54,16 @@ type ChatTab = 'all' | 'team' | 'direct' | 'favorites';
 type MessageStatus = 'all' | 'unread';
 type MessengerMode = 'messenger' | 'agent-chat';
 type MessengerChatType =
-  '' | 'whatsapp' | 'instagram' | 'facebook' | 'messenger' | 'telegram' | 'chat' | 'website' | 'captain' | 'all_channels';
+  | ''
+  | 'whatsapp'
+  | 'instagram'
+  | 'facebook'
+  | 'messenger'
+  | 'telegram'
+  | 'chat'
+  | 'website'
+  | 'captain'
+  | 'all_channels';
 type DraftRecord = Record<
   string,
   { message?: any; messageItemAction?: { action?: string }; updatedAt?: number }
@@ -119,17 +128,7 @@ const extractMessageText = (value: any): string => {
   return '';
 };
 
-const withoutMissingName = (text: string): string => {
-  if (!text || !/undefined/i.test(text)) return text;
-  const stripped = text.replace(/^(?:\s*undefined\b[\s,]*)+/i, '').trim();
-  if (!stripped) return '';
-  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
-};
-
-const getMessagePreviewText = (value: any): string =>
-  withoutMissingName(rawMessagePreviewText(value));
-
-const rawMessagePreviewText = (value: any): string => {
+const getMessagePreviewText = (value: any): string => {
   if (value === null || value === undefined) return '';
 
   if (typeof value === 'object' && !Array.isArray(value)) {
@@ -143,7 +142,7 @@ const rawMessagePreviewText = (value: any): string => {
       return value.task.name;
     }
     if ('message' in value) {
-      return rawMessagePreviewText(value.message);
+      return getMessagePreviewText(value.message);
     }
   }
 
@@ -163,7 +162,7 @@ const rawMessagePreviewText = (value: any): string => {
           return parsed.task.name;
         }
         if ('message' in parsed) {
-          return rawMessagePreviewText(parsed.message);
+          return getMessagePreviewText(parsed.message);
         }
       }
       const fromParsed = extractMessageText(parsed);
@@ -278,9 +277,9 @@ const NotificationBadge = ({
 
   return (
     <>
-      {isMuted && <BellOff className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
+      {isMuted && <BellOff className="w-3.5 h-3.5 text-gray-400 dark:text-muted-foreground shrink-0" />}
       {count > 0 && (
-        <span className="msgr-unread-badge bg-primary min-w-5 h-5 px-1 rounded-full flex items-center justify-center text-white text-[11px]">
+        <span className="bg-primary min-w-5 h-5 px-1 rounded-full flex items-center justify-center text-primary-foreground text-[11px]">
           {count > 99 ? '99+' : count}
         </span>
       )}
@@ -375,10 +374,7 @@ const ListItem = ({
   // Handle available user case
   if (chat?.isAvailableUser) {
     return (
-      <div
-        className="msgr-row msgr-row--new flex hover:bg-gray cursor-pointer"
-        onClick={() => onChatSelect(chat)}
-      >
+      <div className="flex hover:bg-gray cursor-pointer" onClick={() => onChatSelect(chat)}>
         <div className="flex items-center w-full px-3 h-16 gap-2">
           <div className="relative">
             <CustomAvatar
@@ -391,17 +387,15 @@ const ListItem = ({
           <div className="flex flex-col justify-between text-sm w-[calc(100%_-_3rem)] gap-1">
             <div className="flex justify-between gap-2">
               <div className="flex items-center gap-1 w-full ">
-                <LucideUser className="msgr-row-person-icon w-4 min-w-4 h-4 text-gray-700" />
-                <p className="msgr-row-name text-gray-900 truncate font-medium">
+                <LucideUser className="w-4 min-w-4 h-4 text-gray-700 dark:text-foreground" />
+                <p className="text-gray-900 dark:text-foreground truncate font-medium">
                   {otherUserData?.first_name}&nbsp;
                   {otherUserData?.last_name}
                 </p>
               </div>
             </div>
             <div className="flex justify-between">
-              <p className="msgr-row-hint text-primary truncate pr-12 text-xs">
-                Click to start a new chat
-              </p>
+              <p className="text-primary truncate pr-12 text-xs">Click to start a new chat</p>
               {/* <div className="flex gap-0.5 justify-end items-center">
                 <span className="bg-ucass-active text-white text-xs px-2 py-1 rounded-full">
                   New
@@ -449,7 +443,7 @@ const ListItem = ({
       ).length;
 
       if (pinnedCount >= 3) {
-        toast.error('You can pin only 3 conversations');
+        handleAlert({ type: 'error', text: 'You can pin only 3 conversations' });
         return;
       }
     }
@@ -469,8 +463,8 @@ const ListItem = ({
     >
       <div className="w-full flex flex-col gap-1 ">
         <div
-          className={`msgr-row flex justify-between w-full items-center pl-3 pr-2 min-h-[60px] group relative  transition-all border-b border-gray-200 duration-200
-             ${isChatOpened ? 'is-selected bg-gray-100  ' : 'bg-transparent hover:bg-gray-100 '}${unreadMsgCount > 0 ? ' is-unread' : ''}`}
+          className={`flex justify-between w-full items-center pl-3 pr-2 min-h-[60px] group relative  transition-all border-b border-gray-200 dark:border-border duration-200 
+             ${isChatOpened ? 'bg-gray-100 dark:bg-muted  ' : 'bg-transparent hover:bg-gray-100 dark:hover:bg-muted '}`}
         >
           <div className="flex w-full min-w-0 items-center gap-2">
             <div className="text-xs font-medium flex items-center gap-1">
@@ -484,7 +478,7 @@ const ListItem = ({
             </div>
             <div className="flex w-full min-w-0 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-2 text-sm">
-                <div className="msgr-row-name min-w-0 truncate">{nameToShow || ''}</div>
+                <div className=" min-w-0 truncate">{nameToShow || ''}</div>
                 {isFavorited ? (
                   <Star className="w-3.5 h-3.5 text-yellow-500 fill-yellow-500 shrink-0" />
                 ) : null}
@@ -494,10 +488,10 @@ const ListItem = ({
                 <NotificationBadge count={unreadMsgCount} isMuted={isMuted} />
               </div>
               {isOwnChat ? (
-                <div className="text-gray-500 italic">(You)</div>
+                <div className="text-gray-500 dark:text-muted-foreground italic">(You)</div>
               ) : (
                 <div
-                  className={`msgr-row-preview truncate text-xs ${isTyping ? 'text-primary' : shouldShowDraftPreview ? 'text-amber-600 font-medium' : 'text-gray-500'}`}
+                  className={`truncate text-xs ${isTyping ? 'text-primary' : shouldShowDraftPreview ? 'text-amber-600 font-medium' : 'text-gray-500 dark:text-muted-foreground'}`}
                 >
                   {isTyping
                     ? typingText
@@ -516,24 +510,24 @@ const ListItem = ({
                   className="focus:outline-none"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="min-w-6 max-h-10 max-w-6 cursor-pointer invisible flex items-center justify-end group-hover:visible group-focus-within:flex text-gray-500">
+                  <div className="min-w-6 max-h-10 max-w-6 cursor-pointer invisible flex items-center justify-end group-hover:visible group-focus-within:flex text-gray-500 dark:text-muted-foreground">
                     <EllipsisVertical width={18} height={18} />
                   </div>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent className="bg-white rounded-lg shadow-lg border border-gray-200 p-1 min-w-[200px]">
+                <DropdownMenuContent className="bg-white dark:bg-card rounded-lg shadow-lg border border-gray-200 dark:border-border p-1 min-w-[200px]">
                   <DropdownMenuItem
-                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50"
+                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50 dark:hover:bg-muted"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleUnread({ chatId: chat?.chatId, type: 'read' }, true);
                     }}
                   >
-                    {/* <LetterOpenedLine className="text-gray-900 w-4 h-4" /> */}
-                    <LetterOpenedLine className="w-3.5 h-3.5 text-gray-600" />
-                    <span className="text-gray-700">Mark as read</span>
+                    {/* <LetterOpenedLine className="text-gray-900 dark:text-foreground w-4 h-4" /> */}
+                    <LetterOpenedLine className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                    <span className="text-gray-700 dark:text-foreground">Mark as read</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50"
+                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50 dark:hover:bg-muted"
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleFavorite(chat);
@@ -541,18 +535,18 @@ const ListItem = ({
                   >
                     {isFavorited ? (
                       <>
-                        <StarOff className="w-3.5 h-3.5 text-gray-600" />
-                        <span className="text-gray-700">Remove from favorites</span>
+                        <StarOff className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                        <span className="text-gray-700 dark:text-foreground">Remove from favorites</span>
                       </>
                     ) : (
                       <>
-                        <Star className="w-3.5 h-3.5 text-gray-600" />
-                        <span className="text-gray-700">Add to favorites</span>
+                        <Star className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                        <span className="text-gray-700 dark:text-foreground">Add to favorites</span>
                       </>
                     )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50"
+                    className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50 dark:hover:bg-muted"
                     onClick={(e) => {
                       e.stopPropagation();
                       togglePinConversation(chat);
@@ -560,20 +554,20 @@ const ListItem = ({
                   >
                     {isConversationPinned ? (
                       <>
-                        <PinOff className="w-3.5 h-3.5 text-gray-600" />
-                        <span className="text-gray-700">Unpin conversation</span>
+                        <PinOff className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                        <span className="text-gray-700 dark:text-foreground">Unpin conversation</span>
                       </>
                     ) : (
                       <>
-                        <Pin className="w-3.5 h-3.5 text-gray-600" />
-                        <span className="text-gray-700">Pin conversation</span>
+                        <Pin className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                        <span className="text-gray-700 dark:text-foreground">Pin conversation</span>
                       </>
                     )}
                   </DropdownMenuItem>
 
                   {!isOwnChat && (
                     <DropdownMenuItem
-                      className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50"
+                      className="flex items-center gap-3 p-2 text-xs font-normal cursor-pointer rounded-md hover:bg-gray-50 dark:hover:bg-muted"
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleMute(chat);
@@ -581,13 +575,13 @@ const ListItem = ({
                     >
                       {isMuted ? (
                         <>
-                          <Bell className="w-3.5 h-3.5 text-gray-600" />
-                          <span className="text-gray-700">Unmute conversation</span>
+                          <Bell className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                          <span className="text-gray-700 dark:text-foreground">Unmute conversation</span>
                         </>
                       ) : (
                         <>
-                          <BellOff className="w-3.5 h-3.5 text-gray-600" />
-                          <span className="text-gray-700">Mute conversation</span>
+                          <BellOff className="w-3.5 h-3.5 text-gray-600 dark:text-muted-foreground" />
+                          <span className="text-gray-700 dark:text-foreground">Mute conversation</span>
                         </>
                       )}
                     </DropdownMenuItem>
@@ -597,7 +591,7 @@ const ListItem = ({
             )}
 
             {(chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp) && (
-              <div className="msgr-row-time text-xs whitespace-nowrap text-gray-500">
+              <div className="text-xs whitespace-nowrap text-gray-500 dark:text-muted-foreground">
                 {getSimpleDateString(
                   chat?.lastMessage?.createdAt || chat?.metaData?.lastMessageTimeStamp,
                 )}
@@ -1088,8 +1082,8 @@ const SidebarContent = ({
   ]);
 
   return (
-    <div className="msgr-sidebar w-full h-full min-h-0 bg-white flex flex-col">
-      <div className="msgr-sidebar-head min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200">
+    <div className="w-full h-full min-h-0 bg-white dark:bg-card flex flex-col">
+      <div className="min-h-16 flex items-center px-3 sm:px-4 justify-between border-b border-gray-200 dark:border-border">
         <div className="flex gap-3 w-full">
           {searchOpen ? (
             <div className="w-full h-full flex items-center justify-between gap-2">
@@ -1101,7 +1095,7 @@ const SidebarContent = ({
                 className="border-none min-h-14 h-full w-full focus-visible:ring-0 px-0"
               />
               <button
-                className="flex cursor-pointer text-gray-700"
+                className="flex cursor-pointer text-gray-700 dark:text-foreground"
                 onClick={() => {
                   setSearchOpen(false);
                   setSearchQuery('');
@@ -1113,7 +1107,7 @@ const SidebarContent = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 w-full">
-              <div className="msgr-sidebar-title text-xl font-semibold w-full min-w-0 truncate text-gray-900">
+              <div className="text-xl font-semibold w-full min-w-0 truncate text-gray-900 dark:text-foreground">
                 {pageTitle}
               </div>
               {!isAgentChat ? (
@@ -1122,7 +1116,7 @@ const SidebarContent = ({
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
-                          className="msgr-head-btn msgr-head-btn--add flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
+                          className="flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 dark:bg-muted text-gray-700 dark:text-foreground hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground"
                           aria-label="Add"
                         >
                           <Plus width={18} height={18} />
@@ -1136,7 +1130,7 @@ const SidebarContent = ({
                               setShowCreateChatModal('direct');
                             }}
                           >
-                            <UserLine className="text-gray-900 w-8 h-8" /> Direct Message
+                            <UserLine className="text-gray-900 dark:text-foreground w-8 h-8" /> Direct Message
                           </DropdownMenuItem>
                         )}
                         {chatAccess?.access?.TEAM_MESSAGE && (
@@ -1146,7 +1140,7 @@ const SidebarContent = ({
                               setShowCreateChatModal('team');
                             }}
                           >
-                            <UsersGroupLine className="text-gray-900 w-8 h-8" />
+                            <UsersGroupLine className="text-gray-900 dark:text-foreground w-8 h-8" />
                             Create New Team
                           </DropdownMenuItem>
                         )}
@@ -1154,15 +1148,15 @@ const SidebarContent = ({
                     </DropdownMenu>
                   ) : (
                     <button
-                      className="msgr-head-btn msgr-head-btn--add flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 text-gray-700 hover:bg-primary hover:text-white"
+                      className="flex items-center justify-center cursor-pointer w-10 h-10 rounded-full bg-gray-100 dark:bg-muted text-gray-700 dark:text-foreground hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground"
                       aria-label="Add"
                     >
                       <Plus width={18} height={18} />
                     </button>
                   )}
                   <DropdownMenu>
-                    <DropdownMenuTrigger className="msgr-head-trigger">
-                      <div className="msgr-head-btn cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white">
+                    <DropdownMenuTrigger>
+                      <div className="cursor-pointer flex items-center justify-center rounded-full w-10 h-10 bg-gray-100 dark:bg-muted text-gray-900/80 dark:text-foreground/80 hover:bg-primary dark:hover:bg-primary hover:text-primary-foreground dark:hover:text-primary-foreground">
                         <FilterIcon className="w-6 h-6" />
                       </div>
                     </DropdownMenuTrigger>
@@ -1204,15 +1198,15 @@ const SidebarContent = ({
       </div>
 
       {!isAgentChat ? (
-        <div className="msgr-tabs border-b border-gray-200 px-2">
-          <div className="msgr-tabs-track flex min-h-10 items-center gap-2 overflow-x-auto">
+        <div className="border-b border-gray-200 dark:border-border px-2">
+          <div className="flex min-h-10 items-center gap-2 overflow-x-auto">
             {tabOptions.map((tab) => (
               <button
                 key={tab.value}
-                className={`msgr-tab px-2 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                className={`px-2 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                   activeTab === tab.value
-                    ? 'is-active text-primary border-primary'
-                    : 'text-gray-700 border-transparent hover:text-primary'
+                    ? 'text-primary border-primary'
+                    : 'text-gray-700 dark:text-foreground border-transparent hover:text-primary dark:hover:text-primary'
                 }`}
                 onClick={() => {
                   setActiveTab(tab.value);
@@ -1231,9 +1225,9 @@ const SidebarContent = ({
         </div>
       ) : null}
 
-      <div className="msgr-filterbar px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-gray-100">
+      <div className="px-3 py-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-gray-100 dark:border-border">
         <Input
-          Icon={<SearchLine className="text-gray-500" />}
+          Icon={<SearchLine className="text-gray-500 dark:text-muted-foreground" />}
           IconPosition="left-0 pl-3 inset-y-0"
           className="pl-9"
           value={searchQuery}
@@ -1241,30 +1235,16 @@ const SidebarContent = ({
           placeholder="Search..."
         />
         {!isAgentChat ? (
-          /* The browser's own select drew a blue highlight bar and a system
-             menu that matched nothing else on the page; this is the app's
-             dropdown, with a tick on the current choice. */
-          <DropdownMenu>
-            <DropdownMenuTrigger className="msgr-filter" aria-label="Filter chats">
-              <span>{statusFilter === 'unread' ? 'Unread' : 'All'}</span>
-              <ChevronDown className="h-3.5 w-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={6} className="msgr-filter-menu">
-              {[
-                { value: 'all', label: 'All chats' },
-                { value: 'unread', label: 'Unread only' },
-              ].map((option) => (
-                <DropdownMenuItem
-                  key={option.value}
-                  className={`msgr-filter-item${statusFilter === option.value ? ' is-on' : ''}`}
-                  onClick={() => setStatusFilter(option.value as MessageStatus)}
-                >
-                  {option.label}
-                  {statusFilter === option.value ? <Check className="h-3.5 w-3.5" /> : null}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="w-full sm:min-w-28 sm:w-28">
+            <select
+              className="border border-gray-300 dark:border-border rounded-xl px-3 min-h-10 text-sm w-full text-gray-700 dark:text-foreground bg-white dark:bg-card"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as MessageStatus)}
+            >
+              <option value="all">All</option>
+              <option value="unread">Unread</option>
+            </select>
+          </div>
         ) : null}
       </div>
 
@@ -1277,10 +1257,10 @@ const SidebarContent = ({
                   <MessageSquareIcon className="h-9 w-9 text-primary" />
                 </div>
 
-                <div className="text-lg font-semibold text-gray-800">
+                <div className="text-lg font-semibold text-gray-800 dark:text-foreground">
                   {isAgentChat ? 'No chats available' : 'Create a new chat'}
                 </div>
-                <div className="text-gray-500 mt-2 text-sm">
+                <div className="text-gray-500 dark:text-muted-foreground mt-2 text-sm">
                   {isAgentChat
                     ? 'Chats will appear here once they are available.'
                     : 'Click on the plus icon to create a new chat'}
@@ -1289,13 +1269,13 @@ const SidebarContent = ({
             </div>
           </div>
         ) : (
-          <div className="msgr-groups flex flex-col gap-3 py-2 pb-[45px] overflow-auto">
+          <div className="flex flex-col gap-3 py-2 pb-[45px] overflow-auto">
             {groupList.map((group: any) => {
               if (!group?.shouldVisible || !group?.data?.length) return null;
               return (
                 <div key={group?.label} className="w-full">
                   {group?.label && !isAgentChat ? (
-                    <div className="msgr-group-label text-xs uppercase tracking-wider font-medium text-gray-500 flex gap-2 py-0 items-center bg-transparent min-h-9 justify-start max-h-9 px-2">
+                    <div className="text-xs uppercase tracking-wider font-medium text-gray-500 dark:text-muted-foreground flex gap-2 py-0 items-center bg-transparent min-h-9 justify-start max-h-9 px-2">
                       {group?.label}
                     </div>
                   ) : null}
@@ -1363,8 +1343,35 @@ const SidebarContent = ({
 
 const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
   const isAgentChat = mode === 'agent-chat';
+  // Lifted so the Conversation List (next to ChatNavSidebar below) can react
+  // to the same sidebar selection -- see src/hooks/messenger/use-chat-nav.ts.
+  const chatNav = useChatNav();
+  // Shared with the Conversation List and the Conversation Workspace it
+  // opens into (below) -- one instance so selecting a row, resolving a
+  // status, or sending a reply is instantly visible in both places.
+  const conversationList = useConversationList(
+    chatNav.selection,
+    chatNav.channels,
+    chatNav.inboxes,
+  );
   const { features } = useCompanyFeatures();
   const omniAccess = features?.plan_features?.omni_channel || {};
+
+  // Conversation List's context menu (Chat features spec §3) -- "Assign
+  // agent" needs the company directory, the same full, unfiltered source
+  // contact-panel.tsx's own assignee picker already uses (assignees
+  // aren't restricted to inbox members in this build, unlike mentions/
+  // participants -- see message-thread.tsx's mentionableUsers comment for
+  // that distinction).
+  const { users: directoryUsersForMenu = [] } = useUsersDirectory();
+  const contextMenuAgentOptions = useMemo(
+    () =>
+      directoryUsersForMenu.map((u: any) => ({
+        id: u.uuid,
+        name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.uuid,
+      })),
+    [directoryUsersForMenu],
+  );
 
   const [searchParams, setSearchParams] = useSearchParams();
   const { chatWindows = [] } = useSocketEvents();
@@ -1382,8 +1389,17 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
     : chatIdFromQuery || (Array.isArray(chatWindows) ? chatWindows?.[0] : '') || '';
 
   const rawChatTypeInUrl = searchParams.get('chatType');
+  // '' (no `chatType` in the URL) is the default -- it's what makes
+  // '/messenger' render the new conversation UI (the `chatType !== 'chat'`
+  // branch below) without redirecting to `?chatType=whatsapp` or any other
+  // value. `chatType=chat` is still required explicitly to reach Team/Direct
+  // chat (see e.g. src/pages/directory/people.tsx's "Message" action, which
+  // already passes it), and every other real channel value (whatsapp,
+  // website, instagram, ...) is unaffected -- see the RBAC-reset guard just
+  // below, which now also exempts '' the same way it already exempted
+  // 'website'/'captain'/'all_channels'.
   const normalizedChatTypeInUrl =
-    rawChatTypeInUrl === 'all_channels' ? 'chat' : rawChatTypeInUrl || 'chat';
+    rawChatTypeInUrl === 'all_channels' ? 'chat' : rawChatTypeInUrl || '';
 
   const [chatType, setChatType] = useState<MessengerChatType>(
     isAgentChat ? 'chat' : (normalizedChatTypeInUrl as MessengerChatType),
@@ -1420,7 +1436,19 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
       return;
     }
 
-    if (chatType !== 'chat' && chatType !== 'website' && chatType !== 'captain' && chatType !== 'all_channels' && !canUseOmniChannel(omniAccess, chatType)) {
+    // '' is the new conversation UI's default chatType, not a gated real
+    // omni-channel type -- it must be exempt here the same way
+    // 'website'/'captain'/'all_channels' already are, otherwise this would
+    // immediately force '/messenger' back to `chatType: 'chat'` (Team/Direct)
+    // on every load, since canUseOmniChannel('') is always false.
+    if (
+      chatType !== 'chat' &&
+      chatType !== '' &&
+      chatType !== 'website' &&
+      chatType !== 'captain' &&
+      chatType !== 'all_channels' &&
+      !canUseOmniChannel(omniAccess, chatType)
+    ) {
       setSelectedChat(null);
       setselectedChannelType(null);
       setChatType('chat');
@@ -1470,6 +1498,49 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
   //   }
   // }, [searchParams]);
 
+  // Syncs the new conversation UI's open conversation with the *same* `chatId`
+  // query param Team/Direct and the real omni-channel deep links already use
+  // (see chatIdFromQuery/activeChatId above) -- one convention, not a second
+  // one, and the two never collide since they render in mutually exclusive
+  // branches below (chatType === 'chat' vs not).
+  //
+  // Only active while chatType === '' (the new conversation UI's default --
+  // see normalizedChatTypeInUrl above). First run after entering that state
+  // (a fresh navigation, a deep link, or a refresh) adopts whatever `chatId`
+  // is already in the URL, if any -- covers opening `/messenger?chatId=...`
+  // and refreshing an already-open conversation. After that, the open
+  // conversation (local state, still owned by useConversationList) is the
+  // source of truth and gets pushed into the URL, so picking a conversation
+  // from the list -- or closing it -- is never only in local state.
+  const conversationUrlSyncRef = useRef(false);
+  useEffect(() => {
+    if (chatType !== '') {
+      conversationUrlSyncRef.current = false;
+      return;
+    }
+
+    const urlChatId = searchParams.get('chatId') || '';
+    const selectedId = conversationList.selectedConversationId || '';
+
+    if (!conversationUrlSyncRef.current) {
+      conversationUrlSyncRef.current = true;
+      if (urlChatId && urlChatId !== selectedId) {
+        conversationList.setSelectedConversationId(urlChatId);
+      }
+      return;
+    }
+
+    if (selectedId !== urlChatId) {
+      const nextParams = new URLSearchParams(searchParams);
+      if (selectedId) {
+        nextParams.set('chatId', selectedId);
+      } else {
+        nextParams.delete('chatId');
+      }
+      setSearchParams(nextParams, { replace: false });
+    }
+  }, [chatType, searchParams, conversationList.selectedConversationId]);
+
   const handleBackToChatList = () => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -1488,13 +1559,13 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
   };
 
   return (
-    <div className="mcm-page mcm-admin mcm-messenger">
-      <div className="w-full h-full min-h-0 flex overflow-hidden bg-white">
+    <div className="mcm-page mcm-admin">
+      <div className="w-full h-full min-h-0 flex overflow-hidden bg-white dark:bg-card">
         {chatType === 'chat' ? (
           <>
             <section
               className={cn(
-                'msgr-list-col h-full min-h-0 border-r border-gray-200 bg-white lg:w-[22rem] lg:min-w-[22rem] lg:max-w-[22rem]',
+                'h-full min-h-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card lg:w-[22rem] lg:min-w-[22rem] lg:max-w-[22rem]',
                 activeChatId ? 'hidden lg:block' : 'w-full',
               )}
             >
@@ -1509,7 +1580,7 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
             </section>
             <section
               className={cn(
-                'h-full min-h-0 w-full min-w-0 flex-1 bg-white',
+                'h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
                 activeChatId ? 'block' : 'hidden lg:block',
               )}
             >
@@ -1522,34 +1593,79 @@ const Messenger = ({ mode = 'messenger' }: { mode?: MessengerMode }) => {
           </>
         ) : (
           <>
+            {/* Chat nav rail: the resizable Channels/Teams/Labels sidebar on
+                desktop (see chat-nav-column.tsx). Below `lg` there's no room
+                for a 3-pane layout, so it collapses to a persistent
+                icon-only rail (forceCompactOnMobile) that stays visible
+                while browsing the Conversation List, then hides once a
+                conversation is opened -- the mobile drill-down's first tier
+                (rail+list -> thread), mirroring the sidebar->Content pattern
+                already used above for Team/Direct chat and the omni-channel
+                flow. */}
+            <ChatNavColumn
+              nav={chatNav}
+              hiddenWhenCompact={Boolean(conversationList.selectedConversationId)}
+              forceCompactOnMobile
+            />
+            {/* Conversation List -- column between the Chat nav rail and the
+                conversation workspace. Full width below `lg` (the
+                drill-down's first tier, alongside the rail) until a
+                conversation is opened; a fixed width at `lg`+, tiered
+                narrower between `lg`-`xl` so it and the rail leave the
+                thread enough room on a 1024-1279px laptop window instead of
+                squeezing its header into "Unkn.../Websi..." truncation. */}
             <section
               className={cn(
-                'h-full min-h-0 border-r border-gray-200 bg-white lg:max-w-[19rem] lg:min-w-[19rem] xl:max-w-[22rem] xl:min-w-[22rem]',
-                selectedChat ? 'hidden lg:block' : 'block w-full',
+                'h-full min-h-0 w-full min-w-0 border-r border-gray-200 dark:border-border bg-white dark:bg-card',
+                'lg:w-80 lg:min-w-80 lg:max-w-80 xl:w-[340px] xl:min-w-[340px] xl:max-w-[340px] xxl:w-[380px] xxl:min-w-[380px] xxl:max-w-[380px]',
+                conversationList.selectedConversationId ? 'hidden lg:block' : 'block',
               )}
             >
-              <Sidebar
-                handleChatType={setChatType}
-                chatType={chatType}
-                setSelectedChat={setSelectedChat}
-                selectedChat={selectedChat}
-                setselectedChannelType={setselectedChannelType}
-                selectedChannelType={selectedChannelType}
-                isCompactLayout={isCompactLayout}
+              <ConversationList
+                list={conversationList}
+                teams={chatNav.teams}
+                labels={chatNav.labels}
+                agentOptions={contextMenuAgentOptions}
               />
             </section>
             <section
               className={cn(
-                'h-full min-h-0 w-full min-w-0 flex-1 bg-white',
-                selectedChat ? 'block' : 'hidden lg:block',
+                'h-full min-h-0 w-full min-w-0 flex-1 bg-white dark:bg-card',
+                conversationList.selectedConversationId ? 'block' : 'hidden lg:block',
               )}
             >
-              <Content
-                chatType={chatType}
-                selectedChat={selectedChat}
-                selectedChannelType={selectedChannelType}
-                onBackToList={isCompactLayout ? handleBackToOmniList : undefined}
-              />
+              {/* Opening a mock conversation from the list above swaps in the
+                  new (mock-data-only) Conversation Workspace here. Checking
+                  `selectedConversation` (the resolved object) rather than
+                  just the id also covers a stale/invalid `chatId` in the URL
+                  gracefully -- falls through to the empty state below
+                  instead of mounting a workspace with nothing to show. */}
+              {conversationList.selectedConversation ? (
+                <ConversationWorkspace
+                  list={conversationList}
+                  nav={chatNav}
+                  onBackToList={() => conversationList.setSelectedConversationId('')}
+                />
+              ) : chatType === '' ? (
+                /* Default empty state for the new conversation UI (no
+                   conversation open yet) -- distinct from the real
+                   omni-channel Content component's own empty state just
+                   below, which stays exactly as it was for the real
+                   whatsapp/website/instagram/... deep links. */
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-white dark:bg-card p-6 text-center">
+                  <p className="text-sm font-medium text-gray-900 dark:text-foreground">Select a conversation</p>
+                  <p className="text-sm text-gray-500 dark:text-muted-foreground">
+                    Choose a conversation from the list to start messaging.
+                  </p>
+                </div>
+              ) : (
+                <Content
+                  chatType={chatType}
+                  selectedChat={selectedChat}
+                  selectedChannelType={selectedChannelType}
+                  onBackToList={isCompactLayout ? handleBackToOmniList : undefined}
+                />
+              )}
             </section>
           </>
         )}

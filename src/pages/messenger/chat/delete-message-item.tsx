@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { deleteEventAndTask, meetingDelete } from '@/services/api';
+import { handleAlert } from '@/lib/utils';
 
 const DeleteMessageItem = ({
   msgObj,
@@ -46,6 +47,7 @@ const DeleteMessageItem = ({
       handleClose();
     } catch (error) {
       console.error('Error in deleteMessageHandler:', error);
+      handleAlert({ type: 'error', text: 'Failed to delete message. Please try again.' });
     } finally {
       setIsLoading(false);
     }
@@ -53,7 +55,7 @@ const DeleteMessageItem = ({
 
   return (
     <Dialog open={true} onOpenChange={handleClose}>
-      <DialogContent className="bg-white max-w-md">
+      <DialogContent className="bg-white dark:bg-card max-w-md">
         <DialogHeader>
           <DialogTitle>Delete Message</DialogTitle>
           <DialogDescription>Are you sure you want to delete this message?</DialogDescription>

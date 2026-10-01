@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Timer,
   Network,
-  Info,
   UserMinus,
   History,
   Unlock,
@@ -113,21 +112,12 @@ const MFA_ENFORCEMENT_LIVE = true;
    2026 (default-api AuthController + security-api AlertRules). Shown in the
    "fixed by the platform" block at the bottom so an admin reads real values,
    not a description of some other product. */
-const SESSION_TOKEN_DAYS = 30; // JWT_VALIDITY=30d on api2
-const TRUSTED_DEVICE_DAYS = 30; // TRUSTED_DEVICE_DAYS default in sendOtp
-const OTP_CODE_MINUTES = 10; // OTP_EXPIRY_MS
-const OTP_MAX_WRONG_CODES = 5; // OTP_MAX_ATTEMPTS
-const OTP_WAIT_MINUTES = 10; // OTP_COOLDOWN_MS
-const LOGIN_FAILURES_PER_IP = 10; // user_login_failure_velocity.actionThreshold.value
-const LOGIN_FAILURE_WINDOW_MINUTES = 15; // ...intervalMinutes
-const LOGIN_BLOCK_MINUTES = 15; // ...blockDurationMinutes
 
 /* other established systems: minimum 300 seconds (5 minutes), maximum 28800 seconds (8 hours).
    Expressed in minutes here because that is how an admin thinks about it; the
    value is stored in seconds, which is the unit other established systems itself uses. */
 const IDLE_MIN_MINUTES = 5;
 const IDLE_MAX_MINUTES = 480;
-const IDLE_HIPAA_MINUTES = 15;
 
 /* How long a pre-armed emergency bypass stays open. Long enough to be useful
    if a home connection's address changes overnight; short enough that arming
@@ -734,74 +724,30 @@ const CompanySecurity = () => {
         <SectionHeading
           icon={<ShieldCheck className="h-[18px] w-[18px]" />}
           title="Security"
-          description="Security rules for everyone in the company. The Security &amp; Privacy page under My Account covers only your own password and devices — this one is company-wide."
+          description="Sign-in rules for everyone in the company."
         />
       </div>
 
       <div className="w-full">
         <div className="flex w-full flex-col gap-4">
-          {/* Once, at the top — then specifically again on every card. */}
-          <div
-            className={`rounded-lg border p-4 ${
-              MFA_ENFORCEMENT_LIVE
-                ? 'border-gray-200 bg-gray-50'
-                : 'border-amber-300 bg-amber-50'
-            }`}
-          >
-            <p className="text-sm font-semibold text-gray-900">
-              {MFA_ENFORCEMENT_LIVE
-                ? 'Everything on this page is enforced by the sign-in server, including the idle timeout.'
-                : 'The IP lists and single sign-on are enforced by the sign-in server. The MFA rule is built and waiting to be switched on there.'}
-            </p>
-            <p className="mt-1 text-xs text-gray-700">
-              Every password sign-in already asks for a code sent by email, and a person may choose
-              to skip that code on one device for {TRUSTED_DEVICE_DAYS} days. The MFA rule below
-              takes that choice away for everyone except the people you list.
-              {MFA_ENFORCEMENT_LIVE
-                ? ' It is live: what you save here is what the sign-in server checks.'
-                : ' Until the sign-in server has the update, what you save here is recorded and not yet checked — the card says so.'}{' '}
-              The IP allow and block lists are checked at sign-in and on every request. Single
-              sign-on hands sign-in to your identity provider as soon as it is switched on and
-              saved.
-            </p>
-          </div>
-
           {isError && (
             <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
               <p className="text-sm font-semibold text-gray-900">
                 We could not load the saved security settings
               </p>
-              <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values, so
-                saving is switched off until they load. Nothing has been changed or lost.
-                Reload the page.
-              </p>
-            </div>
-          )}
-
-          {!companyDefaultTemplate && !isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
-              <p className="text-sm font-semibold text-gray-900">No security settings saved yet</p>
-              <p className="text-xs text-gray-500">
-                Nothing has been set for your company yet. Choose what you want below and save.
-              </p>
+              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
             </div>
           )}
 
           <SettingCard
             icon={<ShieldCheck className="h-5 w-5" />}
             title="Require multi-factor authentication"
-            description="Whether everyone signing in with a password must enter the emailed code every time."
+            description="Everyone signing in with a password must enter the emailed code."
             status={MFA_ENFORCEMENT_LIVE ? 'active' : 'coming-soon'}
-            note={
-              MFA_ENFORCEMENT_LIVE
-                ? `Enforced at sign-in. With this on, the "skip the code on this device for ${TRUSTED_DEVICE_DAYS} days" choice is refused for everyone in the company except the people on the exception list below, so every password sign-in completes the emailed code. Sign-ins through your identity provider (SSO) are never asked — the provider has already checked. If the rule cannot be read, the code is asked for: the safe failure is one extra email.`
-                : 'Coming soon on this server. The sign-in server does not check this rule yet, so switching it on records your policy and changes nothing at sign-in today. The check is built (it refuses the 30-day device skip for everyone but the exception list) and turns on the moment the sign-in update is applied.'
-            }
+            note={MFA_ENFORCEMENT_LIVE ? undefined : 'Not enforced on this server yet.'}
           >
             <SettingRow
               label="Require MFA for password sign-in"
-              description={`Off until you switch it on and save. Today a person can tick "Skip the code on this device for ${TRUSTED_DEVICE_DAYS} days" at sign-in. With this on, that tick is ignored for everyone except the exception list, and the code is required on every password sign-in. People who sign in through SSO are never prompted, because the identity provider has already done the checking.`}
               control={
                 <Switch
                   checked={form.mfa_required}
@@ -814,28 +760,17 @@ const CompanySecurity = () => {
           <SettingCard
             icon={<UserMinus className="h-5 w-5" />}
             title="MFA exception list"
-            description={`The named people who may still skip the emailed code on a device they have chosen to trust for ${TRUSTED_DEVICE_DAYS} days.`}
+            description="People who may still skip the emailed code on a trusted device."
             status={MFA_ENFORCEMENT_LIVE ? 'active' : 'coming-soon'}
-            note={
-              MFA_ENFORCEMENT_LIVE
-                ? 'Enforced with the rule above. Only the people ticked here keep the 30-day device skip while MFA is required. The admin rule is checked on the server too: an Admin, Sub-Admin or anyone whose role name contains "admin" is ignored if their name is somehow on this list, and the refusal is written to the sign-in log.'
-                : 'Coming soon on this server, together with the rule above. Names saved here are recorded and will be honoured the moment the sign-in update is applied. The server will also ignore any admin on the list, so the rule below cannot be worked around.'
-            }
+            note={MFA_ENFORCEMENT_LIVE ? undefined : 'Not enforced on this server yet.'}
           >
             {!form.mfa_required && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-                MFA is not required, so an exception list has nothing to except anyone from. Turn
-                the requirement on above to edit it. Any names already saved are kept but are
-                cleared from the stored record while the requirement is off.
+                Turn on the MFA requirement above to edit this list.
               </p>
             )}
 
-            <p className="text-xs text-gray-500">
-              Admins can never be added to the exception list — the accounts with the most power
-              are the ones that must not skip the second factor. That means the Admin and Sub-Admin
-              roles, plus any custom role with &ldquo;admin&rdquo; in its name. Those rows are
-              locked below, and the sign-in server applies the same rule again on its side.
-            </p>
+            <p className="text-xs text-gray-500">Admins cannot be added to this list.</p>
 
             {Boolean(exemptAdmins.length) && (
               <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
@@ -904,13 +839,11 @@ const CompanySecurity = () => {
           <SettingCard
             icon={<Timer className="h-5 w-5" />}
             title="Idle timeout"
-            description="How long someone can leave the console untouched before they are signed out."
+            description="Sign people out after a period of inactivity."
             status="active"
-            note="Enforced by the sign-in server, not only here. This app still gives a warning first and a chance to stay signed in, and the clock waits while somebody is on a call — but the server also checks on every request, deletes the session and refuses with a 401 once the limit passes. A value under 60 seconds is ignored."
           >
             <SettingRow
               label="Sign people out when idle"
-              description="Off by default. Switch it on if you want people signed out after a period of inactivity."
               control={
                 <Switch
                   checked={form.idle_timeout_enabled}
@@ -932,18 +865,7 @@ const CompanySecurity = () => {
                     onChange={(event) => updateForm({ idle_timeout_minutes: event.target.value })}
                   />
                   <p className="text-xs text-gray-500">
-                    Between {IDLE_MIN_MINUTES} minutes and {IDLE_MAX_MINUTES} minutes (8 hours) —
-                    the same range the usual range is, which it stores as 300 to 28800 seconds.
-                    Stored here in seconds too.
-                  </p>
-                </div>
-                <div className="flex flex-col justify-center">
-                  <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-                    Some phone systems force HIPAA-enabled organisations down to{' '}
-                    {IDLE_HIPAA_MINUTES} minutes and does not let them choose. This platform has no
-                    HIPAA flag, so nothing is forced here. If you are handling health data, set{' '}
-                    {IDLE_HIPAA_MINUTES} yourself — and remember this signs somebody out of this app
-                    only, so it is housekeeping rather than a rule you can point an auditor at.
+                    {IDLE_MIN_MINUTES} to {IDLE_MAX_MINUTES} minutes.
                   </p>
                 </div>
               </div>
@@ -953,8 +875,7 @@ const CompanySecurity = () => {
           <SettingCard
             icon={<Network className="h-5 w-5" />}
             title="IP allowlist / blocklist"
-            description="The networks people may — or may not — sign in from: individual addresses or CIDR blocks, IPv4 or IPv6."
-            note="Enforced at sign-in and on every request since 2 September 2026. What you save here is what the server checks, so add your own network before switching the allow list on — the break-glass window below is the way back in if you lock yourself out."
+            description="Networks people may or may not sign in from."
           >
             {/* Two independent lists - own toggle, own entries, own table -
                 shown one at a time. Switching tabs never mixes the two
@@ -1044,10 +965,7 @@ const CompanySecurity = () => {
               ) : (
                 <>
                   <p className="mt-1 text-xs text-gray-600">
-                    Arm a {BREAK_GLASS_HOURS}-hour window where every network is allowed through,
-                    for the case where your address changes before you can fix a list. Do this
-                    now, while you can still get in — it is no help once you are already locked
-                    out.
+                    Allow every network for {BREAK_GLASS_HOURS} hours. Arm it before you need it.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <div className="min-w-[14rem] flex-1">
@@ -1107,13 +1025,11 @@ const CompanySecurity = () => {
           <SettingCard
             icon={<KeyRound className="h-5 w-5" />}
             title="Single sign-on (SAML)"
-            description="Where your identity provider lives, so sign-in can be handed over to it."
+            description="Hand sign-in over to your identity provider."
             status="active"
-            note="Live. Once this is on and saved, anyone who picks “Continue with SSO” on the sign-in page and enters a work email from this company is sent to the sign-in URL below, and comes back signed in when your provider vouches for them. A first-time person from your provider is added to the company automatically. Password sign-in keeps working alongside it. The Entity ID and Single Logout URI are recorded but not used yet — the server checks the signature on the assertion against the certificate, and signing out here does not yet sign out at the provider."
           >
             <SettingRow
               label="Use SAML single sign-on"
-              description="Your identity provider gives you these when you add this platform as an application. The certificate is a public key, not a secret — but this record is ordinary account data, not a secrets store, so do not paste anything private into it."
               control={
                 <Switch
                   checked={form.sso_enabled}
@@ -1133,9 +1049,7 @@ const CompanySecurity = () => {
                       error={errors.sso_idp_entity_id}
                       onChange={(event) => updateForm({ sso_idp_entity_id: event.target.value })}
                     />
-                    <p className="text-xs text-gray-500">
-                      The identifier the provider puts in the Issuer field of every assertion.
-                    </p>
+
                   </div>
                   <div className="flex flex-col gap-1">
                     <Input
@@ -1145,9 +1059,7 @@ const CompanySecurity = () => {
                       error={errors.sso_idp_sso_url}
                       onChange={(event) => updateForm({ sso_idp_sso_url: event.target.value })}
                     />
-                    <p className="text-xs text-gray-500">
-                      Where people would be sent to sign in. Must be https.
-                    </p>
+
                   </div>
                 </div>
 
@@ -1166,10 +1078,7 @@ const CompanySecurity = () => {
                     value={form.sso_idp_certificate}
                     onChange={(event) => updateForm({ sso_idp_certificate: event.target.value })}
                   />
-                  <p className="text-xs text-gray-500">
-                    Paste the whole block, BEGIN and END lines included. It is used to check that an
-                    assertion really came from your provider.
-                  </p>
+                  <p className="text-xs text-gray-500">Include the BEGIN and END lines.</p>
                   {errors.sso_idp_certificate && (
                     <p className="text-xs font-semibold text-red-600">
                       {errors.sso_idp_certificate}
@@ -1188,10 +1097,7 @@ const CompanySecurity = () => {
                         updateForm({ sso_single_logout_uri: event.target.value })
                       }
                     />
-                    <p className="text-xs text-gray-500">
-                      Optional, and recorded only for now: signing out here does not yet end the
-                      session at the provider. Leave blank if your provider does not offer one.
-                    </p>
+                    <p className="text-xs text-gray-500">Recorded only; not used yet.</p>
                   </div>
                 </div>
 
@@ -1199,11 +1105,7 @@ const CompanySecurity = () => {
                   <p className="text-xs font-semibold text-gray-900">
                     What to give your identity provider
                   </p>
-                  <p className="mt-1 text-xs text-gray-600">
-                    Add this platform as a SAML application at your provider using these addresses.
-                    They are fixed for your company; the metadata address returns the full
-                    service-provider XML.
-                  </p>
+
                   {samlSpBase ? (
                     <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-[9rem_1fr]">
                       <dt className="font-medium text-gray-700">SP Entity ID</dt>
@@ -1222,85 +1124,17 @@ const CompanySecurity = () => {
                         </a>
                       </dd>
                       <dt className="font-medium text-gray-700">Name ID / attribute</dt>
-                      <dd className="text-gray-800">
-                        Send the person&rsquo;s work email as the Name ID (or an{' '}
-                        <span className="font-mono">email</span> attribute). It is matched to the
-                        account&rsquo;s email address.
-                      </dd>
+                      <dd className="text-gray-800">Work email</dd>
                     </dl>
                   ) : (
-                    <p className="mt-2 text-xs text-gray-500">
-                      Your company reference is not loaded yet; reload the page to see the
-                      addresses.
-                    </p>
+                    <p className="mt-2 text-xs text-gray-500">Reload the page to see the addresses.</p>
                   )}
-                  <p className="mt-2 text-xs text-gray-600">
-                    Test it after saving: open the sign-in page in a private window, choose
-                    &ldquo;Continue with SSO&rdquo;, enter a work email from this company, and you
-                    should land on your provider&rsquo;s sign-in page. If you see &ldquo;SSO
-                    sign-in failed&rdquo; instead, the details above did not match what the
-                    provider sent.
-                  </p>
                 </div>
               </>
             )}
           </SettingCard>
 
-          <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-start gap-3 border-b border-gray-200 p-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600">
-                <Info className="h-5 w-5" />
-              </div>
-              <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-                <p className="text-base font-semibold text-gray-900">
-                  Fixed by the platform — no setting to change
-                </p>
-                <p className="text-xs text-gray-500">
-                  What the sign-in server does for every company, read from its code on 9
-                  September 2026. These are facts about this platform, not a description of
-                  another one.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-col gap-3 p-4">
-              <div className="rounded-lg border border-gray-200 p-3">
-                <p className="text-sm font-semibold text-gray-900">Passwords</p>
-                <p className="text-xs text-gray-500">
-                  A new password must differ from the current one and must not appear in the public
-                  list of passwords found in data breaches (checked without sending the password
-                  itself). There is no history beyond that: a password used two changes ago can be
-                  used again. Changing a password signs the person out of every device.
-                </p>
-              </div>
-              <div className="rounded-lg border border-gray-200 p-3">
-                <p className="text-sm font-semibold text-gray-900">Failed sign-ins</p>
-                <p className="text-xs text-gray-500">
-                  {LOGIN_FAILURES_PER_IP} failed password sign-ins from the same network address
-                  within {LOGIN_FAILURE_WINDOW_MINUTES} minutes block sign-in from that address for{' '}
-                  {LOGIN_BLOCK_MINUTES} minutes, and the platform team is alerted from the third
-                  failure. The block is by address, not by account. The emailed code expires after{' '}
-                  {OTP_CODE_MINUTES} minutes; {OTP_MAX_WRONG_CODES} wrong codes mean a{' '}
-                  {OTP_WAIT_MINUTES}-minute wait before a new one can be requested.
-                </p>
-              </div>
-              <div className="rounded-lg border border-gray-200 p-3">
-                <p className="text-sm font-semibold text-gray-900">Session length</p>
-                <p className="text-xs text-gray-500">
-                  A sign-in lasts {SESSION_TOKEN_DAYS} days unless the person signs out, changes
-                  their password, or an admin removes the device — the server checks the session
-                  record on every request, so a removed session stops at once. The
-                  &ldquo;skip the code on this device&rdquo; choice also lasts{' '}
-                  {TRUSTED_DEVICE_DAYS} days, and the idle timeout above ends a session sooner —
-                  on the server as well as here, so the session is gone, not just this tab.
-                </p>
-              </div>
-            </div>
-          </div>
-
           <div className="cs-savebar">
-            <p className="text-xs text-gray-500">
-              Saved for your whole company. Your other settings are not affected.
-            </p>
             <SectionActions>
               <Button
                 type="button"

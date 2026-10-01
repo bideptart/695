@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Read-only live checks for the developer dashboard. Runs on 104.131.68.96 as a forced SSH command.
+Prints JSON only. Never changes anything; secrets are compared by sha256 prefix and never printed.
+  mcm-livecheck             run the checks
+  mcm-livecheck --baseline  (root, interactive only) record today's secret hashes so rotation can be detected"""
+import glob, hashlib, json, os, re, subprocess, sys, time
+
+BASE_FILE = "/etc/mcm-livecheck/baseline.json"
+PROD = "/var/www/prod"
+R = {}
+
+
+def sh(cmd, timeout=20):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def env(path, key):
+    try:
+        for line in open(path, errors="ignore"):
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return None
+
+
+def h(v):
+    return hashlib.sha256(v.encode()).hexdigest()[:12] if v else None
+
+
+def put(i, ok, ev):
+    R[i] = {"pass": ok, "evidence": ev}
+
+
+def listening(port):
+    return bool(re.search(r":%d\s" % port, sh("ss -lnt") + " "))
+
+
+def grep_count(pattern, paths):
+    return int(sh("grep -rlF -- %s %s 2>/dev/null | wc -l" % (json.dumps(pattern), paths)) or 0)
+
+
+def timer(name):
+    return sh("systemctl is-active %s" % name) == "active"
+
+
+def pm2_list():
+    try:
+        return {p["name"]: p for p in json.loads(sh("pm2 jlist", 40) or "[]")}
+    except Exception:
+        return {}
+
+
+def mysql(q):
+    u, p = env(PROD + "/default-api/.env", "DB_USER"), env(PROD + "/default-api/.env", "DB_PASSWORD")
+    if not u:
+        return None
+    try:
+        r = subprocess.run(["mysql", "-u" + u, "-N", "-B", "-e", "SET SESSION TRANSACTION READ ONLY; " + q],
+                           capture_output=True, text=True, timeout=30, env=dict(os.environ, MYSQL_PWD=p or ""))
+        return r.stdout.strip() if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def secrets_now():
+    mongo = None
+    try:
+        m = re.search(r"mongodb(?:\+srv)?://[^:/@\s]+:([^@\s]+)@", open("/opt/fs-directory-manager/config.yaml").read())
+        mongo = m.group(1) if m else None
+    except Exception:
+        pass
+    esl = None
+    try:
+        m = re.search(r'name="password"\s+value="([^"]*)"', open("/etc/freeswitch/autoload_configs/event_socket.conf.xml").read())
+        esl = m.group(1) if m else None
+    except Exception:
+        pass
+    return {
+        "jwt": h(env(PROD + "/default-api/.env", "JWT_SECRET")),
+        "private_call": h(env(PROD + "/default-api/.env", "PRIVATE_CALL_SECRET")),
+        "turnstile": h(env(PROD + "/default-api/.env", "CAPTCHA_SECRET_KEY")),
+        "mongo": h(mongo),
+        "esl": h(esl),
+    }
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--baseline" and not os.environ.get("SSH_ORIGINAL_COMMAND"):
+    os.makedirs(os.path.dirname(BASE_FILE), exist_ok=True)
+    b = secrets_now()
+    b["jwt_prebreakin"] = h(env(PROD + "/default-api/.env.bak-tls-20260909-115406", "JWT_SECRET"))
+    b["recorded"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    json.dump(b, open(BASE_FILE, "w"))
+    os.chmod(BASE_FILE, 0o600)
+    print("baseline recorded")
+    sys.exit(0)
+
+try:
+    BASE = json.load(open(BASE_FILE))
+except Exception:
+    BASE = {}
+NOW = secrets_now()
+now = time.time()
+P = pm2_list()
+
+# A1 call history ingest
+old = [f for f in glob.glob("/opt/call-recordings/cdr/*.xml") if now - os.path.getmtime(f) > 900]
+put("A1", timer("cdr-ingest.timer") and not old, "cdr-ingest.timer %s; %d call files waiting over 15 min" % ("active" if timer("cdr-ingest.timer") else "NOT active", len(old)))
+# A2 recording upload
+old = [f for f in glob.glob("/opt/call-recordings/tmp/*") if now - os.path.getmtime(f) > 3600]
+put("A2", timer("recording-upload.timer") and not old, "recording-upload.timer %s; %d recordings waiting over 1 h" % ("active" if timer("recording-upload.timer") else "NOT active", len(old)))
+# A3 backups
+dirs = sorted(glob.glob("/home/mysql/20*"))
+age = (now - os.path.getmtime(dirs[-1])) / 3600 if dirs else None
+last = sh("tail -1 /var/log/mcm-db-backup.log")
+ok = age is not None and age < 26 and "status=OK" in last and "offsite=OK" in last
+put("A3", ok, "newest backup %s (%s h old); last log: %s" % (os.path.basename(dirs[-1]) if dirs else "none", "%.1f" % age if age is not None else "-", "status=OK offsite=OK" if ok else last[-80:]))
+# B11 sign-up robot check loaded
+envf = PROD + "/default-api/.env"
+on = env(envf, "CAPTCHA_SIGNUP") == "on"
+started = P.get("default-api", {}).get("pm2_env", {}).get("pm_uptime", 0) / 1000
+put("B11", on and started > os.path.getmtime(envf), "CAPTCHA_SIGNUP %s; process %s the settings file" % ("on" if on else "not on", "newer than" if started > os.path.getmtime(envf) else "OLDER than"))
+# S1 login key rotated
+pre = BASE.get("jwt_prebreakin") or h(env(PROD + "/default-api/.env.bak-tls-20260909-115406", "JWT_SECRET"))
+put("S1", bool(NOW["jwt"]) and NOW["jwt"] != pre and started > os.path.getmtime(envf), "JWT key %s the 9 Sep (pre-break-in) key" % ("differs from" if NOW["jwt"] != pre else "is STILL"))
+# S3 Stage-1 markers
+marks = ["MCM_SETTINGS_PRIVILEGE_V1", "MCM_LOGOUT_PRIVILEGE_GATE_V1", "MCM_COMPANY_SETTINGS_READ_GUARD_V1"]
+found = [m for m in marks if grep_count(m, PROD + "/default-api/dist") > 0]
+put("S3", len(found) == 3, "%d of 3 Stage-1 markers present in default-api" % len(found))
+# S4 SSH
+t = sh("sshd -T 2>/dev/null")
+pw = re.search(r"^passwordauthentication (\w+)", t, re.M)
+rl = re.search(r"^permitrootlogin (\S+)", t, re.M)
+f2b = sh("systemctl is-active fail2ban") == "active"
+ok = pw and pw.group(1) == "no" and rl and rl.group(1) != "yes" and f2b
+put("S4", bool(ok), "password login %s; root login %s; fail2ban %s" % (pw.group(1) if pw else "?", rl.group(1) if rl else "?", "active" if f2b else "NOT active"))
+# S9 database account rights
+r = mysql("SELECT CONCAT(Host,':',Super_priv,Grant_priv,File_priv) FROM mysql.user WHERE User='mcmuser'")
+if r is None:
+    put("S9", None, "could not read")
+else:
+    bad = [x for x in r.split("\n") if "Y" in x.split(":")[-1]]
+    put("S9", not bad, "%d of %d mcmuser logins still have SUPER/GRANT/FILE" % (len(bad), len(r.split("\n"))))
+# S10 internal secret rotated
+put("S10", None if not BASE.get("private_call") else NOW["private_call"] != BASE["private_call"], "PRIVATE_CALL_SECRET %s since %s" % ("changed" if NOW["private_call"] != BASE.get("private_call") else "unchanged", BASE.get("recorded", "baseline")[:10]))
+# S12 billing permission guards
+routes = ["billingRoute", "cardRoute", "paymentRoute", "companyAddonRoute", "planRoute"]
+missing = [x for x in routes if not re.search(r"RequirePermission|PermissionGuard|RoleGuard|RequireAdminRole", open(PROD + "/default-api/dist/routers/%s.js" % x, errors="ignore").read() if os.path.exists(PROD + "/default-api/dist/routers/%s.js" % x) else "")]
+put("S12", not missing, "permission guard missing in: %s" % (", ".join(missing) or "none"))
+# S17 exposed secrets replaced
+ch = {k: NOW[k] != BASE.get(k) for k in ("turnstile", "mongo") if BASE.get(k)}
+put("S17", (all(ch.values()) if ch else None), "Turnstile secret %s; Mongo password %s; wholesale key: needs the deep audit" % ("changed" if ch.get("turnstile") else "unchanged", "changed" if ch.get("mongo") else "unchanged"))
+# S18 world-readable secrets
+wr = [f for f in glob.glob(PROD + "/*/.env") + glob.glob("/opt/*/.env") if os.stat(f).st_mode & 0o004]
+kp = os.path.exists("/etc/kamailio/privkey.pem") and bool(os.stat("/etc/kamailio/privkey.pem").st_mode & 0o004)
+put("S18", not wr and not kp, "%d live .env files readable by everyone; Kamailio key %s" % (len(wr), "world-readable" if kp else "private"))
+# S21 report-mode guards
+rm = 0
+for x in ["siteRoute", "didRoute", "contactRoute", "callQueueRoute"]:
+    p = PROD + "/default-api/dist/routers/%s.js" % x
+    if os.path.exists(p):
+        rm += len(re.findall(r'mode\s*:\s*["\']report["\']', open(p, errors="ignore").read()))
+put("S21", rm == 0, "%d write routes still in 'report' (log-only) mode" % rm)
+# S22 video server login
+a = sh("grep -h 'authentication' /etc/prosody/conf.d/meet2*.cfg.lua | head -1")
+put("S22", "jitsi-anonymous" not in a, "meet2 authentication: %s" % ("anonymous" if "jitsi-anonymous" in a else "token/other"))
+# S25 certificate renewal
+put("S25", bool(sh("command -v certbot")) and timer("certbot.timer"), "certbot %s; renew timer %s" % ("installed" if sh("command -v certbot") else "NOT installed", "active" if timer("certbot.timer") else "not active"))
+# S26 restart pending
+put("S26", not os.path.exists("/var/run/reboot-required"), "restart %s" % ("still required" if os.path.exists("/var/run/reboot-required") else "not required"))
+# S30 (ESL part)
+put("S30", NOW["esl"] != h("ClueCon") if NOW["esl"] else None, "switch control password %s (ESL part only)" % ("is still the factory default" if NOW["esl"] == h("ClueCon") else "changed from the default"))
+# B5 menu service
+put("B5", listening(9012), "menu service port 9012 %s" % ("listening" if listening(9012) else "NOT listening"))
+# B6 DIDWW key
+k = env(envf, "DIDWW_API_KEY")
+code = sh("curl -s -m 10 -o /dev/null -w '%%{http_code}' -H 'Api-Key: %s' -H 'Accept: application/vnd.api+json' https://api.didww.com/v3/balance" % k) if k else "no key"
+put("B6", code == "200", "DIDWW key %s; read-only balance request: %s" % ("present" if k else "missing", code))
+# B4 / N6 esl-manager and dialler
+esl = any("esl-manager" in l and re.search(r"\b(node|nodemon|ts-node)\b", l) for l in sh("ps -eo args").split("\n"))
+put("B4", esl, "esl-manager %s" % ("running" if esl else "NOT running"))
+de = (env(PROD + "/campaign-api/.env", "DIALER_ENGINE_ENABLED") or "").lower()
+put("N6", esl or de in ("false", "0", "no"), "dialler engine %s; esl-manager %s" % (de or "unset", "running" if esl else "not running"))
+# C3 queue-save fix
+n = int(sh("grep -o display_name %s/campaign-api/dist/src/index.js | wc -l" % PROD) or 0)
+put("C3", n > 0, "campaign-api accepts display_name: %s (%d mentions)" % ("yes" if n else "no", n))
+# N7 campaign-api stability
+up = (now - P.get("campaign-api", {}).get("pm2_env", {}).get("pm_uptime", now * 1000) / 1000) / 3600
+put("N7", up > 24, "campaign-api up %.1f h (restarts %s)" % (up, P.get("campaign-api", {}).get("pm2_env", {}).get("restart_time", "?")))
+# N1 SMS internal secret
+has = bool(env(PROD + "/sms-api/.env", "PRIVATE_CALL_SECRET"))
+lf = PROD + "/sms-api/logs/requests-%s.log" % time.strftime("%Y-%m-%d", time.gmtime())
+unauth = int(sh("grep -c 'Unauthorized internal' %s 2>/dev/null" % lf) or 0)
+put("N1", has and unauth == 0, "sms-api secret %s; 'Unauthorized internal' answers today: %d" % ("set" if has else "MISSING", unauth))
+# N1b fax routes
+fx = grep_count("fax/send", PROD + "/sms-api/dist")
+put("N1b", fx > 0, "fax routes in sms-api: %s" % ("present" if fx else "absent"))
+# N3 transcribe
+ff = bool(sh("command -v ffmpeg"))
+tr = grep_count("call-transcribe", PROD + "/default-api/dist/routers")
+put("N3", ff and tr > 0, "ffmpeg %s; call-transcribe route %s" % ("installed" if ff else "missing", "present" if tr else "absent"))
+# N4 AI metering
+u = grep_count("ai_call_usage_events", PROD + "/default-api/dist")
+c = grep_count("reply-charge", PROD + "/default-api/dist/routers")
+put("N4", u > 0 and c > 0, "AI usage writer %s; captain charge routes %s" % ("present" if u else "absent", "present" if c else "absent"))
+# B7 LiveKit
+put("B7", listening(6060) and listening(7880), "LiveKit SIP 6060 %s; LiveKit 7880 %s" % ("up" if listening(6060) else "down", "up" if listening(7880) else "down"))
+# INB1 contact link
+put("INB1", grep_count("INTERNAL_CONTACT_V1", PROD + "/default-api/dist") > 0, "contact find-or-create marker %s" % ("present" if grep_count("INTERNAL_CONTACT_V1", PROD + "/default-api/dist") else "absent"))
+# B1 usage meter
+put("B1", timer("usage-meter.timer"), "usage-meter.timer %s" % ("active" if timer("usage-meter.timer") else "NOT active"))
+# B10 email backup
+put("B10", bool(env(PROD + "/notification-api/.env", "EMAIL_PROVIDER")), "notification-api EMAIL_PROVIDER %s" % ("set" if env(PROD + "/notification-api/.env", "EMAIL_PROVIDER") else "not set"))
+# B8 recorder
+jb = sh("dpkg -s jibri 2>/dev/null | grep -c 'Status: install ok'") == "1"
+put("B8", jb, "meeting recorder (jibri) %s" % ("installed" if jb else "not installed"))
+
+# ---- backups: last result of every backup job (read-only: log tails, file ages, timers)
+def last(log, pat):
+    try:
+        lines = [l.strip() for l in open(log, errors="ignore") if re.search(pat, l)]
+        return lines[-1] if lines else ""
+    except Exception:
+        return ""
+def cron(path):
+    try:
+        return [l.split()[:5] for l in open(path) if l.strip() and not l.startswith("#") and not l.startswith("SHELL")][0]
+    except Exception:
+        return None
+def age_h(t): return round((now - t) / 3600, 1) if t else None
+BK = []
+l = last("/var/log/mcm-live-snapshot.log", r" (done|FAILED|dry-run OK)")
+m = re.search(r"commit ([0-9a-f]{7,})", l)
+BK.append({"id": "snapshot", "ok": ("status=OK" in l or "no changes" in l), "last": l[:20], "detail": l[21:220], "commit": m.group(1) if m else "", "cron": cron("/etc/cron.d/mcm-live-snapshot")})
+l = last("/var/log/mcm-db-backup.log", r" done ")
+BK.append({"id": "db", "ok": "status=OK" in l, "last": l[:20], "detail": l[21:220], "cron": cron("/etc/cron.d/mcm-db-backup")})
+l = last("/var/log/mcm-secrets-backup.log", r" done ")
+BK.append({"id": "secrets", "ok": "status=OK" in l, "last": l[:20], "detail": l[21:220], "cron": cron("/etc/cron.d/mcm-secrets-backup")})
+l = last("/var/log/mcm-db-to-drive.log", r"done\.")
+BK.append({"id": "drive", "ok": "failed=-" in l, "last": l[:20], "detail": l[21:220], "cron": ["30", "22", "*", "*", "*"]})
+l = last("/var/log/mcm-code-backup.log", r"run end|FATAL|ERROR|failed")
+BK.append({"id": "code", "ok": "run end" in l, "last": l[:20], "detail": l[21:220], "cron": ["20", "*/2", "*", "*", "*"]})
+st = sh("systemctl show recording-upload.service -p ExecMainExitTimestamp -p Result --value").split("\n")
+pend = len([f for f in glob.glob("/opt/call-recordings/tmp/*") if now - os.path.getmtime(f) > 3600])
+BK.append({"id": "recordings", "ok": timer("recording-upload.timer") and pend == 0, "last": st[-1] if st else "", "detail": "timer %s; %d recordings waiting over 1 h" % ("active" if timer("recording-upload.timer") else "NOT active", pend), "cron": ["*/5", "*", "*", "*", "*"]})
+print(json.dumps({"host": sh("hostname"), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "results": R, "backups": BK}))

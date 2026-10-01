@@ -1,36 +1,39 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Save, Shield, BookOpenText, Zap, Bot } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ChevronRight, ChevronDown, Save, Shield, BookOpenText, Zap, Bot } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@/components/ui/dropdown-menu';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import Loader from '@/components/custom/loader';
+import { useCaptainAssistant } from '@/context/captain-assistant-context';
+import { AssistantSwitcher } from './assistant-switcher';
 
-/* `id` arrives from captain-api as a NUMBER (AssistantOut.id is an int), while a
-   <select> always hands back a string. Typing it as `string` here made
-   `a.id === activeId` look correct and never match, so switching assistant
-   silently left the previous one's text on screen — and Save then wrote that
-   text onto the assistant you had just switched to. Every comparison below
-   goes through String(). */
+const MODEL_OPTIONS = [
+  { value: 'gpt-5.4', label: 'GPT-5.4' },
+  { value: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+  { value: 'gpt-4.1', label: 'GPT-4.1' },
+  { value: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
+];
+
 type Assistant = {
-  id: number | string;
+  id: string;
   name: string;
   config?: {
     handoff_message?: string;
     resolution_message?: string;
     temperature?: number;
+    model?: string;
+    enabled?: boolean;
+    [key: string]: any;
   };
   guardrails?: string[];
   response_guidelines?: string[];
-};
-
-/* Tidy names for the model ids captain-api reports; anything unrecognised is
-   shown exactly as the service named it rather than hidden. */
-const MODEL_LABELS: Record<string, string> = {
-  'gpt-5.4': 'GPT-5.4',
-  'gpt-5.4-mini': 'GPT-5.4 Mini',
-  'gpt-4.1': 'GPT-4.1',
-  'gpt-4.1-mini': 'GPT-4.1 Mini',
-  'gpt-4o': 'GPT-4o',
 };
 
 const ControlCard = ({
@@ -68,14 +71,23 @@ const ControlCard = ({
 
 const CaptainSettings = () => {
   const [assistants, setAssistants] = useState<Assistant[]>([]);
-  const [activeId, setActiveId] = useState<string>('');
+  // Selected assistant is shared with the other Captain pages through
+  // CaptainAssistantProvider (in memory — not localStorage).
+  const { selectedAssistantId: activeId, setSelectedAssistantId: setActiveId } = useCaptainAssistant();
   const [handoffMessage, setHandoffMessage] = useState('');
   const [resolutionMessage, setResolutionMessage] = useState('');
   const [temperature, setTemperature] = useState(0.7);
 
-  // Global engine settings
+  // Everything on this page belongs to the selected assistant. Company engine
+  // settings are only the starting values for an assistant that has not set
+  // its own model / temperature yet.
   const [isEnabled, setIsEnabled] = useState(true);
   const [model, setModel] = useState('gpt-5.4');
+  const [companyDefaults, setCompanyDefaults] = useState({ model: 'gpt-5.4', temperature: 0.3 });
+  // Only used when this assistant has never saved its own switch. Migration 031
+  // copies a company-wide "off" onto each assistant; until then the switch
+  // shows that company value instead of pretending the assistant is on.
+  const [companyEnabled, setCompanyEnabled] = useState(true);
 
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(true);
@@ -87,80 +99,91 @@ const CaptainSettings = () => {
 
   const activeAssistant = assistants.find((a) => String(a.id) === activeId) ?? null;
 
+  const showAssistant = (a: Assistant, defaults = companyDefaults, companyOn = companyEnabled) => {
+    setHandoffMessage(a.config?.handoff_message || '');
+    setResolutionMessage(a.config?.resolution_message || '');
+    setTemperature(a.config?.temperature ?? defaults.temperature);
+    setModel(a.config?.model || defaults.model);
+    const ownSwitch = a.config != null && Object.prototype.hasOwnProperty.call(a.config, 'enabled');
+    setIsEnabled(ownSwitch ? !!a.config?.enabled : companyOn);
+  };
+
   useEffect(() => {
     Promise.all([
       captainFetch(`${CAPTAIN_API_BASE}/assistants`).then((r) => r.json()),
       captainFetch(`${CAPTAIN_API_BASE}/settings`).then((r) => r.json()),
     ])
       .then(([aJson, sJson]) => {
+        const sData = sJson?.data !== undefined ? sJson.data : sJson;
+        const defaults = {
+          model: sData?.default_model_name || 'gpt-5.4',
+          temperature: sData?.default_temperature ?? 0.3,
+        };
+        const companyOn = typeof sData?.is_enabled === 'boolean' ? sData.is_enabled : true;
+        setCompanyDefaults(defaults);
+        setCompanyEnabled(companyOn);
         const list: Assistant[] = aJson.data || [];
         setAssistants(list);
         if (list.length > 0) {
-          const first = list[0];
+          // Reopen on the assistant selected earlier in this session (shared
+          // with the other Captain pages) instead of jumping back to the first.
+          const first = list.find((a) => String(a.id) === activeId) ?? list[0];
           setActiveId(String(first.id));
-          setHandoffMessage(first.config?.handoff_message || '');
-          setResolutionMessage(first.config?.resolution_message || '');
-          setTemperature(first.config?.temperature ?? 0.7);
+          showAssistant(first, defaults, companyOn);
         } else {
-          setTemperature(sJson.default_temperature ?? 0.3);
-        }
-        const sData = sJson?.data !== undefined ? sJson.data : sJson;
-        if (typeof sData?.is_enabled === 'boolean') {
-          setIsEnabled(sData.is_enabled);
-        } else if (typeof sJson?.is_enabled === 'boolean') {
-          setIsEnabled(sJson.is_enabled);
-        }
-        if (sData?.default_model_name) {
-          setModel(sData.default_model_name);
-        } else if (sJson?.default_model_name) {
-          setModel(sJson.default_model_name);
+          setTemperature(defaults.temperature);
+          setModel(defaults.model);
         }
       })
       .catch(() => {})
       .finally(() => setIsLoading(false));
   }, []);
 
+  // Send only the changed keys: the server merges them into the stored config,
+  // so tool lists and tier settings edited elsewhere are not overwritten.
+  const saveAssistantConfig = async (patch: Record<string, any>) => {
+    if (!activeAssistant) return;
+    const id = String(activeAssistant.id);
+    const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: patch }),
+    });
+    if (!res.ok) throw new Error('Failed to save assistant settings');
+    setAssistants((prev) => prev.map((a) => (String(a.id) === id ? { ...a, config: { ...(a.config || {}), ...patch } } : a)));
+  };
+
   const handleToggleEnabled = async (checked: boolean) => {
+    if (isUpdatingEngine) return;
     setIsEnabled(checked);
     setIsUpdatingEngine(true);
     setError('');
     try {
-      const res = await captainFetch(`${CAPTAIN_API_BASE}/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_enabled: checked }),
-      });
-      if (!res.ok) {
-        throw new Error('Failed to update engine status');
-      }
-      const data = await res.json();
-      const updated = data?.data !== undefined ? data.data : data;
-      if (typeof updated?.is_enabled === 'boolean') {
-        setIsEnabled(updated.is_enabled);
-      }
+      await saveAssistantConfig({ enabled: checked });
     } catch (err: any) {
       setIsEnabled(!checked);
-      setError(err?.message || 'Failed to update engine status');
+      setError(err?.message || 'Failed to update Captain AI status');
     } finally {
       setIsUpdatingEngine(false);
     }
   };
 
-  /* There is no model picker here, because picking would not do anything.
-     captain-api stores `default_model_name` but every generation — the
-     orchestrator, the copilot, the FAQ builder, voice — passes
-     `settings.openai_chat_model`, which comes from the service's own
-     environment file. A dropdown that saves a value nothing reads is worse
-     than no dropdown, so the model in use is shown and left alone. Put the
-     picker back the day captain-api reads the stored value. */
+  const handleModelChange = async (newModel: string) => {
+    const previous = model;
+    setModel(newModel);
+    setError('');
+    try {
+      await saveAssistantConfig({ model: newModel });
+    } catch (err: any) {
+      setModel(previous);
+      setError(err?.message || 'Failed to update model');
+    }
+  };
 
   const handleAssistantChange = (id: string) => {
     setActiveId(id);
     const a = assistants.find((x) => String(x.id) === id);
-    if (!a) return;
-    setHandoffMessage(a.config?.handoff_message || '');
-    setResolutionMessage(a.config?.resolution_message || '');
-    setTemperature(a.config?.temperature ?? 0.7);
+    if (a) showAssistant(a);
   };
 
   const handleSave = async () => {
@@ -168,52 +191,12 @@ const CaptainSettings = () => {
     setError('');
     setSaved(false);
     try {
-      const requests: Promise<Response>[] = [];
-
-      // Save global engine settings
-      requests.push(
-        captainFetch(`${CAPTAIN_API_BASE}/settings`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            is_enabled: isEnabled,
-            default_model_name: model,
-            default_temperature: temperature,
-          }),
-        }),
-      );
-
-      // Save per-assistant fields
-      if (activeId) {
-        requests.push(
-          captainFetch(`${CAPTAIN_API_BASE}/assistants/${activeId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              config: {
-                ...(activeAssistant?.config || {}),
-                handoff_message: handoffMessage,
-                resolution_message: resolutionMessage,
-                temperature,
-              },
-            }),
-          }),
-        );
-      }
-
-      const results = await Promise.all(requests);
-      if (results.some((r) => !r.ok)) throw new Error('Failed to save some settings');
-
-      // Update local assistant list
-      if (activeId) {
-        setAssistants((prev) =>
-          prev.map((a) =>
-            String(a.id) === activeId
-              ? { ...a, config: { ...a.config, handoff_message: handoffMessage, resolution_message: resolutionMessage, temperature } }
-              : a,
-          ),
-        );
-      }
+      // Only the selected assistant is saved — the company defaults are left alone.
+      await saveAssistantConfig({
+        handoff_message: handoffMessage,
+        resolution_message: resolutionMessage,
+        temperature,
+      });
 
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
@@ -225,7 +208,7 @@ const CaptainSettings = () => {
   };
 
   if (isLoading) {
-    return <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-muted-foreground">Loading...</div>;
+    return <div className="flex h-full w-full items-center justify-center text-sm text-gray-500 dark:text-muted-foreground"><Loader variant="blue" size="md" /></div>;
   }
 
   return (
@@ -237,16 +220,13 @@ const CaptainSettings = () => {
           <div className="text-lg font-bold text-gray-900 dark:text-gray-100">Captain Settings</div>
           <div className="text-sm text-gray-500 dark:text-gray-400">Configure the AI engine and assistant behaviour.</div>
         </div>
-        {assistants.length > 1 && (
-          <select
-            value={activeId}
-            onChange={(e) => handleAssistantChange(e.target.value)}
-            className="h-9 rounded-lg border border-gray-200 bg-white pl-3 text-sm text-gray-900 outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-          >
-            {assistants.map((a) => (
-              <option key={String(a.id)} value={String(a.id)}>{a.name}</option>
-            ))}
-          </select>
+        {assistants.length > 0 && (
+          <AssistantSwitcher
+            assistants={assistants.map((a) => ({ id: String(a.id), name: a.name }))}
+            selectedId={activeId}
+            onSelect={handleAssistantChange}
+            align="end"
+          />
         )}
       </div>
 
@@ -258,17 +238,30 @@ const CaptainSettings = () => {
           </div>
           <div>
             <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">Captain AI</div>
-            <div className="text-xs text-gray-500 dark:text-muted-foreground">Enable or disable AI responses across all inboxes</div>
+            <div className="text-xs text-gray-500 dark:text-muted-foreground">Enable or disable AI responses for this assistant</div>
           </div>
         </div>
-        <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} disabled={isUpdatingEngine} />
+        <Switch checked={isEnabled} onCheckedChange={handleToggleEnabled} />
         <div className="h-6 w-px bg-gray-200 dark:bg-gray-600" />
         <div className="flex items-center gap-2">
           <Bot className="size-4 text-gray-400 dark:text-muted-foreground" />
-          <div className="flex flex-col leading-tight">
-            <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{MODEL_LABELS[model] || model}</span>
-            <span className="text-[11px] text-gray-500 dark:text-muted-foreground">Model in use · set on the server</span>
-          </div>
+          {/* Fixed-width trigger: the native <select> resized to the chosen
+              model's label, shifting the row and its popup while opening. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger className="flex h-8 w-36 shrink-0 cursor-pointer items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-sm text-gray-900 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
+              <span className="truncate">{MODEL_OPTIONS.find((m) => m.value === model)?.label || model}</span>
+              <ChevronDown className="size-4 shrink-0 text-gray-400" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-36">
+              <DropdownMenuRadioGroup value={model} onValueChange={handleModelChange}>
+                {MODEL_OPTIONS.map((m) => (
+                  <DropdownMenuRadioItem key={m.value} value={m.value} className="cursor-pointer">
+                    {m.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -350,10 +343,16 @@ const CaptainSettings = () => {
           )}
 
           <div>
-            <Button type="button" variant="primary" disabled={isSaving} onClick={handleSave}>
-              <Save className="size-4" />
-              {isSaving ? 'Saving...' : 'Save Settings'}
-            </Button>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleSave}
+              className="btn primary cursor-pointer active:scale-[0.98]"
+              style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+            >
+              <Save className="size-4 stroke-[2.5]" />
+              <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
+            </button>
           </div>
         </div>
 
@@ -372,7 +371,7 @@ const CaptainSettings = () => {
             iconColor="text-violet-600 dark:text-violet-400"
             title="Guardrails"
             description="Keeps things on track — only the kinds of questions you want your assistant to answer, nothing off-limits or off-topic."
-            onClick={() => navigate('/admin-settings/captain/settings/guardrails')}
+            onClick={() => navigate(`/admin-settings/captain/settings/guardrails?assistantId=${activeId}`)}
           />
 
           <ControlCard
@@ -381,7 +380,7 @@ const CaptainSettings = () => {
             iconColor="text-blue-600 dark:text-blue-400"
             title="Response guidelines"
             description="The vibe and structure of your assistant's replies — clear and friendly? Short and snappy? Detailed and formal?"
-            onClick={() => navigate('/admin-settings/captain/settings/response-guidelines')}
+            onClick={() => navigate(`/admin-settings/captain/settings/response-guidelines?assistantId=${activeId}`)}
           />
         </div>
       </div>

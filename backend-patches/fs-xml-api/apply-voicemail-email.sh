@@ -97,36 +97,19 @@ ssh "$HOST" "set -e
   docker cp /tmp/voicemail-email.lua $CONTAINER:$SCRIPTS/voicemail-email.lua
   rm -f /tmp/voicemail-email.lua
 
-  docker exec $CONTAINER cp -p $SCRIPTS/functions.lua $SCRIPTS/functions.lua.bak-vmemail-$STAMP
+  # Hooked on the HOST path, not with 'docker exec ... python3' - the
+  # mcm-freeswitch container has no python3 (found 21 Sep 2026: the first
+  # version of this script died here with 'exec: python3: not found', after
+  # dialplan_service.py was already replaced and BEFORE the restart below, so
+  # the decision code sat on disk unused until this was fixed). It never
+  # needed the container at all: 'docker inspect mcm-freeswitch' shows
+  # /etc/freeswitch is a straight bind mount from the host's own
+  # /etc/freeswitch, and the host has python3.
+  cp -p $SCRIPTS/functions.lua $SCRIPTS/functions.lua.bak-vmemail-$STAMP
 
   # The require, and the one call. Inserted after the line that decides the
   # message is worth keeping, so a hang-up under 3 seconds never sends mail.
-  docker exec $CONTAINER python3 - <<'PY'
-import io
-p = '/etc/freeswitch/scripts/functions.lua'
-t = io.open(p, encoding='utf-8').read()
-
-if 'voicemail_email' in t:
-    raise SystemExit('already applied - functions.lua already calls voicemail_email')
-
-OLD = '''        if(tonumber(message_length) >= 3) then
-            session:setVariable(\"is_voicemail\",\"Y\");'''
-NEW = '''        if(tonumber(message_length) >= 3) then
-            session:setVariable(\"is_voicemail\",\"Y\");
-            -- Never allowed to fail the call: the caller has already hung up.
-            pcall(voicemail_email, session,
-                  session:getVariable(\"vm_target_extension\"),
-                  session:getVariable(\"effective_caller_id_number\"),
-                  message_length, vm_msgfile);'''
-
-if t.count(OLD) != 1:
-    raise SystemExit('no single match for the insertion point (found %d)' % t.count(OLD))
-
-t = t.replace(OLD, NEW)
-t = 'require(\"voicemail-email\");\n' + t
-io.open(p, 'w', encoding='utf-8').write(t)
-print('functions.lua patched')
-PY
+  python3 - <<'PY'
 
   systemctl restart fs-xml-api
   sleep 3

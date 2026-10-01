@@ -1,0 +1,1241 @@
+{
+ "api_groups": [],
+ "new_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "In-queue callbacks (keep your place, get called back)",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Callers can hold their place in a queue and be called back; supervisors see and cancel the callback list.",
+   "missing": "No live proof of a completed callback call; not on the module list at all.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/call-queue/callbacks/list 4043, /callbacks/cancel 8; 96 /opt/queue-agent-service/queue_agent_service.py 142 'callback' lines; 215 src/services/api/index.tsx callQueueCallbacksList"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Queue position and estimated-wait announcements",
+   "fe": null,
+   "be": 50,
+   "weight": 1,
+   "state": "The queue can tell callers their place in line and rough wait.",
+   "missing": "Not tested on a real call; no screen to switch it on per queue found.",
+   "evidence": "96 queue_agent_service.py: 'position' 31 lines, 'estimated|ewt' 7; 215 mcm-repos/dialplan-router/running/queue_media.py"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail to text (transcription)",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "Voicemails are sent for transcription when the person's or company's 'Voicemail to text' switch is on; the transcript opens in a dialog.",
+   "missing": "No proof a real voicemail was transcribed end to end this week.",
+   "evidence": "96 /opt/voicemail-process.py; 96 default-api requests-2026-09-25..28.log: POST /api/internal/voicemail-process 6, GET recording *_transcript.json 9; 215 src/components/custom/voicemail-transcript-dialog.tsx"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail to email",
+   "fe": 25,
+   "be": 75,
+   "weight": 1,
+   "state": "After a voicemail is saved, the API emails it to the mailbox owner.",
+   "missing": "No visible per-user email setting found in the web app; no delivery proof.",
+   "evidence": "96 /opt/voicemail-process.py header: 'transcribes when it is on, and emails' (prints emailed_to)"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Shared / group voicemail boxes",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "A company or department voicemail can deliver to several people.",
+   "missing": "Not proven on a real call.",
+   "evidence": "215 src/pages/admin-settings/company/company-voicemail.tsx (shared-voicemail recipients); src/components/custom/header/constants.tsx 'Group voicemail'"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Voicemail PIN policy and voicemail retention",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Company can roll out voicemail PINs by location and set how long voicemails are kept.",
+   "missing": "Retention sweep not proven deleting anything.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/site/policy/voicemail-pin/adoption 10; 215 src/hooks/use-voicemail-retention.ts"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Hold-music library (built-in tracks)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Built-in hold music and welcome voices are served and chosen for queues.",
+   "missing": "Per-queue upload of own music not re-checked.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: GET /api/media/default/recording/mcm-default-hold-*.mp3 (bach 29, arabesque 5, hold-music 4)"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Call waiting",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "A second call can ring through while you are on a call.",
+   "missing": "No live test recorded.",
+   "evidence": "215 mcm-repos/dialplan-router/running/dialplan_service.py imports call_waiting (10 Sep)"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "Manager hierarchy (who reports to whom)",
+   "fe": 25,
+   "be": 75,
+   "weight": 1,
+   "state": "Each person can have a manager; people can be listed by manager.",
+   "missing": "No org-chart screen found.",
+   "evidence": "96 default-api routers/c12UserRoute.js '/:uuid/manager', c12Route '/people/by-manager'; 96 default-api requests-2026-09-25..28.log: GET /api/c12/people/by-manager 10"
+  },
+  {
+   "module": "ppl",
+   "new_module_name": "",
+   "feature": "Global search (people, numbers, pages)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Search box in the header finds people, numbers and screens.",
+   "missing": "Nothing major.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/global/search 40; 215 src/components/custom/header/GlobalSearch/search-config.ts"
+  },
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "User-settings and call-handling templates",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Admins save setting templates and apply them to new users.",
+   "missing": "Not proven that applying a template changes the switch behaviour.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/tenant/user/template/list 427, /tenant/call-handling/template/list 9; 96 routers/TenantRouter/tenantUserTemplate.js"
+  },
+  {
+   "module": "co",
+   "new_module_name": "",
+   "feature": "Cost centres",
+   "fe": 50,
+   "be": 25,
+   "weight": 1,
+   "state": "Screen to group usage into cost centres.",
+   "missing": "Stored only in company defaults; no billing report splits by cost centre.",
+   "evidence": "215 src/pages/admin-settings/billing/cost-centres, src/lib/cost-centres.ts; 96 tenant-api/dist/helpers/companyDefaults.js is the only backend hit"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Skills-based routing (skills, categories, levels)",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Skills and skill categories are set on people and queues and used by the queue service.",
+   "missing": "Not proven on a routed call that the higher-skilled agent is chosen.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: /api/campaign/skills/users/get 350, /skills/list 227, /skills/categories/list 220, /skills/upsert 8; 96 queue_agent_service.py 'skill' 91 lines"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Agent screen recording",
+   "fe": 50,
+   "be": 25,
+   "weight": 1,
+   "state": "The agent's screen can be captured during calls and listed for coaching.",
+   "missing": "Only list calls seen; no saves this week; storage and playback not proven.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/tenant/screen-recording/list 115, no /save; 96 routers/TenantRouter/tenantCoaching.js; 215 src/components/dialpad/screen-capture-controller.tsx"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Call scripts with answer capture",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Agents follow a script and their answers are saved and reported.",
+   "missing": "Nothing major.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/campaign/call-script/list 318, /upsert 5, /answers-report 4"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Calling-hours compliance report",
+   "fe": 75,
+   "be": 75,
+   "weight": 2,
+   "state": "Report of whether campaign calls respected allowed calling hours.",
+   "missing": "Calling-hours rules are per campaign, not by the lead's own time zone for every state rule.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/campaign/compliance/report 266; 215 src/lib/campaign-compliance.ts"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Local presence (rotate caller ID by area code)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "A campaign can rotate between several outgoing numbers, preferring the one sharing the lead's area code.",
+   "missing": "Automatic dialling does not reach the switch today, so the benefit is only on preview calls.",
+   "evidence": "215 src/pages/auto-dialer/campaign/add-edit-campaign/basic-info/index.tsx; 96 campaign-api/dist/src/index.js 'local presence'"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Do-not-call complaints log",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "Complaints from people who asked not to be called can be recorded.",
+   "missing": "No screen found; 4 calls this week.",
+   "evidence": "96 default-api routers/dncRoute.js '/complaints'; 96 default-api requests-2026-09-25..28.log dnc/complaints 4"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Facebook Messenger and Instagram channels",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Meta sign-in connects a Facebook page / Instagram account; messages appear in the Messenger screen.",
+   "missing": "Few connections this week; replies not proven.",
+   "evidence": "96 default-api routers/omniRoute.js (auth/facebook, instagram/messages, webhook/meta); 96 default-api requests-2026-09-25..28.log: /api/omni/auth/facebook/start 6, callback 5; 215 src/pages/messenger/content/facebook-content, instagramContent"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Telegram channel",
+   "fe": 50,
+   "be": 25,
+   "weight": 1,
+   "state": "Telegram chats screen and channel settings.",
+   "missing": "Backend support only seen in contact-api worker; not proven.",
+   "evidence": "215 src/pages/messenger/content/telegram-content, src/pages/admin-settings/social-media-channels/telegram-channel; 96 contact-api dist 'telegram'"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Web-chat satisfaction survey (CSAT)",
+   "fe": 50,
+   "be": 0,
+   "weight": 1,
+   "state": "Chat inbox settings have CSAT on/off, emoji or star, and a message.",
+   "missing": "The Captain server (254) that ran it was wiped on 25 Sep, so nothing answers.",
+   "evidence": "215 src/pages/admin-settings/captain/inbox-detail.tsx csat_enabled/csat_display_type; memory: server 254 wiped 25 Sep"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI writing help (rewrite a message)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "AI rewrites a draft SMS or chat reply.",
+   "missing": "Nothing major.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/ai/message/rewrite 6; 215 src/components/custom/ai-writing.tsx"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI receptionist analytics (sentiment, outcomes)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Daily analytics per AI receptionist including sentiment.",
+   "missing": "Real AI call volume is small; figures not checked against calls.",
+   "evidence": "96 default-api models/LiveKitAgentDailyAnalytics.js, LiveKitAgentSession.js; 215 src/pages/admin-settings/knowledge-base/ai-receptionist/receptionist-analytics.tsx"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "AI meeting summary",
+   "fe": 50,
+   "be": 75,
+   "weight": 1,
+   "state": "A meeting can be summarised after it ends.",
+   "missing": "Not proven on a real recorded meeting.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/v1/meeting/summary 7"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Permanent and private meeting links",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "Personal room link that never changes; one-off private links.",
+   "missing": "Nothing major.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/v1/meeting/permanent-link 16, /generate-private-link 3"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Meeting feedback (rate the meeting)",
+   "fe": 75,
+   "be": 75,
+   "weight": 1,
+   "state": "After a meeting people can rate it.",
+   "missing": "No report of the ratings found.",
+   "evidence": "96 default-api requests-2026-09-25..28.log: POST /api/video/meeting/feedback/save 3; 215 src/pages/video-meetings/meeting-feedback-modal"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Lobby / waiting room, whiteboard, virtual background, breakout rooms",
+   "fe": 50,
+   "be": null,
+   "weight": 1,
+   "state": "Video meeting screens expose the video engine's lobby, whiteboard, background and breakout tools.",
+   "missing": "The product's own comparison table (src/lib/plan-parity.ts) still says these are gaps; not tested live.",
+   "evidence": "215 src/pages/meetings/video-section/meeting-shell.tsx (lobby), src/context/jitsi-context.tsx (whiteboard 146, virtual background 81 hits), src/pages/video/console (breakout)"
+  },
+  {
+   "module": "rep",
+   "new_module_name": "",
+   "feature": "Per-call quality score (MOS, jitter, packet loss)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "Call log rows show a Good/Fair/Poor quality badge with a plain-words cause.",
+   "missing": "No aggregate quality report by site or carrier.",
+   "evidence": "215 src/components/custom/call-quality-badge.tsx, src/lib/call-quality.ts"
+  },
+  {
+   "module": "dash",
+   "new_module_name": "",
+   "feature": "AI live wallboard (live sentiment)",
+   "fe": 50,
+   "be": 25,
+   "weight": 1,
+   "state": "Wallboard tab reading live sentiment from the socket.",
+   "missing": "Depends on live transcription, which needs mod_audio_stream; not proven.",
+   "evidence": "215 src/pages/dashboard/ai-wallboard, src/pages/performance/speech-text-tab.tsx (aiLiveWallboardData)"
+  },
+  {
+   "module": "sec",
+   "new_module_name": "",
+   "feature": "Trusted devices (list, revoke, revoke all)",
+   "fe": 50,
+   "be": 50,
+   "weight": 1,
+   "state": "A person sees the devices that skip the login code and can revoke them.",
+   "missing": "Revoke not used this week.",
+   "evidence": "96 default-api routers/trustedDeviceRoute.js; 96 default-api requests-2026-09-25..28.log: POST /api/security/devices/list 16, /api/user/device-securities 18"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "Legal hold on retention policies",
+   "fe": 25,
+   "be": 50,
+   "weight": 1,
+   "state": "A retention policy can be put on legal hold so nothing is deleted.",
+   "missing": "Never used (0 calls); no proof the sweep honours the hold.",
+   "evidence": "96 default-api routers/retentionRoute.js '/policies/:uuid/legal-hold'; 96 default-api requests-2026-09-25..28.log: retention/policies 7, legal-hold 0; 215 src/pages/admin-settings/company/company-policies.tsx"
+  },
+  {
+   "module": "sa",
+   "new_module_name": "",
+   "feature": "White-label organisations (own domain, logos, login image, per-brand vendor keys)",
+   "fe": 50,
+   "be": 50,
+   "weight": 2,
+   "state": "Super admin creates organisations with their own domain, logos, favicon, login image, email sender and vendor keys (Stripe, Telnyx, AI, CRM).",
+   "missing": "No reseller hierarchy or partner console on top of it; not proven that a second brand serves end to end.",
+   "evidence": "96 default-api routers/Admin/organisationRoute.js (add-domain-source, add-email-preferences, add-stripe/telny/ai details); 96 default-api requests-2026-09-25..28.log 'organisation' 2362 hits; 215 admin-portal/src/components/organisations/addOrganisation.tsx"
+  }
+ ],
+ "missing_features": [
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Group call pickup (answer a colleague's ringing phone)",
+   "priority": "P1",
+   "why": "Offices expect to pick up a ringing phone on the next desk. Only park-slot pickup exists (dialplan *7x); no group or directed pickup (0 hits in router; control: 'park' found).",
+   "reference": "RingCentral, Dialpad, Zoom Phone, Vonage, NetSapiens, Kazoo"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Paging and intercom",
+   "priority": "P2",
+   "why": "Warehouses, shops and clinics use overhead paging and one-way intercom to desk phones. 0 hits in dialplan-router and 96 bundles (control: park found).",
+   "reference": "RingCentral, Dialpad, Zoom Phone, Vonage, Zoom Phone, NetSapiens"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Speed-dial codes",
+   "priority": "P2",
+   "why": "Desk-phone users dial frequent numbers with short codes. 0 hits FE/BE/router.",
+   "reference": "RingCentral, Dialpad, Zoom Phone, Vonage, NetSapiens"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Hot desking (sign in to any desk phone)",
+   "priority": "P2",
+   "why": "Shared-desk offices need a person to log in to any phone and get their own line. 0 hits (control: desk-phones screens found).",
+   "reference": "Zoom Phone, RingCentral, Webex Calling"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Busy lamp field (BLF) keys",
+   "priority": "P2",
+   "why": "Receptionists watch colleagues' line status on desk-phone keys. 0 hits in 96 bundles and router.",
+   "reference": "RingCentral, NetSapiens, Kazoo"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Executive\u2013assistant (delegate) lines",
+   "priority": "P2",
+   "why": "An assistant answers and places calls for a manager. 0 hits; product's own plan-parity.ts marks it a gap.",
+   "reference": "Zoom Phone, Webex, RingCentral"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Move a live call to another device (call flip)",
+   "priority": "P2",
+   "why": "Move a call from laptop to mobile without hanging up. Product's own plan-parity.ts marks it a gap.",
+   "reference": "Dialpad, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Inbound caller verification badge (STIR/SHAKEN attestation shown)",
+   "priority": "P2",
+   "why": "Users trust calls marked verified; 0 hits for stir/shaken/attestation in 96 bundles and switch code.",
+   "reference": "Dialpad, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Inbound spam-call labelling and auto-block",
+   "priority": "P1",
+   "why": "Customers expect 'Spam likely' and automatic blocking. An add-on name exists in the price list (spam_watch) but no engine found (0 'reputation' hits on 96).",
+   "reference": "Dialpad, RingCentral, Zoom Phone, Aircall"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Visual drag-and-drop call-flow designer",
+   "priority": "P2",
+   "why": "IVRs are built with forms; competitors offer a visual canvas. 0 flow-builder libraries in src.",
+   "reference": "Twilio Studio, Talkdesk Studio, Genesys Architect, Aircall Smartflows"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Bring-your-own-carrier / SIP trunk product",
+   "priority": "P2",
+   "why": "Businesses with an existing PBX buy SIP trunks. 0 'byoc|customer trunk' hits on 96.",
+   "reference": "RingCentral, Vonage, Telnyx, Bandwidth"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Microsoft Teams calling (Direct Routing / Operator Connect)",
+   "priority": "P2",
+   "why": "Many firms want phone numbers inside Teams. 0 'direct routing' hits; plan-parity.ts marks Microsoft Teams a gap.",
+   "reference": "RingCentral, Dialpad, Zoom Phone, Vonage, Five9"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Pause and resume recording for card payments (PCI)",
+   "priority": "P1",
+   "why": "Contact centres taking card numbers must stop recording during payment. 0 hits for pause/resume recording on 96, router and src.",
+   "reference": "Five9, Talkdesk, Genesys, Twilio Flex, Dialpad"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Secure DTMF card capture in IVR (payment masking)",
+   "priority": "P2",
+   "why": "Take payments by phone without the agent hearing digits.",
+   "reference": "Genesys (Secure Pause/IVR), Talkdesk, Five9"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Short codes 311 / 411 / 988 / N11 routing",
+   "priority": "P2",
+   "why": "US services such as 988 must route correctly. No N11 handling found (only unrelated '311' matches).",
+   "reference": "All US UCaaS"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Anonymous caller rejection per user",
+   "priority": "P2",
+   "why": "Reject withheld-number calls. Only generic 'anonymous' matches found; no per-user setting seen.",
+   "reference": "RingCentral, Dialpad, Zoom Phone, Vonage, NetSapiens"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Mid-call live translation",
+   "priority": "P2",
+   "why": "Agent and caller speak different languages. 0 translation code on 96 (only filterHelper).",
+   "reference": "Genesys, Talkdesk, Dialpad"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Emergency-call notification to on-site staff (Kari's Law)",
+   "priority": "P0",
+   "why": "US law requires multi-line systems to alert someone on site when 911 is dialled. 0 hits for emergency notify on 96/src; the router has no emergency path at all (memory: no-emergency-call-path).",
+   "reference": "RingCentral, Zoom Phone, Dialpad, 8x8"
+  },
+  {
+   "module": "pbx",
+   "new_module_name": "",
+   "feature": "Dispatchable location per device/network for 911 (RAY BAUM's Act)",
+   "priority": "P0",
+   "why": "Nomadic softphone users must send a current location with 911 calls. 0 hits for dispatchable/psap/nomadic.",
+   "reference": "RingCentral, Zoom Phone, Dialpad"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Toll-free SMS verification",
+   "priority": "P1",
+   "why": "US carriers block SMS from unverified toll-free numbers. 0 hits FE/BE (control: 10DLC brand routes found).",
+   "reference": "Twilio, Telnyx, Bandwidth, RingCentral"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Vanity number search (by word or pattern)",
+   "priority": "P2",
+   "why": "Businesses want memorable numbers. 0 hits.",
+   "reference": "RingCentral, Telnyx, Bandwidth"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Business-continuity failover destination per number",
+   "priority": "P1",
+   "why": "When the office or system is down, calls should go to a backup number. numbers-reference lists 'no failover number' as absent.",
+   "reference": "RingCentral, Dialpad, NetSapiens (docs/numbers-reference/README.md)"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Reassigned Numbers Database check before calling/texting",
+   "priority": "P2",
+   "why": "Avoid TCPA liability on numbers that changed owner. No RND check (only unrelated 'reassigned' media hits).",
+   "reference": "Five9, Twilio"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Port-out protection PIN",
+   "priority": "P2",
+   "why": "Stops fraudsters porting a customer's number away. Not found.",
+   "reference": "Telnyx, Bandwidth, carriers"
+  },
+  {
+   "module": "num",
+   "new_module_name": "",
+   "feature": "Outbound number reputation monitoring and branded caller ID",
+   "priority": "P1",
+   "why": "Campaign numbers get labelled spam and answer rates collapse; competitors monitor and register numbers. 0 hits.",
+   "reference": "Five9, Talkdesk, Aircall, Dialpad"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Voicemail drop (leave a recorded message in one click)",
+   "priority": "P1",
+   "why": "Sales dialers save agent time by dropping a pre-recorded voicemail. 0 hits in campaign-api on 96.",
+   "reference": "Aircall, Dialpad, Five9, Talkdesk"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "Multi-step sales cadences (call, SMS, email steps)",
+   "priority": "P2",
+   "why": "Outbound teams run sequences, not single campaigns. 0 'cadence' hits.",
+   "reference": "Aircall, Dialpad, Outreach-style"
+  },
+  {
+   "module": "camp",
+   "new_module_name": "",
+   "feature": "SMS campaigns with drip steps and reply routing",
+   "priority": "P2",
+   "why": "Broadcast exists; follow-up steps based on replies do not.",
+   "reference": "Twilio, Aircall, RingCentral"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Post-call customer survey by phone (CSAT/NPS)",
+   "priority": "P1",
+   "why": "Contact centres measure satisfaction after each call. Only chat CSAT (Captain) and AI-session fields exist; no voice survey (0 IVR survey hits).",
+   "reference": "Five9, Talkdesk, Genesys Cloud, Dialpad, Twilio Flex"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Survey after human SMS/WhatsApp conversations",
+   "priority": "P2",
+   "why": "Satisfaction on messaging handled by agents.",
+   "reference": "Talkdesk, Genesys, Zendesk"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Chat and message routing to human agents by skill and capacity",
+   "priority": "P1",
+   "why": "Omnichannel contact centres route chats like calls with per-agent concurrency. queue_agent_service has 0 chat/SMS lines; 0 conversation-routing hits.",
+   "reference": "Five9, Talkdesk, Genesys Cloud, Dialpad, Twilio Flex"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Email as a contact-centre channel",
+   "priority": "P2",
+   "why": "Many centres handle email in the same queue. 0 IMAP/inbound-email handling on 96.",
+   "reference": "Five9, Talkdesk, Genesys, Twilio Flex"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Co-browse / screen share with the customer",
+   "priority": "P2",
+   "why": "Agents guide customers on the website. 0 hits.",
+   "reference": "Genesys, Talkdesk, Five9"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Escalate chat to video",
+   "priority": "P2",
+   "why": "Visual help for support. 0 hits.",
+   "reference": "Genesys, Talkdesk, Vonage"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Web callback request widget (customer chooses a time)",
+   "priority": "P2",
+   "why": "In-queue callbacks exist; a website form to request one does not.",
+   "reference": "Genesys, Five9, Talkdesk"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Data-directed routing (route by CRM lookup / VIP)",
+   "priority": "P2",
+   "why": "Route known VIPs or overdue accounts to special agents. Priority exists; no CRM data dip ('vip' 0 in queue service).",
+   "reference": "Genesys, Five9, Talkdesk, Twilio Flex"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Staffing calculator (Erlang C)",
+   "priority": "P2",
+   "why": "Turns forecast calls into agents needed. Coverage uses a four-week average, not Erlang (CONTACT-CENTRE-FEATURE-RESEARCH \u00a710).",
+   "reference": "Dialpad WFM, Genesys, NICE, Five9"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Automatic schedule generation",
+   "priority": "P2",
+   "why": "Rotas are typed in, not generated. 0 solver.",
+   "reference": "Genesys, NICE, Five9, Talkdesk WFM"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Intraday re-forecast",
+   "priority": "P2",
+   "why": "Replan the day when volume surprises. 0 'intraday' hits.",
+   "reference": "Genesys, NICE, Amazon Connect"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Shift swap and shift bidding",
+   "priority": "P2",
+   "why": "Agents swap shifts with approval. 0 hits (control: time-off found).",
+   "reference": "Genesys, NICE, Dialpad WFM"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Shrinkage reporting",
+   "priority": "P2",
+   "why": "Shows paid time lost to breaks, training, absence. 0 hits.",
+   "reference": "Genesys, NICE, Five9"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Agent training / learning assignments",
+   "priority": "P2",
+   "why": "Assign and track training modules. 0 hits.",
+   "reference": "Genesys, NICE"
+  },
+  {
+   "module": "cc",
+   "new_module_name": "",
+   "feature": "Auto-disposition (AI picks the call outcome)",
+   "priority": "P2",
+   "why": "Saves wrap-up time. 0 hits FE/BE.",
+   "reference": "Dialpad, Genesys"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Manual QA scorecards (evaluation forms)",
+   "priority": "P1",
+   "why": "Supervisors score calls against a form; base of every QA programme. 0 scorecard code (only unrelated joi 'evaluation'); plan-parity.ts marks it a gap.",
+   "reference": "Five9, Talkdesk, Genesys Cloud, Dialpad, Aircall"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "AI auto-scoring of every call",
+   "priority": "P2",
+   "why": "Scores 100% of calls instead of a 2% sample; transcripts already exist.",
+   "reference": "Dialpad AI Scorecards, Genesys, Talkdesk, Five9"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Calibration and agent dispute of evaluations",
+   "priority": "P2",
+   "why": "Keeps scoring fair between supervisors.",
+   "reference": "Genesys, NICE, Talkdesk"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Custom speech trackers (keywords / phrases, 'moments')",
+   "priority": "P2",
+   "why": "Find calls where a competitor or cancellation was mentioned. Only recap topics exist; plan-parity.ts marks custom moments a gap.",
+   "reference": "Dialpad, Genesys, Talkdesk, Aircall"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Topic and trend analysis across calls",
+   "priority": "P2",
+   "why": "Why are people calling this week. 0 clustering code.",
+   "reference": "Dialpad, Genesys, Amazon Connect"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Talk-listen ratio, silence and interruption metrics",
+   "priority": "P2",
+   "why": "Coaching metrics per call. 0 'talk ratio' in 96 bundles.",
+   "reference": "Dialpad, Aircall, Gong-style"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Live alerts on bad sentiment or keywords",
+   "priority": "P2",
+   "why": "Warns a supervisor while a call goes badly.",
+   "reference": "Dialpad, Genesys, NICE"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Automatic redaction of card numbers and personal data in transcripts and recordings",
+   "priority": "P2",
+   "why": "Needed for PCI and privacy. 'redact' on 96 only hides secrets in audit logs.",
+   "reference": "Genesys, Amazon Connect, Talkdesk"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "AI speech coaching for agents (pace, filler words)",
+   "priority": "P2",
+   "why": "plan-parity.ts marks it a gap.",
+   "reference": "Dialpad, Genesys"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "AI-predicted customer satisfaction on every call",
+   "priority": "P2",
+   "why": "plan-parity.ts marks it a gap.",
+   "reference": "Dialpad CSAT AI, Genesys predictive"
+  },
+  {
+   "module": "NEW:qm",
+   "new_module_name": "Quality management and speech analytics",
+   "feature": "Gamification (points, contests, badges)",
+   "priority": "P2",
+   "why": "Motivates agents; leaderboard today is only a sortable column. 0 gamification on 96.",
+   "reference": "Genesys, NICE, Five9, Talkdesk"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Assign conversations to agents with response-time targets",
+   "priority": "P1",
+   "why": "Shared SMS/WhatsApp inbox needs ownership and SLA timers. Assignment code only exists in Captain screens.",
+   "reference": "Aircall, Dialpad, Talkdesk, RingCentral"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Canned replies / snippets for human agents",
+   "priority": "P2",
+   "why": "Fast consistent replies in SMS/WhatsApp.",
+   "reference": "Aircall, Dialpad, RingCentral"
+  },
+  {
+   "module": "inbox",
+   "new_module_name": "",
+   "feature": "Apple Messages for Business / Google Business Messages",
+   "priority": "P2",
+   "why": "Extra messaging channels. 0 hits.",
+   "reference": "Genesys, Talkdesk, Twilio"
+  },
+  {
+   "module": "sms",
+   "new_module_name": "",
+   "feature": "Scheduled SMS (send later)",
+   "priority": "P2",
+   "why": "Send a text at a chosen time. 0 hits FE/BE.",
+   "reference": "RingCentral, Dialpad, Aircall"
+  },
+  {
+   "module": "sms",
+   "new_module_name": "",
+   "feature": "Link shortening with click tracking",
+   "priority": "P2",
+   "why": "Measure SMS campaign clicks. Only AI writing mentions short links.",
+   "reference": "Twilio, Telnyx"
+  },
+  {
+   "module": "sms",
+   "new_module_name": "",
+   "feature": "Email-to-fax and fax-to-email",
+   "priority": "P2",
+   "why": "Fax users expect to fax from email. 0 hits (control: fax routes found).",
+   "reference": "RingCentral, eFax, Vonage"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Natural-language questions over reports ('ask your data')",
+   "priority": "P2",
+   "why": "Managers ask 'why did abandons rise Tuesday'.",
+   "reference": "Dialpad, Genesys, Amazon Connect"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "AI anomaly alerts on call volume and service level",
+   "priority": "P2",
+   "why": "System spots spikes before people do.",
+   "reference": "Genesys, NICE"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Bot test suites and regression testing",
+   "priority": "P2",
+   "why": "Prove an AI agent still answers correctly after a change; only a playground exists.",
+   "reference": "Genesys, Twilio, Talkdesk"
+  },
+  {
+   "module": "ai",
+   "new_module_name": "",
+   "feature": "Custom brand voice for AI agent (voice cloning)",
+   "priority": "P2",
+   "why": "0 hits.",
+   "reference": "Talkdesk, Dialpad"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Meeting dial-in by phone (PSTN) with PIN",
+   "priority": "P2",
+   "why": "Join a meeting from a phone. plan-parity.ts marks it a gap.",
+   "reference": "Zoom, RingCentral Video, Dialpad Meetings"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Webinars and large events with registration",
+   "priority": "P2",
+   "why": "0 'webinar' on 96.",
+   "reference": "Zoom Webinars, RingCentral Events"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Calendar-based presence (auto 'In a meeting')",
+   "priority": "P2",
+   "why": "Presence follows the calendar. 0 hits.",
+   "reference": "RingCentral, Zoom, Dialpad"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Conference-room systems",
+   "priority": "P2",
+   "why": "Room devices joining meetings. Only add-on names found.",
+   "reference": "Zoom Rooms, RingCentral Rooms"
+  },
+  {
+   "module": "meet",
+   "new_module_name": "",
+   "feature": "Audio chat rooms / persistent huddles",
+   "priority": "P2",
+   "why": "plan-parity.ts marks it a gap.",
+   "reference": "Slack huddles, RingCentral"
+  },
+  {
+   "module": "rep",
+   "new_module_name": "",
+   "feature": "Custom report builder",
+   "priority": "P2",
+   "why": "Users build their own reports; only canned builders exist.",
+   "reference": "Genesys, Five9, Talkdesk, Dialpad"
+  },
+  {
+   "module": "rep",
+   "new_module_name": "",
+   "feature": "Data export to warehouse / BI (BigQuery, Snowflake, S3, Power BI)",
+   "priority": "P2",
+   "why": "Larger customers feed their own BI. 0 hits (the contact-api hits are dependency names).",
+   "reference": "Genesys, Talkdesk, Five9, Twilio"
+  },
+  {
+   "module": "rep",
+   "new_module_name": "",
+   "feature": "Call-quality dashboard by site, carrier and device",
+   "priority": "P2",
+   "why": "Per-call badge exists; no trend view to find a bad network.",
+   "reference": "Dialpad, RingCentral, Zoom Phone"
+  },
+  {
+   "module": "rep",
+   "new_module_name": "",
+   "feature": "Reporting API for customers",
+   "priority": "P2",
+   "why": "Pull stats into other tools.",
+   "reference": "All reference products"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Spend caps per company or user",
+   "priority": "P1",
+   "why": "Limits damage from toll fraud and runaway campaigns. Only one 'budget' hit, in the AI router.",
+   "reference": "Twilio, Telnyx, Vonage"
+  },
+  {
+   "module": "bill",
+   "new_module_name": "",
+   "feature": "Quotes and contracts (sales-led deals)",
+   "priority": "P2",
+   "why": "Enterprise deals need quotes with term pricing.",
+   "reference": "RingCentral, Vonage, NetSapiens partner tools"
+  },
+  {
+   "module": "onb",
+   "new_module_name": "",
+   "feature": "Guided in-app product tour",
+   "priority": "P2",
+   "why": "New admins learn where things are. 0 tour libraries in src.",
+   "reference": "Dialpad, Aircall, RingCentral"
+  },
+  {
+   "module": "onb",
+   "new_module_name": "",
+   "feature": "Network readiness test (voice quality and firewall ports)",
+   "priority": "P1",
+   "why": "Most early complaints are network issues; test before go-live. Only a setup-progress mention.",
+   "reference": "RingCentral, Zoom Phone, Dialpad, Twilio"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Custom fields on contacts",
+   "priority": "P2",
+   "why": "Store account number, plan etc. 0 custom-field code in src; crm-integration-api only maps fields.",
+   "reference": "Aircall, Dialpad, HubSpot-style"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "ServiceNow and Freshdesk integrations",
+   "priority": "P2",
+   "why": "Common helpdesks. 0 hits.",
+   "reference": "Five9, Talkdesk, Aircall"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Microsoft Dynamics 365 integration",
+   "priority": "P2",
+   "why": "0 hits.",
+   "reference": "Five9, Genesys, RingCentral"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Slack integration (notifications, presence)",
+   "priority": "P2",
+   "why": "0 hits on 96; plan-parity.ts marks Slack a gap.",
+   "reference": "Dialpad, Aircall, RingCentral"
+  },
+  {
+   "module": "crm",
+   "new_module_name": "",
+   "feature": "Google Contacts sync",
+   "priority": "P2",
+   "why": "0 hits on 96.",
+   "reference": "Dialpad, RingCentral"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "Public API documentation portal",
+   "priority": "P1",
+   "why": "Customers and partners need published docs. default-api carries swagger-ui but only serves it when SWAGGER_PUBLIC=true (96 dist/app.js line ~285).",
+   "reference": "Twilio, RingCentral, Dialpad, Aircall, Telnyx"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "Client SDKs (web calling SDK, embeddable dialer)",
+   "priority": "P2",
+   "why": "Let customers put calling in their own apps.",
+   "reference": "Twilio, Vonage, Telnyx, RingCentral"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "Programmable voice/SMS API (call control by webhook)",
+   "priority": "P2",
+   "why": "CPaaS-style building blocks for developers.",
+   "reference": "Twilio, Telnyx, Vonage, Bandwidth"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "Developer sandbox / test mode",
+   "priority": "P2",
+   "why": "Try the API without charges or real calls.",
+   "reference": "Twilio, Stripe-style, Telnyx"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "App marketplace / integrations directory",
+   "priority": "P2",
+   "why": "Third parties publish apps; customers install them.",
+   "reference": "RingCentral App Gallery, Dialpad, Aircall, Talkdesk AppConnect"
+  },
+  {
+   "module": "NEW:devapi",
+   "new_module_name": "Developer platform",
+   "feature": "Per-key API rate limits and usage dashboard",
+   "priority": "P2",
+   "why": "Protects the platform and shows developers their usage.",
+   "reference": "Twilio, Telnyx"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "Partner / reseller hierarchy (partner owns many customer companies)",
+   "priority": "P1",
+   "why": "Selling through resellers needs parent\u2013child accounts. 0 'parent company / sub-account' hits on 96; organisations are brands, not partners.",
+   "reference": "NetSapiens, Kazoo/2600hz, Telnyx, Vonage partners"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "Partner console (partner staff manage only their customers)",
+   "priority": "P1",
+   "why": "Resellers provision their own customers without super-admin rights.",
+   "reference": "NetSapiens, Kazoo, Crexendo"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "Wholesale price plans and markup per partner",
+   "priority": "P1",
+   "why": "Partner buys at wholesale and sets retail price.",
+   "reference": "NetSapiens, Kazoo, Telnyx"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "Partner billing (invoice the partner, partner invoices customers)",
+   "priority": "P2",
+   "why": "Two-tier billing.",
+   "reference": "NetSapiens, Kazoo"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "Commission / revenue-share reports",
+   "priority": "P2",
+   "why": "Pay agents and referral partners.",
+   "reference": "RingCentral, Vonage partner programmes"
+  },
+  {
+   "module": "NEW:partner",
+   "new_module_name": "Reseller and partner (white-label)",
+   "feature": "White-label mobile and desktop apps per brand",
+   "priority": "P2",
+   "why": "Resellers want their own app names and icons.",
+   "reference": "NetSapiens, Kazoo, Bria white-label"
+  },
+  {
+   "module": "NEW:support",
+   "new_module_name": "Help centre and customer support",
+   "feature": "Help centre with how-to articles",
+   "priority": "P1",
+   "why": "Customers self-serve setup answers; reduces support load at launch. 0 help-article backend on 96.",
+   "reference": "All reference products"
+  },
+  {
+   "module": "NEW:support",
+   "new_module_name": "Help centre and customer support",
+   "feature": "Contact-support from inside the app (chat or ticket)",
+   "priority": "P1",
+   "why": "Customers must reach support from the app. No customer ticket route on 96 (only an unrelated 'ticket_' in callerIdName).",
+   "reference": "RingCentral, Dialpad, Aircall"
+  },
+  {
+   "module": "NEW:support",
+   "new_module_name": "Help centre and customer support",
+   "feature": "Release notes / what's new",
+   "priority": "P2",
+   "why": "Tells customers about changes.",
+   "reference": "Dialpad, Aircall"
+  },
+  {
+   "module": "NEW:support",
+   "new_module_name": "Help centre and customer support",
+   "feature": "Incident subscription (email me when there is an outage)",
+   "priority": "P2",
+   "why": "Status page exists; subscriptions not found.",
+   "reference": "All reference products"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "Lawful intercept capability (CALEA)",
+   "priority": "P1",
+   "why": "US interconnected VoIP providers must be able to comply with lawful intercept orders. 0 hits.",
+   "reference": "Legal requirement for US VoIP providers"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "CPNI protection and annual certification (US)",
+   "priority": "P1",
+   "why": "FCC rules on customer call data; needs process and access controls.",
+   "reference": "Legal requirement for US VoIP providers"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "HIPAA mode and business associate agreement",
+   "priority": "P2",
+   "why": "Healthcare customers need it. 0 hits on 96; plan-parity.ts marks it a gap.",
+   "reference": "RingCentral, Zoom Phone, Dialpad, Vonage"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "Data residency (choose region)",
+   "priority": "P2",
+   "why": "EU and regulated customers. 0 hits.",
+   "reference": "Genesys, Talkdesk, RingCentral"
+  },
+  {
+   "module": "comp",
+   "new_module_name": "",
+   "feature": "Customer-managed encryption keys",
+   "priority": "P2",
+   "why": "Enterprise security ask. 0 hits.",
+   "reference": "Genesys, Talkdesk, Twilio"
+  },
+  {
+   "module": "sec",
+   "new_module_name": "",
+   "feature": "Configurable password policy (length, expiry, reuse)",
+   "priority": "P2",
+   "why": "Enterprise security reviews ask for it. 0 policy hits on 96.",
+   "reference": "RingCentral, Genesys"
+  },
+  {
+   "module": "sec",
+   "new_module_name": "",
+   "feature": "Audit log streaming to the customer's security system (SIEM)",
+   "priority": "P2",
+   "why": "Enterprises centralise logs.",
+   "reference": "Genesys, Twilio, Zoom"
+  },
+  {
+   "module": "notif",
+   "new_module_name": "",
+   "feature": "Notifications to Slack / Teams channels",
+   "priority": "P2",
+   "why": "Missed calls and queue alerts into team chat.",
+   "reference": "Dialpad, Aircall, RingCentral"
+  },
+  {
+   "module": "mob",
+   "new_module_name": "",
+   "feature": "Car integration (CarPlay / Android Auto)",
+   "priority": "P2",
+   "why": "Hands-free calling from the app.",
+   "reference": "RingCentral, Zoom Phone, Dialpad"
+  }
+ ],
+ "new_modules": [
+  {
+   "key": "qm",
+   "name": "Quality management and speech analytics",
+   "purpose": "Score calls (by people and by AI), spot keywords and topics, redact sensitive data, coach and motivate agents.",
+   "why_new": "Nothing exists yet; it is a separate product area at every contact-centre vendor (Genesys Quality 76 API ops). The pieces it builds on (transcripts, recaps, coaching teams) sit in ai and cc."
+  },
+  {
+   "key": "devapi",
+   "name": "Developer platform",
+   "purpose": "Published API docs, SDKs, sandbox, programmable voice/SMS, marketplace.",
+   "why_new": "default-api already bundles swagger-ui (hidden) and customers have API keys/webhooks in 'co'; the outward-facing developer offer does not exist."
+  },
+  {
+   "key": "partner",
+   "name": "Reseller and partner (white-label)",
+   "purpose": "Let partners run their own customers under their own brand, with wholesale pricing and partner billing.",
+   "why_new": "Admin/organisationRoute on 96 and admin-portal organisations already give brands their own domain, logos and vendor keys, but there is no partner layer above companies."
+  },
+  {
+   "key": "support",
+   "name": "Help centre and customer support",
+   "purpose": "How-to articles, contact support from the app, release notes, incident subscriptions.",
+   "why_new": "No help or ticket routes on 96; only super-admin 'Support tickets' is listed, not the customer side."
+  }
+ ]
+}

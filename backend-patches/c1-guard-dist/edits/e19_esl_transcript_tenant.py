@@ -1,6 +1,8 @@
 """esl-manager lib/index.js - prove whose channel it is before uuid_audio_stream
-and uuid_setvar, prove whose queue it is before callcenter_config, and put our
-tenant proof in FRONT of the other lane's conference-member decision.
+and uuid_setvar, and prove whose queue it is before callcenter_config.
+
+CA-Q9, 23 Sep 2026, DECIDED: this revision does NOT put a tenant proof in front
+of the other lane's conference-member decision any more. See Row 9 below.
 
 Chained AFTER e17 (MCM_CALLCTL_TENANT_ESL_V1), which is chained after e15 and
 e10. Live on 104.194.8.181 (`mcm-api-new`, hostname `reliablesite`) at
@@ -135,15 +137,24 @@ WHAT THIS EDIT DOES, IN FIVE PLACES
     not a channel, so there is no live channel to read: the proof is that the
     domain on the command is the STAMPED one and never the browser's.
 
- 5  Row 9: our tenant proof goes in FRONT of `confMemberControl`, which calls
-    the other lane's `__mcmConfCtl.decide`. THEIR PATCH IS NOT TOUCHED. Ours
-    runs first and refuses a foreign-tenant member id before their code is
-    reached. Note honestly: their handler throws ReferenceError today
-    (`__mcmConfCtl` is declared in module 263 and exported zero times, and
-    module 693 references it bare), so our gate refusing first is the only
-    behaviour that changes; if their patch is later repaired, ours still sits
-    in front. The stamped fields their `decide` needs are `domain` and
-    `requested_extension`, both written by e16 - named in ../README.md.
+ 5  Row 9 is NOT edited by this revision. CA-Q9, 23 Sep 2026, DECIDED (the
+    same rule CA-Q6 already settled for e15's `removeCallToConf`): today's live
+    bytes (`3b77824f...`, 181, 23 Sep 08:56:44, the
+    `codex/multileg-controls-20260922` deploy) already rewrote
+    `confMemberControl` to normalise the request and call the other lane's
+    `__mcmConfCtl.decide(Le(...),req)` FOR REAL, and that decide REFUSES
+    unconditionally - `if(!d.ok){...return}` before any switch command runs,
+    and one of its own reasons is literally `requester-not-in-conference`. The
+    ReferenceError this section used to describe (`__mcmConfCtl` declared in
+    module 263, exported zero times, referenced bare from module 693) is GONE
+    on today's bytes: `__mcmConfCtl` is now declared and used correctly, right
+    beside `confMemberControl`, inside the same module. A second tenant proof
+    in front of an already-refusing gate is a second source of truth for one
+    decision - the exact shape of bug this whole package exists to close, not
+    to reproduce - so this revision proves the gate is present and functioning
+    instead of duplicating it. Positive-control anchors below REFUSE the whole
+    apply if that gate, or its `requester-not-in-conference` refusal reason,
+    is ever missing from the bundle again.
 
 WHAT THIS FILE IS. The esl bundle is plainly minified and uses real double
 quotes. The insert uses real double quotes and contains no newline.
@@ -196,20 +207,9 @@ NEW_QUEUE = ('/*' + MARKER + ' -- a queue is reloaded in the tenant the TOKEN na
              'const n={command:"callcenter_config",arg:"queue unload "+g.value+"@"+g.domain,'
              'fsServer:process.env.FSSERVER};a.ESLController.event(n)}')
 
-# ---------------------------------------------------------------- anchor T9
-# Row 9. Our proof in FRONT of the other lane's decision. Their code unchanged.
-OLD_CONFMEM = "static async confMemberControl(e){const d=__mcmConfCtl.decide("
-NEW_CONFMEM = ("static async confMemberControl(e){"
-               "/*" + MARKER + " -- OUR tenant proof runs before the other lane's decision."
-               " Their __mcmConfCtl is not touched and not fixed here; this only guarantees that a"
-               " foreign-tenant member id is refused by our layer first. See Row 9 in"
-               " ../RESCUE-HANGUP-EVIDENCE.md.*/"
-               "const mcmOkCM=await __mcmCallCtl.decideAct({event:\"conf-member-control\",data:e,"
-               "primary:String((e&&e.uniqueId)||\"\"),confId:String((e&&e.confId)||\"\"),"
-               "targets:[{uuid:String((e&&e.uniqueId)||\"\"),source:\"browser\"}],"
-               "args:[{name:\"confId\",value:e&&e.confId},{name:\"action\",value:e&&e.action}],vars:[]});"
-               "if(!mcmOkCM.allow)return;"
-               "const d=__mcmConfCtl.decide(")
+# anchor T9 (OLD_CONFMEM/NEW_CONFMEM) retired 23 Sep 2026, CA-Q9: Row 9 is not
+# edited any more. The positive-control anchors that replace it are beside the
+# other anchors below, not here - there is no edit text left to keep near.
 
 # ------------------------------------------------------- the queue guard, 693
 QUEUE_GUARD = (
@@ -418,14 +418,21 @@ SPEC = {
     "target": "index.js",
     # Informational. require_md5 is what refuses.
     "expected_md5": "1d1c58dc0c1da978fae1f559970d5753",
-    # THE CHAIN PIN. ONE base, and that is measured: the 15 Sep pinned replica
-    # carries `confMemberControl` 0 times (control: `static async startTrans` 1
-    # in both), so no 15 Sep chain can satisfy anchor T9.
+    # THE CHAIN PIN. CA-Q9, 23 Sep 2026: today's base, measured after
+    # e10+e15+e17 (the same value e17's own require_md5 pins as ITS post-md5),
+    # is now both necessary AND sufficient - Row 9 no longer targets
+    # confMemberControl, so there is no anchor left that only the 23 Sep
+    # deploy satisfies. The 21 Sep pin stays as documented history: the 15 Sep
+    # pinned replica still can't reach it (`confMemberControl` 0 times there,
+    # control `static async startTrans` 1 in both).
     "require_md5": [
+        "f3c89ff3524e7ea0e2616aa396de7844",
         "07109d3b50df7f94c908ce2941734155",
     ],
     "require_md5_notes": {
-        "07109d3b50df7f94c908ce2941734155": "the 21 Sep 14:03 live bytes with e10, e15 and e17 applied",
+        "f3c89ff3524e7ea0e2616aa396de7844":
+            "181 on 23 Sep 08:56:44 (3b77824f..., codex/multileg-controls deploy) with e10+e15+e17 applied, measured",
+        "07109d3b50df7f94c908ce2941734155": "the 21 Sep 14:03 live bytes with e10, e15 and e17 applied (history)",
     },
     "anchors": [
         (CLASS_HEAD, 1),
@@ -434,13 +441,28 @@ SPEC = {
         (OLD_STOP, 1),
         (OLD_RESTART, 1),
         (OLD_QUEUE, 1),
-        (OLD_CONFMEM, 1),
+        # CA-Q9, 23 Sep 2026, DECIDED: Row 9 is retired (see the docstring).
+        # These three anchors are its replacement - a positive-control proof
+        # that section 7's OWN gate is present and refuses, so a bundle that
+        # ever loses that gate REFUSES this whole apply instead of installing
+        # nothing in front of an open door.
+        ("static async confMemberControl(e){", 1),
+        ("MCM_CONF_MEMBER_CTL_START", 1),
+        # 2, not 1: measured, not the number CA-Q9 assumed. One is section 7's
+        # OWN gate refusing a non-member (the anchor's reason for existing);
+        # the other is e15's dormant, unused `decideConfRemoval` (kept per
+        # CA-Q6, never wired into removeCallToConf), which happens to use the
+        # identical English reason string for the identical English reason. A
+        # `1` here would have refused this apply on the box it was written
+        # for - proof this anchor was actually run, not assumed.
+        ("requester-not-in-conference", 2),
         # e17 must already be on the file: the conference gate reuses its decision.
         ("MCM_CALLCTL_TENANT_ESL_V1", 7),
         ("const __mcmCallCtl=(function(){", 1),
         ("decideAct:decideAct", 1),
         # e15 and e10 must already be on the file.
-        ("MCM_HANGUP_TENANT_ESL_V2", 3),
+        # 2, not 3: CA-Q6 dropped e15's 4th edit. Measured, not assumed.
+        ("MCM_HANGUP_TENANT_ESL_V2", 2),
         ("MCM_C2_ESL_MONITOR_REACH_V1", 1),
         # The module-926 bindings the transcript guard reaches lazily.
         ("i.ESLController.event", 10),
@@ -452,7 +474,10 @@ SPEC = {
         # occurrences, and no env var names it - the negative control below.
         ("ws://localhost:5555 mono 16k ", 2),
         ("AUDIO_STREAM_URL", 0),
-        # The other lane's defect, unchanged and not repaired here.
+        # The other lane's defect (the EXPORT bug, "n.__mcmConfCtl") is fixed
+        # on today's bytes - see the docstring - but this anchor still checks
+        # for its absence, because a re-introduced export bug is exactly the
+        # shape of regression this package watches for.
         ("n.__mcmConfCtl", 0),
         # Positive controls in the same file.
         ("sip_h_X-Domain", 17),
@@ -469,7 +494,6 @@ SPEC = {
         ("prove every leg before pausing an audio stream", OLD_STOP, NEW_STOP, 1),
         ("prove every leg before resuming an audio stream", OLD_RESTART, NEW_RESTART, 1),
         ("prove the tenant before callcenter_config reloads a queue", OLD_QUEUE, NEW_QUEUE, 1),
-        ("our tenant proof in front of the other lane's member decision", OLD_CONFMEM, NEW_CONFMEM, 1),
     ],
     "install": [],
     "guard_keys": [],

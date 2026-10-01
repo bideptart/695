@@ -12,9 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Building2,
   Clock,
-  History,
   LockKeyhole,
   Mic,
   PhoneOutgoing,
@@ -409,14 +407,13 @@ const OfficePolicy = () => {
       <>
         {companyWins ? (
           <div className="mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700">
-            <span className="font-semibold text-gray-900">Company rule wins.</span> The company has
-            locked this setting, so this office keeps its saved rule for audit purposes but cannot
-            override it.
+            <span className="font-semibold text-gray-900">Company rule wins.</span> Locked by the
+            company; this office cannot override it.
           </div>
         ) : null}
         <SettingRow
           label="Apply the office value"
-          description={`On, people at this office receive this ${what}. Off, the next level in the hierarchy decides.`}
+          description={`Give people at this office this ${what}.`}
           control={
             <Switch
               checked={office.apply}
@@ -427,7 +424,7 @@ const OfficePolicy = () => {
         />
         <SettingRow
           label="Lock personal changes"
-          description={`On, people at this office cannot change their own ${what}. A company lock always outranks this one.`}
+          description={`Stop people at this office changing their own ${what}.`}
           control={
             <Switch
               checked={office.locked}
@@ -501,7 +498,7 @@ const OfficePolicy = () => {
     <AdminPage
       section="Company"
       title={`Office rules · ${site?.name || 'Location'}`}
-      description="The middle layer between company defaults and each person's own settings."
+      description="Rules for people at this office."
       actions={
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" onClick={() => navigate('/admin-settings/company')}>
@@ -530,37 +527,13 @@ const OfficePolicy = () => {
         >
           {policiesError || companyError ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              The current hierarchy could not be loaded completely. Saving is disabled so an
-              unseen rule cannot be overwritten.
+              Could not load all rules. Saving is disabled.
             </div>
           ) : null}
 
           <SettingCard
-            title="How the hierarchy works"
-            description="There is one owner at each level and one resolver decides which value wins."
-            icon={<Building2 className="h-4 w-4" />}
-            note="Company first, then office, then person. A lock stops the levels below it. Every office section has its own version and audit history."
-          >
-            <SettingRow
-              label="Precedence"
-              description="A company lock always wins. Otherwise an applied office value wins over a person's value. If this office has no rule, the person keeps their own setting."
-              control={
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-                  Company <span className="text-gray-400">→</span> Office{' '}
-                  <span className="text-gray-400">→</span> Person
-                </span>
-              }
-            />
-            <SettingRow
-              label="Location clock"
-              description="The location record remains the single owner of timezone; the office policy below controls only its opening schedule."
-              control={<span className="text-xs font-medium text-gray-700">{site?.timezone || 'Not set'}</span>}
-            />
-          </SettingCard>
-
-          <SettingCard
             title="Opening hours"
-            description="The schedule used for people assigned to this office. The location timezone above is not duplicated here."
+            description="Schedule for people at this office."
             icon={<Clock className="h-4 w-4" />}
             aside={
               <Button
@@ -589,9 +562,9 @@ const OfficePolicy = () => {
           {closedHours.panelVisible ? (
             <SettingCard
               title="Open and Closed routing"
-              description="Two complete configurations. The schedule above, and every holiday on it, decide which one is in force."
+              description="Where calls go when open and when closed."
               icon={<Clock className="h-4 w-4" />}
-              note="Saved with the opening-hours rule, so it needs the same “Apply the office value” switch to take effect."
+              note="Needs “Apply the office value” on to take effect."
             >
               <div className="px-4 pb-4">
                 <OpenClosedRouting
@@ -638,7 +611,7 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Call recording"
-            description="Whether calls are recorded automatically or may be recorded on demand for this office."
+            description="Automatic or on-demand recording for this office."
             icon={<Mic className="h-4 w-4" />}
             aside={
               <Button
@@ -665,13 +638,12 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Voicemail to text"
-            description="Whether voicemail messages for people at this office are also written out as text."
+            description="Also write voicemails out as text."
             icon={<Voicemail className="h-4 w-4" />}
             note={sectionMeta('voicemail_pin')}
           >
             <SettingRow
               label="Write voicemail as text"
-              description="This office rule does not set or expose anybody's voicemail PIN."
               control={
                 <Switch
                   checked={settings?.voicemail_pin?.voicemail_to_text === 'YES'}
@@ -691,13 +663,13 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Call transcription"
-            description="Write recorded calls out as searchable text for this office."
+            description="Turn recorded calls into searchable text."
             icon={<ScrollText className="h-4 w-4" />}
             note={sectionMeta('transcription')}
           >
             <SettingRow
               label="Transcribe recorded calls"
-              description="Turning this off also turns off AI call monitoring in this office draft."
+              description="Off also turns off AI call monitoring."
               control={
                 <Switch
                   checked={Boolean(settings?.transcription?.enabled)}
@@ -716,7 +688,7 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="AI call monitoring"
-            description="Create recaps and sentiment from transcribed calls for this office."
+            description="Recaps and sentiment from transcribed calls."
             icon={<ShieldCheck className="h-4 w-4" />}
             note={sectionMeta('ai_call_monitoring')}
           >
@@ -744,7 +716,7 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Displayed number"
-            description="What people at this office show or transform on calls."
+            description="Caller ID shown on calls."
             icon={<PhoneOutgoing className="h-4 w-4" />}
             aside={
               <Button
@@ -765,14 +737,7 @@ const OfficePolicy = () => {
             {ruleRows('display_number', 'displayed-number setting')}
           </SettingCard>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3">
-            <div className="flex items-start gap-2 text-xs text-gray-600">
-              <History className="mt-0.5 h-4 w-4 text-gray-400" />
-              <span>
-                Every material save creates an immutable history record and an office-policy event.
-                Unchanged sections are skipped.
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 rounded-lg border border-gray-200 bg-white p-3">
             <div className="flex items-center gap-2">
               <LockKeyhole className="h-4 w-4 text-gray-400" />
               <Button

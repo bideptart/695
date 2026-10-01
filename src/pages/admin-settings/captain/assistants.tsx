@@ -10,14 +10,6 @@ import {
   ChevronRight,
   Search,
   Check,
-  Bold,
-  Italic,
-  Code,
-  Link2,
-  List,
-  ListOrdered,
-  Undo2,
-  Redo2,
   SlidersHorizontal,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -25,10 +17,12 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
 import { Checkbox } from '@/components/ui/checkbox';
-import { cn } from '@/lib/utils';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { cn, handleAlert } from '@/lib/utils';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { composioAssistantToolUrl } from './composio-tool-api';
+import Loader from '@/components/custom/loader';
+import MarkdownField from '@/components/captain/markdown-field';
+import { renderInlineMarkdown } from '@/lib/inline-markdown';
 
 type Assistant = {
   id: string;
@@ -79,10 +73,6 @@ const CaptainAssistants = () => {
   const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
-  /* Plain state, not react-hook-form - the form this editor opened with is
-     captured here at the same moment it's set, so Cancel can tell "nothing
-     typed yet" from "something would be lost" by comparing against it. */
-  const openedFormRef = useRef(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -93,7 +83,6 @@ const CaptainAssistants = () => {
   const [customerAllowedToolIds, setCustomerAllowedToolIds] = useState<string[]>([]);
   const [customerOpenToolIds, setCustomerOpenToolIds] = useState<string[]>([]);
   const [otpRequiredToolIds, setOtpRequiredToolIds] = useState<string[]>([]);
-  const [allowedToolIds, setAllowedToolIds] = useState<string[]>([]);
   const [disabledComposioApps, setDisabledComposioApps] = useState<string[]>([]);
 
   const [allTools, setAllTools] = useState<any[]>([]);
@@ -103,7 +92,6 @@ const CaptainAssistants = () => {
   const [searchByApp, setSearchByApp] = useState<Record<string, string>>({});
   const [activePopover, setActivePopover] = useState<{ id: string; top: number; right: number } | null>(null);
 
-  const descTextareaRef = useRef<HTMLTextAreaElement>(null);
   // Each toolkit's inner "max-h-96 overflow-y-auto" tool-list div, keyed by app
   // name — checking a box re-sorts the list (checked items move to top), which
   // would otherwise visibly yank the user's scroll position; see toggleToolPreservingScroll.
@@ -134,7 +122,7 @@ const CaptainAssistants = () => {
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load assistants'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to load assistants');
       setAssistants((json.data || []).map((a: any) => ({ ...a, id: String(a.id) })));
     } catch (err: any) {
       setError(err?.message || 'Failed to load assistants');
@@ -147,15 +135,22 @@ const CaptainAssistants = () => {
     fetchAssistants();
   }, []);
 
-  const fetchTools = async (assistantId?: string) => {
+  const fetchTools = async (assistantId: string) => {
     // Cancel any in-flight fetch so stale results never overwrite a newer call
     fetchToolsAbortRef.current?.abort();
+    // The unscoped /custom-tools list holds every assistant's tools in the
+    // company, and this editor's switch would flip another assistant's tool.
+    if (!assistantId) {
+      setAllTools([]);
+      setIsLoadingTools(false);
+      return;
+    }
     const ctrl = new AbortController();
     fetchToolsAbortRef.current = ctrl;
 
     setIsLoadingTools(true);
     try {
-      const url = assistantId ? `${CAPTAIN_API_BASE}/custom-tools?assistant_id=${assistantId}` : `${CAPTAIN_API_BASE}/custom-tools`;
+      const url = `${CAPTAIN_API_BASE}/custom-tools?assistant_id=${assistantId}`;
       const res = await captainFetch(url, { signal: ctrl.signal });
       const json = await res.json();
       if (!ctrl.signal.aborted) setAllTools(json.data || json.payload || []);
@@ -169,18 +164,17 @@ const CaptainAssistants = () => {
   const openCreatePage = () => {
     setEditingId(null);
     setForm(emptyForm);
-    openedFormRef.current = emptyForm;
     setCustomerAllowedToolIds([]);
     setCustomerOpenToolIds([]);
     setOtpRequiredToolIds([]);
-    setAllowedToolIds([]);
     setDisabledComposioApps([]);
     setAllTools([]);
     setExpandedApps(new Set());
     setActivePopover(null);
     setIsAssistantDropdownOpen(false);
     setViewMode('editor');
-    fetchTools();
+    // No fetchTools() here — the Customer tools section stays hidden until
+    // the assistant is saved and has an id (see the !editingId branch below).
   };
 
   const openEditPage = (a: Assistant) => {
@@ -189,14 +183,13 @@ const CaptainAssistants = () => {
     setCustomerAllowedToolIds(cfg.customer_allowed_tool_ids || []);
     setCustomerOpenToolIds(cfg.customer_open_tool_ids || []);
     setOtpRequiredToolIds(cfg.otp_required_tool_ids || []);
-    setAllowedToolIds(cfg.allowed_tool_ids || []);
     setDisabledComposioApps((cfg.disabled_composio_apps || []).map((x: string) => x.toLowerCase()));
     setExpandedApps(new Set());
     setActivePopover(null);
     setIsAssistantDropdownOpen(false);
     fetchTools(a.id);
 
-    const nextForm = {
+    setForm({
       name: a.name,
       description: a.description || '',
       product_name: a.config?.product_name || '',
@@ -211,9 +204,7 @@ const CaptainAssistants = () => {
       feature_contact_attributes: a.config?.feature_contact_attributes ?? false,
       response_guidelines: (a.response_guidelines || []).join('\n'),
       guardrails: (a.guardrails || []).join('\n'),
-    };
-    setForm(nextForm);
-    openedFormRef.current = nextForm;
+    });
     setViewMode('editor');
   };
 
@@ -225,7 +216,9 @@ const CaptainAssistants = () => {
     allTools.forEach((tool) => {
       const slug = tool.slug || '';
       if (slug.startsWith('composio_dynamic_')) {
-        const app = tool.title?.split(': ')[0]?.trim() || slug.replace('composio_dynamic_', '').split('_')[0];
+        const app = String(tool.app_slug || '').trim().toLowerCase()
+          || tool.title?.split(': ')[0]?.trim()
+          || slug.replace('composio_dynamic_', '').split('_')[0];
         if (!groupsMap[app]) groupsMap[app] = [];
         groupsMap[app].push(tool);
       } else if (tool.kind === 'widget' && !tool.assistant_id) {
@@ -290,20 +283,33 @@ const CaptainAssistants = () => {
     setDisabledComposioApps((prev) => (enable ? prev.filter((x) => x !== key) : [...prev, key]));
   };
 
-  const isCustomToolEnabled = (t: any) => {
-    const key = `custom:${t.slug}`;
-    return allowedToolIds.includes(key) || allowedToolIds.includes(String(t.id)) || allowedToolIds.includes(t.slug);
-  };
-
-  const toggleCustomTool = (t: any) => {
-    const key = `custom:${t.slug}`;
-    const allKeys = [key, String(t.id), t.slug];
-    if (isCustomToolEnabled(t)) {
-      setAllowedToolIds((prev) => prev.filter((k) => !allKeys.includes(k)));
-      setCustomerOpenToolIds((prev) => prev.filter((k) => !allKeys.includes(k)));
-    } else {
-      setAllowedToolIds((prev) => [...prev, key]);
-      setCustomerOpenToolIds((prev) => [...prev, key]);
+  // The single on/off switch for a custom tool — this is exactly the same
+  // CustomTool.enabled column the Actions page's switch controls (see
+  // actions.tsx: handleToggleEnabled), not the assistant's allowed_tool_ids
+  // list. Those two used to be wired to different state here, so the same
+  // tool could show "Connected" on this page and "Disabled" on Actions at
+  // the same time. Writing straight to /custom-tools/{id} keeps both pages
+  // reading the one source of truth, and it matches this section's own
+  // description above ("block it everywhere, in the Playground and in
+  // customer conversations").
+  const toggleCustomTool = async (t: any) => {
+    const next = !(t.enabled !== false);
+    const composioUrl = composioAssistantToolUrl(t);
+    if ((t.kind === 'composio' || String(t.slug || '').startsWith('composio_dynamic_')) && !composioUrl) {
+      setError('This connected action is missing its link id');
+      return;
+    }
+    setAllTools((prev) => prev.map((x) => (x.id === t.id ? { ...x, enabled: next } : x)));
+    try {
+      const res = await captainFetch(composioUrl || `${CAPTAIN_API_BASE}/custom-tools/${t.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: next }),
+      });
+      if (!res.ok) throw new Error('Failed to update action');
+    } catch (err: any) {
+      setAllTools((prev) => prev.map((x) => (x.id === t.id ? { ...x, enabled: !next } : x)));
+      setError(err?.message || 'Failed to update action');
     }
   };
 
@@ -328,7 +334,9 @@ const CaptainAssistants = () => {
         customer_allowed_tool_ids: customerAllowedToolIds,
         customer_open_tool_ids: customerOpenToolIds,
         otp_required_tool_ids: otpRequiredToolIds,
-        allowed_tool_ids: allowedToolIds,
+        // allowed_tool_ids is server-owned (custom tool create/delete and the
+        // Composio switch maintain it); sending the copy loaded at open would
+        // overwrite those changes.
         disabled_composio_apps: disabledComposioApps,
       },
       response_guidelines: form.response_guidelines.split('\n').map((s) => s.trim()).filter(Boolean),
@@ -341,7 +349,7 @@ const CaptainAssistants = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save assistant'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save assistant');
       setViewMode('list');
       fetchAssistants();
     } catch (err: any) {
@@ -358,32 +366,15 @@ const CaptainAssistants = () => {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) throw new Error('Failed to delete assistant');
       setAssistants((prev) => prev.filter((a) => a.id !== id));
+      setPendingDeleteId(null);
+      handleAlert({ type: 'success', text: `"${name}" was deleted.` });
     } catch (err: any) {
-      setError(err?.message || 'Failed to delete assistant');
+      const message = err?.message || 'Failed to delete assistant';
+      setError(message);
+      handleAlert({ type: 'error', text: message });
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const { attemptClose: attemptCloseEditor, discardConfirmProps: assistantDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: JSON.stringify(form) !== JSON.stringify(openedFormRef.current),
-      onClose: () => setViewMode('list'),
-      headerText: editingId ? 'Discard these changes?' : 'Discard this assistant?',
-      message: editingId
-        ? "What you've changed on this assistant hasn't been saved."
-        : "What you've entered for this assistant hasn't been saved.",
-    });
-
-  // Helper to format text in Description
-  const applyFormatting = (prefix: string, suffix = prefix) => {
-    if (!descTextareaRef.current) return;
-    const start = descTextareaRef.current.selectionStart;
-    const end = descTextareaRef.current.selectionEnd;
-    const text = form.description;
-    const selected = text.substring(start, end);
-    const updated = text.substring(0, start) + prefix + selected + suffix + text.substring(end);
-    setForm((f) => ({ ...f, description: updated.slice(0, 200) }));
   };
 
   // ═══════════════════════════════════════════════════════════════════
@@ -469,92 +460,13 @@ const CaptainAssistants = () => {
           {/* 2. Description with Floatchat-style Toolbar */}
           <div className="flex flex-col gap-2">
             <Label className="text-sm font-medium text-gray-900 dark:text-gray-200">Description</Label>
-            <div className="rounded-xl border border-gray-200 bg-white overflow-hidden shadow-2xs focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/10 dark:border-gray-700 dark:bg-[#1a1a1e] dark:focus-within:border-blue-500">
-              {/* Toolbar */}
-              <div className="flex items-center gap-0.5 border-b border-gray-100 bg-gray-50/50 px-3 py-2 text-gray-500 dark:border-gray-700/60 dark:bg-[#1a1a1e] dark:text-gray-400">
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('**')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Bold"
-                >
-                  <Bold className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('*')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Italic"
-                >
-                  <Italic className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('`')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Code"
-                >
-                  <Code className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('[', '](https://)')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Link"
-                >
-                  <Link2 className="size-3.5" />
-                </button>
-                <div className="mx-1 h-3.5 w-px bg-gray-200 dark:bg-gray-800" />
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('\n- ')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Bullet list"
-                >
-                  <List className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyFormatting('\n1. ')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Numbered list"
-                >
-                  <ListOrdered className="size-3.5" />
-                </button>
-                <div className="mx-1 h-3.5 w-px bg-gray-200 dark:bg-gray-800" />
-                <button
-                  type="button"
-                  onClick={() => document.execCommand('undo')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Undo"
-                >
-                  <Undo2 className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => document.execCommand('redo')}
-                  className="rounded p-1 hover:bg-gray-200 dark:hover:bg-gray-800 text-xs transition-colors cursor-pointer"
-                  title="Redo"
-                >
-                  <Redo2 className="size-3.5" />
-                </button>
-              </div>
-
-              {/* Textarea */}
-              <textarea
-                ref={descTextareaRef}
-                value={form.description}
-                maxLength={200}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value.slice(0, 200) }))}
-                rows={3}
-                placeholder="What does this assistant do?"
-                className="w-full resize-none bg-transparent p-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none dark:text-gray-100"
-              />
-
-              <div className="flex justify-end px-3 py-1.5 text-xs text-gray-400 font-mono">
-                {form.description.length} / 200
-              </div>
-            </div>
+            <MarkdownField
+              value={form.description}
+              onChange={(description) => setForm((f) => ({ ...f, description }))}
+              maxLength={200}
+              placeholder="What does this assistant do?"
+              minHeight={84}
+            />
           </div>
 
           {/* 3. Product Name */}
@@ -590,21 +502,33 @@ const CaptainAssistants = () => {
             </div>
           </div>
 
-          {/* 5. Customer tools */}
+          {/* 5. Customer tools
+              Custom actions and connected Composio toolkits are account-wide,
+              but which ones an assistant can use is stored on the assistant
+              record itself (allowed_tool_ids / customer_allowed_tool_ids /
+              connected_composio_apps) — nothing to attach them to until the
+              assistant has been saved and has an id. Shown only once editing
+              an existing assistant, matching Floatchat-web-app's
+              CustomerToolsPicker (its composioTools/showCustomTools both
+              short-circuit on `!assistant?.id`, i.e. create mode). */}
           <div className="flex flex-col gap-2.5">
             <h3 className="text-sm font-medium text-gray-900 dark:text-gray-200">Customer tools</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
               Turn a toolkit off to block it everywhere, in the Playground and in customer conversations. When it's on, the Playground can use every action in it, while customers only get the ones you check below, gated by the security level you set.
             </p>
 
-            {isLoadingTools ? (
+            {!editingId ? (
+              <div className="py-2 text-xs text-gray-500 dark:text-gray-400">
+                Save the assistant first — you can connect custom and Composio tools once it exists.
+              </div>
+            ) : isLoadingTools ? (
               <div className="flex h-28 items-center justify-center gap-3 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#1a1a1e] text-sm text-gray-400">
                 <div className="size-4 animate-spin rounded-full border-2 border-gray-300 border-t-primary" />
                 Loading tools...
               </div>
             ) : composioGroups.length === 0 && customActions.length === 0 ? (
               <div className="py-2 text-xs text-gray-500 dark:text-gray-400">
-                No custom tools yet. Create one from the Tools page to enable it here.
+                No custom tools yet. Create one from the Actions page to enable it here.
               </div>
             ) : (
               <div className="flex flex-col gap-3">
@@ -802,7 +726,7 @@ const CaptainAssistants = () => {
                               <p className="text-xs text-gray-400 line-clamp-1 mt-0.5">{tool.description}</p>
                             )}
                           </div>
-                          <Switch checked={isCustomToolEnabled(tool)} onCheckedChange={() => toggleCustomTool(tool)} />
+                          <Switch checked={tool.enabled !== false} onCheckedChange={() => toggleCustomTool(tool)} />
                         </div>
                       ))}
                     </div>
@@ -863,7 +787,7 @@ const CaptainAssistants = () => {
             <Button
               type="button"
               variant="outline"
-              onClick={attemptCloseEditor}
+              onClick={() => setViewMode('list')}
               className="h-11 flex-1 rounded-xl !border-gray-300 !bg-white !text-gray-900 text-sm font-semibold hover:!bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800 dark:!text-white dark:hover:!bg-gray-700 cursor-pointer"
             >
               Cancel
@@ -959,7 +883,6 @@ const CaptainAssistants = () => {
             </div>
           </>
         )}
-        <AlertConfirm {...assistantDiscardConfirmProps} />
       </div>
     );
   }
@@ -976,10 +899,15 @@ const CaptainAssistants = () => {
             AI personas that power your Captain chatbot — instructions, guardrails, and behavior.
           </div>
         </div>
-        <Button type="button" variant="primary" onClick={openCreatePage}>
-          <Plus className="size-4" />
-          Add Assistant
-        </Button>
+        <button
+          type="button"
+          onClick={openCreatePage}
+          className="btn primary cursor-pointer active:scale-[0.98]"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Add Assistant</span>
+        </button>
       </div>
 
       {error && (
@@ -990,11 +918,26 @@ const CaptainAssistants = () => {
 
       <div className="flex-1 overflow-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
         {isLoading ? (
-          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400"><Loader variant="blue" size="sm" /></div>
         ) : assistants.length === 0 ? (
-          <div className="flex h-40 flex-col items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-            <Sparkles className="size-6 text-gray-300 dark:text-gray-600" />
-            No assistants yet.
+          <div className="flex h-52 flex-col items-center justify-center gap-3 p-6 text-center">
+            <div className="flex size-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
+              <Sparkles className="size-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">No assistants yet</p>
+              <p className="mt-0.5 max-w-sm text-xs text-gray-500 dark:text-gray-400">
+                Create your first AI assistant to customize prompts, configure guardrails, and automate customer conversations.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openCreatePage}
+              className="btn ghost sm cursor-pointer"
+            >
+              <Plus className="size-3.5" />
+              Create your first assistant
+            </button>
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -1009,7 +952,9 @@ const CaptainAssistants = () => {
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-gray-950 dark:text-gray-100">{a.name}</div>
-                    <div className="mt-0.5 text-sm text-gray-600 dark:text-gray-400">{a.description}</div>
+                    <div className="mt-0.5 text-sm whitespace-pre-wrap text-gray-600 dark:text-gray-400">
+                      {renderInlineMarkdown(a.description)}
+                    </div>
                     <div className="mt-1 line-clamp-1 text-xs text-gray-400 dark:text-gray-500">
                       {a.config?.instructions}
                     </div>

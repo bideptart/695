@@ -811,6 +811,17 @@ export const buyNumberProblems = (input: { number: string; didId: string; userUu
   return problems;
 };
 
+/** Pull the buy / resend / status payload out of whichever axios shape arrived. */
+export const signupResultPayload = (response: unknown): Record<string, unknown> => {
+  const res = response as any;
+  const result = res?.data?.data?.result ?? res?.data?.result ?? res?.result ?? null;
+  return result && typeof result === 'object' ? result : {};
+};
+
+/** Did buy-virtual-did (or status) report that login credentials were emailed? Missing = no. */
+export const credentialsSentFromBuyResult = (result: unknown): boolean =>
+  Boolean(result && typeof result === 'object' && (result as any).credentials_sent === true);
+
 /* --- the account form, checked before any server call ---------------- */
 
 export const emailLooksValid = (value: unknown): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
@@ -826,15 +837,70 @@ export const identifyProblem = (email: unknown): string => {
   return '';
 };
 
+/* Same rules as the classic /sign-up yup schema (and Floatchat frontend
+   signup): requiredString(name, min) — no edge spaces, at least one letter,
+   min/max length. Caps follow the signup API (UserValidator) so a short or
+   empty last name / city fails here, not after the card. */
+const nameFieldProblem = (
+  raw: unknown,
+  label: string,
+  min: number,
+  max: number,
+  opts: { allowDigits?: boolean } = {},
+): string => {
+  const text = String(raw || '');
+  const trimmed = text.trim();
+  if (!trimmed) return `${label} is needed.`;
+  if (!/^\S(?:.*\S)?$/.test(text)) return 'Spaces are not allowed at the start or end.';
+  if (!/[A-Za-z]/.test(trimmed)) return `${label} must contain at least one letter.`;
+  if (!opts.allowDigits) {
+    if (/\d/.test(trimmed)) return `${label} cannot contain numbers.`;
+    if (!/^[A-Za-z]+(?:[ '\-][A-Za-z]+)*$/.test(trimmed)) {
+      return `${label} can only use letters, spaces, hyphens and apostrophes.`;
+    }
+  }
+  if (trimmed.length < min) return `${label} must be at least ${min} characters.`;
+  if (trimmed.length > max) return `${label} must not exceed ${max} characters.`;
+  return '';
+};
+
+const addressLineProblem = (raw: unknown, label: string, min: number, max: number): string => {
+  const text = String(raw || '');
+  const trimmed = text.trim();
+  if (!trimmed) return `${label} is needed.`;
+  if (!/^\S(?:[\s\S]*\S)?$/.test(text)) return 'Spaces are not allowed at the start or end.';
+  if (!/[A-Za-z]/.test(trimmed)) return `${label} must contain at least one letter.`;
+  if (trimmed.length < min) return `${label} must be at least ${min} characters.`;
+  if (trimmed.length > max) return `${label} must not exceed ${max} characters.`;
+  return '';
+};
+
 /** The details screen, which runs after the email has passed its code: who
     they are, the company name, and the mobile that is their second factor.
     The email is not among them - it is settled by then. */
+export const phoneProblem = (raw: unknown): string => {
+  const text = String(raw || '').trim();
+  if (!text) return 'A mobile number is needed: it is your second sign-in factor.';
+  /* Digits, spaces, +, -, (, ) only — letters like "+1 rtgrb" are refused. */
+  if (/[A-Za-z]/.test(text)) return 'Enter a mobile number using digits only.';
+  if (/[^0-9+\s().-]/.test(text)) return 'Enter a mobile number using digits only.';
+  /* Same length band as classic /sign-up (react-phone-input-2 min 9 / max 15). */
+  const digits = text.replace(/\D/g, '');
+  if (digits.length < 9) return 'That mobile number is too short.';
+  if (digits.length > 15) return 'That mobile number is too long.';
+  return '';
+};
+
 export const detailsProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
-  if (!form.first_name.trim()) out.first_name = 'Your first name is needed.';
-  if (!form.company_name.trim()) out.company_name = 'The company name is needed.';
-  if (!form.phone.trim()) out.phone = 'A mobile number is needed: it is your second sign-in factor.';
-  else if (e164(form.phone).length < 8) out.phone = 'That mobile number is too short.';
+  const first = nameFieldProblem(form.first_name, 'First name', 3, 20);
+  if (first) out.first_name = first;
+  const last = nameFieldProblem(form.last_name, 'Last name', 3, 20);
+  if (last) out.last_name = last;
+  const company = nameFieldProblem(form.company_name, 'Company name', 2, 60, { allowDigits: true });
+  if (company) out.company_name = company;
+  const phone = phoneProblem(form.phone);
+  if (phone) out.phone = phone;
   return out;
 };
 
@@ -842,10 +908,39 @@ export const detailsProblems = (form: AccountForm): Partial<Record<AccountField,
     the tax is worked out on. */
 export const addressProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
-  if (!form.company_address.trim()) out.company_address = 'The street address is needed: emergency calls are sent from it.';
+  const street = addressLineProblem(form.company_address, 'Street address', 2, 100);
+  if (street) out.company_address = street;
   if (!form.company_state) out.company_state = 'Choose the state or region.';
+  if (!String(form.company_city || '').trim()) out.company_city = 'Choose the city.';
+  else if (String(form.company_city).trim().length > 35) out.company_city = 'City must not exceed 35 characters.';
   if (!form.company_postal_code.trim()) out.company_postal_code = 'The postal code is needed.';
+  else if (form.company_postal_code.trim().length > 35) out.company_postal_code = 'The postal code must not exceed 35 characters.';
   return out;
+};
+
+/** One field's complaint for live typing checks. Empty when the value is fine
+    or (for live mode) still blank — "needed" waits for Continue. */
+export const fieldProblem = (
+  form: AccountForm,
+  key: AccountField,
+  opts: { requirePresence?: boolean } = {},
+): string => {
+  const requirePresence = opts.requirePresence !== false;
+  const value = String(form[key] ?? '');
+  const blank = !value.trim();
+  /* While typing, an empty box is not an error yet — only Continue demands it. */
+  if (!requirePresence && blank) return '';
+  /* Auto-filled dialling code alone (+1 / +44) is not a typed mobile yet.
+     Letters or other junk must still be checked. */
+  if (key === 'phone' && !requirePresence) {
+    const digits = value.replace(/\D/g, '');
+    const onlyPhoneChars = !/[A-Za-z]/.test(value) && !/[^0-9+\s().-]/.test(value);
+    if (onlyPhoneChars && digits.length <= 3) return '';
+  }
+
+  const details = detailsProblems(form);
+  const address = addressProblems(form);
+  return details[key] || address[key] || '';
 };
 
 /** Every field the sign-up needs, with the words shown under it. Order is the
@@ -857,6 +952,7 @@ export const accountProblems = (form: AccountForm): Partial<Record<AccountField,
   const details = detailsProblems(form);
   const email = identifyProblem(form.email);
   if (details.first_name) out.first_name = details.first_name;
+  if (details.last_name) out.last_name = details.last_name;
   if (email) out.email = email;
   if (details.company_name) out.company_name = details.company_name;
   if (details.phone) out.phone = details.phone;
@@ -1009,6 +1105,8 @@ export interface SavedFlow {
   /** The sign-up answer (token, auth). Kept so the number step can carry on. */
   result: any;
   mainNumber: string;
+  /** Whether login credentials were emailed after the main number was bought. */
+  credentialsSent?: boolean | null;
   savedAt: number;
 }
 

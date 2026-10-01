@@ -52,24 +52,24 @@ const ReactionUsersList = ({
 
   if (reactedUsers.length === 0) {
     return (
-      <div className="w-64 py-6 text-center bg-white rounded-lg shadow-xl border">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 mb-2">
-          <Users className="w-5 h-5 text-gray-400" />
+      <div className="w-64 py-6 text-center bg-white dark:bg-card rounded-lg shadow-xl border">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 dark:bg-muted mb-2">
+          <Users className="w-5 h-5 text-gray-400 dark:text-muted-foreground" />
         </div>
-        <div className="text-xs text-gray-400">No reactions found</div>
+        <div className="text-xs text-gray-400 dark:text-muted-foreground">No reactions found</div>
       </div>
     );
   }
 
   return (
-    <div className="w-64 bg-white rounded-lg shadow-xl border overflow-hidden">
-      <div className="px-3 py-2 border-b border-gray-100 bg-gradient-to-r from-amber-50/60 to-orange-50/40">
+    <div className="w-64 bg-white dark:bg-card rounded-lg shadow-xl border overflow-hidden">
+      <div className="px-3 py-2 border-b border-gray-100 dark:border-border bg-gradient-to-r from-amber-50/60 to-orange-50/40">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-7 h-7 rounded-full bg-white border border-gray-200">
+            <div className="flex items-center justify-center w-7 h-7 rounded-full bg-white dark:bg-card border border-gray-200 dark:border-border">
               <span className="text-base">{renderableEmoji}</span>
             </div>
-            <div className="text-xs font-semibold text-gray-700">Reacted by</div>
+            <div className="text-xs font-semibold text-gray-700 dark:text-foreground">Reacted by</div>
           </div>
           <div className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-xs font-semibold">
             {reactedUsers.length}
@@ -83,7 +83,7 @@ const ReactionUsersList = ({
           return (
             <div
               key={safeKey}
-              className="group relative flex items-center gap-2.5 px-3 py-2.5 hover:bg-amber-50/30 transition-colors border-b border-gray-50 last:border-0"
+              className="group relative flex items-center gap-2.5 px-3 py-2.5 hover:bg-amber-50/30 transition-colors border-b border-gray-50 dark:border-border last:border-0"
             >
               <div className="relative flex-shrink-0 text-xs">
                 <CustomAvatar
@@ -93,14 +93,14 @@ const ReactionUsersList = ({
                   size="30"
                   image={user?.profile || ''}
                 />
-                <div className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center w-4 h-4 rounded-full bg-white border border-gray-200 shadow-sm">
+                <div className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center w-4 h-4 rounded-full bg-white dark:bg-card border border-gray-200 dark:border-border shadow-sm">
                   <span className="text-[10px]">{renderableEmoji}</span>
                 </div>
               </div>
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-semibold text-gray-800 truncate">
+                  <span className="text-sm font-semibold text-gray-800 dark:text-foreground truncate">
                     {user?.name || 'Unknown User'}
                   </span>
                   {user?.isCurrentUser ? (

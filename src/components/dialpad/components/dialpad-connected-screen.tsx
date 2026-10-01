@@ -29,6 +29,7 @@ const AddParticipantEmbed = lazy(() => import('@/pages/phone/console/add-partici
 import DialpadConferenceMembersList from './dialpad-conference-members-list';
 import DialpadDTMFPanel from './dialpad-dtmf-panel';
 import DialpadMergeList from './dialpad-merge-list';
+import DialpadCallsInProgress from './dialpad-calls-in-progress';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import DialpadTransferList from './dialpad-transfer-list';
 import { useUser } from '@/hooks/use-user';
@@ -448,6 +449,16 @@ const DialpadConnectedScreen = ({
         </div>
       ) : (
         <div className="w-full min-h-0 flex-1 flex flex-col">
+          {/* Both calls on screen, with swap, hang-up-one and merge on the row
+              itself (20 Sep 2026). The small phone gets the same rows as the
+              full console so the two look like one product. */}
+          <div className="px-0.5 sm:px-2 md:px-3">
+            <DialpadCallsInProgress
+              session={sessionForStatus}
+              compact
+              onOpenConferenceMembers={() => setActivePanel('conference-members')}
+            />
+          </div>
           <div className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
             {!isConferenceSession ? (
               <ConnectedAction

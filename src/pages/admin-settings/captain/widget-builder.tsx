@@ -8,12 +8,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MoreVertical, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import WidgetBuilder, { type WidgetBuilderHandle } from './widget/WidgetBuilder';
 import ConfirmDialog from './widget/dialogs/ConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-import { getWidget, listHttpTools, syncSourceWidget, updateWidget } from './widget/helpers/api';
+import { getWidget, listHttpTools, updateWidget } from './widget/helpers/api';
 import { draftStore } from './widget/helpers/draft-store';
 import { timeAgo } from './widget/helpers/time-ago';
 import type { CustomTool, WidgetConfig } from './widget/helpers/types';
@@ -107,14 +106,19 @@ export default function CaptainWidgetBuilder() {
   );
 
   // A library widget goes back to the library; a widget opened from another
-  // tool's editor (via source_widget_id) goes back to wherever that was.
+  // tool's editor goes back to wherever that was.
   const leaveBuilder = () => {
     if (tool?.kind === 'widget') navigate(WIDGETS_PATH);
     else navigate(-1);
   };
 
   const onSubmit = async (config: WidgetConfig) => {
+    // Guards both branches below against a fast double-click on Save firing
+    // this twice — in draft mode that would flag pendingCreate and navigate
+    // back twice, racing the widgets list's create-on-return effect.
+    if (isSaving) return;
     if (isDraftMode) {
+      setIsSaving(true);
       draftStore.updateWidget(config);
       // Marks that Save was actually clicked — the widgets list page only
       // creates the real record when this is set, not merely because a draft
@@ -128,19 +132,10 @@ export default function CaptainWidgetBuilder() {
     if (!tool?.id) return;
     setIsSaving(true);
     try {
+      // Saves only this tool's own copy of the design — nothing propagates to
+      // the library widget it was copied from or to any sibling tool (matches
+      // Chatwoot: every widget copy is independent).
       await updateWidget(tool.id, { config: { ...(tool.config || {}), widget: config } });
-      // If this tool's widget was copied from a library widget, write the edit
-      // back to that source so the next copy is current. Best-effort — a deleted
-      // or non-widget source is a no-op and never blocks the save.
-      try {
-        await syncSourceWidget({
-          sourceWidgetId: tool.config?.source_widget_id as number | undefined,
-          currentToolId: tool.id,
-          widgetConfig: config,
-        });
-      } catch {
-        /* source may have been deleted */
-      }
       // Keep the wizard hand-off draft (if any) in step, so the wizard shows the
       // just-saved design when it restores — it, not us, clears the draft.
       if (draftStore.get()) draftStore.updateWidget(config);
@@ -153,18 +148,13 @@ export default function CaptainWidgetBuilder() {
     }
   };
 
-  const { attemptClose: onBack, discardConfirmProps: widgetDiscardConfirmProps } = useDiscardConfirm({
-    isDirty: hasUnsaved,
-    onClose: () => {
-      // Abandoning a not-yet-created widget (never saved) — drop the draft so
-      // it can't be picked up and silently created on a later, unrelated
-      // visit to the widgets list.
-      if (isDraftMode) draftStore.clear();
-      leaveBuilder();
-    },
-    headerText: 'Discard this widget?',
-    message: "Your changes haven't been saved.",
-  });
+  const onBack = () => {
+    // Abandoning a not-yet-created widget (never saved) — drop the draft so it
+    // can't be picked up and silently created on a later, unrelated visit to
+    // the widgets list.
+    if (isDraftMode) draftStore.clear();
+    leaveBuilder();
+  };
 
   const confirmReset = () => {
     builderRef.current?.resetToDefault();
@@ -217,7 +207,7 @@ export default function CaptainWidgetBuilder() {
       </div>
 
       {isLoading ? (
-        <div className="flex items-center justify-center py-20 text-sm text-gray-400 dark:text-muted-foreground">Loading…</div>
+        <div className="flex items-center justify-center py-20"><Loader variant="blue" size="md" /></div>
       ) : notFound || !tool ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <p className="text-sm text-gray-500 dark:text-muted-foreground">This widget could not be found.</p>
@@ -237,7 +227,6 @@ export default function CaptainWidgetBuilder() {
         confirmLabel="Yes, reset"
         onConfirm={confirmReset}
       />
-      <AlertConfirm {...widgetDiscardConfirmProps} />
     </div>
   );
 }

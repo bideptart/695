@@ -1,10 +1,12 @@
 // Copy this widget's design onto one or more existing lead/form/button/api_widget
 // tools. Ported from Chatwoot's WidgetAssignDialog.vue.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { listAssignableTools, updateWidget } from '../helpers/api';
+import { stableStringify } from '../helpers/builder-transform';
+import Loader from '@/components/custom/loader';
 import type { CustomTool } from '../helpers/types';
 
 const KIND_LABELS: Record<string, string> = {
@@ -45,14 +47,27 @@ export default function WidgetAssignDialog({
       .finally(() => setIsLoading(false));
   }, [open]);
 
-  const filtered = tools.filter((t) => t.title.toLowerCase().includes(search.toLowerCase()));
+  const widgetConfig = widget.config?.widget;
+  const widgetConfigKey = useMemo(
+    () => (widgetConfig ? stableStringify(widgetConfig) : null),
+    [widgetConfig],
+  );
+
+  // Drop this tool from its own assign list, and drop any tool whose current
+  // design already matches this exact widget — assigning it there again would
+  // be a no-op overwrite, and listing it as if it were an open target is
+  // misleading (it reads as "not yet connected" when it already is).
+  const assignable = tools.filter(
+    (t) => t.id !== widget.id && (!widgetConfigKey || stableStringify(t.config?.widget) !== widgetConfigKey),
+  );
+
+  const filtered = assignable.filter((t) => t.title.toLowerCase().includes(search.toLowerCase()));
 
   const toggle = (id: number) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
 
   const confirm = async () => {
     if (!selected.length) return;
-    const widgetConfig = widget.config?.widget;
     if (!widgetConfig) {
       setError('This widget has no design yet. Edit it first.');
       return;
@@ -64,7 +79,7 @@ export default function WidgetAssignDialog({
         selected.map((id) => {
           const tool = tools.find((t) => t.id === id);
           return updateWidget(id, {
-            config: { ...(tool?.config || {}), widget: widgetConfig, source_widget_id: widget.id },
+            config: { ...(tool?.config || {}), widget: widgetConfig },
           });
         }),
       );
@@ -96,7 +111,7 @@ export default function WidgetAssignDialog({
           />
 
           {isLoading ? (
-            <div className="py-8 text-center text-sm text-gray-400 dark:text-muted-foreground">Loading…</div>
+            <div className="flex items-center justify-center py-8"><Loader variant="blue" size="sm" /></div>
           ) : !filtered.length ? (
             <div className="py-6 text-center text-sm text-gray-500 dark:text-muted-foreground">No custom tools found.</div>
           ) : (
@@ -140,7 +155,12 @@ export default function WidgetAssignDialog({
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!selected.length || isSubmitting} onClick={confirm}>
+          <Button
+            variant="primary"
+            disabled={!selected.length || isSubmitting}
+            onClick={confirm}
+            className="active:scale-[0.98]"
+          >
             {selected.length ? `Assign to ${selected.length} tool${selected.length === 1 ? '' : 's'}` : 'Assign'}
           </Button>
         </DialogFooter>

@@ -6,6 +6,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 
 export type ConfirmOptions = {
   title: string;
@@ -31,6 +32,7 @@ export const ConfirmDialog = ({
             type="button"
             variant={options?.destructive ? 'destructive' : 'primary'}
             disabled={busy}
+            className={cn('cursor-pointer', !options?.destructive && 'bg-blue-600 hover:bg-blue-500 text-white')}
             onClick={async () => {
               if (!options) return;
               setBusy(true);
@@ -121,6 +123,7 @@ export const TranscriptDialog = ({
             type="button"
             variant="outline"
             disabled={!!busy}
+            className="cursor-pointer border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
             onClick={() => run('download', onDownload)}
           >
             <Download className="size-4" />
@@ -130,6 +133,7 @@ export const TranscriptDialog = ({
             type="button"
             variant="primary"
             disabled={!!busy || !valid}
+            className="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white"
             onClick={() => run('send', () => onSend(trimmed))}
           >
             <Send className="size-4" />

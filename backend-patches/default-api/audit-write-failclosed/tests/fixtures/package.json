@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "These fixtures mirror default-api's own dist tree (CommonJS, no bundler) even though this frontend repo's own package.json says type:module - this file makes Node treat every .js file under here as CommonJS again, exactly like the real service.",
+  "type": "commonjs"
+}

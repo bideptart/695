@@ -26,11 +26,11 @@ t('annual without a yearly price falls back to monthly billing', f.priceView({ u
 t('save up to 25%', f.maxSavingPct([basic, starter, pro, ultimate]) === 25);
 t('money prints cents only when needed', f.money(30) === '$30' && f.money(22.5) === '$22.50' && f.money(1350) === '$1,350');
 console.log('  --- words ---');
-t('seats', f.seatLine(starter) === 'Up to 5 users' && f.seatLine(ultimate) === 'Up to 3,000 users' && f.seatLine(basic) === 'Unlimited users');
+t('seats', f.seatLine(starter) === 'Up to 5 seats' && f.seatLine(ultimate) === 'Up to 3,000 seats' && f.seatLine(basic) === 'Unlimited seats');
 let b = f.bullets(pro);
-t('pro bullets say unlimited calling', b[0] === 'Unlimited calling in Canada and United States, per user' && b.includes('500 texts a month, per user') && b.includes('25 GB recording storage'));
+t('pro bullets say unlimited calling', b[0] === 'Unlimited calling in Canada and United States, per seat' && b.includes('500 texts a month, per seat') && b.includes('25 GB recording storage'));
 b = f.bullets(starter);
-t('starter bullets say the minutes and the number types', b[0] === '1,000 calling minutes a month in Canada and United States, per user' && b.includes('Local, mobile, toll-free numbers'));
+t('starter bullets say the minutes and the number types', b[0] === '1,000 calling minutes a month in Canada and United States, per seat' && b.includes('Local, mobile, toll-free numbers'));
 b = f.bullets(basic);
 t('basic bullets say pay as you go', b[0] === 'No monthly fee, no seat charge' && b[1].startsWith('Pay per number'));
 t('ultimate bullets say numbers and credit', f.bullets(ultimate).includes('4 phone numbers included') && f.bullets(ultimate).includes('$20 calling credit to start'));
@@ -76,17 +76,22 @@ t('the record\'s product wins', f.productOf(seatPlan) === 'SUPPORT' && f.product
 t('a slug opens a tab, in either spelling', f.productFromSlug('contact-centre') === 'SUPPORT' && f.productFromSlug('contact-center') === 'SUPPORT' && f.productFromSlug('AI-Agent') === 'AI' && f.productFromSlug('rubbish') === null && f.productFromSlug(null) === null);
 t('only products with a visible plan get a tab', f.visibleProducts([pro, { ...seatPlan, show_on_pricing: 0 }]).join() === 'BUSINESS'
   && f.visibleProducts([]).join() === '');
-t('until Support has a plan, Contact centre holds its slot, so a new company always has one to buy',
-  f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,SUPPORT,AI' && f.visibleProducts([seatPlan]).join() === 'SUPPORT');
+t('Contact centre is never a tab on the public page - existing companies keep it, new ones buy Support',
+  f.visibleProducts([pro, seatPlan, poolPlan]).join() === 'BUSINESS,AI' && f.visibleProducts([seatPlan]).join() === '');
 t('once Support has a plan it takes the slot, and Contact centre leaves the page',
   f.visibleProducts([pro, seatPlan, poolPlan, { ...seatPlan, uuid: 'cx1', product_line: 'CX' }]).join() === 'BUSINESS,CX,AI'
   && f.visibleProducts([{ ...seatPlan, product_line: 'CX' }]).join() === 'CX');
-t('a Support plan the admin hid does not take the slot', f.visibleProducts([seatPlan, { ...seatPlan, uuid: 'cx2', product_line: 'CX', show_on_pricing: 0 }]).join() === 'SUPPORT');
+t('a Support plan the admin hid does not make a tab', f.visibleProducts([pro, { ...seatPlan, uuid: 'cx2', product_line: 'CX', show_on_pricing: 0 }]).join() === 'BUSINESS');
 t('plans are grouped by product, rung first', f.orderPlans([quotePlan, poolPlan, seatPlan2, seatPlan, pro]).map((p) => p.uuid).join() === 'p,cc1,cc2,cc9,ai1');
 t('one product at a time, in card order', f.plansForProduct([quotePlan, seatPlan2, seatPlan, pro], 'SUPPORT').map((p) => p.uuid).join() === 'cc1,cc2,cc9');
 t('the tab in the url wins', f.initialProduct('sales-dialer', null, [pro, sellPlan]) === 'SELL');
-t('a planId deep link opens that plan\'s tab', f.initialProduct(null, 'cc1', [pro, seatPlan]) === 'SUPPORT' && f.initialProduct(null, 'nope', [pro, seatPlan]) === 'BUSINESS');
-t('business phone by default, and the first tab there is one when there is no business plan', f.initialProduct(null, null, [pro, seatPlan]) === 'BUSINESS' && f.initialProduct(null, null, [seatPlan, poolPlan]) === 'SUPPORT');
+t('a planId deep link opens that plan\'s tab', f.initialProduct(null, 'nope', [pro, seatPlan]) === 'BUSINESS'
+  && f.initialProduct(null, 'p', [pro, seatPlan]) === 'BUSINESS');
+t('a Contact centre link, by slug or by planId, lands on Support when Support is there',
+  f.initialProduct(null, 'cc1', [pro, seatPlan, { ...seatPlan, uuid: 'cx1', product_line: 'CX' }]) === 'CX'
+  && f.initialProduct('contact-centre', null, [pro, seatPlan, { ...seatPlan, uuid: 'cx1', product_line: 'CX' }]) === 'CX'
+  && f.initialProduct(null, 'cc1', [pro, seatPlan]) === 'BUSINESS');
+t('business phone by default, and the first tab there is one when there is no business plan', f.initialProduct(null, null, [pro, seatPlan]) === 'BUSINESS' && f.initialProduct(null, null, [seatPlan, poolPlan]) === 'AI');
 t('a tab asked for but empty falls back', f.initialProduct('ai-agent', null, [pro, seatPlan]) === 'BUSINESS');
 t('the grid is as wide as the plans need, no wider', [1, 2, 3, 4].map((n) => f.cardColumns(n, 4)).join() === '1,2,3,4');
 t('five plans go three and two, not four and one', f.cardColumns(5, 4) === 3 && f.cardColumns(6, 4) === 3 && f.cardColumns(7, 4) === 4 && f.cardColumns(8, 4) === 4 && f.cardColumns(9, 4) === 3);
@@ -98,16 +103,16 @@ t('a quoted plan prints no price on either cycle', f.priceView(quotePlan, 'MONTH
 t('a quoted plan goes to the sales form', f.ctasFor(quotePlan, 'MONTHLY', '/get-started').primary.href === '/sign-up?planId=custom&isTrial=false');
 t('a pool plan buys like any other plan', f.ctasFor(poolPlan, 'MONTHLY', '/get-started').primary.href === '/get-started?planId=ai1&isTrial=false');
 t('a pool price is the pool, not a seat', f.priceCadence(poolPlan, f.priceView(poolPlan, 'MONTHLY')) === 'a month, billed monthly'
-  && f.priceCadence(poolPlan, f.priceView(poolPlan, 'MONTHLY')).includes('user') === false);
-t('a per-seat price says per user', f.priceCadence(seatPlan, f.priceView(seatPlan, 'MONTHLY')) === 'per user / month, billed monthly'
-  && f.priceCadence(seatPlan, f.priceView(seatPlan, 'YEARLY')) === 'per user / month, billed annually ($585 a year)');
+  && f.priceCadence(poolPlan, f.priceView(poolPlan, 'MONTHLY')).includes('seat') === false);
+t('a per-seat price says per seat', f.priceCadence(seatPlan, f.priceView(seatPlan, 'MONTHLY')) === 'per seat / month, billed monthly'
+  && f.priceCadence(seatPlan, f.priceView(seatPlan, 'YEARLY')) === 'per seat / month, billed annually ($585 a year)');
 t('a quoted plan has no cadence to print', f.priceCadence(quotePlan, f.priceView(quotePlan, 'MONTHLY')) === 'Priced for your team, on a quote');
 t('a pool says what it includes', f.poolLine(poolPlan) === '1,000 conversations a month' && f.poolLine(pro) === null && f.poolLine({ ...poolPlan, pool_size: 1 }) === '1 conversation a month');
-t('the seat line never claims users for a pool', f.seatLine(poolPlan) === '1,000 conversations a month' && f.seatLine(quotePlan) === 'Sized with you' && f.seatLine(seatPlan) === 'Up to 100 users');
-t('a minimum only shows when it is more than one', f.minSeatsLine(seatPlan) === 'From 3 users' && f.minSeatsLine(pro) === null && f.minSeatsLine({ ...poolPlan, min_seats: 5 }) === null);
+t('the seat line never claims seats for a pool', f.seatLine(poolPlan) === '1,000 conversations a month' && f.seatLine(quotePlan) === 'Sized with you' && f.seatLine(seatPlan) === 'Up to 100 seats');
+t('a minimum only shows when it is more than one', f.minSeatsLine(seatPlan) === 'From 3 seats' && f.minSeatsLine(pro) === null && f.minSeatsLine({ ...poolPlan, min_seats: 5 }) === null);
 t('the tier name comes off the record', f.tierLabel(seatPlan) === 'Essentials' && f.tierLabel(pro) === null);
 t('the rung label is dropped when the name already carries it', f.tierBadge(seatPlan2) === null && f.tierBadge({ ...seatPlan2, plan_name: 'Contact centre Advanced' }) === null && f.tierBadge({ ...seatPlan2, plan_name: 'Ultimate' }) === 'Advanced' && f.tierBadge(pro) === null);
-t('a pool bullet is the company\'s, not per user', f.bullets(poolPlan)[0] === '1,000 conversations a month, shared across the company' && f.bullets(poolPlan).some((b) => b.includes('per user')) === false);
+t('a pool bullet is the company\'s, not per seat', f.bullets(poolPlan)[0] === '1,000 conversations a month, shared across the company' && f.bullets(poolPlan).some((b) => b.includes('per seat')) === false);
 t('a quoted card stays quiet and promises no ticks', f.bullets(quotePlan).length === 3 && f.bullets(quotePlan).join(' ').includes('$') === false);
 t('a quoted plan is left out of the saving pill', f.maxSavingPct([quotePlan, seatPlan]) === 25 && f.maxSavingPct([quotePlan]) === 0);
 
@@ -166,7 +171,7 @@ t('the AI blurb no longer says the agent answers calls',
 t('the other three blurbs are untouched',
   f.PRODUCT_BLURB.BUSINESS.startsWith('Calls, texts and meetings')
   && f.PRODUCT_BLURB.SUPPORT.startsWith('Queues, routing')
-  && f.PRODUCT_BLURB.SELL.startsWith('Work an outbound list'));
+  && f.PRODUCT_BLURB.SELL.startsWith('Outbound calling campaigns'));
 t('only the quoted category explains what replaces a price',
   typeof f.PRODUCT_NOTE.AI === 'string' && f.PRODUCT_NOTE.AI.includes('quote')
   && f.PRODUCT_NOTE.BUSINESS === undefined && f.PRODUCT_NOTE.SUPPORT === undefined && f.PRODUCT_NOTE.SELL === undefined);

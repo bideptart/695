@@ -64,7 +64,7 @@ const mdComponents: Components = {
 
 export const FormattedMessage = ({ content, isUser }: { content: string; isUser: boolean }) => {
   if (isUser) {
-    return <span className="whitespace-pre-wrap">{content}</span>;
+    return <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{content}</span>;
   }
   return (
     <div className={mdClassName}>

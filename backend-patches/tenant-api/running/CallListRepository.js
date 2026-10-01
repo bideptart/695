@@ -1,4 +1,5 @@
 "use strict";
+// records-lane-installed 20260915-103648
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -35,6 +36,7 @@ const __dayWindow = (filterDate) => {
     return [`${filterDate.from} 00:00:00`, `${filterDate.to} 23:59:59`];
 };
 const IvrModel_1 = require("../models/IvrModel");
+const queueSeries_1 = require("../helpers/queueSeries");
 class CallListRepository {
     static async getLocalCallList(tenantDbName, request, authUser) {
         try {
@@ -102,6 +104,11 @@ class CallListRepository {
                         charge,
                         waitsec,
                         call_flow,
+                        mos,
+                        quality_percentage,
+                        jitter_ms,
+                        packet_loss_pct,
+                        rtp_packets,
                         SUM(COALESCE(charge, 0)) AS chargeTotal,
                         direction,
                         status,
@@ -279,6 +286,28 @@ class CallListRepository {
             if ((0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
                 where = Object.assign(Object.assign({}, where), { [sequelize_1.Op.or]: (0, callHistoryFilter_1.ownCallsOnly)(authUser === null || authUser === void 0 ? void 0 : authUser.extension) });
             }
+            /*MCM_RECORDING_SCOPE_V1*/
+            /* The queue tier the two-value scope above cannot express: a
+               supervisor reaches their contact centres' calls AND their own.
+               Applied to the WHERE, not to the page that comes back. */
+            {
+                const mcmScope = require("../utils/tenantRecordingScope");
+                const mcmCaller = mcmScope.callerFromUser(authUser);
+                const mcmReach = (authUser && authUser.queueReach) || { unresolved: true, queues: [] };
+                const mcmWhere = mcmScope.listWhereFor(mcmCaller, mcmReach, sequelize_1);
+                const mcmEnforcing = mcmScope.scope.scopeMode(process.env) === "enforce";
+                if (mcmWhere !== null) {
+                    if (!mcmEnforcing) {
+                        console.warn("recordingScope: report mode, would have narrowed " + JSON.stringify(mcmScope.listScopeSummary(mcmCaller, mcmReach)));
+                    }
+                    else if (mcmWhere === "none") {
+                        where = { [sequelize_1.Op.and]: [where, (0, sequelize_1.literal)("1 = 0")] };
+                    }
+                    else {
+                        where = { [sequelize_1.Op.and]: [where, { [sequelize_1.Op.or]: mcmWhere }] };
+                    }
+                }
+            }
             if (search) {
                 where = {
                     [sequelize_1.Op.and]: [
@@ -329,9 +358,13 @@ class CallListRepository {
                 where = {
                     [sequelize_1.Op.and]: [
                         where,
-                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "Missed"),
+                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0 AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), 'Missed', direction))`), "Missed"),
                     ],
                 };
+            }
+            else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Blocked") {
+                /* Directory > Blocked stopped these; the loader files them as BLOCKED / SPAM. */
+                where = { [sequelize_1.Op.and]: [where, { status: { [sequelize_1.Op.in]: ["BLOCKED", "SPAM"] } }] };
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
                 where.is_voicemail = 1;
@@ -375,13 +408,21 @@ class CallListRepository {
                     [(0, sequelize_1.literal)(`SUM(billsec)`), "billsectotal"],
                     [(0, sequelize_1.literal)("MAX(CASE WHEN waitsec REGEXP '^[0-9]+$' THEN CAST(waitsec AS UNSIGNED) END)"), "waitsec"],
                     [(0, sequelize_1.literal)("MAX(is_missed)"), "is_missed"],
-                    "start_stamp", "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
+                    "start_stamp", "answer_stamp", "end_stamp", "hangup_cause",
+                    "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
-                    [(0, sequelize_1.literal)(`if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "direction"],
-                    "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                    [(0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "direction"],
+                    "status", "campaign_type", "campaign_number_uuid",
+                    "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
+                    /*MCM_CALL_QUALITY_COLS*/ /* worst leg in the group, the ingest's own merge rule */
+                    [(0, sequelize_1.literal)(`MIN(mos)`), "mos"],
+                    [(0, sequelize_1.literal)(`MIN(quality_percentage)`), "quality_percentage"],
+                    [(0, sequelize_1.literal)(`MAX(jitter_ms)`), "jitter_ms"],
+                    [(0, sequelize_1.literal)(`MAX(packet_loss_pct)`), "packet_loss_pct"],
+                    "sentiment", "sentiment_score",
                     [(0, sequelize_1.literal)(`COUNT(sipcall_id)`), "count"],
                 ],
                 where,
@@ -391,6 +432,41 @@ class CallListRepository {
                 group: ["sipcall_id"],
                 distinct: true,
             };
+            /*MCM_VOICEMAIL_SCOPE_V1*/
+            /* Voicemail lists are narrowed to the mailboxes this caller may
+               hear. In the WHERE, before the query runs - a page filtered
+               afterwards counts wrong and has already been sent. */
+            try {
+                const mcmVm = require("../utils/tenantVoicemailScope");
+                const mcmVmWhere = callHistoryQuery && callHistoryQuery.where;
+                const mcmIsVm = mcmVmWhere && String(mcmVmWhere.is_voicemail) === "1";
+                if (mcmIsVm) {
+                    const mcmVmCaller = mcmVm.callerFrom(authUser);
+                    const mcmVmGroups = await sequelizeInstance.query("SELECT uuid, extension, members, manager FROM ring_groups", { type: sequelize_1.QueryTypes.SELECT }).catch(() => null);
+                    const mcmVmReach = mcmVm.reachFromGroups(mcmVmGroups, mcmVmCaller);
+                    const mcmVmNarrow = mcmVm.listWhereFor(mcmVmCaller, mcmVmReach, sequelize_1.Op);
+                    const mcmVmEnforce = String(process.env.VOICEMAIL_SCOPE_ENFORCE || "").trim().toLowerCase() === "enforce";
+                    if (mcmVmNarrow !== null) {
+                        if (!mcmVmEnforce) {
+                            console.warn("voicemailScope: report mode, would have narrowed " + JSON.stringify({ user: mcmVmCaller.uuid, reach: mcmVmReach.unresolved ? "unresolved" : mcmVmReach.mailboxes.length }));
+                        }
+                        else if (mcmVmNarrow === "none") {
+                            callHistoryQuery.where = { [sequelize_1.Op.and]: [mcmVmWhere, (0, sequelize_1.literal)("1 = 0")] };
+                        }
+                        else {
+                            callHistoryQuery.where = { [sequelize_1.Op.and]: [mcmVmWhere, mcmVmNarrow] };
+                        }
+                    }
+                }
+            }
+            catch (mcmVmError) {
+                /* A narrowing that cannot be built must not widen the list. In
+                   report mode it is only written down, exactly as above. */
+                if (String(process.env.VOICEMAIL_SCOPE_ENFORCE || "").trim().toLowerCase() === "enforce") {
+                    callHistoryQuery.where = { [sequelize_1.Op.and]: [callHistoryQuery.where, (0, sequelize_1.literal)("1 = 0")] };
+                }
+                console.warn("voicemailScope: narrowing failed: " + (mcmVmError && mcmVmError.message));
+            }
             const { rows, count } = await CallsHistory.findAndCountAll(callHistoryQuery);
             delete callHistoryQuery.limit;
             delete callHistoryQuery.offset;
@@ -406,9 +482,13 @@ class CallListRepository {
             const [counts] = await sequelizeInstance.query(`SELECT
                 COUNT(*) AS total,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0
+                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND status NOT IN ('BLOCKED','SPAM')
                     THEN 1 ELSE 0
                 END) AS missed,
+                SUM(CASE
+                    WHEN status IN ('BLOCKED','SPAM')
+                    THEN 1 ELSE 0
+                END) AS blocked,
                 SUM(CASE
                     WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0
                     THEN 1 ELSE 0
@@ -426,7 +506,8 @@ class CallListRepository {
             sipcall_id,
             direction,
             billsec,
-            is_voicemail
+            is_voicemail,
+            status
             FROM call_history
             WHERE ${whereClause}
             GROUP BY sipcall_id
@@ -448,6 +529,7 @@ class CallListRepository {
             const data = {
                 total_calls: parseInt(counts.total),
                 missed_calls: parseInt(counts.missed),
+                blocked_calls: parseInt(counts.blocked || 0),
                 inbound_calls: parseInt(counts.inbound),
                 voicemail: parseInt(counts.voicemail),
                 outbound_calls: parseInt(counts.outbound),
@@ -627,8 +709,30 @@ class CallListRepository {
                ("Agent" / "InvitedAgent" / "AgencyStaff") never matched: role
                names are upper-case. Between them, a custom-role holder hit no
                branch and the query ran unfiltered over the whole tenant. */
-            if ((0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
+            if ((request && request.self_only === true) || (0, callHistoryFilter_1.resolveCallLogScope)(parsedPermission, authUser) === "own") {
                 where = Object.assign(Object.assign({}, where), { [sequelize_1.Op.or]: (0, callHistoryFilter_1.ownCallsOnly)(authUser === null || authUser === void 0 ? void 0 : authUser.extension) });
+            }
+            /*MCM_RECORDING_SCOPE_V1*/
+            /* The queue tier the two-value scope above cannot express: a
+               supervisor reaches their contact centres' calls AND their own.
+               Applied to the WHERE, not to the page that comes back. */
+            {
+                const mcmScope = require("../utils/tenantRecordingScope");
+                const mcmCaller = mcmScope.callerFromUser(authUser);
+                const mcmReach = (authUser && authUser.queueReach) || { unresolved: true, queues: [] };
+                const mcmWhere = mcmScope.listWhereFor(mcmCaller, mcmReach, sequelize_1);
+                const mcmEnforcing = mcmScope.scope.scopeMode(process.env) === "enforce";
+                if (mcmWhere !== null) {
+                    if (!mcmEnforcing) {
+                        console.warn("recordingScope: report mode, would have narrowed " + JSON.stringify(mcmScope.listScopeSummary(mcmCaller, mcmReach)));
+                    }
+                    else if (mcmWhere === "none") {
+                        where = { [sequelize_1.Op.and]: [where, (0, sequelize_1.literal)("1 = 0")] };
+                    }
+                    else {
+                        where = { [sequelize_1.Op.and]: [where, { [sequelize_1.Op.or]: mcmWhere }] };
+                    }
+                }
             }
             if (search) {
                 where = {
@@ -679,9 +783,13 @@ class CallListRepository {
                 where = {
                     [sequelize_1.Op.and]: [
                         where,
-                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "Missed"),
+                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0 AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), 'Missed', direction))`), "Missed"),
                     ],
                 };
+            }
+            else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Blocked") {
+                /* Directory > Blocked stopped these; the loader files them as BLOCKED / SPAM. */
+                where = { [sequelize_1.Op.and]: [where, { status: { [sequelize_1.Op.in]: ["BLOCKED", "SPAM"] } }] };
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
                 where.is_voicemail = 1;
@@ -728,6 +836,10 @@ class CallListRepository {
                 + "LEAST(COALESCE(caller_id_number,''), COALESCE(destination_number,'')), "
                 + "GREATEST(COALESCE(caller_id_number,''), COALESCE(destination_number,''))) "
                 + "ELSE display_caller_number END";
+            const missedDirectionExpr = "if(status IN ('BLOCKED','SPAM'), 'Blocked', "
+                + "if(billsec=0 AND direction='Inbound' AND is_voicemail=0 "
+                + "AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), "
+                + "'Missed', direction))";
             const callHistoryQuery = {
                 attributes: [
                     "id", "xml_cdr_uuid", "sipcall_id", "accountcode", "contact_uuid", "contact_name",
@@ -736,13 +848,21 @@ class CallListRepository {
                     [(0, sequelize_1.fn)("SEC_TO_TIME", (0, sequelize_1.col)("billsec")), "billsec"],
                     "duration",
                     [(0, sequelize_1.literal)(`SUM(billsec)`), "billsectotal"],
-                    "start_stamp", "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
+                    "start_stamp", "answer_stamp", "end_stamp", "hangup_cause",
+                    "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
                     "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                     "charge",
                     [(0, sequelize_1.literal)(`SUM(charge)`), "chargeTotal"],
-                    [(0, sequelize_1.literal)(`if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "direction"],
-                    "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                    [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
+                    "status", "campaign_type", "campaign_number_uuid",
+                    "transcript_file", "members", "digits_dialed", "seen_at",
                     "ai_session_id", "ai_agent_id",
+                    /*MCM_CALL_QUALITY_COLS*/ /* worst leg in the group, the ingest's own merge rule */
+                    [(0, sequelize_1.literal)(`MIN(mos)`), "mos"],
+                    [(0, sequelize_1.literal)(`MIN(quality_percentage)`), "quality_percentage"],
+                    [(0, sequelize_1.literal)(`MAX(jitter_ms)`), "jitter_ms"],
+                    [(0, sequelize_1.literal)(`MAX(packet_loss_pct)`), "packet_loss_pct"],
+                    "sentiment", "sentiment_score",
                     [(0, sequelize_1.literal)(`COUNT(display_caller_number)`), "count"],
                     [(0, sequelize_1.literal)(threadKeyExpr), "thread_key"],
                 ],
@@ -755,6 +875,45 @@ class CallListRepository {
                 group: [(0, sequelize_1.literal)(threadKeyExpr)],
                 distinct: true,
             };
+            /* Preserve the detail predicate before findAndCountAll mutates the
+               grouped Sequelize where tree. */
+            const phoneQueryGenerator = sequelizeInstance.getQueryInterface().queryGenerator;
+            /*MCM_VOICEMAIL_SCOPE_V1*/
+            /* Voicemail lists are narrowed to the mailboxes this caller may
+               hear. In the WHERE, before the query runs - a page filtered
+               afterwards counts wrong and has already been sent. */
+            try {
+                const mcmVm = require("../utils/tenantVoicemailScope");
+                const mcmVmWhere = callHistoryQuery && callHistoryQuery.where;
+                const mcmIsVm = mcmVmWhere && String(mcmVmWhere.is_voicemail) === "1";
+                if (mcmIsVm) {
+                    const mcmVmCaller = mcmVm.callerFrom(authUser);
+                    const mcmVmGroups = await sequelizeInstance.query("SELECT uuid, extension, members, manager FROM ring_groups", { type: sequelize_1.QueryTypes.SELECT }).catch(() => null);
+                    const mcmVmReach = mcmVm.reachFromGroups(mcmVmGroups, mcmVmCaller);
+                    const mcmVmNarrow = mcmVm.listWhereFor(mcmVmCaller, mcmVmReach, sequelize_1.Op);
+                    const mcmVmEnforce = String(process.env.VOICEMAIL_SCOPE_ENFORCE || "").trim().toLowerCase() === "enforce";
+                    if (mcmVmNarrow !== null) {
+                        if (!mcmVmEnforce) {
+                            console.warn("voicemailScope: report mode, would have narrowed " + JSON.stringify({ user: mcmVmCaller.uuid, reach: mcmVmReach.unresolved ? "unresolved" : mcmVmReach.mailboxes.length }));
+                        }
+                        else if (mcmVmNarrow === "none") {
+                            callHistoryQuery.where = { [sequelize_1.Op.and]: [mcmVmWhere, (0, sequelize_1.literal)("1 = 0")] };
+                        }
+                        else {
+                            callHistoryQuery.where = { [sequelize_1.Op.and]: [mcmVmWhere, mcmVmNarrow] };
+                        }
+                    }
+                }
+            }
+            catch (mcmVmError) {
+                /* A narrowing that cannot be built must not widen the list. In
+                   report mode it is only written down, exactly as above. */
+                if (String(process.env.VOICEMAIL_SCOPE_ENFORCE || "").trim().toLowerCase() === "enforce") {
+                    callHistoryQuery.where = { [sequelize_1.Op.and]: [callHistoryQuery.where, (0, sequelize_1.literal)("1 = 0")] };
+                }
+                console.warn("voicemailScope: narrowing failed: " + (mcmVmError && mcmVmError.message));
+            }
+            const callDetailWhereSql = phoneQueryGenerator.getWhereConditions(where) || "1=1";
             const { rows, count } = await CallsHistory.findAndCountAll(callHistoryQuery);
             let totalCount = 0;
             if (Array.isArray(count)) {
@@ -767,6 +926,19 @@ class CallListRepository {
             let callLogsByDisplayNumber = {};
             if (multiCallNumbers.length) {
                 const callLogSortBy = ["count", "billsectotal", "chargeTotal"].includes(sortBy) ? "start_stamp" : sortBy;
+                const externalThreadKeys = multiCallNumbers.filter((value) => !String(value).includes("|"));
+                const localThreadKeys = multiCallNumbers.filter((value) => String(value).includes("|"));
+                const threadConditions = [];
+                if (externalThreadKeys.length) {
+                    threadConditions.push({
+                        display_caller_number: { [sequelize_1.Op.in]: externalThreadKeys },
+                    });
+                }
+                if (localThreadKeys.length) {
+                    threadConditions.push((0, sequelize_1.literal)(`(${threadKeyExpr}) IN (${localThreadKeys
+                        .map((v) => sequelizeInstance.escape(String(v)))
+                        .join(", ")})`));
+                }
                 const callLogs = await CallsHistory.findAll({
                     attributes: [
                         "id", "xml_cdr_uuid", "sipcall_id", "accountcode", "contact_uuid", "contact_name",
@@ -775,21 +947,25 @@ class CallListRepository {
                         [(0, sequelize_1.fn)("SEC_TO_TIME", (0, sequelize_1.col)("billsec")), "billsec"],
                         "duration",
                         [(0, sequelize_1.literal)("billsec"), "billsectotal"],
-                        "start_stamp", "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
+                        "start_stamp", "answer_stamp", "end_stamp", "hangup_cause",
+                        "caller_id_number", "display_caller_number", "caller_destination", "destination_number",
                         "forward_type", "forward_value", "forward_name", "sipcall_id", "bridge_uuid",
                         "charge",
                         [(0, sequelize_1.literal)("charge"), "chargeTotal"],
-                        [(0, sequelize_1.literal)(`if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "direction"],
-                        "status", "transcript_file", "members", "digits_dialed", "seen_at",
+                        [(0, sequelize_1.literal)(missedDirectionExpr), "direction"],
+                        "status", "campaign_type", "campaign_number_uuid",
+                        "transcript_file", "members", "digits_dialed", "seen_at",
                         "ai_session_id", "ai_agent_id",
+                        /* One detail row is one call, so these must not be
+                           aggregate functions. Without GROUP BY, MIN/MAX
+                           collapsed every person's detail history to one row. */
+                        "mos", "quality_percentage", "jitter_ms", "packet_loss_pct",
                         [(0, sequelize_1.literal)(threadKeyExpr), "thread_key"],
                     ],
                     where: {
                         [sequelize_1.Op.and]: [
-                            where,
-                            (0, sequelize_1.literal)(`(${threadKeyExpr}) IN (${multiCallNumbers
-                                .map((v) => sequelizeInstance.escape(String(v)))
-                                .join(", ")})`),
+                            (0, sequelize_1.literal)(callDetailWhereSql),
+                            { [sequelize_1.Op.or]: threadConditions },
                         ],
                     },
                     order: [[callLogSortBy, sortOrder]],
@@ -1258,7 +1434,7 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                 "bridge_uuid",
                 "charge",
                 [
-                    (0, sequelize_1.literal)(`if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`),
+                    (0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`),
                     "direction",
                 ],
                 "status",
@@ -1295,7 +1471,7 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
             const directionFilter = filters.find((filter) => filter.key === "direction");
             if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Missed") {
                 // Include only "Missed"
-                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { [sequelize_1.Op.and]: sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`), "Missed") });
+                callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { [sequelize_1.Op.and]: sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "Missed") });
             }
             else if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Voicemail") {
                 callHistoryQuery.where = Object.assign(Object.assign({}, callHistoryQuery.where), { direction: "Inbound", is_voicemail: 1 });
@@ -1331,9 +1507,13 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
         const [counts] = await sequelizeInstance.query(`SELECT
                 COUNT(*) AS total,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0
+                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND status NOT IN ('BLOCKED','SPAM')
                     THEN 1 ELSE 0
                 END) AS missed,
+                SUM(CASE
+                    WHEN status IN ('BLOCKED','SPAM')
+                    THEN 1 ELSE 0
+                END) AS blocked,
                 SUM(CASE
                     WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0
                     THEN 1 ELSE 0
@@ -1348,7 +1528,8 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                         sipcall_id,
                         direction,
                         billsec,
-                        is_voicemail
+                        is_voicemail,
+                        status
                     FROM call_history
                     WHERE ${whereClause}
                     GROUP BY sipcall_id
@@ -1644,17 +1825,24 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
         const saCase = saPairs.length
             ? "CASE forward_value " + saPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 5 END"
             : "5";
+        /* A caller the queue sent on - to voicemail, a menu, an extension, or
+           whose wait it ended itself - marked as such in the routing record. Not
+           an abandon and not a misdial: its own class, still offered. Rows from
+           before the mark carry none and read as they always did. */
+        const flowOutSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND ${queueSeries_1.FLOW_OUT_MARK}`;
         // A queue call nobody answered, hung up inside the floor.
-        const shortAbandonSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
+        const shortAbandonSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
         // Step 1: Get rows grouped by queue + destination (agent)
         const rows = await CallsHistory.findAll({
             attributes: [
                 [(0, sequelize_1.col)("forward_value"), "queue_uuid"],
                 [(0, sequelize_1.col)("destination_number"), "agent"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"],
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"],
                 /* A hang-up inside the queue's own floor is a misdial, not an abandon. */
                 [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN ${shortAbandonSql} THEN sipcall_id END)`), "short_abandons"],
+                /* Sent on by the queue: out of missed, still in total. */
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN ${flowOutSql} THEN sipcall_id END)`), "flow_outs"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
                 [(0, sequelize_1.literal)("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN CAST(waitsec AS UNSIGNED) END)"), "avg_waiting_time"],
@@ -1691,6 +1879,7 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                     answered_within_target: 0,
                     service_level_seconds: 20,
                     short_abandons: 0,
+                    flow_outs: 0,
                     destinations: [],
                     count: 0
                 };
@@ -1710,7 +1899,8 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
                 held_for_priority: Number(r.held_for_priority || 0),
                 answered_within_target: Number(r.answered_within_target || 0),
                 service_level_seconds: Number(r.service_level_seconds || 20),
-                short_abandons: Number(r.short_abandons || 0)
+                short_abandons: Number(r.short_abandons || 0),
+                flow_outs: Number(r.flow_outs || 0)
             };
             queueMap[r.queue_uuid].destinations.push(agentData);
             // Aggregate for queue level
@@ -1727,6 +1917,7 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             queueMap[r.queue_uuid].answered_within_target += agentData.answered_within_target;
             queueMap[r.queue_uuid].service_level_seconds = agentData.service_level_seconds;
             queueMap[r.queue_uuid].short_abandons += agentData.short_abandons;
+            queueMap[r.queue_uuid].flow_outs += agentData.flow_outs;
             queueMap[r.queue_uuid].count += 1;
         });
         // Step 3: Compute final avg waiting/engage time for queue level
@@ -1747,16 +1938,20 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             /* Out of the calls that were answered: a queue that answered nothing has no
                service level, which is not the same as a service level of zero. */
             short_abandons: q.short_abandons,
+            flow_outs: q.flow_outs,
             /* Out of the calls genuinely offered - answered plus abandoned after the
                floor - which is how Performance measures it, so one queue reads one number
-               on every screen. A queue with nothing to measure has no service level,
-               which is not the same as zero. */
+               on every screen. A flow-out was neither, so it is out of this denominator.
+               A queue with nothing to measure has no service level, which is not the
+               same as zero. */
             counted_calls: q.answered_calls + q.missed_calls,
             service_level_percent: q.answered_calls + q.missed_calls
                 ? Math.round((q.answered_within_target / (q.answered_calls + q.missed_calls)) * 1000) / 10
                 : null,
-            abandon_rate_percent: q.answered_calls + q.missed_calls
-                ? Math.round((q.missed_calls / (q.answered_calls + q.missed_calls)) * 1000) / 10
+            /* Abandon rate is over everything a caller could have abandoned: answered,
+               abandoned and sent on. */
+            abandon_rate_percent: q.answered_calls + q.missed_calls + q.flow_outs
+                ? Math.round((q.missed_calls / (q.answered_calls + q.missed_calls + q.flow_outs)) * 1000) / 10
                 : null,
             destinations: q.destinations
         }));
@@ -1765,6 +1960,33 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
     catch (error) {
         console.error("Error fetching call Queue:", error);
         throw new HttpException_1.HttpException(422, `Error fetching call queue: ${error.message}`);
+    }
+};
+/**
+ * Service level by hour or by day, per queue and summed, from totals.
+ *
+ * The existing queue report gives one figure per queue over the range;
+ * this gives the same figures per calendar hour or day in the caller's
+ * timezone, so a bad afternoon is visible as one. All the arithmetic and
+ * the SQL text live in helpers/queueSeries so they can be tested without
+ * a database; this method only runs the query.
+ */
+CallListRepository.queueSeries = async (tenantDbName, request, userData) => {
+    try {
+        const plan = (0, queueSeries_1.planQueueSeries)(request);
+        const sequelizeInstance = (0, database_1.default)(tenantDbName);
+        const rows = (await sequelizeInstance.query(plan.sql, {
+            replacements: plan.replacements,
+            type: sequelize_1.QueryTypes.SELECT,
+        }));
+        return (0, queueSeries_1.assembleQueueSeries)(rows, plan);
+    }
+    catch (error) {
+        if (error instanceof queueSeries_1.QueueSeriesInputError) {
+            throw new HttpException_1.HttpException(422, error.message);
+        }
+        console.error("Error fetching queue series:", error);
+        throw new HttpException_1.HttpException(422, `Error fetching queue series: ${error.message}`);
     }
 };
 CallListRepository.callQueue = async (tenantDbName, request, authUser) => {
@@ -2714,10 +2936,34 @@ CallListRepository.callHistoryById = async (tenantDbName, authUser, uuid, reques
             "transcript_file",
             "members",
             "seen_at",
+            /*MCM_CALL_QUALITY_COLS*/ "mos", "quality_percentage", "jitter_ms", "packet_loss_pct", "rtp_packets",
         ],
         order: [["start_stamp", "DESC"]],
         limit: limit,
     });
+    /*MCM_RECORDING_SCOPE_V1*/
+    /* The row is fetched by sipcall_id alone, so before this any signed-in
+       person could read any colleague's call - recording file name included -
+       by putting its id in the path. Re-checked per row, not per page. */
+    {
+        const mcmScope = require("../utils/tenantRecordingScope");
+        const mcmCaller = mcmScope.callerFromUser(authUser);
+        const mcmReach = (authUser && authUser.queueReach) || { unresolved: true, queues: [] };
+        for (const mcmRow of (data || [])) {
+            const mcmValues = mcmRow.dataValues || mcmRow;
+            const mcmDecision = mcmScope.guardRow(mcmCaller, mcmReach, mcmValues, "play");
+            const mcmOutcome = mcmScope.applyMode(mcmDecision, {
+                user: mcmCaller.uuid, company: mcmCaller.company_uuid,
+                action: "recordings.detail", route: "report/history/" + uuid,
+                call_uuid: mcmValues.sipcall_id,
+            });
+            if (mcmOutcome.refuse) {
+                const mcmError = new Error(mcmDecision.message);
+                mcmError.status = 403;
+                throw mcmError;
+            }
+        }
+    }
     // const transformedData = [];
     data.forEach((dataVal) => {
         dataVal.setDataValue("via_did", dataVal.direction === "Inbound" || dataVal.direction === "Missed" ? dataVal.caller_destination : dataVal.caller_id_number);
@@ -3000,6 +3246,49 @@ CallListRepository.callHistoryDeleteById = async (tenantDbName, authUser, uuid) 
     // Initialize the CallsHistory model
     const CallsHistory = (0, CallHistoryModel_1.initCallsHistoryModel)(sequelizeInstance);
     const data = await CallsHistory.findOne({ where: { sipcall_id: uuid } });
+    /*MCM_VOICEMAIL_SCOPE_V1*/
+    /* The live delete reads the row and destroys it without ever looking at
+       authUser. A voicemail message is only this caller's to delete if the
+       mailbox is one they may hear. */
+    if (data && Number(data.is_voicemail) === 1) {
+        const mcmVm = require("../utils/tenantVoicemailScope");
+        const mcmVmCaller = mcmVm.callerFrom(authUser);
+        const mcmVmGroups = await sequelizeInstance.query("SELECT uuid, extension, members, manager FROM ring_groups", { type: sequelize_1.QueryTypes.SELECT }).catch(() => null);
+        const mcmVmAllowed = mcmVm.rowAllowed({ caller: mcmVmCaller, row: data.get ? data.get({ plain: true }) : data, reach: mcmVm.reachFromGroups(mcmVmGroups, mcmVmCaller) });
+        if (!mcmVmAllowed.ok) {
+            const mcmVmLine = JSON.stringify({ guard: "voicemailScope", outcome: "failure", user: mcmVmCaller.uuid, action: "voicemail.delete", reason: mcmVmAllowed.reason, call_uuid: uuid });
+            if (String(process.env.VOICEMAIL_SCOPE_ENFORCE || "").trim().toLowerCase() !== "enforce") {
+                console.warn("voicemailScope: report mode, would have refused " + mcmVmLine);
+            }
+            else {
+                console.error("voicemailScope: " + mcmVmLine);
+                const mcmVmError = new Error("You can only delete messages in a mailbox you are named on.");
+                mcmVmError.status = 403;
+                throw mcmVmError;
+            }
+        }
+    }
+    /*MCM_RECORDING_SCOPE_V1*/
+    /* Destroying a call record is account-owner or company-administrator only,
+       and the refusal is written down. A person who may not hear a call may
+       certainly not delete it. */
+    {
+        const mcmScope = require("../utils/tenantRecordingScope");
+        const mcmCaller = mcmScope.callerFromUser(authUser);
+        const mcmReach = (authUser && authUser.queueReach) || { unresolved: true, queues: [] };
+        const mcmValues = data ? (data.dataValues || data) : null;
+        const mcmDecision = mcmScope.guardRow(mcmCaller, mcmReach, mcmValues, "delete");
+        const mcmOutcome = mcmScope.applyMode(mcmDecision, {
+            user: mcmCaller.uuid, company: mcmCaller.company_uuid,
+            action: "recordings.delete", route: "report/history/delete/" + uuid,
+            call_uuid: mcmValues ? mcmValues.sipcall_id : null,
+        });
+        if (mcmOutcome.refuse) {
+            const mcmError = new Error(mcmDecision.message);
+            mcmError.status = 403;
+            throw mcmError;
+        }
+    }
     if (data) {
         await data.update({ is_deleted: 'Y' });
     }
@@ -3204,7 +3493,7 @@ CallListRepository.callContactActivity = async (tenantDbName, request) => {
                 "bridge_uuid",
                 "charge",
                 [
-                    (0, sequelize_1.literal)(`if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction)`),
+                    (0, sequelize_1.literal)(`if(status IN ('BLOCKED','SPAM'), 'Blocked', if(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`),
                     "direction",
                 ],
                 "status",

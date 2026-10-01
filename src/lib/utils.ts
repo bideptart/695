@@ -207,6 +207,7 @@ export function getEnv() {
     VITE_APP_DOMAIN: import.meta.env.VITE_APP_DOMAIN,
     VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
     VITE_APP_SLUG: import.meta.env.VITE_APP_SLUG,
+    VITE_INBOX_API_BASE_URL: import.meta.env.VITE_INBOX_API_BASE_URL,
     VITE_WHITEBOARD_BASE_URL:
       import.meta.env.VITE_WHITEBOARD_BASE_URL ?? 'https://qa.mycountrymobile.com/whiteboard',
   };
@@ -359,6 +360,33 @@ export const getDeviceId = (): string => {
     localStorage.setItem(DEVICE_ID_KEY, id);
   }
   return id;
+};
+
+/**
+ * Sign-out clean-up that keeps the browser's own identity.
+ *
+ * The Session Terminated dialog used to call `localStorage.clear()`, which also
+ * wiped DEVICE_ID_KEY. The next sign-in then looked like a new device, the
+ * server's three-session limit evicted the account's oldest session (often a
+ * colleague's tab, or this person's other browser), that tab showed Session
+ * Terminated in turn, and the cycle repeated: 147 "devices" on one account on
+ * 28 Sep 2026. It also meant "trust this device" never stuck, so the MFA code
+ * was asked for on every sign-in. Everything else still goes.
+ */
+export const clearSessionKeepingDevice = (): void => {
+  let deviceId: string | null = null;
+  try {
+    deviceId = localStorage.getItem(DEVICE_ID_KEY);
+    localStorage.clear();
+    if (deviceId) localStorage.setItem(DEVICE_ID_KEY, deviceId);
+  } catch {
+    /* Storage blocked or unavailable: nothing to clear or keep. */
+  }
+  try {
+    sessionStorage.clear();
+  } catch {
+    /* as above */
+  }
 };
 
 /** When API returns plan expired with isPlanPaymentPending + token, we store company uuid for renew-plan page */
@@ -578,7 +606,33 @@ export const makeSipSocketConnection = (token: string, company_uuid?: string) =>
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
-    reconnectionAttempts: 99999,
+    reconnectionAttempts: 10,
+  });
+
+  // A rejected handshake never succeeds by retrying: the token is dead until the
+  // person signs in again. At 99,999 attempts on a 1-5s backoff, five stale tabs
+  // produced 4-6 failed authentications per second on the server and buried real
+  // faults in a log that named nobody. Transient network failures still
+  // reconnect; only an authentication rejection stops.
+  socket.on('connect_error', (error: unknown) => {
+    const message = String(
+      (error as { message?: string } | undefined)?.message ?? error ?? '',
+    );
+    const rejectedAuth =
+      /logged out|log in again|unauthori|invalid signature|invalid token|jwt/i.test(
+        message,
+      );
+    if (rejectedAuth) {
+      console.warn(
+        '[socket] authentication rejected, stopping reconnection:',
+        message,
+      );
+      // disconnect() reaches skipReconnect only via io._destroy(), which declines
+      // to close a Manager another socket still shares. reconnection(false) sets
+      // it unconditionally, so do both. Verified against socket.io-client 4.8.3.
+      socket.io.reconnection(false);
+      socket.disconnect();
+    }
   });
 
   return socket;
@@ -595,14 +649,22 @@ export const makeSipSocketConnection = (token: string, company_uuid?: string) =>
  * notification socket, which must never give up): if the AI service is down we
  * want it to stop retrying instead of hammering it for the whole session.
  */
-export const makeAISocketConnection = (): ReturnType<typeof io> | null => {
+export const makeAISocketConnection = (token?: string): ReturnType<typeof io> | null => {
   const url = String(getEnv().VITE_AI_SOCKET_URL || '').trim();
   if (!url) {
     console.warn('[AI socket] VITE_AI_SOCKET_URL is not set — Copilot will be unavailable.');
     return null;
   }
 
+  // socket-api's handshake 401s any connection without a `token` query param,
+  // so connecting without one just 401-loops. Refuse instead.
+  if (!token) {
+    console.warn('[AI socket] no auth token available yet — not connecting.');
+    return null;
+  }
+
   const socket = io(url, {
+    query: { token },
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,

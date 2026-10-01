@@ -280,19 +280,23 @@ SPEC = {
     "service": "socket-api (104.194.8.181, /var/www/prod/socket-api/dist)",
     "target": "src/index.js",
     "expected_md5": "93518945669af4363c6c261adae54400",
-    # THE CHAIN PIN. e09 + e14 + e16 + e18 + e21 + e22 + e23, in that order.
-    # One md5 only: the live tree and the replica converge at e22.
+    # THE CHAIN PIN. e09 + e14 + e16 + e18 + e31 + e21 + e22 + e23, since
+    # 24 Sep 2026 (e31 inserted between e18 and e21). Re-measured on the
+    # 22 Sep redacted base, this repo's own reproducible one; OLD PINS below
+    # (pre-e31) kept as history, not carried forward.
     "require_md5": [
-        "5523f251064f3a65f748634e4b15d7ce",
-        "e7e5f657802c571738131081ab07d0a5",
+        "2aa2cca8cd544f078bc3ac964f79f081",
+        "0cc86c4bec42e2d5e61c7406515bfe8d",
     ],
     "require_md5_notes": {
-        "e7e5f657802c571738131081ab07d0a5":
-            "the 22 Sep 11:40 bytes with e09, e14, e16, e18, e21, e22 and e23 applied",
-        "5523f251064f3a65f748634e4b15d7ce":
-            "the 21 Sep 14:03 bytes with e09, e14, e16, e18, e21, e22 and e23 applied. "
-            "The live tree and the redacted replica share this md5 - e22 removes the secret "
-            "literal from one and the placeholder from the other.",
+        "2aa2cca8cd544f078bc3ac964f79f081":
+            "the 22 Sep 11:40 redacted base with e09, e14, e16, e18, e31, e21, e22 and e23"
+            " applied - measured for real from backend-patches/live-bytes-181/20260922T1412Z/",
+        "0cc86c4bec42e2d5e61c7406515bfe8d":
+            "the 21 Sep 14:03 redacted base with e09, e14, e16, e18, e31, e21, e22 and e23"
+            " applied - measured for real from live-bytes/20260921-1403/",
+        "e7e5f657802c571738131081ab07d0a5": "OLD PIN, pre-24-Sep: same without e31. No longer accepted",
+        "5523f251064f3a65f748634e4b15d7ce": "OLD PIN, pre-24-Sep: 21 Sep bytes, without e31. No longer accepted",
     },
     "anchors": [
         (OLD_TRANSFER, 1),
@@ -303,9 +307,11 @@ SPEC = {
         ("MCM_INTERNAL_SECRET_SOURCE_V1", 1),
         ("MCM_INTERNAL_CALL_AUTH_V1", 4),
         ("mcmInternalGate", 3),
-        # The stamp is written in exactly two places today, both literals. This
-        # edit adds the third, through mcmTenantStamp(). e30 replaces all three.
-        ("data.tenant_proof = 'socket-api';", 2),
+        # The stamp is written in two places pre-e31, both literals, plus TWO
+        # more e31 added (the loop insertion and record-control's pause and
+        # write-then-dispatch branches). This edit adds a fifth, through
+        # mcmTenantStamp(). e30 replaces every literal occurrence.
+        ("data.tenant_proof = 'socket-api';", 4),
         ("delete data.tenant_proof;", 2),
         # Neither relay route knows the word today. Zero is meaningful because
         # the rows above and below it are positive.
@@ -315,7 +321,8 @@ SPEC = {
         # Positive controls, in the same file.
         ("/api/v1/transfer-call", 2),
         ("/api/v1/monitor-call", 1),
-        ("eslPublishConfernceEvents", 3),
+        # 3 pre-e31 + 2 from e31's own loop-audit and record-control publishes.
+        ("eslPublishConfernceEvents", 5),
         ("callcenter.monitor", 2),
         # Negative control: the search can see an absence.
         ("zzqq_not_in_this_bundle", 0),

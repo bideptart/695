@@ -9,8 +9,6 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useCustomToolDraft } from '@/hooks/use-custom-tool-draft';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { FormattedMessage } from '@/components/captain/FormattedMessage';
 import WidgetSection from './widget/WidgetSection';
 import { draftStore } from './widget/helpers/draft-store';
@@ -18,11 +16,9 @@ import {
   deriveWidgetConfigFromTool,
   deriveLeadFieldsFromWidget,
   deriveFormFieldsFromWidget,
-  unwrapLibrarySelect,
-  withSourceWidgetId,
 } from './widget/helpers/templates';
 import type { WidgetConfig } from './widget/helpers/types';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import PlaygroundTemplate, { type PendingTemplate } from './widget/PlaygroundTemplate';
 
 
@@ -69,6 +65,7 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { setMessages([]); }, [assistantId]);
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages, isSending]);
@@ -78,7 +75,12 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
     if (!text || !assistantId || isSending) return;
     const next: Message[] = [...messages, { role: 'user', content: text }];
     setMessages(next);
-    if (overrideText === undefined) setInput('');
+    if (overrideText === undefined) {
+      setInput('');
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto';
+      }
+    }
     setIsSending(true);
     try {
       // A template bubble has no text content — dropped from history so the
@@ -89,7 +91,7 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
         body: JSON.stringify({ message: text, history }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Request failed'));
+      if (!res.ok) throw new Error(json?.message);
       const p = json?.data || json;
       setMessages((prev) => [
         ...prev,
@@ -107,7 +109,13 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
     } finally { setIsSending(false); }
   };
 
-  const reset = () => { setMessages([]); setInput(''); };
+  const reset = () => {
+    setMessages([]);
+    setInput('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+  };
 
   if (!assistantId) return (
     <div className="flex h-full items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 text-sm text-gray-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500">
@@ -149,7 +157,7 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
         {messages.map((m, i) => (
           <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {m.role === 'assistant' && <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">{initial}</div>}
-            <div className={`flex max-w-[75%] flex-col gap-1.5 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+            <div className={`flex min-w-0 max-w-[75%] flex-col gap-1.5 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
               {m.template ? (
                 <PlaygroundTemplate template={m.template} onPostback={(msg) => send(msg)} />
               ) : (
@@ -174,9 +182,42 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
           </div>
         )}
       </div>
-      <div className="flex gap-2 border-t border-gray-100 p-4 dark:border-neutral-800">
-        <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Type your message..." className={`${inputCls} flex-1`} />
-        <Button type="button" variant="primary" onClick={() => send()} disabled={!input.trim() || isSending}><Send className="size-4" /></Button>
+      <div className="flex items-end gap-2 border-t border-gray-100 p-4 dark:border-neutral-800">
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send();
+              if (textareaRef.current) {
+                textareaRef.current.style.height = 'auto';
+              }
+            }
+          }}
+          placeholder="Type your message..."
+          className={`${inputCls} flex-1 min-h-[42px] max-h-32 resize-none py-2.5 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            send();
+            if (textareaRef.current) {
+              textareaRef.current.style.height = 'auto';
+            }
+          }}
+          disabled={!input.trim() || isSending}
+          className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Send className="size-4 stroke-[2.5]" />
+        </button>
       </div>
       <div className="px-5 pb-3 text-center text-[11px] text-gray-400 dark:text-neutral-500">Messages sent here will count toward your Captain credits.</div>
     </div>
@@ -184,6 +225,12 @@ const InlinePlayground = ({ assistantId, assistantName, samplePrompts = [] }: { 
 };
 
 // ── Field helpers ─────────────────────────────────────────────────────────────
+
+// Shared by every wizard CTA. The inline accent background blocks the primary
+// variant's hover color, so brightness is the one darkening effect.
+const wizardActionClass =
+  'cursor-pointer text-white transition-all hover:brightness-90 hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-[0.98]';
+const wizardActionStyle = { background: 'var(--accent, #2563eb)', color: '#ffffff' };
 
 const FieldRow = ({ label, children }: { label: React.ReactNode; children: React.ReactNode }) => (
   <div className="flex flex-col gap-1.5">
@@ -313,9 +360,9 @@ const defaultHttpForm = () => ({
 });
 
 const HttpWizard = ({
-  editId, assistants, assistantId, setAssistantId, onSaved, usedSlots = 0, onDirtyChange,
+  editId, assistants, assistantId, setAssistantId, onSaved, usedSlots = 0,
 }: {
-  editId: string | null; assistants: Assistant[]; assistantId: string; setAssistantId: (id: string) => void; onSaved: () => void; usedSlots?: number; onDirtyChange?: (isDirty: boolean) => void;
+  editId: string | null; assistants: Assistant[]; assistantId: string; setAssistantId: (id: string) => void; onSaved: () => void; usedSlots?: number;
 }) => {
   const navigate = useNavigate();
   const [activeStep, setActiveStep] = useState(0);
@@ -344,7 +391,6 @@ const HttpWizard = ({
 
   // Widget-section state (owned here, not by the step, so it survives unmounts)
   const [widgetDraftConfig, setWidgetDraftConfig] = useState<WidgetConfig | null>(null);
-  const [widgetSourceId, setWidgetSourceId] = useState<number | null>(null);
 
   // Sync inputs with widget schema
   const manualParamSchemaRef = useRef<Param[]>([]);
@@ -489,7 +535,7 @@ const HttpWizard = ({
   ]);
 
   useEffect(() => {
-    if (!editId) return;
+    if (!editId || String(editId).startsWith('composio-')) return;
     captainFetch(`${CAPTAIN_API_BASE}/custom-tools/${editId}`)
       .then((r) => r.json())
       .then((json) => {
@@ -532,7 +578,6 @@ const HttpWizard = ({
         });
         setSamplePayload(Object.fromEntries(schema.map((p: any) => [p.name, ''])));
         setWidgetDraftConfig((cfg.widget as WidgetConfig) || null);
-        setWidgetSourceId(cfg.source_widget_id ?? null);
         setDoneSteps(new Set([0, 1, 2, 3, 4, 5]));
         // Capture the baseline once the form reflects the loaded tool (next effect run).
         snapshotPending.current = true;
@@ -547,7 +592,7 @@ const HttpWizard = ({
     setOriginalSnapshot(payloadKey());
     snapshotPending.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, widgetDraftConfig, widgetSourceId]);
+  }, [form, widgetDraftConfig]);
 
   // Restore draft when returning from widget builder
   useEffect(() => {
@@ -579,7 +624,6 @@ const HttpWizard = ({
       enabled: ws.enabled ?? f.enabled,
     }));
     if (draft.config?.widget) setWidgetDraftConfig(draft.config.widget as WidgetConfig);
-    if (draft.config?.source_widget_id != null) setWidgetSourceId(draft.config.source_widget_id as number);
     if (draft.id && !savedToolId) setSavedToolId(String(draft.id));
     // Mark all steps done and open the Widget step
     setDoneSteps(new Set([0, 1, 2, 3, 4, 5]));
@@ -624,14 +668,17 @@ const HttpWizard = ({
       response_template: form.response_template || null,
       operation_type: form.operation_type === 'read' ? OP_READ : OP_WRITE,
       enabled: form.enabled,
-      customer_facing: false,
+      // customer_facing is deliberately omitted — the backend now always
+      // derives it from `kind` itself (true for lead/form/button/widget,
+      // false for http/api_widget — see CustomTool.calls_api), on every
+      // create AND update, the same way the reference app's
+      // Captain::CustomTool#set_customer_facing callback does. A value
+      // sent from here would just be ignored either way.
       config: {
         data_access: form.data_access,
         allowed_response_fields: form.data_access === 'limited' ? form.allowed_response_fields : [],
         sync_inputs_with_widget: form.sync_inputs_with_widget,
-        ...(isWidgetKind
-          ? { widget: widgetDraftConfig || undefined, source_widget_id: widgetSourceId }
-          : {}),
+        ...(isWidgetKind ? { widget: widgetDraftConfig || undefined } : {}),
       },
     };
     return payload;
@@ -640,9 +687,7 @@ const HttpWizard = ({
   // Stable stringify of the parts that count as "the tool" — used to detect an
   // unchanged edit so "Save changes" can be disabled.
   const payloadKey = () => {
-    const p = buildPayload();
-    delete p.customer_facing;
-    return JSON.stringify(p);
+    return JSON.stringify(buildPayload());
   };
 
   const steps = useMemo(() => {
@@ -658,6 +703,7 @@ const HttpWizard = ({
   // A step whose "continue" / "save" button must stay disabled.
   const stepBlocked = (step: number): boolean => {
     const name = steps[step];
+    if (name === 'General' && (!form.title.trim() || !form.description.trim())) return true;
     if (name === 'Data access' && form.data_access === 'limited' && form.allowed_response_fields.length === 0) return true;
     // Create mode: the API test has to pass before the tool can be created
     // (Chatwoot gates the Test step's Create button on a successful probe).
@@ -706,7 +752,7 @@ const HttpWizard = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
       const json = await res.json();
       if (!savedToolId) setSavedToolId(String(json.data?.id || json.id || ''));
       setDoneSteps((prev) => new Set([...prev, step]));
@@ -730,15 +776,6 @@ const HttpWizard = ({
 
   // Edit mode: the final "Save changes" button is dead until something actually changed.
   const isUnchangedEdit = !!editId && originalSnapshot !== null && payloadKey() === originalSnapshot;
-
-  /* The back arrow lives in the parent that renders this wizard - it cannot
-     see `doneSteps` or the edit diff above, so this is how it finds out
-     there is progress worth confirming before leaving. Create mode has no
-     saved snapshot to diff against, so a completed step stands in for it. */
-  const hasUnsavedProgress = editId ? !isUnchangedEdit : doneSteps.size > 0;
-  useEffect(() => {
-    onDirtyChange?.(hasUnsavedProgress);
-  }, [hasUnsavedProgress]);
 
   return (
     <div className="flex flex-1 min-h-0 gap-8 overflow-hidden">
@@ -772,7 +809,8 @@ const HttpWizard = ({
                       variant="primary"
                       disabled={isSaving || isUnchangedEdit || (!savedToolId && stepBlocked(i))}
                       onClick={() => saveStep(i)}
-                      className="w-auto"
+                      className={`w-auto ${wizardActionClass}`}
+                      style={wizardActionStyle}
                     >
                       {isSaving ? 'Saving...' : editId ? 'Save changes' : 'Create action'}
                     </Button>
@@ -782,7 +820,8 @@ const HttpWizard = ({
                       variant="primary"
                       disabled={isSaving || stepBlocked(i)}
                       onClick={() => saveStep(i)}
-                      className="w-auto"
+                      className={`w-auto ${wizardActionClass}`}
+                      style={wizardActionStyle}
                     >
                       {isSaving && activeStep === i ? 'Saving...' : 'Save and continue'}
                     </Button>
@@ -804,12 +843,6 @@ const HttpWizard = ({
                         className={textareaCls}
                         placeholder="Example: Use this action to retrieve the user's order history. Example queries: 'Show me my orders', 'What did I order last week?'..."
                       />
-                    </FieldRow>
-                    <FieldRow label="Assistant">
-                      <select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} className={`${selectCls} w-full`}>
-                        <option value="">Select assistant</option>
-                        {assistants.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                      </select>
                     </FieldRow>
                   </>
                 )}
@@ -1127,10 +1160,7 @@ const HttpWizard = ({
                         kind: form.action_type === 'show_widget' ? 'widget' : 'api_widget',
                         title: form.title,
                         updated_at: null,
-                        config: withSourceWidgetId(
-                          { widget: widgetDraftConfig || undefined },
-                          widgetSourceId,
-                        ),
+                        config: { widget: widgetDraftConfig || undefined, description: form.description },
                       }}
                       assistantId={assistantId}
                       onEditWidget={() => {
@@ -1142,18 +1172,13 @@ const HttpWizard = ({
                           description: form.description,
                           assistant_id: assistantId ? Number(assistantId) : null,
                           wizard_state: { ...form },
-                          config: withSourceWidgetId(
-                            { widget: widgetDraftConfig || undefined },
-                            widgetSourceId,
-                          ),
+                          config: { widget: widgetDraftConfig || undefined },
                         });
                         navigate(`/admin-settings/captain/widgets/${savedToolId || 'new'}`);
                       }}
-                      onApplyWidget={(payload) => {
-                        const { widget, sourceWidgetId: pickedId } = unwrapLibrarySelect(payload);
+                      onApplyWidget={(widget) => {
                         if (!widget) return;
                         setWidgetDraftConfig(widget);
-                        setWidgetSourceId(pickedId);
                       }}
                       onResetWidget={() => {
                         // For api_widget/widget kinds, reset means back to the
@@ -1163,10 +1188,9 @@ const HttpWizard = ({
                             id: savedToolId ? Number(savedToolId) : null,
                             kind: form.action_type === 'show_widget' ? 'widget' : 'api_widget',
                             title: form.title,
-                            config: {},
+                            config: { description: form.description },
                           }),
                         );
-                        setWidgetSourceId(null);
                       }}
                     />
                   </div>
@@ -1327,26 +1351,17 @@ const ToolWizard = () => {
   const [formForm, setFormForm] = useState({ title: '', description: '', fields: [{ label: '', type: 'text' as const, required: false, placeholder: '', options: [] as { label: string; value: string }[] }] as FormField[], successMessage: 'Thank you for your submission!', webhook: '', enabled: true });
   const [buttonForm, setButtonForm] = useState({ title: '', description: '', buttons: [{ label: '', action: 'send_message' as const, url: '', message: '' }] as ToolButton[], enabled: true });
   // The tool's stored config as loaded — keeps keys the wizard doesn't manage
-  // (a widget design assigned from the library, and its source_widget_id link)
-  // from being wiped when this form saves.
+  // (e.g. a widget design assigned from the library) from being wiped on save.
   const [loadedConfig, setLoadedConfig] = useState<Record<string, any>>({});
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<string | null>(null);
 
   // Widget-section state: a design just picked from the library or carried back
-  // from the builder. `pickedSourceId` — undefined: use the saved source link;
-  // null: unlinked; number: linked. `widgetCleared`: reset requested locally.
+  // from the builder. `widgetCleared`: reset requested locally.
   const [pickedWidget, setPickedWidget] = useState<WidgetConfig | null>(null);
-  const [pickedSourceId, setPickedSourceId] = useState<number | null | undefined>(undefined);
   const [widgetCleared, setWidgetCleared] = useState(false);
 
   const currentWidget = (): WidgetConfig | null =>
     widgetCleared ? null : pickedWidget ?? (loadedConfig.widget as WidgetConfig | undefined) ?? null;
-  const currentSourceId = (): number | null =>
-    widgetCleared
-      ? null
-      : pickedSourceId !== undefined
-        ? pickedSourceId
-        : (loadedConfig.source_widget_id as number | undefined) ?? null;
 
   const backPath = '/admin-settings/captain/actions';
 
@@ -1361,60 +1376,10 @@ const ToolWizard = () => {
   const [completedSections, setCompletedSections] = useState<Set<string>>(() =>
     isEdit ? new Set(currentSections as readonly string[]) : new Set<string>()
   );
-  const [initialSnapshot, setInitialSnapshot] = useState<Record<string, string>>({});
-
-  const captureSnapshot = useCallback((): Record<string, string> => {
-    if (kind === 'lead') {
-      return {
-        general: JSON.stringify([leadForm.title, leadForm.description, assistantId]),
-        fields: JSON.stringify(leadForm.fields),
-        messages: JSON.stringify([leadForm.successMessage, leadForm.dismissMessage]),
-        destinations: JSON.stringify(leadForm.webhooks),
-      };
-    }
-    if (kind === 'form') {
-      return {
-        general: JSON.stringify([formForm.title, formForm.description, assistantId]),
-        inputs: JSON.stringify(formForm.fields),
-        webhooks: JSON.stringify([formForm.webhook, formForm.successMessage]),
-      };
-    }
-    return {
-      general: JSON.stringify([buttonForm.title, buttonForm.description, assistantId]),
-      buttons: JSON.stringify(buttonForm.buttons),
-    };
-  }, [kind, leadForm, formForm, buttonForm, assistantId]);
-
-  const isDirty = useCallback((sectionKey: string): boolean => {
-    const snap = captureSnapshot();
-    return (snap as any)[sectionKey] !== initialSnapshot[sectionKey];
-  }, [captureSnapshot, initialSnapshot]);
-
-  /* The back arrow and Cancel button below need one answer for "would
-     leaving lose anything", covering both wizard shapes this component
-     renders: the HTTP kind delegates to HttpWizard and reports its own
-     progress up; lead/form/button already track a per-section dirty flag
-     above, aggregated here rather than re-derived. */
-  const [isHttpWizardDirty, setIsHttpWizardDirty] = useState(false);
-  const hasUnsavedProgress =
-    kind === 'http' || kind === 'api_widget' || kind === 'widget'
-      ? isHttpWizardDirty
-      : (currentSections as readonly string[]).some((key) => isDirty(key));
-  const { attemptClose: attemptCloseToolWizard, discardConfirmProps: toolWizardDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: hasUnsavedProgress,
-      onClose: () => navigate(backPath),
-      headerText: isEdit ? 'Discard these changes?' : 'Discard this action?',
-      message: isEdit
-        ? "What you've changed hasn't been saved."
-        : "What you've set up for this action hasn't been saved.",
-    });
 
   const markComplete = useCallback((sectionKey: string) => {
     setCompletedSections((prev) => new Set([...prev, sectionKey]));
-    // Update snapshot so it's no longer dirty
-    setInitialSnapshot((prev) => ({ ...prev, [sectionKey]: (captureSnapshot() as any)[sectionKey] }));
-  }, [captureSnapshot]);
+  }, []);
 
   const saveAndContinue = useCallback((sectionKey: string) => {
     markComplete(sectionKey);
@@ -1446,13 +1411,7 @@ const ToolWizard = () => {
     clearDraftTool();
   }, []);
 
-  // Snapshot initial state after data loads
-  useEffect(() => {
-    if (kind === 'http') return;
-    // Delay to let form state settle
-    const t = setTimeout(() => setInitialSnapshot(captureSnapshot()), 100);
-    return () => clearTimeout(t);
-  }, [editId]);
+
 
   // ── Data loading ─────────────────────────────────────────────────────────
 
@@ -1526,7 +1485,7 @@ const ToolWizard = () => {
       draftStore.clear();
       return;
     }
-    if (!editId) return;
+    if (!editId || String(editId).startsWith('composio-')) return;
     captainFetch(`${CAPTAIN_API_BASE}/custom-tools/${editId}`).then((r) => r.json()).then((json) => {
       const tool = json.data || json;
       if (!tool?.id) return;
@@ -1549,7 +1508,6 @@ const ToolWizard = () => {
         setButtonForm({ title: tool.title || '', description: tool.description || '', buttons: cfg.buttons || [{ label: '', action: 'send_message', url: '', message: '' }], enabled: tool.enabled ?? true });
       }
       setCompletedSections(new Set(currentSections as readonly string[]));
-      setTimeout(() => setInitialSnapshot(captureSnapshot()), 200);
     }).catch(() => {});
   }, [editId, kind]);
 
@@ -1559,14 +1517,11 @@ const ToolWizard = () => {
     let title = '';
     let body: any = { assistant_id: assistantId };
     // The widget the section is currently showing — a library pick, a design
-    // carried back from the builder, or (after Reset) nothing. Mirrors
-    // Chatwoot's `withSourceWidgetId({ ...(widget ? { widget } : {}) }, sourceId)`:
-    // it drops both `widget` and `source_widget_id` when the user reset.
+    // carried back from the builder, or (after Reset) nothing. The design is
+    // saved as this tool's own copy; there is no link back to the library
+    // widget it came from (matches Chatwoot — every copy is independent).
     const widget = currentWidget();
-    const widgetFragment = withSourceWidgetId(
-      widget ? { widget } : {},
-      currentSourceId(),
-    );
+    const widgetFragment: Record<string, unknown> = widget ? { widget } : {};
     if (kind === 'lead') {
       title = leadForm.title.trim();
       const webhookUrls = leadForm.webhooks.map((w) => w.url.trim()).filter(Boolean);
@@ -1610,7 +1565,7 @@ const ToolWizard = () => {
     try {
       const url = isEdit ? `${CAPTAIN_API_BASE}/custom-tools/${editId}` : `${CAPTAIN_API_BASE}/custom-tools`;
       const res = await captainFetch(url, { method: isEdit ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
       clearDraftTool();
       navigate(backPath);
     } catch (err: any) { setError(err?.message || 'Failed to save'); }
@@ -1644,7 +1599,7 @@ const ToolWizard = () => {
       <div className="flex h-full w-full flex-col gap-5 overflow-hidden p-6">
         <button
           type="button"
-          onClick={attemptCloseToolWizard}
+          onClick={() => navigate(backPath)}
           className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer"
         >
           <ArrowLeft className="size-4" />
@@ -1654,12 +1609,10 @@ const ToolWizard = () => {
           editId={editId}
           assistants={assistants}
           assistantId={assistantId}
-          onDirtyChange={setIsHttpWizardDirty}
           setAssistantId={setAssistantId}
           usedSlots={usedSlots}
           onSaved={() => navigate(backPath)}
         />
-        <AlertConfirm {...toolWizardDiscardConfirmProps} />
       </div>
     );
   }
@@ -1669,7 +1622,7 @@ const ToolWizard = () => {
     <div className="flex h-full w-full flex-col gap-5 overflow-hidden p-6">
       {/* Header */}
       <div>
-        <button type="button" onClick={attemptCloseToolWizard} className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer">
+        <button type="button" onClick={() => navigate(backPath)} className="flex items-center gap-2 w-fit text-sm font-semibold text-gray-900 transition-colors hover:text-gray-600 dark:text-white dark:hover:text-gray-300 cursor-pointer">
           <ArrowLeft className="size-4" />
           {isEdit ? `Edit ${kindLabel}` : kindLabel}
         </button>
@@ -1696,8 +1649,11 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('general') || !leadForm.title.trim()}
+                    disabled={!leadForm.title.trim() || !leadForm.description.trim()}
                     onClick={() => saveAndContinue('general')}
                   >
                     Save and continue
@@ -1722,12 +1678,6 @@ const ToolWizard = () => {
                   placeholder="Show this when a visitor wants to be contacted by our team."
                 />
               </FieldRow>
-              <FieldRow label="Assistant">
-                <select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} className={`${selectCls} w-full`}>
-                  <option value="">Select assistant</option>
-                  {assistants.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </FieldRow>
             </DashedSection>
 
             <DashedSection
@@ -1740,8 +1690,10 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('fields')}
                     onClick={() => saveAndContinue('fields')}
                   >
                     Save and continue
@@ -1785,6 +1737,9 @@ const ToolWizard = () => {
                       still a valid "continue". */}
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
                     onClick={() => saveAndContinue('widget')}
                   >
@@ -1794,7 +1749,7 @@ const ToolWizard = () => {
               }
             >
               <WidgetSection
-                tool={{ id: editId ? Number(editId) : null, kind: 'lead', title: leadForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, fields: leadForm.fields, widget: currentWidget() || undefined, source_widget_id: currentSourceId() } }}
+                tool={{ id: editId ? Number(editId) : null, kind: 'lead', title: leadForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, fields: leadForm.fields, widget: currentWidget() || undefined } }}
                 onEditWidget={() => {
                   const webhookUrls = leadForm.webhooks.map((w) => w.url.trim()).filter(Boolean);
                   draftStore.set({
@@ -1803,14 +1758,13 @@ const ToolWizard = () => {
                     title: leadForm.title,
                     description: leadForm.description,
                     assistant_id: assistantId ? Number(assistantId) : null,
-                    config: { ...loadedConfig, fields: leadForm.fields, success_message: leadForm.successMessage, dismiss_message: leadForm.dismissMessage, webhook_urls: webhookUrls, widget: currentWidget() || undefined, source_widget_id: currentSourceId() },
+                    config: { ...loadedConfig, fields: leadForm.fields, success_message: leadForm.successMessage, dismiss_message: leadForm.dismissMessage, webhook_urls: webhookUrls, widget: currentWidget() || undefined },
                   });
                   navigate(`/admin-settings/captain/widgets/${editId || 'new'}`);
                 }}
-                onApplyWidget={(payload) => { setPickedWidget(payload.widget); setPickedSourceId(payload.sourceWidgetId); setWidgetCleared(false); }}
+                onApplyWidget={(widget) => { setPickedWidget(widget); setWidgetCleared(false); }}
                 onResetWidget={() => {
                   setPickedWidget(null);
-                  setPickedSourceId(null);
                   setWidgetCleared(true);
                   const savedFields = loadedConfig.fields;
                   if (savedFields?.length) {
@@ -1832,8 +1786,10 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('messages')}
                     onClick={() => saveAndContinue('messages')}
                   >
                     Save and continue
@@ -1905,8 +1861,11 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('general') || !formForm.title.trim()}
+                    disabled={!formForm.title.trim() || !formForm.description.trim()}
                     onClick={() => saveAndContinue('general')}
                   >
                     Save and continue
@@ -1916,7 +1875,6 @@ const ToolWizard = () => {
             >
               <FieldRow label="Title"><input value={formForm.title} onChange={(e) => setFormForm((f) => ({ ...f, title: e.target.value }))} placeholder="e.g. Customer Feedback" className={inputCls} /></FieldRow>
               <FieldRow label="When to use"><textarea value={formForm.description} onChange={(e) => setFormForm((f) => ({ ...f, description: e.target.value }))} rows={2} className={textareaCls} placeholder="Show this when a visitor wants to leave feedback." /></FieldRow>
-              <FieldRow label="Assistant"><select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} className={`${selectCls} w-full`}><option value="">Select assistant</option>{assistants.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></FieldRow>
             </DashedSection>
 
             <DashedSection
@@ -1929,8 +1887,11 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('inputs')}
+                    disabled={formForm.fields.length > 0 && formForm.fields.some((f) => !f.label.trim())}
                     onClick={() => saveAndContinue('inputs')}
                   >
                     Save and continue
@@ -2105,6 +2066,9 @@ const ToolWizard = () => {
                       still a valid "continue". */}
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
                     onClick={() => saveAndContinue('widget')}
                   >
@@ -2114,7 +2078,7 @@ const ToolWizard = () => {
               }
             >
               <WidgetSection
-                tool={{ id: editId ? Number(editId) : null, kind: 'form', title: formForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, fields: formForm.fields.map((f, i) => ({ ...f, key: f.label.toLowerCase().replace(/\s+/g, '_') || `field_${i}` })), widget: currentWidget() || undefined, source_widget_id: currentSourceId() } }}
+                tool={{ id: editId ? Number(editId) : null, kind: 'form', title: formForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, fields: formForm.fields.map((f, i) => ({ ...f, key: f.label.toLowerCase().replace(/\s+/g, '_') || `field_${i}` })), widget: currentWidget() || undefined } }}
                 onEditWidget={() => {
                   draftStore.set({
                     id: editId ? Number(editId) : null,
@@ -2122,14 +2086,13 @@ const ToolWizard = () => {
                     title: formForm.title,
                     description: formForm.description,
                     assistant_id: assistantId ? Number(assistantId) : null,
-                    config: { ...loadedConfig, fields: formForm.fields.map((f, i) => ({ ...f, key: f.label.toLowerCase().replace(/\s+/g, '_') || `field_${i}` })), success_message: formForm.successMessage, webhook_url: formForm.webhook || null, widget: currentWidget() || undefined, source_widget_id: currentSourceId() },
+                    config: { ...loadedConfig, fields: formForm.fields.map((f, i) => ({ ...f, key: f.label.toLowerCase().replace(/\s+/g, '_') || `field_${i}` })), success_message: formForm.successMessage, webhook_url: formForm.webhook || null, widget: currentWidget() || undefined },
                   });
                   navigate(`/admin-settings/captain/widgets/${editId || 'new'}`);
                 }}
-                onApplyWidget={(payload) => { setPickedWidget(payload.widget); setPickedSourceId(payload.sourceWidgetId); setWidgetCleared(false); }}
+                onApplyWidget={(widget) => { setPickedWidget(widget); setWidgetCleared(false); }}
                 onResetWidget={() => {
                   setPickedWidget(null);
-                  setPickedSourceId(null);
                   setWidgetCleared(true);
                   const savedFields = loadedConfig.fields;
                   if (savedFields?.length) {
@@ -2166,8 +2129,11 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('general') || !buttonForm.title.trim()}
+                    disabled={!buttonForm.title.trim() || !buttonForm.description.trim()}
                     onClick={() => saveAndContinue('general')}
                   >
                     Save and continue
@@ -2177,7 +2143,6 @@ const ToolWizard = () => {
             >
               <FieldRow label="Title"><input value={buttonForm.title} onChange={(e) => setButtonForm((f) => ({ ...f, title: e.target.value }))} placeholder="e.g. What would you like to do?" className={inputCls} /></FieldRow>
               <FieldRow label="When to use"><textarea value={buttonForm.description} onChange={(e) => setButtonForm((f) => ({ ...f, description: e.target.value }))} rows={2} className={textareaCls} placeholder="Show these buttons when a visitor asks about next steps." /></FieldRow>
-              <FieldRow label="Assistant"><select value={assistantId} onChange={(e) => setAssistantId(e.target.value)} className={`${selectCls} w-full`}><option value="">Select assistant</option>{assistants.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></FieldRow>
             </DashedSection>
 
             <DashedSection
@@ -2190,8 +2155,11 @@ const ToolWizard = () => {
                 <div className="flex justify-end">
                   <Button
                     type="button"
+                    variant="primary"
+                    className={wizardActionClass}
+                    style={wizardActionStyle}
                     size="sm"
-                    disabled={!isDirty('buttons')}
+                    disabled={buttonForm.buttons.length === 0 || buttonForm.buttons.some((b) => !b.label.trim())}
                     onClick={() => saveAndContinue('buttons')}
                   >
                     Save and continue
@@ -2230,7 +2198,7 @@ const ToolWizard = () => {
               isDone={completedSections.has('widget')}
             >
               <WidgetSection
-                tool={{ id: editId ? Number(editId) : null, kind: 'button', title: buttonForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, buttons: buttonForm.buttons, widget: currentWidget() || undefined, source_widget_id: currentSourceId() } }}
+                tool={{ id: editId ? Number(editId) : null, kind: 'button', title: buttonForm.title, updated_at: loadedUpdatedAt, config: { ...loadedConfig, buttons: buttonForm.buttons, widget: currentWidget() || undefined } }}
                 onEditWidget={() => {
                   draftStore.set({
                     id: editId ? Number(editId) : null,
@@ -2238,20 +2206,29 @@ const ToolWizard = () => {
                     title: buttonForm.title,
                     description: buttonForm.description,
                     assistant_id: assistantId ? Number(assistantId) : null,
-                    config: { ...loadedConfig, buttons: buttonForm.buttons, widget: currentWidget() || undefined, source_widget_id: currentSourceId() },
+                    config: { ...loadedConfig, buttons: buttonForm.buttons, widget: currentWidget() || undefined },
                   });
                   navigate(`/admin-settings/captain/widgets/${editId || 'new'}`);
                 }}
-                onApplyWidget={(payload) => { setPickedWidget(payload.widget); setPickedSourceId(payload.sourceWidgetId); setWidgetCleared(false); }}
-                onResetWidget={() => { setPickedWidget(null); setPickedSourceId(null); setWidgetCleared(true); }}
+                onApplyWidget={(widget) => { setPickedWidget(widget); setWidgetCleared(false); }}
+                onResetWidget={() => { setPickedWidget(null); setWidgetCleared(true); }}
               />
             </DashedSection>
           </>)}
 
           {/* Bottom actions */}
           <div className="flex items-center justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={attemptCloseToolWizard}>Cancel</Button>
-            <Button type="button" variant="primary" disabled={isSaving} onClick={save}>{isSaving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save'}</Button>
+            <Button type="button" variant="outline" onClick={() => navigate(backPath)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={isSaving}
+              onClick={save}
+              className={wizardActionClass}
+              style={wizardActionStyle}
+            >
+              {isSaving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save'}
+            </Button>
           </div>
         </div>
 
@@ -2362,7 +2339,6 @@ const ToolWizard = () => {
           </div>
         </div>
       </div>
-      <AlertConfirm {...toolWizardDiscardConfirmProps} />
     </div>
   );
 };

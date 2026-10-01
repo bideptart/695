@@ -16,9 +16,14 @@ if "pymysql" not in sys.modules:
     sys.modules["pymysql"] = stub
     sys.modules["pymysql.cursors"] = stub.cursors
 
-spec = importlib.util.spec_from_file_location("dps", sys.argv[1] if len(sys.argv) > 1 else "vm.py")
-dps = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(dps)
+TARGET = sys.argv[1] if len(sys.argv) > 1 else "vm.py"
+
+# Loaded through the shared loader, which stubs whatever the live service imports
+# that is not beside it. See _target_loader.py for why: on 21 Sep 2026 nine of the
+# twelve tests here died on import against today's service, patched or not.
+from _target_loader import load_target
+
+dps = load_target(TARGET)
 
 
 def with_settings(notify, owner_email="owner@example.com"):

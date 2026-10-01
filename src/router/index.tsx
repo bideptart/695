@@ -152,6 +152,7 @@ const DepartmentDetails = lazy(
   () => import('@/pages/departments/department-list/department-details'),
 );
 const UserDetails = lazy(() => import('@/pages/departments/users-list/user-details'));
+const CannedResponsesPage = lazy(() => import('@/pages/admin-settings/canned-responses'));
 const UserSettings = lazy(() => import('@/pages/admin-settings/templates/user-settings'));
 const OutboundRates = lazy(() => import('@/pages/admin-settings/calling-rates/outbound-rates'));
 const Destinations = lazy(() => import('@/pages/admin-settings/calling-rates/destinations'));
@@ -168,6 +169,13 @@ const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
 const AcceptInvite = lazy(() => import('@/pages/login/accept-invite'));
 const SocialMediaChannels = lazy(() => import('@/pages/admin-settings/social-media-channels'));
+/* Points at the templates-view screen, which talks to inbox-api through
+   whatsapp-broadcast-api. The older page under admin-settings/whatsapp-templates
+   called /api/omni/whatsapp-templates/* on default-api - seven endpoints that
+   have never existed, so every request 404'd. */
+const WhatsappTemplates = lazy(
+  () => import('@/pages/admin-settings/templates/whatsapp/templates-view'),
+);
 const Integration = lazy(() => import('@/pages/integration'));
 const CRMIntegration = lazy(() => import('@/pages/integration/crm'));
 const CalendarPage = lazy(() => import('@/pages/video-meetings/Calender'));
@@ -181,9 +189,6 @@ const Leads = lazy(() => import('@/pages/leads'));
 const CampaignRecord = lazy(() => import('@/pages/auto-dialer/campaign/campagin-summary'));
 const CampaignCallLogs = lazy(() => import('@/pages/auto-dialer/campaign/campaign-call-logs'));
 const Campaign = lazy(() => import('@/pages/auto-dialer/campaign'));
-const AgentRunningCampign = lazy(
-  () => import('@/pages/auto-dialer/campaign/agent-running-campaign'),
-);
 const CampaignLogs = lazy(() => import('@/pages/auto-dialer/campaign-logs'));
 const CampaignCompliance = lazy(() => import('@/pages/auto-dialer/compliance'));
 const DispositionLogs = lazy(() => import('@/pages/auto-dialer/disposition-logs'));
@@ -286,6 +291,36 @@ function OAuthSuccess() {
     </p>
   );
 }
+
+const AdminHubShell = lazy(() => import('@/pages/admin-settings/admin-hub-shell'));
+const Channels = lazy(() => import('@/pages/channels'));
+const AddInboxWizardShell = lazy(() => import('@/pages/channels/inboxes/wizard-shell'));
+const ChooseChannelStep = lazy(() => import('@/pages/channels/inboxes/choose-channel-step'));
+const FacebookStep = lazy(() => import('@/pages/channels/inboxes/facebook-step'));
+const InstagramStep = lazy(() => import('@/pages/channels/inboxes/instagram-step'));
+const WhatsappProviderStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-provider-step'));
+const WhatsappCloudStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-cloud-step'));
+const WhatsappInfobipStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-infobip-step'));
+const WhatsappTwilioStep = lazy(() => import('@/pages/channels/inboxes/whatsapp-twilio-step'));
+const SmsProviderStep = lazy(() => import('@/pages/channels/inboxes/sms-provider-step'));
+const SmsNumbersStep = lazy(() => import('@/pages/channels/inboxes/sms-numbers-step'));
+const SmsTwilioStep = lazy(() => import('@/pages/channels/inboxes/sms-twilio-step'));
+const TelegramStep = lazy(() => import('@/pages/channels/inboxes/telegram-step'));
+const WebsiteStep = lazy(() => import('@/pages/channels/inboxes/website-step'));
+const EmailStep = lazy(() => import('@/pages/channels/inboxes/email-step'));
+const InboxSettingsRoute = lazy(() => import('@/pages/channels/inboxes/inbox-settings-route'));
+const CreateInboxStep = lazy(() => import('@/pages/channels/inboxes/create-inbox-step'));
+const AddAgentsStep = lazy(() => import('@/pages/channels/inboxes/add-agents-step'));
+const InboxDoneStep = lazy(() => import('@/pages/channels/inboxes/done-step'));
+
+const Teams = lazy(() => import('@/pages/teams'));
+const CreateTeam = lazy(() => import('@/pages/teams/create-team'));
+const EditTeam = lazy(() => import('@/pages/teams/edit-team'));
+const TeamMembersPage = lazy(() => import('@/pages/teams/team-members'));
+const RcsBroadcast = lazy(() => import('@/pages/admin-settings/broadcast/rcs'));
+const CascadeCampaignsPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/campaigns-page'));
+const CascadeBuilderPage = lazy(() => import('@/pages/admin-settings/broadcast/cascade/builder-page'));
+const CSATSurveyPage = lazy(() => import('@/pages/survey/CSATSurveyPage').then(m => ({ default: m.CSATSurveyPage })));
 
 export const router = createBrowserRouter([
   {
@@ -470,6 +505,61 @@ export const router = createBrowserRouter([
           />
         ),
         id: 'messenger',
+      },
+      {
+        // Channels is free on every plan - no feature/permission guard.
+        path: 'channels',
+        id: 'channels',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Channels /> },
+          {
+            // Settings for an EXISTING inbox - a sibling of the wizard below,
+            // so it renders without the wizard's step rail.
+            path: 'inboxes/:inboxId/settings/:tab?',
+            id: 'channels-inbox-settings',
+            element: <InboxSettingsRoute />,
+          },
+          {
+            // Add Inbox wizard; the shell stays mounted so the in-progress
+            // draft survives moving between steps.
+            path: 'inboxes',
+            id: 'channels-inboxes',
+            element: <AddInboxWizardShell />,
+            children: [
+              { index: true, element: <Navigate to="new" replace /> },
+              { path: 'new', id: 'inboxes-new', element: <ChooseChannelStep /> },
+              { path: 'new/facebook', id: 'inboxes-new-facebook', element: <FacebookStep /> },
+              { path: 'new/instagram', id: 'inboxes-new-instagram', element: <InstagramStep /> },
+              { path: 'new/whatsapp', id: 'inboxes-new-whatsapp', element: <WhatsappProviderStep /> },
+              { path: 'new/whatsapp/cloud', id: 'inboxes-new-whatsapp-cloud', element: <WhatsappCloudStep /> },
+              { path: 'new/whatsapp/infobip', id: 'inboxes-new-whatsapp-infobip', element: <WhatsappInfobipStep /> },
+              { path: 'new/whatsapp/twilio', id: 'inboxes-new-whatsapp-twilio', element: <WhatsappTwilioStep /> },
+              { path: 'new/sms', id: 'inboxes-new-sms', element: <SmsProviderStep /> },
+              { path: 'new/sms/numbers', id: 'inboxes-new-sms-numbers', element: <SmsNumbersStep /> },
+              { path: 'new/sms/twilio', id: 'inboxes-new-sms-twilio', element: <SmsTwilioStep /> },
+              { path: 'new/telegram', id: 'inboxes-new-telegram', element: <TelegramStep /> },
+              { path: 'new/website', id: 'inboxes-new-website', element: <WebsiteStep /> },
+              { path: 'new/email/:provider?', id: 'inboxes-new-email', element: <EmailStep /> },
+              { path: 'new/agents', id: 'inboxes-new-agents', element: <AddAgentsStep /> },
+              // Catch-all for the rest; the static paths above are matched first.
+              { path: 'new/:channelType', id: 'inboxes-new-channel-type', element: <CreateInboxStep /> },
+              { path: ':inboxId/done', id: 'inboxes-done', element: <InboxDoneStep /> },
+            ],
+          },
+        ],
+      },
+      {
+        // Teams is inbox-api backed like Inboxes; free on every plan.
+        path: 'teams',
+        id: 'teams',
+        element: <AdminHubShell />,
+        children: [
+          { index: true, element: <Teams /> },
+          { path: 'new', id: 'teams-new', element: <CreateTeam /> },
+          { path: ':teamId/edit', id: 'teams-edit', element: <EditTeam /> },
+          { path: ':teamId/members', id: 'teams-members', element: <TeamMembersPage /> },
+        ],
       },
       {
         path: 'agent-chat',
@@ -1238,6 +1328,19 @@ export const router = createBrowserRouter([
             element: <ProtectedRoute element={<DirectoryRoles />} guard={{ adminOnly: true }} />,
           },
           {
+            /* Saved replies agents reuse. Came back from Captain on 30 Sep: the
+               screen was removed with AI Tools on 19 Sep but the feature is a
+               messaging one, not an AI one. */
+            path: 'canned-responses',
+            id: 'canned-responses',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'canned-responses/new',
+            id: 'canned-responses-new',
+            element: <ProtectedRoute element={<CannedResponsesPage />} guard={{ adminOnly: true }} />,
+          },
+          {
             /* The front door to the four screens that decide access, and the
                only one that says what order they go in. */
             path: 'access-control',
@@ -1732,6 +1835,20 @@ export const router = createBrowserRouter([
                 element: <ProtectedRoute element={<UserSettings />} guard={{ adminOnly: true }} />,
               },
               {
+                /* Moved here from /admin-settings/whatsapp-templates on 30 Sep so the
+                   template screens sit together, as they do on Captain. */
+                path: 'whatsapp',
+                element: (
+                  <ProtectedRoute
+                    element={<WhatsappTemplates />}
+                    guard={{
+                      feature: 'omni_channel.IS_SHOW',
+                      permission: 'omni_channel.action.view',
+                    }}
+                  />
+                ),
+              },
+              {
                 path: 'call-handling',
                 element: (
                   <ProtectedRoute
@@ -1743,6 +1860,36 @@ export const router = createBrowserRouter([
                   />
                 ),
               },
+            ],
+          },
+          {
+            path: 'broadcast',
+            children: [
+              {
+                // Old bookmarks; superseded by the broadcasting/* tabs below.
+                path: 'rcs',
+                element: <Navigate to="/admin-settings/broadcasting/send-sms?channel=rcs" replace />,
+              },
+              {
+                path: 'cascade',
+                children: [
+                  { index: true, element: <ProtectedRoute element={<CascadeCampaignsPage />} guard={{ adminOnly: true }} /> },
+                  { path: 'new', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                  { path: ':campaignId/edit', element: <ProtectedRoute element={<CascadeBuilderPage />} guard={{ adminOnly: true }} /> },
+                ],
+              },
+            ],
+          },
+          {
+            // Five routes on one RcsBroadcast shell; it reads its tab from the
+            // path so a refresh stays put.
+            path: 'broadcasting',
+            children: [
+              { path: 'send-sms', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'rcs-brands', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'templates', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'delivery', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
+              { path: 'schedule', element: <ProtectedRoute element={<RcsBroadcast />} guard={{ adminOnly: true }} /> },
             ],
           },
           {
@@ -2232,10 +2379,13 @@ export const router = createBrowserRouter([
       //     },
       //   ],
       // },
+      /* /running-campaign retired 21 Sep 2026: a second agent console nothing
+         linked to. A bookmark to it lands on the live path instead of a 404. */
       {
         path: 'running-campaign',
-        element: <AgentRunningCampign />,
+        element: <Navigate to="/my-campaigns" replace />,
       },
+
       {
         path: 'my-campaigns',
         element: <MyCampaignListStandalone />,
@@ -2286,6 +2436,12 @@ export const router = createBrowserRouter([
       </SocketEventsProvider>
     ),
     id: 'video-meet',
+  },
+  {
+    // Public CSAT response page - outside the app shell on purpose.
+    path: 'survey/responses/:conversationId',
+    element: <CSATSurveyPage />,
+    id: 'csat-survey',
   },
   {
     path: '*',

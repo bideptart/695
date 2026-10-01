@@ -1,19 +1,17 @@
 import { useState, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Phone, ArrowLeft, Clock, ChevronRight, Play, Pause, X,
+  Phone, ArrowLeft, Clock, ChevronRight, ChevronDown, Play, Pause, X,
   Headphones, FileText, PhoneCall, User, Bot, Plus, Trash2,
-  Inbox,
+  Inbox, ArrowRight, Loader2,
 } from 'lucide-react';
 import { getAIReceptionistList, getSessionList, getSessionChat, allNumbersList } from '@/services/api';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-
-
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import PhoneInput from 'react-phone-input-2';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -74,7 +72,8 @@ const AudioPlayer = ({ url }: { url: string }) => {
       <button
         type="button"
         onClick={toggle}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-transform active:scale-95 cursor-pointer shadow-md shadow-primary/20"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-white hover:bg-primary/90 transition-transform active:scale-95 cursor-pointer shadow-md shadow-primary/20"
+        style={{ color: '#ffffff' }}
       >
         {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5 ml-0.5" />}
       </button>
@@ -108,9 +107,7 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
           const json = await res.json();
           if (json?.data?.transcript) return json.data;
         }
-      } catch (_) {
-        /* the direct read is best-effort; the fallback below is the real answer */
-      }
+      } catch (_) {}
       const fallback = await getSessionChat({ agentId: call?.agent_id || call?.receptionist_id, sessionId: call?.id });
       return fallback?.data?.data;
     },
@@ -181,8 +178,8 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
                 <div
                   className={`flex size-6 shrink-0 items-center justify-center rounded-full ${
                     entry.role === 'assistant'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted-foreground text-background'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-muted text-foreground'
                   }`}
                 >
                   {entry.role === 'assistant' ? <Bot className="size-3.5" /> : <User className="size-3.5" />}
@@ -191,7 +188,7 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
                   className={`max-w-[82%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                     entry.role === 'assistant'
                       ? 'rounded-tl-sm bg-muted text-foreground border border-border'
-                      : 'rounded-tr-sm bg-primary text-foreground'
+                      : 'rounded-tr-sm bg-blue-600 text-white'
                   }`}
                 >
                   {entry.text}
@@ -225,9 +222,7 @@ const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
             return json.data;
           }
         }
-      } catch (_) {
-        /* the direct read is best-effort; the fallback below is the real answer */
-      }
+      } catch (_) {}
       const fallback = await getSessionList({ agentId: inboxId, channel: 'call', limit: 100 });
       return fallback?.data?.data?.sessions || fallback?.data?.data?.calls || fallback?.data?.calls || [];
     },
@@ -362,9 +357,10 @@ const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
                         onClick={() => setPanelCall(isOpen ? null : call)}
                         className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                           isOpen
-                            ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                            ? 'border-primary bg-primary text-white shadow-sm'
                             : 'border-border bg-muted/80 text-muted-foreground hover:border-border hover:text-foreground'
                         }`}
+                        style={isOpen ? { background: 'var(--accent, #2563eb)', color: '#ffffff' } : undefined}
                       >
                         <FileText className="size-3" />
                         Transcript
@@ -416,11 +412,14 @@ const ConnectPhoneModal = ({
   const [customNumber, setCustomNumber] = useState('');
   const [assistantId, setAssistantId] = useState('');
   const [label, setLabel] = useState('');
-  const [transferNumber, setTransferNumber] = useState('');
+  const [transferPhone, setTransferPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const activeNumber = selectedNumber === 'custom' ? customNumber.trim() : (selectedNumber || availableNumbers[0]?.did_number || '');
+  const activeCustomNumber = customNumber ? `+${customNumber.replace(/\D/g, '')}` : '';
+  const activeNumber = (selectedNumber === 'custom' || availableNumbers.length === 0) ? activeCustomNumber : (selectedNumber || availableNumbers[0]?.did_number || '');
+  const targetAssistant = assistantId || assistants[0]?.id;
+  const isFormValid = Boolean(activeNumber && targetAssistant);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -437,6 +436,8 @@ const ConnectPhoneModal = ({
     setIsSubmitting(true);
     setError('');
 
+    let finalTransferNumber = transferPhone ? `+${transferPhone.replace(/\D/g, '')}` : '';
+
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/voice/channels`, {
         method: 'POST',
@@ -445,12 +446,12 @@ const ConnectPhoneModal = ({
           phone_number: activeNumber,
           assistant_id: targetAssistant,
           label: label.trim() || `Voice (${activeNumber})`,
-          transfer_number: transferNumber.trim() || undefined,
+          transfer_number: finalTransferNumber || undefined,
         }),
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(captainErrorMessage(json, 'Failed to connect phone number'));
+        throw new Error(json?.detail || json?.message || 'Failed to connect phone number');
       }
       onSuccess();
       onClose();
@@ -463,7 +464,7 @@ const ConnectPhoneModal = ({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="w-full max-w-lg rounded-2xl bg-card border border-border p-6 text-foreground">
+      <DialogContent className="w-full max-w-lg rounded-2xl bg-card border border-border p-6 text-foreground shadow-2xl">
         <DialogTitle className="text-base font-semibold text-foreground">Connect Phone Number to Captain AI</DialogTitle>
         <p className="mt-1 text-xs text-muted-foreground">
           Incoming calls to this phone number will be answered by your chosen Captain Assistant with full access to Knowledge Base FAQs and enabled actions.
@@ -471,67 +472,91 @@ const ConnectPhoneModal = ({
 
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4">
           {error && (
-            <div className="rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 p-3 text-xs text-red-700 dark:text-red-300">
+            <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-3 text-xs text-red-600 dark:text-red-400">
               {error}
             </div>
           )}
 
           {/* Phone Number selection */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">Select Phone Number</Label>
+            <Label className="text-xs font-semibold text-foreground">Select Phone Number</Label>
             {availableNumbers.length > 0 ? (
-              <select
-                value={selectedNumber}
-                onChange={(e) => setSelectedNumber(e.target.value)}
-                className="min-h-10 rounded-xl border border-border bg-muted px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                {availableNumbers.map((num: any) => (
-                  <option key={num.uuid || num.did_number} value={num.did_number}>
-                    {num.did_number} {num.friendly_name ? `(${num.friendly_name})` : ''}
-                  </option>
-                ))}
-                <option value="custom">+ Enter another phone number...</option>
-              </select>
+              <div className="relative">
+                <select
+                  value={selectedNumber}
+                  onChange={(e) => setSelectedNumber(e.target.value)}
+                  className="h-11 w-full appearance-none rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 pl-3.5 pr-10 text-sm text-foreground shadow-xs outline-none hover:border-gray-400 dark:hover:border-gray-600 focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer transition-all"
+                >
+                  {availableNumbers.map((num: any) => (
+                    <option key={num.uuid || num.did_number} value={num.did_number} className="bg-white dark:bg-gray-800 text-foreground">
+                      {num.did_number} {num.friendly_name ? `(${num.friendly_name})` : ''}
+                    </option>
+                  ))}
+                  <option value="custom" className="bg-white dark:bg-gray-800 text-foreground">+ Enter another phone number...</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+              </div>
             ) : null}
 
             {(availableNumbers.length === 0 || selectedNumber === 'custom') && (
-              <Input
-                type="text"
-                placeholder="+1 (555) 000-0000"
-                value={customNumber}
-                onChange={(e) => setCustomNumber(e.target.value)}
-                className="mt-1 min-h-10 rounded-xl border-border bg-muted text-sm text-foreground"
-              />
+              <div className={availableNumbers.length > 0 ? 'mt-2' : ''}>
+                <PhoneInput
+                  country="us"
+                  value={customNumber}
+                  onChange={(val) => setCustomNumber(val)}
+                  containerClass="w-full captain-modal-phone-input"
+                  enableSearch={true}
+                  searchPlaceholder="Search countries..."
+                />
+              </div>
             )}
             <p className="text-[11px] text-muted-foreground">The phone number (DID) that customers will dial.</p>
           </div>
 
           {/* Line Label */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">Phone Line Name (Optional)</Label>
-            <Input
+            <Label className="text-xs font-semibold text-foreground">Phone Line Name (Optional)</Label>
+            <input
               type="text"
               placeholder="e.g. Main Support Line, Sales Hotline"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              className="min-h-10 rounded-xl border-border bg-muted text-sm text-foreground"
+              className="h-11 w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 px-3.5 text-sm text-foreground placeholder:text-muted-foreground shadow-xs outline-none hover:border-gray-400 dark:hover:border-gray-600 focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
 
           {/* Assign Captain Assistant */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">Assign Captain Assistant</Label>
-            <select
-              value={assistantId || (assistants[0]?.id || '')}
-              onChange={(e) => setAssistantId(e.target.value)}
-              className="min-h-10 rounded-xl border border-border bg-muted px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer"
-            >
-              {assistants.map((a: any) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
+            <Label className="text-xs font-semibold text-foreground">Assign Captain Assistant</Label>
+            {assistants.length > 0 ? (
+              <div className="relative">
+                <select
+                  value={assistantId || (assistants[0]?.id || '')}
+                  onChange={(e) => setAssistantId(e.target.value)}
+                  className="h-11 w-full appearance-none rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 pl-3.5 pr-10 text-sm text-foreground shadow-xs outline-none hover:border-gray-400 dark:hover:border-gray-600 focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer transition-all"
+                >
+                  {assistants.map((a: any) => (
+                    <option key={a.id} value={a.id} className="bg-white dark:bg-gray-800 text-foreground">
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+              </div>
+            ) : (
+              <div className="flex items-center justify-between rounded-xl border border-dashed border-border bg-muted/30 px-3.5 min-h-11">
+                <span className="text-sm text-muted-foreground">
+                  No assistants found.
+                </span>
+                <Link
+                  to="/admin-settings/captain/assistants"
+                  onClick={onClose}
+                  className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  Create one <ArrowRight className="size-3.5" />
+                </Link>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground">
               The assistant's system prompt, FAQs, and enabled actions will drive the call conversation.
             </p>
@@ -539,13 +564,14 @@ const ConnectPhoneModal = ({
 
           {/* Human Transfer destination */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">Human Transfer Number / Extension (Optional)</Label>
-            <Input
-              type="text"
-              placeholder="e.g. 101 or +15559990000"
-              value={transferNumber}
-              onChange={(e) => setTransferNumber(e.target.value)}
-              className="min-h-10 rounded-xl border-border bg-muted text-sm text-foreground"
+            <Label className="text-xs font-semibold text-foreground">Human Transfer Number (Optional)</Label>
+            <PhoneInput
+              country="us"
+              value={transferPhone}
+              onChange={(val) => setTransferPhone(val)}
+              containerClass="w-full captain-modal-phone-input"
+              enableSearch={true}
+              searchPlaceholder="Search countries..."
             />
             <p className="text-[11px] text-muted-foreground">
               When a caller asks to speak with a human, Captain will transfer the call here.
@@ -553,22 +579,32 @@ const ConnectPhoneModal = ({
           </div>
 
           {/* Actions */}
-          <div className="mt-2 flex items-center justify-end gap-2.5">
-            <Button
+          <div className="mt-3 flex items-center justify-end gap-3">
+            <button
               type="button"
-              variant="outline"
               onClick={onClose}
-              className="border-border text-muted-foreground hover:bg-muted"
+              className="h-10 px-4 rounded-xl border border-gray-300 dark:border-gray-700 text-foreground hover:bg-gray-100 dark:hover:bg-gray-800 font-medium text-sm cursor-pointer transition-colors"
             >
               Cancel
-            </Button>
-            <Button
+            </button>
+            <button
               type="submit"
-              disabled={isSubmitting}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-medium"
+              disabled={isSubmitting || !isFormValid}
+              className={`h-10 px-5 rounded-xl font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2 ${
+                isFormValid && !isSubmitting
+                  ? 'cursor-pointer active:scale-[0.98] text-white bg-blue-600 hover:bg-blue-500 shadow-blue-500/20'
+                  : 'cursor-not-allowed opacity-50 bg-primary/40 dark:bg-blue-600/30 text-white border border-primary/20 dark:border-blue-500/20 shadow-none'
+              }`}
             >
-              {isSubmitting ? 'Connecting...' : 'Connect Phone Line'}
-            </Button>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Connecting...</span>
+                </>
+              ) : (
+                <span>Connect Number</span>
+              )}
+            </button>
           </div>
         </form>
       </DialogContent>
@@ -582,6 +618,8 @@ const InboxListPage = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isConnectOpen, setIsConnectOpen] = useState(false);
+  const [pendingDeleteChannelId, setPendingDeleteChannelId] = useState<string | number | null>(null);
+  const [isDeletingChannel, setIsDeletingChannel] = useState(false);
 
   // Fetch Captain Assistants
   const { data: assistants = [] } = useQuery({
@@ -676,15 +714,18 @@ const InboxListPage = () => {
     return list;
   })();
 
-  const handleDeleteChannel = async (channelId: number | string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!window.confirm('Disconnect this phone line from Captain AI?')) return;
+  const handleDeleteChannel = async () => {
+    if (!pendingDeleteChannelId) return;
+    setIsDeletingChannel(true);
     try {
-      await captainFetch(`${CAPTAIN_API_BASE}/voice/channels/${channelId}`, { method: 'DELETE' });
+      await captainFetch(`${CAPTAIN_API_BASE}/voice/channels/${pendingDeleteChannelId}`, { method: 'DELETE' });
       refetchChannels();
       queryClient.invalidateQueries({ queryKey: ['captain-voice-channels'] });
     } catch {
       // non-critical
+    } finally {
+      setIsDeletingChannel(false);
+      setPendingDeleteChannelId(null);
     }
   };
 
@@ -702,14 +743,15 @@ const InboxListPage = () => {
           </div>
         </div>
 
-        <Button
+        <button
           type="button"
           onClick={() => setIsConnectOpen(true)}
-          className="flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 shadow-sm cursor-pointer"
+          className="btn primary cursor-pointer active:scale-[0.98]"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
         >
-          <Plus className="size-4" />
-          Connect Phone Number
-        </Button>
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Connect Phone Number</span>
+        </button>
       </div>
 
       {/* Voice channels list / cards */}
@@ -725,14 +767,15 @@ const InboxListPage = () => {
             <p className="text-xs text-muted-foreground max-w-sm">
               Connect a phone number to Captain AI so inbound callers can speak directly with your AI Assistant.
             </p>
-            <Button
+            <button
               type="button"
               onClick={() => setIsConnectOpen(true)}
-              className="mt-2 flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 cursor-pointer"
+              className="btn primary cursor-pointer active:scale-[0.98]"
+              style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
             >
-              <Plus className="size-3.5" />
-              Connect Phone Number
-            </Button>
+              <Plus className="size-3.5 stroke-[2.5]" />
+              <span>Connect Phone Number</span>
+            </button>
           </div>
         ) : (
           <div className="flex flex-wrap gap-4">
@@ -763,9 +806,9 @@ const InboxListPage = () => {
                       {item.channel_id ? (
                         <button
                           type="button"
-                          onClick={(e) => handleDeleteChannel(item.channel_id, e)}
+                          onClick={(e) => { e.stopPropagation(); setPendingDeleteChannelId(item.channel_id); }}
                           title="Disconnect Phone Line"
-                          className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 dark:hover:text-red-400 transition cursor-pointer"
+                          className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition cursor-pointer"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -802,6 +845,33 @@ const InboxListPage = () => {
           queryClient.invalidateQueries({ queryKey: ['captain-voice-channels'] });
         }}
       />
+
+      {/* Disconnect / Delete confirmation dialog */}
+      <Dialog open={!!pendingDeleteChannelId} onOpenChange={(open) => { if (!open) setPendingDeleteChannelId(null); }}>
+        <DialogContent className="w-full max-w-sm rounded-2xl p-6">
+          <DialogTitle className="text-base font-bold text-gray-950 dark:text-gray-100">
+            Disconnect Phone Line?
+          </DialogTitle>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+            This will remove the phone number from Captain AI. Inbound calls will no longer be handled by the assistant.
+          </p>
+          <div className="flex justify-end gap-2 pt-4">
+            <Button type="button" variant="outline" onClick={() => setPendingDeleteChannelId(null)} className="hover:text-gray-900 dark:hover:text-gray-100">
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeletingChannel}
+              onClick={handleDeleteChannel}
+              className="!text-white cursor-pointer active:scale-[0.98]"
+              style={{ color: '#ffffff' }}
+            >
+              {isDeletingChannel ? 'Disconnecting...' : 'Disconnect'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

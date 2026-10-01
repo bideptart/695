@@ -1,0 +1,24 @@
+# Reproduces the mcm-freeswitch container exactly as it runs today.
+# Every value below was read from `docker inspect mcm-freeswitch` on
+# 104.131.68.96, not chosen.
+services:
+  mcm-freeswitch:
+    build:
+      context: .
+    image: mcm-freeswitch:local
+    container_name: mcm-freeswitch
+    restart: unless-stopped
+    # Host networking, as the live container uses. SIP and RTP need the host's
+    # own addresses; Kamailio is on 5060 and FreeSWITCH profiles sit on 4066,
+    # 5066 and 5080, so nothing is published or mapped.
+    network_mode: host
+    volumes:
+      # The configuration lives on the HOST and is bind-mounted in. Editing
+      # FreeSWITCH config therefore needs no rebuild at all - see README.
+      - /etc/freeswitch:/etc/freeswitch
+      - /opt/call-recordings:/opt/call-recordings
+    healthcheck:
+      test: ["CMD", "fs_cli", "-x", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

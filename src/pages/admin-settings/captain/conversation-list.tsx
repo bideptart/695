@@ -5,9 +5,10 @@ import {
 } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { getInitials } from '@/lib/utils';
+import Loader from '@/components/custom/loader';
 import {
   Conversation, InboxOption, AssigneeTab, StatusFilter, SortOrder, ListMeta,
-  dualTimestamp, priorityMeta, isOnline,
+  dualTimestamp, priorityMeta, isOnline, lastMessagePreview, unreadLabel,
 } from './conversation-helpers';
 
 type Props = {
@@ -69,6 +70,15 @@ const Radio = ({
   </button>
 );
 
+const UnreadCount = ({ count }: { count: number }) => (
+  <span
+    className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums leading-none text-primary-foreground"
+    aria-hidden
+  >
+    {unreadLabel(count)}
+  </span>
+);
+
 const ConversationList = (props: Props) => {
   const {
     conversations, meta, isLoading, isAllScope, activeConversationId, onOpenConversation,
@@ -102,6 +112,9 @@ const ConversationList = (props: Props) => {
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
         <div className="flex items-center gap-2">
+          {/* No unread total here. The count belongs on the row whose chat is
+              waiting — a number on the title says only "something, somewhere",
+              which is the one thing the badge cannot act on. */}
           <h2 className="text-sm font-bold text-foreground">Conversations</h2>
           <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
             {STATUS_LABEL[statusFilter]}
@@ -216,24 +229,33 @@ const ConversationList = (props: Props) => {
       {/* Cards */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="px-4 py-6 text-center text-xs text-muted-foreground">Loading...</div>
+          <div className="px-4 py-6 flex w-full items-center justify-center"><Loader variant="blue" size="xs" /></div>
         ) : visible.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-muted-foreground">No conversations here.</div>
         ) : (
           visible.map((c) => {
             const name = c.visitor_name || 'Visitor';
             const active = activeConversationId === c.id;
+            const unread = active ? 0 : (c.unread_count || 0);
+            const waiting = unread > 0;
             const handoff = /connecting you to a human|human agent/i.test(c.last_message || '');
+            const preview = lastMessagePreview(c);
             return (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => onOpenConversation(c.id)}
-                className={`flex w-full items-start gap-3 border-b border-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 dark:border-gray-700/60 dark:hover:bg-gray-700/50 ${
-                  active ? 'bg-primary/5' : ''
+                aria-current={active ? 'true' : undefined}
+                aria-label={
+                  waiting
+                    ? `${name}, ${unread} unread, ${preview}`
+                    : `${name}, ${preview}`
+                }
+                className={`flex w-full items-start gap-3 border-b border-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 dark:border-gray-700/60 dark:hover:bg-gray-700/50 cursor-pointer ${
+                  active ? 'bg-primary/10 dark:bg-blue-600/20 border-l-2 border-l-primary dark:border-l-blue-400' : ''
                 }`}
               >
-                <div className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                <div className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary dark:text-blue-400">
                   {getInitials(name) || <UserRound className="size-4" />}
                   {isOnline(c.last_message_at) && (
                     <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-green-500" />
@@ -245,7 +267,11 @@ const ConversationList = (props: Props) => {
                       <Globe className="size-3 shrink-0" />
                       {isAllScope && c.inbox_name ? c.inbox_name : 'Website'}
                     </span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                    <span
+                      className={`shrink-0 text-[10px] tabular-nums ${
+                        waiting ? 'font-semibold text-primary' : 'text-muted-foreground'
+                      }`}
+                    >
                       {dualTimestamp(c.created_at, c.last_message_at)}
                     </span>
                   </div>
@@ -257,42 +283,59 @@ const ConversationList = (props: Props) => {
                           title={`${priorityMeta(c.priority ?? null)!.label} priority`}
                         />
                       )}
-                      <span className="truncate text-[13px] font-semibold text-foreground">{name}</span>
+                      <span
+                        className={`truncate text-[13px] ${
+                          waiting
+                            ? 'font-semibold text-gray-950 dark:text-white'
+                            : 'font-medium text-gray-900 dark:text-gray-100'
+                        }`}
+                      >
+                        {name}
+                      </span>
                     </span>
                     {c.owner === 'human' ? (
                       <UserCheck className="size-3.5 shrink-0 text-amber-500" />
                     ) : (
-                      <Bot className="size-3.5 shrink-0 text-primary" />
+                      <Bot className="size-3.5 shrink-0 text-primary dark:text-blue-400" />
                     )}
                   </div>
-                  <div className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
-                    {handoff && <CornerDownRight className="mt-0.5 size-3 shrink-0" />}
-                    <p className="line-clamp-1">{c.last_message || 'No messages yet'}</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    {handoff && <CornerDownRight className="size-3 shrink-0 text-muted-foreground" />}
+                    <p
+                      className={`min-w-0 flex-1 truncate text-xs ${
+                        waiting
+                          ? 'font-medium text-gray-700 dark:text-gray-200'
+                          : 'text-muted-foreground'
+                      }`}
+                    >
+                      {preview}
+                    </p>
+                    {waiting && <UnreadCount count={unread} />}
                   </div>
                   {(c.status !== 'open' || c.assigned_agent_name || (c.labels?.length ?? 0) > 0) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1">
                       {c.status === 'resolved' && (
-                        <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600">
+                        <span className="rounded-full border border-green-500/20 bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400">
                           Resolved
                         </span>
                       )}
                       {c.status === 'pending' && (
-                        <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600">
+                        <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
                           Pending
                         </span>
                       )}
                       {c.status === 'snoozed' && (
-                        <span className="rounded-full bg-slate-500/10 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-muted-foreground">
+                        <span className="rounded-full border border-slate-500/20 bg-slate-500/10 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
                           Snoozed
                         </span>
                       )}
                       {c.assigned_agent_name && (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary dark:text-blue-400">
                           {c.assigned_agent_name}
                         </span>
                       )}
                       {(c.labels ?? []).map((l) => (
-                        <span key={l} className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        <span key={l} className="rounded-full border border-gray-200 dark:border-gray-600 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 text-[10px] font-medium text-gray-700 dark:text-gray-300">
                           {l}
                         </span>
                       ))}

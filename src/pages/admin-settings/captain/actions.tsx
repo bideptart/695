@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Play, Wrench, Search, Plug, Zap, MessageSquare, ChevronLeft, ChevronRight, ChevronDown, Users, ClipboardList, MousePointerClick, Bot, Paperclip, Mic, Volume2, ThumbsUp, ThumbsDown, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { composioAssistantToolUrl } from './composio-tool-api';
+import Loader from '@/components/custom/loader';
 
 
 type Param = { name: string; type: string; description: string; required: boolean };
@@ -28,6 +31,8 @@ type Tool = {
   kind: 'http' | 'composio' | 'lead' | 'form' | 'button' | 'widget' | 'api_widget';
   composio_tool_slug: string | null;
   composio_connection_id: string | null;
+  assistant_tool_id?: number | null;
+  app_slug?: string | null;
 };
 
 type Toolkit = { slug: string; name: string; description: string; logo: string | null; tools_count: number; categories: string[]; auth_schemes?: string[] };
@@ -41,6 +46,10 @@ const fieldClass =
 const CaptainActions = () => {
   const navigate = useNavigate();
   const { assistants, selectedId, selectAssistant, isLoading: isLoadingAssistants } = useSelectedAssistant();
+  // Async callbacks (seed polling) outlive the render that started them; they
+  // read the current selection from here rather than their stale closure.
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const [mainTab, setMainTab] = useState<'my-actions' | 'create-action'>('my-actions');
   const [actionsSearch, setActionsSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -56,6 +65,13 @@ const CaptainActions = () => {
   // tool-calling loop as manual HTTP Actions.
   const [connections, setConnections] = useState<Connection[]>([]);
   const [isLoadingConnections, setIsLoadingConnections] = useState(true);
+  // Per-app enable/disable for this assistant — the same on/off switch the
+  // Assistants > Customer tools screen already has for connected apps
+  // (PUT /assistants/{id}/composio-access, backed by config.disabled_composio_apps
+  // and already respected everywhere tools are built, see tool_registry.py).
+  // Absent from this map means allowed (not yet toggled off), matching the
+  // backend's own default when a slug isn't in disabled_composio_apps.
+  const [composioAccess, setComposioAccess] = useState<Record<string, boolean>>({});
   const [toolkitSearch, setToolkitSearch] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursorHistory, setCursorHistory] = useState<string[]>(['']);
@@ -148,12 +164,52 @@ const CaptainActions = () => {
     }
   };
 
+  const fetchComposioAccess = async (assistantId: string) => {
+    try {
+      const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${assistantId}/composio-access`);
+      const json = await res.json();
+      const rows: { toolkit_slug: string; allowed: boolean }[] = json.data || [];
+      setComposioAccess(Object.fromEntries(rows.map((r) => [r.toolkit_slug, r.allowed])));
+    } catch {
+      setComposioAccess({});
+    }
+  };
+
+  const isComposioAppAllowed = (toolkitSlug: string) => composioAccess[toolkitSlug] !== false;
+
+  const handleToggleComposioAccess = async (toolkitSlug: string, allowed: boolean) => {
+    if (!selectedId) return;
+    setComposioAccess((prev) => ({ ...prev, [toolkitSlug]: allowed }));
+    try {
+      const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${selectedId}/composio-access`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toolkit_slug: toolkitSlug, allowed }),
+      });
+      if (!res.ok) throw new Error('Failed to update action');
+    } catch (err: any) {
+      setComposioAccess((prev) => ({ ...prev, [toolkitSlug]: !allowed }));
+      setError(err?.message || 'Failed to update action');
+    }
+  };
+
   const searchToolkits = async (q: string, category = categoryFilter, cursor = '') => {
     const reqId = ++searchReqId.current;
+    // "Custom Tools" isn't a real Composio category — it's the 4 built-in cards
+    // (custom action/lead/form/buttons) rendered separately above the grid, so
+    // there's nothing to fetch from the toolkits API for it.
+    if (category === 'custom') {
+      setIsLoadingToolkits(false);
+      setToolkits([]);
+      setNextCursor(null);
+      setTotalItems(0);
+      setTotalPages(0);
+      return;
+    }
     setIsLoadingToolkits(true);
     try {
       const params = new URLSearchParams({ limit: '24' });
-      if (q.trim()) params.set('search', q.trim());
+      if (q.trim() && q.trim().length >= 3) params.set('search', q.trim());
       if (category && category !== 'all') params.set('category', category);
       if (cursor) params.set('cursor', cursor);
 
@@ -168,9 +224,42 @@ const CaptainActions = () => {
       if (reqId !== searchReqId.current) return;
       setToolkits([]);
     } finally {
-      setIsLoadingToolkits(false);
+      if (reqId === searchReqId.current) {
+        setIsLoadingToolkits(false);
+      }
     }
   };
+
+  const handleToolkitSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const q = e.target.value;
+    setToolkitSearch(q);
+    setCursorHistory(['']);
+    setPageIndex(0);
+
+    if (searchDebounce.current) {
+      clearTimeout(searchDebounce.current);
+      searchDebounce.current = null;
+    }
+
+    const trimmed = q.trim();
+    if (trimmed.length === 0) {
+      searchDebounce.current = setTimeout(() => {
+        searchToolkits('', categoryFilter, '');
+      }, 150);
+    } else if (trimmed.length >= 3) {
+      searchDebounce.current = setTimeout(() => {
+        searchToolkits(trimmed, categoryFilter, '');
+      }, 350);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounce.current) {
+        clearTimeout(searchDebounce.current);
+      }
+    };
+  }, []);
 
   const fetchCategories = async () => {
     try {
@@ -218,7 +307,13 @@ const CaptainActions = () => {
         const seeded = (json.data || []).some((t: any) => t.slug?.startsWith(prefix));
         if (seeded) {
           setSeedingApps((prev) => { const n = new Set(prev); n.delete(appSlug); return n; });
-          setTools(json.data || []);
+          // The user may have switched assistants while this was polling;
+          // only the assistant on screen may write the list.
+          if (selectedIdRef.current === assistantId) {
+            ++toolsReqId.current;
+            setTools(json.data || []);
+            setIsLoading(false);
+          }
           return;
         }
       } catch { /* ignore */ }
@@ -308,7 +403,7 @@ const CaptainActions = () => {
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to start connection'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to start connection');
 
       const redirectUrl = json?.data?.redirect_url || json?.redirect_url;
       if (!redirectUrl) throw new Error('No connection URL returned from service');
@@ -374,11 +469,8 @@ const CaptainActions = () => {
         fetchTools(selectedId);
       }
       setDisconnectTarget(null);
-    } catch (err: any) {
-      /* Silently swallowing this left the dialog just sitting there with no
-         sign anything went wrong - a failed disconnect looked identical to
-         one still in progress. */
-      setError(err?.message || 'Failed to disconnect this app. Please try again.');
+    } catch {
+      // ignore
     } finally {
       setIsDisconnecting(false);
     }
@@ -400,25 +492,37 @@ const CaptainActions = () => {
     fetchCategories();
   }, [mainTab]);
 
-  useEffect(() => {
-    if (!isPageReady) return;
-    if (selectedId) fetchConnections(selectedId);
-  }, [selectedId]);
+  // Switching assistants quickly can leave an older request still in flight;
+  // only the latest one may write to the list.
+  const toolsReqId = useRef(0);
 
   const fetchTools = async (assistantId: string) => {
+    const reqId = ++toolsReqId.current;
     setIsLoading(true);
     setError('');
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/custom-tools?assistant_id=${assistantId}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load actions'));
+      if (reqId !== toolsReqId.current) return;
+      if (!res.ok) throw new Error(json?.message || 'Failed to load actions');
       setTools(json.data || []);
     } catch (err: any) {
+      if (reqId !== toolsReqId.current) return;
+      setTools([]);
       setError(err?.message || 'Failed to load actions');
     } finally {
-      setIsLoading(false);
+      if (reqId === toolsReqId.current) setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!isPageReady) return;
+    if (selectedId) {
+      fetchTools(selectedId);
+      fetchConnections(selectedId);
+      fetchComposioAccess(selectedId);
+    }
+  }, [selectedId]);
 
   useEffect(() => {
     if (!isLoadingAssistants && !isPageReady) {
@@ -426,6 +530,7 @@ const CaptainActions = () => {
         Promise.all([
           fetchTools(selectedId),
           fetchConnections(selectedId),
+          fetchComposioAccess(selectedId),
           searchToolkits('', 'all', ''),
           fetchCategories(),
         ]).finally(() => setIsPageReady(true));
@@ -440,14 +545,9 @@ const CaptainActions = () => {
   // connected app card above) — this list is just the manual/custom HTTP
   // actions, which don't belong to any app.
   // A library widget (`kind: 'widget'`, no assistant_id) belongs on the standalone
-  // Widgets page, not here — Chatwoot's own Actions list has no kind-based filter
-  // at all; it hides library widgets purely by scoping its tools query to the
-  // current assistant, which a library widget never matches. Our `/custom-tools`
-  // list deliberately widens that query to also include assistant-less rows (the
-  // "Use widget from library" picker reuses this same endpoint), so the
-  // equivalent filter here has to be assistant-scoped too — excluding only a
-  // *library* widget, never a real "Show widget" action (kind: 'widget' WITH an
-  // assistant_id), which belongs in this list exactly like any other action.
+  // Widgets page, not here. The list still includes those rows so the picker can
+  // see them; this filter drops only that case. A real "Show widget" action
+  // (kind: 'widget' with an assistant_id) stays, like any other action.
   const filteredTools = useMemo(() => {
     const q = actionsSearch.trim().toLowerCase();
     const manual = tools.filter((t) => t.kind !== 'composio' && !(t.kind === 'widget' && !t.assistant_id));
@@ -461,10 +561,22 @@ const CaptainActions = () => {
     return connections.filter((c) => c.toolkit_name.toLowerCase().includes(q));
   }, [connections, actionsSearch]);
 
+  // `toolkits` is already scoped to `categoryFilter` server-side (searchToolkits
+  // sends it as the `category` query param) — a client-side re-filter here used to
+  // compare tk.categories (Composio's display names, e.g. "CRM") against
+  // categoryFilter (the API's lowercase filter keys, e.g. "crm"), which never
+  // matched, so picking any specific category silently emptied the results. The
+  // text search below is a separate, unrelated narrowing (instant client-side
+  // feedback ahead of the 300ms debounced server search) and has no such mismatch.
   const visibleToolkits = useMemo(() => {
-    if (categoryFilter === 'all') return toolkits;
-    return toolkits.filter((tk) => tk.categories.includes(categoryFilter));
-  }, [toolkits, categoryFilter]);
+    const q = toolkitSearch.trim().toLowerCase();
+    if (!q) return toolkits;
+    return toolkits.filter((tk) =>
+      (tk.name || '').toLowerCase().includes(q) ||
+      (tk.description || '').toLowerCase().includes(q) ||
+      (tk.slug || '').toLowerCase().includes(q)
+    );
+  }, [toolkits, toolkitSearch]);
 
   const totalUsedSlots = connections.length + tools.filter((t) => t.kind !== 'composio').length;
   const isSlotLimitReached = totalUsedSlots >= 25;
@@ -475,20 +587,48 @@ const CaptainActions = () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
-      await captainFetch(`${CAPTAIN_API_BASE}/custom-tools/${deleteTarget.id}`, { method: 'DELETE' });
+      const composioUrl = composioAssistantToolUrl(deleteTarget);
+      if (deleteTarget.kind === 'composio' && !composioUrl) {
+        setError('This connected action is missing its link id');
+        return;
+      }
+      const res = await captainFetch(composioUrl || `${CAPTAIN_API_BASE}/custom-tools/${deleteTarget.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        setError('Failed to delete action');
+        return;
+      }
       setTools((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       setDeleteTarget(null);
-    } catch (err: any) {
-      /* The row is only removed above once the DELETE call has actually
-         succeeded, so a failure here already leaves the list correct - what
-         was missing was telling the admin it failed at all. */
-      setError(err?.message || 'Failed to delete this action. Please try again.');
+    } catch {
+      // silently ignore — item is removed from UI optimistically
     } finally {
       setIsDeleting(false);
     }
   };
 
+  const handleToggleEnabled = async (tool: Tool, enabled: boolean) => {
+    const composioUrl = composioAssistantToolUrl(tool);
+    if (tool.kind === 'composio' && !composioUrl) {
+      setError('This connected action is missing its link id');
+      return;
+    }
+    try {
+      const res = await captainFetch(composioUrl || `${CAPTAIN_API_BASE}/custom-tools/${tool.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) throw new Error('Failed to update action');
+      setTools((prev) =>
+        prev.map((t) => (t.id === tool.id ? { ...t, enabled } : t))
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update action');
+    }
+  };
+
   const openEditTool = (t: Tool) => {
+    if (t.kind === 'composio') return;
     const targetId = t.assistant_id || selectedId || (assistants.length ? assistants[0].id : '');
     const kindParam = (!t.kind || (t.kind as string) === 'custom') ? 'http' : t.kind;
     navigate(`/admin-settings/captain/tools/edit?id=${t.id}&kind=${kindParam}&assistantId=${targetId}&from=actions`);
@@ -499,8 +639,7 @@ const CaptainActions = () => {
   if (isInitializing) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-4">
-        <div className="size-10 animate-spin rounded-full border-4 border-gray-200 border-t-primary dark:border-gray-700 dark:border-t-primary" />
-        <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Loading...</p>
+        <Loader variant="blue" size="lg" />
       </div>
     );
   }
@@ -579,9 +718,16 @@ const CaptainActions = () => {
                 {actionsSearch ? 'Try a different search query or filter.' : 'Connect an app or create a custom action to get started.'}
               </p>
               {!actionsSearch && (
-                <Button type="button" variant="primary" onClick={() => setMainTab('create-action')} disabled={!selectedId}>
-                  Create action
-                </Button>
+                <button
+                  type="button"
+                  onClick={() => setMainTab('create-action')}
+                  disabled={!selectedId}
+                  className="btn primary cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+                >
+                  <Plus className="size-4 stroke-[2.5]" />
+                  <span>Create action</span>
+                </button>
               )}
             </div>
           ) : (
@@ -614,17 +760,26 @@ const CaptainActions = () => {
                           </div>
                         </div>
 
-                        <span
-                          className={`inline-flex items-center gap-1.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shadow-2xs ${conn.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50'
-                            : conn.status === 'RECONNECT_NEEDED'
-                              ? 'bg-amber-50 text-amber-600 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/50'
-                              : 'bg-red-50 text-red-600 border border-red-200/60 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800/50'
-                            }`}
-                        >
-                          <span className={`size-1.5 rounded-full ${conn.status === 'ACTIVE' ? 'bg-emerald-500' : conn.status === 'RECONNECT_NEEDED' ? 'bg-amber-500 animate-pulse' : 'bg-red-500'}`} />
-                          {conn.status === 'ACTIVE' ? 'Connected' : conn.status === 'RECONNECT_NEEDED' ? 'Reconnect needed' : conn.status}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          {conn.status === 'ACTIVE' && (
+                            <Switch
+                              checked={isComposioAppAllowed(conn.toolkit_slug)}
+                              onCheckedChange={(checked) => handleToggleComposioAccess(conn.toolkit_slug, checked === true)}
+                              title={isComposioAppAllowed(conn.toolkit_slug) ? `Disable ${conn.toolkit_name}` : `Enable ${conn.toolkit_name}`}
+                            />
+                          )}
+                          <span
+                            className={`inline-flex items-center gap-1.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shadow-2xs ${conn.status === 'ACTIVE'
+                              ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50'
+                              : conn.status === 'RECONNECT_NEEDED'
+                                ? 'bg-amber-50 text-amber-600 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/50'
+                                : 'bg-red-50 text-red-600 border border-red-200/60 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800/50'
+                              }`}
+                          >
+                            <span className={`size-1.5 rounded-full ${conn.status === 'ACTIVE' ? 'bg-emerald-500' : conn.status === 'RECONNECT_NEEDED' ? 'bg-amber-500 animate-pulse' : 'bg-red-500'}`} />
+                            {conn.status === 'ACTIVE' ? 'Connected' : conn.status === 'RECONNECT_NEEDED' ? 'Reconnect needed' : conn.status}
+                          </span>
+                        </div>
                       </div>
 
                       <p className="line-clamp-2 text-xs text-gray-500 dark:text-neutral-400 leading-relaxed mb-3">
@@ -694,15 +849,21 @@ const CaptainActions = () => {
                         </div>
                       </div>
 
-                      <span
-                        className={`inline-flex items-center gap-1.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shadow-2xs ${t.enabled !== false
-                          ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50'
-                          : 'bg-neutral-100 text-neutral-500 border border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700'
-                          }`}
-                      >
-                        <span className={`size-1.5 rounded-full ${t.enabled !== false ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
-                        {t.enabled !== false ? 'Connected' : 'Disabled'}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <Switch
+                          checked={t.enabled !== false}
+                          onCheckedChange={(checked) => handleToggleEnabled(t, checked)}
+                        />
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shadow-2xs ${t.enabled !== false
+                            ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50'
+                            : 'bg-neutral-100 text-neutral-500 border border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700'
+                            }`}
+                        >
+                          <span className={`size-1.5 rounded-full ${t.enabled !== false ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
+                          {t.enabled !== false ? 'Connected' : 'Disabled'}
+                        </span>
+                      </div>
                     </div>
 
                     <p className="line-clamp-2 text-xs text-gray-500 dark:text-neutral-400 leading-relaxed mb-3">
@@ -710,6 +871,7 @@ const CaptainActions = () => {
                     </p>
 
                     <div className="mt-auto pt-2 border-t border-gray-100 dark:border-neutral-800/80 flex items-center justify-between gap-2">
+                      {t.kind !== 'composio' && (
                       <Button
                         type="button"
                         variant="primary"
@@ -723,6 +885,7 @@ const CaptainActions = () => {
                         <Play className="size-3 fill-current" />
                         Open playground
                       </Button>
+                      )}
 
                       <button
                         type="button"
@@ -743,13 +906,7 @@ const CaptainActions = () => {
         </>
       )}
 
-      {mainTab === 'create-action' && isLoadingToolkits && (
-        <div className="flex h-64 w-full flex-col items-center justify-center gap-4">
-          <div className="size-10 animate-spin rounded-full border-4 border-gray-200 border-t-primary dark:border-gray-700 dark:border-t-primary" />
-          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Loading apps...</p>
-        </div>
-      )}
-      {mainTab === 'create-action' && !isLoadingToolkits && (
+      {mainTab === 'create-action' && (
         <>
           {isSlotLimitReached && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300">
@@ -763,29 +920,33 @@ const CaptainActions = () => {
               <Input
                 type="text"
                 value={toolkitSearch}
-                onChange={(e) => {
-                  const q = e.target.value;
-                  setToolkitSearch(q);
-                  setCursorHistory(['']);
-                  setPageIndex(0);
-                  if (searchDebounce.current) clearTimeout(searchDebounce.current);
-                  searchDebounce.current = setTimeout(() => searchToolkits(q, categoryFilter, ''), 300);
-                }}
+                onChange={handleToolkitSearchChange}
                 placeholder="Search apps — Gmail, Slack, GitHub, Notion..."
-                className="pl-9"
+                className="pl-9 pr-9"
               />
+              {isLoadingToolkits && (
+                <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
+                  <RefreshCw className="size-4 animate-spin text-gray-400 dark:text-gray-500" />
+                </div>
+              )}
             </div>
             <select
               value={categoryFilter}
               onChange={(e) => {
-                setCategoryFilter(e.target.value);
+                const newCat = e.target.value;
+                setCategoryFilter(newCat);
                 setCursorHistory(['']);
                 setPageIndex(0);
-                searchToolkits(toolkitSearch, e.target.value, '');
+                if (searchDebounce.current) {
+                  clearTimeout(searchDebounce.current);
+                  searchDebounce.current = null;
+                }
+                searchToolkits(toolkitSearch.trim().length >= 3 ? toolkitSearch.trim() : '', newCat, '');
               }}
               className={`${fieldClass} w-48`}
             >
               <option value="all">All categories</option>
+              <option value="custom">Custom Tools</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
@@ -794,6 +955,8 @@ const CaptainActions = () => {
 
           <h3 className="text-sm font-bold text-gray-950 dark:text-gray-100">Browse apps to connect</h3>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {(categoryFilter === 'all' || categoryFilter === 'custom') && (
+            <>
             <div
               onClick={() => {
                 if (isSlotLimitReached) {
@@ -937,11 +1100,48 @@ const CaptainActions = () => {
                 </Button>
               </div>
             </div>
+            </>
+            )}
 
-            {isLoadingToolkits ? (
-              <div className="col-span-full flex h-16 items-center justify-center gap-2">
-                <div className="size-5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300" />
-                <span className="text-sm text-gray-500 dark:text-gray-400">Loading apps...</span>
+            {isLoadingToolkits && toolkits.length === 0 ? (
+              Array.from({ length: 8 }).map((_, i) => (
+                <div
+                  key={`skeleton-${i}`}
+                  className="flex flex-col gap-2 rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900/80 animate-pulse"
+                >
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="size-7 rounded-lg bg-gray-200 dark:bg-neutral-800 shrink-0" />
+                      <div className="h-4 w-24 rounded bg-gray-200 dark:bg-neutral-800" />
+                    </div>
+                  </div>
+                  <div className="h-3 w-full rounded bg-gray-100 dark:bg-neutral-800/60 mb-1" />
+                  <div className="h-3 w-3/4 rounded bg-gray-100 dark:bg-neutral-800/60 mb-3" />
+                  <div className="mt-auto pt-2 border-t border-gray-100 dark:border-neutral-800/80">
+                    <div className="h-8 w-full rounded-xl bg-gray-100 dark:bg-neutral-800/60" />
+                  </div>
+                </div>
+              ))
+            ) : visibleToolkits.length === 0 && categoryFilter !== 'custom' ? (
+              <div className="col-span-full flex flex-col items-center justify-center py-12 text-center">
+                <Search className="size-8 text-gray-300 dark:text-neutral-600 mb-2" />
+                <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
+                  {toolkitSearch.trim() ? `No apps found matching "${toolkitSearch.trim()}"` : 'No apps available in this category'}
+                </p>
+                {toolkitSearch.trim() && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3 text-xs"
+                    onClick={() => {
+                      setToolkitSearch('');
+                      searchToolkits('', categoryFilter, '');
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                )}
               </div>
             ) : (
               visibleToolkits.map((tk) => {
@@ -955,7 +1155,9 @@ const CaptainActions = () => {
                         navigate(`/admin-settings/captain/actions/toolkit/${conn.toolkit_slug}?assistantId=${selectedId}`);
                       }
                     }}
-                    className={`flex flex-col gap-2 rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900/80 transition-all ${conn?.status === 'ACTIVE' ? 'cursor-pointer hover:border-blue-500/50 dark:hover:border-blue-500/50 hover:shadow-md' : ''
+                    className={`flex flex-col gap-2 rounded-2xl border border-gray-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900/80 transition-all ${
+                      isLoadingToolkits ? 'opacity-60 pointer-events-none' : ''
+                    } ${conn?.status === 'ACTIVE' ? 'cursor-pointer hover:border-blue-500/50 dark:hover:border-blue-500/50 hover:shadow-md' : ''
                       }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">

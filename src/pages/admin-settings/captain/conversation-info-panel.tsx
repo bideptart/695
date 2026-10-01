@@ -15,7 +15,6 @@ type Props = {
   onSetLabels: (labels: string[]) => void;
   onToggleResolved: () => void;
   onClose: () => void;
-  assist?: React.ReactNode;
 };
 
 const Section = ({
@@ -38,10 +37,10 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 const selectClass =
-  'h-8 w-full rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-foreground outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700';
+  'h-8 w-full rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-gray-900 outline-none focus:border-primary dark:focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
 
 const ConversationInfoPanel = (props: Props) => {
-  const { conversation: c, isAllScope, agents, onAssignAgent, onAssignToMe, onSetPriority, onSetLabels, onToggleResolved, onClose, assist } = props;
+  const { conversation: c, isAllScope, agents, onAssignAgent, onAssignToMe, onSetPriority, onSetLabels, onToggleResolved, onClose } = props;
   const [labelDraft, setLabelDraft] = useState('');
 
   if (!c) {
@@ -67,26 +66,24 @@ const ConversationInfoPanel = (props: Props) => {
     <div className="hidden w-[19rem] shrink-0 flex-col overflow-y-auto border-l border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 lg:flex">
       <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
         <span className="text-xs font-semibold text-foreground">Contact</span>
-        <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-accent">
+        <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
           <X className="size-3.5" />
         </button>
       </div>
 
-      {assist && <Section title="Copilot">{assist}</Section>}
-
       <div className="border-b border-gray-200 px-4 py-5 text-center dark:border-gray-700">
-        <div className="relative mx-auto flex size-14 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+        <div className="relative mx-auto flex size-14 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary dark:text-blue-400">
           {getInitials(c.visitor_name || 'Visitor') || <UserRound className="size-6" />}
           {isOnline(c.last_message_at) && (
             <span className="absolute bottom-0.5 right-0.5 size-3 rounded-full border-2 border-card bg-green-500" />
           )}
         </div>
-        <h3 className="mt-2 text-sm font-semibold text-foreground">{c.visitor_name || 'Anonymous Visitor'}</h3>
+        <h3 className="mt-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{c.visitor_name || 'Anonymous Visitor'}</h3>
         {isOnline(c.last_message_at) && (
           <span className="text-[11px] font-medium text-green-500">Online</span>
         )}
         {c.page_url && hostnameOf(c.page_url) && (
-          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary/10 dark:bg-blue-500/15 px-2.5 py-0.5 text-[10px] font-medium text-primary dark:text-blue-300">
             <Globe className="size-3" />
             {hostnameOf(c.page_url)}
           </span>
@@ -99,7 +96,7 @@ const ConversationInfoPanel = (props: Props) => {
           ].map(({ icon: Icon, val }, i) => (
             <div key={i} className="flex items-center gap-2">
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className={`text-xs ${val ? 'text-foreground' : 'italic text-muted-foreground'}`}>
+              <span className={`text-xs ${val ? 'text-gray-900 dark:text-gray-100' : 'italic text-muted-foreground'}`}>
                 {val || 'Not available'}
               </span>
             </div>
@@ -127,7 +124,7 @@ const ConversationInfoPanel = (props: Props) => {
               )}
             </select>
             {!c.assigned_agent_uuid && (
-              <button type="button" onClick={onAssignToMe} className="whitespace-nowrap text-[11px] font-semibold text-primary hover:underline">
+              <button type="button" onClick={onAssignToMe} className="whitespace-nowrap text-[11px] font-semibold text-primary dark:text-blue-400 hover:underline cursor-pointer">
                 Me
               </button>
             )}
@@ -156,9 +153,9 @@ const ConversationInfoPanel = (props: Props) => {
         <Field label="Conversation Labels">
           <div className="flex flex-wrap gap-1">
             {labels.map((l) => (
-              <span key={l} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <span key={l} className="inline-flex items-center gap-1 rounded-full border border-gray-200 dark:border-gray-600 bg-gray-100 dark:bg-gray-700/80 px-2 py-0.5 text-[10px] font-medium text-gray-700 dark:text-gray-300">
                 {l}
-                <button type="button" onClick={() => removeLabel(l)} className="hover:text-foreground">
+                <button type="button" onClick={() => removeLabel(l)} className="hover:text-foreground cursor-pointer">
                   <X className="size-2.5" />
                 </button>
               </span>
@@ -176,7 +173,7 @@ const ConversationInfoPanel = (props: Props) => {
               type="button"
               onClick={addLabel}
               disabled={!labelDraft.trim()}
-              className="rounded-md border border-border p-1 text-muted-foreground hover:bg-accent disabled:opacity-40"
+              className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 p-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <Plus className="size-3.5" />
             </button>
@@ -188,14 +185,14 @@ const ConversationInfoPanel = (props: Props) => {
             {c.owner === 'human' ? (
               <><UserCheck className="size-3 text-amber-500" /> Human agent</>
             ) : (
-              <><Bot className="size-3 text-primary" /> AI</>
+              <><Bot className="size-3 text-primary dark:text-blue-400" /> AI</>
             )}
           </span>
         </Field>
         <Field label="Resolution">
           <div className="flex items-center justify-between">
             <span className="capitalize">{c.status || 'open'}</span>
-            <button type="button" onClick={onToggleResolved} className="text-[11px] font-semibold text-primary hover:underline">
+            <button type="button" onClick={onToggleResolved} className="text-[11px] font-semibold text-primary dark:text-blue-400 hover:underline cursor-pointer">
               {c.status === 'resolved' ? 'Reopen' : 'Resolve'}
             </button>
           </div>

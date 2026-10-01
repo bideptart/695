@@ -1,4 +1,6 @@
-// Pick a standalone library widget to use as this tool's design.
+// Pick an existing widget design to use as this tool's starting point. Offers
+// every widget-capable tool (widget / api_widget / lead / form / button), not
+// just standalone widgets — a lead or form design is just as reusable.
 // Ported from Chatwoot's WidgetLibraryPicker.vue.
 
 import { useEffect, useState } from 'react';
@@ -6,9 +8,18 @@ import { Check } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import WidgetRenderer from '../WidgetRenderer';
+import Loader from '@/components/custom/loader';
 import { listWidgets } from '../helpers/api';
-import { deriveWidgetConfigFromTool } from '../helpers/templates';
+import { deriveWidgetConfigFromTool, WIDGET_CAPABLE_KINDS } from '../helpers/templates';
 import type { CustomTool, WidgetConfig } from '../helpers/types';
+
+const KIND_LABELS: Record<string, string> = {
+  widget: 'Widget',
+  api_widget: 'API + Widget',
+  lead: 'Collect leads',
+  form: 'Form',
+  button: 'Button',
+};
 
 export default function WidgetLibraryPicker({
   open,
@@ -19,7 +30,7 @@ export default function WidgetLibraryPicker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   excludeToolId?: number | null;
-  onSelect: (payload: { widget: WidgetConfig; sourceWidgetId: number }) => void;
+  onSelect: (widget: WidgetConfig) => void;
 }) {
   const [widgets, setWidgets] = useState<CustomTool[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -33,8 +44,16 @@ export default function WidgetLibraryPicker({
     setSearch('');
     setError('');
     setIsLoading(true);
-    listWidgets({ page: 1 })
-      .then((res) => setWidgets(res.items.filter((w) => String(w.id) !== String(excludeToolId))))
+    listWidgets()
+      .then((res) =>
+        setWidgets(
+          res.items.filter(
+            (w) =>
+              (WIDGET_CAPABLE_KINDS as readonly string[]).includes(w.kind) &&
+              String(w.id) !== String(excludeToolId),
+          ),
+        ),
+      )
       .catch(() => setError('Failed to load widgets.'))
       .finally(() => setIsLoading(false));
   }, [open, excludeToolId]);
@@ -45,7 +64,9 @@ export default function WidgetLibraryPicker({
 
   const confirm = () => {
     if (!selected) return;
-    onSelect({ widget: configFor(selected), sourceWidgetId: selected.id });
+    // A pure copy of the picked design — the target tool gets its own
+    // independent snapshot, no link back to the source (matches Chatwoot).
+    onSelect(configFor(selected));
     onOpenChange(false);
   };
 
@@ -66,7 +87,7 @@ export default function WidgetLibraryPicker({
           />
 
           {isLoading ? (
-            <div className="py-8 text-center text-sm text-gray-400 dark:text-muted-foreground">Loading…</div>
+            <div className="flex items-center justify-center py-8"><Loader variant="blue" size="sm" /></div>
           ) : error ? (
             <div className="py-8 text-center text-sm text-red-500">{error}</div>
           ) : !filtered.length ? (
@@ -92,7 +113,9 @@ export default function WidgetLibraryPicker({
                     )}
                     <span className="flex min-w-0 items-center gap-2 pr-6">
                       <span className="truncate text-sm font-medium text-gray-900 dark:text-foreground">{tool.title}</span>
-                      <span className="shrink-0 rounded bg-gray-100 dark:bg-muted px-1.5 py-0.5 text-xs text-gray-500 dark:text-muted-foreground">Widget</span>
+                      <span className="shrink-0 rounded bg-gray-100 dark:bg-muted px-1.5 py-0.5 text-xs text-gray-500 dark:text-muted-foreground">
+                        {KIND_LABELS[tool.kind] || tool.kind}
+                      </span>
                     </span>
                     <div className="pointer-events-none w-full overflow-hidden rounded-lg bg-gray-50 dark:bg-muted p-2">
                       <WidgetRenderer schema={cfg.schema || []} layout={cfg.layout || []} />
@@ -108,7 +131,12 @@ export default function WidgetLibraryPicker({
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!selected} onClick={confirm}>
+          <Button
+            variant="primary"
+            disabled={!selected}
+            onClick={confirm}
+            className="active:scale-[0.98]"
+          >
             Use this widget
           </Button>
         </DialogFooter>

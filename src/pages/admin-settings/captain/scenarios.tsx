@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Trash2, Plus, GitBranch, X, Search, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,14 +8,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
 import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-
-const HIDE_SUGGESTIONS_KEY = 'captain_scenarios_hide_suggestions';
+import RichTextField from './rich-text-field';
+import Loader from '@/components/custom/loader';
 
 type Scenario = {
   id: string;
@@ -24,11 +22,8 @@ type Scenario = {
   description: string | null;
   instruction: string;
   enabled: boolean;
-  tools: string[];
   created_at: string;
 };
-
-type ToolMeta = { id: string; title: string; description: string };
 
 type ScenarioForm = {
   title: string;
@@ -44,41 +39,28 @@ const emptyForm: ScenarioForm = {
   enabled: true,
 };
 
-// Port of Chatwoot's getToolsFromInstruction (Index.vue): a scenario's tool list
-// is derived from `(tool://tool_id)` mentions written into the instruction. Also
-// tolerate a bare `@tool_id` so admins can jot tools without markdown link syntax.
-const getToolsFromInstruction = (instruction: string): string[] => {
-  const fromLinks = [...(instruction.matchAll(/\(tool:\/\/([^)\s]+)\)/g) ?? [])].map((m) => m[1]);
-  const fromMentions = [...(instruction.matchAll(/(?:^|\s)@([a-z0-9_]+)/gi) ?? [])].map((m) => m[1]);
-  return [...new Set([...fromLinks, ...fromMentions])];
-};
-
-// Port of Chatwoot's scenariosExample. `handoff` -> `handoff_to_human` to match
-// this codebase's built-in tool id.
-const scenarioExamples: Array<ScenarioForm & { tools: string[] }> = [
+// Chatwoot-parity: a scenario is a plain descriptive explanation (rich text, no
+// tool picker) — the sub-agent gets the assistant's full toolset when it takes
+// the conversation over, same as the orchestrator itself.
+const scenarioExamples: ScenarioForm[] = [
   {
-    title: 'Prospective Buyer',
-    description: 'Handle customers who are showing interest in purchasing a license',
+    title: 'Escalate to Human',
+    description: 'Hand off login problems to a human agent that basic troubleshooting can\'t fix',
     instruction:
-      'If someone is interested in purchasing a license, ask them for the following:\n\n' +
-      '1. How many licenses are they willing to purchase?\n' +
-      '2. Are they migrating from another platform?\n\n' +
-      'Once these details are collected:\n' +
-      '1. Add a private note with the information you collected using [Add Private Note](tool://add_private_note)\n' +
-      '2. Add the label "sales" to the conversation using [Add Label](tool://add_label_to_conversation)\n' +
-      '3. Reply saying "one of us will reach out soon" with an estimated timeline, then [Handoff to Human](tool://handoff_to_human)',
+      '<ol>' +
+      '<li>If the customer says they cannot log in, first ask which error message they see.</li>' +
+      '<li>Ask them to confirm the email/username they are using to log in.</li>' +
+      '<li>Suggest they try resetting their password from the login page and check their spam folder for the reset email.</li>' +
+      '<li>Ask them to confirm whether they have tried logging in from a different browser or device.</li>' +
+      '<li>If the issue still isn\'t resolved after these steps, let them know a member of the team will take over from here.</li>' +
+      '</ol>',
     enabled: true,
-    tools: ['add_private_note', 'add_label_to_conversation', 'handoff_to_human'],
   },
 ];
-
-const textAreaClass =
-  'w-full resize-none rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 shadow-sm outline-none transition-all placeholder:text-gray-400 hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 dark:placeholder:text-gray-400';
 
 const CaptainScenarios = () => {
   const { assistants, selectedId, selectAssistant } = useSelectedAssistant();
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
-  const [tools, setTools] = useState<ToolMeta[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -93,9 +75,7 @@ const CaptainScenarios = () => {
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [hideSuggestions, setHideSuggestions] = useState(
-    () => localStorage.getItem(HIDE_SUGGESTIONS_KEY) === '1',
-  );
+  const [hideSuggestions, setHideSuggestions] = useState(false);
 
   const fetchScenarios = async (assistantId: string) => {
     if (!assistantId) return;
@@ -104,7 +84,7 @@ const CaptainScenarios = () => {
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants/${assistantId}/scenarios`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load scenarios'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to load scenarios');
       setScenarios(json.data || []);
       setSelectedIds(new Set());
     } catch (err: any) {
@@ -119,13 +99,6 @@ const CaptainScenarios = () => {
     else setIsLoading(false);
   }, [selectedId]);
 
-  useEffect(() => {
-    captainFetch(`${CAPTAIN_API_BASE}/assistants/tools/list`)
-      .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((j) => setTools(j.data || []))
-      .catch(() => setTools([]));
-  }, []);
-
   const filteredScenarios = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return scenarios;
@@ -134,33 +107,27 @@ const CaptainScenarios = () => {
     );
   }, [scenarios, search]);
 
-  /* What the modal opened with, captured the same moment `form` is set. */
-  const openedFormRef = useRef(emptyForm);
-
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
-    openedFormRef.current = emptyForm;
     setError('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (s: Scenario) => {
     setEditingId(s.id);
-    const nextForm = {
+    setForm({
       title: s.title,
       description: s.description || '',
       instruction: s.instruction,
       enabled: s.enabled,
-    };
-    setForm(nextForm);
-    openedFormRef.current = nextForm;
+    });
     setError('');
     setIsModalOpen(true);
   };
 
   const persistScenario = async (
-    payload: ScenarioForm & { tools: string[] },
+    payload: ScenarioForm,
     id?: string,
   ) => {
     const url = id
@@ -171,7 +138,7 @@ const CaptainScenarios = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save'));
+    if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save');
   };
 
   const handleSave = async () => {
@@ -179,10 +146,7 @@ const CaptainScenarios = () => {
     setIsSaving(true);
     setError('');
     try {
-      await persistScenario(
-        { ...form, tools: getToolsFromInstruction(form.instruction) },
-        editingId || undefined,
-      );
+      await persistScenario(form, editingId || undefined);
       setIsModalOpen(false);
       fetchScenarios(selectedId);
       handleAlert({ text: editingId ? 'Scenario updated' : 'Scenario created', type: 'success' });
@@ -194,21 +158,11 @@ const CaptainScenarios = () => {
     }
   };
 
-  const { attemptClose: attemptCloseScenarioModal, discardConfirmProps: scenarioDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: JSON.stringify(form) !== JSON.stringify(openedFormRef.current),
-      onClose: () => setIsModalOpen(false),
-      headerText: editingId ? 'Discard these changes?' : 'Discard this scenario?',
-      message: editingId
-        ? "What you've changed hasn't been saved."
-        : "What you've entered hasn't been saved.",
-    });
-
-  const addExample = async (ex: ScenarioForm & { tools: string[] }) => {
+  const addExample = async (ex: ScenarioForm) => {
     if (!selectedId) return;
     setError('');
     try {
-      await persistScenario({ ...ex, tools: getToolsFromInstruction(ex.instruction) });
+      await persistScenario(ex);
       fetchScenarios(selectedId);
       handleAlert({ text: `Added "${ex.title}"`, type: 'success' });
     } catch (err: any) {
@@ -217,12 +171,7 @@ const CaptainScenarios = () => {
     }
   };
 
-  const addAllExamples = async () => {
-    for (const ex of scenarioExamples) await addExample(ex);
-  };
-
   const dismissSuggestions = () => {
-    localStorage.setItem(HIDE_SUGGESTIONS_KEY, '1');
     setHideSuggestions(true);
   };
 
@@ -238,6 +187,7 @@ const CaptainScenarios = () => {
         next.delete(id);
         return next;
       });
+      setPendingDeleteId(null);
       handleAlert({ text: 'Scenario deleted', type: 'success' });
     } catch (err: any) {
       setError(err?.message || 'Failed to delete');
@@ -309,16 +259,20 @@ const CaptainScenarios = () => {
     });
   };
 
-  const previewTools = getToolsFromInstruction(form.instruction);
-
   return (
     <div className="flex h-full w-full flex-col gap-5 p-6">
       <div className="flex items-center justify-between gap-3">
         <AssistantSwitcher assistants={assistants} selectedId={selectedId} onSelect={selectAssistant} pageTitle="Scenarios" />
-        <Button type="button" variant="primary" onClick={openCreateModal} disabled={!selectedId}>
-          <Plus className="size-4" />
-          Add a scenario
-        </Button>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          disabled={!selectedId}
+          className="btn primary cursor-pointer active:scale-[0.98]"
+          style={{ background: 'var(--accent, #2563eb)', color: '#ffffff' }}
+        >
+          <Plus className="size-4 stroke-[2.5]" />
+          <span>Add a scenario</span>
+        </button>
       </div>
 
       <div className="text-sm text-gray-500 dark:text-muted-foreground">
@@ -331,32 +285,24 @@ const CaptainScenarios = () => {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">{error}</div>
       )}
 
-      {selectedId && !hideSuggestions && (
+      {selectedId && scenarios.length === 0 && !hideSuggestions && (
         <div className="rounded-2xl border border-gray-200 dark:border-border bg-gray-50 dark:bg-muted p-4">
           <div className="flex items-center justify-between">
             <div className="text-sm font-semibold text-gray-800 dark:text-foreground">Example scenarios</div>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={addAllExamples}>
-                Add all
-              </Button>
-              <button type="button" onClick={dismissSuggestions} className="rounded-md p-1 text-gray-400 dark:text-muted-foreground hover:bg-gray-200 dark:hover:bg-muted">
-                <X className="size-4" />
-              </button>
-            </div>
+            <button type="button" onClick={dismissSuggestions} className="rounded-md p-1 text-gray-400 dark:text-muted-foreground hover:bg-gray-200 dark:hover:bg-muted">
+              <X className="size-4" />
+            </button>
           </div>
           <div className="mt-3 flex flex-col gap-3">
             {scenarioExamples.map((ex) => (
               <div key={ex.title} className="rounded-xl border border-gray-200 dark:border-border bg-white dark:bg-card p-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm font-medium text-gray-900 dark:text-foreground">{ex.title}</span>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => addExample(ex)}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => addExample(ex)}>
                     Add this
                   </Button>
                 </div>
                 <div className="mt-1 text-sm text-gray-500 dark:text-muted-foreground">{ex.description}</div>
-                <div className="mt-1 text-xs font-medium text-gray-400 dark:text-muted-foreground">
-                  Tools used: {ex.tools.map((t) => `@${t}`).join(', ')}
-                </div>
               </div>
             ))}
           </div>
@@ -391,7 +337,7 @@ const CaptainScenarios = () => {
 
       <div className="flex-1 overflow-auto rounded-2xl border border-gray-200 dark:border-border bg-white dark:bg-card">
         {isLoading ? (
-          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-gray-400"><Loader variant="blue" size="sm" /></div>
         ) : !selectedId ? (
           <div className="flex h-40 items-center justify-center text-sm text-gray-500 dark:text-muted-foreground">
             Select an assistant to view scenarios.
@@ -452,18 +398,16 @@ const CaptainScenarios = () => {
                           }
                         }}
                         aria-label={isExpanded ? 'Show less' : 'Show more'}
-                        className="mt-1 cursor-pointer whitespace-pre-wrap text-xs text-gray-400 outline-none dark:text-muted-foreground"
+                        className="mt-1 cursor-pointer text-xs text-gray-400 outline-none dark:text-muted-foreground"
                       >
-                        <div className={isExpanded ? '' : 'line-clamp-2'}>{s.instruction}</div>
+                        <div
+                          className={`prose prose-sm max-w-none dark:prose-invert [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 ${isExpanded ? '' : 'line-clamp-2'}`}
+                          dangerouslySetInnerHTML={{ __html: s.instruction }}
+                        />
                         {!isExpanded && (
                           <ChevronDown className="mx-auto mt-0.5 size-3.5 text-gray-300 dark:text-muted-foreground/70" />
                         )}
                       </div>
-                      {s.tools?.length > 0 && (
-                        <div className="mt-1.5 text-xs font-medium text-gray-400 dark:text-muted-foreground">
-                          Tools used: {s.tools.map((t) => `@${t}`).join(', ')}
-                        </div>
-                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -490,10 +434,10 @@ const CaptainScenarios = () => {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={(open) => (open ? setIsModalOpen(true) : attemptCloseScenarioModal())}>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-2xl p-0">
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-border bg-white dark:bg-card px-6 py-4">
-            <DialogTitle className="text-base font-bold text-gray-950 dark:text-foreground">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 px-6 py-4">
+            <DialogTitle className="text-base font-bold text-gray-950 dark:text-gray-100">
               {editingId ? 'Edit scenario' : 'Create a scenario'}
             </DialogTitle>
           </div>
@@ -519,42 +463,13 @@ const CaptainScenarios = () => {
 
             <div className="flex flex-col gap-1.5">
               <Label>How to handle</Label>
-              <p className="text-xs text-gray-500 dark:text-muted-foreground">
-                Instructions for the sub-agent when this scenario is triggered. Reference a tool by
-                writing <code className="rounded bg-gray-100 dark:bg-muted px-1">[Label](tool://tool_id)</code> —
-                those tools become the only ones this scenario can use.
-              </p>
-              <textarea
+              <RichTextField
                 value={form.instruction}
-                onChange={(e) => setForm((f) => ({ ...f, instruction: e.target.value }))}
-                rows={7}
-                className={textAreaClass}
-                placeholder={
-                  'When a customer mentions a billing issue, first look up their account details. ' +
-                  'Apologise and add a private note with [Add Private Note](tool://add_private_note)...'
-                }
+                onChange={(html) => setForm((f) => ({ ...f, instruction: html }))}
+                maxLength={2000}
+                placeholder="Describe how and where this scenario will be handled"
+                minHeight={140}
               />
-              {previewTools.length > 0 && (
-                <div className="text-xs font-medium text-gray-400 dark:text-muted-foreground">
-                  Tools used: {previewTools.map((t) => `@${t}`).join(', ')}
-                </div>
-              )}
-              {tools.length > 0 && (
-                <details className="text-xs text-gray-500 dark:text-muted-foreground">
-                  <summary className="cursor-pointer select-none">Available tool ids</summary>
-                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                    {tools.map((t) => (
-                      <li
-                        key={t.id}
-                        title={t.description}
-                        className="rounded-md bg-gray-100 dark:bg-muted px-1.5 py-0.5 font-mono text-[11px] text-gray-600 dark:text-muted-foreground"
-                      >
-                        {t.id}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
             </div>
 
             <div className="flex items-center justify-between rounded-xl border border-gray-200 px-4 py-3 dark:border-gray-700">
@@ -573,8 +488,8 @@ const CaptainScenarios = () => {
             )}
           </div>
 
-          <div className="sticky bottom-0 flex justify-end gap-2 border-t border-gray-100 dark:border-border bg-white dark:bg-card px-6 py-4">
-            <Button type="button" variant="outline" onClick={attemptCloseScenarioModal}>
+          <div className="sticky bottom-0 flex justify-end gap-2 border-t border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 px-6 py-4">
+            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -587,6 +502,7 @@ const CaptainScenarios = () => {
                 !form.instruction.trim()
               }
               onClick={handleSave}
+              className="bg-blue-600 hover:bg-blue-500 text-white cursor-pointer active:scale-[0.98]"
             >
               {isSaving ? 'Saving...' : editingId ? 'Update changes' : 'Create'}
             </Button>
@@ -609,8 +525,6 @@ const CaptainScenarios = () => {
         itemName={scenarios.find((s) => s.id === pendingDeleteId)?.title}
         onConfirm={() => handleDelete(pendingDeleteId!)}
       />
-
-      <AlertConfirm {...scenarioDiscardConfirmProps} />
     </div>
   );
 };
