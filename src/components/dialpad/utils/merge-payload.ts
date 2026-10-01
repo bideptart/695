@@ -26,6 +26,11 @@ const sipIdOf = (s: DialpadSession | null | undefined) =>
     s?.liveCallData?.sip_call_id ||
       getHeaderFirstValue(s?.headers, 'x-cid') ||
       getHeaderFirstValue(s?.headers, 'call-id') ||
+      /* The session id is the SIP Call-ID of this browser's leg (see
+         newRTCSession in dialpad-context.tsx). A call this phone placed has no
+         x-cid and often no parsed call-id header, so without this fallback a
+         freshly added call had no id at all. */
+      s?.id ||
       '',
   ).trim();
 
@@ -56,38 +61,58 @@ export type BuildMergePayloadArgs = {
  * important half: the switch reports call ids asynchronously, so "not yet" is a
  * normal, temporary state and must not be presented as a failure.
  */
-export const buildConferenceMergePayload = ({
+export const buildConferenceMergePayload = (
+  args: BuildMergePayloadArgs,
+): { payload: ConferenceMergePayload; error: null } | { payload: null; error: string } => {
+  const payload = buildConferenceMergePayloadUnchecked(args);
+  const error = conferenceMergePayloadIssue(payload);
+  return error ? { payload: null, error } : { payload, error: null };
+};
+
+/** The payload as-is, without deciding whether it can be sent. */
+export const buildConferenceMergePayloadUnchecked = ({
   anchorSession,
   currentSession,
   targetSession,
   conferenceId,
   conferenceOwner,
-}: BuildMergePayloadArgs): { payload: ConferenceMergePayload; error: null } | { payload: null; error: string } => {
+}: BuildMergePayloadArgs): ConferenceMergePayload => {
+  const callerUniqueId =
+    legOf(anchorSession?.liveCallData) || legOf(currentSession?.liveCallData);
+  const childUniqueId = targetSession?.conferenceData?.conference_id
+    ? String(currentSession?.liveCallData?.call_uuid || '')
+    : legOf(targetSession?.liveCallData) ||
+      (currentSession?.liveCallData?.direction === 'inbound'
+        ? String(currentSession?.liveCallData?.call_uuid || '')
+        : legOf(currentSession?.liveCallData));
   const payload: ConferenceMergePayload = {
     confId: conferenceId || targetSession?.conferenceData?.conference_id || '',
-    callerUniqueId:
-      legOf(anchorSession?.liveCallData) || legOf(currentSession?.liveCallData),
-    childUniqueId: targetSession?.conferenceData?.conference_id
-      ? String(currentSession?.liveCallData?.call_uuid || '')
-      : legOf(targetSession?.liveCallData) ||
-        (currentSession?.liveCallData?.direction === 'inbound'
-          ? String(currentSession?.liveCallData?.call_uuid || '')
-          : legOf(currentSession?.liveCallData)),
+    callerUniqueId,
+    /* When the call being brought in has no live record yet (normal for a
+       call just placed from Add call), the fallbacks above land on the
+       anchor's own leg whenever the anchor IS the current call - which is
+       every two-separate-calls merge. Sending the same leg twice can never
+       work, and it made conferenceMergePayloadIssue refuse a merge the switch could
+       perform. Drop it so the switch resolves the child from its SIP Call-ID
+       (esl-manager: childUniqueId || lookup(childSipCallId)). */
+    childUniqueId: childUniqueId && childUniqueId === callerUniqueId ? '' : childUniqueId,
     callerSipCallId: sipIdOf(anchorSession),
     childSipCallId: sipIdOf(targetSession),
     direction: currentSession?.liveCallData?.direction,
     conferenceOwner,
   };
+  return payload;
+};
 
+/**
+ * Why this payload cannot be sent yet, or null when it can. The switch
+ * silently does nothing when it cannot tell the two calls apart.
+ */
+export const conferenceMergePayloadIssue = (payload: ConferenceMergePayload): string | null => {
   const callerKey = payload.callerUniqueId || payload.callerSipCallId;
   const childKey = payload.childUniqueId || payload.childSipCallId;
   if (!callerKey || !childKey || callerKey === childKey) {
-    return {
-      payload: null,
-      error:
-        'These calls cannot be merged yet: the switch has not reported both call ids. Try again in a moment.',
-    };
+    return 'These calls cannot be merged yet: the switch has not reported both call ids. Try again in a moment.';
   }
-
-  return { payload, error: null };
+  return null;
 };
