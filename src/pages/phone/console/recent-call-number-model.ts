@@ -25,6 +25,11 @@ export const belongsToAgent = (row: any, extension: string) => {
 /** Select the latest owned leg of each call group, then order distinct destinations. */
 export const pickRecentCallNumbers = (
   rows: any[], extension: string, query: string, excludeNumbers: string[], timeZone: string,
+  /* Names come from the users directory / saved contacts, never from the log
+     row: the switch stamps the AGENT's own name in `contact_name` for calls
+     placed from the web phone, so every recent number read as the agent
+     (same reason call-list-column.tsx ignores it). */
+  resolveName: (number: string) => string = () => '',
 ): RecentCallNumber[] => {
   if (!extension) return [];
   const excluded = new Set(excludeNumbers.map(digits).filter(Boolean));
@@ -41,8 +46,7 @@ export const pickRecentCallNumbers = (
       const number = dialable(counterpart);
       const key = digits(number);
       if (!number || !key || key === extension || excluded.has(key)) continue;
-      const rawName = String(log?.contact_name || '').trim();
-      const name = rawName && rawName.toLowerCase() !== 'unknown' ? rawName : number;
+      const name = String(resolveName(number) || '').trim() || number;
       if (q && !`${name} ${number}`.toLowerCase().includes(q)) continue;
       const stamp = toMillis(log?.start_stamp) || 0;
       if ((latestByNumber.get(key)?.stamp || 0) > stamp) continue;

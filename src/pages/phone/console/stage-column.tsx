@@ -1442,59 +1442,6 @@ const StageColumn = ({
             />
           ) : null}
 
-          {/* The overflow sheet. Rows rather than tiles, because each of these
-              needs a sentence saying what it does - they are the controls an
-              agent uses rarely and therefore does not remember. */}
-          {panel === 'more' ? (
-            <div className="card card-pad console-more-sheet">
-              <MoreRow
-                icon="mega"
-                label={session?.isSpeakerOn !== false ? 'Silence the other side' : 'Hear the other side'}
-                hint={
-                  session?.isSpeakerOn !== false
-                    ? 'You can hear them now. This stops their audio reaching you.'
-                    : 'Their audio is silenced. Press to hear them again.'
-                }
-                active={session?.isSpeakerOn === false}
-                disabled={!session}
-                disabledHint="Available on a connected call"
-                onClick={() => session && dialpad.toggleSpeakerCall(session.id)}
-              />
-              <MoreRow
-                icon="users"
-                label="Who is on this call"
-                hint="Everyone connected, and who has left"
-                disabled={!session?.conferenceData}
-                disabledHint="Only a conference has more than two people on it"
-                onClick={() => setPanel('members')}
-              />
-              {scriptId ? (
-                <MoreRow
-                  icon="list"
-                  label="Call script"
-                  hint="The script for this campaign"
-                  onClick={() => setPanel('script')}
-                />
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Adding somebody. Rendered on the stage, not inside the titled
-              sub-panel below: adding a person to a live call is a primary act
-              and it needs to sit beside the call it is changing. */}
-          {panel === 'add-user' ? (
-            <AddParticipant
-              session={session}
-              onClose={() => setPanel(null)}
-              onDialAndJoin={(target, name) => {
-                /* The panel closes the moment the call is placed: a keypad left
-                   open under a ringing call pushed the merge off the screen. */
-                setPanel(null);
-                joinCalls.startAdd(target, name);
-              }}
-            />
-          ) : null}
-
           {joinCalls.failed ? (
             <p className="console-add-fail" style={{ display: 'flex', gap: 8 }}>
               <span style={{ flex: 1 }}>{joinCalls.failed}</span>
