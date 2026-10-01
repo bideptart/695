@@ -276,10 +276,11 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
     error,
   };
 
-  if (!stripePublishableKey) {
-    return <FullPageLoader />;
-  }
-
+  /* A missing Stripe key used to hold the whole app on the loader here, before
+     the error and no-organisation checks could run. On localhost that is the
+     normal case (a pk_live key is refused above), so the app never booted.
+     Without a key `stripePromise` is null: Elements accepts that, and only the
+     card forms are unavailable. */
   if (isNoOrgPage) {
     return (
       <OrganizationContext.Provider value={{ ...value, isLoading: false }}>

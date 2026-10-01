@@ -15,10 +15,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 
-const isLocalhost = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
-  window.location.hostname,
-);
-
 export const ForgetPasswordSchema = yup.object().shape({
   email: yup.string().email('Must be a valid email').required('Email is required'),
 });
@@ -29,7 +25,7 @@ const ForgotPassword = () => {
   const { mainSiteInfo } = useOrganization();
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const canSubmit = isLocalhost || Boolean(captchaToken);
+  const canSubmit = Boolean(captchaToken);
   const {
     register,
     handleSubmit,
@@ -103,16 +99,14 @@ const ForgotPassword = () => {
                   </div>
                   {!isEmailSent && (
                     <>
-                      {!isLocalhost && (
-                        <Turnstile
-                          ref={turnstileRef}
-                          action="forgot_password"
-                          className="w-full"
-                          onVerify={setCaptchaToken}
-                          onExpire={() => setCaptchaToken(null)}
-                          onError={() => setCaptchaToken(null)}
-                        />
-                      )}
+                      <Turnstile
+                        ref={turnstileRef}
+                        action="forgot_password"
+                        className="w-full"
+                        onVerify={setCaptchaToken}
+                        onExpire={() => setCaptchaToken(null)}
+                        onError={() => setCaptchaToken(null)}
+                      />
 
                       {canSubmit && (
                         <Button type="submit" disabled={isPending}>

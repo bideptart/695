@@ -8,8 +8,9 @@
 
 /* MCM Unified Console typeface pair. Plus Jakarta Sans for UI, IBM Plex
    Mono for anything numeric — durations, counts, timestamps — so digits
-   stay tabular and stop jittering as they tick. */
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+   stay tabular and stop jittering as they tick. Loaded by a <link> in
+   index.html: an @import here lands after Tailwind's expanded rules, which
+   PostCSS rejects and browsers ignore. */
 
 @theme {
   --color-ucass-gray: oklch(0.9612 0 0);

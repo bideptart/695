@@ -40,10 +40,6 @@ import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import { ArrowLeft } from 'lucide-react';
 
-const isLocalhost = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
-  window.location.hostname,
-);
-
 type Inputs = {
   email: string;
   password: string;
@@ -154,7 +150,7 @@ const Login = () => {
   const [largeLogoError, setLargeLogoError] = useState(false);
   const turnstileRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const canSubmit = isLocalhost || Boolean(captchaToken);
+  const canSubmit = Boolean(captchaToken);
 
   useEffect(() => {
     setLargeLogoError(false);
@@ -733,16 +729,14 @@ const Login = () => {
                           </div>
                         </div>
                       </div>
-                      {!isLocalhost && (
-                        <Turnstile
-                          ref={turnstileRef}
-                          action="login"
-                          className="w-full"
-                          onVerify={setCaptchaToken}
-                          onExpire={() => setCaptchaToken(null)}
-                          onError={() => setCaptchaToken(null)}
-                        />
-                      )}
+                      <Turnstile
+                        ref={turnstileRef}
+                        action="login"
+                        className="w-full"
+                        onVerify={setCaptchaToken}
+                        onExpire={() => setCaptchaToken(null)}
+                        onError={() => setCaptchaToken(null)}
+                      />
 
                       {canSubmit && (
                         <Button
