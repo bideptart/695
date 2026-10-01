@@ -230,15 +230,25 @@ export const nextOfferDelayMs = (input: NextOfferDelayInput): number => {
   return input.contactRetryMs;
 };
 
-/* How long a predictive campaign's browser waits before answering the leg the
-   dialer has bridged to it.
+/* When a campaign leg reaches an agent whose phone answers by itself.
  *
  * The wizard collects "Answer after (seconds)" (dialerSetting.auto_answering
- * .timeout, 2-30) and saves it, and the workspace answered after a fixed 3 s
- * regardless: a control with no consumer, and two different answers to "when
- * does my phone pick up". The campaign's own number is read here, with the
- * old constant kept as the fallback so a campaign saved before the field
- * existed behaves exactly as it did.
+ * .timeout, 2-30) and the workspace used to read it as a delay: wait that
+ * many seconds, then pick up. Measured on the switch 15 Sep 2026, that delay
+ * was the second largest single cost in the whole connect - 2.0 s of a 3.80 s
+ * median between the agent's phone ringing and it answering, on top of the
+ * ~1.5 s the browser spends fetching the campaign before it even knows
+ * auto-answer is on. A person who has just said hello is listening to silence
+ * for every one of those seconds, and the rule the same campaign encodes
+ * (compliance_abandon_seconds, default 2) says the agent must already be
+ * there. So a phone that is going to answer by itself answers AT ONCE.
+ *
+ * The stored number is not discarded - it becomes the window rather than the
+ * delay: once the leg has been ringing longer than that, auto-answer is
+ * abandoned and the call is left for the agent to take by hand. Picking up
+ * on somebody's behalf eight seconds late is worse than not picking up: the
+ * customer has already been dropped by the clock that matters, and the agent
+ * gets a live person in their ear with no warning.
  *
  * Anything outside the range the wizard and the server both enforce is
  * clamped rather than refused - this runs on the call path, where a stored
@@ -246,10 +256,74 @@ export const nextOfferDelayMs = (input: NextOfferDelayInput): number => {
 export const AUTO_ANSWER_RANGE = { min: 2, max: 30 } as const;
 export const AUTO_ANSWER_FALLBACK_MS = 3000;
 
-export const autoAnswerDelayMs = (autoAnswering: any): number => {
-  const raw = autoAnswering?.timeout ?? autoAnswering?.timeOut ?? autoAnswering?.seconds;
+/** The stored "answer after" number as milliseconds, clamped. Kept as the
+ *  auto-answer window; it is no longer a delay. See autoAnswerPlan. */
+export const autoAnswerWindowMs = (autoAnswering: unknown): number => {
+  const setting = autoAnswering as Record<string, unknown> | null | undefined;
+  const raw = setting?.timeout ?? setting?.timeOut ?? setting?.seconds;
   const seconds = Number(raw);
   if (!Number.isFinite(seconds) || seconds <= 0) return AUTO_ANSWER_FALLBACK_MS;
   const clamped = Math.min(AUTO_ANSWER_RANGE.max, Math.max(AUTO_ANSWER_RANGE.min, seconds));
   return Math.round(clamped * 1000);
+};
+
+/** Kept under its old name for anything still importing it; it now returns
+ *  the window, and no caller should use it as a delay. */
+export const autoAnswerDelayMs = autoAnswerWindowMs;
+
+export interface AutoAnswerPlanInput {
+  /** The `x-autoanswer` SIP header on the INVITE, already parsed to a
+   *  boolean; null or undefined when the leg carried no such header. This is
+   *  the fast path: it is on the INVITE itself, so the browser knows before
+   *  any HTTP round trip. */
+  fromHeader?: boolean | null;
+  /** The `x-autoanswertimeout` SIP header, in seconds, when the switch sent
+   *  one. Preferred over the campaign's stored value for the same reason the
+   *  flag is: it is on the INVITE, so no fetch has to finish first. */
+  windowSecondsFromHeader?: unknown;
+  /** dialerSetting.auto_answering, once the campaign metadata has landed.
+   *  The slow path: a fetch has to finish first. */
+  autoAnswering?: unknown;
+  /** How long this leg has already been ringing, in ms. */
+  ringingForMs?: number;
+}
+
+export interface AutoAnswerPlan {
+  enabled: boolean;
+  /** Always 0 when enabled. Named so a future caller cannot reintroduce a
+   *  wait without deleting the field. */
+  delayMs: 0;
+  /** Auto-answer is given up once the leg has rung this long. */
+  windowMs: number;
+  source: 'header' | 'campaign' | 'none';
+}
+
+/** Should this ringing leg answer itself, and when. */
+export const autoAnswerPlan = (input: AutoAnswerPlanInput): AutoAnswerPlan => {
+  const headerSeconds = Number(input.windowSecondsFromHeader);
+  const windowMs = Number.isFinite(headerSeconds) && headerSeconds > 0
+    ? autoAnswerWindowMs({ timeout: headerSeconds })
+    : autoAnswerWindowMs(input.autoAnswering);
+  const off: AutoAnswerPlan = { enabled: false, delayMs: 0, windowMs, source: 'none' };
+
+  /* The switch's own answer wins over the stored campaign in both directions:
+     it is per-leg and it is current, and an explicit "no" on the INVITE is a
+     deliberate instruction not to pick up for this one call. */
+  const header = input.fromHeader;
+  const decided: { on: boolean; source: AutoAnswerPlan['source'] } | null =
+    header === true || header === false
+      ? { on: header, source: 'header' }
+      : (() => {
+          const setting = input.autoAnswering as Record<string, unknown> | null | undefined;
+          const raw = setting?.enabled ?? setting?.enable;
+          if (raw === undefined || raw === null) return null;
+          return { on: raw === true || raw === 'true' || raw === 1 || raw === '1', source: 'campaign' };
+        })();
+
+  if (!decided || !decided.on) return off;
+
+  const rungFor = Number(input.ringingForMs);
+  if (Number.isFinite(rungFor) && rungFor > windowMs) return { ...off, source: decided.source };
+
+  return { enabled: true, delayMs: 0, windowMs, source: decided.source };
 };

@@ -239,7 +239,17 @@ const CampaignAutoJoiner = () => {
     const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === joined);
     if (!campaign) return;
     attemptedRef.current.delete(joined);
-    void runAutoJoin(campaign);
+    /* Bug found 29 Sep 2026: this used to call runAutoJoin() directly here,
+       bypassing autoJoinDecision's own gates (member, running, on duty, off
+       the phone, registered, microphone already allowed) - the exact gates
+       this file's own header comment documents as the contract. Coming back
+       on duty can win the race against the softphone re-registering, so
+       sip_contact was sent empty and silently wiped ring_contact on the
+       server (QueueRepository.setAgentQueueStatus writes any string,
+       including ""). Clearing attemptedRef above is enough on its own: it
+       lets the gated picker effect below re-attempt the join once
+       isRegistered/hasSipContact are true again, the same way the workspace
+       page's own "back on duty" handling already does it. */
     // Only the duty transition matters here; the rest is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myDuty?.duty, enabled, ownsRing]);

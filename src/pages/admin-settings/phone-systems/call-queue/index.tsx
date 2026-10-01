@@ -18,6 +18,7 @@ import { poolSummary } from '@/lib/queue-numbers';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import PointsHereWarning, { usePointsHere } from '@/components/mcm/points-here-warning';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Plus } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -107,6 +108,13 @@ const CallQueues: FC = () => {
         : "What you've entered for this queue hasn't been saved.",
     });
   const [deleteCallQueueDetails, setDeleteCallQueue] = useState<ICALLQUEUE | null>(null);
+
+  /* A queue is keyed by its Mongo _id, not a uuid like a menu or a group. */
+  const queueImpact = usePointsHere(
+    'QUEUE',
+    deleteCallQueueDetails?._id,
+    !!deleteCallQueueDetails,
+  );
   const queryClient: any = useQueryClient();
   const debouncedSearch = useDebounce(searchedText || '', 1000);
   const { features } = useCompanyFeatures();
@@ -448,6 +456,20 @@ const CallQueues: FC = () => {
         <AlertConfirm
           {...{
             apiLoading: isPendingDeleteCallQueue,
+            headerText: 'Delete this contact centre',
+            /* It used to fall through to "Are you sure, you want to delete
+               this record?" -- on the one delete that cleaned up nothing at
+               all, so whatever pointed here was left pointing at an id that
+               no longer resolves. */
+            descriptionTextComp: (
+              <PointsHereWarning
+                thing="contact centre"
+                name={deleteCallQueueDetails?.name}
+                found={queueImpact.found}
+                loading={queueImpact.loading}
+                failed={queueImpact.failed}
+              />
+            ),
             onConfirm: () => {
               mutateDeleteCallQueue(deleteCallQueueDetails?._id);
             },

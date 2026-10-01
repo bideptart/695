@@ -80,6 +80,21 @@ export const listCompanyOfficePolicies = async (): Promise<CompanyOfficePolicyRo
   return output;
 };
 
+/* What the server says it accepts, read from its own contract catalogue.
+   A failure answers "no capability" rather than throwing: an editor that
+   cannot reach this endpoint must fall back to the control that already
+   works, never to the one that does not. */
+export const OFFICE_POLICY_CATALOG_QUERY_KEY = ['officePolicyCatalog'] as const;
+
+export const fetchOfficePolicyCatalog = async (): Promise<any> => {
+  try {
+    const response = await quietPost('/api/site/policy/catalog');
+    return unwrapResult(response) ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export interface SaveOfficePolicyInput {
   siteUuid: string;
   section: OfficePolicySection;

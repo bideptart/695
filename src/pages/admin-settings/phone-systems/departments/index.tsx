@@ -9,6 +9,7 @@ import NewDepartment from './new-department';
 import DepartmentDetails from './department-details';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
+import PointsHereWarning, { usePointsHere } from '@/components/mcm/points-here-warning';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Plus, SearchLine } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -18,6 +19,22 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import AgentDetailsModal from '@/pages/auto-dialer/campaign/modal/agent-details-modal';
 import { ModalState } from '@/pages/auto-dialer/campaign';
 import { useLocation } from 'react-router-dom';
+
+/* Manager and Location arrive as a JSON string on some rows and as an object on
+   others. The old reader called .trim() on whatever it was given, so one object
+   under /admin-settings/phone/shared-line took the whole page down to "Error
+   Occurred" - a table cell is not worth a screen. Pre-existing on origin/main. */
+const labelOf = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') return String((value as any).label ?? '');
+  const text = String(value).trim();
+  if (!text.startsWith('{') || !text.endsWith('}')) return text;
+  try {
+    return String(JSON.parse(text)?.label ?? '');
+  } catch {
+    return text;
+  }
+};
 
 const UserDepartment = () => {
   const queryClient = useQueryClient();
@@ -47,6 +64,11 @@ const UserDepartment = () => {
 
   const hasDepartmentAccess = Boolean(phoneSystem?.access?.DEPARTMENT);
   const departmentActions = phoneSystem?.action;
+
+  /* What still sends calls to this group, read only once the delete dialog is
+     open. The shared component says it the same way the menu and contact
+     centre screens do. */
+  const departmentImpact = usePointsHere('DEPARTMENT', rowData?.uuid, open);
 
   const { mutate: mutateDeleteDepartment, isPending } = useMutation({
     mutationKey: ['deleteDepartment'],
@@ -99,26 +121,12 @@ const UserDepartment = () => {
     {
       header: 'Manager',
       accessorKey: 'manager',
-      cell: ({ getValue }: any) => {
-        const Name =
-          typeof getValue() === 'string'
-            ? JSON.parse(getValue() || '{}')?.label
-            : getValue()?.label;
-
-        return <div className="text-gray-600 cursor-pointer capitalize">{Name || ''}</div>;
-      },
+      cell: ({ getValue }: any) => <div className="text-gray-600 cursor-pointer capitalize">{labelOf(getValue())}</div>,
     },
     {
       header: 'Location',
       accessorKey: 'site',
-      cell: ({ getValue }: any) => {
-        const isJsonString = (str: string): boolean => {
-          return str.trim().startsWith('{') && str.trim().endsWith('}');
-        };
-
-        const Name = isJsonString(getValue()) ? JSON.parse(getValue())?.label || '' : getValue();
-        return <span>{Name || '---'}</span>;
-      },
+      cell: ({ getValue }: any) => <span>{labelOf(getValue()) || '---'}</span>,
     },
     {
       header: 'People',
@@ -214,16 +222,19 @@ const UserDepartment = () => {
         return (
           <div className="flex items-center gap-2">
             {actions?.map((action, index) => (
-              <CustomTooltip text={action.tooltipText} side="top">
-                <div
-                  key={index}
+              /* Was a div with an onClick: no tab stop, no Enter, and an icon
+                 is not a name. The tooltip is a hover, not an accessible name. */
+              <CustomTooltip key={index} text={action.tooltipText} side="top">
+                <button
+                  type="button"
+                  aria-label={`${action.tooltipText} ${data?.name || 'this department'}`}
                   className={`cursor-pointer flex items-center justify-center rounded-full w-8 h-8 ${action.className}`}
                   onClick={() => {
                     action.onClick();
                   }}
                 >
                   <Icon name={action.icon as IconName} className="w-5 h-5" />
-                </div>
+                </button>
               </CustomTooltip>
             ))}
           </div>
@@ -329,6 +340,18 @@ const UserDepartment = () => {
       <AlertConfirm
         {...{
           apiLoading: isPending,
+          headerText: 'Delete this group',
+          /* It used to fall through to "Are you sure, you want to delete this
+             record?", which named nothing and warned about nothing. */
+          descriptionTextComp: (
+            <PointsHereWarning
+              thing="group"
+              name={rowData?.name}
+              found={departmentImpact.found}
+              loading={departmentImpact.loading}
+              failed={departmentImpact.failed}
+            />
+          ),
           onConfirm: () => {
             mutateDeleteDepartment(rowData?.uuid);
           },

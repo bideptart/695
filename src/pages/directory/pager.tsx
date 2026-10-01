@@ -17,10 +17,6 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCcw } fr
 
 export const PAGE_SIZES = [10, 25, 50, 100];
 
-/** Rows per page when a list first opens - the same on every table in the
-    product, so a list never opens longer on one screen than another. */
-export const DEFAULT_PAGE_SIZE = 10;
-
 export const pageSlice = <T,>(rows: T[], page: number, size: number): T[] =>
   rows.slice(page * size, page * size + size);
 

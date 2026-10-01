@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Trash2, Plus, Search, HelpCircle, Bot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,13 +7,10 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
-import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
 
 
 type Faq = {
@@ -37,10 +34,6 @@ const textAreaClass =
 const CaptainFaqs = () => {
   const { assistants, selectedId, selectAssistant } = useSelectedAssistant();
   const [faqs, setFaqs] = useState<Faq[]>([]);
-  // captain-api sends 25 at a time plus a total; this page used to read
-  // neither, so everything past the 25th FAQ was unreachable.
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -49,11 +42,14 @@ const CaptainFaqs = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
+  // captain-api sends 25 at a time plus a total, so a company with more FAQs
+  // than that gets a real pager instead of a silently truncated list.
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
 
   // `silent` re-fetches in place (used by the background-generation poll) without
   // flashing the full-page loader or clearing an existing error.
@@ -68,7 +64,7 @@ const CaptainFaqs = () => {
       if (searchTerm) params.set('search', searchTerm);
       const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs?${params.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load FAQs'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to load FAQs');
       setFaqs(json.data || []);
       setTotalCount(json.meta?.total_count ?? (json.data || []).length);
     } catch (err: any) {
@@ -85,10 +81,11 @@ const CaptainFaqs = () => {
     }
     const timer = setTimeout(() => fetchFaqs(selectedId, search, page), 300);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, selectedId, page]);
 
   // A new search or a different assistant is a different list — page 2 of the
-  // old one would otherwise be requested against it.
+  // last one must not carry over.
   useEffect(() => {
     setPage(1);
   }, [search, selectedId]);
@@ -129,24 +126,18 @@ const CaptainFaqs = () => {
       fetchFaqs(selectedId, search, page, { silent: true });
     }, 5000);
     return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, faqs.length]);
-
-  /* What the modal opened with, captured the same moment `form` is set, so
-     Cancel can tell typing from a truly blank/unchanged form. */
-  const openedFormRef = useRef<typeof form>(emptyForm);
 
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
-    openedFormRef.current = emptyForm;
     setIsModalOpen(true);
   };
 
   const openEditModal = (faq: Faq) => {
     setEditingId(faq.id);
-    const nextForm = { question: faq.question, answer: faq.answer, status: faq.status };
-    setForm(nextForm);
-    openedFormRef.current = nextForm;
+    setForm({ question: faq.question, answer: faq.answer, status: faq.status });
     setIsModalOpen(true);
   };
 
@@ -161,14 +152,14 @@ const CaptainFaqs = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(form),
         });
-        if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to update FAQ'));
+        if (!res.ok) throw new Error((await res.json())?.message || 'Failed to update FAQ');
       } else {
         const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...form, assistant_id: selectedId }),
         });
-        if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to create FAQ'));
+        if (!res.ok) throw new Error((await res.json())?.message || 'Failed to create FAQ');
       }
       setIsModalOpen(false);
       fetchFaqs(selectedId, search, page);
@@ -179,17 +170,8 @@ const CaptainFaqs = () => {
     }
   };
 
-  const { attemptClose: attemptCloseFaqModal, discardConfirmProps: faqDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: JSON.stringify(form) !== JSON.stringify(openedFormRef.current),
-      onClose: () => setIsModalOpen(false),
-      headerText: editingId ? 'Discard these changes?' : 'Discard this FAQ?',
-      message: editingId
-        ? "What you've changed hasn't been saved."
-        : "What you've entered hasn't been saved.",
-    });
-
   const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this FAQ? This cannot be undone.')) return;
     setDeletingId(id);
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/faqs/${id}`, { method: 'DELETE' });
@@ -358,7 +340,7 @@ const CaptainFaqs = () => {
                     variant="destructiveOutline"
                     size="sm"
                     disabled={deletingId === faq.id}
-                    onClick={() => setPendingDeleteId(faq.id)}
+                    onClick={() => handleDelete(faq.id)}
                   >
                     <Trash2 className="size-3.5" />
                     {deletingId === faq.id ? 'Deleting...' : 'Delete'}
@@ -380,7 +362,7 @@ const CaptainFaqs = () => {
         />
       )}
 
-      <Dialog open={isModalOpen} onOpenChange={(open) => (open ? setIsModalOpen(true) : attemptCloseFaqModal())}>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="w-full max-w-lg rounded-2xl p-6">
           <DialogTitle className="text-base font-bold text-gray-950 dark:text-gray-100">
             {editingId ? 'Edit FAQ' : 'Add FAQ'}
@@ -418,19 +400,11 @@ const CaptainFaqs = () => {
                 <option value="approved">Approved</option>
                 <option value="draft">Draft</option>
               </select>
-              {/* A brand-new FAQ defaults to Approved, which this assistant
-                  can use with customers the moment it's saved - said here so
-                  that is a choice, not a surprise. */}
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {form.status === 'approved'
-                  ? 'Approved: the assistant can use this with customers right away.'
-                  : 'Draft: hidden from the assistant until you approve it.'}
-              </p>
             </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={attemptCloseFaqModal}>
+            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -452,15 +426,6 @@ const CaptainFaqs = () => {
         type="faq"
         onConfirm={handleBulkDelete}
       />
-
-      <DeleteConfirmDialog
-        open={!!pendingDeleteId}
-        onOpenChange={(open) => !open && setPendingDeleteId(null)}
-        itemLabel="FAQ"
-        onConfirm={() => handleDelete(pendingDeleteId!)}
-      />
-
-      <AlertConfirm {...faqDiscardConfirmProps} />
     </div>
   );
 };

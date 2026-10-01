@@ -6,15 +6,13 @@
  * safely work on different rules at the same time.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Building2,
   Clock,
-  History,
   LockKeyhole,
   Mic,
   PhoneOutgoing,
@@ -57,6 +55,21 @@ import {
   type OfficePolicySection,
 } from '@/lib/site-policy-api';
 import { siteList } from '@/services/api';
+import OpenClosedRouting from '@/components/custom/open-closed-routing';
+import { readRoutingOptions } from '@/lib/routing-options';
+import { closedHoursControls, legacyActionFromRouting } from '@/lib/routing-capability';
+import { useRoutingOptionsCapability } from '@/hooks/use-routing-capability';
+import { useGetIVR } from '@/hooks/common';
+import ApplyScopeDialog from '@/components/mcm/apply-scope-dialog';
+import {
+  buildApplyScopeRequests,
+  runIdFor,
+  scopableFields,
+  type ApplyScope,
+  type ScopePlan,
+} from '@/lib/company-apply-scope';
+import { probeApplyScope, runApplyScopePlan } from '@/lib/apply-scope-api';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   voicemail_pin: 'voicemail',
@@ -65,6 +78,15 @@ const SECTION_FIELD: Record<OfficePolicySection, PolicyField> = {
   ai_call_monitoring: 'ai_call_monitoring',
   display_number: 'display_number',
   operational_hours: 'business_hours',
+};
+
+const SECTION_NAME: Record<OfficePolicySection, string> = {
+  voicemail_pin: 'Voicemail to text',
+  recording: 'Call recording',
+  transcription: 'Call transcription',
+  ai_call_monitoring: 'AI call monitoring',
+  display_number: 'Displayed number',
+  operational_hours: 'Opening hours',
 };
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? {}));
@@ -115,15 +137,27 @@ const buildDraft = (
   return next;
 };
 
-const sectionValue = (settings: Record<string, any>, section: OfficePolicySection): any => {
+/* What actually goes on the wire for one section.
+ *
+ * `keepRoutingOptions` is the C13 capability. When the server has not said it
+ * reads `routing_options`, the key is stripped here rather than sent and
+ * refused: a 400 on this one field used to throw the whole save loop out and
+ * take the admin's opening-hours edit with it. */
+const sectionValue = (
+  settings: Record<string, any>,
+  section: OfficePolicySection,
+  keepRoutingOptions = false,
+): any => {
   const node = clone(settings?.[section] || {});
   if (section === 'voicemail_pin') {
     const { value: _pin, users: _users, ...officeVoicemail } = node;
     return officeVoicemail;
   }
   if (section !== 'operational_hours') return node;
-  const { regional: _regional, ...hours } = node;
-  return hours;
+  const { regional: _regional, routing_options: routing, ...hours } = node;
+  if (!keepRoutingOptions) return hours;
+  const readable = readRoutingOptions(routing);
+  return readable ? { ...hours, routing_options: readable } : hours;
 };
 
 const formatUpdated = (value?: string | null): string => {
@@ -192,12 +226,28 @@ const OfficePolicy = () => {
     enabled: Boolean(locationId),
   });
 
+  /* C13: which closed-hours control this screen may show. The same rule the
+     department and contact-centre editors use. */
+  const closedHours = closedHoursControls(useRoutingOptionsCapability());
+
+  /* C13: an office has no member list of its own, so both halves of its routing
+     point at menus and the company's shared destinations. */
+  const { data: officeIvrMenus = [] } = useGetIVR();
+  const officeMenuOptions = (officeIvrMenus as any[]).map((menu: any) => ({
+    label: menu?.name || menu?.extension || menu?.uuid,
+    value: String(menu?.uuid || ''),
+    type: 'IVR',
+  }));
+
+  /* What the admin was shown when the screen loaded. Save compares against it
+     so it can tell an edit that is being withheld from one that was never made. */
+  const baseline = useRef<Record<string, any>>({});
+
   useEffect(() => {
     if (companyLoading || policiesLoading) return;
-    reset({
-      basic: { site: { value: locationId } },
-      settings: buildDraft(companyDefaults?.settings || {}, rows),
-    });
+    const draft = buildDraft(companyDefaults?.settings || {}, rows);
+    baseline.current = draft;
+    reset({ basic: { site: { value: locationId } }, settings: draft });
   }, [companyDefaults, companyLoading, locationId, policiesLoading, reset, rows]);
 
   const writeFlags = (section: OfficePolicySection, change: Partial<RuleFlags>) => {
@@ -211,31 +261,56 @@ const OfficePolicy = () => {
     setValue('settings', next, { shouldDirty: true });
   };
 
+    /* WHO DOES THIS APPLY TO. The same question the company level asks, asked
+     here too: an office default that changes is a parent default that changes.
+     Both save triggers go through it — the header button and the form submit —
+     because a dialog one of two buttons skips is not a dialog. */
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [endpointPresent, setEndpointPresent] = useState(false);
+  const { users: directoryUsers = [], ensureUsersDirectory } = useUsersDirectory();
+  useEffect(() => {
+    let live = true;
+    probeApplyScope().then((present) => {
+      if (live) setEndpointPresent(present);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const { mutate: save, isPending: saving } = useMutation({
     mutationFn: async () => {
       let savedCount = 0;
       let skippedCount = 0;
+      /* Sections saved with neither toggle on: stored as this office's default,
+         which reaches only people who have not chosen for themselves. */
+      const defaulted: string[] = [];
+      const failed: { name: string; message: string; conflict: boolean }[] = [];
 
       for (const section of OFFICE_POLICY_SECTIONS) {
         const field = SECTION_FIELD[section];
         const flags = readRuleFlags(settings, field);
         const current = rows[section];
-        const next = sectionValue(settings, section);
+        const next = sectionValue(settings, section, closedHours.writesRoutingOptions);
+        const shown = sectionValue(baseline.current, section, closedHours.writesRoutingOptions);
 
-        /* An untouched draft borrowed from the company is not an office rule.
-           It becomes one only after an admin applies or locks it. */
-        if (!current && !flags.apply && !flags.locked) {
+        /* C4-a.5. A value without "apply" or "lock" is a DEFAULT, not an
+           absence (spec §3.2), so an admin who edits hours and presses Save
+           gets their edit saved. The toggles still decide what the value MEANS
+           - whether it is applied to everyone and whether people may override
+           it - they no longer decide whether it is stored at all. Merely
+           opening the page still writes nothing, because then nothing differs
+           from what was shown. */
+        const previous = current ? current.settings : shown;
+        if (canonicalOfficePolicyJson(previous) === canonicalOfficePolicyJson(next)) {
           skippedCount += 1;
           continue;
         }
-        if (
-          current &&
-          canonicalOfficePolicyJson(current.settings) === canonicalOfficePolicyJson(next)
-        ) {
-          skippedCount += 1;
-          continue;
-        }
 
+        /* D3: each section is sent on its own and a refusal of one never
+           cancels the rest. One 400 on a single field used to throw the loop
+           out and lose a legitimate opening-hours edit made in the same
+           sitting. */
         try {
           await saveOfficePolicy({
             siteUuid: locationId,
@@ -244,37 +319,83 @@ const OfficePolicy = () => {
             version: current?.version || 0,
           });
           savedCount += 1;
+          if (!flags.apply && !flags.locked) defaulted.push(SECTION_NAME[section]);
         } catch (error: any) {
-          error.officePolicySavedCount = savedCount;
-          throw error;
+          failed.push({
+            name: SECTION_NAME[section],
+            message: describeOfficePolicyError(error),
+            conflict: isOfficePolicyConflict(error),
+          });
         }
       }
 
-      return { savedCount, skippedCount };
+      return { savedCount, skippedCount, defaulted, failed };
     },
-    onSuccess: async ({ savedCount }) => {
+    onSuccess: async ({ savedCount, defaulted, failed }) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
+
+      if (failed.length) {
+        const names = failed.map((item) => item.name).join(' and ');
+        const conflict = failed.some((item) => item.conflict);
+        handleAlert({
+          text: conflict
+            ? `${names} could not be saved because someone else changed ${failed.length === 1 ? 'it' : 'them'}. The latest version has been reloaded; review and save again.${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved and ${savedCount === 1 ? 'is' : 'are'} unaffected.` : ''}`
+            : `${names} could not be saved: ${failed[0].message}${savedCount ? ` ${savedCount} other ${savedCount === 1 ? 'rule was' : 'rules were'} saved and ${savedCount === 1 ? 'is' : 'are'} unaffected.` : ''}`,
+          type: 'error',
+        });
+        return;
+      }
+
+      if (!savedCount) {
+        handleAlert({ text: 'Nothing has changed.', type: 'success' });
+        return;
+      }
+
+      /* Say what was actually done. A default is not the same promise as
+         "applied to everyone", and the screen must not imply it is. */
       handleAlert({
-        text: savedCount
-          ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`
-          : 'Nothing has changed.',
+        text: defaulted.length
+          ? `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned. ${defaulted.join(' and ')} ${defaulted.length === 1 ? 'was' : 'were'} saved as this office's default: ${defaulted.length === 1 ? 'it reaches' : 'they reach'} people who have not chosen their own, and people who have set their own are unchanged. Turn on "Apply the office value" to override them too.`
+          : `${savedCount} office ${savedCount === 1 ? 'rule' : 'rules'} saved and versioned.`,
         type: 'success',
       });
     },
     onError: async (error: any) => {
       await queryClient.invalidateQueries({ queryKey: ['officePolicies', locationId] });
-      const alreadySaved = Number(error?.officePolicySavedCount || 0);
-      const prefix = alreadySaved
-        ? `${alreadySaved} ${alreadySaved === 1 ? 'rule was' : 'rules were'} saved before the problem. `
-        : '';
-      handleAlert({
-        text: isOfficePolicyConflict(error)
-          ? `${prefix}Someone else changed this office rule. The latest version has been reloaded; review it and save again.`
-          : `${prefix}${describeOfficePolicyError(error)}`,
-        type: 'error',
-      });
+      handleAlert({ text: describeOfficePolicyError(error), type: 'error' });
     },
   });
+
+  /* The rules this save moves, from the feature table. Nothing governed moved
+     means there is nobody to ask about, so the save goes straight through. */
+  const changingFields = () => scopableFields(settings, 'office');
+
+  const askScope = () => {
+    if (changingFields().length === 0) {
+      save();
+      return;
+    }
+    ensureUsersDirectory?.();
+    setScopeOpen(true);
+  };
+
+  /* Saved first, then the plan is run. The plan for "only new people" was built
+     from the office's settings as they are NOW, which is what pinning somebody
+     where they are means. */
+  const onScopeConfirm = (scope: ApplyScope, plan: ScopePlan) => {
+    setScopeOpen(false);
+    save(undefined, {
+      onSuccess: () => {
+        if (plan.nothingToWrite || !endpointPresent) return;
+        /* R-5 and R-4: one request per rule, each naming the OFFICE rather
+           than carrying a list of that office's people. */
+        void runApplyScopePlan(buildApplyScopeRequests(plan, runIdFor(plan), locationId)).then((result) => {
+          handleAlert({ text: result.message, type: result.ok ? 'success' : 'error' });
+        });
+      },
+    });
+    void scope;
+  };
 
   const ruleRows = (section: OfficePolicySection, what: string) => {
     const field = SECTION_FIELD[section];
@@ -286,14 +407,13 @@ const OfficePolicy = () => {
       <>
         {companyWins ? (
           <div className="mx-4 mb-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700">
-            <span className="font-semibold text-gray-900">Company rule wins.</span> The company has
-            locked this setting, so this office keeps its saved rule for audit purposes but cannot
-            override it.
+            <span className="font-semibold text-gray-900">Company rule wins.</span> Locked by the
+            company; this office cannot override it.
           </div>
         ) : null}
         <SettingRow
           label="Apply the office value"
-          description={`On, people at this office receive this ${what}. Off, the next level in the hierarchy decides.`}
+          description={`Give people at this office this ${what}.`}
           control={
             <Switch
               checked={office.apply}
@@ -304,7 +424,7 @@ const OfficePolicy = () => {
         />
         <SettingRow
           label="Lock personal changes"
-          description={`On, people at this office cannot change their own ${what}. A company lock always outranks this one.`}
+          description={`Stop people at this office changing their own ${what}.`}
           control={
             <Switch
               checked={office.locked}
@@ -378,7 +498,7 @@ const OfficePolicy = () => {
     <AdminPage
       section="Company"
       title={`Office rules · ${site?.name || 'Location'}`}
-      description="The middle layer between company defaults and each person's own settings."
+      description="Rules for people at this office."
       actions={
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" onClick={() => navigate('/admin-settings/company')}>
@@ -389,7 +509,7 @@ const OfficePolicy = () => {
             type="button"
             variant="primary"
             disabled={saving || !isDirty || policiesError || companyError}
-            onClick={() => save()}
+            onClick={() => askScope()}
           >
             {saving ? 'Saving…' : 'Save office rules'}
           </Button>
@@ -402,42 +522,18 @@ const OfficePolicy = () => {
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            save();
+            askScope();
           }}
         >
           {policiesError || companyError ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              The current hierarchy could not be loaded completely. Saving is disabled so an
-              unseen rule cannot be overwritten.
+              Could not load all rules. Saving is disabled.
             </div>
           ) : null}
 
           <SettingCard
-            title="How the hierarchy works"
-            description="There is one owner at each level and one resolver decides which value wins."
-            icon={<Building2 className="h-4 w-4" />}
-            note="Company first, then office, then person. A lock stops the levels below it. Every office section has its own version and audit history."
-          >
-            <SettingRow
-              label="Precedence"
-              description="A company lock always wins. Otherwise an applied office value wins over a person's value. If this office has no rule, the person keeps their own setting."
-              control={
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-                  Company <span className="text-gray-400">→</span> Office{' '}
-                  <span className="text-gray-400">→</span> Person
-                </span>
-              }
-            />
-            <SettingRow
-              label="Location clock"
-              description="The location record remains the single owner of timezone; the office policy below controls only its opening schedule."
-              control={<span className="text-xs font-medium text-gray-700">{site?.timezone || 'Not set'}</span>}
-            />
-          </SettingCard>
-
-          <SettingCard
             title="Opening hours"
-            description="The schedule used for people assigned to this office. The location timezone above is not duplicated here."
+            description="Schedule for people at this office."
             icon={<Clock className="h-4 w-4" />}
             aside={
               <Button
@@ -460,9 +556,62 @@ const OfficePolicy = () => {
             {ruleRows('operational_hours', 'opening-hours schedule')}
           </SettingCard>
 
+          {/* C13: the office's own Open and Closed routing. Confined to this one
+              card so it does not collide with the identity and default-office
+              work happening on the locations screens. */}
+          {closedHours.panelVisible ? (
+            <SettingCard
+              title="Open and Closed routing"
+              description="Where calls go when open and when closed."
+              icon={<Clock className="h-4 w-4" />}
+              note="Needs “Apply the office value” on to take effect."
+            >
+              <div className="px-4 pb-4">
+                <OpenClosedRouting
+                  objectType="office"
+                  objectId={locationId}
+                  hours={settings?.operational_hours}
+                  timezone={site?.timezone}
+                  value={settings?.operational_hours?.routing_options}
+                  onChange={(next) => {
+                    /* D3: only written when the server accepts the field. The
+                       dual-write keeps the field the switch reads today in
+                       step, so a rollback strands nobody. */
+                    if (!closedHours.writesRoutingOptions) return;
+                    /* N3: over the stored block, so `personal` and any other
+                       key the dual-write does not own survive it. */
+                    const legacy = closedHours.writesLegacyAction
+                      ? legacyActionFromRouting(
+                          next,
+                          settings?.operational_hours?.closed_hour_action,
+                        )
+                      : null;
+                    setValue(
+                      'settings',
+                      {
+                        ...settings,
+                        operational_hours: {
+                          ...(settings?.operational_hours || {}),
+                          routing_options: next,
+                          ...(legacy ? { closed_hour_action: legacy } : {}),
+                        },
+                      },
+                      { shouldDirty: true },
+                    );
+                  }}
+                  destinationOptions={officeMenuOptions}
+                  menuOptions={officeMenuOptions}
+                  disabled={companyLocked('operational_hours') || saving}
+                  readOnly={closedHours.panelReadOnly}
+                  note={closedHours.note}
+                />
+              </div>
+            </SettingCard>
+          ) : null}
+
           <SettingCard
             title="Call recording"
-            description="Whether calls are recorded automatically or may be recorded on demand for this office."
+            description="Automatic or on-demand recording for this office."
             icon={<Mic className="h-4 w-4" />}
             aside={
               <Button
@@ -489,13 +638,12 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Voicemail to text"
-            description="Whether voicemail messages for people at this office are also written out as text."
+            description="Also write voicemails out as text."
             icon={<Voicemail className="h-4 w-4" />}
             note={sectionMeta('voicemail_pin')}
           >
             <SettingRow
               label="Write voicemail as text"
-              description="This office rule does not set or expose anybody's voicemail PIN."
               control={
                 <Switch
                   checked={settings?.voicemail_pin?.voicemail_to_text === 'YES'}
@@ -515,13 +663,13 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Call transcription"
-            description="Write recorded calls out as searchable text for this office."
+            description="Turn recorded calls into searchable text."
             icon={<ScrollText className="h-4 w-4" />}
             note={sectionMeta('transcription')}
           >
             <SettingRow
               label="Transcribe recorded calls"
-              description="Turning this off also turns off AI call monitoring in this office draft."
+              description="Off also turns off AI call monitoring."
               control={
                 <Switch
                   checked={Boolean(settings?.transcription?.enabled)}
@@ -540,7 +688,7 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="AI call monitoring"
-            description="Create recaps and sentiment from transcribed calls for this office."
+            description="Recaps and sentiment from transcribed calls."
             icon={<ShieldCheck className="h-4 w-4" />}
             note={sectionMeta('ai_call_monitoring')}
           >
@@ -568,7 +716,7 @@ const OfficePolicy = () => {
 
           <SettingCard
             title="Displayed number"
-            description="What people at this office show or transform on calls."
+            description="Caller ID shown on calls."
             icon={<PhoneOutgoing className="h-4 w-4" />}
             aside={
               <Button
@@ -589,14 +737,7 @@ const OfficePolicy = () => {
             {ruleRows('display_number', 'displayed-number setting')}
           </SettingCard>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3">
-            <div className="flex items-start gap-2 text-xs text-gray-600">
-              <History className="mt-0.5 h-4 w-4 text-gray-400" />
-              <span>
-                Every material save creates an immutable history record and an office-policy event.
-                Unchanged sections are skipped.
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 rounded-lg border border-gray-200 bg-white p-3">
             <div className="flex items-center gap-2">
               <LockKeyhole className="h-4 w-4 text-gray-400" />
               <Button
@@ -610,11 +751,14 @@ const OfficePolicy = () => {
           </div>
 
           {hoursOpen ? (
+            /* D4: the office was the one editor still asking for a closed-hours
+               destination twice. It now follows the same rule as the other two. */
             <BussinessHoursModal
               modalState={hoursOpen}
               setModalState={setHoursOpen}
               setError={setHoursError}
               data={{ settings }}
+              closedHoursOwnedElsewhere={!closedHours.legacyPickerVisible}
             />
           ) : null}
           {recordingOpen ? (
@@ -632,6 +776,21 @@ const OfficePolicy = () => {
           ) : null}
         </form>
       </FormProvider>
+
+      <ApplyScopeDialog
+        open={scopeOpen}
+        setOpen={setScopeOpen}
+        level="office"
+        companySettings={settings}
+        previousCompanySettings={buildDraft(companyDefaults?.settings || {}, rows)}
+        people={directoryUsers.filter(
+          (person: any) => String(person?.site_uuid || person?.user_info?.site_uuid || '') === locationId,
+        )}
+        fields={changingFields()}
+        endpointPresent={endpointPresent}
+        saving={saving}
+        onConfirm={onScopeConfirm}
+      />
     </AdminPage>
   );
 };

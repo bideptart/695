@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import InfoTip from './info-tip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 /**
  * The stat tile every Performance tab is built from, on the MCM Unified
@@ -46,12 +46,7 @@ const PerfStatCard = ({
       >
         <span className="k">{label}</span>
         {Icon && (
-          /* The explanation hangs off the icon, not the tile. Wrapped round the
-             whole card it fired from anywhere inside it, so crossing the row
-             threw a panel up over the card next door. */
-          <InfoTip tip={hint}>
           <span
-            className={hint ? 'has-tip' : undefined}
             style={{
               display: 'grid',
               placeItems: 'center',
@@ -65,7 +60,6 @@ const PerfStatCard = ({
           >
             <Icon style={{ width: 13, height: 13 }} />
           </span>
-          </InfoTip>
         )}
         {onClick ? (
           <span className="stat-go" aria-hidden="true">
@@ -95,13 +89,14 @@ const PerfStatCard = ({
     </div>
   );
 
-  /* A card with no icon has nothing to hang the explanation off, so it keeps
-     the whole tile as the target. Every card that has one puts it there. */
-  if (!hint || Icon) return tile;
+  if (!hint) return tile;
   return (
-    <InfoTip tip={hint}>
-      <span style={{ display: 'contents' }}>{tile}</span>
-    </InfoTip>
+    <Tooltip>
+      <TooltipTrigger asChild>{tile}</TooltipTrigger>
+      <TooltipContent side="top" className="mcm-infotip">
+        {hint}
+      </TooltipContent>
+    </Tooltip>
   );
 };
 

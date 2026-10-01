@@ -4,11 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { AI_SETTINGS_TYPES } from '../../../messenger/constants';
 import { useEffect, useRef, useState } from 'react';
 import { makeAISocketConnection } from '@/lib/utils';
+import { useUser } from '@/hooks/use-user';
 import Loader from '@/components/custom/loader';
 import { Minus, Sparkles } from 'lucide-react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { askAiAssistant } from '@/lib/ai-service';
 
 const aiMarkdownPlugins = [remarkGfm, remarkBreaks];
 
@@ -22,13 +24,13 @@ const aiMarkdownClassName = [
   '[&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5',
   '[&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5',
   '[&_li]:mb-1 [&_li>p]:mb-1',
-  '[&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:text-gray-700',
-  '[&_pre]:my-2 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-gray-50 [&_pre]:p-2',
-  '[&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px]',
+  '[&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-gray-300 dark:[&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-gray-700 dark:[&_blockquote]:text-muted-foreground',
+  '[&_pre]:my-2 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-gray-50 dark:[&_pre]:bg-muted [&_pre]:p-2',
+  '[&_code]:rounded [&_code]:bg-gray-100 dark:[&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px]',
   '[&_pre_code]:bg-transparent [&_pre_code]:p-0',
   '[&_table]:my-2 [&_table]:border-collapse [&_table]:text-xs',
-  '[&_th]:border [&_th]:border-gray-300 [&_th]:bg-gray-50 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
-  '[&_td]:border [&_td]:border-gray-200 [&_td]:px-2 [&_td]:py-1',
+  '[&_th]:border [&_th]:border-gray-300 dark:[&_th]:border-border [&_th]:bg-gray-50 dark:[&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
+  '[&_td]:border [&_td]:border-gray-200 dark:[&_td]:border-border [&_td]:px-2 [&_td]:py-1',
 ].join(' ');
 
 const aiMarkdownComponents: Components = {
@@ -44,6 +46,18 @@ const aiMarkdownComponents: Components = {
       />
     );
   },
+};
+
+/** Socket answers use `text`; HTTP fallback uses `answer`. Read both. */
+const resolveAiResponseText = (message: any): string => {
+  if (!message) return '';
+  const candidate = message.answer ?? message.text ?? message.message ?? message.content ?? '';
+  if (typeof candidate === 'string') return candidate;
+  if (candidate && typeof candidate === 'object') {
+    const nested = candidate.answer ?? candidate.text ?? candidate.message ?? candidate.content;
+    if (typeof nested === 'string') return nested;
+  }
+  return candidate == null ? '' : String(candidate);
 };
 
 const AiAssist = ({
@@ -96,6 +110,7 @@ const AiAssist = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tokenData, setTokenData] = useState<any>(null);
   const [AIToken, setAIToken] = useState<string>('');
+  const { user } = useUser();
   const [aiChat, setAiChat] = useState<any>(null);
   const quickActions = ['Campaign Analysis', 'Lead Insights', 'Performance Tips'];
 
@@ -115,9 +130,15 @@ const AiAssist = ({
   }, [safeChat?.length, isLoading, isAiLoading]);
 
   useEffect(() => {
-    if (chatId && selectedAiSetting?.agentId && AIToken) {
+    // makeAISocketConnection now requires a token for the transport handshake
+    // (socket-api's auth gate 401s a connection with none) -- use the platform
+    // token, the same credential the SIP socket already authenticates with.
+    // AIToken (the agent/session token from getAISettingToken) is unrelated to
+    // that handshake; it's app-level data this component sends in its own
+    // 'auth'/'question' payloads below, unchanged.
+    if (chatId && selectedAiSetting?.agentId && AIToken && user?.token) {
       setIsAiLoading(true);
-      const socket = makeAISocketConnection();
+      const socket = makeAISocketConnection(user.token);
       if (socket) {
         socket.on('connect', () => {
           setTimeout(() => {
@@ -170,7 +191,7 @@ const AiAssist = ({
         turnOffListeners(socket);
       };
     }
-  }, [chatId, selectedAiSetting?.agentId, AIToken]);
+  }, [chatId, selectedAiSetting?.agentId, AIToken, user?.token]);
 
   useEffect(() => {
     if (
@@ -205,9 +226,11 @@ const AiAssist = ({
 
   function handleChat(data: any) {
     if (data?.mode === 'ai-chat') {
+      const isUser = Boolean(data?.me);
       const enrichedMessage = {
         ...data,
         timestamp: data?.timestamp || data?.createdAt || new Date().toISOString(),
+        ...(isUser ? {} : { answer: resolveAiResponseText(data) }),
       };
       setAiChat((prev: any) => {
         const safePrev = prev || [];
@@ -234,7 +257,30 @@ const AiAssist = ({
       ...payload,
     });
 
-    aiSocket?.emit('question', payload);
+    if (aiSocket && aiSocket.connected) {
+      aiSocket.emit('question', payload);
+    } else {
+      askAiAssistant({
+        question: text,
+        context: `Channel: ${type}, ChatId: ${chatId || ''}`,
+      })
+        .then((answer) => {
+          setIsLoading(false);
+          handleChat({
+            mode: 'ai-chat',
+            answer: answer || "I'm sorry, I couldn't generate an answer right now.",
+            timestamp: new Date().toISOString(),
+          });
+        })
+        .catch(() => {
+          setIsLoading(false);
+          handleChat({
+            mode: 'ai-chat',
+            answer: 'Unable to reach AI service. Please try again.',
+            timestamp: new Date().toISOString(),
+          });
+        });
+    }
 
     setText('');
   }
@@ -254,8 +300,8 @@ const AiAssist = ({
     <div
       className={
         isEmbedded
-          ? 'h-full min-h-0 w-full max-w-none bg-white border-l border-ucass-active-bg overflow-hidden flex flex-col'
-          : 'rounded-[22px] bg-white shadow-[0_10px_35px_rgba(2,37,92,0.16)] border border-ucass-active-bg overflow-hidden fixed bottom-16 right-5 w-full max-w-[360px] z-[60]'
+          ? 'h-full min-h-0 w-full max-w-none bg-white dark:bg-card border-l border-ucass-active-bg overflow-hidden flex flex-col'
+          : 'rounded-[22px] bg-white dark:bg-card shadow-[0_10px_35px_rgba(2,37,92,0.16)] border border-ucass-active-bg overflow-hidden fixed bottom-16 right-5 w-full max-w-[360px] z-[60]'
       }
     >
       {/* Chat Head */}
@@ -276,7 +322,7 @@ const AiAssist = ({
         </span>
       </div>
       <div className="px-3 pt-2 pb-3 bg-ucass-active-bg/60 border-b border-ucass-active-bg">
-        <p className="text-sm text-gray-700 font-medium mb-2">Quick Actions</p>
+        <p className="text-sm text-gray-700 dark:text-foreground font-medium mb-2">Quick Actions</p>
         <div className="flex flex-wrap gap-2">
           {quickActions.map((action) => (
             <button
@@ -295,8 +341,8 @@ const AiAssist = ({
         ref={scrollRef}
         className={
           isEmbedded
-            ? 'p-3 bg-white w-full flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto'
-            : 'p-3 bg-white w-full flex flex-col gap-3 min-h-[360px] max-h-[420px] overflow-y-auto'
+            ? 'p-3 bg-white dark:bg-card w-full flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto'
+            : 'p-3 bg-white dark:bg-card w-full flex flex-col gap-3 min-h-[360px] max-h-[420px] overflow-y-auto'
         }
       >
         {/* left items */}
@@ -311,7 +357,7 @@ const AiAssist = ({
                     className={`p-3 rounded-lg ${
                       item?.me
                         ? 'bg-ucass-active rounded-br-sm text-white w-fit max-w-[90%]'
-                        : 'bg-white border border-gray-200 rounded-bl-sm text-gray-900 w-fit max-w-[90%]'
+                        : 'bg-white dark:bg-card border border-gray-200 dark:border-border rounded-bl-sm text-gray-900 dark:text-foreground w-fit max-w-[90%]'
                     }`}
                   >
                     {item?.me ? (
@@ -325,12 +371,12 @@ const AiAssist = ({
                           components={aiMarkdownComponents}
                           skipHtml
                         >
-                          {String(item?.answer || '')}
+                          {resolveAiResponseText(item)}
                         </ReactMarkdown>
                       </div>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 px-0.5">
+                  <p className="text-xs text-gray-500 dark:text-muted-foreground px-0.5">
                     {formatMessageTime(item?.timestamp || item?.createdAt)}
                   </p>
                 </div>
@@ -344,9 +390,9 @@ const AiAssist = ({
         ) : null}
       </div>
       {/* Chat Footer */}
-      <div className="p-3 bg-gray-50 w-full flex items-center gap-2 border-t border-gray-200 relative">
+      <div className="p-3 bg-gray-50 dark:bg-muted w-full flex items-center gap-2 border-t border-gray-200 dark:border-border relative">
         <textarea
-          className={`w-full h-full max-h-[46px] ${lineHeight} p-2 pr-[44px] rounded-xl text-sm overflow-y-auto placeholder:text-gray-500 focus:ring-0 focus-visible:shadow-none focus-visible:outline-0 text-gray-900 shadow-none resize-none border border-gray-200 bg-white`}
+          className={`w-full h-full max-h-[46px] ${lineHeight} p-2 pr-[44px] rounded-xl text-sm overflow-y-auto placeholder:text-gray-500 dark:placeholder:text-muted-foreground focus:ring-0 focus-visible:shadow-none focus-visible:outline-0 text-gray-900 dark:text-foreground shadow-none resize-none border border-gray-200 dark:border-border bg-white dark:bg-card`}
           placeholder="Ask AI anything..."
           value={text}
           disabled={isAiLoading || isLoading}
@@ -362,7 +408,7 @@ const AiAssist = ({
           // disabled={isSendingMessage}
         />
         <div
-          className={`${isLoading || !text.trim() ? 'cursor-not-allowed bg-gray-100 text-gray-400' : 'cursor-pointer bg-ucass-active text-white hover:bg-primary'} absolute bottom-[20px] right-[20px] flex items-center justify-center rounded-full w-[30px] min-w-[30px] h-[30px] transition-colors`}
+          className={`${isLoading || !text.trim() ? 'cursor-not-allowed bg-gray-100 dark:bg-muted text-gray-400 dark:text-muted-foreground' : 'cursor-pointer bg-ucass-active text-white hover:bg-primary dark:hover:bg-primary'} absolute bottom-[20px] right-[20px] flex items-center justify-center rounded-full w-[30px] min-w-[30px] h-[30px] transition-colors`}
           onClick={() => handleSendChat(text)}
         >
           <button

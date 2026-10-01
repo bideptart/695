@@ -15,6 +15,8 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/lib/role-permission-defaults.ts
 var role_permission_defaults_exports = {};
 __export(role_permission_defaults_exports, {
   AREAS: () => AREAS,
@@ -35,7 +37,7 @@ __export(role_permission_defaults_exports, {
   tierInfo: () => tierInfo
 });
 module.exports = __toCommonJS(role_permission_defaults_exports);
-const TIER_ORDER = [
+var TIER_ORDER = [
   "company_admin",
   "location_admin",
   "department_admin",
@@ -43,13 +45,13 @@ const TIER_ORDER = [
   "agent",
   "user"
 ];
-const SCOPE_LABEL = {
+var SCOPE_LABEL = {
   company: "The whole company",
   location: "Chosen locations",
   department: "Chosen departments",
   self: "Themselves only"
 };
-const TIERS = [
+var TIERS = [
   {
     tier: "company_admin",
     label: "Company Admin",
@@ -64,7 +66,11 @@ const TIERS = [
     scope: "location",
     description: "Runs one or more locations day to day: adds and removes people, sets up call handling, hands out numbers, connects other software, reads the reports.",
     boundary: "No spending and no changing the shape of the account \u2014 no buying numbers, no plan changes, no billing, no new locations.",
-    aliases: ["sub admin", "subadmin", "location admin", "site admin", "branch admin"]
+    /* 'manager' is here because the platform's built-in MANAGER *is* the
+       location admin on the server. 'department manager', 'team manager' and
+       'team lead' stay with department_admin below: the match is on the whole
+       flattened name, never a substring, so they are unaffected. */
+    aliases: ["manager", "location admin", "site admin", "branch admin"]
   },
   {
     tier: "department_admin",
@@ -72,8 +78,12 @@ const TIERS = [
     scope: "department",
     description: "Runs one or more departments: their call handling, their opening hours, who is in them, and watching them work. Reads their reports and hears their recordings.",
     boundary: "Cannot create, delete or edit a person, cannot buy anything, and cannot connect other software.",
+    /* 'sub admin' / 'subadmin' are here because the platform's built-in
+       SUB-ADMIN *is* the group admin on the server, and "group admin" is the
+       word the server's own refusal messages use for it. */
     aliases: [
-      "manager",
+      "sub admin",
+      "subadmin",
       "department admin",
       "department manager",
       "group admin",
@@ -85,16 +95,20 @@ const TIERS = [
     tier: "supervisor",
     label: "Supervisor",
     scope: "department",
-    description: "Watches a department while it works \u2014 sees who is on a call, listens in, whispers, takes a call over, and reads the department\u2019s reports.",
+    description: "Watches and helps the people in their groups: sees their duty and reports, can change their duty when the company allows it. Configures nothing.",
     boundary: "Changes no settings at all. No call handling, no hours, no adding people. Watching, not configuring.",
-    aliases: ["supervisor", "floor supervisor", "team supervisor"]
+    aliases: ["supervisor", "group supervisor", "floor supervisor", "team supervisor"]
   },
   {
     tier: "agent",
     label: "Agent",
     scope: "self",
-    description: "Takes and makes calls as part of a department, with the tools that go with it \u2014 the dialler, campaigns, messaging and the shared inbox.",
-    boundary: "Sees their own calls and nobody else\u2019s. No live supervision, no other people\u2019s recordings, no settings.",
+    /* Two sentences, not four clauses and a list. The dialler, campaigns,
+       messaging and the shared inbox are what "a department's tools" means, and
+       naming all four under every Role dropdown on a form of ten people is more
+       words than the choice needs. */
+    description: "Takes and makes calls with a department\u2019s tools.",
+    boundary: "Sees only their own calls. No supervision, recordings or settings.",
     aliases: ["agent", "contact centre agent", "contact center agent", "operator"]
   },
   {
@@ -106,16 +120,16 @@ const TIERS = [
     aliases: ["user", "member", "employee", "standard user", "everyday user"]
   }
 ];
-const TIER_BY_KEY = new Map(TIERS.map((info) => [info.tier, info]));
-const tierInfo = (tier) => TIER_BY_KEY.get(tier);
-const flatten = (value) => String(value ?? "").toLowerCase().replace(/[\s_-]+/g, " ").trim();
-const tierForRoleName = (name) => {
+var TIER_BY_KEY = new Map(TIERS.map((info) => [info.tier, info]));
+var tierInfo = (tier) => TIER_BY_KEY.get(tier);
+var flatten = (value) => String(value ?? "").toLowerCase().replace(/[\s_-]+/g, " ").trim();
+var tierForRoleName = (name) => {
   const flat = flatten(name);
   if (!flat) return null;
   const exact = TIERS.find((info) => info.aliases.some((alias) => flatten(alias) === flat));
   return exact ? exact.tier : null;
 };
-const PRINCIPLES = [
+var PRINCIPLES = [
   {
     id: "money",
     title: "Money and the shape of the account sit above ordinary administration",
@@ -142,7 +156,7 @@ const PRINCIPLES = [
     statement: "Making calls, sending messages, keeping contacts, recording a greeting, changing their own settings. A person\u2019s own settings are theirs \u2014 withholding them produces a support ticket on the first morning."
   }
 ];
-const AREAS = [
+var AREAS = [
   {
     area: "people",
     title: "People and identity",
@@ -169,12 +183,17 @@ const AREAS = [
     blurb: "Watching calls while they are happening, and stepping into them."
   },
   {
+    area: "workday",
+    title: "Agent workday",
+    blurb: "Shifts, breaks and their reasons, the campaign timers, and the agent reports."
+  },
+  {
     area: "billing",
     title: "Billing and the account",
     blurb: "What the company pays, and the plan it pays for."
   }
 ];
-const ALL = [
+var ALL = [
   "company_admin",
   "location_admin",
   "department_admin",
@@ -182,31 +201,31 @@ const ALL = [
   "agent",
   "user"
 ];
-const ADMINS = ["company_admin", "location_admin"];
-const WATCHERS = [
+var ADMINS = ["company_admin", "location_admin"];
+var WATCHERS = [
   "company_admin",
   "location_admin",
   "department_admin",
   "supervisor"
 ];
-const CONFIGURERS = ["company_admin", "location_admin", "department_admin"];
-const WORKERS = [
+var CONFIGURERS = ["company_admin", "location_admin", "department_admin"];
+var WORKERS = [
   "company_admin",
   "location_admin",
   "department_admin",
   "supervisor",
   "agent"
 ];
-const low = (path) => path.map((part) => String(part).toLowerCase());
-const module_ = (path) => low(path)[0] || "";
-const leaf = (path) => low(path)[path.length - 1] || "";
-const has = (path, ...names) => {
+var low = (path) => path.map((part) => String(part).toLowerCase());
+var module_ = (path) => low(path)[0] || "";
+var leaf = (path) => low(path)[path.length - 1] || "";
+var has = (path, ...names) => {
   const parts = low(path);
   return names.some((name) => parts.includes(name.toLowerCase()));
 };
-const WRITE_VERBS = ["add", "edit", "update", "delete", "remove", "create", "assign", "release"];
-const isWrite = (path) => WRITE_VERBS.includes(leaf(path));
-const RULES = [
+var WRITE_VERBS = ["add", "edit", "update", "delete", "remove", "create", "assign", "release"];
+var isWrite = (path) => WRITE_VERBS.includes(leaf(path));
+var RULES = [
   /* --- Question 1: does it cost money, or reshape the account? ----------- */
   {
     id: "money",
@@ -427,10 +446,43 @@ const RULES = [
       "meeting",
       "meetings"
     ].includes(module_(path))
+  },
+  /* --- The agent's workday (lib/workday-permissions.ts holds the keys) ---
+     The same three questions again, over the `agent_workday` group: doing
+     the job (own duty), supervision (other people's duty, their reports),
+     configuration (reasons, allowances, timers, the lock, scheduling). The
+     stored tree keys are the sentences' ids with underscores, and the
+     server reads them by exactly these names. */
+  {
+    id: "workday_own",
+    area: "workday",
+    principle: "the_job",
+    title: "Their own shift and breaks",
+    why: "Starting and ending the shift and taking a break are the day itself. Everybody who works a queue gets them, unless the company lock says the supervisor sets them.",
+    tiers: WORKERS,
+    match: (path) => module_(path) === "agent_workday" && leaf(path) === "duty_own"
+  },
+  {
+    id: "workday_supervise",
+    area: "workday",
+    principle: "supervision",
+    title: "Other people\u2019s duty, and the agent reports",
+    why: "Ending somebody\u2019s shift, putting them on a break, reading and exporting how their day went. This is done by the person standing with the team, so it reaches the supervisor.",
+    tiers: WATCHERS,
+    match: (path) => module_(path) === "agent_workday" && ["duty_others", "reports_agents_view", "reports_agents_export"].includes(leaf(path))
+  },
+  {
+    id: "workday_configure",
+    area: "workday",
+    principle: "supervision",
+    title: "Break reasons, allowances, campaign timers, the lock and scheduled reports",
+    why: "Each of these lasts until somebody changes it back and applies to every agent. They stay with the account holder.",
+    tiers: ["company_admin"],
+    match: (path) => module_(path) === "agent_workday"
   }
 ];
-const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const buildDefaultPermission = (companyFeatures, tier) => {
+var isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+var buildDefaultPermission = (companyFeatures, tier) => {
   const source = isPlainObject(companyFeatures) ? companyFeatures : {};
   const usedRules = /* @__PURE__ */ new Set();
   const blockedRules = /* @__PURE__ */ new Set();
@@ -492,7 +544,7 @@ const buildDefaultPermission = (companyFeatures, tier) => {
     undecided
   };
 };
-const hasAnyGrant = (node) => {
+var hasAnyGrant = (node) => {
   if (!isPlainObject(node)) return node === true;
   return Object.keys(node).some((key) => {
     if (key === "IS_SHOW") return false;
@@ -500,7 +552,7 @@ const hasAnyGrant = (node) => {
     return isPlainObject(value) ? hasAnyGrant(value) : value === true;
   });
 };
-const collectLeaves = (node, path, into) => {
+var collectLeaves = (node, path, into) => {
   if (!isPlainObject(node)) return;
   Object.keys(node).forEach((key) => {
     if (key === "IS_SHOW") return;
@@ -513,7 +565,7 @@ const collectLeaves = (node, path, into) => {
     }
   });
 };
-const comparePermissions = (current, proposed) => {
+var comparePermissions = (current, proposed) => {
   const before = /* @__PURE__ */ new Map();
   const after = /* @__PURE__ */ new Map();
   collectLeaves(current, [], before);
@@ -528,7 +580,7 @@ const comparePermissions = (current, proposed) => {
   });
   return differences;
 };
-const PER_PERSON_GAPS = [
+var PER_PERSON_GAPS = [
   {
     id: "international",
     label: "Allow this person to dial abroad",
@@ -550,13 +602,31 @@ const PER_PERSON_GAPS = [
     why: "A support power kept away from ordinary administrators. Not available here at all, which is safer but slower."
   }
 ];
-const capabilityMatrix = () => AREAS.map((area) => ({
+var capabilityMatrix = () => AREAS.map((area) => ({
   ...area,
   rows: RULES.filter((rule) => rule.area === area.area).map((rule) => ({
     rule,
     cells: TIER_ORDER.map((tier) => ({ tier, allowed: rule.tiers.includes(tier) }))
   }))
 })).filter((section) => section.rows.length > 0);
-const NEW_PERSON_ROLE_KEY = "new_person_default_role";
-const readNewPersonRole = (raw) => typeof raw === "string" && raw.trim() ? raw.trim() : "";
+var NEW_PERSON_ROLE_KEY = "new_person_default_role";
+var readNewPersonRole = (raw) => typeof raw === "string" && raw.trim() ? raw.trim() : "";
 var role_permission_defaults_default = buildDefaultPermission;
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = {
+  AREAS,
+  NEW_PERSON_ROLE_KEY,
+  PER_PERSON_GAPS,
+  PRINCIPLES,
+  RULES,
+  SCOPE_LABEL,
+  TIERS,
+  TIER_ORDER,
+  buildDefaultPermission,
+  capabilityMatrix,
+  comparePermissions,
+  hasAnyGrant,
+  readNewPersonRole,
+  tierForRoleName,
+  tierInfo
+});

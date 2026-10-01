@@ -28,11 +28,15 @@ export const login = (data: any) => {
   });
 };
 export const googleLogin = (data: any) => {
+  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP are expected 404s the page handles itself
+     (get-started continues signup; login asks them to sign up). Do not toast
+     the server message — especially "No account yet - let's set one up." */
   return apiClient({
     method: routes.GOOGLE_LOGIN.METHOD,
     url: routes.GOOGLE_LOGIN.URL,
     data,
-  });
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 };
 
 export const forgetPassword = (data: any) => {
@@ -463,59 +467,6 @@ export const dashboardStats = (data: any) => {
     url: routes.DASHBOARD_STATS.URL,
     data,
   });
-};
-
-/**
- * The three reports Home's overview panels read.
- *
- * `allowUnauthorized` matters here. A 401 anywhere else means the session has
- * ended, so the interceptor clears it and signs the person out — which is
- * right for a page they opened, and wrong for a panel that merely offers a
- * channel they may have no permission for. Home asks for calls, messages and
- * meetings whether or not the account has all three; without this, one
- * unauthorised background poll signed people out of the product.
- *
- * They are quiet as well: a panel that cannot load says so on itself rather
- * than raising a toast on every poll.
- */
-export const dashboardStatsQuiet = (data: any) => {
-  return apiClient({
-    method: routes.DASHBOARD_STATS.METHOD,
-    url: routes.DASHBOARD_STATS.URL,
-    data,
-    hideToastOnError: true,
-    allowUnauthorized: true,
-  } as any);
-};
-
-export const smsLogGraphQuiet = (data: any) => {
-  return apiClient({
-    method: routes.SMS_LOG_GRAPH.METHOD,
-    url: routes.SMS_LOG_GRAPH.URL,
-    data,
-    hideToastOnError: true,
-    allowUnauthorized: true,
-  } as any);
-};
-
-export const meetingListQuiet = (data: any) => {
-  return apiClient({
-    method: routes.MEETING_LIST.METHOD,
-    url: routes.MEETING_LIST.URL,
-    data,
-    hideToastOnError: true,
-    allowUnauthorized: true,
-  } as any);
-};
-
-export const getAIReceptionistListQuiet = (data?: any) => {
-  return apiClient({
-    method: routes.GET_AI_RECEPTIONIST_LIST.METHOD,
-    url: routes.GET_AI_RECEPTIONIST_LIST.URL,
-    data,
-    hideToastOnError: true,
-    allowUnauthorized: true,
-  } as any);
 };
 
 export const forwardActionType = (data: any) => {
@@ -1768,6 +1719,68 @@ export const getPersonScopes = () => {
   });
 };
 
+/* C3's second axis on the same record: the offices an administrator covers,
+   written to settings.admin_scope.admin_office_ids (see the C1 migration).
+
+   `is_admin` IS DELIBERATELY NOT SENT. An admin flag beside a scope is a grant,
+   and grants come from the person's role through the role guard, never from a
+   field in the body of a scope write — the server refuses it for exactly that
+   reason. Scope only narrows somebody who is already an administrator; making
+   someone an administrator is a role change on the Roles and People screens. */
+export const setPersonOfficeScope = (
+  id: string,
+  axes: { admin_office_ids: string[] | 'ALL' },
+) => {
+  return apiClient({
+    method: routes.PERSON_SCOPE_SET.METHOD,
+    url: `${routes.PERSON_SCOPE_SET.URL}/${id}`,
+    data: axes,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* C1 axis 2: the role a person OR A ROOM holds inside one group. The caller
+   answers the 422 itself, inline beside the picker, so the rule lands where the
+   choice was made rather than in a toast at the corner of the screen.
+
+   `member_type` is optional and the server defaults it to 'user', which is
+   every row saved before rooms existed. It is therefore sent ONLY for a room,
+   so an older server and an older row behave exactly as they did. For a room,
+   `user_uuid` carries the sip_devices uuid — the field name does not change. */
+export const setMembershipRole = (body: {
+  group_id: string;
+  group_type: string;
+  user_uuid: string;
+  role: string | null;
+  member_type?: 'room';
+}) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_ROLE_SET.METHOD,
+    url: routes.MEMBERSHIP_ROLE_SET.URL,
+    data: body,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* PE-5: may supervisors change duty in THIS contact centre? */
+export const setSupervisorDutySwitch = (body: { queue_uuid: string; enabled: boolean }) => {
+  return apiClient({
+    method: routes.MEMBERSHIP_DUTY_SWITCH.METHOD,
+    url: routes.MEMBERSHIP_DUTY_SWITCH.URL,
+    data: body,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
+/* The feature probe. A 404 today; the caller turns any failure into "absent". */
+export const getRoleModelCapability = () => {
+  return apiClient({
+    method: routes.ROLE_MODEL_CAPABILITY.METHOD,
+    url: routes.ROLE_MODEL_CAPABILITY.URL,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const listDeletedMembers = () => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,
@@ -1775,10 +1788,15 @@ export const listDeletedMembers = () => {
   });
 };
 
-export const restoreMember = (id: string) => {
+/* `body` carries `{ use_next_free_extension: true }` when the administrator has
+   accepted the server's offer of a different extension; a plain restore sends
+   nothing, exactly as before, so an older server sees the same request it
+   always did. */
+export const restoreMember = (id: string, body?: Record<string, unknown>) => {
   return apiClient({
     method: routes.RESTORE_MEMBER.METHOD,
     url: `${routes.RESTORE_MEMBER.URL}/${id}`,
+    ...(body ? { data: body } : {}),
   });
 };
 
@@ -1972,6 +1990,167 @@ export const saveCompanySettingsSection = (data: {
   return apiClient(config);
 };
 
+/* C12 structure setups. hideToastOnError on every one: src/lib/c12-api.ts
+   probes these routes to find out whether the server has them at all, and a
+   404 that pops a red toast on every page load is not a probe. */
+export const c12GetCompanyCallerIdName = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_COMPANY_CALLER_ID_NAME_GET.METHOD,
+    url: routes.C12_COMPANY_CALLER_ID_NAME_GET.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveCompanyCallerIdName = (data: { name: string }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_COMPANY_CALLER_ID_NAME_SAVE.METHOD,
+    url: routes.C12_COMPANY_CALLER_ID_NAME_SAVE.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveNumberCallerIdName = (uuid: string, data: { name: string }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_NUMBER_CALLER_ID_NAME_SAVE.METHOD,
+    url: routes.C12_NUMBER_CALLER_ID_NAME_SAVE.URL.replace(':uuid', uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12NextFreeExtension = (office?: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_NEXT_FREE.METHOD,
+    url: routes.C12_EXTENSION_NEXT_FREE.URL,
+    params: office ? { office } : undefined,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12CheckExtension = (data: {
+  extension: string;
+  site_uuid?: string | null;
+  ignore_uuid?: string | null;
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_CHECK.METHOD,
+    url: routes.C12_EXTENSION_CHECK.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SetPersonManager = (uuid: string, data: { manager_uuid: string | null }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PERSON_MANAGER_SET.METHOD,
+    url: routes.C12_PERSON_MANAGER_SET.URL.replace(':uuid', uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12PeopleByManager = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PEOPLE_BY_MANAGER.METHOD,
+    url: routes.C12_PEOPLE_BY_MANAGER.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+/* The manager picker's only source. The server has already filtered it to
+   people this person may report to, so the list cannot offer what the save
+   refuses - and the save re-checks anyway. */
+export const c12SearchManagers = (params: { person: string; q?: string; limit?: number }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_PEOPLE_SEARCH.METHOD,
+    url: routes.C12_PEOPLE_SEARCH.URL,
+    params,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SetExtension = (
+  user_uuid: string,
+  data: { extension: string; site_uuid?: string | null },
+) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_SET.METHOD,
+    url: routes.C12_EXTENSION_SET.URL.replace(':user_uuid', user_uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12ExtensionPool = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_EXTENSION_POOL_GET.METHOD,
+    url: routes.C12_EXTENSION_POOL_GET.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12SaveOfficeRange = (
+  site_uuid: string,
+  data: { name?: string; prefix?: string | null; range_start?: string | null; range_end?: string | null },
+) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_OFFICE_RANGE_SAVE.METHOD,
+    url: routes.C12_OFFICE_RANGE_SAVE.URL.replace(':site_uuid', site_uuid),
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12MakeDefaultOffice = (site_uuid: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_OFFICE_MAKE_DEFAULT.METHOD,
+    url: routes.C12_OFFICE_MAKE_DEFAULT.URL.replace(':site_uuid', site_uuid),
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12ContactCentreLicences = () => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_CONTACT_CENTRE_LICENCES.METHOD,
+    url: routes.C12_CONTACT_CENTRE_LICENCES.URL,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12CheckRoster = (data: { queue_uuid?: string | null; user_uuids: string[] }) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_CONTACT_CENTRE_CHECK_ROSTER.METHOD,
+    url: routes.C12_CONTACT_CENTRE_CHECK_ROSTER.URL,
+    data,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
+export const c12Rooms = (office?: string | null) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.C12_ROOMS.METHOD,
+    url: routes.C12_ROOMS.URL,
+    params: office ? { office } : undefined,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 export const listAuditLog = (params: { limit?: number; page?: number } = {}) => {
   const config: CustomAxiosRequestConfig = {
     method: routes.AUDIT_LOG_LIST.METHOD,
@@ -2115,6 +2294,17 @@ export const signupOnTrial = (data: any, config: any = {}) => {
     ...config,
   });
 };
+
+/** Retry card attach/charge for an incomplete signup (same company + plan). */
+export const resumeSignupPayment = (data: any, config: any = {}) => {
+  return apiClient({
+    method: routes.SIGNUP_RESUME_PAYMENT.METHOD,
+    url: routes.SIGNUP_RESUME_PAYMENT.URL,
+    data,
+    ...config,
+  });
+};
+
 export const sendOtp = (data: any) => {
   return apiClient({
     method: routes.SEND_OTP.METHOD,
@@ -3419,6 +3609,15 @@ export const updateCallRecap = (data: {
   });
 };
 
+export const getAiQualityReport = (data: { date_from: string; date_to: string }) => {
+  return apiClient({
+    method: routes.AI_QUALITY_REPORT.METHOD,
+    url: routes.AI_QUALITY_REPORT.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const getUploadPdfUrl = (data?: object) => {
   return apiClient({
     baseURL: getAIPortalBaseURL(),
@@ -3785,6 +3984,57 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
   });
 };
 
+/* WhatsApp message templates. Meta must approve a template before it can be sent,
+   so these are draft-then-submit rather than save-and-use. */
+export const getWhatsappNumbers = () => {
+  return apiClient({
+    method: routes.WHATSAPP_NUMBERS.METHOD,
+    url: routes.WHATSAPP_NUMBERS.URL,
+  });
+};
+export const getWhatsappTemplateList = (data?: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_LIST.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_LIST.URL,
+    data,
+  });
+};
+export const createWhatsappTemplate = (data: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_CREATE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_CREATE.URL,
+    data,
+  });
+};
+export const updateWhatsappTemplate = (data: any) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_UPDATE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_UPDATE.URL,
+    data,
+  });
+};
+export const submitWhatsappTemplate = (data: { uuid: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_SUBMIT.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_SUBMIT.URL,
+    data,
+  });
+};
+export const syncWhatsappTemplates = (data: { omni_channel_uuid?: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_SYNC.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_SYNC.URL,
+    data,
+  });
+};
+export const deleteWhatsappTemplate = (data: { uuid: string }) => {
+  return apiClient({
+    method: routes.WHATSAPP_TEMPLATE_DELETE.METHOD,
+    url: routes.WHATSAPP_TEMPLATE_DELETE.URL,
+    data,
+  });
+};
+
 export const getNumbersCount = (data?: any) => {
   return apiClient({
     method: routes.GET_NUMBERS_COUNT.METHOD,
@@ -3962,3 +4212,35 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+
+export const getSmsTemplateList = (data?: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_LIST.METHOD,
+    url: routes.SMS_TEMPLATE_LIST.URL,
+    data,
+  });
+};
+
+export const createSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_CREATE.METHOD,
+    url: routes.SMS_TEMPLATE_CREATE.URL,
+    data,
+  });
+};
+
+export const updateSmsTemplate = (data: any) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_UPDATE.METHOD,
+    url: routes.SMS_TEMPLATE_UPDATE.URL,
+    data,
+  });
+};
+
+export const deleteSmsTemplate = (data: { id: string }) => {
+  return apiClient({
+    method: routes.SMS_TEMPLATE_DELETE.METHOD,
+    url: routes.SMS_TEMPLATE_DELETE.URL,
+    data,
+  });
+};

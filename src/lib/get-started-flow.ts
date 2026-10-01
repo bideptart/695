@@ -1,22 +1,29 @@
 import { CURRENCY_SYMBOL } from '@/lib/billing-money';
+import { pricingTabsFor, productOf, type PricingPlan } from '@/lib/pricing-cards';
 /* The get-started flow: the order of the steps, and every decision the screens
  * make that does not need a server.
  *
- * Two paths share one wizard. A free trial goes account -> verify -> about
- * your team -> setting things up -> number. Buy now goes account -> verify ->
- * plan and seats -> payment (with the order review on the same screen, above
- * the one button that charges) -> setting things up -> number. The
- * server calls behind each step are the ones the current sign-up already
- * uses; what changed is the order, what is asked when, and what the screen
- * says when something goes wrong.
+ * The flow opens with a gate, not a form. "Sign up with your email" on the
+ * welcome screen opens a pop-up over it that asks one question - the work
+ * email - and then the six-digit code sent to it. Google does the same job
+ * in one press. After the email is proved the customer is sent to /pricing
+ * to pick a plan (the real pricing page), then returns here with planId to
+ * finish details → company → payment → number.
+ *
+ * Everything after the gate (once a plan is chosen) is a full page with the
+ * progress rail: the details (name, company, mobile), the company address,
+ * then the path's own steps. A free trial goes details -> company -> about
+ * your team -> setting things up -> number. Buy now goes details -> company
+ * -> plan and seats -> payment -> setting things up -> number.
  */
 
 export type StartPath = 'trial' | 'buy' | 'free';
 
 export type StartStep =
   | 'welcome'
-  | 'account'
+  | 'identify'
   | 'verify'
+  | 'account'
   | 'company'
   | 'team'
   | 'plan'
@@ -27,30 +34,148 @@ export type StartStep =
   | 'done'
   | 'exists';
 
-/** The steps a path walks, in order. "exists" is a detour, never in the list.
-    "company" sits right after "verify" on every path: the account step asks
-    only for the four fields the reference product's own screen asks for
-    (name, work email, password), so the code is sent before anyone is asked
-    about their company - the address and phone come once the email is
-    already proven theirs. */
+/** The steps asked for in the pop-up over the welcome screen: the work email,
+    then the code sent to it. They carry no progress rail - there is nothing to
+    show progress through yet - and they are never in a path's step list. */
+export const GATE_STEPS: StartStep[] = ['identify', 'verify'];
+
+/** Is this step asked for in the pop-up rather than on a page of its own? */
+export const isGateStep = (step: StartStep): boolean => GATE_STEPS.includes(step);
+
+/**
+ * Once identity is proved and Pricing has returned a planId, get-started
+ * resumes on the account (details) step — not welcome, not an in-app plan picker.
+ */
+export const stepAfterPlanPicked = (): StartStep => 'account';
+
+/** Session key: verified identity while the customer picks a plan on /pricing. */
+export const PRICING_HANDOFF_STORAGE_KEY = 'gs_pricing_handoff';
+
+export type PricingHandoff = {
+  email: string;
+  name: string;
+  credential: string;
+};
+
+export const parsePricingHandoff = (raw: unknown): PricingHandoff | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const o = JSON.parse(raw);
+    const email = String(o?.email || '').trim();
+    if (!email) return null;
+    return {
+      email,
+      name: String(o?.name || '').trim(),
+      credential: String(o?.credential || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** Session key: incomplete unpaid signup — resume directly on payment (plan already chosen). */
+export const INCOMPLETE_SIGNUP_STORAGE_KEY = 'gs_incomplete_signup';
+
+export type IncompleteSignupResume = {
+  email: string;
+  uuid: string;
+  company_uuid: string;
+  plan_uuid: string;
+  token: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  company_name: string;
+  company_address: string;
+  company_city: string;
+  company_state: string;
+  company_country: string;
+  company_postal_code: string;
+  is_trial: boolean;
+  licenses: number;
+  plan_duration: number;
+};
+
+export const parseIncompleteSignup = (raw: unknown): IncompleteSignupResume | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const email = String(o.email || '').trim();
+  const uuid = String(o.uuid || '').trim();
+  const company_uuid = String(o.company_uuid || '').trim();
+  const plan_uuid = String(o.plan_uuid || '').trim();
+  if (!email || !uuid || !company_uuid || !plan_uuid) return null;
+  return {
+    email,
+    uuid,
+    company_uuid,
+    plan_uuid,
+    token: String(o.token || '').trim(),
+    first_name: String(o.first_name || '').trim(),
+    last_name: String(o.last_name || '').trim(),
+    phone: String(o.phone || '').trim(),
+    company_name: String(o.company_name || '').trim(),
+    company_address: String(o.company_address || '').trim(),
+    company_city: String(o.company_city || '').trim(),
+    company_state: String(o.company_state || '').trim(),
+    company_country: String(o.company_country || '').trim(),
+    company_postal_code: String(o.company_postal_code || '').trim(),
+    is_trial: o.is_trial === 'Y' || o.is_trial === true,
+    licenses: Number(o.licenses || 1) || 1,
+    plan_duration: Number(o.plan_duration || 1) || 1,
+  };
+};
+
+export const readIncompleteSignupPayload = (errorOrData: unknown): IncompleteSignupResume | null => {
+  const res = errorOrData as any;
+  const data = res?.response?.data ?? res?.data ?? res;
+  const inner = data?.data ?? data;
+  const code = String(data?.code || inner?.code || '').trim();
+  const message = String(data?.message || inner?.message || '').toLowerCase();
+  const isIncomplete =
+    code === 'SIGNUP_PAYMENT_INCOMPLETE' ||
+    message.includes('signup payment incomplete') ||
+    message.includes('finish payment');
+  if (!isIncomplete) return null;
+  return parseIncompleteSignup({ ...inner, ...data, ...(inner?.result || {}) });
+};
+
+/** Form fields restored from an incomplete signup row. */
+export const formFromIncompleteSignup = (inc: IncompleteSignupResume) => ({
+  first_name: inc.first_name,
+  last_name: inc.last_name,
+  email: inc.email,
+  phone: inc.phone,
+  company_name: inc.company_name,
+  password: '',
+  company_address: inc.company_address,
+  company_city: inc.company_city,
+  company_state: inc.company_state,
+  company_country: inc.company_country,
+  company_postal_code: inc.company_postal_code,
+  timezone: '',
+});
+
+/** The steps a path walks once the email has passed its code, in order.
+    "exists" is a detour, never in the list, and neither are the gate steps. */
 export const stepsFor = (path: StartPath, options: { trialNeedsCard?: boolean } = {}): StartStep[] =>
   path === 'trial'
     ? /* A card is asked for before the trial starts (saved, not charged) so the
          plan carries on by itself when the trial ends - the shape most paid
          business tools use. The super-admin can switch it off per plan. */
       options.trialNeedsCard === false
-      ? ['account', 'verify', 'company', 'team', 'creating', 'number']
-      : ['account', 'verify', 'company', 'team', 'payment', 'creating', 'number']
+      ? ['account', 'company', 'team', 'creating', 'number']
+      : ['account', 'company', 'team', 'payment', 'creating', 'number']
     : path === 'free'
       ? /* A plan with no monthly fee has nothing to pay for and no seats to choose. */
-        ['account', 'verify', 'company', 'creating', 'number']
-      : ['account', 'verify', 'company', 'plan', 'payment', 'creating', 'number'];
+        ['account', 'company', 'creating', 'number']
+      : ['account', 'company', 'plan', 'payment', 'creating', 'number'];
 
 /** The labels the progress rail shows for a path. */
 export const RAIL_LABELS: Record<StartStep, string> = {
   welcome: 'Account',
-  account: 'Account',
+  identify: 'Email',
   verify: 'Verify',
+  account: 'Your details',
   company: 'Company',
   team: 'Your team',
   plan: 'Plan',
@@ -67,6 +192,8 @@ export const RAIL_LABELS: Record<StartStep, string> = {
     ticked. */
 export const railIndexFor = (path: StartPath, step: StartStep, options: { trialNeedsCard?: boolean } = {}): number => {
   const list = stepsFor(path, options);
+  /* The pop-up draws no rail: -1 lights nothing rather than the first dot. */
+  if (isGateStep(step) || step === 'welcome') return -1;
   if (step === 'exists') return list.indexOf('account');
   if (step === 'done') return list.length;
   return list.indexOf(step);
@@ -106,7 +233,21 @@ export interface PlanRow {
   custom_plan?: 'Yes' | 'No';
   trial_requires_card?: 'Y' | 'N' | null;
   cost?: PlanCost[];
+  product_line?: string | null;
 }
+
+/** Whether a NEW account may sign up to this plan. New accounts choose from
+    the four lines the pricing page sells (PRICING_TABS); a line that is still
+    sold to the companies already on it - Contact centre - is not offered here,
+    so an old deep link or the no-link fallback cannot start a new company on
+    it. Existing accounts never pass through this flow: their plan is on their
+    company record, renews on its own snapshot, and is managed from the
+    billing screens, which walk the full PRODUCT_ORDER. */
+export const openToNewAccounts = (plan: PlanRow | null | undefined, plans: PlanRow[] = []): boolean =>
+  !!plan && pricingTabsFor((plans.length ? plans : [plan]) as unknown as PricingPlan[]).includes(productOf(plan as unknown as PricingPlan));
+
+const tabRank = (plan: PlanRow, plans: PlanRow[]): number =>
+  pricingTabsFor(plans as unknown as PricingPlan[]).indexOf(productOf(plan as unknown as PricingPlan));
 
 /** Whether this plan's trial asks for a card (the admin's switch; default yes). */
 export const trialNeedsCard = (plan: PlanRow | null | undefined): boolean => plan?.trial_requires_card !== 'N';
@@ -205,8 +346,13 @@ export const trialPlanOf = (plans: PlanRow[]): PlanRow | null => plans.find((p) 
     flow can sell - the first with a trial when the link asked for one. */
 export const choosePlan = (plans: PlanRow[], planUuid: string, linkPath: StartPath): PlanRow | null => {
   const hit = planUuid ? plans.find((p) => p.uuid === planUuid) || null : null;
-  if (hit && (planSellable(hit) || isFreePlan(hit))) return hit;
-  const buyable = plans.filter((p) => planSellable(p));
+  if (hit && openToNewAccounts(hit, plans) && (planSellable(hit) || isFreePlan(hit))) return hit;
+  /* The fallback walks the tabs in the pricing page's order, so a visitor with
+     no link lands where the page does - Business phone first - rather than on
+     whichever plan the API happened to list first. */
+  const buyable = plans
+    .filter((p) => openToNewAccounts(p, plans) && planSellable(p))
+    .sort((a, b) => tabRank(a, plans) - tabRank(b, plans));
   return (linkPath === 'trial' ? trialPlanOf(buyable) : null) || buyable[0] || null;
 };
 
@@ -275,6 +421,17 @@ export type ProvisionState = 'working' | 'ready' | 'stuck';
 /** How long to keep polling before saying it is stuck: about 90 seconds at 3 s. */
 export const PROVISION_MAX_POLLS = 30;
 
+/** The seconds between two checks of the server. */
+export const PROVISION_POLL_MS = 3000;
+
+/**
+ * The cache key for the status check. It names the sign-up and nothing else.
+ * It must NOT carry the poll count: a key that changes after every answer makes
+ * the query fetch again at once, so the checks run back to back and the
+ * PROVISION_MAX_POLLS allowance is spent in seconds, not in about 90.
+ */
+export const signupStatusQueryKey = (token: string) => ['signupStatus', token] as const;
+
 /** What the "Setting things up" screen shows, from the status and how long it has waited. */
 export const provisionState = (status: SignupStatus | null, polls: number): ProvisionState => {
   if (status?.workspace_ready) return 'ready';
@@ -322,22 +479,24 @@ export const passwordProblems = (value: unknown): string[] => {
   return problems;
 };
 
-/** The body of the account check, from the form, once the company step has
-    collected a name, a phone and an address for it to check. */
+/**
+ * The body of the pop-up's check: the email on its own. The server answers
+ * EMAIL_NOT_UNIQUE when that address already has an account, which is how the
+ * pop-up can send somebody to log in before a code is ever sent. The company,
+ * the mobile and the plan are not known yet and are left out; the full check
+ * below runs again on the details screen, once they are.
+ */
+export const identifyCheckPayload = (email: unknown) => ({
+  email: String(email || '').trim().toLowerCase(),
+});
+
+/** The body of the account check, from the form. */
 export const accountCheckPayload = (form: AccountForm, planUuid: string) => ({
   email: form.email.trim().toLowerCase(),
   company_name: form.company_name.trim(),
   plan_uuid: planUuid,
   phone: e164(form.phone),
   timezone: form.timezone,
-});
-
-/** The lighter check the account step itself runs, before the company name
-    or phone exist to check: email against plan is enough to catch someone
-    who already has an account before a code is sent to them. */
-export const emailCheckPayload = (form: AccountForm, planUuid: string) => ({
-  email: form.email.trim().toLowerCase(),
-  plan_uuid: planUuid,
 });
 
 /** The body of the sign-up call, from the form and the choices. */
@@ -360,11 +519,9 @@ export const signupPayload = (input: {
     last_name: form.last_name.trim(),
     email: form.email.trim().toLowerCase(),
     phone: e164(form.phone),
-    /* The account step now asks for a password (form.password), matching the
-       reference product's screen, but it still is not sent here: the sign-up
-       API generates its own and emails the sign-in details - its schema
-       refuses a password field. Wiring the typed one through is a server
-       change, not yet done; until then the field validates but is cosmetic. */
+    /* No password here: the sign-up API generates one and emails the sign-in
+       details (its schema refuses a password field). Letting people choose
+       one in the flow is a server change, listed as the next phase. */
     company_name: form.company_name.trim(),
     company_address: form.company_address.trim(),
     company_city: form.company_city,
@@ -568,33 +725,135 @@ export const emailLooksValid = (value: unknown): boolean => /^[^\s@]+@[^\s@]+\.[
 
 export type AccountField = keyof AccountForm;
 
-/** Every field the account step is missing or has malformed, with the words
-    shown under it. Order is the order on the screen, so the first key is the
-    one to focus. Just the four fields the reference product's own screen
-    asks for - company details are the next step's job (companyProblems). */
-export const accountProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
+/** The pop-up's only question, checked before the server is asked anything.
+    Empty string means the address is worth sending a code to. */
+export const identifyProblem = (email: unknown): string => {
+  const text = String(email || '').trim();
+  if (!text) return 'Your work email is needed: the code and the sign-in details go there.';
+  if (!emailLooksValid(text)) return 'That does not look like an email address (name@company.com).';
+  return '';
+};
+
+/* Same rules as the classic /sign-up yup schema (and Floatchat frontend
+   signup): requiredString(name, min) — no edge spaces, at least one letter,
+   min/max length. Caps follow the signup API (UserValidator) so a short or
+   empty last name / city fails here, not after the card. */
+const nameFieldProblem = (
+  raw: unknown,
+  label: string,
+  min: number,
+  max: number,
+  opts: { allowDigits?: boolean } = {},
+): string => {
+  const text = String(raw || '');
+  const trimmed = text.trim();
+  if (!trimmed) return `${label} is needed.`;
+  if (!/^\S(?:.*\S)?$/.test(text)) return 'Spaces are not allowed at the start or end.';
+  if (!/[A-Za-z]/.test(trimmed)) return `${label} must contain at least one letter.`;
+  if (!opts.allowDigits) {
+    if (/\d/.test(trimmed)) return `${label} cannot contain numbers.`;
+    if (!/^[A-Za-z]+(?:[ '\-][A-Za-z]+)*$/.test(trimmed)) {
+      return `${label} can only use letters, spaces, hyphens and apostrophes.`;
+    }
+  }
+  if (trimmed.length < min) return `${label} must be at least ${min} characters.`;
+  if (trimmed.length > max) return `${label} must not exceed ${max} characters.`;
+  return '';
+};
+
+const addressLineProblem = (raw: unknown, label: string, min: number, max: number): string => {
+  const text = String(raw || '');
+  const trimmed = text.trim();
+  if (!trimmed) return `${label} is needed.`;
+  if (!/^\S(?:[\s\S]*\S)?$/.test(text)) return 'Spaces are not allowed at the start or end.';
+  if (!/[A-Za-z]/.test(trimmed)) return `${label} must contain at least one letter.`;
+  if (trimmed.length < min) return `${label} must be at least ${min} characters.`;
+  if (trimmed.length > max) return `${label} must not exceed ${max} characters.`;
+  return '';
+};
+
+/** The details screen, which runs after the email has passed its code: who
+    they are, the company name, and the mobile that is their second factor.
+    The email is not among them - it is settled by then. */
+export const phoneProblem = (raw: unknown): string => {
+  const text = String(raw || '').trim();
+  if (!text) return 'A mobile number is needed: it is your second sign-in factor.';
+  /* Digits, spaces, +, -, (, ) only — letters like "+1 rtgrb" are refused. */
+  if (/[A-Za-z]/.test(text)) return 'Enter a mobile number using digits only.';
+  if (/[^0-9+\s().-]/.test(text)) return 'Enter a mobile number using digits only.';
+  /* Same length band as classic /sign-up (react-phone-input-2 min 9 / max 15). */
+  const digits = text.replace(/\D/g, '');
+  if (digits.length < 9) return 'That mobile number is too short.';
+  if (digits.length > 15) return 'That mobile number is too long.';
+  return '';
+};
+
+export const detailsProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
-  if (!form.first_name.trim()) out.first_name = 'Your first name is needed.';
-  if (!form.email.trim()) out.email = 'Your work email is needed: the code and the sign-in details go there.';
-  else if (!emailLooksValid(form.email)) out.email = 'That does not look like an email address (name@company.com).';
-  const passwordIssues = passwordProblems(form.password);
-  if (!form.password) out.password = 'Choose a password.';
-  else if (passwordIssues.length) out.password = `The password needs ${passwordIssues.join(', ')}.`;
+  const first = nameFieldProblem(form.first_name, 'First name', 3, 20);
+  if (first) out.first_name = first;
+  const last = nameFieldProblem(form.last_name, 'Last name', 3, 20);
+  if (last) out.last_name = last;
+  const company = nameFieldProblem(form.company_name, 'Company name', 2, 60, { allowDigits: true });
+  if (company) out.company_name = company;
+  const phone = phoneProblem(form.phone);
+  if (phone) out.phone = phone;
   return out;
 };
 
-/** Every field the company step is missing or has malformed. Runs once the
-    email above is already verified, so a duplicate check here is only ever
-    about the company name and the phone number. */
-export const companyProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
+/** The company address screen: where emergency calls are sent from and what
+    the tax is worked out on. */
+export const addressProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
   const out: Partial<Record<AccountField, string>> = {};
-  if (!form.company_name.trim()) out.company_name = 'The company name is needed.';
-  if (!form.phone.trim()) out.phone = 'A mobile number is needed: it is your second sign-in factor.';
-  else if (e164(form.phone).length < 8) out.phone = 'That mobile number is too short.';
-  if (!form.company_address.trim()) out.company_address = 'The street address is needed: emergency calls are sent from it.';
+  const street = addressLineProblem(form.company_address, 'Street address', 2, 100);
+  if (street) out.company_address = street;
   if (!form.company_state) out.company_state = 'Choose the state or region.';
+  if (!String(form.company_city || '').trim()) out.company_city = 'Choose the city.';
+  else if (String(form.company_city).trim().length > 35) out.company_city = 'City must not exceed 35 characters.';
   if (!form.company_postal_code.trim()) out.company_postal_code = 'The postal code is needed.';
+  else if (form.company_postal_code.trim().length > 35) out.company_postal_code = 'The postal code must not exceed 35 characters.';
   return out;
+};
+
+/** One field's complaint for live typing checks. Empty when the value is fine
+    or (for live mode) still blank — "needed" waits for Continue. */
+export const fieldProblem = (
+  form: AccountForm,
+  key: AccountField,
+  opts: { requirePresence?: boolean } = {},
+): string => {
+  const requirePresence = opts.requirePresence !== false;
+  const value = String(form[key] ?? '');
+  const blank = !value.trim();
+  /* While typing, an empty box is not an error yet — only Continue demands it. */
+  if (!requirePresence && blank) return '';
+  /* Auto-filled dialling code alone (+1 / +44) is not a typed mobile yet.
+     Letters or other junk must still be checked. */
+  if (key === 'phone' && !requirePresence) {
+    const digits = value.replace(/\D/g, '');
+    const onlyPhoneChars = !/[A-Za-z]/.test(value) && !/[^0-9+\s().-]/.test(value);
+    if (onlyPhoneChars && digits.length <= 3) return '';
+  }
+
+  const details = detailsProblems(form);
+  const address = addressProblems(form);
+  return details[key] || address[key] || '';
+};
+
+/** Every field the sign-up needs, with the words shown under it. Order is the
+    order the screens ask in, so the first key is the one to focus. Nothing
+    reaches the server until each screen's own check has passed, so this is
+    the belt-and-braces read used before the account is created. */
+export const accountProblems = (form: AccountForm): Partial<Record<AccountField, string>> => {
+  const out: Partial<Record<AccountField, string>> = {};
+  const details = detailsProblems(form);
+  const email = identifyProblem(form.email);
+  if (details.first_name) out.first_name = details.first_name;
+  if (details.last_name) out.last_name = details.last_name;
+  if (email) out.email = email;
+  if (details.company_name) out.company_name = details.company_name;
+  if (details.phone) out.phone = details.phone;
+  return { ...out, ...addressProblems(form) };
 };
 
 /** The mobile field's placeholder and prefix for a country's dialling code. */
@@ -665,6 +924,8 @@ export const planLinkNote = (planIdParam: string, plans: PlanRow[], chosen: Plan
   if (!planIdParam || !plans.length || !chosen) return '';
   const linked = plans.find((p) => p.uuid === planIdParam);
   if (!linked) return `That plan link is out of date, so ${chosen.plan_name || 'the current plan'} is shown instead.`;
+  if (linked.uuid !== chosen.uuid && !openToNewAccounts(linked, plans))
+    return `${linked.plan_name || 'That plan'} is no longer offered to new accounts, so ${chosen.plan_name || 'the current plan'} is shown instead. Companies already on it keep it.`;
   if (linked.uuid !== chosen.uuid)
     return `${linked.plan_name || 'That plan'} is priced on a quote, so ${chosen.plan_name || 'the current plan'} is shown instead. Talk to sales for ${linked.plan_name || 'it'}.`;
   if (linkPath === 'trial' && !planHasTrial(chosen))
@@ -681,6 +942,48 @@ export const trialHeading = (plan: PlanRow | null | undefined): string => {
 export const trialNoun = (plan: PlanRow | null | undefined): string => {
   const days = Number(plan?.trial_period) || 0;
   return days > 0 ? `Your ${days}-day trial` : 'Your trial';
+};
+
+/* --- Login → Pricing → get-started Google handoff ---------------------- */
+
+/** Written by the login page on SSO_NEW_USER; consumed once by get-started. */
+export const GOOGLE_SIGNUP_STORAGE_KEY = 'google_signup';
+
+export type GoogleSignupHandoff = {
+  email: string;
+  name: string;
+  credential: string;
+};
+
+/** Parse sessionStorage['google_signup'] from Login. Null when missing or unusable. */
+export const parseGoogleSignupHandoff = (raw: unknown): GoogleSignupHandoff | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const o = JSON.parse(raw);
+    const credential = String(o?.credential || '').trim();
+    if (!credential) return null;
+    return {
+      email: String(o?.email || '').trim(),
+      name: String(o?.name || '').trim(),
+      credential,
+    };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Use the Login Google handoff only when get-started is still at the gate
+ * (or has no saved flow). A mid-flow resume past welcome must not be overwritten.
+ */
+export const resolveGoogleSignupHandoff = (
+  raw: unknown,
+  savedStep: StartStep | null | undefined,
+): GoogleSignupHandoff | null => {
+  const handoff = parseGoogleSignupHandoff(raw);
+  if (!handoff) return null;
+  if (!savedStep || savedStep === 'welcome' || isGateStep(savedStep)) return handoff;
+  return null;
 };
 
 /* --- carrying on after a reload ---------------------------------------- */
@@ -709,7 +1012,7 @@ export const FLOW_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const serializeFlow = (flow: Omit<SavedFlow, 'savedAt'>): string =>
   JSON.stringify({ ...flow, form: { ...flow.form, password: '' }, savedAt: Date.now() });
 
-const STEPS: StartStep[] = ['welcome', 'account', 'verify', 'company', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
+const STEPS: StartStep[] = ['welcome', 'identify', 'verify', 'account', 'company', 'team', 'plan', 'payment', 'review', 'creating', 'number', 'done', 'exists'];
 
 /** The saved flow, or null when there is none, it is too old, or it is not ours. */
 export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow | null => {
@@ -727,22 +1030,28 @@ export const restoreFlow = (raw: unknown, now: number = Date.now()): SavedFlow |
 /**
  * The step that is safe to show for a step someone asked for (a reload, the
  * browser's Back or Forward, a typed URL). A consumed or half-done step is
- * never shown as it was: a detour goes back to the form, the code step asks
- * for a fresh code, anything past the code needs a verified email, and
- * anything after the account exists goes to "setting things up", which reads
- * the server's status and moves on by itself.
+ * never shown as it was: the code step asks for a fresh code, so it reopens
+ * the pop-up at the email; anything past the pop-up needs an email that
+ * passed its code; and anything after the account exists goes to "setting
+ * things up", which reads the server's status and moves on by itself.
  */
-export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string }): StartStep => {
+export const safeStep = (target: StartStep, ctx: { verifiedEmail?: string; token?: string; incompletePayment?: boolean }): StartStep => {
+  /* Incomplete unpaid signup may hold a token but must stay on payment. */
+  if (ctx.incompletePayment) return 'payment';
   /* Once the account exists (the sign-up answered with a token) there is no
      way back to the form or the plan: the only steps left are setting up,
      which reads the server's status and moves on, and the finished screen. */
   if (ctx.token) return target === 'done' ? 'done' : 'creating';
   if (target === 'welcome') return 'welcome';
-  if (target === 'account' || target === 'exists' || target === 'verify') return 'account';
-  if (target === 'company' || target === 'team' || target === 'plan' || target === 'payment' || target === 'review') return ctx.verifiedEmail ? target : 'account';
-  if (target === 'creating' || target === 'number') return ctx.token ? 'creating' : 'account';
-  if (target === 'done') return ctx.token ? 'done' : 'account';
-  return 'welcome';
+  /* A code already typed is of no use, and a detour has nothing to show, so
+     both reopen the pop-up at its first question. */
+  if (isGateStep(target) || target === 'exists') return 'identify';
+  /* Everything else is behind the gate. Without a verified email the pop-up
+     opens instead; with one, the step past the account is shown as asked and
+     the ones that need a token fall back to the details screen. */
+  if (!ctx.verifiedEmail) return 'identify';
+  if (target === 'creating' || target === 'number' || target === 'done') return 'account';
+  return target;
 };
 
 /** Where a reload lands. */

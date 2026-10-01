@@ -34,6 +34,10 @@ interface IBussinessModalProps extends ModalProps {
   setError: (value: string | null) => void;
   selectedUserExt?: string | null;
   aiMode?: boolean;
+  /* C13: on a screen that has an Open/Closed routing panel, that panel owns the
+     closed-hours destination. Off everywhere else, so every other screen keeps
+     the one control it has always had. */
+  closedHoursOwnedElsewhere?: boolean;
 }
 
 /* A line accepts at most this many holiday rows. Worth knowing when importing:
@@ -53,6 +57,7 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
   data,
   selectedUserExt = null,
   aiMode = false,
+  closedHoursOwnedElsewhere = false,
 }) => {
   const { settings = {} } = data || {};
   const { operational_hours = OPERATIONAL_HOURS } = settings;
@@ -586,8 +591,21 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                     );
                   })}
 
-                  {!aiMode && (
-                    <div className="p-3 border border-gray-200 rounded-lg gap-3 flex flex-col">
+                  {!aiMode && closedHoursOwnedElsewhere && (
+                    <div
+                      className="p-3 border border-gray-200 rounded-lg bg-gray-50 text-xs text-gray-600"
+                      data-testid="closed-hours-moved-note"
+                    >
+                      Where closed-hours callers go is set in{' '}
+                      <span className="font-semibold text-gray-900">Open and Closed routing</span>,
+                      below this dialog, so it is not asked for twice.
+                    </div>
+                  )}
+                  {!aiMode && !closedHoursOwnedElsewhere && (
+                    <div
+                      className="p-3 border border-gray-200 rounded-lg gap-3 flex flex-col"
+                      data-testid="legacy-closed-hours-picker"
+                    >
                       <ForwardingActions
                         setValue={setValue}
                         watch={watch}
@@ -732,7 +750,10 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                       </Button>
                     </div>
 
-                    {!aiMode && (
+                    {/* Gated with the closed-hours picker above: when the
+                        Open/Closed panel owns closed hours it owns holidays
+                        too, so the same question is not asked a third way. */}
+                    {!aiMode && !closedHoursOwnedElsewhere && (
                       <ForwardingHolidaysActions
                         setValue={setValue}
                         watch={watch}

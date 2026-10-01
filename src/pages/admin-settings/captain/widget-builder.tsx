@@ -11,8 +11,6 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { handleAlert } from '@/lib/utils';
 import WidgetBuilder, { type WidgetBuilderHandle } from './widget/WidgetBuilder';
 import ConfirmDialog from './widget/dialogs/ConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { getWidget, listHttpTools, syncSourceWidget, updateWidget } from './widget/helpers/api';
 import { draftStore } from './widget/helpers/draft-store';
 import { timeAgo } from './widget/helpers/time-ago';
@@ -153,18 +151,13 @@ export default function CaptainWidgetBuilder() {
     }
   };
 
-  const { attemptClose: onBack, discardConfirmProps: widgetDiscardConfirmProps } = useDiscardConfirm({
-    isDirty: hasUnsaved,
-    onClose: () => {
-      // Abandoning a not-yet-created widget (never saved) — drop the draft so
-      // it can't be picked up and silently created on a later, unrelated
-      // visit to the widgets list.
-      if (isDraftMode) draftStore.clear();
-      leaveBuilder();
-    },
-    headerText: 'Discard this widget?',
-    message: "Your changes haven't been saved.",
-  });
+  const onBack = () => {
+    // Abandoning a not-yet-created widget (never saved) — drop the draft so it
+    // can't be picked up and silently created on a later, unrelated visit to
+    // the widgets list.
+    if (isDraftMode) draftStore.clear();
+    leaveBuilder();
+  };
 
   const confirmReset = () => {
     builderRef.current?.resetToDefault();
@@ -237,7 +230,6 @@ export default function CaptainWidgetBuilder() {
         confirmLabel="Yes, reset"
         onConfirm={confirmReset}
       />
-      <AlertConfirm {...widgetDiscardConfirmProps} />
     </div>
   );
 }

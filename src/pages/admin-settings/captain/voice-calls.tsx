@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 
 
@@ -108,7 +108,9 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
           const json = await res.json();
           if (json?.data?.transcript) return json.data;
         }
-      } catch (_) {}
+      } catch (_) {
+        /* the direct read is best-effort; the fallback below is the real answer */
+      }
       const fallback = await getSessionChat({ agentId: call?.agent_id || call?.receptionist_id, sessionId: call?.id });
       return fallback?.data?.data;
     },
@@ -223,7 +225,9 @@ const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
             return json.data;
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        /* the direct read is best-effort; the fallback below is the real answer */
+      }
       const fallback = await getSessionList({ agentId: inboxId, channel: 'call', limit: 100 });
       return fallback?.data?.data?.sessions || fallback?.data?.data?.calls || fallback?.data?.calls || [];
     },
@@ -446,7 +450,7 @@ const ConnectPhoneModal = ({
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(captainErrorMessage(json, 'Failed to connect phone number'));
+        throw new Error(json?.detail || json?.message || 'Failed to connect phone number');
       }
       onSuccess();
       onClose();

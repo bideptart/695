@@ -3,17 +3,22 @@
 import { useNavigate } from 'react-router-dom';
 import { TALK_TO_SALES_PATH } from '@/lib/pricing-cards';
 
+/* Chat only, the same rule as PRODUCT_BLURB.AI: the voice runtime has not
+   carried a call since 26 August and transcription is off on every plan we
+   sell, so neither is promised here. When voice is provably back, the voice
+   clause returns in the blurb and here together. Each point below is a row
+   the AI records actually carry (see AI_PARITY_SECTIONS). */
 const POINTS = [
-  'Voice and chat agents that handle a conversation from end to end',
+  'Answers your web chat on its own, from your own documents and FAQs',
   'Hands over to a teammate the moment it should, with the history attached',
   'Connects to the tools your team already works in',
-  'Live transcripts and analytics while the conversation is still running',
+  'Every conversation kept and searchable, with analytics on what customers asked',
 ];
 
 /* Drawn rather than photographed: it follows the portal's brand colour, stays
    sharp on every screen and adds nothing to the download. */
 const AgentArtwork = () => (
-  <svg className="pp-band-art" viewBox="0 0 640 460" role="img" aria-label="An AI agent verifying a caller, offering times and confirming the booking">
+  <svg className="pp-band-art" viewBox="0 0 640 460" role="img" aria-label="An AI agent answering a customer, offering times and confirming the booking">
     <defs>
       <linearGradient id="pp-band-bg" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stopColor="var(--pp-accent)" stopOpacity="0.22" />
@@ -41,7 +46,7 @@ const AgentArtwork = () => (
     </g>
     <circle cx="102" cy="166" r="14" fill="var(--pp-accent)" fillOpacity="0.14" />
     <path d="M95.5 166.5l4.5 4.5 8.5-9" fill="none" stroke="var(--pp-accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-    <text x="126" y="171" className="pp-art-chip">Caller verified</text>
+    <text x="126" y="171" className="pp-art-chip">Customer verified</text>
 
     {/* the times it offered */}
     <g filter="url(#pp-band-shadow)">
@@ -85,7 +90,7 @@ const AiAgentBand = () => {
       <div className="pp-band-words">
         <h2 className="pp-band-title" id="pp-band-title">AI agent</h2>
         <p className="pp-band-lead">
-          Answer every call and chat the moment it arrives, and hand over to a person the second it matters.
+          Answer every chat the moment it arrives, and hand over to a person the second it matters.
         </p>
         <ul className="pp-band-points">
           {POINTS.map((p) => (

@@ -13,7 +13,6 @@ import { useMutation, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import AlertConfirm from '@/components/custom/alert-confirm';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 import MeetingInfo from '../meeting-info-modal';
 import ScheduleMeeting from '../schedule-meeting';
 import MeetingMembersModal from '../meeting-members-modal';
@@ -164,10 +163,7 @@ const InvitedMeetings = () => {
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="vm-section-head flex justify-between items-center">
             <h4 className="vm-section-title text-gray-900 font-semibold text-lg flex items-center gap-1">
-              Invited Meetings{' '}
-              <CustomTooltip text="Meetings other people have invited you to." side="top">
-                <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
-              </CustomTooltip>
+              Invited Meetings <InfoIcon className="vm-section-info w-3 h-3 text-gray-600" />
             </h4>
             <Button
               variant="outline"

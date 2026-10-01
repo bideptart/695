@@ -6,7 +6,6 @@ import { FolderOpen, Info, X } from 'lucide-react';
 import { useUser } from '@/hooks/use-user';
 import RecordingListingTable from './components/recording-listing-table';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getEnv } from '@/lib/utils';
 import Chat from '@/pages/messenger/chat';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -119,18 +118,7 @@ const AllRecording = () => {
                 <h4 className="mcm-rec-title text-[22px] font-semibold leading-[1.08] tracking-[-0.01em] text-foreground">
                   All Recordings
                 </h4>
-                <Tooltip>
-                  <TooltipTrigger
-                    className="mcm-rec-infotip"
-                    aria-label="About All Recordings"
-                  >
-                    <Info className="h-[15px] w-[15px] text-muted-foreground sm:h-4 sm:w-4" />
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" align="start">
-                    Every recording across the company that you have access to — yours, your
-                    team's, and anything shared with you.
-                  </TooltipContent>
-                </Tooltip>
+                <Info className="h-[15px] w-[15px] text-muted-foreground sm:h-4 sm:w-4" />
               </div>
               <p className="mcm-rec-sub text-[13px] leading-[1.4] text-muted-foreground">
                 Manage recordings, archives, and meeting transcripts.

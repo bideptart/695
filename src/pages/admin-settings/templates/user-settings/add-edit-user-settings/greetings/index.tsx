@@ -265,9 +265,41 @@ const GreetingNotification: FC<IGREETINGPROPS> = ({ intro, footer, containerClas
                   writeRule below, and whatever each company already saved is
                   carried through untouched, so nothing that depends on the flag
                   changes meaning and putting the row back is a few lines. */}
+              {/* HONEST LABEL, added 20 Sep 2026. Do not take it off until an
+                  auditor has confirmed a greeting `apply` flag reaches a person.
+
+                  The row said this recording "is copied onto everyone". Nothing
+                  copies it onto anyone. Traced to the end on 104.194.8.181:
+
+                    fs-xml-api /opt/fs-xml-api-1.2.5/dialplan_service.py,
+                    greeting_file_for() - reads `locked` and nothing else. The
+                    company's recording plays where the person has none and the
+                    person's wins otherwise, whatever `apply` says. Control: the
+                    same file DOES read `apply`, at lines 400 and 442, for
+                    display_number - so it is not that the flag is unread
+                    everywhere, it is unread HERE.
+
+                    default-api dist/helpers/companyRuleFlags.js, APPLY_FIELDS -
+                    the seven settings applyCompanyRules() will copy onto a
+                    person: regional, display_number, business_hours, voicemail,
+                    recording, transcription, ai_call_monitoring. No greeting
+                    slot is in it, and dist/middlewares/CompanyPolicyLock.js says
+                    so in its own words: "greetings carries its own override
+                    flags but the website does not lock greetings on the
+                    person's page, so neither does this."
+
+                  The one reader in this repo - setGreetingsData in
+                  people/update-forwarding - reads the user-settings TEMPLATE an
+                  admin picked for one person, never the company record. So even
+                  at its best it is one person an admin chose, not everyone.
+
+                  The flag is still written, because it is stored data other
+                  readers may take up later; what changes here is only what the
+                  screen promises. */}
               <SettingRow
                 label="Give this to everyone"
-                description={`On, this ${label} recording is copied onto everyone. Off, people keep what they have.`}
+                status="coming-soon"
+                description={`Saved, but nothing copies it out yet: turning this on does not put the ${label} recording onto anybody's own Greetings tab, and it does not change what a caller hears. What the company chooses above already plays for anyone who has not set their own — that part works today and does not depend on this switch.`}
                 control={
                   <Switch
                     checked={ruleFlags(name).apply}

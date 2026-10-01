@@ -1,6 +1,6 @@
-import { FC, useState } from 'react';
+import { FC, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { deleteGreeting, deleteMedia, getGreetings } from '@/services/api';
+import { callQueueList, deleteGreeting, deleteMedia, getGreetings, ivrList } from '@/services/api';
 import { Icon, IconName } from '@/assets/icons/icon';
 import TableManager from '@/components/custom/table-manager';
 import { Button } from '@/components/ui/button';
@@ -19,12 +19,33 @@ import {
 import AudioModal from '@/pages/phone/audio-dialog';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  COMPANY_DEFAULTS_QUERY_KEY,
+  fetchCompanyDefaults,
+  type CompanyDefaultTemplate,
+} from '@/lib/company-defaults';
+import { greetingDeleteAdvice } from '@/lib/greeting-in-use';
+
 import AddGreeting from '../add-greeting';
 import EditGreeting from '../edit-greeting';
 import { SearchLine } from '@/assets/icons';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useCompanyFeatures } from '@/hooks/rbac';
+
+/* `ivr_option` comes back as an array from the list endpoint and as a JSON
+   string from some others. Both shapes are in the data, so both are accepted
+   and anything else is an empty list rather than a crash. */
+const parseIvrOptions = (value: unknown): any[] => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') return [];
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 const GreetingContent: FC = () => {
   const { user } = useUser();
@@ -109,6 +130,86 @@ const GreetingContent: FC = () => {
     serRecordingUrl(src);
     setModalState({ playMedia: true });
   }
+
+  /* IS ANYTHING USING THIS RECORDING?
+   *
+   * Nobody was asking. `IvrFilesRepository.deleteGreeting` on the tenant API
+   * checks OWNERSHIP and nothing else — no query against ivrs, queues or
+   * company settings — and this screen deleted the row, deleted the audio, and
+   * reported success. So the one question an admin is actually asking when they
+   * click Delete was asked by neither end.
+   *
+   * It is not hypothetical. Scanning every tenant on 181 on 20 Sep 2026 for IVR
+   * options of type GREETING or PROMPT and joining them to that tenant's own
+   * library found 16 references across 13 tenants, and one already dangling:
+   * IVR "akash" in `mcm_1787814329776` sends key 1 to a file that is not in that
+   * tenant's 31 library rows. A caller who presses 1 hears nothing.
+   *
+   * Fetched only while the confirmation is open, so an admin who never deletes
+   * anything pays for none of it. Both lists are cached for the session. The
+   * decision and the wording are in `src/lib/greeting-in-use.ts`. */
+  const scanEnabled = Boolean(modalState?.isDelete && greetingData?.filename);
+
+  const { data: ivrRows = [], isLoading: ivrsLoading } = useQuery({
+    queryKey: ['greeting-in-use-ivrs'],
+    queryFn: () => ivrList({ page: 1, limit: 500 } as any),
+    enabled: scanEnabled,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    select: (response: any) =>
+      response?.data?.data?.result?.rows ?? response?.data?.data?.rows ?? [],
+  });
+
+  const { data: queueRows = [], isLoading: queuesLoading } = useQuery({
+    queryKey: ['greeting-in-use-queues'],
+    queryFn: () => callQueueList({ page: 1, limit: 500 } as any),
+    enabled: scanEnabled,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    select: (response: any) =>
+      response?.data?.data?.result?.rows ?? response?.data?.data?.rows ?? [],
+  });
+
+  const { data: companyDefaults } = useQuery<CompanyDefaultTemplate | null>({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+    enabled: scanEnabled,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
+  /* A scan that has not finished, or whose lists failed to load, must not
+     report "nothing is using this". An unloaded list reading as an empty one is
+     how a safeguard becomes a rubber stamp. */
+  const scanLoading = scanEnabled && (ivrsLoading || queuesLoading);
+
+  const deleteAdvice = useMemo(() => {
+    if (!greetingData) return null;
+    return greetingDeleteAdvice({
+      greeting: {
+        uuid: greetingData?.uuid,
+        name: greetingData?.name,
+        filename: greetingData?.filename,
+        type: greetingData?.type,
+        is_default: greetingData?.is_default,
+      },
+      /* `ivr_option` arrives as an array from the list endpoint and as a JSON
+         string from some others. Both shapes are in the data. */
+      ivrs: (Array.isArray(ivrRows) ? ivrRows : []).map((row: any) => ({
+        ...row,
+        ivr_option: parseIvrOptions(row?.ivr_option),
+      })),
+      queues: Array.isArray(queueRows) ? queueRows : [],
+      companyGreetings: (companyDefaults as any)?.greetings ?? null,
+      /* PEOPLE ARE NOT SCANNED, and the dialog says so rather than implying a
+         clean sweep. The directory endpoint caps at 200 rows against more than
+         four thousand users on this tenant, so reading everybody's own greeting
+         slots to answer this would be the wrong trade on a confirmation dialog.
+         Every reference that makes a real CALLER hear silence — an IVR option,
+         a menu sound, a queue, the company's own slots — is covered above. */
+      people: undefined,
+    });
+  }, [greetingData, ivrRows, queueRows, companyDefaults]);
 
   const { mutateAsync: mutateDeleteMedia, isPending: PendingMedia } = useMutation({
     mutationFn: deleteMedia,
@@ -404,6 +505,33 @@ const GreetingContent: FC = () => {
             <AlertConfirm
               {...{
                 apiLoading: PendingMedia || PendingGreeting,
+                /* Deletion is NEVER refused. An admin replacing a recording
+                   deletes the old one a moment later and is right to; a product
+                   that forbids it gets worked around by leaving dead rows in
+                   the library forever. What it must not do is let the deletion
+                   look free when a menu depends on it — so the friction is the
+                   button label and the list of what stops working, and it only
+                   appears when a real caller would meet silence. */
+                headerText: scanLoading ? 'Checking what uses this…' : deleteAdvice?.title,
+                confirmBtnText: deleteAdvice?.confirmLabel,
+                confirmBtnDisabled: scanLoading,
+                descriptionTextComp: (
+                  <div className="flex flex-col gap-2 text-sm text-gray-700">
+                    {scanLoading ? (
+                      <p>Looking for menus and queues that play this recording.</p>
+                    ) : (
+                      <>
+                        <p className="whitespace-pre-line">{deleteAdvice?.body}</p>
+                        {/* What was NOT checked, said plainly. A safeguard that
+                            overstates what it looked at is worse than none. */}
+                        <p className="text-xs text-gray-500">
+                          Phone menus, call queues and your company&rsquo;s own recordings were
+                          checked. Recordings people have chosen for their own voicemail were not.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ),
                 onConfirm: () => {
                   handleDeleteGreeting();
                 },

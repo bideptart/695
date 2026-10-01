@@ -37,7 +37,7 @@ const AvatarContent = ({ setProfileState }: any) => {
   const companyName = String(
     user?.company_info?.company_name || info?.company_name || user?.company_info?.name || '',
   ).trim();
-  const isTrial = Boolean(user?.company_info?.is_trial);
+  const isTrial = user?.company_info?.is_trial === 'Y';
   const callerIdRaw = String(info?.caller_id || '').trim();
   const callerId = callerIdRaw
     ? callerIdRaw.startsWith('+')
@@ -94,14 +94,26 @@ const AvatarContent = ({ setProfileState }: any) => {
         handleRemoveUser();
       }, 100);
     },
+    onError: () => {
+      // Still clear local session if the API fails (e.g. socket-api down locally).
+      disconnectSocket();
+      setTimeout(() => {
+        handleRemoveUser();
+      }, 100);
+    },
   });
 
   const logoutDevice = async () => {
     const payload = {
       type: 'single',
-      device_securities: [user?.device_token],
+      device_securities: [user?.device_token].filter(Boolean),
       user_uuid: user?.uuid,
     };
+    if (!payload.user_uuid || payload.device_securities.length === 0) {
+      disconnectSocket();
+      handleRemoveUser();
+      return;
+    }
     logoutMutate(payload);
   };
   const menuItem =

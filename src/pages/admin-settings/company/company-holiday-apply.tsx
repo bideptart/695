@@ -48,7 +48,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Info,
   MinusCircle,
   XCircle,
 } from 'lucide-react';
@@ -83,6 +82,7 @@ import {
   upsertIVR,
 } from '@/services/api';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { preserveUnrelatedFields } from '@/lib/person-record-echo';
 
 /* The same cap the business-hours dialog enforces. It is a local constant there
    too, so this is a second copy rather than a shared one — worth knowing if the
@@ -523,7 +523,7 @@ const CompanyHolidayApply = () => {
     const roleId = person?.custom_role_uuid || person?.role_uuid;
     const siteUuid = person?.site_uuid || person?.site?.uuid;
 
-    await updateMemberForwading({
+    await updateMemberForwading(preserveUnrelatedFields(person, {
       first_name: person?.first_name,
       last_name: person?.last_name,
       job_title: person?.job_title,
@@ -544,7 +544,7 @@ const CompanyHolidayApply = () => {
       },
       uuid: person?.uuid,
       userID: person?.uuid,
-    });
+    }));
 
     return result;
   };
@@ -695,12 +695,7 @@ const CompanyHolidayApply = () => {
               Copy these holidays onto your lines{' '}
               <span className="text-xs font-normal text-gray-500">— optional</span>
             </p>
-            <p className="mt-0.5 text-xs text-gray-600">
-              You do not need this for holidays to work; the list above already closes your lines
-              on its own. Use it to copy the {companyHolidays.length} date
-              {companyHolidays.length === 1 ? '' : 's'} onto your queues, menus, people and numbers
-              so their own screens show them too, instead of opening each one.
-            </p>
+            <p className="mt-0.5 text-xs text-gray-600">Show these dates on each line&apos;s own screen.</p>
           </div>
         </div>
 
@@ -716,24 +711,11 @@ const CompanyHolidayApply = () => {
         </Button>
       </div>
 
-      <div className="mt-3 flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
-        <p className="text-xs text-gray-700">
-          <span className="font-semibold text-gray-900">What this writes.</span> Each holiday is
-          added to the line&apos;s own holiday list with the action that line already uses when it
-          is closed — a holiday has no separate action, it borrows the closed-hours one. Dates
-          already on a line are left exactly as they are, and a line with no closed-hours action
-          set is skipped and named rather than saved with a broken one. This changes what each
-          line&apos;s screen shows; it does not change how a call is routed, because the router
-          already reads the company list.
-        </p>
-      </div>
-
       {!loadingCompany && companyHolidays.length === 0 && (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-xs text-gray-700">
-            There are no company holidays yet. Add some to the list above and save them first.
+            Add and save company holidays first.
           </p>
         </div>
       )}

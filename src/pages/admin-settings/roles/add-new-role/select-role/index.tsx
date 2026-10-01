@@ -1,27 +1,40 @@
-import { useIsRequiredField } from '@/components/ui/required-fields';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { getObjectLength } from '@/lib/utils';
-import { FC, useEffect } from 'react';
+import { FC, useEffect, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { Input } from '@/components/ui/input';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { PermissionsAccordion } from '../role-permissions';
 import { ROLE_DESCRIPTION_MAX_LENGTH, ROLE_NAME_MAX_LENGTH } from '../schema';
 import { sanitizePlainTextInput } from '@/lib/utils';
-import { BLANK_PARENT, ROLE_PRESETS, buildPresetPermission } from '../role-presets';
+import { BLANK_PARENT, isSystemRoleRow, normaliseRoleKey } from '../role-parent';
+import { roleDisplayDescription, roleDisplayName } from '../../role-names';
 import { extractPlanFeatures } from '@/hooks/rbac';
 
 /* Chosen as the value for "start empty". It is never sent to the API — the
    save strips it, because it names no real role. */
 const BLANK_ROLE = '__blank__';
 
-/* Marks a radio value as one of the ready-made roles rather than a real role id.
-   Stripped before saving, like BLANK_ROLE. */
-const PRESET_PREFIX = '__preset__:';
+/* The built-in roles offered as starting points, most access first.
+ *
+ * ALWAYS THIS ORDER. The list endpoint returns the rows in whatever order it
+ * likes, and a set of choices that reshuffles between visits is a set nobody
+ * learns.
+ *
+ * THE OWNER IS NOT IN IT. Copying a role here also copies its parent, and the
+ * parent is the authorisation gate on the server — so "start from Account
+ * owner" would not be a starting point, it would be a second account owner,
+ * created by somebody who thought they were picking a template. Only the
+ * server decides who is ADMIN. (The list endpoint does not return the owner
+ * row either, because the platform writes role_features only for MANAGER,
+ * SUB-ADMIN and AGENT; this does not rely on that staying true.)
+ */
+const START_FROM_ORDER = ['MANAGER', 'SUB-ADMIN', 'AGENT'] as const;
 
 const SelectRole: FC<any> = ({
   rolesListData,
+  isRolesLoading,
   setSelectedRole,
   selectedRole,
   companyJson,
@@ -36,9 +49,6 @@ const SelectRole: FC<any> = ({
   } = useFormContext();
   const descriptionValue = String(watch('description') || '');
   const descriptionLength = Math.min(descriptionValue.length, ROLE_DESCRIPTION_MAX_LENGTH);
-  /* Hand-built, so it does not get the asterisk the shared Input works out for
-     itself - asked of the same schema the Save button obeys. */
-  const descriptionRequired = useIsRequiredField('description');
 
   useEffect(() => {
     /* A new role starts empty, not pre-copied from whichever role happened to be
@@ -70,24 +80,6 @@ const SelectRole: FC<any> = ({
        The whole menu comes from the company's own plan, not from the role being
        copied, so nothing is lost by starting empty: every permission the company
        has is listed, all of it unticked. */
-    const preset = ROLE_PRESETS.find((entry) => `${PRESET_PREFIX}${entry.id}` === role_uuid);
-    if (preset) {
-      const permission = buildPresetPermission(preset, companyJson || {});
-      /* `parent` is which built-in role the holder becomes on the server. The
-         save resolves it to the company's own row; see role-presets.ts. */
-      setSelectedRole({
-        role_uuid,
-        name: preset.name,
-        parent: preset.parent,
-        permission: { plan_features: permission },
-      });
-      setValue('permission', permission);
-      /* The name and description are filled in too. A ready-made role that still
-         makes you type its name is only half a shortcut. Both stay editable. */
-      setValue('name', preset.name);
-      setValue('description', preset.description);
-      return;
-    }
     if (role_uuid === BLANK_ROLE) {
       setSelectedRole({
         role_uuid: BLANK_ROLE,
@@ -100,10 +92,25 @@ const SelectRole: FC<any> = ({
     }
     const findRoleObj = rolesListData?.find((item: any) => item?.role_uuid === role_uuid);
     if (getObjectLength(findRoleObj)) {
+      /* A copied built-in carries its own role_uuid, and the save uses that
+         directly as the parent - so the new role becomes the same kind of
+         person on the server as the one it was copied from. That is what
+         "start from Agent" has to mean for the tick boxes and the server to
+         agree. */
       setSelectedRole(findRoleObj);
       setValue('permission', extractPlanFeatures(findRoleObj?.permission));
     }
   };
+
+  /* The built-in rows the server actually returned, in the fixed order above.
+     Nothing is invented: a role missing from the platform is simply not
+     offered, rather than offered and then resolved to something else. */
+  const startingRoles = useMemo(() => {
+    const rows: any[] = Array.isArray(rolesListData) ? rolesListData : [];
+    return START_FROM_ORDER.map((key) =>
+      rows.find((row) => isSystemRoleRow(row) && normaliseRoleKey(row?.name) === key),
+    ).filter((row: any) => Boolean(row?.role_uuid));
+  }, [rolesListData]);
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -140,7 +147,7 @@ const SelectRole: FC<any> = ({
               <div className="flex w-full gap-1 relative">
                 <div className="flex flex-col gap-1.5 w-full">
                   <div className="flex items-center justify-between">
-                    <Label required={descriptionRequired}>Description</Label>
+                    <Label>Description</Label>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-medium text-gray-500">
                         {descriptionLength}/{ROLE_DESCRIPTION_MAX_LENGTH}
@@ -173,21 +180,9 @@ const SelectRole: FC<any> = ({
                            empty fields and nothing else. */
                         rows={2}
                         maxLength={ROLE_DESCRIPTION_MAX_LENGTH}
-                        aria-invalid={errors?.description ? true : undefined}
                         {...register(`description`)}
                       />
                     </div>
-                    {/* The reason, in words, under the field. This is a
-                        hand-built textarea rather than the shared Input, and
-                        it carried the message only in the tooltip on that red
-                        icon up beside the character count - so "Description is
-                        required" was never on screen, and the field just went
-                        red for no stated reason. */}
-                    {errors?.description?.message ? (
-                      <p className="mt-1.5 text-xs leading-snug text-red-600">
-                        {String(errors.description.message)}
-                      </p>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -198,55 +193,79 @@ const SelectRole: FC<any> = ({
       {!viewPermission && (
         <div className="flex w-full flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
           <div className="flex w-full flex-col gap-3">
-            {/* The list below is ADMIN, SUB-ADMIN, MANAGER, AGENT, sitting
-                directly under a free-text name box. It reads as "which of these
-                is this person" rather than "which one shall I copy", so the role
-                being built looks like it has to be one of them. It does not: the
-                name above is the role, and this only decides what it starts
-                with. */}
+            {/* This list sits directly under a free-text name box, so it reads
+                as "which of these is this person" rather than "which one shall
+                I copy". The role being built does not have to be one of them:
+                the name above is the role, and this only decides what it
+                starts with. The heading and the sentence both say so.
+
+                WHAT THIS LIST IS (20 Sep 2026)
+
+                The built-in roles, under the names the Roles table shows, and
+                nothing else. It briefly held six invented starting points -
+                Full access, People admin, Reports and monitoring, Call flow
+                builder, Contact centre agent, Group supervisor - which meant
+                the sentence "copy an existing role" sat above a list with no
+                existing role in it, and the same handful of jobs had one set
+                of names on the Roles table and a different set one click away.
+                An administrator could not match a row here to a row there. */}
             <h5 className="font-semibold text-gray-900 text-md">
               Which role should this one start from?
             </h5>
             <p className="text-sm text-gray-600">
-              Pick <b>Nothing</b> to choose every permission yourself, or copy an existing role and
-              adjust it. Either way the role you pick is not affected, and your new role keeps the
-              name you typed above.
+              Copy one of the built-in roles and adjust it, or pick <b>Nothing</b> and choose
+              every permission yourself. Either way the role you copy is not changed, and your
+              new role keeps the name you typed above. To copy a role your company made, use
+              <b> Duplicate</b> on the Roles list instead.
             </p>
-            {/* One option per line, always.
-
-                This was a wrapping row on wider screens. Once the ready-made
-                roles arrived — each two lines, a name above a description — they
-                wrapped around the older single-line ones and the list came out
-                jumbled: nine choices at three different heights, "Nothing"
-                stranded mid-row. A list of things you pick exactly one of reads
-                down, not across.
-
-                The five are the answer for most companies, so they come first
-                and stand alone. Copying an existing role is the rarer case and
-                sits below a divider, out of the way of the decision. */}
+            {/* One option per line, always. This was a wrapping row on wider
+                screens, and two-line options — a name above a description —
+                wrapped around the single-line ones into three different
+                heights with "Nothing" stranded mid-row. A list of things you
+                pick exactly one of reads down, not across. */}
             <RadioGroup
               className="flex flex-col gap-1"
               value={selectedRole?.role_uuid}
               onValueChange={(value) => handleRoleChange(value)}
               disabled={selectedRole?.type === 'custom' && roleData}
             >
-              {ROLE_PRESETS.map((preset) => (
+              {startingRoles.map((role: any) => (
                 <label
-                  key={preset.id}
-                  htmlFor={`${PRESET_PREFIX}${preset.id}`}
+                  key={role.role_uuid}
+                  htmlFor={role.role_uuid}
                   className="flex cursor-pointer items-start gap-3 rounded-lg border border-transparent px-2 py-2 hover:border-gray-200 hover:bg-gray-50"
                 >
                   <RadioGroupItem
-                    value={`${PRESET_PREFIX}${preset.id}`}
-                    id={`${PRESET_PREFIX}${preset.id}`}
+                    value={role.role_uuid}
+                    id={role.role_uuid}
                     className="mt-0.5 shrink-0 cursor-pointer"
                   />
                   <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-gray-900">{preset.name}</span>
-                    <span className="block text-xs text-gray-600">{preset.description}</span>
+                    {/* The stored name is an authorisation gate — the platform
+                        compares role strings directly — so only the label
+                        changes here, and it is the same label the Roles table
+                        and the People list use. */}
+                    <span className="block text-sm font-semibold text-gray-900">
+                      {roleDisplayName(role?.name)}
+                    </span>
+                    <span className="block text-xs text-gray-600">
+                      {roleDisplayDescription(role?.name, role?.description) ||
+                        'No description.'}
+                    </span>
                   </span>
                 </label>
               ))}
+
+              {/* The roles come from the server. If the request has not landed,
+                  or the plan returns no built-in rows at all, saying so beats a
+                  gap where the choices should be. */}
+              {!startingRoles.length ? (
+                <p className="px-2 py-2 text-sm text-gray-600">
+                  {isRolesLoading
+                    ? 'Loading the built-in roles…'
+                    : 'No built-in roles came back for this company, so there is nothing to copy. Start empty below.'}
+                </p>
+              ) : null}
 
               <div className="my-2 border-t border-gray-200 pt-2">
                 <p className="px-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -269,18 +288,17 @@ const SelectRole: FC<any> = ({
                   </span>
                   <span className="block text-xs text-gray-600">
                     Every permission your plan has, all switched off. Tick only what this role
-                    should hold. On the server it counts as an agent: their own calls and numbers
-                    only.
+                    should hold. On the server it counts as an agent: their own calls and
+                    numbers only.
                   </span>
                 </span>
               </label>
 
-              {/* MANAGER, AGENT and SUB-ADMIN used to be offered here as copy
-                  sources, which made nine choices for one decision and buried
-                  the five that answer it. Copying one of those is now the
-                  Duplicate button on the roles list, which does the same job
-                  from where you are already looking at the role you want to
-                  copy. */}
+              {/* A company's own custom roles are not offered here on purpose.
+                  Duplicate on the Roles list does that job from where you are
+                  already looking at the role you want to copy, and listing
+                  them here as well would grow this back into the long jumbled
+                  list it used to be. */}
             </RadioGroup>
           </div>
         </div>
@@ -298,8 +316,8 @@ const SelectRole: FC<any> = ({
                 Choose a starting point above first
               </p>
               <p className="mt-1 text-sm text-gray-600">
-                Choose <b>Nothing</b> to start empty and tick only what this role should have, or
-                copy an existing role and adjust it.
+                Choose <b>Nothing</b> to start empty and tick only what this role should have,
+                or copy one of the built-in roles and adjust it.
               </p>
             </div>
           )}
@@ -315,8 +333,8 @@ const SelectRole: FC<any> = ({
                    group's own "view" is ticked, which reads as half the list
                    being broken unless somebody says why. */
                 <p className="mb-2 text-xs text-gray-600">
-                  Tick <b>view</b> in a section first — the rest of that section stays greyed out
-                  until somebody can see it at all.
+                  Tick <b>view</b> in a section first — the rest of that section stays greyed
+                  out until somebody can see it at all.
                 </p>
               )}
               <PermissionsAccordion

@@ -112,7 +112,7 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
               own Greetings page: the switch and the picker are greyed out and
               the sentence says why, so a disabled control is not mistaken for
               a broken one. Admin screens never pass it. */}
-          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled, lockNote }, index) => (
+          {visibleMediaOptions.map(({ name, label, icon, iconClass, disabled, lockNote, lockLabel, sourceNote }, index) => (
             <div
               key={`${name}-${index}`}
               className="flex flex-col gap-4 w-full py-2 first:pt-0 last:pb-0"
@@ -124,6 +124,17 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                 </div>
 
                 <div className="flex flex-none items-center gap-2">
+                  {/* Which level decided this one. A person looking at a slot
+                      they did not set has no other way to tell whose recording
+                      is playing. Only a person's own Greetings page passes it. */}
+                  {sourceNote ? (
+                    <span
+                      className="inline-flex items-center rounded-full border border-gray-300 px-2 py-0.5 text-[11px] font-medium leading-none text-gray-600"
+                      aria-label={`Where this recording comes from: ${sourceNote}`}
+                    >
+                      {sourceNote}
+                    </span>
+                  ) : null}
                   {/* The lock used to be a sentence on its own line under every
                       row - "Set by your company, so you cannot change it here."
                       four times down one short page, taking more room than the
@@ -131,19 +142,31 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                       says the same thing where the reason is actually wanted,
                       with the full sentence on hover. Only a person's own
                       Greetings page passes `lockNote`; admin screens never do,
-                      so nothing else changes. */}
+                      so nothing else changes.
+
+                      The sentence is ALSO rendered where a screen reader can
+                      reach it, and the picker below points `aria-describedby`
+                      at it: a tooltip nobody has hovered is not an explanation,
+                      and "Set by your company" on its own does not say who or
+                      when. */}
                   {lockNote ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        type="button"
-                        className="cursor-default rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600"
-                      >
-                        Set by your company
-                      </TooltipTrigger>
-                      <TooltipContent side="left" className="mcm-infotip">
+                    <>
+                      <Tooltip>
+                        <TooltipTrigger
+                          type="button"
+                          className="cursor-default rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600"
+                          aria-describedby={`greeting-lock-${name}`}
+                        >
+                          {lockLabel || 'Set by your company'}
+                        </TooltipTrigger>
+                        <TooltipContent side="left" className="mcm-infotip">
+                          {lockNote}
+                        </TooltipContent>
+                      </Tooltip>
+                      <span id={`greeting-lock-${name}`} className="sr-only">
                         {lockNote}
-                      </TooltipContent>
-                    </Tooltip>
+                      </span>
+                    </>
                   ) : null}
                   {name === 'waiting' ? null : (
                     <Switch
@@ -160,6 +183,7 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                 <div
                   className={`w-80 template-greeting-control${lockNote ? ' pointer-events-none opacity-60' : ''}`}
                   aria-disabled={lockNote ? true : undefined}
+                  aria-describedby={lockNote ? `greeting-lock-${name}` : undefined}
                 >
                   {watchMedia?.[name]?.enabled && (
                     <>

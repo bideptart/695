@@ -16,6 +16,7 @@ import {
   getContactCampaignActivty,
 } from '@/services/api';
 import { convertDateFormateApis, MEDIA_URL, SecondsTohhmmss } from '@/lib/utils';
+import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 import { useUser } from '@/hooks/use-user';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -57,6 +58,28 @@ const renderDispositionBadge = (value: string) => {
   return <span className={badgeClass}>{label}</span>;
 };
 
+/**
+ * The switch's own word for how a campaign call ended, said in English.
+ *
+ * The System Dispositions column printed "Normal Temporary Failure" - which is
+ * a SIP cause, not a disposition, and on this platform is by far the most
+ * common thing in the column. It means the phone network refused the call and
+ * the contact was never rung. The shared rule in lib/campaign-reach decides;
+ * a word it does not know keeps the tidied original rather than being hidden.
+ */
+const renderSystemDisposition = (value: string) => {
+  const raw = `${value || ''}`.trim();
+  if (!raw) return renderDispositionBadge('');
+  const reach = reachOf({ status: raw });
+  if (reach === 'unclear') return renderDispositionBadge(raw);
+  const words = REACH_WORDS[reach];
+  return (
+    <span className={getDispositionBadgeClass(words.short)} title={words.explain}>
+      {words.short}
+    </span>
+  );
+};
+
 const RetryCallLogs = ({ sipcallIds }: { sipcallIds: string[] }) => {
   const { data = [], isLoading } = useQuery({
     queryKey: ['campaignRetryCallLog', sipcallIds],
@@ -87,16 +110,32 @@ const RetryCallLogs = ({ sipcallIds }: { sipcallIds: string[] }) => {
       {data && data?.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-3">
           {data?.map((call: any, idx: number) => {
-            const displayStatus = call?.status
-              ? call?.status
-                  .replace(/_/g, ' ')
-                  .toLowerCase()
-                  .replace(/\b\w/g, (c: string) => c.toUpperCase())
-              : 'Not Dialed';
-            const statusLower = call?.status?.toLowerCase();
-            const isAnswered = statusLower === 'answered' || statusLower === 'connected';
-            const isNotDialed =
-              !call?.status || statusLower === 'not_dialed' || statusLower === 'not dialed';
+            /* The Call Status badge used to print the switch's raw cause -
+               "Normal Temporary Failure" - in red. Red beside a contact's
+               name reads as "this lead is a dead end", and that particular
+               cause means the phone network refused the call before their
+               phone ever rang. The shared rule in lib/campaign-reach supplies
+               the words, the hover sentence and whether it is really a red.
+               A word the rule does not recognise keeps the tidied original. */
+            const reach = reachOf({
+              status: call?.status,
+              billsec: call?.billsec,
+              isVoicemail: call?.isVoicemail,
+            });
+            const reachSaysSomething = Boolean(call?.status) && reach !== 'unclear';
+            const displayStatus = reachSaysSomething
+              ? REACH_WORDS[reach].short
+              : call?.status
+                ? call?.status
+                    .replace(/_/g, ' ')
+                    .toLowerCase()
+                    .replace(/\b\w/g, (c: string) => c.toUpperCase())
+                : 'Not Dialed';
+            const statusExplain = reachSaysSomething ? REACH_WORDS[reach].explain : '';
+            const isAnswered = reach === 'reached';
+            /* Amber, not red, for anything that is not the lead's doing. */
+            const isNotLeadsFault =
+              !call?.status || reach === 'network_refused' || reach === 'not_dialled';
 
             return (
               <div
@@ -174,11 +213,12 @@ const RetryCallLogs = ({ sipcallIds }: { sipcallIds: string[] }) => {
                         Call Status
                       </span>
                       <div
+                        title={statusExplain}
                         className={`max-w-[60%] shrink-0 truncate rounded border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-tight ${
                           isAnswered
                             ? 'bg-green-50 border-green-200 text-green-600'
-                            : isNotDialed
-                              ? 'bg-slate-50 border-slate-200 text-slate-600'
+                            : isNotLeadsFault
+                              ? 'bg-amber-50 border-amber-200 text-amber-700'
                               : 'bg-red-50 border-red-200 text-red-600'
                         }`}
                       >
@@ -511,7 +551,7 @@ const ActivityList = ({
               cell: ({ row }: any) => {
                 const data = row?.original;
                 const { systemDisposition = '' } = data || {};
-                return renderDispositionBadge(systemDisposition);
+                return renderSystemDisposition(systemDisposition);
               },
             },
           ]

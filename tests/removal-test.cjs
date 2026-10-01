@@ -36,10 +36,10 @@ const amara = {
   extension: '1001',
   first_name: 'Amara',
   last_name: 'Osei',
-  email: 'amara@ucaas.co.in',
+  email: 'amara@example.com',
   role: 'ADMIN',
 };
-const bo = { uuid: 'u-2', extension: '1002', first_name: 'Bo', email: 'bo@ucaas.co.in', role: 'USER' };
+const bo = { uuid: 'u-2', extension: '1002', first_name: 'Bo', email: 'bo@example.com', role: 'USER' };
 
 /* ---- reading a person ------------------------------------------------ */
 

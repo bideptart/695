@@ -16,7 +16,6 @@ import buildCampaignRows, {
   type CampaignPerfRow,
   type ComplianceDayRow,
 } from './campaign-rows';
-import InfoTip from './info-tip';
 
 /**
  * Performance ▸ Campaigns.
@@ -171,7 +170,7 @@ const CampaignActivityTab = ({
             type="button"
             onClick={() => openMonitor(data)}
             style={{ minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
-            aria-label="Open this campaign's monitor"
+            title="Open this campaign's monitor"
           >
             <div style={{ fontWeight: 600, color: 'var(--ink)' }}>
               {capitalizeFirstLetter(data.name)}
@@ -204,14 +203,16 @@ const CampaignActivityTab = ({
                 : 'neu';
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-            <InfoTip tip={data.board?.health?.reason || health.label}>
-            <span className={`tag ${tone}`}>
+            <span className={`tag ${tone}`} title={data.board?.health?.reason || health.label}>
               {health.tone === 'good' ? <span className="dot green" /> : null}
               {health.label}
             </span>
-            </InfoTip>
             <span className="src num">
-              {Number(data.board?.calls?.linesInUse || 0)} up ·{' '}
+              {Number(data.board?.calls?.linesInUse || 0)} up
+              {Number(data.board?.calls?.maxLines || 0) > 0
+                ? ` of ${Number(data.board?.calls?.maxLines)} lines`
+                : ''}{' '}
+              ·{' '}
               {Number(data.board?.agents?.idle || 0)} idle of{' '}
               {Number(data.board?.agents?.total || 0)}
             </span>
@@ -332,7 +333,7 @@ const CampaignActivityTab = ({
   ];
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
         <PerfStatCard
           label="Attempts"

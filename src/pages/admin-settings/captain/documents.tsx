@@ -8,13 +8,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { AssistantSwitcher, useSelectedAssistant } from './assistant-switcher';
-import { CAPTAIN_API_BASE, captainErrorMessage, captainFetch } from '@/lib/captain-api';
-import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { BulkSelectBar } from '@/components/captain/BulkSelectBar';
 import { BulkDeleteDialog } from '@/components/captain/BulkDeleteDialog';
-import { DeleteConfirmDialog } from '@/components/captain/DeleteConfirmDialog';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { CAPTAIN_PAGE_SIZE, CaptainListPager } from './list-pager';
 
 const textAreaClass =
   'w-full resize-none rounded-xl border border-gray-300 dark:border-border bg-white dark:bg-card px-3 py-2.5 text-sm text-gray-700 dark:text-foreground shadow-sm outline-none transition-all placeholder:text-gray-400 dark:placeholder:text-muted-foreground hover:border-primary dark:hover:border-primary focus:border-primary dark:focus:border-primary focus:ring-4 focus:ring-primary/10';
@@ -56,10 +53,6 @@ function timeAgo(dateStr: string) {
 const CaptainDocuments = () => {
   const { assistants, selectedId, selectAssistant } = useSelectedAssistant();
   const [documents, setDocuments] = useState<Document[]>([]);
-  // captain-api pages at 25 and reports the total; this page read neither, so
-  // a 26th document was invisible.
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -82,13 +75,16 @@ const CaptainDocuments = () => {
   const [modalError, setModalError] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
+  // captain-api pages at 25 and reports the total, so a company with more
+  // documents than that gets a real pager instead of a silently truncated list.
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
 
   // `silent` re-fetches in place (used by the processing poll) without flashing
   // the full-page loader or clearing an existing error.
-  const fetchDocuments = async (assistantId: string, pageNo = 1, opts?: { silent?: boolean }) => {
+  const fetchDocuments = async (assistantId: string, pageNo: number, opts?: { silent?: boolean }) => {
     if (!assistantId) return;
     if (!opts?.silent) {
       setIsLoading(true);
@@ -99,7 +95,7 @@ const CaptainDocuments = () => {
         `${CAPTAIN_API_BASE}/documents?assistant_id=${assistantId}&page=${pageNo}`,
       );
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to load documents'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to load documents');
       setDocuments(json.data || []);
       setTotalCount(json.meta?.total_count ?? (json.data || []).length);
     } catch (err: any) {
@@ -112,10 +108,11 @@ const CaptainDocuments = () => {
   useEffect(() => {
     if (selectedId) fetchDocuments(selectedId, page);
     else setIsLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, page]);
 
   // A different assistant is a different list — page 3 of the last one must not
-  // be requested against it.
+  // carry over.
   useEffect(() => {
     setPage(1);
   }, [selectedId]);
@@ -128,6 +125,7 @@ const CaptainDocuments = () => {
     if (!selectedId || !hasProcessing) return;
     const timer = setInterval(() => fetchDocuments(selectedId, page, { silent: true }), 3000);
     return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, hasProcessing]);
 
   useEffect(() => {
@@ -170,7 +168,7 @@ const CaptainDocuments = () => {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to create document'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to create document');
       const created = json.data?.documents?.length || 0;
       // Tell the FAQs page that FAQs are being generated for this assistant so it
       // polls for them instead of showing a stale "No FAQs yet".
@@ -191,6 +189,7 @@ const CaptainDocuments = () => {
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this document? This cannot be undone.')) return;
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/documents/${id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) throw new Error('Failed to delete document');
@@ -236,25 +235,16 @@ const CaptainDocuments = () => {
     }
   };
 
-  /* What "Edit document" opened with - name resolves synchronously, content
-     only once the fetch below lands, so this is updated in both places
-     rather than captured once. */
-  const openedEditRef = useRef({ name: '', content: '' });
-
   const openEdit = async (doc: Document) => {
     setModalError('');
     setGeneratedFaqs(null);
     setEditingDoc(doc);
     setEditName(doc.name);
     setEditContent('');
-    openedEditRef.current = { name: doc.name, content: '' };
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/documents/${doc.id}`);
       const json = await res.json();
-      if (res.ok) {
-        setEditContent(json.data.content || '');
-        openedEditRef.current = { name: doc.name, content: json.data.content || '' };
-      }
+      if (res.ok) setEditContent(json.data.content || '');
     } catch {
       // leave content blank; user can still see the error via modalError if save fails
     }
@@ -270,7 +260,7 @@ const CaptainDocuments = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: editName, content: editContent }),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save document'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save document');
       setEditingDoc(null);
       fetchDocuments(selectedId, page);
     } catch (err: any) {
@@ -288,7 +278,7 @@ const CaptainDocuments = () => {
     try {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/documents/${editingDoc.id}/generate-faqs`, { method: 'POST' });
       const json = await res.json();
-      if (!res.ok) throw new Error(captainErrorMessage(json, 'Failed to generate FAQs'));
+      if (!res.ok) throw new Error(json?.message || 'Failed to generate FAQs');
       const faqs: GeneratedFaq[] = (json.data.faqs || []).map((f: any) => ({ ...f, selected: true }));
       if (!faqs.length) setModalError('No FAQs could be generated from this document.');
       setGeneratedFaqs(faqs);
@@ -316,7 +306,7 @@ const CaptainDocuments = () => {
           faqs: selected.map(({ question, answer }) => ({ question, answer })),
         }),
       });
-      if (!res.ok) throw new Error(captainErrorMessage(await res.json().catch(() => ({})), 'Failed to save FAQs'));
+      if (!res.ok) throw new Error((await res.json())?.message || 'Failed to save FAQs');
       setGeneratedFaqs(null);
       setEditingDoc(null);
     } catch (err: any) {
@@ -325,33 +315,6 @@ const CaptainDocuments = () => {
       setIsSavingFaqs(false);
     }
   };
-
-  /* Both hooks must stay above the "no assistant" return below: that branch is
-     taken on the second render (the first has isLoading true), so a hook called
-     after it disappears mid-life and React unmounts the page. */
-  const { attemptClose: attemptCloseCreateDoc, discardConfirmProps: createDocDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: Boolean(createUrl.trim() || createFile || createName.trim()),
-      onClose: () => {
-        setIsCreateOpen(false);
-        resetCreateForm();
-      },
-      headerText: 'Discard this document?',
-      message: "What you've entered hasn't been saved.",
-    });
-
-  const { attemptClose: attemptCloseEditDoc, discardConfirmProps: editDocDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty:
-        editName !== openedEditRef.current.name ||
-        editContent !== openedEditRef.current.content ||
-        Boolean(generatedFaqs?.some((f) => f.selected)),
-      onClose: () => setEditingDoc(null),
-      headerText: 'Discard these changes?',
-      message: generatedFaqs?.some((f) => f.selected)
-        ? "Your edits, and the FAQs you've picked from this document, haven't been saved."
-        : "What you've changed hasn't been saved.",
-    });
 
   if (!selectedId && !isLoading) {
     return (
@@ -506,7 +469,7 @@ const CaptainDocuments = () => {
                       <Pencil className="size-3.5" />
                       Edit content
                     </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onClick={() => setPendingDeleteId(doc.id)}>
+                    <DropdownMenuItem variant="destructive" onClick={() => handleDelete(doc.id)}>
                       <Trash2 className="size-3.5" />
                       Delete
                     </DropdownMenuItem>
@@ -532,11 +495,8 @@ const CaptainDocuments = () => {
       <Dialog
         open={isCreateOpen}
         onOpenChange={(open) => {
-          if (open) {
-            setIsCreateOpen(true);
-            return;
-          }
-          attemptCloseCreateDoc();
+          setIsCreateOpen(open);
+          if (!open) resetCreateForm();
         }}
       >
         <DialogContent className="w-full max-w-md rounded-2xl p-6">
@@ -601,7 +561,7 @@ const CaptainDocuments = () => {
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={attemptCloseCreateDoc}>
+            <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -617,7 +577,7 @@ const CaptainDocuments = () => {
       </Dialog>
 
       {/* Edit / generate FAQs modal */}
-      <Dialog open={!!editingDoc} onOpenChange={(open) => !open && attemptCloseEditDoc()}>
+      <Dialog open={!!editingDoc} onOpenChange={(open) => !open && setEditingDoc(null)}>
         <DialogContent className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-6">
           <DialogTitle className="text-base font-bold text-gray-950 dark:text-gray-100">Edit document</DialogTitle>
 
@@ -686,7 +646,7 @@ const CaptainDocuments = () => {
               {isGenerating ? 'Generating...' : 'Generate FAQs from this document'}
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={attemptCloseEditDoc}>
+              <Button type="button" variant="outline" onClick={() => setEditingDoc(null)}>
                 Close
               </Button>
               <Button type="button" variant="primary" disabled={isSavingEdit} onClick={handleSaveEdit}>
@@ -704,16 +664,6 @@ const CaptainDocuments = () => {
         type="document"
         onConfirm={handleBulkDelete}
       />
-
-      <DeleteConfirmDialog
-        open={!!pendingDeleteId}
-        onOpenChange={(open) => !open && setPendingDeleteId(null)}
-        itemLabel="document"
-        onConfirm={() => handleDelete(pendingDeleteId!)}
-      />
-
-      <AlertConfirm {...createDocDiscardConfirmProps} />
-      <AlertConfirm {...editDocDiscardConfirmProps} />
     </div>
   );
 };

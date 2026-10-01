@@ -1,6 +1,6 @@
 import FullPageLoader from '@/components/custom/full-page-loader';
 import { useUser } from '@/hooks/use-user';
-import { PLAN_PENDING_FLAG_KEY } from '@/lib/utils';
+import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY } from '@/lib/utils';
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 
@@ -10,6 +10,13 @@ function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const isPhoneLinesAuthRoute = location.pathname === '/phone-lines-auth';
   const isPlanPendingFromStorage =
     typeof window !== 'undefined' ? localStorage.getItem(PLAN_PENDING_FLAG_KEY) === 'true' : false;
+  const isPaymentRequired =
+    typeof window !== 'undefined' ? localStorage.getItem(PAYMENT_REQUIRED_FLAG_KEY) === 'true' : false;
+  const paymentUnverified =
+    user?.company_info?.payment_verified === false ||
+    user?.company_info?.payment_verified === 0 ||
+    user?.payment_verified === false ||
+    user?.payment_verified === 0;
 
   if (loader) {
     return <FullPageLoader />;
@@ -21,6 +28,15 @@ function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
 
   if (isPlanPendingFromStorage) {
     return <Navigate to="/renew-plan" state={{ from: location }} replace={true} />;
+  }
+
+  /* Incomplete signup: block the app until payment succeeds. */
+  if (
+    isPaymentRequired ||
+    (paymentUnverified &&
+      (user?.company_info?.payment_status === 0 || user?.company_info?.payment_status === '0'))
+  ) {
+    return <Navigate to="/get-started?step=payment" replace={true} />;
   }
 
   if (isPhoneLinesAuthRoute) {

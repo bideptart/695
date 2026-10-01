@@ -13,6 +13,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
 import { ABSOLUTE, BILLING_SECTIONS } from '@/pages/admin-settings/billing/billing-sections';
+import { ACCOUNT_SCREEN_GUARDS, passesFeatureGate } from '@/lib/feature-gate';
 
 export const canShowItem = (item: any, isAdmin: boolean) => {
   if ('visible' in item && item.visible !== true) return false;
@@ -23,16 +24,35 @@ export const canShowItem = (item: any, isAdmin: boolean) => {
 };
 
 /* IS_ACCOUNT_ADMIN: the person holds the account-admin role (the one shown as
-   "Location admin"), which may set admin scopes alongside the owner. */
-export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADMIN = false) =>
+   "Location admin"), which may set admin scopes alongside the owner.
+
+   companyFeatures is the COMPANY plan and is a different object from `features`
+   for a non-administrator (see hooks/rbac.tsx). A row whose route checks the
+   plan must check it here too, or the row hides on a screen the route admits —
+   which is what MA-3-a was. It defaults to `features` so an older caller keeps
+   today's behaviour rather than crashing; both real callers pass it. */
+export const adminSettingArr = (
+  features: any,
+  IS_ADMIN: boolean,
+  IS_ACCOUNT_ADMIN = false,
+  companyFeatures: any = features,
+) =>
   [
     {
       title: 'Captain',
       type: 'accordion',
       value: 'captain',
-      icon: 'AIChatIcon',
-      visible: true,
-      enabled: true,
+      icon: 'UserCircleIcon',
+      /* Captain carries the entitlement the AI Tools section used to. It
+         replaced that section, and the plan module behind it is still
+         `knowledge_base`, which the billing screen bills as Captain. Left
+         ungated, every plan got the AI feature for free while still being
+         charged for it on paper. These are deliberately the same flags the
+         removed section used, so nobody who was entitled before loses it. */
+      visible:
+        Boolean(features?.plan_features?.ai?.action?.agent?.view) ||
+        Boolean(features?.plan_features?.ai?.action?.knowledge_base?.view),
+      enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
       children: [
         { title: 'Playground', icon: 'PlayCircle', path: '/admin-settings/captain/playground' },
         { title: 'Assistants', icon: 'AIChatIcon', path: '/admin-settings/captain/assistants' },
@@ -46,6 +66,49 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
         { title: 'AI Voice Calls', icon: 'Mic', path: '/admin-settings/captain/voice-calls' },
         { title: 'Conversations', icon: 'MessageLine', path: '/admin-settings/captain/conversations' },
         { title: 'Settings', icon: 'SettingsIcon', path: '/admin-settings/captain/settings' },
+      ],
+    },
+    {
+      // Channels is free on every plan, so it is always visible and enabled.
+      key: 'admin-settings.channels',
+      id: 'channels',
+      title: 'Channels',
+      type: 'accordion',
+      value: 'channels',
+      icon: 'WebChat',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Inboxes', path: '/channels', icon: 'InboxIcon', enabled: true },
+        {
+          // extraActiveTab keeps this row lit through every wizard step.
+          title: 'New Inbox',
+          path: '/channels/inboxes/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/channels/inboxes/new'],
+          enabled: true,
+        },
+      ],
+    },
+    {
+      // Teams is inbox-api backed like Inboxes; free on every plan.
+      key: 'admin-settings.teams',
+      id: 'teams',
+      title: 'Teams',
+      type: 'accordion',
+      value: 'teams',
+      icon: 'UsersIcon',
+      visible: true,
+      enabled: true,
+      children: [
+        { title: 'All Teams', path: '/teams', icon: 'UsersIcon', enabled: true },
+        {
+          title: 'New Team',
+          path: '/teams/new',
+          icon: 'PlusIcon',
+          extraActiveTab: ['/teams/new'],
+          enabled: true,
+        },
       ],
     },
     {
@@ -115,6 +178,25 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           path: '/admin-settings/account/preferences',
         },
         { title: 'My Phone', icon: 'PhoneIcon', path: '/admin-settings/account/phone' },
+        {
+          /* Video settings were routed and unreachable: the screen lived only
+             at `/settings/video`, and when the navigation moved to
+             `/admin-settings/account` nothing pointed at it any more.
+
+             The row now asks the SAME function the route asks, with the same
+             guard object, so the plan half is answered from the company plan and
+             the permission half from the person's role tree. Reading both from
+             `features` hid this row from exactly the non-admins the route lets
+             in — MA-3-a. */
+          title: 'Video',
+          icon: 'VideoIcon',
+          path: '/admin-settings/account/video',
+          visible: passesFeatureGate(ACCOUNT_SCREEN_GUARDS['/admin-settings/account/video'], {
+            features,
+            companyFeatures,
+            IS_ADMIN,
+          }),
+        },
         {
           title: 'Notifications',
           icon: 'NotificationLine2',
@@ -256,7 +338,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       visible: Boolean(features?.plan_features?.phone_system_action?.action?.view),
       children: [
         {
-          title: 'Call Queues',
+          title: 'Contact Centres',
           path: '/admin-settings/phone/queues',
           icon: 'CallQueue',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.QUEUE),
@@ -275,7 +357,7 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
           /* A group is a team calls route to, so it belongs beside the other
              routing targets rather than under People. The path keeps the
              platform's own word; only the label changes. */
-          title: 'Groups',
+          title: 'Departments',
           path: '/admin-settings/phone/departments',
           icon: 'DepartmentIcon1',
           enabled: Boolean(features?.plan_features?.phone_system_action?.access?.DEPARTMENT),
@@ -311,62 +393,6 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       ].filter(Boolean),
     },
     {
-      title: 'AI Tools',
-      type: 'accordion',
-      value: 'knowledge',
-      icon: 'AIBrainIcon',
-      enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-      visible:
-        Boolean(features?.plan_features?.ai?.action?.agent?.view) ||
-        Boolean(features?.plan_features?.ai?.action?.knowledge_base?.view),
-      children: [
-        {
-          title: 'AI Receptionists',
-          path: '/admin-settings/knowledge/ai-receptionist',
-          icon: 'RiChatVoiceLine',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Chat Agents',
-          path: '/admin-settings/knowledge/ai-agent',
-          icon: 'UsersGroupLine',
-          extraActiveTab: ['create-agent', 'configure-ai-agent', 'browse-templates'],
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.action?.agent?.view),
-        },
-        {
-          title: 'Playground',
-          path: '/admin-settings/knowledge/playground',
-          icon: 'Play',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Domain',
-          path: '/admin-settings/knowledge/domain',
-          icon: 'GlobeIcon',
-          visible: false,
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-        {
-          title: 'Sessions',
-          path: '/admin-settings/knowledge/ai-bot-session',
-          icon: 'AIChatIcon',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-
-        {
-          title: 'Settings',
-          path: '/admin-settings/knowledge/ai-settings',
-          icon: 'SettingsIcon',
-          enabled: Boolean(features?.plan_features?.ai?.IS_SHOW),
-          visible: Boolean(features?.plan_features?.ai?.IS_SHOW),
-        },
-      ].filter(Boolean),
-    },
-    {
       key: 'admin-settings.integration',
       id: 'integration',
       title: 'Integration',
@@ -395,7 +421,47 @@ export const adminSettingArr = (features: any, IS_ADMIN: boolean, IS_ACCOUNT_ADM
       enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
       visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
     },
+    {
+      key: 'admin-settings.whatsapp_templates',
+      id: 'whatsapp_templates',
+      title: 'WhatsApp Templates',
+      path: '/admin-settings/whatsapp-templates',
+      icon: 'ShareIcon',
+      enabled: Boolean(features?.plan_features?.omni_channel?.IS_SHOW),
+      visible: Boolean(features?.plan_features?.omni_channel?.action?.view),
+    },
 
+    {
+      key: 'admin-settings.broadcasting',
+      id: 'broadcasting',
+      title: 'Broadcasting',
+      icon: 'SoundWave',
+      type: 'accordion',
+      value: 'broadcasting',
+      visible: true,
+      enabled: true,
+      children: [
+        {
+          id: 'broadcasting_rcs',
+          title: 'RCS',
+          path: '/admin-settings/broadcasting/send-sms',
+          icon: 'MessageLine',
+          extraActiveTab: [
+            '/admin-settings/broadcasting/rcs-brands',
+            '/admin-settings/broadcasting/templates',
+            '/admin-settings/broadcasting/delivery',
+            '/admin-settings/broadcasting/schedule',
+          ],
+          enabled: true,
+        },
+        { id: 'broadcasting_cascade', title: 'Cascade', path: '/admin-settings/broadcast/cascade', icon: 'SoundWave', enabled: true },
+        // These need the templates screens, which are not ported yet. Shown
+        // disabled rather than linking somewhere that does not exist.
+        { id: 'broadcasting_sms', title: 'SMS', icon: 'SMSLogIcon', path: '', enabled: false },
+        { id: 'broadcasting_whatsapp', title: 'WhatsApp', icon: 'WhatsappIcon', path: '', enabled: false },
+        { id: 'broadcasting_email', title: 'Email', icon: 'MessageLine', path: '', enabled: false },
+      ],
+    },
     {
       key: 'admin-settings.calling_rates',
       id: 'calling_rates',
@@ -491,12 +557,12 @@ const Sidebar = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user = {} } = useUser();
-  const { features } = useCompanyFeatures();
+  const { features, companyFeatures } = useCompanyFeatures();
   const IS_ADMIN = user?.user_info?.role === 'ADMIN';
   const IS_ACCOUNT_ADMIN = String(user?.user_info?.role || '').toUpperCase() === 'MANAGER';
   const settingsItems = useMemo(
-    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN),
-    [features, IS_ADMIN, IS_ACCOUNT_ADMIN],
+    () => adminSettingArr(features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures),
+    [features, IS_ADMIN, IS_ACCOUNT_ADMIN, companyFeatures],
   );
 
   /* Admin has ~35 screens; typing beats opening sections one by one. A section

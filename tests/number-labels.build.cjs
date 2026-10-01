@@ -20,10 +20,13 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var number_labels_exports = {};
 __export(number_labels_exports, {
   LABEL_MAX_LENGTH: () => LABEL_MAX_LENGTH,
+  TYPE_WORDS: () => TYPE_WORDS,
   buildLabelPatch: () => buildLabelPatch,
+  canAssignToPerson: () => canAssignToPerson,
   canEditLabel: () => canEditLabel,
   checkLabel: () => checkLabel,
   groupByLine: () => groupByLine,
+  hasRecordedCapability: () => hasRecordedCapability,
   isRouted: () => isRouted,
   isSmsCapable: () => isSmsCapable,
   labelOf: () => labelOf,
@@ -32,7 +35,8 @@ __export(number_labels_exports, {
   normaliseLabel: () => normaliseLabel,
   numberTypeOf: () => numberTypeOf,
   numbersWithoutLine: () => numbersWithoutLine,
-  parseActions: () => parseActions
+  parseActions: () => parseActions,
+  smsCapability: () => smsCapability
 });
 module.exports = __toCommonJS(number_labels_exports);
 
@@ -123,13 +127,39 @@ var numberTypeOf = (did) => {
   const key = String(did?.did_type ?? "").trim().toUpperCase();
   return DID_TYPE_NAMES[key] ?? "--";
 };
-var isSmsCapable = (did) => Array.isArray(did?.features) && did.features.some((f) => f === "sms_in" || f === "sms_out");
+var featureList = (did) => {
+  const raw = did?.features;
+  if (raw === null || raw === void 0 || raw === "") return null;
+  if (Array.isArray(raw)) return raw.map((f) => String(f));
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((f) => String(f)) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+var hasRecordedCapability = (did) => featureList(did) !== null;
+var smsCapability = (did) => {
+  const features = featureList(did);
+  if (!features) return "unknown";
+  return features.some((f) => f === "sms_in" || f === "sms_out") ? "yes" : "no";
+};
+var isSmsCapable = (did) => smsCapability(did) === "yes";
 var LINE_TYPES = [
   FORWARD_TYPES.DEPARTMENT,
   FORWARD_TYPES.QUEUE,
   FORWARD_TYPES.IVR,
   FORWARD_TYPES.AI
 ];
+var TYPE_WORDS = {
+  DEPARTMENT: "Department",
+  QUEUE: "Queue",
+  IVR: "Menu",
+  AI: "AI receptionist"
+};
 var OWNER_TO_ROUTE = {
   group: "DEPARTMENT",
   queue: "QUEUE",
@@ -153,6 +183,24 @@ var lineOf = (did) => {
   };
 };
 var isRouted = (did) => Boolean(parseActions(did?.forward_call_actions)?.call_handling?.business_hours?.type);
+var canAssignToPerson = (did) => {
+  const type = String(did?.did_type ?? "").trim().toUpperCase();
+  if (type === "T") {
+    return {
+      ok: false,
+      reason: "A toll-free number is a company line. Point it at a menu, a queue or a group rather than one person."
+    };
+  }
+  const line = lineOf(did);
+  if (line) {
+    const word = TYPE_WORDS[line.type] || "shared line";
+    return {
+      ok: false,
+      reason: `This number already rings ${line.name} (${word}). A number goes to one place: remove its call handling first, or give the person a different number.`
+    };
+  }
+  return { ok: true };
+};
 var canEditLabel = (did) => {
   if (!did?.uuid) return { ok: false, reason: "This number has no record to save against." };
   if (!parseActions(did?.forward_call_actions)) {
@@ -204,10 +252,13 @@ var matchesLineSearch = (group, query) => {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   LABEL_MAX_LENGTH,
+  TYPE_WORDS,
   buildLabelPatch,
+  canAssignToPerson,
   canEditLabel,
   checkLabel,
   groupByLine,
+  hasRecordedCapability,
   isRouted,
   isSmsCapable,
   labelOf,
@@ -216,5 +267,6 @@ var matchesLineSearch = (group, query) => {
   normaliseLabel,
   numberTypeOf,
   numbersWithoutLine,
-  parseActions
+  parseActions,
+  smsCapability
 });

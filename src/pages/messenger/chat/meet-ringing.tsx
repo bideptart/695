@@ -243,7 +243,7 @@ const MeetRinging = () => {
         transition: dragging ? 'none' : 'transform 0.1s ease',
       }}
     >
-      <div className="w-full min-w-[340px] bg-gray-800 flex items-center justify-between gap-4 px-3 py-2 rounded-full shadow-2xl border border-gray-700">
+      <div className="w-full min-w-[340px] bg-gray-800 flex items-center justify-between gap-4 px-3 py-2 rounded-full shadow-2xl border border-gray-700 dark:border-border">
         <div className="flex items-center gap-3">
           <CustomAvatar
             name={senderData?.name}

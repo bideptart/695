@@ -3,6 +3,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import CustomAvatar from '@/components/custom/custom-avatar';
+import { registerCallControlRollback } from '@/lib/call-control-refusal';
 import { handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
@@ -10,6 +11,7 @@ import { AsYouType, parsePhoneNumber } from 'libphonenumber-js/max';
 import { ChevronLeft, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { MAX_DIAL_LENGTH } from '../constants';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 type AddUserListItem = {
   uuid: string;
@@ -114,8 +116,8 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
 
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['dialpadConferenceAddUserList'],
-    queryFn: () => getUserList({ page: 1, limit: 99999999, displayType: 'dropdown' }),
-    select: (response: any) => (response?.data?.data?.result?.rows || []) as AddUserListItem[],
+    queryFn: () => fetchAllPages(getUserList, { displayType: 'dropdown' }, { maxPages: PEOPLE_MAX_PAGES }),
+    select: (rows: any) => (rows || []) as AddUserListItem[],
   });
 
   const usersWithExtension = useMemo(
@@ -222,6 +224,27 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
     ).trim();
     const domain = String(user?.sip_credentials?.domain || user?.user_info?.domain || '').trim();
 
+    const markAddedUserId = options?.markAddedUserId;
+    // "Added" stands only while the switch has not refused the request
+    registerCallControlRollback({
+      event: 'add-call-conf',
+      targets: [conferenceId, normalizedTarget],
+      rollback: () => {
+        if (markAddedUserId) {
+          setAddedUserIds((previousState) => {
+            const nextState = { ...previousState };
+            delete nextState[markAddedUserId];
+            return nextState;
+          });
+        }
+        setAddedTargets((previousState) => {
+          const nextState = { ...previousState };
+          delete nextState[normalizedTarget];
+          return nextState;
+        });
+      },
+    });
+
     socketEventsManager?.emit('add-call-conf', {
       data: {
         confId: conferenceId,
@@ -231,7 +254,6 @@ const DialpadAddUserList = ({ onBack, session, mode }: DialpadAddUserListProps) 
       },
     });
 
-    const markAddedUserId = options?.markAddedUserId;
     if (markAddedUserId) {
       setAddedUserIds((previousState) => ({
         ...previousState,

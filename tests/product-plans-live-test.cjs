@@ -69,9 +69,9 @@ const LADDER = [
   plan({ uuid: 's1', product_line: 'SUPPORT', tier: 'Essentials', rank: 1, monthly: 65, yearly: 663, min_seats: 3 }),
   plan({ uuid: 's2', product_line: 'SUPPORT', tier: 'Advanced', rank: 2, monthly: 95, yearly: 969, min_seats: 3, popular: true }),
   plan({ uuid: 's3', product_line: 'SUPPORT', tier: 'Premium', rank: 3, monthly: 125, yearly: 1275, min_seats: 5 }),
-  plan({ uuid: 'd1', product_line: 'SELL', tier: 'Preview', rank: 1, model: 'QUOTE', min_seats: 3 }),
-  plan({ uuid: 'd2', product_line: 'SELL', tier: 'Progressive', rank: 2, model: 'QUOTE', min_seats: 3, popular: true }),
-  plan({ uuid: 'd3', product_line: 'SELL', tier: 'Predictive', rank: 3, model: 'QUOTE', min_seats: 5 }),
+  plan({ uuid: 'd1', product_line: 'SELL', tier: 'Essentials', rank: 1, model: 'QUOTE', min_seats: 3 }),
+  plan({ uuid: 'd2', product_line: 'SELL', tier: 'Advanced', rank: 2, model: 'QUOTE', min_seats: 3, popular: true }),
+  plan({ uuid: 'd3', product_line: 'SELL', tier: 'Premium', rank: 3, model: 'QUOTE', min_seats: 5 }),
   plan({ uuid: 'a1', product_line: 'AI', tier: 'AI voice agent', rank: 1, monthly: 45, yearly: 459 }),
   plan({ uuid: 'a2', product_line: 'AI', tier: 'AI chat agent', rank: 2, monthly: 25, yearly: 255, popular: true }),
 ];
@@ -100,21 +100,21 @@ t('both bundles are newer than their sources (if this fails, rerun the two esbui
    half the merge cases below would fail for a reason that has nothing to do
    with the merge — so it is checked first, by name, and says so plainly. */
 console.log('  --- the ladder these cases are built on ---');
-const CATALOGUE_TIERS = { 'business-phone': ['Standard', 'Pro', 'Enterprise'], 'contact-centre': ['Essentials', 'Advanced', 'Premium'], dialer: ['Preview', 'Progressive', 'Predictive'], 'ai-agent': ['AI voice agent', 'AI chat agent'] };
+const CATALOGUE_TIERS = { 'business-phone': ['Standard', 'Pro', 'Enterprise'], 'contact-centre': ['Essentials', 'Advanced', 'Premium'], dialer: ['Essentials', 'Advanced', 'Premium'], 'ai-agent': ['AI voice agent', 'AI chat agent'] };
 for (const [id, names] of Object.entries(CATALOGUE_TIERS)) {
   const have = (cat.PRODUCTS.find((p) => p.id === id) || { tiers: [] }).tiers.map((x) => x.name);
   t(`the catalogue still has ${id}: ${names.join(', ')}`, names.every((n) => have.includes(n)));
 }
 
 console.log('  --- the products, and their order ---');
-t('four products, in the contract\'s order', built.map((p) => p.id).join() === 'business-phone,contact-centre,sales-dialer,ai-agent');
-t('the customer-facing names are ours', built.map((p) => p.name).join() === 'Business phone,Contact centre,Sales dialer,AI agent');
+t('four products, in the contract\'s order', built.map((p) => p.id).join() === 'business-phone,sell,contact-centre,ai-agent');
+t('the customer-facing names are ours', built.map((p) => p.name).join() === 'Business phone,Sell,Contact centre,AI agents');
 t('a product with no visible plan disappears', f.productsFromPlans(LADDER.filter((p) => p.product_line !== 'SELL')).map((p) => p.id).join() === 'business-phone,contact-centre,ai-agent');
-t('a product whose every plan is switched off the page disappears too', f.productsFromPlans(LADDER.map((p) => (p.product_line === 'AI' ? { ...p, show_on_pricing: 0 } : p))).map((p) => p.id).join() === 'business-phone,contact-centre,sales-dialer');
+t('a product whose every plan is switched off the page disappears too', f.productsFromPlans(LADDER.map((p) => (p.product_line === 'AI' ? { ...p, show_on_pricing: 0 } : p))).map((p) => p.id).join() === 'business-phone,sell,contact-centre');
 t('no records at all means no products, not a crash', f.productsFromPlans([]).length === 0 && f.productsFromPlans(null).length === 0 && f.productsFromPlans([null, {}, 'x']).length === 0);
 t('tiers come out in ladder order', byId('business-phone').tiers.map((x) => x.name).join() === 'Basic,Standard,Pro,Enterprise'
   && byId('contact-centre').tiers.map((x) => x.name).join() === 'Essentials,Advanced,Premium'
-  && byId('sales-dialer').tiers.map((x) => x.name).join() === 'Preview,Progressive,Predictive'
+  && byId('sell').tiers.map((x) => x.name).join() === 'Essentials,Advanced,Premium'
   && byId('ai-agent').tiers.map((x) => x.name).join() === 'AI voice agent,AI chat agent');
 t('the rung name is the tier, and the card is keyed on the record', tierOf('business-phone', 'Pro').id === 'b3' && tierOf('ai-agent', 'AI chat agent').id === 'a2');
 t('a record with no tier name falls back to the plan name', f.productsFromPlans([plan({ uuid: 'z', plan_name: 'Something new', tier: null, product_line: 'BUSINESS', rank: 9, monthly: 5 })])[0].tiers[0].name === 'Something new');
@@ -123,12 +123,12 @@ console.log('  --- prices come from the record ---');
 t('the monthly price is the record\'s', tierOf('business-phone', 'Standard').monthlyPerSeat === 20 && tierOf('contact-centre', 'Premium').monthlyPerSeat === 125 && tierOf('ai-agent', 'AI voice agent').monthlyPerSeat === 45);
 t('a free plan is zero, which is a fact, not a missing answer', tierOf('business-phone', 'Basic').monthlyPerSeat === 0);
 t('a QUOTE tier has no price, whatever its cost rows still say', tierOf('business-phone', 'Enterprise').monthlyPerSeat === null && tierOf('business-phone', 'Enterprise').annualPrice === null
-  && byId('sales-dialer').tiers.every((x) => x.monthlyPerSeat === null));
+  && byId('sell').tiers.every((x) => x.monthlyPerSeat === null));
 t('the minimum comes from min_seats', tierOf('business-phone', 'Standard').minimumSeats === 1 && tierOf('business-phone', 'Pro').minimumSeats === 3 && tierOf('business-phone', 'Enterprise').minimumSeats === 25 && tierOf('contact-centre', 'Premium').minimumSeats === 5);
 t('recommended follows is_popular, and only that', tierOf('business-phone', 'Pro').recommended === true
   && byId('business-phone').tiers.filter((x) => x.recommended).length === 1
   && tierOf('contact-centre', 'Advanced').recommended === true
-  && tierOf('sales-dialer', 'Progressive').recommended === true
+  && tierOf('sell', 'Advanced').recommended === true
   && tierOf('ai-agent', 'AI chat agent').recommended === true
   && tierOf('contact-centre', 'Essentials').recommended === undefined);
 t('nothing is badged when no record is flagged', f.productsFromPlans(LADDER.map((p) => ({ ...p, is_popular: 0 }))).every((p) => p.tiers.every((x) => x.recommended === undefined)));
@@ -140,7 +140,7 @@ t('and it is NOT the flat 15% the catalogue assumes', cat.annualPerSeat(20) === 
 t('a record with the catalogue discount agrees with it', tierOf('contact-centre', 'Essentials').annualPrice === 663 && cat.annualPerSeat(65) === 663);
 t('the saving on the control is worked out from the records', f.annualSavingPct(byId('contact-centre')) === 15 && f.annualSavingPct(byId('ai-agent')) === 15);
 t('the best saving in the product wins', f.annualSavingPct(byId('business-phone')) === 17);
-t('a product with nothing to save promises nothing', f.annualSavingPct(byId('sales-dialer')) === 0 && f.annualSavingPct(null) === 0);
+t('a product with nothing to save promises nothing', f.annualSavingPct(byId('sell')) === 0 && f.annualSavingPct(null) === 0);
 const flatYear = f.productsFromPlans([plan({ uuid: 'y', product_line: 'BUSINESS', tier: 'Standard', rank: 2, monthly: 10, cost: cost(10, 120) })]);
 t('a year that is twelve months is a real price with no saving', flatYear[0].tiers[0].annualPrice === 120 && f.annualSavingPct(flatYear[0]) === 0);
 const noYear = f.productsFromPlans([plan({ uuid: 'n', product_line: 'BUSINESS', tier: 'Standard', rank: 2, monthly: 10, cost: [{ type: 'MONTHLY', original_price: 10 }] })]);
@@ -157,7 +157,7 @@ t('business phone: who and features are the file\'s, word for word', same(tierOf
 t('contact centre: the same, matched on the rung name', same(tierOf('contact-centre', 'Essentials').features, edTier('contact-centre', 'Essentials').features)
   && same(tierOf('contact-centre', 'Advanced').features, edTier('contact-centre', 'Advanced').features)
   && tierOf('contact-centre', 'Premium').who === edTier('contact-centre', 'Premium').who);
-t('the dialer and the AI agent keep theirs too', same(tierOf('sales-dialer', 'Progressive').features, edTier('dialer', 'Progressive').features)
+t('the dialer and the AI agent keep theirs too', same(tierOf('sell', 'Advanced').features, edTier('dialer', 'Advanced').features)
   && same(tierOf('ai-agent', 'AI chat agent').features, edTier('ai-agent', 'AI chat agent').features));
 /* Read off the file rather than typed in, so somebody editing the catalogue's
    wording gets a fair test rather than a red one. */
@@ -173,8 +173,8 @@ t('"everything in X" names a rung this page shows', tierOf('business-phone', 'Pr
   && tierOf('contact-centre', 'Essentials').builtOn === 'Business phone Pro'
   && tierOf('business-phone', 'Basic').builtOn === undefined);
 t('the product summary and note are the file\'s', byId('contact-centre').note === cat.PRODUCTS.find((p) => p.id === 'contact-centre').note
-  && byId('sales-dialer').summary === cat.PRODUCTS.find((p) => p.id === 'dialer').summary);
-t('the dialer\'s per-minute rates ride along with it', byId('sales-dialer').usage.length === 2 && byId('sales-dialer').includedMinutesPerSeat === 2000
+  && byId('sell').summary === cat.PRODUCTS.find((p) => p.id === 'dialer').summary);
+t('the dialer\'s per-minute rates ride along with it', byId('sell').usage.length === 2 && byId('sell').includedMinutesPerSeat === 2000
   && byId('business-phone').usage === undefined);
 t('one piece of prose is never used on two cards', f.productsFromPlans([
   plan({ uuid: 'x1', product_line: 'BUSINESS', tier: 'Pro', rank: 2, monthly: 30 }),
@@ -188,7 +188,7 @@ t('its lines are the record\'s, through the same reader the public cards use', b
 t('and nothing read off a record ever claims to be coming', basic.features.every((x) => x.readiness === 'live'));
 const unwritten = f.productsFromPlans([plan({ uuid: 'u1', product_line: 'SUPPORT', tier: 'Titanium', rank: 7, monthly: 200, description: 'A rung nobody has written about yet.', free_sms: 500 })])[0].tiers[0];
 t('an unknown rung gets no prose rather than the wrong prose', unwritten.who === 'A rung nobody has written about yet.' && unwritten.builtOn === undefined
-  && unwritten.features.every((x) => x.readiness === 'live') && unwritten.features.some((x) => x.label === '500 texts a month, per user'));
+  && unwritten.features.every((x) => x.readiness === 'live') && unwritten.features.some((x) => x.label === '500 texts a month, per seat'));
 
 console.log('  --- a conversation pool is not a seat ---');
 const pools = f.productsFromPlans([
@@ -198,8 +198,8 @@ const pools = f.productsFromPlans([
 t('the pool size rides on the tier', pools.tiers[0].poolSize === 1000 && pools.tiers[1].poolSize === 5000);
 t('a per-seat tier carries no pool size', standard.poolSize === undefined && tierOf('business-phone', 'Enterprise').poolSize === undefined);
 t('a minimum number of seats means nothing on a pool', pools.tiers[0].minimumSeats === 1);
-t('the price is the pool\'s, and no line on it says "per user"', pools.tiers[0].monthlyPerSeat === 99
-  && pools.tiers[0].features.every((x) => !x.label.includes('per user'))
+t('the price is the pool\'s, and no line on it says "per seat"', pools.tiers[0].monthlyPerSeat === 99
+  && pools.tiers[0].features.every((x) => !x.label.includes('per seat'))
   && pools.tiers[0].features[0].label === '1,000 conversations a month, shared across the company');
 t('with no description of its own it says what it includes', pools.tiers[0].who === '1,000 conversations a month');
 t('a product sold only as pools says so', pools.note.startsWith('Each plan here is a pool of conversations'));
@@ -207,7 +207,7 @@ t('a product sold only as pools says so', pools.note.startsWith('Each plan here 
 console.log('  --- against the live records, whatever is seeded today ---');
 const liveBuilt = f.productsFromPlans(liveRows);
 t('the live response builds without a crash', Array.isArray(liveBuilt) && liveBuilt.length > 0);
-t('the live products are a prefix-preserving subset of the four, in order', same(liveBuilt.map((p) => p.id), ['business-phone', 'contact-centre', 'sales-dialer', 'ai-agent'].filter((id) => liveBuilt.some((p) => p.id === id))));
+t('the live products are a prefix-preserving subset of the contract, in order', same(liveBuilt.map((p) => p.id), ['business-phone', 'sell', 'contact-centre', 'ai-agent'].filter((id) => liveBuilt.some((p) => p.id === id))));
 t('every live tier has a name, a sentence and at least one line', liveBuilt.every((p) => p.tiers.length > 0 && p.tiers.every((x) => !!x.name && typeof x.who === 'string' && x.features.length > 0)));
 t('every live price is a number or an honest null', liveBuilt.every((p) => p.tiers.every((x) => x.monthlyPerSeat === null || (typeof x.monthlyPerSeat === 'number' && x.monthlyPerSeat >= 0))));
 t('every live tier states its year, or states that there is none', liveBuilt.every((p) => p.tiers.every((x) => x.annualPrice === null || typeof x.annualPrice === 'number')));

@@ -234,7 +234,7 @@ export const removeDeskPhone = async (uuid: string): Promise<void> => {
    example shown in the box, so they cannot drift apart. */
 export const TEMPLATE_CSV =
   'mac_address,vendor,model,serial_number,owner,label,site,room_extension,supplied_by\n' +
-  '805ec0a1b2c3,yealink,T46U,,alice@ucaas.co.in,Alice desk,Head office,\n' +
+  '805ec0a1b2c3,yealink,T46U,,alice@example.com,Alice desk,Head office,\n' +
   '0004f2aa11bb,poly,VVX450,,1042,Bob desk,Head office,\n' +
   '64167f001122,poly,VVX450,,,Reception,Head office,2001\n';
 

@@ -4,6 +4,10 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { maySkipWrapup } from '@/lib/wrapup-rule';
 import { makeCallQueueAvailable } from '@/services/api';
+import {
+  selectWrapupSessionIds,
+  wrapupSettleDelay,
+} from '@/lib/console-wrapup-sessions';
 
 /**
  * The five call states the console renders, straight from the artifact's
@@ -35,12 +39,15 @@ export const useConsoleCall = () => {
   const dialpad = useDialpad();
   const { sessions, activeSessionId } = dialpad;
 
-  // The session the stage is bound to: the explicitly active one when it is
-  // still live, otherwise the first live session (an inbound call that arrived
-  // while the agent was on the dialer).
+  // Keep the connected caller visible while a second leg is still ringing.
+  // The dialpad marks the new outgoing leg active before it answers, but the
+  // agent still needs the live controls and both call cards during that time.
   const liveSession = useMemo(() => {
     const all = Object.values(sessions || {});
     const explicit = activeSessionId ? sessions?.[activeSessionId] : null;
+    if (explicit && isLive(explicit) && explicit.hasAnswered) return explicit;
+    const answered = all.find((s) => isLive(s) && s.hasAnswered);
+    if (answered) return answered;
     if (isLive(explicit)) return explicit as DialpadSession;
     return all.find(isLive) || null;
   }, [sessions, activeSessionId]);
@@ -50,17 +57,40 @@ export const useConsoleCall = () => {
    * we hold the agent on the wrap-up screen until they save (or skip), which
    * is when the underlying session is finally cleared.
    */
-  const [wrapupId, setWrapupId] = useState<string | null>(null);
-  const prevRef = useRef<DialpadSession | null>(null);
+  const [wrapupIds, setWrapupIds] = useState<string[]>([]);
+  const queuedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const prev = prevRef.current;
-    const current = prev ? sessions?.[prev.id] : null;
-    if (prev && !isTerminalSession(prev) && isTerminalSession(current) && prev.hasAnswered) {
-      setWrapupId(prev.id);
-    }
-    prevRef.current = liveSession || (prev && sessions?.[prev.id]) || null;
-  }, [sessions, liveSession]);
+    const allSessions = Object.values(sessions || {});
+    const eligibleIds = selectWrapupSessionIds(allSessions);
+    const eligibleSet = new Set(eligibleIds);
+
+    // Always withdraw a provisional item when later conference information
+    // proves that its conversation is still running.
+    setWrapupIds((current) => {
+      const retained = current.filter((id) => eligibleSet.has(id));
+      return retained.length === current.length ? current : retained;
+    });
+
+    const delay = wrapupSettleDelay(allSessions);
+    if (delay === null) return;
+
+    // Merge, consult transfer and conference events reach the browser in
+    // separate socket messages. Wait briefly after the final-looking BYE so a
+    // replacement live leg can arrive. The cleanup cancels this timer whenever
+    // any session changes, so Wrap-up cannot win a race with the live call.
+    const timer = window.setTimeout(() => {
+      const fresh = eligibleIds.filter((id) => !queuedRef.current.has(id));
+      if (!fresh.length) return;
+      fresh.forEach((id) => queuedRef.current.add(id));
+      setWrapupIds((current) => [
+        ...current,
+        ...fresh.filter((id) => !current.includes(id)),
+      ]);
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [sessions]);
 
   /**
    * Resolve who is on the call.
@@ -96,6 +126,7 @@ export const useConsoleCall = () => {
     });
   }, [liveCalls, sessions, getMatchedLiveCallBySession]);
 
+  const wrapupId = wrapupIds[0] || null;
   const wrapupSession = wrapupId ? sessions?.[wrapupId] || null : null;
 
   /* CC-11, 19 Sep 2026. This used to clear the browser's own session and tell
@@ -119,7 +150,7 @@ export const useConsoleCall = () => {
     const rule = (ending as any)?.queueMetaData?.response?.settings?.after_call?.wrapup_prompt;
 
     if (wrapupId) dialpad.clearSession(wrapupId);
-    setWrapupId(null);
+    setWrapupIds((current) => current.filter((id) => id !== wrapupId));
 
     if (queueUuid && maySkipWrapup(rule)) {
       Promise.resolve(
@@ -164,6 +195,7 @@ export const useConsoleCall = () => {
     state,
     secs,
     wrapupSession,
+    wrapupRemaining: wrapupIds.length,
     endWrapup,
     isRegistered: dialpad.isRegistered,
     uaStatus: dialpad.uaStatus,

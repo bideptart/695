@@ -37,6 +37,8 @@ type DialpadScheduleCallbackProps = {
   zone?: CallbackZone;
   /** Shown above the picker when an outcome is waiting on this booking. */
   requiredNote?: string;
+  /** Close the editor without creating a callback. */
+  onCancel?: () => void;
 };
 
 const DialpadScheduleCallback = ({
@@ -44,6 +46,7 @@ const DialpadScheduleCallback = ({
   isLoading,
   zone,
   requiredNote,
+  onCancel,
 }: DialpadScheduleCallbackProps) => {
   const [selectedDateTime, setSelectedDateTime] = useState<Date | null>(() => {
     const now = new Date();
@@ -147,28 +150,40 @@ const DialpadScheduleCallback = ({
         </div>
       </fieldset>
 
-      <button
-        type="button"
-        onClick={() => {
-          if (!selectedDateTime) return;
-          if (selectedDateTime < new Date()) {
-            handleAlert({ text: 'Past time cannot be scheduled', type: 'error' });
-            return;
-          }
-          onSave(selectedDateTime, owner);
-        }}
-        disabled={!selectedDateTime || isLoading}
-        className="mt-2 w-full inline-flex items-center justify-center rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
-      >
-        {isLoading ? (
-          <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Saving...
-          </>
-        ) : (
-          'Save'
-        )}
-      </button>
+      <div className="mt-2 flex gap-2">
+        {onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isLoading}
+            className="inline-flex flex-1 items-center justify-center rounded-xl border border-[#d4e1f6] bg-white px-3 py-2 text-xs font-semibold text-[#5a7396] transition hover:bg-[#f7fbff] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+          >
+            Cancel
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => {
+            if (!selectedDateTime) return;
+            if (selectedDateTime < new Date()) {
+              handleAlert({ text: 'Past time cannot be scheduled', type: 'error' });
+              return;
+            }
+            onSave(selectedDateTime, owner);
+          }}
+          disabled={!selectedDateTime || isLoading}
+          className="inline-flex flex-1 items-center justify-center rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : (
+            'Save'
+          )}
+        </button>
+      </div>
     </div>
   );
 };

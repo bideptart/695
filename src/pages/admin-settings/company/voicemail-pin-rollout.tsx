@@ -18,6 +18,15 @@ import {
   type VoicemailPinAdoptionStatus,
   type VoicemailPinAdoptionUser,
 } from '@/lib/voicemail-pin-rollout-api';
+import {
+  MAX_REMINDERS_PER_REQUEST,
+  MIN_SCHEDULE_MS,
+  describeReminderVerdict,
+  reminderBatch,
+  reminderVerdict,
+  rolloutGate,
+  rolloutState,
+} from '@/lib/voicemail-pin-policy';
 
 const QUERY_KEY = ['voicemailPinAdoption'];
 
@@ -38,20 +47,34 @@ const STATUS_LABEL: Record<VoicemailPinAdoptionStatus, string> = {
   weak: 'Below minimum',
 };
 
-// Mirrors REMINDER_COOLDOWN_MS in the backend rollout service.
-const REMINDER_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+/* Three states, named the way the switch behaves rather than the way the row is
+   stored. `required` with no date, or with an unreadable one, is NOT "scheduled"
+   — the switch would never start enforcing — so rolloutState calls it optional
+   and this page says so. */
+const ROLLOUT_STATE_LABEL: Record<ReturnType<typeof rolloutState>, string> = {
+  optional: 'Optional',
+  scheduled: 'Scheduled',
+  active: 'Active',
+};
 
-const displayDay = (value: Date) =>
-  value.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-
-const reminderBlockedReason = (user: VoicemailPinAdoptionUser) => {
+/* Why the reason is recomputed rather than read off `reminder_eligible`.
+ *
+ * The server sends the flag but not the reason, and this page used to guess the
+ * reason back from the row — with its own copy of the seven-day cooldown, its own
+ * ordering of the three conditions, and a "Cannot be reminded" fallback for
+ * anything it could not explain. A guessed reason that disagrees with the flag
+ * beside it is worse than no reason at all.
+ *
+ * `reminderVerdict` is the server's three conditions in the server's own order,
+ * tested against them. The flag is still honoured where the two disagree: the
+ * server decides, and a disagreement is a bug worth seeing rather than hiding. */
+const reminderBlockedReason = (user: VoicemailPinAdoptionUser, now: Date) => {
   if (user.reminder_eligible) return '';
-  if (user.status === 'configured') return 'PIN is set, so no reminder is needed';
-  if (!user.email) return 'No email on file';
-  const last = user.last_reminded_at ? new Date(user.last_reminded_at) : null;
-  if (!last || Number.isNaN(last.getTime())) return 'Cannot be reminded';
-  const next = new Date(last.getTime() + REMINDER_COOLDOWN_MS);
-  return `Reminded already · can remind again ${displayDay(next)}`;
+  const verdict = reminderVerdict(
+    { status: user.status, email: user.email, last_reminded_at: user.last_reminded_at },
+    now,
+  );
+  return describeReminderVerdict(verdict) || 'Cannot be reminded';
 };
 
 const VoicemailPinRollout = () => {
@@ -76,15 +99,41 @@ const VoicemailPinRollout = () => {
     [data?.users],
   );
   const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every((id) => selected.includes(id));
-  const rolloutReady = Boolean(data && data.summary.missing === 0 && data.summary.weak === 0);
   const pendingPeople = useMemo(
     () => data?.users.filter((user) => user.status !== 'configured') || [],
     [data?.users],
   );
+
+  /* One clock for the whole render. Read once rather than per row, so two rows
+     of the same table cannot be judged against times a few milliseconds apart —
+     which is how a cooldown boundary produces two different answers for two
+     people reminded in the same batch. */
+  const now = useMemo(() => new Date(), [data]);
+
   const blockedReasons = useMemo(
-    () => new Map((data?.users || []).map((user) => [user.user_uuid, reminderBlockedReason(user)])),
-    [data?.users],
+    () => new Map((data?.users || []).map((user) => [user.user_uuid, reminderBlockedReason(user, now)])),
+    [data?.users, now],
   );
+
+  /* The server's own refusals, checked here first so the admin is told why the
+     button is disabled instead of being left to click and read an error. The
+     server still decides: this only pre-empts the round trip and words it the
+     same way. */
+  const gate = rolloutGate({
+    required: true,
+    enforceAt: enforceAt ? new Date(enforceAt).toISOString() : null,
+    now,
+    summary: data ? { missing: data.summary.missing, weak: data.summary.weak } : null,
+    /* Equal on purpose: this page has no newer version to compare against until
+       the save comes back. The stale case is caught by the server under FOR
+       UPDATE and surfaced through describeVoicemailPinRolloutError. */
+    heldVersion: data?.policy.version ?? 0,
+    serverVersion: data?.policy.version ?? 0,
+  });
+
+  /* A selection larger than the server's per-request cap would promise emails
+     that never send: it truncates silently at 100. */
+  const batch = reminderBatch(selected);
 
   const refresh = async () => {
     setPreview(null);
@@ -93,7 +142,7 @@ const VoicemailPinRollout = () => {
   };
 
   const reminderPreview = useMutation({
-    mutationFn: () => previewVoicemailPinReminders(selected),
+    mutationFn: () => previewVoicemailPinReminders(batch.send),
     onSuccess: setPreview,
     onError: (error) =>
       handleAlert({ text: describeVoicemailPinRolloutError(error), type: 'error' }),
@@ -140,7 +189,7 @@ const VoicemailPinRollout = () => {
     <AdminPage
       section="Company"
       title="Voicemail PIN rollout"
-      description="Help every person create a private PIN, track adoption by office, then schedule mandatory phone access without a surprise lockout."
+      description="Track PIN adoption and schedule mandatory access."
     >
       {isError || !data ? (
         <div className="p-6 text-sm text-destructive">The adoption report could not be loaded.</div>
@@ -170,10 +219,10 @@ const VoicemailPinRollout = () => {
                   <h2 className="font-semibold">Mandatory access</h2>
                 </div>
                 <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                  The switch starts enforcing only at the scheduled time. Scheduling stays locked until every active extension has a {data.summary.minimum_pin_length}-digit-or-longer PIN.
+                  Needs a {data.summary.minimum_pin_length}+ digit PIN on every active extension.
                 </p>
                 <p className="mt-2 text-sm">
-                  Current state: <strong>{data.policy.active ? 'Active' : data.policy.required ? 'Scheduled' : 'Optional'}</strong>
+                  Current state: <strong>{ROLLOUT_STATE_LABEL[rolloutState(data.policy, now)]}</strong>
                   {data.policy.required ? ` · ${displayDate(data.policy.enforce_after)}` : ''}
                 </p>
               </div>
@@ -181,14 +230,14 @@ const VoicemailPinRollout = () => {
                 <Input
                   type="datetime-local"
                   value={enforceAt}
-                  min={localDateValue(new Date(Date.now() + 24 * 60 * 60 * 1000))}
+                  min={localDateValue(new Date(now.getTime() + MIN_SCHEDULE_MS))}
                   onChange={(event) => setEnforceAt(event.target.value)}
                   disabled={policySave.isPending}
                 />
                 <div className="flex gap-2">
                   <Button
                     onClick={() => policySave.mutate(true)}
-                    disabled={!rolloutReady || !enforceAt || policySave.isPending}
+                    disabled={!gate.allowed || policySave.isPending}
                   >
                     <Clock3 className="mr-2 h-4 w-4" />
                     {data.policy.required ? 'Reschedule' : 'Schedule enforcement'}
@@ -199,14 +248,19 @@ const VoicemailPinRollout = () => {
                     </Button>
                   ) : null}
                 </div>
-                {!rolloutReady ? (
+                {!gate.allowed ? (
                   <p className="text-xs text-muted-foreground">
-                    Scheduling unlocks once everyone has a PIN. Still waiting on{' '}
-                    {pendingPeople
-                      .slice(0, 3)
-                      .map((user) => `${user.name} (Ext. ${user.extension})`)
-                      .join(', ')}
-                    {pendingPeople.length > 3 ? ` and ${pendingPeople.length - 3} more` : ''}.
+                    {gate.message}
+                    {gate.reason === 'people-without-a-pin' && pendingPeople.length ? (
+                      <>
+                        {' '}Still waiting on{' '}
+                        {pendingPeople
+                          .slice(0, 3)
+                          .map((user) => `${user.name} (Ext. ${user.extension})`)
+                          .join(', ')}
+                        {pendingPeople.length > 3 ? ` and ${pendingPeople.length - 3} more` : ''}.
+                      </>
+                    ) : null}
                   </p>
                 ) : null}
               </div>
@@ -217,14 +271,20 @@ const VoicemailPinRollout = () => {
             <div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
               <div>
                 <h2 className="font-semibold">People</h2>
-                <p className="text-sm text-muted-foreground">
-                  The report shows readiness only. Administrators never see anyone’s PIN.
-                </p>
                 {data.summary.reminder_eligible === 0 ? (
                   <p className="mt-1 text-sm text-muted-foreground">
                     {pendingPeople.length === 0
-                      ? 'Everyone has a PIN, so there is nobody to remind.'
-                      : 'Nobody can be reminded right now. Each person’s row says why.'}
+                      ? 'Everyone has a PIN.'
+                      : 'Nobody can be reminded now. See each row.'}
+                  </p>
+                ) : null}
+                {/* The server caps one request at MAX_REMINDERS_PER_REQUEST and
+                    truncates the rest without saying so. Said here, before the
+                    click, rather than leaving the count on the button to imply
+                    everyone selected will be emailed. */}
+                {batch.deferred.length ? (
+                  <p className="mt-1 text-sm text-amber-700">
+                    Max {MAX_REMINDERS_PER_REQUEST} per send. {batch.deferred.length} stay selected.
                   </p>
                 ) : null}
               </div>
@@ -241,9 +301,9 @@ const VoicemailPinRollout = () => {
                 </Button>
                 <Button
                   onClick={() => reminderPreview.mutate()}
-                  disabled={!selected.length || reminderPreview.isPending}
+                  disabled={!batch.send.length || reminderPreview.isPending}
                 >
-                  Preview reminders ({selected.length})
+                  Preview reminders ({batch.send.length})
                 </Button>
               </div>
             </div>
@@ -251,7 +311,7 @@ const VoicemailPinRollout = () => {
             {preview ? (
               <div className="flex flex-col gap-3 border-b bg-muted/40 p-4 md:flex-row md:items-center md:justify-between">
                 <p className="text-sm">
-                  <strong>{preview.eligible}</strong> email{preview.eligible === 1 ? '' : 's'} will be sent; {preview.skipped} selected user{preview.skipped === 1 ? '' : 's'} will be skipped. Nothing sends until you confirm.
+                  <strong>{preview.eligible}</strong> email{preview.eligible === 1 ? '' : 's'} will be sent; {preview.skipped} selected user{preview.skipped === 1 ? '' : 's'} will be skipped.
                 </p>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setPreview(null)}>Cancel</Button>

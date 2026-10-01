@@ -28,7 +28,6 @@ import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ERROR_TYPES } from '@/pages/admin-settings/constants';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useUser } from '@/hooks/use-user';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 interface AddEditIvrProps {
   drawerState: boolean;
   setDrawerState: (state: boolean) => void;
@@ -579,87 +578,85 @@ const AddEditIvrMenu: FC<AddEditIvrProps> = ({ setDrawerState, initialData = nul
         onSubmit={form.handleSubmit(onSubmit)}
         className="flex h-full min-h-0 flex-col gap-3 pt-2 sm:pt-3"
       >
-        <RequiredFieldsProvider schema={upsertIVRSchemaValidation[currentStep]}>
-          {/* Stepper */}
-          {/* <Stepper steps={stepperSteps} currentStep={currentStep} /> */}
-          <Tabs value={currentStep} onValueChange={handleTabChange} className="flex w-full">
-            <div className="w-full overflow-x-auto overflow-y-hidden border-b border-gray-200">
-              <TabsList className="flex min-h-11 w-max min-w-full rounded-none bg-transparent p-0 text-center text-sm font-semibold">
-                {Object.entries(IVR_TAB_CONSTANT).map(([key, value]) => (
-                  <TabsTrigger
-                    className="relative flex h-full shrink-0 cursor-pointer gap-1 rounded-none border-b-2 bg-transparent px-4 py-3 font-semibold whitespace-nowrap text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:px-6"
-                    key={key}
-                    value={value}
-                  >
-                    {value}{' '}
-                    {((errors as any)[ERROR_TYPES[value]] ||
-                      (value === IVR_TAB_CONSTANT.KEY_PRESSES && hasBlockingIvr)) && (
-                      <div className="flex justify-end">
-                        <ErrorTooltip text={IVR_ERROR_TYPES_MESSAGES[value]} />
-                      </div>
-                    )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-          </Tabs>
+        {/* Stepper */}
+        {/* <Stepper steps={stepperSteps} currentStep={currentStep} /> */}
+        <Tabs value={currentStep} onValueChange={handleTabChange} className="flex w-full">
+          <div className="w-full overflow-x-auto overflow-y-hidden border-b border-gray-200">
+            <TabsList className="flex min-h-11 w-max min-w-full rounded-none bg-transparent p-0 text-center text-sm font-semibold">
+              {Object.entries(IVR_TAB_CONSTANT).map(([key, value]) => (
+                <TabsTrigger
+                  className="relative flex h-full shrink-0 cursor-pointer gap-1 rounded-none border-b-2 bg-transparent px-4 py-3 font-semibold whitespace-nowrap text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:px-6"
+                  key={key}
+                  value={value}
+                >
+                  {value}{' '}
+                  {((errors as any)[ERROR_TYPES[value]] ||
+                    (value === IVR_TAB_CONSTANT.KEY_PRESSES && hasBlockingIvr)) && (
+                    <div className="flex justify-end">
+                      <ErrorTooltip text={IVR_ERROR_TYPES_MESSAGES[value]} />
+                    </div>
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+        </Tabs>
 
-          <div className="flex h-full min-h-0 w-full flex-col justify-between gap-3">
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              {/* Active step’s content */}
+        <div className="flex h-full min-h-0 w-full flex-col justify-between gap-3">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {/* Active step’s content */}
 
-              <ActiveStep
-                initialData={initialData}
-                isChooseTemplate={false}
-                onRestorePrevious={() => setRestoreRequested(true)}
-                restoreRequested={restoreRequested}
-                // customClass="h-full min-h-0"
-              />
-            </div>
-            {/* Footer buttons */}
-            <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
+            <ActiveStep
+              initialData={initialData}
+              isChooseTemplate={false}
+              onRestorePrevious={() => setRestoreRequested(true)}
+              restoreRequested={restoreRequested}
+              // customClass="h-full min-h-0"
+            />
+          </div>
+          {/* Footer buttons */}
+          <div className="flex flex-nowrap items-center justify-between gap-2 border-t border-gray-200 pt-3 sm:justify-end sm:pt-4">
+            <Button
+              variant={'transparent'}
+              type="button"
+              onClick={() => setDrawerState(false)}
+              className="min-w-0 flex-1 px-3 sm:flex-none"
+            >
+              Cancel
+            </Button>
+            <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
               <Button
-                variant={'transparent'}
+                variant={'outline'}
                 type="button"
-                onClick={() => setDrawerState(false)}
+                onClick={handlePrev}
+                disabled={currentStep === TABS_ORDER[0]}
                 className="min-w-0 flex-1 px-3 sm:flex-none"
               >
-                Cancel
+                Prev
               </Button>
-              <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+              {currentStep !== IVR_TAB_CONSTANT.KEY_PRESSES && (
                 <Button
                   variant={'outline'}
                   type="button"
-                  onClick={handlePrev}
-                  disabled={currentStep === TABS_ORDER[0]}
+                  onClick={handleNext}
                   className="min-w-0 flex-1 px-3 sm:flex-none"
                 >
-                  Prev
+                  Next
                 </Button>
-                {currentStep !== IVR_TAB_CONSTANT.KEY_PRESSES && (
-                  <Button
-                    variant={'outline'}
-                    type="button"
-                    onClick={handleNext}
-                    className="min-w-0 flex-1 px-3 sm:flex-none"
-                  >
-                    Next
-                  </Button>
-                )}
-                {currentStep === IVR_TAB_CONSTANT.KEY_PRESSES && (
-                  <Button
-                    variant={'outline'}
-                    type="submit"
-                    disabled={isPendingUpsertIVR || hasBlockingIvr}
-                    className="min-w-0 flex-1 px-3 sm:flex-none"
-                  >
-                    {isPendingUpsertIVR ? 'Submiting...' : 'Submit'}
-                  </Button>
-                )}
-              </div>
+              )}
+              {currentStep === IVR_TAB_CONSTANT.KEY_PRESSES && (
+                <Button
+                  variant={'outline'}
+                  type="submit"
+                  disabled={isPendingUpsertIVR || hasBlockingIvr}
+                  className="min-w-0 flex-1 px-3 sm:flex-none"
+                >
+                  {isPendingUpsertIVR ? 'Submiting...' : 'Submit'}
+                </Button>
+              )}
             </div>
           </div>
-        </RequiredFieldsProvider>
+        </div>
       </form>
     </FormProvider>
   );

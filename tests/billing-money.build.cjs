@@ -20,8 +20,10 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var billing_money_exports = {};
 __export(billing_money_exports, {
   BILLING_CURRENCY: () => BILLING_CURRENCY,
+  CURRENCY_SYMBOL: () => CURRENCY_SYMBOL,
   DAYS_PER_BILLING_MONTH: () => DAYS_PER_BILLING_MONTH,
   MINIMUM_CHARGE: () => MINIMUM_CHARGE,
+  MONEY_LOCALE: () => MONEY_LOCALE,
   UNAVAILABLE: () => UNAVAILABLE,
   cardExpiresSoon: () => cardExpiresSoon,
   dateOrUnavailable: () => dateOrUnavailable,
@@ -38,6 +40,7 @@ __export(billing_money_exports, {
 module.exports = __toCommonJS(billing_money_exports);
 var BILLING_CURRENCY = "USD";
 var CURRENCY_SYMBOL = "$";
+var MONEY_LOCALE = "en-US";
 var DAYS_PER_BILLING_MONTH = 30;
 var MINIMUM_CHARGE = 0.51;
 var knownNumber = (value) => {
@@ -169,8 +172,10 @@ var cardExpiresSoon = (expMonth, expYear, todayISO, withinDays = 30) => {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   BILLING_CURRENCY,
+  CURRENCY_SYMBOL,
   DAYS_PER_BILLING_MONTH,
   MINIMUM_CHARGE,
+  MONEY_LOCALE,
   UNAVAILABLE,
   cardExpiresSoon,
   dateOrUnavailable,

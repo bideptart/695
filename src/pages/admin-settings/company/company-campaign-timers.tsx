@@ -22,6 +22,7 @@ import {
 import { CAMPAIGN_TIMERS_QUERY_KEY, useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { WRAPUP_PROMPT_MODES } from '@/pages/admin-settings/phone-systems/call-queue/constant';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
+import CompanyCampaignLimits from './company-campaign-limits';
 
 /* Company › Campaign timers.
  *
@@ -125,7 +126,7 @@ const CompanyCampaignTimers = () => {
         onChange={(e) => setField(key, e.target.value)}
       />
       <p className="text-xs text-gray-500">
-        {TIMER_LABELS[key].help} Between {TIMER_RANGES[key].min} and {TIMER_RANGES[key].max}.
+        {TIMER_RANGES[key].min} to {TIMER_RANGES[key].max}.
       </p>
     </div>
   );
@@ -135,14 +136,12 @@ const CompanyCampaignTimers = () => {
       <SectionHeading
         icon={<Timer size={20} />}
         title="Campaign timers"
-        description="What every new campaign starts with. A campaign can change the first three on its own Settings tab; the last one applies to the whole company."
+        description="Defaults every new campaign starts with."
       />
       <div className="rounded-xl border border-gray-200 bg-white p-4 flex flex-col gap-5">
         <div>
           <h3 className="text-sm font-semibold text-gray-800">Defaults for new campaigns</h3>
-          <p className="text-xs text-gray-500">
-            Changing these does not change a campaign that already exists.
-          </p>
+          <p className="text-xs text-gray-500">Existing campaigns are unchanged.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {numberField('preview_time')}
@@ -168,15 +167,12 @@ const CompanyCampaignTimers = () => {
               }
               menuPlacement="auto"
             />
-            <p className="text-xs text-gray-500">
-              Whether an agent may skip the wrap-up, must note the outcome, or is moved on when the time runs out.
-            </p>
           </div>
           {numberField('wait_after_call')}
         </div>
         <div className="border-t border-gray-100 pt-4">
           <h3 className="text-sm font-semibold text-gray-800">Company-wide</h3>
-          <p className="text-xs text-gray-500 mb-3">Not something a campaign can change.</p>
+          <p className="text-xs text-gray-500 mb-3">Campaigns cannot change this.</p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{numberField('contact_retry')}</div>
         </div>
       </div>
@@ -191,6 +187,8 @@ const CompanyCampaignTimers = () => {
           {isPending ? 'Saving…' : 'Save'}
         </Button>
       </SectionActions>
+      {/* Its own card with its own Save: it writes a different section. */}
+      <CompanyCampaignLimits />
     </div>
   );
 };

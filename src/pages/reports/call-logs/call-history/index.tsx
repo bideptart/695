@@ -36,7 +36,7 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { getUserNameByExtension } from '@/lib/extension-utility';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import TranscriptInfo from '@/pages/phone/transcript-info';
-import AiSessionDetailDrawer from '@/pages/admin-settings/knowledge-base/components/ai-session-detail-drawer';
+import AiSessionDetailDrawer from '@/components/custom/ai-session-detail-drawer';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
 import { formatCallWaitTime } from '@/hooks/use-call-stats';
 

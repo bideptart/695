@@ -61,6 +61,7 @@ import {
   saveCompanyDefaults,
   type CompanyDefaultTemplate,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /* --------------------------------------------------------------- the shape */
 
@@ -192,7 +193,7 @@ export interface CompanyHolidaysHandle {
 const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery<CompanyDefaultTemplate | null>({
+  const { data, isLoading, isError } = useQuery<CompanyDefaultTemplate | null>({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     queryFn: fetchCompanyDefaults,
     staleTime: 5 * 60 * 1000,
@@ -287,9 +288,32 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
     },
   });
 
+  /* Saving is refused while the record is still loading, already saving, or -
+     the one that loses data - failed to load. This screen had no load-failure
+     state at all: a failed read left `items` empty, which reads exactly like a
+     company that has no holidays. Add one holiday from there and Save appears,
+     and it writes a calendar of one over the year the company already had.
+     `only` does not help - the key being erased is this screen's own. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isPending });
+
   /* Declared after the mutation above: `save` is a const, so reading it any
      earlier in the body throws before the screen can render. */
-  useImperativeHandle(ref, () => ({ save: () => save() }), [save]);
+  /* The page's own save bar calls this. Gating only the button above would
+     leave the other door open, which is how a guard gets believed and is not
+     there. */
+  useImperativeHandle(
+    ref,
+    () => ({
+      save: () => {
+        if (!gate.canSave) {
+          handleAlert({ text: gate.reason as string, type: 'error' });
+          return;
+        }
+        save();
+      },
+    }),
+    [save, gate.canSave, gate.reason],
+  );
 
   /* What the panel opened with, captured the same moment `draft` is set. */
   const openedDraftRef = useRef<Draft>(EMPTY_DRAFT);
@@ -427,7 +451,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
       <SectionHeading
         icon={<CalendarDays className="h-[18px] w-[18px]" />}
         title="Holidays"
-        description="The days your company is shut, written down once instead of typed again into every menu, queue and person. Callers get your out-of-hours option on these dates."
+        description="Days your company is closed."
         actions={
           <>
           {/* Never disabled. While the panel is open this button is the way
@@ -450,7 +474,8 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
               variant="primary"
               size="sm"
               onClick={() => save()}
-              disabled={isPending || isLoading}
+              disabled={gate.disabled}
+              title={gate.reason ?? undefined}
             >
               {isPending ? 'Saving…' : 'Save'}
             </Button>
@@ -463,10 +488,6 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
           than twelve rows typed by hand. */}
       <div className="mt-3 rounded-lg border border-ucass-primary-200 bg-ucass-primary-200/40 p-3">
         <p className="text-xs font-semibold text-gray-900">Add a country&apos;s public holidays</p>
-        <p className="mt-0.5 text-xs text-gray-600">
-          Pick a country and a year, and the public holidays are added to the list below. You can
-          edit or remove any of them afterwards.
-        </p>
 
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <div className="w-full sm:w-72">
@@ -508,8 +529,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
         {selectedPreset && (
           <p className="mt-2 text-xs text-gray-600">
             <span className="font-semibold text-gray-900">{selectedPreset.label}:</span>{' '}
-            {selectedPreset.scope} Check the list against your own working year before you rely on
-            it.
+            {selectedPreset.scope}
           </p>
         )}
       </div>
@@ -522,8 +542,7 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
             {items.length > 0 && (
               <span className="font-normal text-gray-500">
                 {' '}
-                · {repeatingCount} repeat every year · {items.length - repeatingCount} need
-                re-adding next year
+                · {repeatingCount} repeat yearly
               </span>
             )}
           </p>
@@ -532,6 +551,20 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
 
         {isLoading ? (
           <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        ) : isError ? (
+          /* Said outright. An empty list after a failed read looks exactly
+             like a company with no holidays, which invites somebody to type
+             the year in again and save a calendar of one over the real one. */
+          <div className="mt-2 rounded-lg border border-dashed border-gray-300 p-4 text-center">
+            <p className="text-xs font-semibold text-gray-900">
+              Your holidays could not be loaded
+            </p>
+            <p className="mt-0.5 text-xs text-gray-600">
+              The list is empty because nothing could be read, not because you have no holidays.
+              Nothing has been changed or lost, and saving is switched off until they load.
+              Reload the page.
+            </p>
+          </div>
         ) : sorted.length === 0 && !isAdding ? (
           <div className="mt-2 rounded-lg border border-dashed border-gray-300 p-4 text-center">
             <p className="text-xs font-semibold text-gray-900">No company holidays yet</p>

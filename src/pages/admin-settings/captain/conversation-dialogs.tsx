@@ -103,7 +103,7 @@ export const TranscriptDialog = ({
             id="transcript-email"
             type="email"
             value={email}
-            placeholder="name@ucaas.co.in"
+            placeholder="name@example.com"
             autoFocus
             aria-invalid={showError}
             aria-describedby={showError ? 'transcript-email-error' : undefined}

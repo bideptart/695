@@ -9,6 +9,7 @@ import { handleAlert } from '@/lib/utils';
 import { forwardActionType, getSkillPeople, setSkillPeople } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FC, useEffect, useMemo, useState } from 'react';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 interface Person {
   uuid: string;
@@ -118,13 +119,18 @@ const SkillPeopleModal: FC<SkillPeopleModalProps> = ({ skill, onClose, readOnly 
      so the names on this screen are joined from here. */
   const directory = useQuery({
     queryKey: ['skillPeopleDirectory'],
-    queryFn: () => forwardActionType({ page: 1, limit: 1000, filters: [], search: '', type: 'EXTENSION' }),
+    queryFn: () =>
+      fetchAllPages(
+        forwardActionType,
+        { filters: [], search: '', type: 'EXTENSION' },
+        { maxPages: PEOPLE_MAX_PAGES },
+      ),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
   });
 
   const people: Person[] = useMemo(
-    () => directory?.data?.data?.data?.result?.rows || [],
+    () => (directory?.data as Person[]) || [],
     [directory?.data],
   );
   const byUuid = useMemo(

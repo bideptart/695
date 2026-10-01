@@ -16,6 +16,7 @@ import {
   matchGeoRoute,
   normaliseGeoRoutes,
 } from '@/lib/geo-routes';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
 
 /* Caller-location routing: "callers whose number starts with these digits go
    here instead". Saved on the number as forward_call_actions.geo_routes and
@@ -43,9 +44,13 @@ const GeoRoutes: FC = () => {
     queries: LIST_TYPES.map((type) => ({
       queryKey: [`forwardActionType-call-forwarding-${type}`, siteUuid, type],
       queryFn: () =>
-        forwardActionType({ page: 1, limit: 1000, filters: [], search: '', site_uuid: siteUuid, type }),
+        fetchAllPages(
+          forwardActionType,
+          { filters: [], search: '', site_uuid: siteUuid, type },
+          { maxPages: PEOPLE_MAX_PAGES },
+        ),
       enabled: !!siteUuid,
-      select: (data: any) => data?.data?.data?.result?.rows || [],
+      select: (rows: any) => rows || [],
     })),
   });
   const [extensions = [], departments = [], menus = [], queues = []] = lists.map((q) => (q.data as unknown as any[]) || []);

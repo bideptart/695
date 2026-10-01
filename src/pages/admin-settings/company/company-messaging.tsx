@@ -17,6 +17,7 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import { companySaveGate } from '@/lib/company-settings-save';
 
 /**
  * Company messaging
@@ -240,7 +241,20 @@ const CompanyMessaging = () => {
 
   const updateForm = (patch: Partial<MessagingForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /* Saving is refused while the company record is still loading, already
+     saving, or - the one that loses data - failed to load. With the read
+     failed the form below holds this screen's built-in defaults rather than
+     the company's saved values, and `only` does not help: it protects every
+     OTHER section and writes the defaults straight over this one. The banner
+     further down already said as much and the button stayed live anyway. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+
   const handleSave = () => {
+    if (!gate.canSave) {
+      handleAlert({ text: gate.reason as string, type: 'error' });
+      return;
+    }
+
     const nextErrors = validateForm(form);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
@@ -280,7 +294,7 @@ const CompanyMessaging = () => {
         <SectionHeading
           icon={<MessageSquareText className="h-[18px] w-[18px]" />}
           title="Messaging"
-          description="SMS and MMS rules for the whole company — whether texting is on, what happens on unregistered US numbers, and the reply someone gets when they text HELP."
+          description="Company SMS and MMS rules."
         />
       </div>
 
@@ -292,8 +306,7 @@ const CompanyMessaging = () => {
                 We could not load the saved messaging settings
               </p>
               <p className="text-xs text-gray-500">
-                What you see below are the built-in defaults, not your saved values. Reload before
-                you save, or you may overwrite settings you cannot currently see.
+                Showing defaults, not saved values. Saving is off. Reload the page.
               </p>
             </div>
           )}
@@ -301,85 +314,32 @@ const CompanyMessaging = () => {
           {!companyDefaultTemplate && !isError && (
             <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
               <p className="text-sm font-semibold text-gray-900">No messaging settings saved yet</p>
-              <p className="text-xs text-gray-500">
-                Nothing has been set for your company yet. Choose what you want below and save.
-              </p>
             </div>
           )}
 
           <SettingCard
             icon={<MessageSquare className="h-5 w-5" />}
             title="Inbound and outbound SMS/MMS"
-            description="One switch for texting with people outside the company, on every number this account owns."
+            description="Texting with people outside the company."
             status={SERVER_RULES_LIVE ? 'active' : 'app-only'}
-            note={
-              SERVER_RULES_LIVE
-                ? 'Active. Off is enforced on the server at the moment of sending and receiving, whatever app or integration is used: outgoing texts are refused with a clear message, and incoming texts to your numbers are not delivered to anyone (each one is written to the log, not to an inbox). Texts already in flight at the carrier are not recalled.'
-                : 'Works in this app. When this is off, people are stopped from sending texts here. The server-side rule is built but not switched on for this API yet.'
-            }
           >
             <ToggleRow
               title="Allow SMS and MMS"
-              description="On means people here can text customers and customers can text back."
+              description="Off stops all customer texting."
               checked={form.sms_mms_enabled}
               onCheckedChange={(checked) => updateForm({ sms_mms_enabled: checked })}
             />
-            <div className="rounded-lg border border-gray-200 p-3">
-              <p className="text-sm font-semibold text-gray-900">
-                What switching this off is meant to do
-              </p>
-              <p className="text-xs text-gray-500">
-                &ldquo;Turn off SMS&rdquo; sounds more total than it is, so here is the intended
-                scope in full.
-              </p>
-              <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg bg-gray-50 p-3">
-                  <p className="text-xs font-semibold text-gray-900">Stops</p>
-                  <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-xs text-gray-600">
-                    <li>Texts to and from people outside the company, in and out.</li>
-                    <li>The SMS APIs and integrations, so anything you have wired up to text customers.</li>
-                    <li>
-                      The automatic HELP reply. Someone who texts STOP is still recorded as opted
-                      out, but gets no confirmation while texting is off.
-                    </li>
-                    <li>
-                      Incoming texts are not kept for later: switch texting back on and only new
-                      texts arrive.
-                    </li>
-                  </ul>
-                </div>
-                <div className="rounded-lg bg-gray-50 p-3">
-                  <p className="text-xs font-semibold text-gray-900">Keeps working</p>
-                  <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-xs text-gray-600">
-                    <li>Messaging between people who both have accounts here.</li>
-                    <li>
-                      That traffic never touches a carrier — it runs over this platform&rsquo;s own
-                      messaging channel, so it is not SMS and this switch does not cover it.
-                    </li>
-                    <li>
-                      Sign-in codes and security alerts we text you. Those come from the
-                      platform&rsquo;s own number, not yours.
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </div>
           </SettingCard>
 
           <SettingCard
             icon={<ShieldAlert className="h-5 w-5" />}
             title="Outbound SMS/MMS from unregistered numbers (US only)"
-            description="Whether US numbers with no approved 10DLC campaign behind them may still be used to text."
+            description="Texting from US numbers without an approved campaign."
             status={SERVER_RULES_LIVE ? 'active' : 'app-only'}
-            note={
-              SERVER_RULES_LIVE
-                ? 'Active. With this off, a text from one of your US numbers is refused at the moment of sending unless your 10DLC brand is verified — on every path, including the API. With it on, the text is allowed and you carry the risk of carrier filtering and surcharges. The Inbox still refuses before sending while your brand shows as not verified.'
-                : 'In this app only. The Inbox refuses to send to US numbers while your brand is not verified. This switch itself is not read on the server for this API yet.'
-            }
           >
             <ToggleRow
               title="Allow texting from unregistered US numbers"
-              description="Off is the safe answer, and the one almost every US account should keep."
+              description="Keep off unless registered."
               checked={form.unregistered_us_outbound_allowed}
               onCheckedChange={(checked) =>
                 updateForm({ unregistered_us_outbound_allowed: checked })
@@ -412,11 +372,11 @@ const CompanyMessaging = () => {
                 )}
               </div>
               <p className="mt-1 text-xs text-gray-500">
-                {isBrandVerified
-                  ? 'Live check, not a saved value. Your brand is verified, so US texting is not being blocked for that reason. Each campaign still has to be approved in its own right.'
-                  : isBrandUnverified
-                    ? 'Live check, not a saved value. While the brand is unverified, texts to US numbers are refused at the moment of sending, whatever this page says.'
-                    : 'We could not read a verification result just now, so treat the state as unknown rather than as approved.'}
+                {isBrandUnverified
+                  ? 'Unverified brand: US texts are refused.'
+                  : !isBrandVerified
+                    ? 'Verification unknown.'
+                    : ''}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link
@@ -432,24 +392,14 @@ const CompanyMessaging = () => {
                   Register an SMS campaign
                 </Link>
               </div>
-              <p className="mt-2 text-xs text-gray-500">
-                Registration is two steps and both live under 10DLC Compliance in this admin: the
-                brand is who you are, the campaign is what you will be texting people about. A
-                number only counts as registered once it sits under an approved campaign.
-              </p>
             </div>
           </SettingCard>
 
           <SettingCard
             icon={<LifeBuoy className="h-5 w-5" />}
             title="HELP message"
-            description="The reply someone should get when they text HELP to one of your numbers."
+            description="Auto-reply when someone texts HELP."
             status={SERVER_RULES_LIVE ? 'active' : 'coming-soon'}
-            note={
-              SERVER_RULES_LIVE
-                ? 'Active. When someone texts HELP or INFO to one of your numbers, this reply goes back automatically from that number — once per person per hour, billed and logged like any text you send. Leave it empty and nothing is sent. Someone who texts STOP gets the standard unsubscribe line and no further texts from your company until they text START.'
-                : 'Coming soon: sending this reply for you. For now it is the wording to give your carrier when you register, so your reply is agreed and written down in one place.'
-            }
           >
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -485,33 +435,11 @@ const CompanyMessaging = () => {
               {errors.help_message && (
                 <p className="text-xs font-semibold text-red-600">{errors.help_message}</p>
               )}
-              <div className="rounded-lg bg-gray-50 p-3">
-                <p className="text-xs font-semibold text-gray-900">
-                  A HELP reply is expected to contain
-                </p>
-                <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-xs text-gray-600">
-                  <li>Your business name, spelled the way customers know you.</li>
-                  <li>
-                    A line saying what these messages are, so the reply makes sense on its own.
-                  </li>
-                  <li>A way to reach a person — a phone number, an email or a website.</li>
-                  <li>
-                    Any fees, in the usual wording: &ldquo;Msg &amp; data rates may apply&rdquo;.
-                  </li>
-                  <li>How to stop — &ldquo;Reply STOP to opt out&rdquo;.</li>
-                </ul>
-                <p className="mt-2 text-xs text-gray-500">
-                  Short is better. Everything above fits in one or two segments, and a reply that
-                  runs long is more likely to be truncated by a handset than read.
-                </p>
-              </div>
             </div>
           </SettingCard>
 
           <div className="cs-savebar">
-            <p className="text-xs text-gray-500">
-              Saved for your whole company. Your other settings are not affected.
-            </p>
+            <p className="text-xs text-gray-500">Applies to the whole company.</p>
             <SectionActions>
               <Button
                 type="button"
@@ -519,7 +447,8 @@ const CompanyMessaging = () => {
                 size="sm"
                 className="cs-save"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
               >
                 {isSaving ? 'Saving...' : 'Save settings'}
               </Button>

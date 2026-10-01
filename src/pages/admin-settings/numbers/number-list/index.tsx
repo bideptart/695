@@ -18,6 +18,7 @@ import { SearchLine, Plus } from '@/assets/icons';
 import UpsertCallForwarding from '../set-number-forwarding';
 import AssignDIDNumber from '../assign-did';
 import PendingReleasePanel from './pending-release-panel';
+import ProvisioningPanel from './provisioning-panel';
 import SwapNumberDialog from './swap-number-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -52,6 +53,8 @@ import {
   numberExportRows,
 } from '@/lib/number-export';
 import { MAIN_NUMBER_SECTION, isMainNumber, mainNumberSettings } from '@/lib/main-number';
+import { describeDestination } from '@/lib/number-destination';
+import { useGetSite } from '@/hooks/common';
 import EditNumberLabel from '../edit-label';
 import NumbersByLine from '../by-line';
 
@@ -433,6 +436,32 @@ const NumberList = () => {
     [],
   );
 
+  /* C12, at the C13 lane's request. The offices, so a number with no
+     destination of its own can say WHERE its callers actually land.
+
+     `office_routed` is left undefined on purpose. This screen cannot see
+     whether an office has a main-line route — that is the hours-and-routing
+     lane's fact and it has its own store — and an undefined value makes
+     describeDestination take the cautious branch: "callers hear an error".
+     Over-warning about a number that in fact falls through to a working office
+     is the safe direction to be wrong in; telling an admin their number is
+     fine when a customer is hearing a dead line is not. When that lane lands,
+     the only change here is to pass the flag. */
+  const { data: officeList = [] } = useGetSite();
+  const destinationOffices = useMemo(
+    () =>
+      (officeList || []).map((office: any) => ({
+        uuid: office?.uuid,
+        name: office?.name,
+        is_default: office?.is_default,
+      })),
+    [officeList],
+  );
+  const destinationNote = useMemo(
+    () => (row: any) => describeDestination(row || {}, destinationOffices),
+    [destinationOffices],
+  );
+
   const columns = useMemo(() => {
     const base: any[] = [
       {
@@ -582,6 +611,23 @@ const NumberList = () => {
                   Set Forwarding
                 </p>
               )}
+              {/* What a CALLER experiences right now, not what the record is
+                  missing. A number is left with no destination on purpose when
+                  its owner is removed (C7 keeps the routing and drops only the
+                  ownership), so this is an ordinary state and not always a
+                  fault — which is why it only turns red when callers would
+                  actually hear an error. */}
+              {destinationNote(data).message ? (
+                <small
+                  className={
+                    destinationNote(data).warn
+                      ? 'block mt-1 text-[11px] leading-tight text-red-600'
+                      : 'block mt-1 text-[11px] leading-tight text-gray-500'
+                  }
+                >
+                  {destinationNote(data).message}
+                </small>
+              ) : null}
             </div>
           );
         },
@@ -825,7 +871,7 @@ const NumberList = () => {
     });
 
     return base;
-  }, [view.showFeatures, virtualNumberAccess, mainNumber, isPendingMakeMain, mutateMakeMain]);
+  }, [view.showFeatures, virtualNumberAccess, mainNumber, isPendingMakeMain, mutateMakeMain, destinationNote]);
 
   const selected = numberState.selectedDID;
   const releaseBlocked = Boolean(selected?.User) || Boolean(selected?.forward_call_actions);
@@ -938,7 +984,11 @@ const NumberList = () => {
             <>
             {view.isArchive ? (
               <PendingReleasePanel canUndo={Boolean(virtualNumberAccess?.action?.assign_number)} />
-            ) : null}
+            ) : (
+              /* Numbers paid for but not yet delivered. Renders nothing when there
+                 are none, so it costs an empty div on every other visit. */
+              <ProvisioningPanel />
+            )}
             <TableManager
               {...{
                 fetcherKey: view.fetcherKey,

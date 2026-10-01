@@ -1,10 +1,29 @@
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import CustomSelect from '@/components/custom/custom-select';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { City, State } from 'country-state-city';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import countryList from '@/lib/countries.json';
+import { handleAlert } from '@/lib/utils';
+import { siteList } from '@/services/api';
+import { checkClearDefault, checkDeleteOffice, isDefaultOffice } from '@/lib/default-office';
+import type { OfficeRow } from '@/lib/default-office';
+import { findPrefixOverlaps, officeRange } from '@/lib/extension-pool';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  NOT_YET_LABEL,
+  describeC12Error,
+  isC12Conflict,
+  isC12Invalid,
+  makeDefaultOffice,
+  probeC12,
+  readExtensionPool,
+  writeOfficeExtensionRange,
+} from '@/lib/c12-api';
 
 /* Stored as an enum of three codes. An admin reading "BLANK" cannot tell that it
    means calls arrive with no number shown, so each is given its plain meaning. */
@@ -14,19 +33,10 @@ const CALLER_ID_OPTIONS = [
   { label: 'Withheld', value: 'BLANK' },
 ];
 
-/* Stored, but not yet acted on. Nothing in the call path reads a location's
-   caller ID — the number a person shows comes from their own record. Saying so
-   is better than describing behaviour that does not happen. */
-const CALLER_ID_HELP: Record<string, string> = {
-  MAIN: 'Recorded against this location. Not applied to calls yet — see the note below.',
-  CUSTOM: 'Recorded against this location. Not applied to calls yet — see the note below.',
-  BLANK: 'Recorded against this location. Not applied to calls yet — see the note below.',
-};
+/* Both controls need a location that exists, and a new one has no uuid yet. */
+const NEW_SITE_NOTE = 'Save this location first to set its extension range or default.';
 
-const CALLER_ID_NOTE =
-  'What a person shows when calling out is currently taken from their own record, not from their location. This setting is saved for when location-level caller ID is switched on.';
-
-const SiteInfo = ({ formInstance }: any) => {
+const SiteInfo = ({ formInstance, site }: any) => {
   const {
     register,
     setValue,
@@ -34,12 +44,25 @@ const SiteInfo = ({ formInstance }: any) => {
     formState: { errors },
   } = formInstance;
 
-  const [watchedCountry, watchedState, watchedCity, watchedTimezone, watchedCallerIdType] = watch([
+  const queryClient = useQueryClient();
+  const siteUuid = String(site?.uuid || '');
+
+  const [
+    watchedCountry,
+    watchedState,
+    watchedCity,
+    watchedTimezone,
+    watchedCallerIdType,
+    watchedExtensionPrefix,
+    watchedIsDefault,
+  ] = watch([
     'country',
     'state',
     'city',
     'timezone',
     'caller_id_type',
+    'extension_prefix',
+    'is_default',
   ]);
   const shouldShowState = watchedState !== 'N/A';
   const shouldShowCity = watchedCity !== 'N/A';
@@ -152,17 +175,165 @@ const SiteInfo = ({ formInstance }: any) => {
     }
   }, [watchedCountry?.value, watchedState, stateOptions?.length, cityOptions?.length, setValue]);
 
+  /* Asked once: this build meets servers with the C12 routes and servers without. */
+  const availability = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasApi = availability.data?.present === true;
+  const liveHere = hasApi && Boolean(siteUuid);
+
+  const poolQuery = useQuery({
+    queryKey: ['c12ExtensionPool'],
+    queryFn: readExtensionPool,
+    enabled: liveHere,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  /* The list the rest of the app uses, so no location is missing from the picker. */
+  const officeQuery = useQuery({
+    queryKey: ['siteList'],
+    queryFn: () => siteList({ page: 1, limit: 1000 }),
+    select: (response: any) => response?.data?.data?.result?.rows || [],
+    enabled: liveHere,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const pool = poolQuery.data?.pool || null;
+  const savedOffice = useMemo(
+    () => (poolQuery.data?.offices || []).find((office) => office.site_uuid === siteUuid) || null,
+    [poolQuery.data, siteUuid],
+  );
+
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
+  const [rangeDirty, setRangeDirty] = useState(false);
+  const [rangeError, setRangeError] = useState('');
+
+  useEffect(() => {
+    if (rangeDirty || !savedOffice) return;
+    setRangeStart(String(savedOffice.range_start || ''));
+    setRangeEnd(String(savedOffice.range_end || ''));
+  }, [savedOffice, rangeDirty]);
+
+  const pendingOffice = useMemo(
+    () => ({
+      site_uuid: siteUuid,
+      name: String(site?.name || 'This location'),
+      prefix: watchedExtensionPrefix || null,
+      range_start: rangeStart || null,
+      range_end: rangeEnd || null,
+    }),
+    [siteUuid, site?.name, watchedExtensionPrefix, rangeStart, rangeEnd],
+  );
+
+  /* What the prefix works out to, so nobody has to guess what "20" covers. */
+  const impliedRange = useMemo(() => officeRange(pendingOffice, pool), [pendingOffice, pool]);
+
+  /* Caught here so a save is not spent on a range the server would refuse. */
+  const rangeShapeError = useMemo(() => {
+    const start = rangeStart.trim();
+    const end = rangeEnd.trim();
+    if (!start && !end) return '';
+    if (!start || !end) return 'A range needs both a first and a last extension.';
+    if (!/^[0-9]+$/.test(start) || !/^[0-9]+$/.test(end)) return 'A range is digits only.';
+    if (Number(start) > Number(end)) return 'The first extension has to be lower than the last.';
+    return '';
+  }, [rangeStart, rangeEnd]);
+
+  /* The same rule the server refuses on, in the same words, before the save. */
+  const overlaps = useMemo(() => {
+    if (!liveHere) return [];
+    const others = (poolQuery.data?.offices || []).filter((office) => office.site_uuid !== siteUuid);
+    return findPrefixOverlaps([pendingOffice, ...others], pool);
+  }, [liveHere, poolQuery.data, siteUuid, pendingOffice, pool]);
+
+  const { mutate: saveRange, isPending: savingRange } = useMutation({
+    mutationFn: () =>
+      writeOfficeExtensionRange(siteUuid, {
+        prefix: watchedExtensionPrefix || null,
+        range_start: rangeStart || null,
+        range_end: rangeEnd || null,
+      }),
+    onSuccess: () => {
+      setRangeError('');
+      setRangeDirty(false);
+      handleAlert({ text: 'Extension range saved', type: 'success' });
+      queryClient.invalidateQueries({ queryKey: ['c12ExtensionPool'] });
+    },
+    onError: (error: any) => {
+      /* A 409 names both locations and a 422 names the field: both belong inline. */
+      const text = describeC12Error(error, 'The extension range could not be saved.');
+      setRangeError(text);
+      if (!isC12Conflict(error) && !isC12Invalid(error)) handleAlert({ text, type: 'error' });
+    },
+  });
+
+  const offices: OfficeRow[] = useMemo(
+    () =>
+      (officeQuery.data || []).map((row: any) => ({
+        uuid: String(row?.uuid || ''),
+        name: String(row?.name || ''),
+        is_default: row?.is_default,
+        deleted_at: row?.deleted_at ?? null,
+      })),
+    [officeQuery.data],
+  );
+  const currentOffice = offices.find((office) => office.uuid === siteUuid) || null;
+  const isDefault = currentOffice ? isDefaultOffice(currentOffice) : Boolean(watchedIsDefault);
+  const otherOffices = offices.filter((office) => office.uuid !== siteUuid && !office.deleted_at);
+
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [successor, setSuccessor] = useState('');
+  const [defaultError, setDefaultError] = useState('');
+
+  /* The only location cannot hand the default anywhere - the LAST_OFFICE refusal. */
+  const lastOfficeNote =
+    isDefault && currentOffice && !otherOffices.length
+      ? checkDeleteOffice(siteUuid, offices).message || ''
+      : '';
+
+  const { mutate: setDefault, isPending: settingDefault } = useMutation({
+    mutationFn: (uuid: string) => makeDefaultOffice(uuid),
+    onSuccess: (_result, uuid) => {
+      setDefaultError('');
+      setMoveOpen(false);
+      setSuccessor('');
+      setValue('is_default', uuid === siteUuid, { shouldDirty: false });
+      handleAlert({
+        text:
+          uuid === siteUuid
+            ? 'This is now the default location'
+            : 'The default location has been moved',
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['siteList'] });
+      queryClient.invalidateQueries({ queryKey: ['c12ExtensionPool'] });
+    },
+    onError: (error: any) =>
+      setDefaultError(describeC12Error(error, 'The default location could not be changed.')),
+  });
+
+  /* One confirm does both halves, or the company has no default in between. */
+  const confirmMove = () => {
+    const verdict = checkClearDefault(siteUuid, offices, successor || null);
+    if (!verdict.ok) {
+      setDefaultError(verdict.message || '');
+      return;
+    }
+    setDefault(successor);
+  };
+
   return (
     // <div className="flex flex-col gap-2 h-[calc(100vh_-_19rem)] overflow-auto">
     <div className="flex w-full flex-col gap-5">
       <div className="flex flex-col gap-5 border-b border-gray-200 py-4 sm:py-5">
         <div className="flex flex-col gap-1">
           <h5 className="font-semibold text-gray-900 text-md">General Location Info</h5>
-          <p className="text-gray-500 text-sm">
-            The name of this place — <span className="font-medium">Mumbai Office</span>,{' '}
-            <span className="font-medium">London Branch</span>. Not your company name, which is
-            shown at the top of Company &amp; Locations.
-          </p>
         </div>
         <div className="flex w-full items-center gap-3">
           <div className="flex w-full gap-4">
@@ -182,7 +353,6 @@ const SiteInfo = ({ formInstance }: any) => {
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h5 className="font-semibold text-gray-900 text-md">Physical Address</h5>
-          <p className="text-gray-500 text-sm">Enter the geographical address for this site.</p>
         </div>
         <div className="flex flex-col gap-5 sm:gap-6">
           <div className="flex w-full items-center gap-3">
@@ -343,12 +513,239 @@ const SiteInfo = ({ formInstance }: any) => {
             </div>
           </div>
 
-          <div className="rounded-md border border-gray-200 bg-gray-50 p-2.5">
-            <p className="text-xs text-gray-700">
-              {CALLER_ID_HELP[watchedCallerIdType] || CALLER_ID_HELP.MAIN}
-            </p>
-            <p className="mt-1 text-xs text-gray-500">{CALLER_ID_NOTE}</p>
+          <h5 className="mt-2">Extensions</h5>
+
+          <div className="flex w-full items-center gap-3">
+            <div className="flex w-full flex-col gap-4 md:flex-row">
+              <div className="relative flex w-full gap-1 md:w-1/2">
+                <Input
+                  label="Extension prefix"
+                  {...register('extension_prefix')}
+                  error={errors?.extension_prefix?.message}
+                  placeholder="20"
+                  inputMode="numeric"
+                  maxLength={4}
+                  aria-describedby="site-extension-prefix-note"
+                />
+              </div>
+              <div className="relative flex w-full items-end gap-1 md:w-1/2">
+                {liveHere ? (
+                  <div className="flex w-full flex-col gap-1.5">
+                    <Label>Default location</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm text-gray-700">{isDefault ? 'Yes' : 'No'}</span>
+                      {isDefault ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11"
+                          disabled={!otherOffices.length || settingDefault}
+                          onClick={() => {
+                            setDefaultError('');
+                            setMoveOpen(true);
+                          }}
+                        >
+                          Move the default to…
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11"
+                          disabled={settingDefault}
+                          onClick={() => {
+                            setDefaultError('');
+                            setDefault(siteUuid);
+                          }}
+                        >
+                          {settingDefault ? 'Saving…' : 'Make this the default location'}
+                        </Button>
+                      )}
+                    </div>
+                    {lastOfficeNote ? (
+                      <p className="text-xs text-gray-500">{lastOfficeNote}</p>
+                    ) : null}
+                    {defaultError && !moveOpen ? (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                      >
+                        {defaultError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <Label>Default location</Label>
+                    <div className="flex items-center gap-2">
+                      <span className="mcm-lock">{watchedIsDefault ? 'Yes' : 'No'}</span>
+                      <span className="mcm-lock">Read only</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+
+          {liveHere ? (
+            <div className="flex w-full items-center gap-3">
+              <div className="flex w-full flex-col gap-4 md:flex-row">
+                <div className="relative flex w-full gap-1 md:w-1/2">
+                  <Input
+                    id="site-extension-range-start"
+                    label="First extension"
+                    value={rangeStart}
+                    placeholder="2000"
+                    inputMode="numeric"
+                    maxLength={6}
+                    aria-describedby="site-extension-prefix-note"
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                      setRangeStart(event.target.value);
+                      setRangeDirty(true);
+                    }}
+                  />
+                </div>
+                <div className="relative flex w-full gap-1 md:w-1/2">
+                  <Input
+                    id="site-extension-range-end"
+                    label="Last extension"
+                    value={rangeEnd}
+                    placeholder="2099"
+                    inputMode="numeric"
+                    maxLength={6}
+                    aria-describedby="site-extension-prefix-note"
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                      setRangeEnd(event.target.value);
+                      setRangeDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {liveHere ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-gray-700">
+                {impliedRange
+                  ? `This location covers ${impliedRange.start}–${impliedRange.end}.`
+                  : 'Set a prefix, or a first and last extension.'}
+                {pool ? ` The company's extensions run ${pool.start}–${pool.end}.` : ''}
+              </p>
+              {rangeShapeError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {rangeShapeError}
+                </p>
+              ) : null}
+              {overlaps.length ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {overlaps[0].message}
+                </p>
+              ) : null}
+              {rangeError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {rangeError}
+                </p>
+              ) : null}
+              <div className="flex">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={
+                    savingRange || Boolean(rangeShapeError) || Boolean(errors?.extension_prefix?.message)
+                  }
+                  onClick={() => saveRange()}
+                >
+                  {savingRange ? 'Saving…' : 'Save extension range'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {!liveHere ? (
+            <div
+              id="site-extension-prefix-note"
+              className="rounded-md border border-gray-200 bg-gray-50 p-2.5"
+            >
+              {hasApi ? (
+                <p className="text-xs text-gray-500">{NEW_SITE_NOTE}</p>
+              ) : (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+                  <p className="text-xs text-amber-900">{NOT_YET_LABEL}</p>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          <Dialog
+            open={moveOpen}
+            onOpenChange={(next) => {
+              if (next) return;
+              setMoveOpen(false);
+              setDefaultError('');
+            }}
+          >
+            <DialogContent className="max-w-md">
+              <DialogTitle>Move the default location</DialogTitle>
+              <p className="text-sm text-gray-700">
+                Choose the location that takes over as default.
+              </p>
+              <label className="flex flex-col gap-1.5 text-sm" htmlFor="site-default-successor">
+                <span className="font-medium">New default location</span>
+                <select
+                  id="site-default-successor"
+                  className="min-h-11 rounded-lg border border-gray-300 px-3"
+                  value={successor}
+                  onChange={(event) => setSuccessor(event.target.value)}
+                >
+                  <option value="">Choose a location…</option>
+                  {otherOffices.map((office) => (
+                    <option key={office.uuid} value={office.uuid}>
+                      {office.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {defaultError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {defaultError}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="transparent"
+                    disabled={settingDefault}
+                    onClick={() => setMoveOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={!successor || settingDefault}
+                    onClick={confirmMove}
+                  >
+                    {settingDefault ? 'Moving…' : 'Move the default'}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
     </div>

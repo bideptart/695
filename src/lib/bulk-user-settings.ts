@@ -50,6 +50,7 @@
  * record and the admin's choices, get back a payload and plain sentences.
  */
 
+import { preserveUnrelatedFields } from '@/lib/person-record-echo';
 import {
   buildPersonInternationalRule,
   readPersonInternationalRule,
@@ -499,7 +500,12 @@ export const planBulkUserUpdate = (person: any, choices: BulkChoices): BulkUserP
     changes,
     unchanged,
     skipped,
-    payload: {
+    /* A bulk run writes the whole record for every person it touches, so it is
+       the single worst place to leave out a field the server clears on
+       omission. `preserveUnrelatedFields` puts the person's photo back — see
+       `src/lib/person-record-echo.ts` for the live handler line that would
+       otherwise null it, once per person, silently. */
+    payload: preserveUnrelatedFields(person, {
       first_name: person?.first_name,
       last_name: person?.last_name,
       job_title: person?.job_title,
@@ -516,7 +522,7 @@ export const planBulkUserUpdate = (person: any, choices: BulkChoices): BulkUserP
       settings: nextSettings,
       uuid: person?.uuid,
       userID: person?.uuid,
-    },
+    }),
   };
 };
 

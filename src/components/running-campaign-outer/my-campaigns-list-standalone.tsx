@@ -1,5 +1,6 @@
 import { SearchLine } from '@/assets/icons';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { sipContactField } from '@/lib/ring-contact-payload';
 import {
   CAMPAIGN_RING_STORAGE_KEY,
   clearCampaignRingContact,
@@ -41,6 +42,7 @@ import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
+import DutyControl from '@/components/custom/header/duty-control';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
 import CampaignLeaveDialog from './campaign-leave-dialog';
 import { decideRingClaim } from '@/lib/ring-claim';
@@ -772,8 +774,13 @@ const MyCampaignListStandalone = () => {
           campaign_uuid: _id,
           status: 'Available',
           state: 'Waiting',
-          /* This tab's SIP identity: the queue rings this tab, not every tab of the login. */
-          sip_contact: sipContact,
+          /* This tab's SIP identity: the queue rings this tab, not every tab
+             of the login. launchCampaign has two callers, and only one of
+             them (handleJoinCampaign) checks isRegistered first - found
+             30 Sep, tracing all eight sip_contact send sites function by
+             function after a partial-guard report. Omit rather than send
+             empty so this call site is safe regardless of which caller. */
+          ...sipContactField(sipContact),
         });
         console.log('makeCallQueueAvailable response:', availabilityResponse);
         recordRingHere(_id);
@@ -1335,14 +1342,21 @@ const MyCampaignListStandalone = () => {
   return (
     <>
       <section className="mcm-workspace w-full bg-[#F7F9FC] flex flex-col overflow-x-auto overflow-y-hidden h-full">
-        <div className="mcm-ws-head flex items-center justify-between p-4 border-b border-gray-200/90 min-h-[68px] bg-white">
-          <div className="flex flex-col">
+        <div className="mcm-ws-head flex items-center justify-between gap-3 p-4 border-b border-gray-200/90 min-h-[68px] bg-white">
+          <div className="flex min-w-0 flex-col">
             <p className="mcm-ws-title text-gray-900 font-semibold text-lg leading-tight">Campaign Workspace</p>
             <p className="mcm-ws-sub text-xs text-gray-500">
               The campaigns you are assigned to, and your queues. You are joined to a
               running campaign automatically while you are on duty.
             </p>
           </div>
+          {/* Duty, where the work is. The same control as the header's, at the
+              size a page header wants: this is the screen an agent sits on all
+              day, so "am I taking calls" is the first thing they need to see
+              and the thing they change most often. `announce={false}` because
+              the header's copy owns the missed-calls dialog; two mounted
+              copies would ask the same question twice. */}
+          <DutyControl variant="page" announce={false} />
         </div>
 
         <div className="mcm-ws-body p-3 w-full h-full gap-2 flex flex-col">

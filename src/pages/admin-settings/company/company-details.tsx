@@ -23,19 +23,16 @@ import {
 } from 'lucide-react';
 import { useSiteHeadcount } from '@/hooks/use-site-headcount';
 import { useLocationNumbers } from '@/hooks/use-location-numbers';
-import { evaluateLocation, PLATFORM_LOCATION_GAPS } from '@/lib/location-readiness';
+import { evaluateLocation } from '@/lib/location-readiness';
 
 /* Recorded against the location, but not yet read by anything that places a
    call. Describing the intended behaviour as though it happened would be the
    more comfortable copy and the wrong one. */
-const CALLER_ID_EXPLAINED: Record<string, { title: string; detail: string }> = {
-  MAIN: { title: 'Company main number', detail: 'Recorded as this location\u2019s preference.' },
-  CUSTOM: { title: 'Custom name', detail: 'Recorded as this location\u2019s preference.' },
-  BLANK: { title: 'Withheld', detail: 'Recorded as this location\u2019s preference.' },
+const CALLER_ID_EXPLAINED: Record<string, { title: string }> = {
+  MAIN: { title: 'Company main number' },
+  CUSTOM: { title: 'Custom name' },
+  BLANK: { title: 'Withheld' },
 };
-
-const CALLER_ID_NOT_LIVE =
-  'Applied to outbound calls from everyone at this location since 3 September 2026: a custom name replaces the name shown, the company main number replaces the number shown, and withheld asks the carrier to hide it.';
 
 const Row = ({ label, value }: { label: string; value?: string }) => (
   <div className="flex items-start justify-between gap-3 py-1.5">
@@ -70,7 +67,6 @@ const CompanyDetails = ({ data = {} }: any) => {
 
   const callerId = CALLER_ID_EXPLAINED[caller_id_type] || {
     title: 'Not set',
-    detail: 'No caller ID rule has been chosen for this location.',
   };
 
   return (
@@ -88,9 +84,7 @@ const CompanyDetails = ({ data = {} }: any) => {
       {readiness.isComplete ? (
         <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 p-3">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
-          <p className="text-xs text-gray-700">
-            Everything this platform stores for a location is filled in.
-          </p>
+          <p className="text-xs text-gray-700">All details filled in.</p>
         </div>
       ) : (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
@@ -109,7 +103,6 @@ const CompanyDetails = ({ data = {} }: any) => {
                 {issue.severity === 'recommended' && (
                   <span className="ml-1 text-gray-500">(optional)</span>
                 )}
-                <span className="block text-gray-600">{issue.consequence}</span>
               </li>
             ))}
           </ul>
@@ -127,15 +120,9 @@ const CompanyDetails = ({ data = {} }: any) => {
             : headcount === undefined
               ? 'Could not be counted right now.'
               : headcount === 0
-                ? 'Nobody is assigned to this location yet.'
+                ? 'Nobody assigned yet.'
                 : `${headcount} ${headcount === 1 ? 'person works' : 'people work'} here.`}
         </p>
-        {headcount === 0 && !isHeadcountLoading && (
-          <p className="mt-1 text-xs text-gray-500">
-            Assign people to a location under Users, so their hours and caller ID follow the right
-            branch.
-          </p>
-        )}
       </div>
 
       {/* Which numbers ring here. The link has always been stored on the number
@@ -150,9 +137,6 @@ const CompanyDetails = ({ data = {} }: any) => {
         ) : numbers.length === 0 ? (
           <p className="text-sm text-gray-700">
             No numbers are attached to this location.
-            <span className="mt-1 block text-xs text-gray-500">
-              Numbers are assigned to a location under Numbers.
-            </span>
           </p>
         ) : (
           <ul className="divide-y divide-gray-100">
@@ -191,9 +175,6 @@ const CompanyDetails = ({ data = {} }: any) => {
           <h6 className="text-sm font-semibold text-gray-900">Timezone</h6>
         </div>
         <p className="text-sm font-medium text-gray-900">{timezone || '—'}</p>
-        <p className="mt-1 text-xs text-gray-500">
-          Opening and closing times for people here are read on this clock.
-        </p>
       </div>
 
       <div className="rounded-xl border border-gray-200 p-3">
@@ -202,31 +183,12 @@ const CompanyDetails = ({ data = {} }: any) => {
           <h6 className="text-sm font-semibold text-gray-900">Outbound caller ID</h6>
         </div>
         <p className="text-sm font-medium text-gray-900">{callerId.title}</p>
-        <p className="mt-1 text-xs text-gray-600">{callerId.detail}</p>
         {caller_id_type === 'CUSTOM' && (
           <p className="mt-2 text-sm text-gray-900">
             <span className="text-gray-500">Name: </span>
             {caller_id_name?.trim() || '— none entered —'}
           </p>
         )}
-        <p className="mt-2 text-xs text-gray-500">{CALLER_ID_NOT_LIVE}</p>
-      </div>
-
-      {/* Named plainly so an admin comparing this against another system knows the
-          setting is absent from the product, not hidden somewhere they missed. */}
-      <div className="rounded-xl border border-dashed border-gray-300 p-3">
-        <h6 className="text-sm font-semibold text-gray-900">Not available yet</h6>
-        <p className="mt-1 text-xs text-gray-600">
-          Other platforms hold these against a location. This one does not store them yet.
-        </p>
-        <ul className="mt-2 space-y-1.5">
-          {PLATFORM_LOCATION_GAPS.map((gap) => (
-            <li key={gap.label} className="text-xs text-gray-700">
-              <span className="font-semibold text-gray-900">{gap.label}</span>
-              <span className="block text-gray-500">{gap.detail}</span>
-            </li>
-          ))}
-        </ul>
       </div>
     </div>
   );
