@@ -96,3 +96,5 @@ backend-patches/c1-guard-dist/exercise/.work-d1/
 !backend-patches/**/live-bytes*/**/dist/**
 # tests/live-bytes-tracked-test.cjs fails if any MD5SUMS entry under one of these
 # folders names a file git is not tracking.
+
+public/packs/js/sdk.js
