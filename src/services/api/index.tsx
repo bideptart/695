@@ -602,6 +602,27 @@ export const updateMemberForwading = (data: any) => {
   });
 };
 
+export type OfficeTransferBody = {
+  site_uuid: string;
+  expected_site_uuid?: string | null;
+  expected_updated_at?: string | null;
+  /** The screen loaded the person with no office at all. */
+  expected_no_office?: boolean;
+  move_device_uuids?: string[];
+  transfer_request_uuid: string;
+  dry_run?: boolean;
+  confirm_release_numbers?: boolean;
+};
+
+export const officeTransfer = (userUuid: string, data: OfficeTransferBody) => {
+  return apiClient({
+    method: routes.USER_OFFICE_TRANSFER.METHOD,
+    url: `${routes.USER_OFFICE_TRANSFER.URL}/${encodeURIComponent(userUuid.trim())}`,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const countryList = (config?: CustomAxiosRequestConfig) => {
   return apiClient({
     ...config,

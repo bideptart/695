@@ -15,6 +15,7 @@ import useDebounce from '@/hooks/use-debounce';
 import { usePaginatedUsers } from '@/hooks/use-paginated-users';
 import { handleAlert } from '@/lib/utils';
 import ManagerPicker from '@/components/custom/manager-picker';
+import LocationField from './move-location';
 import {
   C12_AVAILABILITY_QUERY_KEY,
   NOT_YET_LABEL,
@@ -208,9 +209,6 @@ const BasicInformation: FC<any> = ({
   isChooseTemplate = true,
   chooseTemplate,
   setChooseTemplate,
-  /* `isSiteDisabled` used to live here. Nothing ever passed it, and the
-     Location select is now read-only unconditionally, so the prop only
-     offered a way to turn the honesty back off. */
   customClass = 'xxl:max-h-[calc(100vh-450px)] xxl:h-[calc(100vh_-_21rem)]',
   /* Optional: the person's own record, when a caller has it to hand. */
   person = null,
@@ -261,17 +259,38 @@ const BasicInformation: FC<any> = ({
 
   /* Repair a site that arrived with a name but no uuid: match it against the
      site list so the select holds a real value. Without this the field looks
-     correct but saves as empty, silently clearing the person's location. */
+     correct but saves as empty, silently clearing the person's location.
+     Also fill from the person record when the form still shows the empty
+     "Select." placeholder (list/detail responses sometimes omit site_uuid). */
   const site = watch('basic.site');
   useEffect(() => {
-    if (!site?.label || site?.value || !dataSiteList?.length) return;
+    if (!dataSiteList?.length) return;
+    if (site?.value) return;
+    const byUuid = String(person?.site_uuid || person?.site?.uuid || '').trim();
+    if (byUuid) {
+      const match = dataSiteList.find((entry: { uuid: string; name: string }) => entry?.uuid === byUuid);
+      if (match?.uuid) {
+        setValue('basic.site', { label: match.name, value: match.uuid });
+        return;
+      }
+    }
+    const label = String(site?.label || person?.site?.name || '').trim();
+    if (!label) return;
     const match = dataSiteList.find(
-      (entry: { name: string; uuid: string }) => entry?.name === site.label,
+      (entry: { name: string; uuid: string }) => entry?.name === label,
     );
     if (match?.uuid) {
       setValue('basic.site', { label: match.name, value: match.uuid });
     }
-  }, [site?.label, site?.value, dataSiteList]);
+  }, [site?.label, site?.value, dataSiteList, person?.site_uuid, person?.site?.uuid, person?.site?.name, setValue]);
+
+  const currentSiteUuid = String(site?.value || person?.site_uuid || person?.site?.uuid || '').trim();
+  const currentSiteLabel = String(
+    site?.label ||
+      person?.site?.name ||
+      dataSiteList.find((entry: { uuid: string; name: string }) => entry?.uuid === currentSiteUuid)?.name ||
+      '',
+  ).trim();
 
   /* A location sets the clock for the people at it.
      
@@ -363,56 +382,23 @@ const BasicInformation: FC<any> = ({
       <section className="mcm-fsec">
         <div className="mcm-fsec-h">
           <div className="mcm-fsec-t">Workplace</div>
-          <div className="mcm-fsec-d">
-            {hasApi && personUuid
-              ? 'Which location this person belongs to, and the number people dial to reach them. The location is set when the person is added and cannot be changed here.'
-              : 'Which location this person belongs to. The location and the extension are both set when the person is added and cannot be changed here.'}
-          </div>
+          <div className="mcm-fsec-d">Where they work and how callers reach them.</div>
         </div>
         <div className="mcm-fgrid">
-          <div className="mcm-field">
-            <div className="mcm-field-h">
-              <Label>Location</Label>
-              {/* Read only, and said so, because it was not.
-                  This select was editable and this form has always put the
-                  chosen `site_uuid` into the body it posts to
-                  `/api/user/update`. The server never reads it: `update`
-                  destructures ten keys from the body and `site_uuid` is not
-                  one of them, so the office was dropped and the reply was
-                  still "User details updated successfully". An admin moved
-                  somebody between offices, was told it worked, and nothing
-                  moved.
-
-                  Moving a person is also not one column. Their number and
-                  their desk phone each carry an office of their own
-                  (`did_numbers.site_uuid`, `sip_devices.site_uuid`), and
-                  neither is derived from the person's — so writing only the
-                  person's office would leave somebody in Leeds whose number
-                  and handset are still in London. `src/lib/person-transfer.ts`
-                  is the plan that transfer needs; until the server can carry
-                  it out, offering the control here is a lie.
-                  Evidence and the server patch: docs/LANE-M-PEOPLE-LIFECYCLE-2026-09-20.md */}
-              <span className="mcm-lock">Read only</span>
-            </div>
-            <CustomSelect
-              options={dataSiteList.map((site: { name: string; uuid: string }) => ({
-                label: site?.name,
-                value: site?.uuid,
-              }))}
-              handleChange={() => {
-                /* Deliberately inert. See the note above: the value is
-                   displayed and carried through the save untouched, but it
-                   cannot be changed from here. */
-              }}
-              value={watch('basic.site')}
-              isLoading={isLoading}
-              isDisabled
-            />
-            <span className="mcm-field-note">
-              Set when the person was added. Moving someone to another location is not something
-              this screen can do yet.
-            </span>
-          </div>
+          <LocationField
+            personUuid={String(personUuid || person?.user_uuid || '').trim() || null}
+            personName={[watch('basic.first_name') || person?.first_name, watch('basic.last_name') || person?.last_name]
+              .map((part) => String(part || '').trim())
+              .filter(Boolean)
+              .join(' ')}
+            currentSiteUuid={currentSiteUuid}
+            currentSiteLabel={currentSiteLabel}
+            sites={dataSiteList}
+            isLoading={isLoading}
+            onMoved={(destination) => {
+              setValue('basic.site', { label: destination.name, value: destination.uuid });
+            }}
+          />
           <div className="mcm-field">
             <div className="mcm-field-h">
               <Label htmlFor="person-extension">Extension</Label>
