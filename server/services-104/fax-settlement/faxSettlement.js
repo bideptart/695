@@ -25,6 +25,13 @@
  * given back to its carrier by the nightly job. That job is the one place a
  * fax number leaves Telnyx.
  *
+ * It is given back BY ITS NUMBER, not by an id kept on the row. The id a
+ * number order answers with is the order line's, not the number's: deleting by
+ * it fails, and reading that failure as "already gone" would archive a number
+ * Telnyx still holds and bills for. So the carrier is asked for the number
+ * first (helpers/faxCarrier), and the only thing that means "already released"
+ * is the carrier not listing that number on the account.
+ *
  * The field names are the ones in docs/FAX-V2-CONTRACT.md. Installed as
  * dist/helpers/faxSettlement.js by server/services-104/apply-fax-settlement.sh;
  * tested by fax-settlement/test/.
@@ -146,9 +153,13 @@ exports.storedNumberForms = storedNumberForms;
 /** Which carrier a number row goes back to when its release becomes final.
  *
  *    { carrier: "voice" }                  not a fax number: the existing path
- *    { carrier: "telnyx", carrierId }      a fax number: release it at Telnyx
- *    { carrier: "telnyx", refuse }         a fax number we cannot release - the
- *                                          row must be kept, and `refuse` says why
+ *    { carrier: "telnyx", carrierId }      a fax number: find it at Telnyx by
+ *                                          its number and release it there.
+ *                                          `carrierId` is the id kept on the
+ *                                          row, for the log only - it may be
+ *                                          empty, and it is never trusted
+ *    { carrier: "telnyx", refuse }         a fax number that must be kept, and
+ *                                          `refuse` says why
  *
  * A fax number is never sent down the voice carrier's path: that carrier does
  * not hold it, so the best it can do is fail, and the worst is to let the row
@@ -158,28 +169,55 @@ function carrierReleaseFor(row, mode) {
     if (!isFaxNumber(row)) return { carrier: "voice" };
     const number = text(row.did_number) || "unknown";
     const carrierId = text(row.did_id);
-    if (!carrierId) {
-        return {
-            carrier: "telnyx",
-            refuse: `FAX_NUMBER_RELEASE_REFUSED number=${number} reason=the row has no carrier id (did_id), so it cannot be released at Telnyx from here. Release it in the Telnyx portal, then remove the row.`,
-        };
-    }
     if (text(mode).toLowerCase() === "report") {
         return {
             carrier: "telnyx",
-            refuse: `FAX_NUMBER_RELEASE_REPORT number=${number} carrier_id=${carrierId} reason=FAX_NUMBER_RELEASE_MODE=report, so the number was NOT released at Telnyx and the row is kept.`,
+            refuse: `FAX_NUMBER_RELEASE_REPORT number=${number} carrier_id=${carrierId || "none"} reason=FAX_NUMBER_RELEASE_MODE=report, so the number was NOT released at Telnyx and the row is kept.`,
         };
     }
     return { carrier: "telnyx", carrierId };
 }
 exports.carrierReleaseFor = carrierReleaseFor;
 
+/** The number as the carrier lists it: "+" and its digits. Empty when there
+    are none - which must look nothing up, not everything. */
+function e164(didNumber) {
+    const digits = text(didNumber).replace(/\D/g, "");
+    return digits ? `+${digits}` : "";
+}
+exports.e164 = e164;
+
+/** What the carrier's list of numbers says about ONE number.
+ *
+ *    { listed: true, id, status, connectionId }   it is on the account; `id`
+ *                                                 is the number's own id, the
+ *                                                 one a release is made by
+ *    { listed: false }                            the carrier answered, and
+ *                                                 that number is not on it
+ *
+ * Only an exact match counts: the carrier's filter also matches numbers that
+ * merely contain the digits. An answer that is not a list, or a listed number
+ * with no id, is thrown - "could not be read" must never be taken for "not
+ * there", because not-there is what lets a row be archived. */
+function listedNumber(answer, didNumber) {
+    const wanted = e164(didNumber);
+    const rows = answer && Array.isArray(answer.data) ? answer.data : null;
+    if (!wanted || !rows) throw new Error("the carrier's list of numbers could not be read");
+    const hit = rows.find((row) => row && e164(row.phone_number) === wanted);
+    if (!hit) return { listed: false };
+    const id = text(hit.id);
+    if (!id) throw new Error("the carrier lists the number without an id to release it by");
+    return { listed: true, id, status: text(hit.status) || null, connectionId: text(hit.connection_id) || null };
+}
+exports.listedNumber = listedNumber;
+
 /* The carrier's HTTP status, wherever this version of its library put it. */
 const carrierStatus = (error) => Number((error && ((error.response && error.response.status) || error.statusCode || error.status)) || 0);
 
-/** Telnyx does not have the number at all. That is not a refusal: there is
-    nothing left to give back, and nothing being paid for. Only a 404 counts -
-    a wrong key is 401, a number we may not touch is 403. */
+/** Was the carrier's answer a 404? The nightly job no longer reads a 404 as
+    "already released" - a release made by the wrong id is a 404 too - and
+    asks the carrier for the number instead (listedNumber). Kept because a
+    tree patched before that still calls it until it is patched again. */
 function isCarrierNotFound(error) {
     return carrierStatus(error) === 404;
 }
@@ -187,13 +225,15 @@ exports.isCarrierNotFound = isCarrierNotFound;
 
 /** The line for a fax number Telnyx no longer had when its release came due. */
 function alreadyReleasedLine({ didNumber, carrierId } = {}) {
-    return `FAX_NUMBER_ALREADY_RELEASED number=${text(didNumber) || "unknown"} carrier_id=${text(carrierId) || "unknown"}`
-        + " reason=Telnyx no longer holds this number (404), so there is nothing to give back; the row is archived as released.";
+    return `FAX_NUMBER_ALREADY_RELEASED number=${text(didNumber) || "unknown"} carrier_id=${text(carrierId) || "none"}`
+        + " reason=Telnyx does not list this number on the account, so there is nothing to give back; the row is archived as released.";
 }
 exports.alreadyReleasedLine = alreadyReleasedLine;
 
-/** Telnyx said no (or could not be asked). The row is kept; this is the line. */
-function releaseRefusedLine({ didNumber, carrierId, error } = {}) {
+/** Telnyx said no (or could not be asked). The row is kept; this is the line.
+    `asking` is the lookup that comes before a release: whether Telnyx still
+    holds the number could not be found out. */
+function releaseRefusedLine({ didNumber, carrierId, error, asking } = {}) {
     const raw = error && (
         (error.error && error.error.errors && error.error.errors[0])
         || (error.raw && error.raw.errors && error.raw.errors[0])
@@ -202,6 +242,6 @@ function releaseRefusedLine({ didNumber, carrierId, error } = {}) {
     const status = carrierStatus(error);
     const why = oneLine((raw && (raw.detail || raw.title)) || (error && error.message)) || "unknown";
     return `FAX_NUMBER_RELEASE_REFUSED number=${text(didNumber) || "unknown"} carrier_id=${text(carrierId) || "unknown"}`
-        + `${status ? ` status=${status}` : ""} reason=${why}`;
+        + `${status ? ` status=${status}` : ""} reason=${asking ? "Telnyx could not be asked whether it still holds the number: " : ""}${why}`;
 }
 exports.releaseRefusedLine = releaseRefusedLine;

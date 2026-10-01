@@ -385,9 +385,14 @@ test("30-day release: the company's own number is marked exactly as before, and 
 test("neither release handler can reach Telnyx: the nightly job is the one place a fax number leaves the carrier", () => {
     for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidwwControllerOwn.js"]) {
         const src = fs.readFileSync(at(rel), "utf8");
-        assert.equal(/TelnyxService|require\("telnyx"\)/.test(src), false, rel);
+        assert.equal(/TelnyxService|faxCarrier|require\("telnyx"\)/.test(src), false, rel);
         assert.equal((src.match(/MCM_FAX_RELEASE_V1/g) || []).length, 2, `${rel}: the import and the check`);
     }
     const cron = fs.readFileSync(at("controllers/CronController.js"), "utf8");
-    assert.equal((cron.match(/TelnyxService_1\.TelnyxService\.releaseFaxDidNumber\(/g) || []).length, 1);
+    /* ... and there it is found by its number and released by the id the
+       carrier answers with - never by the id kept on the row. */
+    assert.equal((cron.match(/TelnyxService_1\.TelnyxService\.releaseFaxDidNumber\(/g) || []).length, 0, "the release by a stored id is gone");
+    assert.equal((cron.match(/faxCarrier\.findNumber\(didNumber, did\.company_uuid\)/g) || []).length, 1);
+    assert.equal((cron.match(/faxCarrier\.deleteNumber\(held\.id, did\.company_uuid\)/g) || []).length, 1);
+    assert.equal(/isCarrierNotFound/.test(cron), false, "a 404 from a release no longer means released");
 });

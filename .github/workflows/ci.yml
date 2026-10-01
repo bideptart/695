@@ -133,9 +133,12 @@ jobs:
       # The rules the backend patches install, which need no database: who may
       # buy a fax number and what, how a fax moves, is refunded and is threaded,
       # what a fax ends up costing and which carrier a fax number goes back to,
-      # and what the request log may not hold. The tests that need the services
-      # themselves run inside the install scripts, on the server, before
-      # anything is changed.
+      # what the request log may not hold, and how fax is sold as a licence -
+      # what a licence is after a plan's override, licences held against lines
+      # in use, the pages a line includes, what a first purchase costs against
+      # a renewal, and what the two licence scripts would write. The tests that
+      # need the services themselves run inside the install scripts, on the
+      # server, before anything is changed.
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -144,6 +147,8 @@ jobs:
           node --test server/services-104/fax-purchase-rules/test/rules.test.cjs
           node --test server/services-104/fax-settlement/test/settlement.test.cjs
           node --test server/services-104/fax-settlement/test/redaction.test.cjs
+          node --test server/services-104/fax-licence/test/licence.test.cjs
+          node --test server/services-104/fax-licence/test/scripts.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
 
       # main stays undeployable until the owner lifts the freeze. This does not
