@@ -145,11 +145,16 @@ new `idempotency_key`.
 ## 6. Giving up a fax number
 
 Releasing a fax number in the portal has to give it back to the carrier, or the
-company stops paying us and we keep paying the carrier. default-api has
-`TelnyxService.releaseFaxDidNumber(did_id, company_uuid)`; the row keeps the
-carrier's id in `did_numbers.did_id`. Whether the existing release path calls it
-for a fax number is to be found out, and fixed if it does not. If the carrier
-refuses, the number stays ours and the person is told.
+company stops paying us and we keep paying the carrier.
+
+As built: Release takes the number off the account at once and keeps it for 30
+days, restorable from the Released tab; the nightly job then gives it back to
+Telnyx. The number is found at the carrier BY ITS NUMBER and released by the id
+that lookup answers with - the id stored on the row at purchase turned out to be
+the order line's, not the number's. "The carrier does not list it" is the only
+answer that counts as already released; an error or a refusal keeps the row and
+is logged (`FAX_NUMBER_RELEASE_REFUSED`). Both release handlers first check the
+number is on the caller's own account.
 
 ## 7. Nothing secret in the request log
 
