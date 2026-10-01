@@ -1,10 +1,12 @@
 import { randomUUID } from "crypto";
 import { HttpException } from "@/exceptions/HttpException";
 import {
-    BillingAction, carrierPages, checkMediaUrl, claimVerdict, clearsUnread, digitsOf, historyFilter,
-    isFinalStatus, isIdempotencyKey, publicApiOrigins, settlementFor, shouldAdvance, statusFromEvent,
-    threadIdFor, toE164, unreadOf,
+    allowanceKey, allowanceSplit, BillingAction, carrierPages, checkAllowanceRequest, checkMediaUrl, checkUsageRequest,
+    claimVerdict, clearsUnread, digitsOf, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey, periodOf,
+    publicApiOrigins, sendAllowance, settlementFor, shouldAdvance, statusFromEvent, threadIdFor, toE164, unreadOf,
+    usageAnswer, usagePipeline,
 } from "@/helpers/fax";
+import { FaxAllowanceModel } from "@/models/FaxAllowanceModel";
 import { FaxMessageModel } from "@/models/FaxMessageModel";
 import { FaxSendClaimModel, sendClaimId } from "@/models/FaxSendClaimModel";
 import { FaxThreadModel } from "@/models/FaxThreadModel";
@@ -177,6 +179,10 @@ export class FaxRepository {
         if (key !== undefined && !isIdempotencyKey(key)) {
             throw new HttpException(422, "The idempotency key must be 16 to 64 letters, digits, hyphens or underscores");
         }
+        const allowance = sendAllowance(body, new Date());
+        if (allowance.ok === false) {
+            throw new HttpException(422, allowance.reason);
+        }
 
         await this.assertOwnFaxLine(user, from);
 
@@ -232,9 +238,17 @@ export class FaxRepository {
             storedMediaUrl: String(body.mediaUrl).trim(),
             faxRate: Number(body?.fax_rate) || 0,
             faxCost: Number(body?.usage_deducted_amount ?? body?.fax_cost) || 0,
+            /* False for a fax wholly inside the line's allowance: no money was
+               taken. It is recorded like any other, and settled like any
+               other - that is when its allowance pages can be given back. */
             usageChargeDeducted: Boolean(body?.usage_charge_deducted),
             usageCreditsDeducted: Number(body?.usage_credits_deducted) || 0,
             usageWalletDeducted: Number(body?.usage_wallet_deducted) || 0,
+            /* default-api claimed these before it called us, and gives the
+               claim back itself if this call fails. From here on they are the
+               fax's, and the settlement's to give back. */
+            allowancePages: allowance.pages,
+            allowancePeriod: allowance.period,
             remoteUserUuid: body?.receiver_uuid || null,
             remoteCompanyId: body?.receiver_companyId || null,
             remoteName: body?.receiver_full_name || null,
@@ -429,22 +443,37 @@ export class FaxRepository {
             { upsert: true, new: true },
         ).lean();
 
-        /* Settle the charge. Whoever flips usageWebhookFulfilled from false to
-           true owns the settlement; a second or concurrent event finds nothing
-           to flip and neither refunds nor charges. What the settlement is worth
-           is then worked out from the record as it was BEFORE the flip, which
-           refuses a record that was already settled - the same rule a second
-           time, on purpose: either one alone stops money moving twice. */
+        /* Settle the fax: its charge, and the pages it took from the line's
+           allowance. Whoever flips usageWebhookFulfilled from false to true
+           owns the settlement - all of it; a second or concurrent event finds
+           nothing to flip and neither refunds, charges nor gives a page back.
+           What the settlement is worth is then worked out from the record as
+           it was BEFORE the flip, which refuses a record that was already
+           settled - the same rule a second time, on purpose: either one alone
+           stops money or pages moving twice.
+
+           A fax is there to be settled if money was taken for it or pages
+           were: one wholly inside the allowance was never charged, and still
+           has pages to give back if it fails. */
         let billing: BillingAction = { action: "none" };
         if (advance && isFinalStatus(status) && updated?.direction === "outbound") {
             const claimed: any = await FaxMessageModel.findOneAndUpdate(
-                { faxId, usageChargeDeducted: true, usageWebhookFulfilled: { $ne: true } },
+                {
+                    faxId, usageWebhookFulfilled: { $ne: true },
+                    $or: [{ usageChargeDeducted: true }, { allowancePages: { $gt: 0 } }],
+                },
                 { $set: { usageWebhookFulfilled: true, usageRefunded: status === "failed" } },
                 { new: false },
             ).lean();
             if (claimed) {
                 const settlement = settlementFor(claimed, status);
                 billing = settlement.billing;
+                /* The pages go back here, not through default-api: this service
+                   keeps the count, and the settlement that decides how many is
+                   already ours alone. */
+                const returned = settlement.allowanceReturn > 0
+                    ? await this.returnAllowance(claimed, settlement.allowanceReturn)
+                    : 0;
                 if (settlement.settledPages !== null) {
                     /* For the customer to read. The settlement is already ours,
                        so failing to note it down must not lose the answer:
@@ -452,7 +481,12 @@ export class FaxRepository {
                     try {
                         await FaxMessageModel.updateOne(
                             { faxId },
-                            { $set: { settledPages: settlement.settledPages, settledCost: settlement.settledCost } },
+                            {
+                                $set: {
+                                    settledPages: settlement.settledPages, settledCost: settlement.settledCost,
+                                    settledChargedPages: settlement.settledChargedPages, allowanceReturned: returned,
+                                },
+                            },
                         );
                     } catch (error: any) {
                         console.error(`FaxRepository ~ handleWebhook: what fax ${faxId} settled at could not be recorded:`, error?.message);
@@ -485,5 +519,159 @@ export class FaxRepository {
             fax: updated ? { faxId: updated.faxId, faxMessageId: updated.faxMessageId, status: updated.status, direction: updated.direction } : null,
             billing,
         };
+    }
+
+    /* --- the page allowance ------------------------------------------------ */
+
+    /* These three calls are scoped to the caller's company and to nothing
+       narrower, and do not look the line up in the numbers table at all.
+
+       Not "assigned to this person", as the list calls check: default-api has
+       checked that before it claims (and `fax/send`, which follows every
+       claim, checks it again), a give-back must work for a line that has been
+       given to somebody else since - or when there is no person, only an
+       event - and the usage of every line is what an administrator asks for.
+
+       Not even "this company's line": the company's id is the front of every
+       count's `_id`, so a caller cannot reach another company's pages whatever
+       number it names; naming a number that is not its own makes a count
+       nothing will ever read. And a give-back that waited on the numbers
+       table would be lost whenever that table could not be read. */
+
+    /**
+     * Takes pages from a line's allowance for the month, as many as there are.
+     *
+     * One update, on one document, with the rule inside it: the new count is
+     * the old count plus the pages asked for, but not past `included`. MongoDB
+     * applies an update to a document all at once, so claims arriving together
+     * are applied one after another to the count each of them finds - they can
+     * never hand out more than `included` between them. We are given the
+     * document as it was before, and work out from that what this claim got.
+     */
+    public static async claimAllowance(body: any, user: IUser): Promise<object> {
+        const asked = checkAllowanceRequest(body, "claim", new Date());
+        if (asked.ok === false) throw new HttpException(422, asked.reason);
+        const companyId = String(user?.companyUuid ?? "");
+        const { line, pages, included, period } = asked;
+        const id = allowanceKey(companyId, line, period);
+
+        if (included === 0) {
+            /* No allowance: every page is charged, and nothing is counted. */
+            const standing: any = await FaxAllowanceModel.findById(id).lean();
+            return { ...allowanceSplit(pages, 0, Number(standing?.used) || 0), period };
+        }
+
+        const used = { $max: [{ $ifNull: ["$used", 0] }, 0] };
+        /* A second round only when two first claims of a month both try to
+           create the document: one of them is told it already exists. */
+        for (let round = 1; round <= 3; round += 1) {
+            try {
+                const before: any = await FaxAllowanceModel.collection.findOneAndUpdate(
+                    { _id: id as any },
+                    [{
+                        $set: {
+                            /* $literal: in an update like this one a string
+                               that began with "$" would be read as the name
+                               of a field, and the company's id is whatever
+                               the caller's header said. */
+                            companyId: { $literal: companyId }, line: { $literal: line }, period: { $literal: period },
+                            /* $max: a line already past `included` - the
+                               allowance was lowered this month - keeps its
+                               count; a claim never lowers one. */
+                            used: { $max: [used, { $min: [included, { $add: [used, pages] }] }] },
+                            updatedAt: "$$NOW",
+                        },
+                    }],
+                    { upsert: true, returnDocument: "before" },
+                );
+                return { ...allowanceSplit(pages, included, Number(before?.used) || 0), period };
+            } catch (error: any) {
+                if (error?.code !== 11000 || round === 3) {
+                    /* Without the count nothing is known to be free. default-api
+                       refuses the send; nothing has been charged yet. */
+                    console.error(`FaxRepository ~ claimAllowance: ${id} could not be claimed from:`, error?.message);
+                    throw new HttpException(503, "The fax allowance could not be checked just now. Please try again.");
+                }
+            }
+        }
+        throw new HttpException(503, "The fax allowance could not be checked just now. Please try again.");
+    }
+
+    /** Gives pages back to a line's count for a month. Never below 0, and never creates a count. */
+    private static async giveBack(companyId: string, line: string, period: string, pages: number): Promise<number> {
+        const after: any = await FaxAllowanceModel.collection.findOneAndUpdate(
+            { _id: allowanceKey(companyId, line, period) as any },
+            [{ $set: { used: { $max: [{ $subtract: [{ $ifNull: ["$used", 0] }, pages] }, 0] }, updatedAt: "$$NOW" } }],
+            { returnDocument: "after" },
+        );
+        return Number(after?.used) || 0;
+    }
+
+    /**
+     * default-api gives back a claim whose fax did not go: the charge failed,
+     * or `fax/send` did. (A fax that went and then failed is given back by the
+     * settlement, not through here.)
+     */
+    public static async releaseAllowance(body: any, user: IUser): Promise<object> {
+        const asked = checkAllowanceRequest(body, "release", new Date());
+        if (asked.ok === false) throw new HttpException(422, asked.reason);
+        try {
+            const used = await this.giveBack(String(user?.companyUuid ?? ""), asked.line, asked.period, asked.pages);
+            return { used, period: asked.period };
+        } catch (error: any) {
+            /* Said plainly, so that default-api can tell "try again" from a
+               request that was wrong. Trying again is its decision: this may
+               have been applied. */
+            console.error(`FaxRepository ~ releaseAllowance: ${asked.pages} page(s) could not be given back to ${asked.line} for ${asked.period}:`, error?.message);
+            throw new HttpException(503, "The fax allowance could not be changed just now. Please try again.");
+        }
+    }
+
+    /**
+     * The settlement's give-back, for a fax that has just been settled by this
+     * request and no other. Answers how many pages went back.
+     *
+     * It does not throw: the settlement is already claimed and its money answer
+     * is still to be delivered. And it is tried once: an update that failed on
+     * the way back may have been applied, and trying again could then give the
+     * pages back twice. Pages lost that way are written to the log, by name,
+     * for somebody to put right - the customer is short of free pages, never
+     * given ones that were used.
+     */
+    private static async returnAllowance(fax: any, pages: number): Promise<number> {
+        const line = digitsOf(fax?.localNumber || fax?.from);
+        let period = String(fax?.allowancePeriod ?? "");
+        try {
+            /* A send always stores the month with the pages. If a record has
+               lost it, the month the fax was sent in is the one it was claimed
+               in, short of a send on the stroke of midnight. */
+            if (!isAllowancePeriod(period)) period = periodOf(fax?.createdAt ?? new Date());
+            await this.giveBack(String(fax?.companyId ?? ""), line, period, pages);
+            return pages;
+        } catch (error: any) {
+            console.error(
+                `FAX_ALLOWANCE_NOT_RETURNED company=${fax?.companyId} line=${line} period=${period} pages=${pages} fax=${fax?.faxId}:`,
+                error?.message,
+            );
+            return 0;
+        }
+    }
+
+    /**
+     * What each of these lines used in a month - for the caller's company
+     * only. Which lines a person may ask about is default-api's to decide:
+     * somebody who looks after the account asks about all of them.
+     */
+    public static async usage(body: any, user: IUser): Promise<object> {
+        const asked = checkUsageRequest(body, new Date());
+        if (asked.ok === false) throw new HttpException(422, asked.reason);
+        const companyId = String(user?.companyUuid ?? "");
+        const lines = [...new Set(asked.lines.map((line) => line.digits))];
+        if (lines.length === 0) return { period: asked.period, lines: [] };
+
+        const rows = await FaxMessageModel.aggregate(
+            usagePipeline(companyId, lines, asked.period, FaxAllowanceModel.collection.name) as any[],
+        );
+        return { period: asked.period, lines: usageAnswer(companyId, asked.period, asked.lines, rows) };
     }
 }

@@ -28,11 +28,23 @@ const faxMessageSchema = new Schema(
            differ: the first comes from the sender's browser. */
         pageCount: { type: Number, default: 0 },
         carrierPageCount: { type: Number, default: null },
-        /* What the customer ended up paying for, once the fax has finished and
-           the two counts above have been reconciled. null until then, and for
-           a fax nobody was charged for. */
+        /* How many pages went in the end and what the customer paid for them,
+           once the fax has finished and the two counts above have been
+           reconciled. null until then, and for a fax that was neither charged
+           nor counted against the line's allowance. The cost is money only: a
+           fax wholly inside the allowance settles at its pages and a cost of 0. */
         settledPages: { type: Number, default: null },
         settledCost: { type: Number, default: null },
+        /* Of settledPages, the ones money was taken for. */
+        settledChargedPages: { type: Number, default: null },
+
+        /* How many of pageCount default-api claimed from the line's monthly
+           allowance - they were not charged for - and the month (`YYYY-MM`,
+           UTC) it claimed them in. Settlement gives pages back to that month. */
+        allowancePages: { type: Number, default: 0 },
+        allowancePeriod: { type: String, default: null },
+        /* Allowance pages given back when the fax was settled. */
+        allowanceReturned: { type: Number, default: 0 },
 
         fileName: { type: String, default: null },
         mediaUrl: { type: String, default: null },
@@ -43,9 +55,10 @@ const faxMessageSchema = new Schema(
         faxRate: { type: Number, default: null },
         faxCost: { type: Number, default: null },
         usageChargeDeducted: { type: Boolean, default: false },
-        /* True once the charge is settled - kept, returned in full or in part,
-           or added to. Claimed atomically, so a repeated or concurrent final
-           webhook can refund or charge at most once. */
+        /* True once the fax is settled - its charge kept, returned in full or
+           in part, or added to, and its allowance pages kept or given back.
+           Claimed atomically, so a repeated or concurrent final webhook can
+           refund, charge or give pages back at most once. */
         usageWebhookFulfilled: { type: Boolean, default: false },
         usageCreditsDeducted: { type: Number, default: 0 },
         usageWalletDeducted: { type: Number, default: 0 },
@@ -71,5 +84,7 @@ const faxMessageSchema = new Schema(
 
 faxMessageSchema.index({ faxId: 1 }, { unique: true });
 faxMessageSchema.index({ companyId: 1, faxMessageId: 1, createdAt: -1 });
+/* For a line's usage in a month. Only speed depends on it. */
+faxMessageSchema.index({ companyId: 1, localNumber: 1, createdAt: -1 });
 
 export const FaxMessageModel = model("fax_message", faxMessageSchema);
