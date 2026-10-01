@@ -104,6 +104,17 @@ stub("controllers/BaseController.js", asDefault(class BaseController {
     sendError(res, message, data = null, statusCode = 422) { return res.status(statusCode).json({ success: false, message }); }
 }));
 stub("utils/paginate.js", { paginate: async () => ({}) });
+/* A tree that also carries the fax licence patch (MCM_FAX_LICENCE_V1,
+   apply-fax-licence.sh) asks, on every send, what the company's licence
+   includes. Here it includes nothing and limits nothing, which is the send
+   these tests were written for; that patch has its own tests in
+   ../../fax-licence/test/. */
+const LICENSED = require("node:fs").existsSync(at("helpers/faxLicenceStore.js"));
+if (LICENSED) {
+    stub("helpers/faxLicenceStore.js", {
+        configForCompany: async () => ({ on_sale: false, reason: null, price: null, setup_fee: null, included_pages: null, max_pages_per_fax: null, max_lines: null }),
+    });
+}
 
 const FaxController = require(at("controllers/FaxController.js")).default;
 const fax = new FaxController();
@@ -328,11 +339,21 @@ test("buying is behind the buying permissions; using a line is behind sign-in an
     assert.deepEqual(routes["POST /did/country/list"], ["auth", BUY, "validate", "handler"]);
     assert.deepEqual(routes["POST /available-did-numbers"], ["auth", BUY, "validate", "handler"]);
     assert.deepEqual(routes["POST /reserve-did-number"], ["auth", BUY, ASSIGN, "validate", "handler"]);
-    assert.deepEqual(routes["POST /buy-did-numbers"], ["auth", BUY, ASSIGN, "validate", "handler"]);
+    /* With the fax licence patch on the tree the purchase is retired: the same
+       guards stand in front of it, its validator is gone (it answers 409
+       whatever it is sent), and four routes have joined - each decided, and
+       tested, in ../../fax-licence/test/patched-dist.test.cjs. */
+    assert.deepEqual(routes["POST /buy-did-numbers"], LICENSED ? ["auth", BUY, ASSIGN, "handler"] : ["auth", BUY, ASSIGN, "validate", "handler"]);
     /* The carrier has no session; its routes stay behind the signature check. */
     assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "handler"]);
     assert.deepEqual(routes["POST /webhook/failover"], ["signature", "handler"]);
-    assert.equal(Object.keys(routes).length, 10, "a route was added without deciding who may call it");
+    if (LICENSED) {
+        assert.deepEqual(routes["POST /licence"], ["auth", "handler"]);
+        assert.deepEqual(routes["POST /usage"], ["auth", "handler"]);
+        assert.deepEqual(routes["POST /assign-line"], ["auth", BUY, ASSIGN, "handler"]);
+        assert.deepEqual(routes["POST /reassign-line"], ["auth", BUY, ASSIGN, "handler"]);
+    }
+    assert.equal(Object.keys(routes).length, LICENSED ? 14 : 10, "a route was added without deciding who may call it");
 });
 
 test("FAX_PERMISSION_MODE=report turns the fax guards, and only those, into log lines", () => {

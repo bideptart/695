@@ -131,6 +131,17 @@ stub("controllers/BaseController.js", asDefault(class BaseController {
 }));
 stub("utils/paginate.js", { paginate: async () => ({}) });
 
+/* A tree that also carries the fax licence patch (MCM_FAX_LICENCE_V1,
+   apply-fax-licence.sh) asks, on every send, what the company's licence
+   includes. Here it includes nothing and limits nothing - no allowance, no
+   page limit - which is the send these tests were written for. The licence
+   rules have their own tests in ../../fax-licence/test/. */
+if (fs.existsSync(at("helpers/faxLicenceStore.js"))) {
+    stub("helpers/faxLicenceStore.js", {
+        configForCompany: async () => ({ on_sale: false, reason: null, price: null, setup_fee: null, included_pages: null, max_pages_per_fax: null, max_lines: null }),
+    });
+}
+
 /* default-api's own billing arithmetic, with its two entry points recorded. */
 const Billing = require(at("helpers/CompanyUsageBillingHelper.js")).default;
 const realReserve = Billing.reserve.bind(Billing);
