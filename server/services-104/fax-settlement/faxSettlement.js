@@ -17,7 +17,13 @@
  *
  * And one thing about the number itself: a fax number is held at Telnyx, every
  * other number at the voice carrier. The nightly job that finally gives a
- * released number back asked the voice carrier for all of them.
+ * released number back asked the voice carrier for all of them - and so did
+ * the Release button, for any number at all, without asking whose it was.
+ *
+ * A released fax number is treated like every other released number: it is
+ * taken out of service at once, can be brought back for 30 days, and is then
+ * given back to its carrier by the nightly job. That job is the one place a
+ * fax number leaves Telnyx.
  *
  * The field names are the ones in docs/FAX-V2-CONTRACT.md. Installed as
  * dist/helpers/faxSettlement.js by server/services-104/apply-fax-settlement.sh;
@@ -114,6 +120,29 @@ exports.shortfallLine = shortfallLine;
 
 const truthyFlag = (value) => value === true || value === 1 || value === "1" || text(value).toLowerCase() === "true";
 
+/** Is this number row a fax number? The flag arrives as a boolean from the
+    model and as 1/0 from a plain query. */
+function isFaxNumber(row) {
+    return Boolean(row) && truthyFlag(row.is_fax_enabled);
+}
+exports.isFaxNumber = isFaxNumber;
+
+/* What the release routes answer. The first is said for a number that is some
+   other company's exactly as for one that does not exist, so the route cannot
+   be used to find out which numbers are in use. The second is the sentence the
+   portal shows; it is the one the 30-day release has always answered with. */
+exports.NUMBER_NOT_ON_ACCOUNT = "That number is not on this account.";
+exports.FAX_NUMBER_RELEASED = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+
+/** The two ways one number is stored in did_numbers: with a leading "+" (fax
+    numbers, and most others) and as bare digits. Empty when there are no
+    digits to look for - which must find nothing, not everything. */
+function storedNumberForms(didNumber) {
+    const digits = text(didNumber).replace(/\D/g, "");
+    return digits ? [digits, `+${digits}`] : [];
+}
+exports.storedNumberForms = storedNumberForms;
+
 /** Which carrier a number row goes back to when its release becomes final.
  *
  *    { carrier: "voice" }                  not a fax number: the existing path
@@ -126,7 +155,7 @@ const truthyFlag = (value) => value === true || value === 1 || value === "1" || 
  * be deleted while Telnyx goes on billing for the number.
  */
 function carrierReleaseFor(row, mode) {
-    if (!row || !truthyFlag(row.is_fax_enabled)) return { carrier: "voice" };
+    if (!isFaxNumber(row)) return { carrier: "voice" };
     const number = text(row.did_number) || "unknown";
     const carrierId = text(row.did_id);
     if (!carrierId) {
@@ -145,13 +174,32 @@ function carrierReleaseFor(row, mode) {
 }
 exports.carrierReleaseFor = carrierReleaseFor;
 
+/* The carrier's HTTP status, wherever this version of its library put it. */
+const carrierStatus = (error) => Number((error && ((error.response && error.response.status) || error.statusCode || error.status)) || 0);
+
+/** Telnyx does not have the number at all. That is not a refusal: there is
+    nothing left to give back, and nothing being paid for. Only a 404 counts -
+    a wrong key is 401, a number we may not touch is 403. */
+function isCarrierNotFound(error) {
+    return carrierStatus(error) === 404;
+}
+exports.isCarrierNotFound = isCarrierNotFound;
+
+/** The line for a fax number Telnyx no longer had when its release came due. */
+function alreadyReleasedLine({ didNumber, carrierId } = {}) {
+    return `FAX_NUMBER_ALREADY_RELEASED number=${text(didNumber) || "unknown"} carrier_id=${text(carrierId) || "unknown"}`
+        + " reason=Telnyx no longer holds this number (404), so there is nothing to give back; the row is archived as released.";
+}
+exports.alreadyReleasedLine = alreadyReleasedLine;
+
 /** Telnyx said no (or could not be asked). The row is kept; this is the line. */
 function releaseRefusedLine({ didNumber, carrierId, error } = {}) {
     const raw = error && (
-        (error.raw && error.raw.errors && error.raw.errors[0])
+        (error.error && error.error.errors && error.error.errors[0])
+        || (error.raw && error.raw.errors && error.raw.errors[0])
         || (error.rawErrors && error.rawErrors[0])
         || (error.errors && error.errors[0]));
-    const status = Number((error && ((error.response && error.response.status) || error.statusCode || error.status)) || 0);
+    const status = carrierStatus(error);
     const why = oneLine((raw && (raw.detail || raw.title)) || (error && error.message)) || "unknown";
     return `FAX_NUMBER_RELEASE_REFUSED number=${text(didNumber) || "unknown"} carrier_id=${text(carrierId) || "unknown"}`
         + `${status ? ` status=${status}` : ""} reason=${why}`;

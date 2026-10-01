@@ -14,12 +14,24 @@ A file that already carries the marker is left alone.
 
 It sits on top of the fax purchase rules (MCM_FAX_PURCHASE_RULES_V1/V2) but
 shares no anchor with them, so the two can be applied in either order.
+
+Two markers, so that a tree carrying only the first part is brought up to date
+rather than left alone or patched twice:
+
+    MCM_FAX_SETTLEMENT_V1   the charge follows what the carrier did; the nightly
+                            job gives a fax number back to Telnyx; the request
+                            log is redacted
+    MCM_FAX_RELEASE_V1      the Release routes ask whose number it is; Release
+                            on a fax number starts the 30 days instead of going
+                            to the voice carrier; the nightly job takes Telnyx's
+                            "not found" as already released
 """
 import os
 import shutil
 import sys
 
 MARKER = "MCM_FAX_SETTLEMENT_V1"
+MARKER_RELEASE = "MCM_FAX_RELEASE_V1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -209,10 +221,97 @@ const faxSettlement = require("../helpers/faxSettlement");
     return src
 
 
+def cron_already_released(src):
+    """On top of cron_controller: its last catch is the anchor."""
+    return edit(src, '''            catch (carrierError) {
+                throw refused(carrierError);
+            }
+''', '''            catch (carrierError) {
+                /*MCM_FAX_RELEASE_V1*/
+                /* Telnyx does not have the number: it was given back already
+                   (a purchase that fails part-way releases its number there
+                   and then). Nothing is being paid for, so the row is
+                   archived as released like any other, instead of failing
+                   every night for ever. Anything else Telnyx says is still
+                   a refusal and still keeps the row. */
+                if (!faxSettlement.isCarrierNotFound(carrierError)) {
+                    throw refused(carrierError);
+                }
+                console.log(`CRON:- cleanupDeletedDIDNumbersCron ${faxSettlement.alreadyReleasedLine({ didNumber, carrierId: faxRelease.carrierId })}`);
+            }
+''', 'cron: Telnyx said no')
+
+
+# --- controllers/DID/DidwwController.js and DidwwControllerOwn.js -------------
+
+RELEASE_IMPORT = '''/*MCM_FAX_RELEASE_V1*/
+const faxSettlement = require("../../helpers/faxSettlement");
+'''
+
+# Shared by both handlers: whose number is it?
+OWNED_NUMBER = '''                const releaseCompany = String((req.auth && req.auth.company_uuid) || "").trim();
+                const releaseForms = faxSettlement.storedNumberForms(did_number);
+                const ownedNumber = releaseCompany && releaseForms.length
+                    ? yield DIDNumber_1.default.findOne({
+                        where: { company_uuid: releaseCompany, did_number: releaseForms, deleted_at: null },
+                        attributes: ["uuid", "did_number", "is_fax_enabled"],
+                    })
+                    : null;
+                if (!ownedNumber) {
+                    return _super.sendError.call(this, res, faxSettlement.NUMBER_NOT_ON_ACCOUNT, null, 404);
+                }
+'''
+
+
+def release_handler(src):
+    """DELETE /api/did/delete-did/:did_number - the one the portal calls."""
+    src = after(src, 'const inputSecurity_1 = require("../../utils/inputSecurity");\n', RELEASE_IMPORT, 'release imports')
+    return edit(src, '''                did_number = did_number.replace(/\\D/g, "");
+                const fetchedId = yield (0, didHelper_1.findDidNumber)(did_number);
+''', '''                did_number = did_number.replace(/\\D/g, "");
+                /*MCM_FAX_RELEASE_V1*/
+                /* Whose number is it? Nothing here asked: anybody signed in
+                   could have any company's number terminated at the carrier
+                   by naming it. It is looked up on the caller's own account
+                   first, in both forms a number is stored in, and a number
+                   that is not theirs is answered like one that does not
+                   exist - before any carrier is called. */
+''' + OWNED_NUMBER + '''                /* A fax number is not at the voice carrier, so asking it could
+                   only fail. It gets what every released number gets: out of
+                   service now - assignment, routing and caller ID cleared, as
+                   the 30-day release in DidwwControllerOwn does - restorable
+                   from Numbers > Released for 30 days, and given back to
+                   Telnyx by the nightly job after that. No carrier is called
+                   here. Only this one row, on this one account. */
+                if (faxSettlement.isFaxNumber(ownedNumber)) {
+                    yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
+                    yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
+                    return _super.sendSuccess.call(this, res, faxSettlement.FAX_NUMBER_RELEASED);
+                }
+                const fetchedId = yield (0, didHelper_1.findDidNumber)(did_number);
+''', 'release: before the carrier is asked')
+
+
+def cooling_off_handler(src):
+    """DELETE /api/didw/delete-did/:did_number - the 30-day release. Only the
+    question of whose number it is is added."""
+    src = after(src, 'const inputSecurity_1 = require("../../utils/inputSecurity");\n', RELEASE_IMPORT, 'cooling-off imports')
+    return after(src, '''                did_number = did_number.replace(/\\D/g, "");
+''', '''                /*MCM_FAX_RELEASE_V1*/
+                /* Whose number is it? This marked any company's number as
+                   released for anybody signed in who named it. It is looked
+                   up on the caller's own account first; nothing else here
+                   has changed. */
+''' + OWNED_NUMBER, 'cooling-off: before the row is marked')
+
+
+# (file, [(the marker that means "this part is done", the edit)]) - in order.
 FILES = [
-    ("controllers/FaxController.js", fax_controller),
-    ("middlewares/Logger.js", request_logger),
-    ("controllers/CronController.js", cron_controller),
+    ("controllers/FaxController.js", [(MARKER, fax_controller)]),
+    ("middlewares/Logger.js", [(MARKER, request_logger)]),
+    ("controllers/CronController.js", [(MARKER, cron_controller), (MARKER_RELEASE, cron_already_released)]),
+    ("controllers/DID/DidwwController.js", [(MARKER_RELEASE, release_handler)]),
+    ("controllers/DID/DidwwControllerOwn.js", [(MARKER_RELEASE, cooling_off_handler)]),
 ]
 # (file in this folder, where it is installed)
 HELPERS = [
@@ -234,15 +333,18 @@ def main():
     planned = []
     rel = ""
     try:
-        for rel, patch in FILES:
+        for rel, parts in FILES:
             path = os.path.join(dist, rel)
             if not os.path.isfile(path):
                 raise Stop("the file is not there")
-            src = open(path).read()
-            if MARKER in src:
+            was = src = open(path).read()
+            for marker, patch in parts:
+                if marker not in src:
+                    src = patch(src)
+            if src == was:
                 print("   already patched: %s" % rel)
                 continue
-            planned.append((path, rel, patch(src)))
+            planned.append((path, rel, src))
     except Stop as stop:
         sys.stderr.write("STOPPING: %s (%s). The file has changed; re-cut the patch. Nothing was written.\n" % (stop, rel))
         return 3

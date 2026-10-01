@@ -19,7 +19,11 @@
 #                           back asked the voice carrier for every number. A fax
 #                           number is held at Telnyx: it was never given back
 #                           there, so it would be paid for after the customer
-#                           had stopped paying us
+#                           had stopped paying us. And Release itself asked the
+#                           voice carrier first, so on a fax number it failed
+#   whose number it is      neither release route asked. Anybody signed in could
+#                           have any company's number terminated at the carrier,
+#                           or marked released, by naming it
 #   the request log         logs/requests-<date>.log held Stripe's client secret
 #                           for every fax number purchase (in a field called
 #                           payment_intent), every sign-in code (otp), and would
@@ -39,7 +43,20 @@
 #                                   If Telnyx refuses, or there is no id or no
 #                                   key, the row is KEPT and the reason logged
 #                                   (FAX_NUMBER_RELEASE_REFUSED); it is tried
-#                                   again the next night
+#                                   again the next night. If Telnyx no longer
+#                                   has the number (404) it is archived as
+#                                   released (FAX_NUMBER_ALREADY_RELEASED)
+#   controllers/DID/DidwwController.js
+#                                   DELETE /api/did/delete-did, the portal's
+#                                   Release: the number is looked up on the
+#                                   caller's own account before any carrier is
+#                                   called (404 otherwise). A fax number is then
+#                                   taken out of service and kept for 30 days,
+#                                   like any released number, with no carrier
+#                                   call; any other number goes on as before
+#   controllers/DID/DidwwControllerOwn.js
+#                                   DELETE /api/didw/delete-did: the same lookup,
+#                                   nothing else
 #   middlewares/Logger.js           the text written to the log file is passed
 #                                   through helpers/requestLogRedaction first.
 #                                   The request and the response are not touched
@@ -57,15 +74,18 @@
 # A PART refund (fewer pages than charged) needed nothing: the webhook already
 # gives back the two amounts the SMS service states. The tests here pin that.
 #
-# WHAT THIS DOES NOT CHANGE: what happens at the moment somebody presses
-# Release. The portal calls DELETE /api/did/delete-did/<number>, which on this
-# tree is DidwwController.deleteDIDNumber: it looks the number up at the voice
-# carrier and terminates it there before it marks the row. A fax number is not
-# at that carrier, so the request fails and the row is left as it was. Whether
-# Release on a fax number should (a) start the same 30 days as any other number
-# and let the nightly job give it back, or (b) give it back to Telnyx there and
-# then and tell the person if Telnyx refuses, has not been decided. This patch
-# makes the nightly job right in either case and leaves the button alone.
+# THE NIGHTLY JOB IS THE ONE PLACE A FAX NUMBER LEAVES THE CARRIER. Release on a
+# fax number answers at once - "Number released. It is kept for 30 days in case
+# you need it back, then given back to the carrier." - and the number shows
+# under Numbers > Released with Undo, like any other. Telnyx is asked 30 days
+# later, at night. If it refuses then, nobody is at a screen to be told: the
+# refusal is a FAX_NUMBER_RELEASE_REFUSED line in default-api's error log every
+# night until somebody deals with it, and the number stays ours meanwhile.
+#
+# WHAT THIS DOES NOT CHANGE: what Release does to a number that is not a fax
+# number, once it is known to be the caller's own. On this tree that is still
+# an immediate termination at the voice carrier followed by an update that
+# matches the number without its "+"; both are as they were.
 #
 # FAX_NUMBER_RELEASE_MODE=report in default-api's .env (and a restart) stops the
 # nightly job releasing fax numbers at Telnyx: it logs FAX_NUMBER_RELEASE_REPORT
@@ -95,7 +115,7 @@ LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 STAMP=$(date +%Y%m%d-%H%M%S)
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-PATCHED_FILES="controllers/FaxController.js middlewares/Logger.js controllers/CronController.js"
+PATCHED_FILES="controllers/FaxController.js middlewares/Logger.js controllers/CronController.js controllers/DID/DidwwController.js controllers/DID/DidwwControllerOwn.js"
 HELPER_FILES="helpers/faxSettlement.js helpers/requestLogRedaction.js"
 
 say() { echo; echo "== $*"; }
@@ -111,7 +131,7 @@ python3 "$RULES/patch_dist.py" "$WORK/dist" > /dev/null || die "the copy could n
 for f in $PATCHED_FILES $HELPER_FILES; do
   node --check "$WORK/dist/$f" || die "$f does not parse after patching"
 done
-echo "   all five files parse"
+echo "   all seven files parse"
 python3 "$RULES/patch_dist.py" "$WORK/dist" --check | grep -q 'would' && die "patching the copy a second time would change it again - the patch is not repeatable"
 echo "   a second run finds nothing left to do"
 summary() { grep -E '^# (tests|pass|fail) ' "$1" | tr '\n' ' '; echo; }
@@ -121,6 +141,8 @@ node --test "$RULES/test/redaction.test.cjs" > "$WORK/redaction.out" 2>&1; R2=$?
 echo -n "   the log redaction:             "; summary "$WORK/redaction.out"
 FAX_SETTLEMENT_DIST="$WORK/dist" node --test "$RULES/test/patched-dist.test.cjs" > "$WORK/dist.out" 2>&1; R3=$?
 echo -n "   the patched files:             "; summary "$WORK/dist.out"
+FAX_SETTLEMENT_DIST="$WORK/dist" node --test "$RULES/test/patched-release.test.cjs" > "$WORK/release.out" 2>&1; R5=$?
+echo -n "   releasing a number:            "; summary "$WORK/release.out"
 # The fax purchase rules are in the same controller. Their own tests are run on
 # this copy too, so that this patch cannot quietly undo one of them.
 R4=0
@@ -131,8 +153,8 @@ if grep -q 'MCM_FAX_PURCHASE_RULES_V2' "$WORK/dist/controllers/FaxController.js"
 else
   echo "   the purchase rules are not on this tree - run apply-fax-purchase-rules.sh as well"
 fi
-if [ $R1 != 0 ] || [ $R2 != 0 ] || [ $R3 != 0 ] || [ $R4 != 0 ]; then
-  grep -h -E '^not ok' -A10 "$WORK/settlement.out" "$WORK/redaction.out" "$WORK/dist.out" "$WORK/earlier.out" | head -60
+if [ $R1 != 0 ] || [ $R2 != 0 ] || [ $R3 != 0 ] || [ $R4 != 0 ] || [ $R5 != 0 ]; then
+  grep -h -E '^not ok' -A10 "$WORK/settlement.out" "$WORK/redaction.out" "$WORK/dist.out" "$WORK/release.out" "$WORK/earlier.out" | head -60
   die "the tests failed on the patched copy. The live files were not touched."
 fi
 
@@ -188,7 +210,9 @@ for p in json.load(sys.stdin):
     if p["name"]=="default-api": e=p["pm2_env"]; print(e["status"], int((time.time()*1000-e["pm_uptime"])/1000))' 2>/dev/null)
 echo "   POST /api/fax/list with no session: ${code:-no answer}   process: ${STATE:-unknown} s"
 SEND=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/api/fax/send")
-echo "   POST /api/fax/send with no session: $SEND"
+# Not a number: with no session this is refused before the handler is reached.
+RELEASE=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X DELETE "http://127.0.0.1:$PORT/api/did/delete-did/0")
+echo "   POST /api/fax/send with no session: $SEND   DELETE /api/did/delete-did/0 with no session: $RELEASE"
 # The two newest request logs: the day may have turned (the file is named in UTC).
 LOGGED=0; LEAKED=0
 for f in $(ls -t "$LIVE"/logs/requests-*.log 2>/dev/null | head -2); do
@@ -198,7 +222,7 @@ done
 echo "   the probe request is in the request log: $([ $LOGGED = 1 ] && echo yes || echo NO)   its secret value is in the log: $([ $LEAKED = 1 ] && echo YES || echo no)"
 
 case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
-if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ "$SEND" = "401" ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
+if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ "$SEND" = "401" ] && [ "$RELEASE" = "401" ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
   say "DONE - the settlement rules are live"
   echo
   echo "The nightly job (02:30 UTC) will now release at Telnyx any fax number that was"

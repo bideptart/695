@@ -170,3 +170,51 @@ test("a refusal from the carrier is one line with its status and its own words",
         "FAX_NUMBER_RELEASE_REFUSED number=+16145550100 carrier_id=tel-1 reason=socket hang up");
     assert.match(rules.releaseRefusedLine(), /^FAX_NUMBER_RELEASE_REFUSED number=unknown carrier_id=unknown reason=unknown$/);
 });
+
+test("a refusal in the shape the carrier's current library throws is read the same way", () => {
+    /* telnyx 4.x: .status, and the carrier's JSON body under .error */
+    const refusal = Object.assign(new Error('403 {"errors":[{"code":"10010","title":"Forbidden","detail":"You may not delete this number."}]}'),
+        { status: 403, error: { errors: [{ code: "10010", title: "Forbidden", detail: "You may not delete this number." }] } });
+    assert.equal(rules.releaseRefusedLine({ didNumber: "+16145550100", carrierId: "tel-1", error: refusal }),
+        "FAX_NUMBER_RELEASE_REFUSED number=+16145550100 carrier_id=tel-1 status=403 reason=You may not delete this number.");
+});
+
+test("only a 404 from the carrier means the number is already gone", () => {
+    assert.equal(rules.isCarrierNotFound({ status: 404 }), true);
+    assert.equal(rules.isCarrierNotFound({ statusCode: 404 }), true);
+    assert.equal(rules.isCarrierNotFound({ response: { status: 404 } }), true);
+    for (const error of [{ status: 401 }, { status: 403 }, { status: 422 }, { status: 429 }, { status: 500 }, { status: "404x" }, new Error("404 not found"), { code: "ECONNRESET" }, {}, null, undefined]) {
+        assert.equal(rules.isCarrierNotFound(error), false, JSON.stringify(error));
+    }
+});
+
+test("the already-released line is one line naming the number and the carrier id", () => {
+    assert.equal(rules.alreadyReleasedLine({ didNumber: "+16145550100", carrierId: "tel-1" }),
+        "FAX_NUMBER_ALREADY_RELEASED number=+16145550100 carrier_id=tel-1 reason=Telnyx no longer holds this number (404), so there is nothing to give back; the row is archived as released.");
+    assert.match(rules.alreadyReleasedLine(), /^FAX_NUMBER_ALREADY_RELEASED number=unknown carrier_id=unknown /);
+});
+
+/* --- the Release button ------------------------------------------------------ */
+
+test("a number is looked for in both forms it is stored in", () => {
+    assert.deepEqual(rules.storedNumberForms("16145550100"), ["16145550100", "+16145550100"]);
+    assert.deepEqual(rules.storedNumberForms("+1 (614) 555-0100"), ["16145550100", "+16145550100"]);
+});
+
+test("nothing to look for finds nothing - never every number", () => {
+    for (const empty of ["", "   ", "abc", "+", null, undefined]) {
+        assert.deepEqual(rules.storedNumberForms(empty), [], String(empty));
+    }
+});
+
+test("a row is a fax number by its flag, however the flag is stored", () => {
+    for (const flag of [true, 1, "1", "true"]) assert.equal(rules.isFaxNumber({ is_fax_enabled: flag }), true, String(flag));
+    for (const flag of [false, 0, "0", "false", null, undefined, ""]) assert.equal(rules.isFaxNumber({ is_fax_enabled: flag }), false, String(flag));
+    assert.equal(rules.isFaxNumber(null), false);
+    assert.equal(rules.isFaxNumber({}), false);
+});
+
+test("what the release routes say", () => {
+    assert.equal(rules.NUMBER_NOT_ON_ACCOUNT, "That number is not on this account.");
+    assert.equal(rules.FAX_NUMBER_RELEASED, "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.");
+});
