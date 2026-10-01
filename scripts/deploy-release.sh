@@ -391,15 +391,16 @@ say "5. build"
 if [ -f "$REL/.complete" ]; then
   echo "   reusing the build of this commit made $(jq -r '.built_at' "$REL/release.json" 2>/dev/null)"
 else
-  # vite.config.ts reads its .env from a fixed directory. Checked here so a
-  # missing file is a clear refusal now rather than a broken bundle later.
+  # Checked here so a missing env file is a clear refusal now. vite.config.ts
+  # has its own guard as well: with MCM_BUILD_ENV_STRICT it stops the build if
+  # the API origin or any of the other origins the app talks to is missing.
   [ -z "$ENV_DIR" ] || [ -r "$ENV_DIR/.env" ] || die "cannot read $ENV_DIR/.env. The build needs it; run as root."
   TMP="$RELEASES/.build-$REL_ID-$$"
   trap 'rm -rf "$TMP"' EXIT
   rm -rf "$TMP"; mkdir -p "$TMP/src" || die "cannot create $TMP"
   g archive "$SHA" | tar -x -C "$TMP/src" || die "could not export $SHA"
   echo "   exported $SHA into an empty directory; building (log: $ENV_STATE/last-build.log)"
-  if ! ( cd "$TMP/src" && HUSKY=0 nice -n 10 bash -c "$BUILD_CMD" ) > "$ENV_STATE/last-build.log" 2>&1; then
+  if ! ( cd "$TMP/src" && HUSKY=0 MCM_ENV_DIR="$ENV_DIR" MCM_BUILD_ENV_STRICT=1 nice -n 10 bash -c "$BUILD_CMD" ) > "$ENV_STATE/last-build.log" 2>&1; then
     tail -30 "$ENV_STATE/last-build.log" | sed 's/^/     /'
     log_line build "$REL_ID" none FAILED "build failed"
     die "the build failed. Nothing was published. Full log: $ENV_STATE/last-build.log"

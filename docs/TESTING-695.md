@@ -19,7 +19,7 @@ Each of these has to be true or the scenarios that depend on it are BLOCKED.
 | P4 | Its Application ID and the Telnyx API key are saved in 695's super-admin settings | Super-admin → website settings | C–F |
 | P5 | `TELNYX_PUBLIC_KEY` in default-api's `.env` is the real 44-character key | section G | G |
 | P6 | The test company's plan has a fax rate card and the feature "send fax" | Super-admin → plans | D, F |
-| P7 | The source of the live fax screens is merged into `develop` → `staging` | the deploy is not refused for removed chunks | A |
+| P7 | The imported source is on `staging` | `sudo bash scripts/deploy-release.sh staging --build` is not refused for removed chunks | A |
 
 **Test accounts**
 
@@ -157,6 +157,8 @@ Before the fix, every one of B1–B4 signed the user out.
 | H5 | Billing page | Plan, add-ons and invoices render; fax is described correctly, not as "Not built yet" |
 | H6 | Phone and tablet width | Inbox → Fax list, thread and composer usable at 390 px and 768 px |
 | H7 | Two hours of normal use | No unexpected sign-out; no new error type in `~/.pm2/logs/default-api-error.log` |
+| H8 | Nothing lost its styling. The first deploy from `staging` ships a main stylesheet about 67 KB smaller (805 classes that came from other projects in the old build directory). Walk Dashboard, Inbox (Messages and Fax), People, Numbers, Billing, Campaigns, the admin hub, a video meeting with 1, 4 and 10 participants, and the sign-in and `/get-started` pages, at desktop and phone width | Every page looks as it did before the deploy: spacing, colours, grids and icons intact. Compare against the rollback build if in doubt (`--rollback`, look, `--apply`) |
+| H9 | Pricing page, AI agents tab | The AI agent band is laid out and styled: words on the left, illustration on the right, stacking on a phone. Before this deploy it rendered unstyled |
 
 ## I. Sign-off — what lifts the freeze on `main`
 
