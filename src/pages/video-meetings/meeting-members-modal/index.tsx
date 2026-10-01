@@ -1,6 +1,8 @@
-import { Dialog, DialogContent } from '@/components/ui/dialog';
-import TableManager from '@/components/custom/table-manager';
-import { CloseIcon } from '@/assets/icons';
+import { HubModal } from '../hub/primitives';
+import { initialsOf, isGuest, isHostMember, memberName } from '../hub/meeting-utils';
+import '@/styles/video-redesign.css';
+import '../hub/hub.css';
+
 export interface IUser {
   _id: string;
   userId: string;
@@ -20,6 +22,7 @@ interface MeetingMembersProps {
   filterFn?: (user: any) => boolean;
 }
 
+/** A simple people list (invited members or attendees) in the hub's modal style. */
 const MeetingMembersModal = ({
   modalState,
   setModalState,
@@ -27,72 +30,38 @@ const MeetingMembersModal = ({
   title = 'Attendees',
   filterFn,
 }: MeetingMembersProps) => {
-  const isGuestType = (type?: string) =>
-    String(type || '')
-      .trim()
-      .toUpperCase() === 'GUEST';
-
-  const columns = [
-    {
-      header: 'Name',
-      accessorKey: 'name',
-      cell: ({ row }: { row: { original: IUser } }) => {
-        const { name, type } = row.original || {};
-        const displayName = name?.trim() || 'Guest';
-        return <>{isGuestType(type) ? `${displayName} (Guest)` : displayName}</>;
-      },
-    },
-    { header: 'Email', accessorKey: 'email' },
-  ];
-
-  // const { data: meetingDetailInfo, isLoading } = useQuery({
-  //   queryKey: ['meetingDetail', meetingId],
-  //   queryFn: () => meetingDetailList({ meetingId }),
-  //   enabled: !!meetingId,
-  //   select: (data) => data?.data?.data?.result,
-  // });
-
-  let attendees = members || [];
-
-  if (title === 'Invited Members') {
-    attendees = attendees?.filter((member: any) => member?.invited === true);
-  }
-
-  if (filterFn) {
-    attendees = attendees?.filter(filterFn);
-  }
-
-  const tableData = attendees?.map((user: any, index: number) => ({
-    index: index + 1,
-    name: user?.name,
-    type: user?.type,
-    email: user?.email || '--',
-  }));
+  let people = (Array.isArray(members) ? members : []).filter(Boolean);
+  if (title === 'Invited Members') people = people.filter((m: any) => m?.invited === true);
+  if (filterFn) people = people.filter(filterFn);
 
   return (
-    <Dialog open={modalState} onOpenChange={setModalState}>
-      <DialogContent className="mcm-video-area vm-modal vm-members-modal w-full max-w-[500px] p-3" showCloseButton={false}>
-        <div className="vm-modal-head flex flex-col gap-1.5  text-900/80 ">
-          <div className="vm-modal-title font-semibold truncate text-md flex items-center justify-between">
-            {title}
-            <div
-              onClick={() => setModalState(false)}
-              className="vm-modal-close cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-            >
-              <CloseIcon className="w-3 h-3" />
-            </div>
-          </div>
+    <HubModal open={!!modalState} onOpenChange={setModalState} title={title} size="md">
+      {people.length ? (
+        <div className="vmx-people-list">
+          {people.map((m: any, i: number) => {
+            const name = memberName(m);
+            return (
+              <div key={`${m?.userId || m?.user_uuid || m?.email || i}`} className="vmx-person-row">
+                <span className="vmx-person-avatar" aria-hidden="true">
+                  {initialsOf(name)}
+                </span>
+                <span className="vmx-person-text">
+                  <span>{name}</span>
+                  <small>{m?.email || '—'}</small>
+                </span>
+                {isHostMember(m) ? (
+                  <span className="vmx-chip vmx-chip-upcoming">Host</span>
+                ) : isGuest(m) ? (
+                  <span className="vmx-chip vmx-chip-ended">Guest</span>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
-        <TableManager
-          {...{
-            columns,
-            staticData: tableData,
-            showPagination: false,
-            customClass: 'vm-members-table max-h-[calc(100vh_-_26rem)]',
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+      ) : (
+        <p className="vmx-muted">{title === 'Attendees' ? 'Nobody joined this meeting.' : 'No members to show.'}</p>
+      )}
+    </HubModal>
   );
 };
 

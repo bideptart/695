@@ -1,284 +1,216 @@
-import { useJitsi } from '@/hooks/use-jitsi';
-
-import { Button } from '@/components/ui/button';
 import {
-  Hand,
-  ShieldPlus,
-  LucideExternalLink,
-  LucideMic,
-  LucideMicOff,
-  LucideVideo,
-  LucideVideoOff,
-} from 'lucide-react';
-import AlertConfirm from '@/components/custom/alert-confirm';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useJitsi } from '@/hooks/use-jitsi';
+import { Copy, Hand, Mic, MicOff, Search, UserPlus, Video, VideoOff } from 'lucide-react';
 import { useState } from 'react';
-import CustomTooltip from '@/components/custom/custom-tooltip';
-import { useSocketEvents } from '@/hooks/use-socket-events';
+import { useLocalTileModel } from '../../../local-track-container';
+import { useRemoteTileModel } from '../../../remote-track-container/individual-track';
+import { useRoom } from '../../../room-context';
+import { LiveAvatar, ROOM_MENU } from '../../../room-ui';
+import { TileMenu, type TileModel } from '../../../stage/tile';
 
+const matches = (name: string, query: string) =>
+  !query ||
+  String(name || '')
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
+
+const PersonRow = ({ tile }: { tile: TileModel }) => {
+  const { muteLocalAudioTrack, muteLocalVideoTrack, muteParticipantMic, muteParticipantCam } =
+    useJitsi();
+  const { canModerate, pinnedId } = useRoom();
+
+  /* Your own row toggles your own mic/camera. On someone else's row a
+     moderator can mute them (there is no remote unmute); everyone else just
+     sees the state. */
+  const canToggleMic = tile.isLocal || (canModerate && !tile.audioMuted);
+  const canToggleCam = tile.isLocal || (canModerate && !tile.videoMuted);
+  const onMic = () => {
+    if (tile.isLocal) muteLocalAudioTrack();
+    else if (canModerate) muteParticipantMic(tile.id);
+  };
+  const onCam = () => {
+    if (tile.isLocal) muteLocalVideoTrack();
+    else if (canModerate) muteParticipantCam(tile.id);
+  };
+  const micLabel = tile.isLocal
+    ? tile.audioMuted
+      ? 'Unmute'
+      : 'Mute'
+    : tile.audioMuted
+      ? `${tile.name} is muted`
+      : `Mute ${tile.name}`;
+  const camLabel = tile.isLocal
+    ? tile.videoMuted
+      ? 'Start video'
+      : 'Stop video'
+    : tile.videoMuted
+      ? `${tile.name}'s camera is off`
+      : `Stop ${tile.name}'s video`;
+
+  return (
+    <li className="live-person">
+      <LiveAvatar name={tile.name} />
+      <div className="live-person-name">
+        <span className="live-ellipsis">
+          {tile.name}
+          {tile.isLocal ? ' (You)' : ''}
+        </span>
+        {tile.isParticipantHost ? <span className="live-host-badge">Host</span> : null}
+      </div>
+      <div className="live-person-state">
+        {tile.handRaised ? (
+          <Hand className="live-hand-flag h-4 w-4" aria-label="Hand raised" />
+        ) : null}
+        <button
+          type="button"
+          className="live-icon-btn live-toggle-btn"
+          aria-label={micLabel}
+          title={micLabel}
+          disabled={!canToggleMic}
+          onClick={onMic}
+        >
+          {tile.audioMuted ? (
+            <MicOff className="live-ic-off h-4 w-4" />
+          ) : (
+            <Mic className="live-ic-mic h-4 w-4" />
+          )}
+        </button>
+        <button
+          type="button"
+          className="live-icon-btn live-toggle-btn"
+          aria-label={camLabel}
+          title={camLabel}
+          disabled={!canToggleCam}
+          onClick={onCam}
+        >
+          {tile.videoMuted ? (
+            <VideoOff className="h-4 w-4" />
+          ) : (
+            <Video className="live-ic-cam h-4 w-4" />
+          )}
+        </button>
+        <TileMenu tile={tile} pinned={pinnedId === tile.id} triggerClassName="live-icon-btn" />
+      </div>
+    </li>
+  );
+};
+
+const RemoteRow = ({ id, query }: { id: string; query: string }) => {
+  const tile = useRemoteTileModel(id);
+  if (!matches(tile.name, query)) return null;
+  return <PersonRow tile={tile} />;
+};
+
+const SelfRow = ({ query }: { query: string }) => {
+  const tile = useLocalTileModel();
+  if (!matches(tile.name, query)) return null;
+  return <PersonRow tile={tile} />;
+};
+
+/** Participants tab (prototype 2.4): search, people, lobby, moderator footer. */
 const Participants = () => {
   const {
-    userName: displayName,
-    isHost,
-    isMember,
-    muteLocalAudioTrack,
-    muteLocalVideoTrack,
-    isLocalAudioMuted,
-    isLocalVideoMuted,
-    participantsListing,
-    muteParticipantCam,
-    muteParticipantMic,
+    participantsIds,
     muteEveryone,
-    assignCoHost,
     roomAccessRequests,
     approveRoomAccessFromLobby,
     declineRoomAccessFromLobby,
-    remoteHandRaised,
-    kickParticipant,
-    roomCode,
   } = useJitsi();
-  const { allChats = [] } = useSocketEvents();
-  const [kickDialogOpen, setKickDialogOpen] = useState(false);
-  const [selectedParticipant, setSelectedParticipant] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
-
-  const participantArray = allChats?.find((chat: any) => chat?.chatId === roomCode)?.users || [];
-
-  const isUserHandRasied = (participantId: string = '') => {
-    return remoteHandRaised?.includes(participantId) || false;
-  };
-  const handleKickParticipant = (participantId: string, participantName: string) => {
-    setSelectedParticipant({ id: participantId, name: participantName });
-    setKickDialogOpen(true);
-  };
-  const confirmKick = () => {
-    if (selectedParticipant) {
-      kickParticipant(selectedParticipant.id, 'Removed by host');
-      setKickDialogOpen(false);
-      setSelectedParticipant(null);
-    }
-  };
-
-  const otherParticipantCount = participantsListing?.length || 0;
+  const { canModerate, canInvite, setInvite, copy, meetingLink } = useRoom();
+  const [query, setQuery] = useState('');
+  const remoteIds = Array.from(participantsIds || []);
+  const lobby = canModerate ? roomAccessRequests || [] : [];
 
   return (
-    <div className="w-full flex flex-col gap-5 overflow-y-auto h-[calc(100vh_-_22.9rem)] py-2">
-      {isHost && otherParticipantCount > 0 && (
-        <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
-          <p className="text-xs text-gray-500">
-            {otherParticipantCount} other {otherParticipantCount === 1 ? 'person' : 'people'}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 text-xs"
-            onClick={() => muteEveryone()}
-          >
-            <LucideMicOff className="w-3.5 h-3.5" />
-            Mute everyone
-          </Button>
-        </div>
-      )}
-      <ul className="flex flex-col gap-3 overflow-y-auto w-full h-full  py-2" role="list">
-        {/* <ul
-        className="flex flex-col gap-3 overflow-y-auto w-full h-full max-h-[calc(100vh_-_22rem)] py-2"
-        role="list"
-      > */}
-        <li className="flex bg-white" role="menu-item">
-          <div className="flex items-center gap-3 w-full">
-            <div className="gap-2.5 flex items-center">
-              <div className="w-8 h-8 rounded-md bg-red-500 flex items-center justify-center">
-                <p className="text-white">{`${displayName?.toUpperCase()?.charAt(0)}`}</p>
-              </div>
-            </div>
-            <div className="flex justify-between w-[calc(100%_-_2.25rem)]">
-              <div className="flex flex-col gap-0.5">
-                <h6 className="text-gray-900 truncate text-sm">
-                  {displayName} {isHost ? '(Host)' : isMember ? '(Member)' : '(Guest)'}
-                </h6>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div onClick={() => muteLocalAudioTrack()} className="cursor-pointer">
-                  {isLocalAudioMuted ? (
-                    <CustomTooltip text="Unmute" side="top">
-                      <LucideMicOff className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                    </CustomTooltip>
-                  ) : (
-                    <CustomTooltip text="Mute" side="top">
-                      <LucideMic className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                    </CustomTooltip>
-                  )}
-                </div>
-                <div className="cursor-pointer" onClick={() => muteLocalVideoTrack()}>
-                  {isLocalVideoMuted ? (
-                    <CustomTooltip text="Video on" side="top">
-                      <LucideVideoOff className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                    </CustomTooltip>
-                  ) : (
-                    <CustomTooltip text="Video off" side="top">
-                      <LucideVideo className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                    </CustomTooltip>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </li>
-        {participantsListing &&
-          participantsListing?.length > 0 &&
-          participantsListing?.map((participant) => {
-            const { _tracks, _id, _displayName } = participant;
+    <div className="live-people">
+      <label className="live-side-search">
+        <Search className="h-4 w-4 shrink-0" />
+        <input
+          type="text"
+          className="live-plain-input"
+          placeholder="Search participants…"
+          aria-label="Search participants"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
 
-            const videoTrack = _tracks.filter((track: any) => track.getType() === 'video')[0];
-            const audioTrack = _tracks.filter((track: any) => track.getType() === 'audio')[0];
-            const isVideoMuted = videoTrack ? videoTrack?.muted : true;
-            const isAudioMuted = audioTrack ? audioTrack?.muted : true;
-            const displayName = _displayName || `random_${_id}`;
-            const isParticipantHost = participant?.getProperty('isHost') === 'true';
-            // const isMember = participant?.getProperty('isMember') === 'true';
-            const t = participantArray?.find((user: any) => user?.jid?.includes(_id))?.isGuest
-              ? '(Guest)'
-              : '(Member)';
-            return (
-              <li key={_id} className="flex bg-white" role="menu-item">
-                <div className="flex items-center gap-3 w-full">
-                  <div className="gap-2.5 flex items-center">
-                    <div className="w-8 h-8 rounded-md bg-red-500 flex items-center justify-center">
-                      <p className="text-white">{`${displayName?.toUpperCase()?.charAt(0)}`}</p>
-                    </div>
+      <div className="live-people-body">
+        {lobby.length ? (
+          <section className="live-lobby" aria-label="Waiting in the lobby">
+            <h3 className="live-dlg-h">Waiting to join ({lobby.length})</h3>
+            <ul>
+              {lobby.map((item: any, index: number) => (
+                <li key={item?._id || item?.id || index} className="live-person">
+                  <LiveAvatar name={item?._displayName || 'Guest'} />
+                  <div className="live-person-name">
+                    <span className="live-ellipsis">{item?._displayName || 'Guest'}</span>
                   </div>
-                  <div className="flex justify-between w-[calc(100%_-_2.25rem)]">
-                    <div className="flex flex-col gap-0.5">
-                      <h6 className="text-gray-900 truncate text-sm">
-                        {displayName} {isParticipantHost ? '(Host)' : t}
-                      </h6>
-                    </div>
-                    {/* {isHost && ( */}
-                    <div className="flex items-center gap-2.5">
-                      {isHost && !isParticipantHost && (
-                        <CustomTooltip text="Make co-host" side="top">
-                          <div
-                            className="cursor-pointer"
-                            onClick={() => assignCoHost(_id)}
-                            title="Make co-host"
-                          >
-                            <ShieldPlus className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </div>
-                        </CustomTooltip>
-                      )}
-                      {isHost && !isParticipantHost && (
-                        <CustomTooltip text="Kick out" side="top">
-                          <div
-                            className="cursor-pointer"
-                            onClick={() => handleKickParticipant(_id, displayName)}
-                            title="Remove participant"
-                          >
-                            <LucideExternalLink className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </div>
-                        </CustomTooltip>
-                      )}
-                      {isUserHandRasied(_id) && (
-                        <div className="cursor-pointer">
-                          <Hand className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                        </div>
-                      )}
-                      <div
-                        onClick={() => {
-                          if (isHost) muteParticipantMic(_id);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        {isAudioMuted ? (
-                          <CustomTooltip text="Unmute" side="top">
-                            <LucideMicOff className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </CustomTooltip>
-                        ) : (
-                          <CustomTooltip text="Mute" side="top">
-                            <LucideMic className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </CustomTooltip>
-                        )}
-                      </div>
-                      <div
-                        onClick={() => {
-                          if (isHost) muteParticipantCam(_id);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        {isVideoMuted ? (
-                          <CustomTooltip text="Video on" side="top">
-                            <LucideVideoOff className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </CustomTooltip>
-                        ) : (
-                          <CustomTooltip text="Video off" side="top">
-                            <LucideVideo className="text-gray-900 hover:opacity-80 w-5 h-5" />
-                          </CustomTooltip>
-                        )}
-                      </div>
-                    </div>
-                    {/* )} */}
+                  <div className="live-person-state">
+                    <button
+                      type="button"
+                      className="live-mini-btn"
+                      onClick={() => declineRoomAccessFromLobby(item)}
+                    >
+                      Deny
+                    </button>
+                    <button
+                      type="button"
+                      className="live-mini-btn live-mini-primary"
+                      onClick={() => approveRoomAccessFromLobby(item)}
+                    >
+                      Admit
+                    </button>
                   </div>
-                </div>
-              </li>
-            );
-          })}
-      </ul>
-      {isHost && (
-        <div className="flex flex-col gap-2">
-          {' '}
-          <ul className="overflow-y-auto xxl:h-[calc(100vh_-_42rem)] flex flex-col gap-3">
-            {roomAccessRequests &&
-              roomAccessRequests?.map((item) => {
-                return (
-                  <li className="flex bg-white" role="menu-item">
-                    <div className="flex items-center gap-3 w-full">
-                      <div className="gap-2.5 flex items-center">
-                        <div className="w-8 h-8 rounded-md bg-red-500 flex items-center justify-center">
-                          <p className="text-white">{`${item?._displayName?.toUpperCase()?.charAt(0)}`}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between w-[calc(100%_-_2.25rem)]">
-                        <h6 className="truncate text-gray-900">{item?._displayName}</h6>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
-                        <div className="flex items-center gap-2.5">
-                          <Button
-                            size={'sm'}
-                            variant={'destructive'}
-                            type="button"
-                            onClick={() => declineRoomAccessFromLobby(item)}
-                          >
-                            Decline
-                          </Button>
-                          <Button
-                            variant={'outline'}
-                            size={'sm'}
-                            type="button"
-                            onClick={() => approveRoomAccessFromLobby(item)}
-                          >
-                            Approve
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-          </ul>
+        <h3 className="live-dlg-h">In the meeting ({remoteIds.length + 1})</h3>
+        <ul className="live-people-list">
+          <SelfRow query={query} />
+          {remoteIds.map((id) => (
+            <RemoteRow key={id} id={id} query={query} />
+          ))}
+        </ul>
+      </div>
+
+      {(canModerate && remoteIds.length > 0) || canInvite ? (
+        <div className="live-people-foot">
+          {canModerate && remoteIds.length > 0 ? (
+            <button type="button" className="live-btn" onClick={() => muteEveryone()}>
+              <MicOff className="h-4 w-4" />
+              Mute everyone
+            </button>
+          ) : null}
+          {canInvite ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger className="live-btn live-btn-primary">
+                <UserPlus className="h-4 w-4" />
+                Invite People
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" className={ROOM_MENU}>
+                <DropdownMenuItem onSelect={() => setInvite('members')}>
+                  <UserPlus /> Invite members
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setInvite('others')}>
+                  <UserPlus /> Invite others
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => copy(meetingLink, 'Meeting link copied')}>
+                  <Copy /> Copy meeting link
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
-      )}
-
-      <AlertConfirm
-        open={kickDialogOpen}
-        setOpen={setKickDialogOpen}
-        onConfirm={confirmKick}
-        onCancel={() => {
-          setKickDialogOpen(false);
-          setSelectedParticipant(null);
-        }}
-        closeBtnText="Cancel"
-        confirmBtnText="Remove"
-        descriptionTextComp={`Are you sure you want to remove ${selectedParticipant?.name} from the meeting?`}
-      />
+      ) : null}
     </div>
   );
 };

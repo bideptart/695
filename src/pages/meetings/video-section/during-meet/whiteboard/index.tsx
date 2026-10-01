@@ -17,21 +17,15 @@ const Whiteboard = () => {
   }, [roomCode, userName]);
 
   if (!whiteboardUrl) {
-    return (
-      <div className="bg-white rounded-lg col-span-4 flex items-center justify-center text-sm text-gray-600 p-4">
-        Whiteboard is unavailable right now.
-      </div>
-    );
+    return <div className="live-wb-empty">Whiteboard is unavailable right now.</div>;
   }
   return (
-    <div className="bg-white rounded-lg overflow-hidden w-full h-full">
-      <iframe
-        title="Meeting Whiteboard"
-        src={whiteboardUrl}
-        className="w-full h-full border-0"
-        allow="clipboard-read; clipboard-write"
-      />
-    </div>
+    <iframe
+      title="Meeting Whiteboard"
+      src={whiteboardUrl}
+      className="live-wb-frame"
+      allow="clipboard-read; clipboard-write"
+    />
   );
 };
 

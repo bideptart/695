@@ -1,86 +1,93 @@
-import { useEffect, useMemo, useState } from 'react';
-import { formatFileSize, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
-import { ListErrorState } from '../../lib/list-feedback';
-import CustomTooltip from '@/components/custom/custom-tooltip';
-import NotFound from '@/assets/images/not-found-img.svg';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowUpDown,
+  ArrowDownUp,
   Check,
+  ChevronDown,
   Download,
   FileText,
-  FileVideo2,
+  FolderOpen,
+  Info,
   Loader2,
   MessageCircle,
-  MoreVertical,
   Play,
+  PlayCircle,
   Search,
   Share2,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import CustomTooltip from '@/components/custom/custom-tooltip';
+import { formatFileSize, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
-import { useSearchParams } from 'react-router-dom';
+import { ErrorBox, LoadingBox } from '../../pages/components';
 
-type SortKey =
-  'modified_desc' | 'modified_asc' | 'size_desc' | 'size_asc' | 'name_asc' | 'name_desc';
+/*
+ * The prototype's Recordings view (#view-recordings): header with the folder
+ * icon and "{n} items found", a toolbar with search, a Filter popover (Owner,
+ * Size) and Sort (Newest / Oldest / Largest / Smallest), then the table
+ * NAME | SIZE | RECORDED ON | OWNER | MEMBERS | ACTIONS. Every row action is
+ * shown only when the caller says it is allowed.
+ */
 
-interface RecordingListingTableProps {
-  records: any[];
+type SortKey = 'newest' | 'oldest' | 'largest' | 'smallest';
+type SizeFilter = 'all' | 'small' | 'large';
+
+const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
+  { key: 'newest', label: 'Newest' },
+  { key: 'oldest', label: 'Oldest' },
+  { key: 'largest', label: 'Largest' },
+  { key: 'smallest', label: 'Smallest' },
+];
+const SIZE_THRESHOLD = 15 * 1024 * 1024;
+
+export interface RecordingPermissions {
+  canPlay: (record: any) => boolean;
+  canDownload: (record: any) => boolean;
+  canShare: (record: any) => boolean;
+  canOpenChat: (record: any) => boolean;
+  canViewTranscript: (record: any) => boolean;
+}
+
+interface RecordingListingTableProps extends RecordingPermissions {
+  title: string;
+  records?: any[];
   isLoading: boolean;
   isError?: boolean;
   isRetrying?: boolean;
   onRetry?: () => void;
   onPlay: (record: any) => void;
-  onChat?: (record: any) => void;
-  onShare?: (record: any) => void;
-  canOpenChat?: (record: any) => boolean;
-  canShare?: (record: any) => boolean;
-  onFilteredCountChange?: (count: number) => void;
-  emptyTitle: string;
-  emptyDescription: string;
+  onChat: (record: any) => void;
+  onShare: (record: any) => void;
 }
 
-const formatModifiedDate = (dateValue?: string) => {
-  if (!dateValue) return '--';
+export const formatRecordedOn = (dateValue?: string) => {
+  if (!dateValue) return '—';
   const date = new Date(dateValue);
-  if (Number.isNaN(date.getTime())) return '--';
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
-    day: '2-digit',
+    day: 'numeric',
     year: 'numeric',
   }).format(date);
 };
 
 const formatRecordingDuration = (value?: number | string) => {
   const duration = Number(value);
-  if (!Number.isFinite(duration) || duration <= 0) return '--';
+  if (!Number.isFinite(duration) || duration <= 0) return '';
   const totalSeconds = Math.round(duration);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hours > 0
+    ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
 };
 
-const getExtension = (filename?: string) => {
-  if (!filename || !filename.includes('.')) return '';
-  return filename.split('.').pop()?.toLowerCase() || '';
-};
-
-const getFlatMeetingMembers = (record: any): any[] => {
+export const getFlatMeetingMembers = (record: any): any[] => {
   const rawMembers = record?.meeting?.members;
   if (!Array.isArray(rawMembers)) return [];
-
   return rawMembers.flatMap((memberGroup: any) => {
     if (Array.isArray(memberGroup)) return memberGroup;
     if (Array.isArray(memberGroup?.user_detail)) return memberGroup.user_detail;
@@ -88,83 +95,164 @@ const getFlatMeetingMembers = (record: any): any[] => {
   });
 };
 
-const getOwnerLabel = (record: any) => {
+export const getOwnerLabel = (record: any) => {
   const sharedBy = record?.videoSharedBy;
   if (sharedBy && typeof sharedBy === 'object') {
     const fullName = `${sharedBy?.firstName || ''} ${sharedBy?.lastName || ''}`.trim();
     return fullName || sharedBy?.email || 'Shared user';
   }
-
-  const flatMembers = getFlatMeetingMembers(record);
-  if (flatMembers.length) {
-    const creator = flatMembers.find((member: any) => member?.userId === record?.createdById);
-    if (creator?.name) return creator.name;
-    if (creator?.email) return creator.email;
-  }
-
+  const creator = getFlatMeetingMembers(record).find(
+    (member: any) => member?.userId === record?.createdById,
+  );
+  if (creator?.name) return creator.name;
+  if (creator?.email) return creator.email;
   return 'You';
-};
-
-const getFileTypeLabel = (extension: string) => {
-  if (extension === 'mp4' || extension === 'mov' || extension === 'webm' || extension === 'mkv') {
-    return 'video';
-  }
-  if (extension === 'pdf') return 'pdf';
-  if (extension === 'csv') return 'csv';
-  return 'other';
 };
 
 const getMemberNames = (record: any): string[] => {
   const rawMembers = record?.meeting?.members;
   if (!Array.isArray(rawMembers)) return [];
-  const names: string[] = [];
-  rawMembers.forEach((member: any) => {
-    const fallbackName = member?.type === 'GUEST' ? member?.name + ' (Guest)' : member?.name || '';
-    if (fallbackName && typeof fallbackName === 'string') names.push(fallbackName.trim());
-  });
-
-  return Array.from(names.filter(Boolean));
-};
-
-const isSharedRecording = (record: any): boolean => {
-  if (Array.isArray(record?.sharedVideoReceiverIds) && record.sharedVideoReceiverIds.length > 0) {
-    return true;
-  }
-  if (record?.videoSharedBy && typeof record.videoSharedBy === 'object') {
-    return true;
-  }
-  return false;
+  return rawMembers
+    .map((member: any) =>
+      member?.type === 'GUEST'
+        ? `${member?.name || member?.email || 'Guest'} (Guest)`
+        : String(member?.name || ''),
+    )
+    .map((name: string) => name.trim())
+    .filter(Boolean);
 };
 
 const isSharedWithCurrentUserNonAdmin = (record: any, user: any): boolean => {
-  const currentUserUuid = String(user?.user_info?.uuid || user?.uuid || '').trim();
-  const currentUserEmail = String(user?.user_info?.email || user?.email || '')
+  const uuid = String(user?.user_info?.uuid || user?.uuid || '').trim();
+  const email = String(user?.user_info?.email || user?.email || '')
     .trim()
     .toLowerCase();
-
-  if (!currentUserUuid && !currentUserEmail) return false;
-
-  const matchedMember = getFlatMeetingMembers(record).find((member: any) => {
-    const memberUserId = String(member?.userId || member?.user_uuid || member?.uuid || '').trim();
+  if (!uuid && !email) return false;
+  const match = getFlatMeetingMembers(record).find((member: any) => {
+    const memberId = String(member?.userId || member?.user_uuid || member?.uuid || '').trim();
     const memberEmail = String(member?.email || '')
       .trim()
       .toLowerCase();
-
-    return (
-      (currentUserUuid && memberUserId === currentUserUuid) ||
-      (currentUserEmail && memberEmail === currentUserEmail)
-    );
+    return (uuid && memberId === uuid) || (email && memberEmail === email);
   });
-
-  if (!matchedMember) return false;
   return (
-    String(matchedMember?.type || '')
+    Boolean(match) &&
+    String(match?.type || '')
       .trim()
       .toUpperCase() !== 'ADMIN'
   );
 };
 
+export const recordingSizeBytes = (record: any) =>
+  Number(record?.recordingSize ?? record?.fileSize ?? 0) || 0;
+
+export const recordingTitle = (record: any) =>
+  record?.meeting?.name || record?.meetName || record?.name || 'Untitled recording';
+
+/** Authenticated blob download of a recording file (the media URL needs the bearer token). */
+export const useRecordingDownload = () => {
+  const { user: userInfo } = useUser();
+  const [downloadingRecordId, setDownloadingRecordId] = useState('');
+
+  const download = async (record: any) => {
+    const recordId = String(record?._id || '');
+    if (!recordId || downloadingRecordId === recordId) return;
+    const companyUuid = userInfo?.company_info?.uuid || '';
+    const fileName = record?.name || '';
+    if (!companyUuid || !fileName) return;
+
+    const mediaUrl = `${getEnv().VITE_API_BASE_URL}/api/media/${companyUuid}/video_recording/${encodeURIComponent(fileName)}`;
+    setDownloadingRecordId(recordId);
+    try {
+      const accessToken = localStorage.getItem(SESSION_NAME) || '';
+      const response = await fetch(mediaUrl, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const link = document.createElement('a');
+      link.href = window.URL.createObjectURL(blob);
+      link.download = fileName || 'download';
+      document.body.appendChild(link);
+      link.click();
+      window.URL.revokeObjectURL(link.href);
+      link.remove();
+    } catch (error) {
+      console.error('Failed to download recording:', error);
+      handleAlert({ text: "Couldn't download this recording. Please try again.", type: 'error' });
+    } finally {
+      setDownloadingRecordId('');
+    }
+  };
+
+  return { download, downloadingRecordId };
+};
+
+/** A popover anchored under its toolbar button; closes on outside click and Escape. */
+const ToolbarPopover = ({
+  label,
+  icon,
+  active,
+  className,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  active?: boolean;
+  className?: string;
+  children: (close: () => void) => ReactNode;
+}) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="toolbar-popover-wrap" ref={wrapRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="btn-toolbar"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        data-active={active || undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {icon}
+        {label}
+        <span className="chevron" aria-hidden="true">
+          <ChevronDown size={14} />
+        </span>
+      </button>
+      {open ? (
+        <div className={`vmx-popover ${className || ''}`} role="dialog" aria-label={label}>
+          {children(() => setOpen(false))}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const RecordingListingTable = ({
+  title,
   records,
   isLoading,
   isError,
@@ -173,16 +261,22 @@ const RecordingListingTable = ({
   onPlay,
   onChat,
   onShare,
+  canPlay,
+  canDownload,
   canShare,
   canOpenChat,
-  onFilteredCountChange,
-  emptyTitle,
-  emptyDescription,
+  canViewTranscript,
 }: RecordingListingTableProps) => {
+  const { user: userInfo } = useUser();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchParamValue = searchParams.get('search') || '';
   const [searchText, setSearchText] = useState(searchParamValue);
-  const [sortBy, setSortBy] = useState<SortKey>('modified_desc');
+  const [sortBy, setSortBy] = useState<SortKey>('newest');
+  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [sizeFilter, setSizeFilter] = useState<SizeFilter>('all');
+  const [draftOwner, setDraftOwner] = useState('all');
+  const [draftSize, setDraftSize] = useState<SizeFilter>('all');
+  const { download: handleDownloadRecording, downloadingRecordId } = useRecordingDownload();
 
   useEffect(() => {
     setSearchText(searchParamValue);
@@ -200,128 +294,79 @@ const RecordingListingTable = ({
       { replace: true },
     );
   };
-  const [videosOnly, setVideosOnly] = useState(false);
-  const [sharedOnly, setSharedOnly] = useState(false);
-  const [largeFilesOnly, setLargeFilesOnly] = useState(false);
-  const [downloadingRecordId, setDownloadingRecordId] = useState('');
 
-  const { user: userInfo } = useUser();
-  const sortOptions: Array<{ key: SortKey; label: string }> = [
-    { key: 'modified_desc', label: 'Modified (Newest)' },
-    { key: 'modified_asc', label: 'Modified (Oldest)' },
-    { key: 'size_desc', label: 'Size (Largest)' },
-    { key: 'size_asc', label: 'Size (Smallest)' },
-    { key: 'name_asc', label: 'Name (A-Z)' },
-    { key: 'name_desc', label: 'Name (Z-A)' },
-  ];
+  // `records` is undefined while loading and when the API returns no rows.
+  const allRecords = useMemo(() => (Array.isArray(records) ? records : []), [records]);
 
   const normalizedRecords = useMemo(
     () =>
-      (records || []).map((record) => {
-        const extension = getExtension(record?.name);
-        const fileType = getFileTypeLabel(extension);
-        return {
-          ...record,
-          displayName: record?.meetName || record?.name || 'Untitled recording',
-          meetingName: record?.meeting?.name || '',
-          extension,
-          fileType,
-          ownerLabel: getOwnerLabel(record),
-          modifiedLabel: formatModifiedDate(record?.createdAt),
-          sizeBytes: Number(record?.recordingSize ?? record?.fileSize ?? 0),
-          durationLabel: formatRecordingDuration(record?.recordingDuration),
-          memberNames: getMemberNames(record),
-          isShared: isSharedRecording(record),
-          isSharedWithMeNonAdmin: isSharedWithCurrentUserNonAdmin(record, userInfo),
-        };
-      }),
-    [records, userInfo],
+      allRecords.map((record, index) => ({
+        record,
+        key: String(record?._id || record?.name || index),
+        title: recordingTitle(record),
+        fileName: record?.meetName || record?.name || '',
+        ownerLabel: getOwnerLabel(record),
+        recordedOn: formatRecordedOn(record?.createdAt),
+        createdMs: new Date(record?.createdAt || 0).getTime() || 0,
+        sizeBytes: recordingSizeBytes(record),
+        duration: formatRecordingDuration(record?.recordingDuration),
+        memberNames: getMemberNames(record),
+        sharedWithMe: isSharedWithCurrentUserNonAdmin(record, userInfo),
+      })),
+    [allRecords, userInfo],
+  );
+
+  const ownerOptions = useMemo(
+    () =>
+      Array.from(new Set(normalizedRecords.map((row) => row.ownerLabel))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [normalizedRecords],
   );
 
   const filteredRecords = useMemo(() => {
-    const searchValue = searchText.trim().toLowerCase();
-    const largeSizeThreshold = 100 * 1024 * 1024;
-    const filtered = normalizedRecords.filter((record) => {
-      const searchableText =
-        `${record.displayName} ${record.meetingName || ''} ${record.ownerLabel} ${record.meetingId || ''} ${(record.memberNames || []).join(' ')}`.toLowerCase();
-      if (searchValue && !searchableText.includes(searchValue)) return false;
-      if (videosOnly && record.fileType !== 'video') return false;
-      if (sharedOnly && !record?.isShared) return false;
-      if (largeFilesOnly && record.sizeBytes < largeSizeThreshold) return false;
+    const query = searchText.trim().toLowerCase();
+    const rows = normalizedRecords.filter((row) => {
+      if (query) {
+        const haystack =
+          `${row.title} ${row.fileName} ${row.ownerLabel} ${row.record?.meetingId || ''} ${row.memberNames.join(' ')}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      if (ownerFilter !== 'all' && row.ownerLabel !== ownerFilter) return false;
+      if (sizeFilter === 'small' && row.sizeBytes >= SIZE_THRESHOLD) return false;
+      if (sizeFilter === 'large' && row.sizeBytes < SIZE_THRESHOLD) return false;
       return true;
     });
-
-    return filtered.sort((a, b) => {
+    return rows.sort((a, b) => {
       switch (sortBy) {
-        case 'modified_asc':
-          return new Date(a?.createdAt || 0).getTime() - new Date(b?.createdAt || 0).getTime();
-        case 'size_desc':
+        case 'oldest':
+          return a.createdMs - b.createdMs;
+        case 'largest':
           return b.sizeBytes - a.sizeBytes;
-        case 'size_asc':
+        case 'smallest':
           return a.sizeBytes - b.sizeBytes;
-        case 'name_asc':
-          return a.displayName.localeCompare(b.displayName);
-        case 'name_desc':
-          return b.displayName.localeCompare(a.displayName);
-        case 'modified_desc':
+        case 'newest':
         default:
-          return new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime();
+          return b.createdMs - a.createdMs;
       }
     });
-  }, [normalizedRecords, searchText, sortBy, videosOnly, sharedOnly, largeFilesOnly]);
+  }, [normalizedRecords, searchText, ownerFilter, sizeFilter, sortBy]);
 
-  useEffect(() => {
-    onFilteredCountChange?.(filteredRecords.length);
-  }, [filteredRecords.length, onFilteredCountChange]);
+  const filterActive = ownerFilter !== 'all' || sizeFilter !== 'all';
+  const showCount = !isLoading && !isError;
 
-  const handleDownloadRecording = async (record: any) => {
-    const recordId = String(record?._id || '');
-    if (!recordId || downloadingRecordId === recordId) return;
-
-    const companyUuid = userInfo?.company_info?.uuid || '';
-    const fileName = record?.name || '';
-    if (!companyUuid || !fileName) return;
-
-    const mediaUrl = `${getEnv().VITE_API_BASE_URL}/api/media/${companyUuid}/video_recording/${encodeURIComponent(fileName)}`;
-    setDownloadingRecordId(recordId);
-    try {
-      const accessToken = localStorage.getItem(SESSION_NAME) || '';
-      const response = await fetch(mediaUrl, {
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-      const blob = await response.blob();
-      const link = document.createElement('a');
-      link.href = window.URL.createObjectURL(blob);
-      link.download = fileName || 'download';
-      document.body.appendChild(link);
-      link.click();
-      window.URL.revokeObjectURL(link.href);
-      link.remove();
-    } catch (error) {
-      console.error('Failed to download recording:', error);
-      handleAlert({
-        text: "Couldn't download this recording. Please try again.",
-        type: 'error',
-      });
-    } finally {
-      setDownloadingRecordId('');
-    }
-  };
-
-  const renderMembersBadge = (record: any) => {
-    if (!(record?.memberNames?.length > 0)) return <span className="text-[#94a3b8]">--</span>;
-
+  const renderMembers = (names: string[]) => {
+    if (!names.length) return <span>—</span>;
+    const label = `${names.length} ${names.length === 1 ? 'member' : 'members'}`;
     return (
       <CustomTooltip
         side="top"
         className="bg-black text-white border-black max-w-[260px]"
         text={
           <div className="min-w-[170px]">
-            <p className="mb-1 text-sm font-semibold">{record.memberNames.length} Members</p>
+            <p className="mb-1 text-sm font-semibold">{label}</p>
             <div className="max-h-40 overflow-y-auto pr-1">
-              {record.memberNames.map((name: string, index: number) => (
+              {names.map((name, index) => (
                 <p
                   key={`${name}-${index}`}
                   className="border-t border-white/25 py-0.5 text-xs first:border-t-0"
@@ -335,329 +380,291 @@ const RecordingListingTable = ({
       >
         <button
           type="button"
-          className="mcm-rec-members inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-ucass-active px-1.5 text-[10px] font-semibold text-white"
+          className="cursor-default whitespace-nowrap bg-transparent text-inherit"
         >
-          {record.memberNames.length}
+          {label}
         </button>
       </CustomTooltip>
     );
   };
 
-  const renderActionsMenu = (record: any) => {
-    const isDownloading = downloadingRecordId === record?._id;
-    const canShareAction = Boolean(canShare?.(record) && onShare);
-    const canOpenChatAction = Boolean(canOpenChat?.(record) && onChat);
+  const renderActions = (record: any, rowTitle: string) => {
+    const isDownloading = downloadingRecordId === String(record?._id || '');
+    const meetingCode = String(record?.meetingId || '').trim();
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <div className="rec-actions">
+        {canPlay(record) ? (
           <button
             type="button"
-            className="mcm-rec-more cursor-pointer inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] hover:bg-[#f1f5f9]"
-            aria-label="Recording actions"
+            className="rec-action-btn"
+            title="Play"
+            aria-label={`Play ${rowTitle}`}
+            onClick={() => onPlay(record)}
           >
-            <MoreVertical className="h-4 w-4" />
+            <Play size={14} />
           </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="mcm-video-menu w-44 border border-[#d7dbe2]">
-          <DropdownMenuItem
+        ) : null}
+        {canViewTranscript(record) && meetingCode && record?._id ? (
+          <Link
+            className="rec-action-btn"
+            title="Transcript"
+            aria-label={`Transcript and details for ${rowTitle}`}
+            to={`/recording-details?meetingCode=${encodeURIComponent(meetingCode)}&id=${encodeURIComponent(record._id)}`}
+          >
+            <FileText size={14} />
+          </Link>
+        ) : null}
+        {canDownload(record) ? (
+          <button
+            type="button"
+            className="rec-action-btn"
+            title={isDownloading ? 'Downloading…' : 'Download'}
+            aria-label={`Download ${rowTitle}`}
             onClick={() => handleDownloadRecording(record)}
             disabled={isDownloading}
-            className="cursor-pointer"
           >
             {isDownloading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 size={14} className="animate-spin" />
             ) : (
-              <Download className="mr-2 h-4 w-4" />
+              <Download size={14} />
             )}
-            {isDownloading ? 'Downloading...' : 'Download'}
-          </DropdownMenuItem>
-          {canShareAction ? (
-            <DropdownMenuItem onClick={() => onShare?.(record)} className="cursor-pointer">
-              <Share2 className="mr-2 h-4 w-4" />
-              Share
-            </DropdownMenuItem>
-          ) : null}
-          {canOpenChatAction ? (
-            <DropdownMenuItem onClick={() => onChat?.(record)} className="cursor-pointer">
-              <MessageCircle className="mr-2 h-4 w-4" />
-              Chat
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem onClick={() => onPlay(record)} className="cursor-pointer">
-            <Play className="mr-2 h-4 w-4" />
-            Play
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </button>
+        ) : null}
+        {canShare(record) ? (
+          <button
+            type="button"
+            className="rec-action-btn"
+            title="Share"
+            aria-label={`Share ${rowTitle}`}
+            onClick={() => onShare(record)}
+          >
+            <Share2 size={14} />
+          </button>
+        ) : null}
+        {canOpenChat(record) ? (
+          <button
+            type="button"
+            className="rec-action-btn"
+            title="Meeting chat"
+            aria-label={`Open meeting chat for ${rowTitle}`}
+            onClick={() => onChat(record)}
+          >
+            <MessageCircle size={14} />
+          </button>
+        ) : null}
+      </div>
     );
   };
 
   return (
-    <div className="mcm-rec-card flex min-h-[calc(100svh-320px)] max-h-[calc(100svh-180px)] flex-1 flex-col overflow-hidden rounded-2xl border border-[#d9dde4] bg-white shadow-[0_1px_2px_rgba(2,6,23,0.04)]">
-      <div className="mcm-rec-toolbar flex flex-col gap-3 border-b border-[#e5e7eb] p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <div className="mcm-rec-search relative w-full sm:max-w-[380px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
+    <>
+      <div className="recordings-header">
+        <div className="recordings-heading">
+          <span className="folder-icon" aria-hidden="true">
+            <FolderOpen size={18} />
+          </span>
+          <div>
+            <div className="recordings-title-row">
+              <h3>{title}</h3>
+              <CustomTooltip text="Recordings of meetings you can access" side="top">
+                <span className="info-dot" aria-hidden="true">
+                  <Info size={13} />
+                </span>
+              </CustomTooltip>
+            </div>
+            <p>Manage recordings, archives, and meeting transcripts.</p>
+          </div>
+        </div>
+        {showCount ? (
+          <div className="recordings-count" aria-live="polite">
+            {filteredRecords.length} {filteredRecords.length === 1 ? 'item' : 'items'} found
+          </div>
+        ) : null}
+      </div>
+
+      <div className="list-toolbar">
+        <label className="search-box">
+          <Search size={14} aria-hidden="true" />
+          <span className="sr-only">Search recordings</span>
           <input
+            type="text"
             value={searchText}
             onChange={(event) => handleSearchChange(event.target.value)}
             placeholder="Search recordings..."
-            className="h-10 w-full rounded-xl border border-ucass-active bg-white pl-9 pr-3 text-sm text-[#0f172a] shadow-[inset_0_0_0_1px_rgba(59,130,246,0.12)] outline-none placeholder:text-[#94a3b8] focus:ring-2 focus:ring-ucass-active/20"
           />
-        </div>
-        <div className="flex items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Filters"
-                data-active={videosOnly || sharedOnly || largeFilesOnly}
-                className="mcm-rec-tool-btn inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="mcm-video-menu w-52 border border-[#d7dbe2]"
+          {searchText ? (
+            <button
+              type="button"
+              className="search-clear-btn"
+              aria-label="Clear search"
+              onClick={() => handleSearchChange('')}
             >
-              <DropdownMenuLabel>Filters</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={videosOnly}
-                onCheckedChange={(value) => setVideosOnly(Boolean(value))}
-                className="!pl-2 pr-8 text-sm text-[#334155] data-[state=checked]:font-medium [&>span]:left-auto [&>span]:right-2 [&>span]:size-3 [&_svg]:text-ucass-active"
-              >
-                Videos only
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={sharedOnly}
-                onCheckedChange={(value) => setSharedOnly(Boolean(value))}
-                className="!pl-2 pr-8 text-sm text-[#334155] data-[state=checked]:font-medium [&>span]:left-auto [&>span]:right-2 [&>span]:size-3 [&_svg]:text-ucass-active"
-              >
-                Shared only
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={largeFilesOnly}
-                onCheckedChange={(value) => setLargeFilesOnly(Boolean(value))}
-                className="!pl-2 pr-8 text-sm text-[#334155] data-[state=checked]:font-medium [&>span]:left-auto [&>span]:right-2 [&>span]:size-3 [&_svg]:text-ucass-active"
-              >
-                Large files (&gt; 100 MB)
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <X size={11} />
+            </button>
+          ) : null}
+        </label>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Sort"
-                data-active={sortBy !== 'modified_desc'}
-                className="mcm-rec-tool-btn inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d7dbe2] bg-[#f8fafc] text-[#64748b] hover:bg-[#f1f5f9]"
-              >
-                <ArrowUpDown className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="mcm-video-menu w-52 border border-[#d7dbe2]"
-            >
-              <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {sortOptions.map((option) => (
-                <DropdownMenuItem
+        <ToolbarPopover
+          label="Filter"
+          icon={<SlidersHorizontal size={14} aria-hidden="true" />}
+          active={filterActive}
+          className="filter-popover"
+        >
+          {(close) => (
+            <>
+              <div className="popover-group">
+                <label htmlFor="vmx-rec-owner">Owner</label>
+                <select
+                  id="vmx-rec-owner"
+                  value={draftOwner}
+                  onChange={(event) => setDraftOwner(event.target.value)}
+                >
+                  <option value="all">All Owners</option>
+                  {ownerOptions.map((owner) => (
+                    <option key={owner} value={owner}>
+                      {owner}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="popover-group">
+                <label htmlFor="vmx-rec-size">Size</label>
+                <select
+                  id="vmx-rec-size"
+                  value={draftSize}
+                  onChange={(event) => setDraftSize(event.target.value as SizeFilter)}
+                >
+                  <option value="all">Any Size</option>
+                  <option value="small">Under 15 MB</option>
+                  <option value="large">15 MB and above</option>
+                </select>
+              </div>
+              <div className="popover-actions">
+                <button
+                  type="button"
+                  className="vmx-btn vmx-btn-ghost vmx-btn-sm"
+                  onClick={() => {
+                    setDraftOwner('all');
+                    setDraftSize('all');
+                    setOwnerFilter('all');
+                    setSizeFilter('all');
+                    close();
+                  }}
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  className="vmx-btn vmx-btn-primary vmx-btn-sm"
+                  onClick={() => {
+                    setOwnerFilter(draftOwner);
+                    setSizeFilter(draftSize);
+                    close();
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+            </>
+          )}
+        </ToolbarPopover>
+
+        <ToolbarPopover
+          label="Sort"
+          icon={<ArrowDownUp size={14} aria-hidden="true" />}
+          active={sortBy !== 'newest'}
+        >
+          {(close) => (
+            <div role="menu" aria-label="Sort recordings">
+              {SORT_OPTIONS.map((option) => (
+                <button
                   key={option.key}
-                  onClick={() => setSortBy(option.key)}
-                  className="flex items-center justify-between gap-2"
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={sortBy === option.key}
+                  className="popover-option"
+                  onClick={() => {
+                    setSortBy(option.key);
+                    close();
+                  }}
                 >
-                  <span>{option.label}</span>
-                  {sortBy === option.key ? <Check className="h-4 w-4 text-ucass-active" /> : null}
-                </DropdownMenuItem>
+                  {option.label}
+                  {sortBy === option.key ? <Check size={14} aria-hidden="true" /> : null}
+                </button>
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </div>
+          )}
+        </ToolbarPopover>
+      </div>
+
+      {isLoading ? (
+        <LoadingBox text="Loading recordings..." />
+      ) : isError ? (
+        <ErrorBox text="Unable to load recordings." onRetry={onRetry} retrying={isRetrying} />
+      ) : !allRecords.length ? (
+        <div className="empty-state">
+          <FolderOpen size={40} strokeWidth={1.5} aria-hidden="true" />
+          <h4>No recordings available!</h4>
+          <p>Recorded meetings will appear here once available.</p>
         </div>
-      </div>
-
-      <div className="mcm-rec-thead hidden grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] gap-4 border-b border-[#e5e7eb] px-5 py-3 text-xs font-semibold uppercase tracking-[0.06em] text-[#64748b] sm:grid">
-        <div>Name</div>
-        <div>Size</div>
-        <div>Recorded On</div>
-        <div>Owner</div>
-        <div>Members</div>
-        <div className="text-center">Actions</div>
-      </div>
-
-      <div className="mcm-rec-body flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-        {isLoading ? (
-          <div className="mcm-rec-loading flex items-center justify-center p-8 text-sm text-[#64748b]">
-            Loading recordings...
-          </div>
-        ) : isError ? (
-          <ListErrorState
-            onRetry={onRetry}
-            isRetrying={isRetrying}
-            description="We couldn't load your recordings. Check your connection and try again."
-          />
-        ) : filteredRecords.length ? (
-          <>
-            <div className="mcm-rec-mlist flex flex-col gap-3 p-3 sm:hidden">
-              {filteredRecords.map((record) => (
-                <div
-                  key={record?._id}
-                  className="mcm-rec-mcard rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3 shadow-[0_1px_2px_rgba(2,6,23,0.04)]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div
-                        data-kind={record.fileType}
-                        className="mcm-rec-thumb flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active"
-                      >
-                        {record.fileType === 'video' ? (
-                          <FileVideo2 className="h-4 w-4" />
-                        ) : (
-                          <FileText className="h-4 w-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p
-                          className="mcm-rec-name block max-w-full truncate text-sm font-semibold text-[#0f172a]"
-                          title={record?.meeting?.name ?? record.displayName}
-                        >
-                          {record?.meeting?.name ?? record.displayName}
-                        </p>
-                        <div className="mcm-rec-meta flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
-                          <p className="truncate min-w-0">
-                            {record.durationLabel !== '--' ? (
-                              <span className="mcm-rec-dur">
-                                {record.durationLabel}
-                                <span className="mcm-rec-dur-sep"> - </span>
-                              </span>
-                            ) : (
-                              ''
-                            )}
-                            <span className="break-all">{record.meetingId || 'Meeting'}</span>
-                          </p>
-                          {record?.isSharedWithMeNonAdmin ? (
+      ) : !filteredRecords.length ? (
+        <div className="empty-state">
+          <Search size={34} strokeWidth={1.5} aria-hidden="true" />
+          <h4>No matching results</h4>
+          <p>Try changing search text or filters.</p>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="recordings-table">
+            <caption className="sr-only">{title}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Size</th>
+                <th scope="col">Recorded on</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Members</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRecords.map((row) => (
+                <tr key={row.key}>
+                  <td>
+                    <div className="rec-name-cell">
+                      <span className="rec-icon" aria-hidden="true">
+                        <PlayCircle size={15} />
+                      </span>
+                      <div className="rec-name-text">
+                        <span className="rec-title" title={row.title}>
+                          {row.title}
+                        </span>
+                        <span className="rec-sub">
+                          {[row.duration, row.record?.meetingId].filter(Boolean).join(' · ') ||
+                            'Meeting'}
+                          {row.sharedWithMe ? (
                             <CustomTooltip text="Shared with you" side="top">
-                              <span className="mcm-rec-shared inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
-                                <Share2 className="h-3 w-3" />
+                              <span className="inline-flex" aria-label="Shared with you">
+                                <Share2 size={11} />
                               </span>
                             </CustomTooltip>
                           ) : null}
-                        </div>
+                        </span>
                       </div>
                     </div>
-                    {renderActionsMenu(record)}
-                  </div>
-
-                  <div className="mcm-rec-mgrid mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                    <div className="min-w-0">
-                      <p className="text-[#64748b]">Size</p>
-                      <p className="truncate font-medium text-[#0f172a]">
-                        {formatFileSize(record?.recordingSize || record.sizeBytes || 0)}
-                      </p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[#64748b]">Recorded On</p>
-                      <p className="truncate font-medium text-[#0f172a]">{record.modifiedLabel}</p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[#64748b]">Owner</p>
-                      <p className="truncate font-medium text-[#0f172a]">{record.ownerLabel}</p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[#64748b]">Members</p>
-                      <div className="pt-0.5">{renderMembersBadge(record)}</div>
-                    </div>
-                  </div>
-                </div>
+                  </td>
+                  <td className="num">{row.sizeBytes ? formatFileSize(row.sizeBytes) : '—'}</td>
+                  <td className="num">{row.recordedOn}</td>
+                  <td>{row.ownerLabel}</td>
+                  <td>{renderMembers(row.memberNames)}</td>
+                  <td>{renderActions(row.record, row.title)}</td>
+                </tr>
               ))}
-            </div>
-
-            <div className="mcm-rec-rows hidden sm:flex sm:flex-col">
-              {filteredRecords.map((record) => (
-                <div
-                  key={record?._id}
-                  className="mcm-rec-row grid grid-cols-[minmax(0,2.8fr)_0.95fr_1fr_0.95fr_0.7fr_56px] items-center gap-4 border-b border-[#edf0f4] px-5 py-4 last:border-b-0"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      data-kind={record.fileType}
-                      className="mcm-rec-thumb flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ucass-active-bg text-ucass-active"
-                    >
-                      {record.fileType === 'video' ? (
-                        <FileVideo2 className="h-4 w-4" />
-                      ) : (
-                        <FileText className="h-4 w-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p
-                        className="mcm-rec-name block max-w-full truncate text-base font-medium text-[#0f172a]"
-                        title={record?.meeting?.name ?? record.displayName}
-                      >
-                        {record?.meeting?.name ?? record.displayName}
-                      </p>
-                      <div className="mcm-rec-meta flex min-w-0 items-center gap-1 text-xs text-[#64748b]">
-                        <p className="truncate min-w-0">
-                          {record.durationLabel !== '--' ? (
-                            <span className="mcm-rec-dur">
-                              {record.durationLabel}
-                              <span className="mcm-rec-dur-sep"> - </span>
-                            </span>
-                          ) : (
-                            ''
-                          )}
-                          {record.meetingId || 'Meeting'}
-                        </p>
-                        {record?.isSharedWithMeNonAdmin ? (
-                          <CustomTooltip text="Shared with you" side="top">
-                            <span className="mcm-rec-shared inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ucass-active-bg text-ucass-active">
-                              <Share2 className="h-3 w-3" />
-                            </span>
-                          </CustomTooltip>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mcm-rec-cell mcm-rec-num min-w-0 text-sm text-[#475569]">
-                    {formatFileSize(record?.recordingSize || record.sizeBytes || 0)}
-                  </div>
-                  <div className="mcm-rec-cell mcm-rec-num min-w-0 text-sm text-[#475569]">
-                    {record.modifiedLabel}
-                  </div>
-                  <div className="mcm-rec-cell mcm-rec-owner min-w-0 text-sm text-[#0f172a]">
-                    {record.ownerLabel}
-                  </div>
-                  <div className="mcm-rec-cell text-sm text-[#0f172a] ml-4">
-                    {renderMembersBadge(record)}
-                  </div>
-                  <div className="mcm-rec-actions flex items-center justify-center">
-                    {renderActionsMenu(record)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        ) : (
-          <div className="mcm-rec-empty flex min-h-64 flex-col items-center justify-center gap-2 p-8">
-            {records.length ? (
-              <>
-                <p className="text-base font-medium text-[#0f172a]">No matching results</p>
-                <p className="text-sm text-[#64748b]">Try changing search text or filters.</p>
-              </>
-            ) : (
-              <>
-                <img src={NotFound} alt="" className="mcm-rec-empty-img w-24 min-w-24" />
-                <p className="text-base font-medium text-[#0f172a]">{emptyTitle}</p>
-                <p className="text-sm text-[#64748b]">{emptyDescription}</p>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 };
 

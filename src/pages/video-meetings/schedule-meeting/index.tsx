@@ -1,94 +1,171 @@
-import { FC, useEffect, useMemo, useState } from 'react';
-import { getNextFiveMinute, getTodayInTimeZone, getZonedDateParts, handleAlert } from '@/lib/utils';
-import { createEventAndTask, createMeeting, meetingDetailList } from '@/services/api';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FC, useEffect, useId, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import countryList from '@/lib/countries.json';
-import { Input } from '@/components/ui/input';
-import CustomSelect from '@/components/custom/custom-select';
-import { Button } from '@/components/ui/button';
-import {
-  countries,
-  durationOptions,
-  initialValue,
-  startMeetHourArr,
-  startMeetMinutesArr,
-} from './constant';
-import { CustomDatePicker } from '@/components/custom/custom-datepicker';
-import moment from 'moment';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as yup from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
-import Loader from '@/components/custom/loader';
+import { CalendarPlus, ClipboardCopy, Eye, EyeOff, RefreshCw, Users } from 'lucide-react';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import InviteOthersModal from '../send-invites/invite-others';
+  getNextFiveMinute,
+  getTodayInTimeZone,
+  getZonedDateParts,
+  handleAlert,
+} from '@/lib/utils';
+import { createEventAndTask, createMeeting, meetingDetailList } from '@/services/api';
+import countryList from '@/lib/countries.json';
+import { useVideoAccess } from '@/lib/video-access';
 import InviteMembersModal from '../send-invites/invite-members';
 import { getApiErrorMessage } from '../lib/list-feedback';
-import { Icon } from '@/assets/icons/icon';
-import { useCompanyFeatures } from '@/hooks/rbac';
-import './schedule-polish.css';
+import { HubModal, Toggle } from '../hub/primitives';
+import ParticipantPicker, {
+  memberKey,
+  toInviteMember,
+  type InviteGuest,
+  type InviteMember,
+} from '../hub/participant-picker';
+import { SCHEDULE_COUNTRIES, SCHEDULE_DURATIONS } from './constant';
+import '@/styles/video-redesign.css';
+import '../hub/hub.css';
+
+export type ScheduleMode = 'create' | 'edit' | 'duplicate';
 
 interface ScheduleMeetingProps {
+  /** Close callback (kept under its old name for existing callers). */
   setDrawerState: (open: boolean) => void;
   initialData?: { meetingId?: string } & Record<string, any>;
   onSuccess?: () => void;
+  mode?: ScheduleMode;
+  /** `modal`: the prototype's centred modal. `drawer`: body + footer only, for a host drawer. */
+  variant?: 'modal' | 'drawer';
 }
 
-const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData, onSuccess }) => {
-  const [duration, setDuration] = useState(15);
-  const [timezonesList, setTimezonesList] = useState([]);
-  const queryClient = useQueryClient();
-  const [modalState, setModalState] = useState<any>({
-    inviteMembers: false,
-    inviteOthers: false,
-  });
-  const [currentHourTZ, setCurrentHourTZ] = useState<any>(null);
-  const [currentMinuteTZ, setCurrentMinuteTZ] = useState<any>(null);
-  const scheduleMeetingSchema = yup.object().shape({
-    name: yup
-      .string()
-      .required('Meeting Topic is required')
-      .min(2, 'Meeting Topic must be at least 2 characters')
-      .max(200, 'Meeting Topic must be at most 200 characters')
-      .matches(/^\S.*\S$|^\S$/, 'No leading or trailing spaces'),
-    pin: yup.string().when('need_password', {
-      is: (val: any) => val === 'Yes',
-      then: () =>
-        yup
-          .string()
-          .required('Password is required')
-          .min(4, 'Password must be at least 4 characters')
-          .max(12, 'Password must be at most 12 characters')
-          .matches(/^\S.*\S$|^\S$/, 'No leading or trailing spaces'),
-      otherwise: () => yup.string(),
-    }),
-    country_code: yup
-      .object({
-        value: yup.string(),
-        label: yup.string(),
-      })
-      .nullable(),
-    timezone: yup
-      .object({
-        value: yup.string().required('Timezone is required'),
-        label: yup.string(),
-      })
-      .nullable()
-      .required('Timezone is required'),
-  });
-  const { features } = useCompanyFeatures();
-  const videAccess = features?.plan_features?.video?.action || {};
-  const formInstance = useForm<any>({
-    defaultValues: initialValue,
-    resolver: yupResolver(scheduleMeetingSchema),
-  });
+const pad = (n: number | string) => String(n).padStart(2, '0');
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1);
+const MINUTES = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+const DESCRIPTION_MAX = 500;
 
+const browserZone = () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return tz;
+};
+
+const gmtOffset = (zone: string) => {
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+      .formatToParts(new Date())
+      .find((p) => p.type === 'timeZoneName')?.value;
+    return part && part !== 'GMT' ? part : 'GMT+0:00';
+  } catch {
+    return '';
+  }
+};
+
+const allZones = (): string[] => {
+  try {
+    const list = (Intl as any)?.supportedValuesOf?.('timeZone');
+    if (Array.isArray(list) && list.length) return list;
+  } catch {
+    /* fall through */
+  }
+  return Array.from(
+    new Set(
+      (countryList as any[]).flatMap((c: any) => (c?.timezones || []).map((t: any) => t?.zoneName)),
+    ),
+  ).filter(Boolean) as string[];
+};
+
+/** "YYYY-MM-DD" and HH/MM of "now" in `zone`, rounded up to the next 5 minutes. */
+const nextSlot = (zone: string) => {
+  const raw = getTodayInTimeZone(zone) || '';
+  const [datePart = '', timePart = ''] = raw.split(',').map((s: string) => s.trim());
+  const [h = '0', m = '0'] = timePart.split(':');
+  // some engines print midnight as "24"
+  const nowHour = (parseInt(h, 10) || 0) % 24;
+  let hour = nowHour;
+  const minute = parseInt(m, 10) || 0;
+  const rounded = getNextFiveMinute(minute);
+  let date = datePart;
+  if (rounded === 0 && minute > 55) {
+    hour = (hour + 1) % 24;
+    if (hour === 0 && date) {
+      const d = new Date(`${date}T00:00:00`);
+      d.setDate(d.getDate() + 1);
+      date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+  }
+  return { date, hour24: pad(hour), minute: pad(rounded), nowHour, nowMinute: minute };
+};
+
+const schema = yup.object().shape({
+  name: yup
+    .string()
+    .required('Meeting topic is required.')
+    .min(2, 'Meeting topic must be at least 2 characters.')
+    .max(200, 'Meeting topic must be at most 200 characters.')
+    .matches(/^\S.*\S$|^\S$/, 'Remove leading or trailing spaces.'),
+  meeting_date: yup.string().required('Meeting date is required.'),
+  hour24: yup.string().required('Start time is required.'),
+  minute: yup.string().required('Start time is required.'),
+  timezone: yup.string().required('Timezone is required.'),
+  need_password: yup.boolean(),
+  pin: yup.string().when('need_password', {
+    is: true,
+    then: () =>
+      yup
+        .string()
+        .required('A meeting password is required.')
+        .min(4, 'Password must be at least 4 characters.')
+        .max(12, 'Password must be at most 12 characters.')
+        .matches(/^\S+$/, 'Password cannot contain spaces.'),
+    otherwise: () => yup.string(),
+  }),
+});
+
+const generatePassword = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = new Uint32Array(8);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+};
+
+const ScheduleMeeting: FC<ScheduleMeetingProps> = ({
+  setDrawerState,
+  initialData,
+  onSuccess,
+  mode,
+  variant = 'drawer',
+}) => {
+  const resolvedMode: ScheduleMode = mode || (initialData?.meetingId ? 'edit' : 'create');
+  const isEdit = resolvedMode === 'edit';
+  const sourceId = initialData?.meetingId;
+  const formId = useId();
+  const queryClient = useQueryClient();
+  const access = useVideoAccess();
+  const canInvite = access.can('meeting.invite');
+  const [duration, setDuration] = useState<number>(Number(initialData?.duration) || 15);
+  const [showPin, setShowPin] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [prefilled, setPrefilled] = useState(false);
+
+  const close = () => setDrawerState(false);
+
+  const form = useForm<any>({
+    defaultValues: {
+      name: '',
+      meeting_date: '',
+      hour24: '',
+      minute: '',
+      timezone: '',
+      country: '',
+      description: '',
+      allowHost: false,
+      reminder: true,
+      need_password: false,
+      pin: '',
+      members: [] as InviteMember[],
+      inviteOthers: [] as InviteGuest[],
+    },
+    resolver: yupResolver(schema),
+  });
   const {
     register,
     handleSubmit,
@@ -96,79 +173,149 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
     setValue,
     control,
     formState: { errors },
-  } = formInstance;
+  } = form;
 
-  const [
-    WatchHour,
-    watchInviteMembers,
-    watchInviteOthers,
-    watchCountryCode,
-    watchTimezone,
-    WatchDate,
-  ] = watch(['hr', 'members', 'inviteOthers', 'country_code', 'timezone', 'meeting_date']);
+  const [timezone, country, meetingDate, hour24, minute, description, needPassword, pin] = watch([
+    'timezone',
+    'country',
+    'meeting_date',
+    'hour24',
+    'minute',
+    'description',
+    'need_password',
+    'pin',
+  ]);
+  const members: InviteMember[] = watch('members') || [];
+  const guests: InviteGuest[] = watch('inviteOthers') || [];
 
-  const allParticipants = [...watchInviteMembers, ...watchInviteOthers];
-  const isAllParticipantsNull = allParticipants?.some((item) => item?.email);
+  /* ---------- prefill (edit / duplicate) ---------- */
+  const { data: detailRows, isError: detailFailed } = useQuery({
+    queryKey: ['meetingDetailInfo', sourceId],
+    queryFn: () => meetingDetailList({ meetingId: sourceId }),
+    enabled: !!sourceId && resolvedMode !== 'create',
+    select: (data: any) => data?.data?.data?.result,
+  });
+  // If the detail call fails, fall back to the list row we were opened with.
+  const detail = (Array.isArray(detailRows) ? detailRows[0] : detailRows) || (detailFailed ? initialData : undefined);
 
-  const handleRemoveMember = (member: any) => {
-    if (member?.type === 'GUEST') {
-      const updatedGuests = watchInviteOthers?.filter((item: any) => item.email !== member?.email);
-
-      setValue('inviteOthers', updatedGuests);
+  useEffect(() => {
+    if (prefilled) return;
+    if (resolvedMode !== 'create' && !detail) return;
+    const zone = detail?.timezone || browserZone();
+    setValue('timezone', zone);
+    const slot = nextSlot(zone);
+    if (resolvedMode === 'edit') {
+      const zoned = getZonedDateParts(detail?.startUtc, zone);
+      if (zoned) {
+        setValue('meeting_date', `${zoned.year}-${pad(zoned.month)}-${pad(zoned.day)}`);
+        setValue('hour24', pad(zoned.hours));
+        setValue('minute', pad(zoned.minutes - (zoned.minutes % 5)));
+      }
     } else {
-      const updatedMembers = watchInviteMembers?.filter(
-        (item: any) => item.user_uuid !== member?.user_uuid,
-      );
-      setValue('members', updatedMembers);
+      setValue('meeting_date', slot.date);
+      setValue('hour24', slot.hour24);
+      setValue('minute', slot.minute);
     }
+    if (detail) {
+      setValue('name', detail?.name || '');
+      setValue('allowHost', detail?.allowHost === 'Y');
+      setValue('need_password', !!detail?.password);
+      setValue('pin', detail?.password || '');
+      setValue('description', String(detail?.description || '').slice(0, DESCRIPTION_MAX));
+      setValue('reminder', !!detail?.reminder);
+      setDuration(Number(detail?.duration) || 15);
+      const people: any[] =
+        detail?.members?.[0]?.user_detail ||
+        (Array.isArray(detail?.members) ? detail.members.filter((p: any) => p?.invited !== false) : []);
+      setValue(
+        'members',
+        people
+          .filter((p) => String(p?.type).toUpperCase() === 'USER')
+          .map((p) => toInviteMember({ ...p, user_uuid: p?.userId || p?.user_uuid })),
+      );
+      setValue(
+        'inviteOthers',
+        people
+          .filter((p) => String(p?.type).toUpperCase() === 'GUEST')
+          .map((p) => ({ email: p?.email || '', name: p?.name || '', type: 'GUEST', user_uuid: '' })),
+      );
+      const match = (countryList as any[]).find((c: any) =>
+        c?.timezones?.some((t: any) => t?.zoneName === detail?.timezone),
+      );
+      if (match && SCHEDULE_COUNTRIES.some((c) => c.value === match.isoCode)) {
+        setValue('country', match.isoCode);
+      }
+    }
+    setPrefilled(true);
+  }, [detail, prefilled, resolvedMode]);
+
+  /* ---------- timezone list ---------- */
+  const zones = useMemo(() => allZones().sort(), []);
+  const zoneOptions = useMemo(() => {
+    const countryZones: string[] =
+      (countryList as any[])
+        .find((c: any) => c?.isoCode === country)
+        ?.timezones?.map((t: any) => t?.zoneName)
+        .filter(Boolean) || [];
+    const list = countryZones.length ? countryZones : zones;
+    const withCurrent = timezone && !list.includes(timezone) ? [timezone, ...list] : list;
+    return withCurrent.map((z) => ({ value: z, label: `${z} (${gmtOffset(z)})` }));
+  }, [country, zones, timezone]);
+
+  /* ---------- time pickers (12h UI over a 24h value) ---------- */
+  const h24 = parseInt(hour24 || '0', 10) || 0;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const hour12 = ((h24 + 11) % 12) + 1;
+  const now = nextSlot(timezone || browserZone());
+  const isToday = !!meetingDate && meetingDate === now.date;
+  const to24 = (h: number, p: string) => (p === 'PM' ? (h % 12) + 12 : h % 12);
+  const hourDisabled = (h: number) => isToday && to24(h, ampm) < now.nowHour;
+  const minuteDisabled = (m: string) => isToday && h24 === now.nowHour && Number(m) < now.nowMinute;
+
+  const setTime = (h: number, p: string) => setValue('hour24', pad(to24(h, p)), { shouldValidate: true });
+
+  /* ---------- save ---------- */
+  const afterSave = (calendarSynced: boolean) => {
+    queryClient.invalidateQueries({ queryKey: ['upcomingList'] });
+    queryClient.invalidateQueries({ queryKey: ['upcomingInvitedList'] });
+    queryClient.invalidateQueries({ queryKey: ['meetingDetailInfo'] });
+    queryClient.invalidateQueries({ queryKey: ['calendarMeetingList'], refetchType: 'all' });
+    onSuccess?.();
+    close();
+    handleAlert({
+      text: calendarSynced
+        ? isEdit
+          ? 'Meeting updated successfully'
+          : 'Meeting scheduled successfully'
+        : isEdit
+          ? "Meeting updated, but the calendar couldn't be synced."
+          : "Meeting scheduled, but the calendar couldn't be synced.",
+      type: calendarSynced ? 'success' : 'warning',
+    });
   };
 
-  const { mutate: mutateCreateEventAndTask, isPending: isPendingEventAndTask } = useMutation({
+  const { mutate: syncCalendar, isPending: isSyncing } = useMutation({
     mutationFn: createEventAndTask,
-    onSuccess: async () => {
-      onSuccess?.();
-      queryClient.invalidateQueries({ queryKey: ['upcomingList'] });
-      queryClient.invalidateQueries({
-        queryKey: ['calendarMeetingList'],
-        refetchType: 'all',
-      });
-      setDrawerState(false);
-      if (initialData?.meetingId) {
-        handleAlert({ text: 'Meeting Updated Successfully', type: 'success' });
-      } else {
-        handleAlert({ text: 'Meeting Scheduled Successfully', type: 'success' });
-      }
-    },
-    onError: (error: any) => {
-      handleAlert({
-        text: getApiErrorMessage(error, 'Failed to sync with the calendar. Please try again.'),
-        type: 'error',
-      });
-    },
+    onSuccess: () => afterSave(true),
+    onError: () => afterSave(false),
   });
 
-  const { mutate: mutateCreateMeeting, isPending: isPendingMeeting } = useMutation({
+  const { mutate: saveMeeting, isPending: isSaving } = useMutation({
     mutationFn: createMeeting,
     onSuccess: (response: any, variables: any) => {
-      if (initialData?.meetingId) {
-        onSuccess?.();
-        const meetingId = response?.data?.data?.result?.meetingId || variables?.meetingId;
-        const referenceId = meetingId;
-        mutateCreateEventAndTask({ ...variables, meetingId, referenceId, source: 'CALENDAR' });
-        queryClient.invalidateQueries({ queryKey: ['upcomingList'] });
-        setDrawerState(false);
-        handleAlert({ text: 'Meeting Updated Successfully', type: 'success' });
-      } else {
-        const meetingId = response?.data?.data?.result?.meetingId || variables?.meetingId;
-        const referenceId = meetingId;
-        mutateCreateEventAndTask({ ...variables, meetingId, referenceId, source: 'CALENDAR' });
+      const meetingId = response?.data?.data?.result?.meetingId || variables?.meetingId;
+      if (!meetingId) {
+        afterSave(false);
+        return;
       }
+      // One toast for the whole chain: shown once the calendar sync settles.
+      syncCalendar({ ...variables, meetingId, referenceId: meetingId, source: 'CALENDAR' });
     },
     onError: (error: any) => {
       handleAlert({
         text: getApiErrorMessage(
           error,
-          initialData?.meetingId
+          isEdit
             ? "Couldn't update the meeting. Please try again."
             : "Couldn't schedule the meeting. Please try again.",
         ),
@@ -177,477 +324,419 @@ const ScheduleMeeting: FC<ScheduleMeetingProps> = ({ setDrawerState, initialData
     },
   });
 
-  const { data: meetingDetailInfo } = useQuery({
-    queryKey: ['meetingDetailInfo', initialData?.meetingId],
-    queryFn: () => meetingDetailList({ meetingId: initialData?.meetingId }),
-    enabled: !!initialData?.meetingId,
-    select: (data) => data?.data?.data?.result,
-  });
-
-  useEffect(() => {
-    if (meetingDetailInfo) {
-      const detail = meetingDetailInfo?.[0];
-      const meetingTimezone =
-        detail?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
-
-      setValue('name', detail?.name || '');
-
-      // Read the meeting's wall-clock date/time *in its own timezone* without
-      // round-tripping a locale string through new Date() (engine-dependent).
-      const zoned = getZonedDateParts(detail?.startUtc, meetingTimezone);
-      if (zoned) {
-        const pad = (n: number) => String(n).padStart(2, '0');
-        setValue('meeting_date', `${zoned.year}-${pad(zoned.month)}-${pad(zoned.day)}`);
-        setValue('hr', { label: pad(zoned.hours), value: pad(zoned.hours) });
-        setValue('mins', { label: pad(zoned.minutes), value: pad(zoned.minutes) });
-      }
-
-      setValue('timezone', { label: meetingTimezone, value: meetingTimezone });
-      setValue('allowHost', detail?.allowHost === 'Y' ? 'Yes' : 'No');
-      setValue('need_password', detail?.password ? 'Yes' : 'No');
-      setValue('pin', detail?.password || '');
-      setValue('description', detail?.description || '');
-      setValue('reminder', !!detail?.reminder);
-      setDuration(detail?.duration || 15);
-
-      const formattedMembers = detail?.members?.[0]?.user_detail
-        ?.filter((item: any) => item?.type == 'USER')
-        ?.map((member: any) => ({
-          email: member?.email || '',
-          name: member?.name || '',
-          type: member?.type,
-          user_uuid: member?.userId || '',
-        }));
-      setValue('members', formattedMembers || []);
-      const formattedMembersOthers = detail?.members?.[0]?.user_detail
-        ?.filter((item: any) => item?.type == 'GUEST')
-        ?.map((member: any) => ({
-          email: member?.email || '',
-          name: member?.name || '',
-          type: member?.type,
-          user_uuid: member?.userId || '',
-        }));
-      setValue('inviteOthers', formattedMembersOthers || []);
-
-      if (detail?.timezone && countryList?.length) {
-        const matchedCountry = countryList?.find((country: any) =>
-          country?.timezones?.some((tz: any) => tz.zoneName === detail?.timezone),
-        );
-        if (matchedCountry) {
-          setValue(
-            'country_code',
-            {
-              label: `${matchedCountry.name} (${matchedCountry.isoCode})`,
-              value: matchedCountry.isoCode,
-            },
-            { shouldValidate: true },
-          );
-        }
-      }
-    }
-  }, [meetingDetailInfo]);
-
-  // Full IANA timezone list so a user can pick their zone directly, without
-  // first finding their country in a two-item dropdown.
-  const allTimezoneOptions = useMemo(() => {
-    let zones: string[] = [];
-    try {
-      const supported = (Intl as any)?.supportedValuesOf?.('timeZone');
-      if (Array.isArray(supported) && supported.length) zones = supported;
-    } catch {
-      zones = [];
-    }
-    if (!zones.length) {
-      zones = Array.from(
-        new Set(
-          (countryList as any[])?.flatMap(
-            (c: any) => c?.timezones?.map((tz: any) => tz?.zoneName).filter(Boolean) || [],
-          ) || [],
-        ),
-      );
-    }
-    return zones.sort().map((zoneName) => ({ zoneName }));
-  }, []);
-
-  useEffect(() => {
-    // Narrow to the selected country's zones when one is picked; otherwise
-    // offer the whole list.
-    const countryZones: any =
-      countryList?.find((item: any) => item?.isoCode === (watchCountryCode as any)?.value)
-        ?.timezones || [];
-    setTimezonesList(countryZones.length ? countryZones : (allTimezoneOptions as any));
-  }, [watchCountryCode, allTimezoneOptions]);
-
-  // Default the timezone to the user's own zone on a fresh schedule.
-  useEffect(() => {
-    if (meetingDetailInfo) return;
-    if ((watchTimezone as any)?.value) return;
-    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (browserZone) {
-      setValue('timezone', { label: browserZone, value: browserZone }, { shouldValidate: true });
-    }
-  }, [meetingDetailInfo]);
-
-  useEffect(() => {
-    const todayInTZ = getTodayInTimeZone(watchTimezone?.value);
-    if (todayInTZ && !meetingDetailInfo) {
-      const timeZoneDateTime = todayInTZ.split(',');
-      const timezoneTime: any = timeZoneDateTime?.[1]?.trim().split(':');
-      let hour = parseInt(timezoneTime?.[0] || '0', 10);
-      const minute = parseInt(timezoneTime?.[1] || '0', 10);
-
-      const roundedMinute = getNextFiveMinute(minute);
-      setCurrentHourTZ(timezoneTime?.[0]);
-      setCurrentMinuteTZ(timezoneTime?.[1]);
-      if (roundedMinute === 0 && minute > 55) {
-        hour = (hour + 1) % 24;
-      }
-      setValue('hr', {
-        value: hour.toString().padStart(2, '0'),
-        label: hour.toString().padStart(2, '0'),
-      });
-      setValue('mins', {
-        value: roundedMinute.toString().padStart(2, '0'),
-        label: roundedMinute.toString().padStart(2, '0'),
-      });
-      setValue('meeting_date', timeZoneDateTime?.[0]);
-    }
-  }, [watchTimezone, countryList]);
-
-  const isTodayInTimezone = (selectedDate: any, timezone: any) => {
-    const todayInTZ = getTodayInTimeZone(timezone)?.split(',')?.[0]?.trim();
-    return todayInTZ === selectedDate;
-  };
+  const busy = isSaving || isSyncing;
 
   const onSubmit = (data: any) => {
-    const { name, meeting_date, timezone, pin, need_password, allowHost, hr, mins, description } =
-      data;
-    const startTime = `${meeting_date} ${hr?.value}:${mins?.value}:00`;
-    const wantsReminder = !!data.reminder;
-    const existingMembers = initialData?.members?.map((m: any) => m?.user_uuid || m?.userId) || [];
-    const formattedMembers = allParticipants?.map((obj: any) => {
-      const id = obj?.user_uuid || obj?.userId || '';
-      const isNewMember = !existingMembers.includes(id);
-
-      const cleanedObj = {
-        ...obj,
-        user_uuid: id,
-        invitation_sent: isNewMember ? false : true,
-      };
-      return cleanedObj;
+    const startTime = `${data.meeting_date} ${data.hour24}:${data.minute}:00`;
+    const zoneNow = nextSlot(data.timezone);
+    if (
+      data.meeting_date < zoneNow.date ||
+      (data.meeting_date === zoneNow.date &&
+        Number(data.hour24) * 60 + Number(data.minute) < zoneNow.nowHour * 60 + zoneNow.nowMinute)
+    ) {
+      form.setError('minute', { message: 'Pick a start time in the future.' });
+      return;
+    }
+    const existing = new Set(
+      isEdit ? (initialData?.members || []).map((m: any) => String(m?.user_uuid || m?.userId || '')) : [],
+    );
+    const people = [...(data.members || []), ...(data.inviteOthers || [])].map((p: any) => {
+      const id = String(p?.user_uuid || p?.userId || '');
+      return { ...p, user_uuid: id, invitation_sent: !!id && existing.has(id) };
     });
-    const payload = {
-      name,
+    const wantsReminder = !!data.reminder;
+    const eventTaskId = isEdit ? detail?.eventTaskId || initialData?.eventTaskId : undefined;
+    saveMeeting({
+      name: data.name,
       startTime,
-      timezone: timezone?.value || '',
+      timezone: data.timezone,
       duration,
-      allowHost: allowHost === 'Yes' ? 'Y' : 'N',
-      ...(need_password === 'Yes' && { password: pin }),
+      allowHost: data.allowHost ? 'Y' : 'N',
+      ...(data.need_password && { password: data.pin }),
       meetingType: 'SCHEDULED',
       mode: 'VIDEO',
-      members: formattedMembers,
+      members: people,
       category: 'EVENT',
       reminder: wantsReminder,
       reminderMode: wantsReminder ? ['EMAIL', 'NOTIFICATION'] : [],
-      description: (description || '').trim(),
-      ...(initialData?.meetingId && { meetingId: initialData?.meetingId }),
-      ...(meetingDetailInfo?.data?.data?.result?._id && {
-        eventTaskId: meetingDetailInfo?.data?.data?.result?._id,
-      }),
-    };
-    mutateCreateMeeting(payload);
+      description: String(data.description || '').trim(),
+      ...(isEdit && sourceId && { meetingId: sourceId }),
+      ...(eventTaskId && { eventTaskId }),
+    });
   };
 
-  return (
-    <>
-      <form
-        className="mcm-video-schedule flex h-full w-full min-h-0 flex-col justify-between gap-2"
-        onSubmit={handleSubmit(onSubmit)}
-      >
-        <div className="mcm-sch-body flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1 sm:pr-2">
-          <Input
-            {...register('name')}
-            placeholder={'Enter Topic'}
-            type="text"
-            label={'Meeting Topic'}
-            error={errors?.name?.message}
-            maxLength={200}
+  const removePerson = (p: InviteMember | InviteGuest) => {
+    if (p.type === 'GUEST') {
+      setValue(
+        'inviteOthers',
+        guests.filter((g) => g.email.toLowerCase() !== p.email.toLowerCase()),
+      );
+    } else {
+      setValue(
+        'members',
+        members.filter((m) => memberKey(m) !== memberKey(p)),
+      );
+    }
+  };
+
+  const durations = SCHEDULE_DURATIONS.some((d) => d.value === duration)
+    ? SCHEDULE_DURATIONS
+    : [...SCHEDULE_DURATIONS, { label: `${duration} min`, value: duration }].sort((a, b) => a.value - b.value);
+
+  const loadingPrefill = resolvedMode !== 'create' && !prefilled;
+
+  const body = loadingPrefill ? (
+    <div className="vmx-state-box is-plain" role="status">
+      <span className="vmx-spinner" aria-hidden="true" />
+      <span>Loading meeting…</span>
+    </div>
+  ) : (
+    <div className="vmx-schedule-body">
+      <div className="vmx-form-group">
+        <label className="vmx-label" htmlFor={`${formId}-title`}>
+          Meeting Topic <span className="vmx-req">*</span>
+        </label>
+        <input
+          id={`${formId}-title`}
+          className="vmx-input"
+          placeholder="Enter meeting topic"
+          maxLength={200}
+          aria-invalid={!!errors?.name}
+          data-autofocus
+          {...register('name')}
+        />
+        <span className="vmx-field-error">{errors?.name?.message as string}</span>
+      </div>
+
+      <div className="vmx-form-row">
+        <div className="vmx-form-group">
+          <label className="vmx-label" htmlFor={`${formId}-country`}>
+            Country (optional)
+          </label>
+          <select
+            id={`${formId}-country`}
+            className="vmx-select"
+            value={country}
+            onChange={(e) => {
+              const iso = e.target.value;
+              setValue('country', iso);
+              const zonesFor: string[] =
+                (countryList as any[]).find((c: any) => c?.isoCode === iso)?.timezones?.map((t: any) => t?.zoneName) ||
+                [];
+              if (zonesFor.length && !zonesFor.includes(timezone)) {
+                setValue('timezone', zonesFor[0], { shouldValidate: true });
+              }
+            }}
+          >
+            <option value="">Narrow the timezone list</option>
+            {SCHEDULE_COUNTRIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="vmx-form-group">
+          <label className="vmx-label" htmlFor={`${formId}-tz`}>
+            Timezone
+          </label>
+          <select id={`${formId}-tz`} className="vmx-select" {...register('timezone')}>
+            {zoneOptions.map((z) => (
+              <option key={z.value} value={z.value}>
+                {z.label}
+              </option>
+            ))}
+          </select>
+          <span className="vmx-field-error">{errors?.timezone?.message as string}</span>
+        </div>
+      </div>
+
+      <div className="vmx-form-row">
+        <div className="vmx-form-group">
+          <label className="vmx-label" htmlFor={`${formId}-date`}>
+            Meeting Date <span className="vmx-req">*</span>
+          </label>
+          <Controller
+            name="meeting_date"
+            control={control}
+            render={({ field }) => (
+              <input
+                id={`${formId}-date`}
+                type="date"
+                className="vmx-input"
+                min={now.date || undefined}
+                value={field.value || ''}
+                onChange={(e) => field.onChange(e.target.value)}
+                aria-invalid={!!errors?.meeting_date}
+              />
+            )}
           />
-
-          <div className="mcm-sch-group mcm-sch-group--top flex flex-col gap-4 md:flex-row">
-            <CustomSelect
-              label={'Country (optional)'}
-              placeholder="Narrow the timezone list"
-              isClearable
-              options={countries?.map((item: any) => ({
-                label: `${item?.label} (${item?.value})`,
-                value: item?.value,
-              }))}
-              handleChange={(value) => {
-                setValue('country_code', value, {
-                  shouldValidate: true,
-                });
-              }}
-              value={watchCountryCode}
-              error={errors?.country_code?.message}
-            />
-            <CustomSelect
-              label={'Timezone'}
-              placeholder="Select timezone"
-              options={timezonesList?.map((item: any) => ({
-                label: item?.zoneName,
-                value: item?.zoneName,
-              }))}
-              handleChange={(value) => setValue('timezone', value, { shouldValidate: true })}
-              value={watch('timezone')}
-              error={errors?.timezone?.message}
-            />
-          </div>
-          <div className="mcm-sch-group mcm-sch-group--bottom flex flex-col gap-4 md:flex-row md:items-end">
-            <div className="mcm-sch-date flex flex-col gap-1.5 w-full">
-              <Label>Meeting Date</Label>
-              <Controller
-                name="meeting_date"
-                control={control}
-                render={({ field }) => (
-                  <CustomDatePicker
-                    minDate={moment().toDate()}
-                    value={field.value ? new Date(field.value) : null}
-                    onChange={(date) =>
-                      field.onChange(date ? moment(date).format('YYYY-MM-DD') : '')
-                    }
-                    disabled={!watchTimezone}
-                  />
-                )}
-              />
-            </div>
-            <CustomSelect
-              label={'Start Time'}
-              placeholder="Hours"
-              className="w-full md:max-w-[120px]"
-              options={startMeetHourArr?.map((item) => {
-                const shouldDisable =
-                  isTodayInTimezone(WatchDate, watchTimezone?.value) &&
-                  Number(item.val) < currentHourTZ;
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => setValue('hr', value)}
-              value={watch('hr')}
-              isDisabled={!watchTimezone}
-            />
-            <CustomSelect
-              placeholder="Minutes"
-              className="w-full md:max-w-[120px]"
-              options={startMeetMinutesArr?.map((item) => {
-                const isToday = isTodayInTimezone(WatchDate, watchTimezone?.value);
-                const isCurrentHour = Number(WatchHour?.value) === Number(currentHourTZ);
-
-                const shouldDisable =
-                  isToday && isCurrentHour && Number(item.val) < currentMinuteTZ;
-
-                return {
-                  label: item?.val,
-                  value: item?.val,
-                  isDisabled: shouldDisable,
-                };
-              })}
-              handleChange={(value) => {
-                setValue('mins', value);
-              }}
-              value={watch('mins')}
-              isDisabled={!watchTimezone}
-            />
-          </div>
-          <div className="mcm-sch-duration flex flex-col gap-3">
-            <Label>Estimated Duration</Label>
-            <div className="mcm-sch-dur-list flex flex-wrap gap-2">
-              {durationOptions?.map((item: any) => (
-                <div
-                  key={item.value}
-                  onClick={() => setDuration(item.value)}
-                  className={`mcm-sch-dur-chip cursor-pointer rounded-xl border border-gray-200 px-3 py-2 text-sm hover:bg-primary hover:text-white ${duration === item.value ? 'bg-primary text-white' : 'bg-white text-gray-900'}`}
-                >
-                  {item.label}
-                </div>
+          <span className="vmx-field-error">{errors?.meeting_date?.message as string}</span>
+        </div>
+        <div className="vmx-form-group">
+          <span className="vmx-label" id={`${formId}-time`}>
+            Start Time <span className="vmx-req">*</span>
+          </span>
+          <div className="vmx-time-row" role="group" aria-labelledby={`${formId}-time`}>
+            <select
+              className="vmx-select"
+              aria-label="Hour"
+              value={hour24 ? hour12 : ''}
+              onChange={(e) => setTime(Number(e.target.value), ampm)}
+            >
+              {!hour24 && <option value="">--</option>}
+              {HOURS_12.map((h) => (
+                <option key={h} value={h} disabled={hourDisabled(h)}>
+                  {h}
+                </option>
               ))}
-            </div>
+            </select>
+            <span className="vmx-time-sep">:</span>
+            <select
+              className="vmx-select"
+              aria-label="Minute"
+              value={minute || ''}
+              onChange={(e) => setValue('minute', e.target.value, { shouldValidate: true })}
+            >
+              {!minute && <option value="">--</option>}
+              {MINUTES.map((m) => (
+                <option key={m} value={m} disabled={minuteDisabled(m)}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <select
+              className="vmx-select"
+              aria-label="AM or PM"
+              value={ampm}
+              onChange={(e) => setTime(hour12, e.target.value)}
+            >
+              <option value="AM" disabled={isToday && now.nowHour >= 12}>
+                AM
+              </option>
+              <option value="PM">PM</option>
+            </select>
           </div>
+          <span className="vmx-field-error">
+            {((errors?.hour24?.message || errors?.minute?.message) as string) || ''}
+          </span>
+        </div>
+      </div>
 
-          <div className="mcm-sch-desc flex flex-col gap-1.5">
-            <Label htmlFor="meeting-description">Description (optional)</Label>
-            <textarea
-              id="meeting-description"
-              {...register('description')}
-              placeholder="Agenda, dial-in notes, links…"
-              rows={3}
-              maxLength={2000}
-              className="mcm-sch-textarea w-full rounded-xl border border-gray-200 p-3 text-sm hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none"
+      <div className="vmx-form-group">
+        <span className="vmx-label">Estimated Duration</span>
+        <div className="vmx-duration-pills" role="radiogroup" aria-label="Estimated Duration">
+          {durations.map((d) => (
+            <button
+              key={d.value}
+              type="button"
+              role="radio"
+              aria-checked={duration === d.value}
+              className={`vmx-duration-pill ${duration === d.value ? 'is-active' : ''}`}
+              onClick={() => setDuration(d.value)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="vmx-form-group">
+        <label className="vmx-label" htmlFor={`${formId}-desc`}>
+          Description (optional)
+        </label>
+        <textarea
+          id={`${formId}-desc`}
+          className="vmx-textarea"
+          rows={3}
+          maxLength={DESCRIPTION_MAX}
+          placeholder="Agenda, dial-in notes, links..."
+          {...register('description')}
+        />
+        <span className="vmx-char-counter">
+          {String(description || '').length}/{DESCRIPTION_MAX}
+        </span>
+      </div>
+
+      <div className="vmx-split-row">
+        <div>
+          <h4 className="vmx-split-title">Meeting Options</h4>
+          <Toggle
+            label="Allow join meeting before host"
+            checked={!!watch('allowHost')}
+            onChange={(v) => setValue('allowHost', v)}
+          />
+          <Toggle
+            label="Email & notification reminder"
+            checked={!!watch('reminder')}
+            onChange={(v) => setValue('reminder', v)}
+          />
+          <Toggle
+            label="Need Password to join meeting"
+            checked={!!needPassword}
+            onChange={(v) => {
+              setValue('need_password', v, { shouldValidate: !v });
+              if (v && !pin) setValue('pin', generatePassword());
+            }}
+          />
+        </div>
+        {canInvite && (
+          <div>
+            <h4 className="vmx-split-title">Invite Participants</h4>
+            <ParticipantPicker
+              members={members}
+              guests={guests}
+              onAddMember={(m) => setValue('members', [...members, m])}
+              onAddGuest={(g) => setValue('inviteOthers', [...guests, g])}
+              onRemove={removePerson}
             />
+            <button type="button" className="vmx-link-btn" onClick={() => setBrowseOpen(true)}>
+              <Users size={13} aria-hidden="true" />
+              Browse directory
+            </button>
           </div>
+        )}
+      </div>
 
-          <div className="mcm-sch-options flex flex-col">
-            <div className="mcm-sch-option mcm-sch-option--first flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Allow join meeting before host</Label>
-              <Switch
-                className="cursor-pointer"
-                onCheckedChange={(checked) => {
-                  setValue('allowHost', checked ? 'Yes' : 'No');
+      {needPassword && (
+        <div className="vmx-form-group vmx-password-group">
+          <label className="vmx-label" htmlFor={`${formId}-pin`}>
+            Meeting Password
+          </label>
+          <div className="vmx-password-field">
+            <input
+              id={`${formId}-pin`}
+              className="vmx-input"
+              type={showPin ? 'text' : 'password'}
+              autoComplete="off"
+              maxLength={12}
+              aria-invalid={!!errors?.pin}
+              {...register('pin')}
+            />
+            <div className="vmx-password-actions">
+              <button
+                type="button"
+                className="vmx-password-btn"
+                aria-label={showPin ? 'Hide password' : 'Show password'}
+                title={showPin ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPin((s) => !s)}
+              >
+                {showPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="vmx-password-btn"
+                aria-label="Generate a new password"
+                title="Generate a new password"
+                onClick={() => setValue('pin', generatePassword(), { shouldValidate: true })}
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="vmx-password-btn"
+                aria-label="Copy password"
+                title="Copy password"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(pin || '');
+                    handleAlert({ text: 'Password copied', type: 'success' });
+                  } catch {
+                    handleAlert({ text: "Couldn't copy to the clipboard.", type: 'error' });
+                  }
                 }}
-                checked={watch('allowHost') === 'Yes'}
-              />
+              >
+                <ClipboardCopy size={15} aria-hidden="true" />
+              </button>
             </div>
-
-            <div className="mcm-sch-option flex min-h-10 flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Email &amp; notification reminder</Label>
-              <Switch
-                className="cursor-pointer"
-                onCheckedChange={(checked) => setValue('reminder', checked)}
-                checked={!!watch('reminder')}
-              />
-            </div>
-
-            <div className="mcm-sch-option mcm-sch-option--last mb-4 flex min-h-10 flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between">
-              <Label>Need Password to join meeting</Label>
-              <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-                {watch('need_password') === 'Yes' && (
-                  <div className="w-full sm:w-50">
-                    <Input
-                      {...register('pin')}
-                      placeholder={'Enter Password'}
-                      error={errors?.pin?.message}
-                      maxLength={13}
-                    />
-                  </div>
-                )}
-                <Switch
-                  className="cursor-pointer"
-                  onCheckedChange={(checked) => {
-                    setValue('need_password', checked ? 'Yes' : 'No');
-                  }}
-                  checked={watch('need_password') === 'Yes' || !!watch('pin')}
-                />
-              </div>
-            </div>
-            {videAccess?.invite && (
-              <DropdownMenu>
-                <DropdownMenuTrigger className="mcm-sch-invite mb-3 w-full cursor-pointer rounded-xl border border-primary bg-white px-3 py-2 text-sm text-primary hover:bg-primary hover:text-white sm:ml-auto sm:w-auto">
-                  <div className="flex items-center gap-2 justify-center ">
-                    <Icon name="Invite" className="w-5 h-5" /> Invite Participants
-                  </div>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onClick={() => setModalState({ inviteMembers: true })}>
-                    Invite Members
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setModalState({ inviteOthers: true })}>
-                    Invite Others
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {isAllParticipantsNull && allParticipants && allParticipants?.length > 0 && (
-              <div className="mcm-sch-participants flex flex-col gap-2">
-                <div className="mcm-sch-participants-head flex items-center justify-between gap-3 px-1 sm:px-4">
-                  <p className="font-medium">Participants</p>
-                  <div
-                    className="mcm-sch-remove-all cursor-pointer text-sm font-medium text-red-500"
-                    onClick={() => {
-                      setValue('inviteOthers', []);
-                      setValue('members', []);
-                    }}
-                  >
-                    Remove All
-                  </div>
-                </div>
-                <ul className="mcm-sch-chips flex flex-col gap-2 px-1 sm:px-4">
-                  {allParticipants?.map(
-                    (member) =>
-                      member?.email && (
-                        <li
-                          key={member.email}
-                          className="mcm-sch-chip flex items-start justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2 sm:items-center sm:border-0 sm:px-0"
-                        >
-                          <div className="flex min-w-0 items-start gap-2 sm:items-center">
-                            <Icon
-                              name="CheckMarkIcon"
-                              className="mcm-sch-chip-ic text-green-500 w-4 h-4"
-                            />
-                            <p className="mcm-sch-chip-label break-all text-gray-800">
-                              {member?.name || member?.email}
-                            </p>
-                          </div>
-                          <span
-                            className="mcm-sch-chip-x flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-red-100 text-red-500 hover:bg-red-500 hover:text-white"
-                            onClick={() => handleRemoveMember(member)}
-                          >
-                            <Icon name="CloseIcon" className=" w-2 h-2" />
-                          </span>
-                        </li>
-                      ),
-                  )}
-                </ul>
-              </div>
-            )}
           </div>
+          <span className="vmx-field-error">{errors?.pin?.message as string}</span>
         </div>
+      )}
+    </div>
+  );
 
-        <div className="mcm-sch-actions flex justify-end gap-2 pt-2">
-          <Button
-            variant={'transparent'}
-            type="button"
-            onClick={() => setDrawerState(false)}
-            className="flex-1 sm:flex-none"
-          >
-            Cancel
-          </Button>
-          <Button
-            variant={'primary'}
-            type="submit"
-            className="flex-1 sm:flex-none"
-            disabled={isPendingMeeting || isPendingEventAndTask}
-          >
-            {isPendingMeeting || isPendingEventAndTask ? (
-              <div className="flex items-center justify-center p-5">
-                <Loader variant="blue" size="sm" />
-              </div>
-            ) : (
-              <>{meetingDetailInfo ? 'Update Meeting' : 'Schedule Meeting'}</>
-            )}
-          </Button>
-        </div>
-      </form>
-      {modalState?.inviteMembers && (
-        <InviteMembersModal
-          modalState={modalState}
-          setModalState={setModalState}
-          formInstance={formInstance}
-          handleSendInvite={async () => {
-            const isValid = await formInstance.trigger('members');
-            if (isValid) {
-              setModalState({ inviteMembers: false });
-            }
-          }}
-        />
-      )}
-      {modalState?.inviteOthers && (
-        <InviteOthersModal
-          modalState={modalState}
-          setModalState={setModalState}
-          formInstance={formInstance}
-          handleSendInvite={async () => {
-            const isValid = await formInstance.trigger('inviteOthers');
-            if (isValid) {
-              setModalState({ inviteOthers: false });
-            }
-          }}
-        />
-      )}
+  const submitLabel = busy ? 'Saving…' : isEdit ? 'Save Changes' : 'Schedule Meeting';
+  const footer = (
+    <>
+      <button type="button" className="vmx-btn vmx-btn-outline" onClick={close} disabled={busy}>
+        Cancel
+      </button>
+      <button
+        type="submit"
+        form={formId}
+        className="vmx-btn vmx-btn-primary"
+        disabled={busy || loadingPrefill}
+      >
+        {submitLabel}
+      </button>
     </>
   );
+
+  const formEl = (
+    <form id={formId} noValidate onSubmit={handleSubmit(onSubmit)} className="vmx-schedule-form">
+      {body}
+    </form>
+  );
+
+  const browse = browseOpen && (
+    <InviteMembersModal
+      modalState={browseOpen}
+      setModalState={(v: any) => setBrowseOpen(typeof v === 'boolean' ? v : !!v?.inviteMembers)}
+      formInstance={form}
+      handleSendInvite={() => setBrowseOpen(false)}
+    />
+  );
+
+  if (variant === 'modal') {
+    return (
+      <>
+        <HubModal
+          open
+          onOpenChange={(open) => !open && !busy && close()}
+          size="lg"
+          icon={<CalendarPlus size={18} aria-hidden="true" />}
+          title={isEdit ? 'Edit Meeting' : resolvedMode === 'duplicate' ? 'Duplicate Meeting' : 'Schedule New Meeting'}
+          subtitle={
+            isEdit ? 'Update your meeting details.' : 'Set up your meeting details and invite participants.'
+          }
+          footer={footer}
+        >
+          {formEl}
+        </HubModal>
+        {browse}
+      </>
+    );
+  }
+
+  return (
+    <div className="vmx vmx-schedule-drawer">
+      {formEl}
+      <div className="vmx-modal-footer">{footer}</div>
+      {browse}
+    </div>
+  );
 };
+
+/** The prototype's centred "Schedule New Meeting" / "Edit Meeting" modal. */
+export const ScheduleMeetingModal = ({
+  onClose,
+  initialData,
+  mode,
+  onSuccess,
+}: {
+  onClose: () => void;
+  initialData?: any;
+  mode?: ScheduleMode;
+  onSuccess?: () => void;
+}) => (
+  <ScheduleMeeting
+    variant="modal"
+    setDrawerState={(open) => !open && onClose()}
+    initialData={initialData}
+    mode={mode}
+    onSuccess={onSuccess}
+  />
+);
 
 export default ScheduleMeeting;

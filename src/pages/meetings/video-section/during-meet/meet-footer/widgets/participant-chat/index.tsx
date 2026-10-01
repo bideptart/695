@@ -1,4 +1,3 @@
-import Participants from './Participants';
 import Chat from '@/pages/messenger/chat';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -23,13 +22,11 @@ const getChatUserParticipantIds = (chatUser: any) =>
     .map(normalizeParticipantId)
     .filter(Boolean);
 
-const ParticipantChat = ({
-  // handleClose = () => null,
-  defaultTab = 'participant',
-}: {
-  handleClose: any;
-  defaultTab: 'participant' | 'chat';
-}) => {
+/*
+ * The meeting chat tab: the messenger's own Chat over the socket, keyed by the
+ * meeting code, with @mentions limited to people currently in the call.
+ */
+const MeetingChat = () => {
   const params = new URLSearchParams(window.location.search);
   const chatId = params.get('meetCode');
   const { participantsListing = [], roomCode } = useJitsi();
@@ -51,35 +48,12 @@ const ParticipantChat = ({
       ),
     );
   }, [allChats, meetingChatId, participantsListing]);
-  console.log(chatId, 'chatId????');
-
-  // const [activeTab, setActiveTab] = useState<string>(defaultTab);
-  // const { participantsIds } = useJitsi();
-  // const numberOfParticipants = participantsIds?.size + 1;
-
-  // useEffect(() => {
-  //   if (defaultTab) setActiveTab(defaultTab);
-  // }, [defaultTab]);
 
   return (
-    <div className="bg-white rounded-xl absolute right-8 bottom-20 m-auto flex h-[min(34rem,calc(100dvh-7.5rem))] min-h-[22rem] max-h-[calc(100dvh-7.5rem)] flex-col w-[400px] overflow-hidden shadow-lg border border-gray-200">
-      <div className="flex min-h-0 flex-1">
-        <div className="flex h-full min-h-0 w-full flex-col">
-          <div className="flex min-h-0 flex-1 items-start w-full p-2">
-            {defaultTab === 'participant' ? (
-              <Participants />
-            ) : (
-              <Chat
-                chatId={meetingChatId || ''}
-                fromMeetChat={true}
-                mentionUsers={joinedMentionUsers}
-              />
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="live-chat-host">
+      <Chat chatId={meetingChatId || ''} fromMeetChat={true} mentionUsers={joinedMentionUsers} />
     </div>
   );
 };
 
-export default ParticipantChat;
+export default MeetingChat;

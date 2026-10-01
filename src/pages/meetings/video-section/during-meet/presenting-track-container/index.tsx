@@ -1,167 +1,106 @@
-import CustomAvatar from '@/components/custom/custom-avatar';
 import { useJitsi } from '@/hooks/use-jitsi';
-import { useEffect, useMemo, useState } from 'react';
+import { MonitorUp } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { hueOf, initialsOf } from '../room-utils';
 
-const PersentationTrackContainer = ({
-  extraClasses = 'w-full aspect-video min-h-0 min-w-0',
-}: {
-  extraClasses?: string;
-}) => {
-  const [persentingUser, setPersentingUser] = useState<any>(null);
+/*
+ * The screen share in the stage (prototype #screenShareStage): the remote
+ * presenter's desktop track, or your own while you share, letterboxed on
+ * black. Attach and audio handling are the old presentation container's.
+ */
+const PersentationTrackContainer = ({ sharerId = '' }: { sharerId?: string }) => {
   const {
-    localVideoTrack,
-    isLocalVideoMuted,
     desktopVideoTrack,
     desktopAudioTrack,
     userName,
-    isHost,
     participantsListing,
     remoteTracks,
-    currentActiveScreenShareId,
-    dominantSpeaker,
-    roomInstance,
+    disableScreenShare,
   } = useJitsi();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isLocalShare = !sharerId;
 
-  const userId = currentActiveScreenShareId || roomInstance?.myUserId?.();
+  const presentingTrack = useMemo(() => {
+    if (!sharerId) return desktopVideoTrack || null;
+    const tracks = remoteTracks?.[sharerId] || {};
+    return tracks?.desktop && !tracks?.desktop?.muted ? tracks.desktop : tracks?.camera || null;
+  }, [sharerId, remoteTracks, desktopVideoTrack]);
 
-  useEffect(() => {
-    const video: any = document.querySelector('#custom_jitsi_Screen_Video_container');
-    if (desktopVideoTrack || currentActiveScreenShareId) {
-      const newPersentingUser = currentActiveScreenShareId
-        ? remoteTracks?.[currentActiveScreenShareId]?.desktop &&
-          !remoteTracks?.[currentActiveScreenShareId]?.desktop?.muted
-          ? remoteTracks?.[currentActiveScreenShareId]?.desktop
-          : remoteTracks?.[currentActiveScreenShareId]?.camera
-        : desktopVideoTrack;
-      setPersentingUser(newPersentingUser);
-
-      const hasPlayableVideo =
-        newPersentingUser?.stream && !newPersentingUser?.muted && !newPersentingUser?.isMuted?.();
-
-      try {
-        if (video) {
-          if (!hasPlayableVideo) {
-            video.srcObject = null;
-            return;
-          }
-          video.srcObject = newPersentingUser?.stream;
-          const vidPromise = video?.play();
-          if (vidPromise !== undefined) {
-            vidPromise
-              .then(() => {
-                video?.play();
-              })
-              .catch(() => {
-                video?.pause();
-              });
-          }
-        }
-      } catch (err) {
-        console.log('Local Video Container', err);
-      }
-
-      const newPersentingUseraAudioTrack = currentActiveScreenShareId
-        ? remoteTracks?.[currentActiveScreenShareId]?.audio
-        : desktopAudioTrack;
-      if (newPersentingUseraAudioTrack) {
-        const isElementAvailable = document.getElementById(
-          `audio_remote_${currentActiveScreenShareId}`,
-        );
-        if (!isElementAvailable) {
-          const AudioElement = document.createElement('audio');
-          AudioElement.autoplay = true;
-          AudioElement.controls = false;
-          AudioElement.muted = false;
-          AudioElement.id = `audio_remote_${currentActiveScreenShareId}`;
-          const element = document.getElementById('RemoteAudioContainer');
-          if (element) {
-            element.appendChild(AudioElement);
-            newPersentingUseraAudioTrack.attach(AudioElement);
-          }
-        }
-      }
-      return;
-    }
-
-    // no active presentation: clear srcObject to avoid a frozen frame
-    if (video) {
-      try {
-        video.srcObject = null;
-      } catch (err: any) {
-        console.log('err', err);
-      }
-    }
-  }, [
-    localVideoTrack,
-    isLocalVideoMuted,
-    desktopVideoTrack,
-    currentActiveScreenShareId,
-    remoteTracks?.[currentActiveScreenShareId],
-  ]);
-
-  const presentingParticipant = useMemo(
-    () =>
-      participantsListing?.find((item: any) => item?._id === currentActiveScreenShareId) || null,
-    [participantsListing, currentActiveScreenShareId],
+  const hasPlayableVideo = Boolean(
+    presentingTrack?.stream && !presentingTrack?.muted && !presentingTrack?.isMuted?.(),
   );
 
-  const presentingDisplayName = currentActiveScreenShareId
-    ? presentingParticipant?._displayName || 'Guest'
-    : userName || 'You';
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      if (!hasPlayableVideo) {
+        video.srcObject = null;
+        return;
+      }
+      if (video.srcObject !== presentingTrack.stream) video.srcObject = presentingTrack.stream;
+      const playPromise = video.play();
+      if (playPromise !== undefined) playPromise.catch(() => video.pause());
+    } catch (err) {
+      console.warn('Presentation video attach error', err);
+    }
+  }, [presentingTrack, hasPlayableVideo]);
 
-  const presentingRoleLabel = currentActiveScreenShareId
-    ? presentingParticipant?.getProperty?.('isHost') === 'true'
-      ? '(Host)'
-      : presentingParticipant?.getProperty?.('isMember') === 'true'
-        ? '(Member)'
-        : '(Guest)'
-    : isHost
-      ? '(Host)'
-      : '(You)';
+  /* Unchanged: a remote presenter's audio gets an element in the shared
+     container if it does not already have one. */
+  useEffect(() => {
+    const audioTrack = sharerId ? remoteTracks?.[sharerId]?.audio : desktopAudioTrack;
+    if (!audioTrack || !sharerId) return;
+    if (document.getElementById(`audio_remote_${sharerId}`)) return;
+    const audioElement = document.createElement('audio');
+    audioElement.autoplay = true;
+    audioElement.controls = false;
+    audioElement.muted = false;
+    audioElement.id = `audio_remote_${sharerId}`;
+    const container = document.getElementById('RemoteAudioContainer');
+    if (container) {
+      container.appendChild(audioElement);
+      audioTrack.attach(audioElement);
+    }
+  }, [sharerId, remoteTracks, desktopAudioTrack]);
 
-  const showAvatarFallback =
-    !persentingUser?.stream || persentingUser?.muted || persentingUser?.isMuted?.();
+  const presenter = participantsListing?.find((p: any) => p?._id === sharerId);
+  const presenterName = isLocalShare ? userName || 'You' : presenter?._displayName || 'Guest';
 
   return (
-    <div
-      className={`bg-gray-900 rounded-xl relative flex items-center justify-center overflow-hidden h-full min-h-0 min-w-0 ${participantsListing?.length === 0 ? 'w-full h-full' : extraClasses} ${dominantSpeaker === userId ? 'border-2 border-primary' : ''}`}
-    >
-      <>
-        <video
-          className={`cursor-default w-full h-full min-h-0 min-w-0 object-contain ${showAvatarFallback ? 'hidden' : 'block'}`}
-          autoPlay
-          id="custom_jitsi_Screen_Video_container"
-          style={{
-            transform: persentingUser?.videoType === 'desktop' ? undefined : 'rotateY(180deg)',
-          }}
-        ></video>
-        {showAvatarFallback ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center">
-            <CustomAvatar name={presentingDisplayName} />
-          </div>
-        ) : null}
-        <span className="inline-flex items-center rounded-full bg-purple-400 px-4 py-1 font-medium text-secondary absolute top-3 left-3">
-          <small>
-            {presentingDisplayName} {presentingRoleLabel}
-          </small>
-        </span>
-      </>
-      {/* {shouldShowStatus && (
-        <div className="absolute right-3 top-3 flex flex-col gap-2">
-          <>
-            {isHandRaised && (
-              <div className="bg-white p-1 rounded-xl">
-                <Hand />
-              </div>
-            )}
-            {(isLocalAudioMuted || !localAudioTrack) && (
-              <div className="bg-white p-1 rounded-xl">
-                <MicOffFill />
-              </div>
-            )}
-          </>
+    <div className="live-share" aria-label={`${presenterName} screen`}>
+      <video
+        ref={videoRef}
+        id="custom_jitsi_Screen_Video_container"
+        autoPlay
+        playsInline
+        muted
+        className={hasPlayableVideo ? '' : 'live-hidden'}
+      />
+      {!hasPlayableVideo ? (
+        <div className="live-tile-face" style={{ ['--hue' as any]: hueOf(presenterName) }}>
+          <span className="live-tile-avatar">{initialsOf(presenterName)}</span>
+          <span className="live-tile-caption">Waiting for the shared screen…</span>
         </div>
-      )} */}
+      ) : null}
+      {isLocalShare ? (
+        <div className="live-share-banner" role="status">
+          <span className="live-share-dot" />
+          <strong>You are sharing your screen</strong>
+          <button
+            type="button"
+            className="live-btn live-btn-danger live-btn-sm"
+            onClick={() => disableScreenShare()}
+          >
+            Stop Sharing
+          </button>
+        </div>
+      ) : (
+        <div className="live-share-banner live-share-banner-remote" role="status">
+          <MonitorUp className="h-4 w-4" />
+          <span className="live-share-name">{presenterName} is presenting</span>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,32 +1,34 @@
-import { Button } from '@/components/ui/button';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { DoorOpen } from 'lucide-react';
-import MeetingShell from '../../meeting-shell';
+import LobbyFrame from '../lobby-frame';
 
 const LobbyScreen = ({ meetState }: { meetState?: any }) => {
   const { requestRoomAccessFromLobby, roomCode } = useJitsi();
 
   return (
-    <MeetingShell
+    <LobbyFrame
       status="Waiting to join"
       meetingName={meetState?.meetName}
       hostName={meetState?.hostName}
       meetingCode={meetState?.meetUniqueKey || roomCode}
-      width="narrow"
     >
-      <div className="flex w-full flex-col items-center gap-4 rounded-xl border border-gray-200 bg-white p-7 text-center shadow-sm">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-ucass-primary-100 text-primary">
+      <div className="lobby-center">
+        <span className="lobby-center-icon">
           <DoorOpen className="h-6 w-6" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <p className="font-medium text-gray-900">Waiting to be let in</p>
-          <p className="text-sm text-gray-600">The host will admit you shortly.</p>
-        </div>
-        <Button variant="primary" onClick={() => requestRoomAccessFromLobby()}>
+        </span>
+        <h2 className="lobby-title">Waiting to be let in</h2>
+        <p className="lobby-sub" role="status">
+          The host will admit you shortly.
+        </p>
+        <button
+          type="button"
+          className="live-btn live-btn-primary"
+          onClick={() => requestRoomAccessFromLobby()}
+        >
           Notify the host
-        </Button>
+        </button>
       </div>
-    </MeetingShell>
+    </LobbyFrame>
   );
 };
 
