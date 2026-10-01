@@ -15,7 +15,11 @@
 # It is also how a newer sms-api-fax/ replaces an installed one: the module's
 # files are written over the ones already in the source, and the rest is the
 # same. The second round (docs/FAX-V2-CONTRACT.md: idempotent send, settlement
-# by the carrier's page count, unread counts, filters) adds no route.
+# by the carrier's page count, unread counts, filters) added no route. The third
+# (docs/FAX-LICENCE-MODEL.md: a page allowance per line and a usage summary)
+# adds three - fax/allowance/claim, fax/allowance/release and fax/usage - and
+# they are added to a source that has the first four as well as to one that has
+# none.
 #
 #   bash server/services-104/install-sms-api-fax.sh            # build + test, change nothing
 #   bash server/services-104/install-sms-api-fax.sh --apply    # also install and restart sms-api
@@ -66,16 +70,18 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$BUNDLE" ] || die "$BUNDLE not found"
 
 patch_routes() { # $1 = path to routes/api.ts. Idempotent.
+  # Two sets of routes: the four of the first install, then the three of the
+  # allowance. A source that already has the four is given only the three, and
+  # ends up the same, line for line, as one that had none.
   python3 - "$1" <<'PY'
 import sys
 path = sys.argv[1]
 src = open(path).read()
-if 'FaxController' in src:
-    sys.exit(0)
-steps = [
+FIRST_IMPORT = 'import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";\n'
+WEBHOOK_ROUTE = '        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);\n'
+first = [
     ('import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";\n',
-     'import { FaxController } from "@/controllers/FaxController";\n'
-     'import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";\n', 'after'),
+     'import { FaxController } from "@/controllers/FaxController";\n' + FIRST_IMPORT, 'after'),
     ('    public brand = new TendDlcBrandController();\n',
      '    public fax = new FaxController();\n', 'after'),
     ('        //Brand Creation\n',
@@ -85,14 +91,29 @@ steps = [
      "        this.router.post(`${this.path}/fax/send`, SmsAuth, Validator(faxSendValidation, 'body'), this.fax.sendFax);\n"
      "        this.router.post(`${this.path}/fax/to-number-list`, SmsAuth, Validator(faxToNumberListValidation, 'body'), this.fax.toNumberList);\n"
      "        this.router.post(`${this.path}/fax/list`, SmsAuth, Validator(faxListValidation, 'body'), this.fax.faxList);\n"
-     '        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);\n\n', 'before'),
+     + WEBHOOK_ROUTE + '\n', 'before'),
 ]
+allowance = [
+    (FIRST_IMPORT,
+     'import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";\n', 'after'),
+    (WEBHOOK_ROUTE,
+     '        // The page allowance of a fax line, and what each line used in a month.\n'
+     "        this.router.post(`${this.path}/fax/allowance/claim`, SmsAuth, Validator(faxAllowanceClaimValidation, 'body'), this.fax.allowanceClaim);\n"
+     "        this.router.post(`${this.path}/fax/allowance/release`, SmsAuth, Validator(faxAllowanceReleaseValidation, 'body'), this.fax.allowanceRelease);\n"
+     "        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);\n", 'after'),
+]
+steps = []
+if 'FaxController' not in src:
+    steps += first
+if 'fax/allowance/claim' not in src:
+    steps += allowance
 for anchor, addition, where in steps:
     if src.count(anchor) != 1:
         sys.stderr.write('anchor not found exactly once: %r\n' % anchor.strip())
         sys.exit(3)
     src = src.replace(anchor, anchor + addition if where == 'after' else addition + anchor)
-open(path, 'w').write(src)
+if steps:
+    open(path, 'w').write(src)
 PY
 }
 
@@ -173,7 +194,9 @@ if [ $ALREADY = 1 ] && cmp -s "$NEW" "$BUNDLE"; then
 fi
 
 say "4. installing"
-if [ $SOURCE_HAS_FAX = 0 ]; then
+# Kept whenever the routes file is about to change: on a first install, and
+# when the allowance routes are added to an earlier one.
+if [ $SOURCE_HAS_FAX = 0 ] || ! grep -q 'fax/allowance/claim' "$SRC/src/routes/api.ts"; then
   cp -a "$SRC/src/routes/api.ts" "$SRC/src/routes/api.ts.bak-fax-$STAMP"
 fi
 add_module "$SRC" || die "could not write the module into $SRC. The running service was not touched."
@@ -197,7 +220,8 @@ probe() { # route, body, then extra curl args. Prints "<status> <message-or-shap
     python3 -c 'import sys,json,re
 raw=sys.stdin.read(); m=re.search(r" (\d{3})$",raw); body=raw[:m.start()] if m else raw
 try:
-    d=json.loads(body); msg=(d.get("error") or {}).get("message") or ("rows=%d" % len(d["data"]["result"]["rows"]) if isinstance((d.get("data") or {}).get("result"),dict) and "rows" in d["data"]["result"] else (d.get("data") or {}).get("message") or "")
+    d=json.loads(body); res=(d.get("data") or {}).get("result"); res=res if isinstance(res,dict) else {}
+    msg=(d.get("error") or {}).get("message") or ("rows=%d" % len(res["rows"]) if "rows" in res else "lines=%d used=%s" % (len(res["lines"]), sum(l["used"] for l in res["lines"])) if "lines" in res else (d.get("data") or {}).get("message") or "")
 except Exception: msg=body[:60]
 print((m.group(1) if m else "000"), msg)'
 }
@@ -210,20 +234,37 @@ A=$(probe fax/list '{"filters":{"faxMessageId":"10000000000_10000000001"}}' "${T
 B=$(probe fax/list '{}')
 C=$(probe sms/did-list '{}' "${TENANT[@]}")
 D=$(probe fax/to-number-list '{}' "${TENANT[@]}")
-# Only this module refuses a filter that is not one of the choices; the one
-# before it took no notice and answered 200. So this is the probe that tells
-# the new bundle from the old.
+# Only the second round's module refuses a filter that is not one of the
+# choices; the first took no notice and answered 200.
 E=$(probe fax/list '{"filters":{"faxMessageId":"10000000000_10000000001","status":"not-a-status"}}' "${TENANT[@]}")
+# The allowance routes, which only this module has - the one before it answers
+# 404, so these are the probes that tell the new bundle from the old. None of
+# them writes anything: the usage of a line nobody has is read, and is nothing;
+# a claim with no line and a give-back with no month are refused before a count
+# is touched. A claim that could succeed is never made here: it would take a
+# real page from a real line.
+F=$(probe fax/usage '{"lines":["10000000000"],"period":"2000-01"}' "${TENANT[@]}")
+G=$(probe fax/allowance/claim '{"pages":1,"included":1}' "${TENANT[@]}")
+H=$(probe fax/allowance/release '{"line":"10000000000","pages":1}' "${TENANT[@]}")
+I=$(probe fax/allowance/claim '{"line":"10000000000","pages":1,"included":1}')
 echo "   fax/list, as default-api calls it:        $A"
 echo "   fax/list, without the internal secret:    $B"
 echo "   fax/list, with a status that is not one:  $E"
 echo "   fax/to-number-list with nothing in it:    $D"
+echo "   fax/usage, for a line nobody has:         $F"
+echo "   fax/allowance/claim with no line:         $G"
+echo "   fax/allowance/release with no month:      $H"
+echo "   fax/allowance/claim, without the secret:  $I"
 echo "   sms/did-list, as before:                  $C"
 OK=1
 [ "$A" = "200 rows=0" ] || OK=0
 case "$B" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
 [ "$E" = "422 Status must be delivered, received, failed or pending" ] || OK=0
 case "$D" in "422 "*) ;; *) OK=0 ;; esac
+[ "$F" = "200 lines=1 used=0" ] || OK=0
+[ "$G" = "422 Line must be a fax number" ] || OK=0
+[ "$H" = "422 Period must be a month, as YYYY-MM" ] || OK=0
+case "$I" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
 case "$C" in "200 "*) ;; *) OK=0 ;; esac
 
 if [ $OK = 1 ]; then
