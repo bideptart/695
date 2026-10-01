@@ -4234,6 +4234,10 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+/* The numbers list, for the Add-ons page to count fax lines with. Quiet: a
+   count that cannot be read is said on the card ("Could not be counted just
+   now"), not raised as an error over a billing page. */
+export const allNumbersListQuiet = quiet(routes.ALL_NUMBERS_LIST);
 
 export const getSmsTemplateList = (data?: any) => {
   return apiClient({

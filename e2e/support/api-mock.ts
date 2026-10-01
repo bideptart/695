@@ -117,7 +117,85 @@ const faxMessages = (faxMessageId: string, count: number) => {
   });
 };
 
+/* A fax line and an ordinary number, as POST /api/numbers/list sends them
+   (default-api DidController.list: the row's own columns plus the joined User
+   and Site). The fax row is the first real one on the live site with the
+   person changed: bought for one person, type "P", no call routing at all, and
+   `features: ["fax"]`. The ordinary row is what the rest of that list looks
+   like: type "F", `features: null`, routing set. */
+export const FAX_NUMBER_ROW = {
+  uuid: 'did-fax-0001',
+  did_number: '+16146359495',
+  did_name: 'Fax DID',
+  did_type: 'L',
+  is_fax_enabled: 1,
+  type: 'P',
+  did_country: 'United States',
+  did_state: 'OH',
+  did_city: 'Columbus',
+  buy_date: '2026-10-01',
+  renewal_date: '2026-10-31',
+  monthly_cost: 0,
+  forward_call_actions: null,
+  outgoing_call_recording: null,
+  user_uuid: OTHER_UUID,
+  site_uuid: 'site-1',
+  owner_type: 'person',
+  owner_uuid: OTHER_UUID,
+  features: ['fax'],
+  did_status_response: null,
+  User: { first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' },
+  Site: { name: 'Head office' },
+};
+
+export const VOICE_NUMBER_ROW = {
+  uuid: 'did-voice-0001',
+  did_number: '+12135103420',
+  did_name: 'Main DID',
+  did_type: 'L',
+  is_fax_enabled: 0,
+  type: 'F',
+  did_country: 'United States',
+  did_state: 'CA',
+  did_city: 'Los Angeles',
+  buy_date: '2026-08-01',
+  renewal_date: '2026-11-01',
+  monthly_cost: 0,
+  forward_call_actions: JSON.stringify({
+    call_handling: { business_hours: { type: 'QUEUE', value: 'queue-1', name: 'Front desk' } },
+  }),
+  outgoing_call_recording: null,
+  user_uuid: null,
+  site_uuid: 'site-1',
+  owner_type: 'queue',
+  owner_uuid: 'queue-1',
+  features: null,
+  did_status_response: null,
+  User: null,
+  Site: { name: 'Head office' },
+};
+
+/* The server's add-on catalogue row for fax (GET /api/company-addon/catalogue,
+   from the addon_catalogue table). The price really is 0 there - an unset
+   column, not a free product - and it is not sold from the Add-ons screen. The
+   reason is the live sentence as far as it was quoted to us; its ending is a
+   guess. */
+export const FAX_CATALOGUE_ROW = {
+  id: 'fax',
+  name: 'Internet fax',
+  price: 0,
+  setup_fee: 0,
+  per: 'number',
+  max_qty: 0,
+  purchasable: false,
+  reason: 'Bought on the Numbers page, where the number itself is chosen. Price not set here.',
+};
+
 export type MockOptions = {
+  /** The company's numbers, as POST /api/numbers/list returns them. Unset, the list is empty as before. */
+  numbers?: Json[];
+  /** The server's add-on catalogue rows. Unset, the catalogue is empty as before. */
+  addonCatalogue?: Json[];
   /** Give the company a fax plan, a fax line, conversations and number stock. */
   fax?: {
     threads?: number;
@@ -401,6 +479,23 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       case pathname.endsWith('/api/media/upload/url'):
         return json(ok({ url: 'https://upload.example.invalid/put-here', file_name: `e2e-${String(body?.file_name || 'file.pdf')}` }));
+
+      /* --- numbers and add-ons ---------------------------------------------
+         Only answered when a test supplies them, so every journey written
+         before these existed still gets the empty list it was written against.
+         `type` narrows the list the way DidController.list does: in_use is
+         held by a person or routed somewhere, inventory is neither. */
+      case pathname.endsWith('/api/numbers/list') && Array.isArray(options.numbers): {
+        const all = options.numbers as any[];
+        const used = (row: any) => Boolean(row?.user_uuid) || Boolean(row?.forward_call_actions);
+        const type = String(body?.type || '');
+        const wanted = type === 'in_use' ? all.filter(used) : type === 'inventory' ? all.filter((row) => !used(row)) : all;
+        const search = String(body?.search || '').replace(/\s/g, '').toLowerCase();
+        return json(rows(search ? wanted.filter((row) => `${row?.did_number}${row?.did_name}`.toLowerCase().includes(search)) : wanted));
+      }
+
+      case pathname.endsWith('/api/company-addon/catalogue') && Array.isArray(options.addonCatalogue):
+        return json(ok({ addons: options.addonCatalogue }));
 
       /* --- people -------------------------------------------------------- */
       case pathname.endsWith('/api/user/list'):

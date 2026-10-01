@@ -430,15 +430,20 @@ var CATALOGUE_ADD_ONS = [
     id: "fax",
     name: "Internet fax",
     summary: "Send and receive fax from the portal, on its own fax number.",
-    /* Deliberately null. The model is settled - a per-number add-on, on every
-       plan - but the figure is not, and a price invented here would be
-       budgeted against. Setting it, with `available: true` and `per: 'number a
-       month'`, is the single change that puts fax on sale. The arithmetic that
-       will consume it is already written and tested in lib/fax-billing.ts. */
+    /* Deliberately null, and not because fax is unsold. A fax line is a number,
+           bought for one person, and what it costs is that number's own price -
+           quoted where the number is chosen, from the number packages. This
+           catalogue has no figure of its own for it (the server's row carries 0,
+           meaning "not set here"), and one invented here would be budgeted
+           against. `available` stays false for the same reason it always was: it
+           means "can be priced and ordered from this list", and fax cannot.
+    
+           The sentence used to read "Not on sale until its price is set", which
+           stopped being true when fax went on sale with the number. */
     price: null,
     per: "number a month",
     available: false,
-    soldElsewhere: "Approved as a per-number add-on on every plan. Not on sale until its price is set."
+    soldElsewhere: "Bought per fax number, one number for one person. Its monthly price is the number's own, shown where the number is chosen, before you pay."
   },
   {
     id: "porting",

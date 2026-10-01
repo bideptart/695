@@ -92,6 +92,11 @@ export interface AddOn {
   /* Set where the thing is built but not sold from this screen, carrying the
      sentence that says where it IS sold. */
   soldElsewhere?: string;
+  /* The screen it is bought on, when that is not this one: where the button
+     goes, what the button says, and the one sentence of directions. An add-on
+     with this set is on sale - just not here - and the card must not dress it
+     as "Not available yet", nor print a price for it (see `priceLine`). */
+  soldAt?: SoldAt;
   /* Price in US dollars per month, from the source. Undefined means the source
      has no price, and the screen says so. */
   monthlyPrice?: number;
@@ -102,6 +107,15 @@ export interface AddOn {
   includedUnit?: string;
   /* What each unit costs once the allowance is used up. */
   overageRate?: number;
+}
+
+export interface SoldAt {
+  /** An address inside the portal. */
+  to: string;
+  /** What the button that goes there says. */
+  label: string;
+  /** How to get to the purchase once there. One sentence. */
+  how: string;
 }
 
 /* What an add-on costs this month: the monthly price, plus anything used beyond
@@ -136,6 +150,7 @@ interface Prose {
   group: AddOnGroup;
   featureKey?: string;
   detail?: string[];
+  soldAt?: SoldAt;
 }
 
 /* A card priced by the catalogue. Name, summary, price, unit and availability
@@ -168,6 +183,7 @@ const fromCatalogue = (catalogueId: string, prose: Prose): AddOn => {
     detail: prose.detail,
     available,
     soldElsewhere: entry?.soldElsewhere,
+    soldAt: prose.soldAt,
     /* A price on an unbuilt add-on is a price nobody can pay. */
     monthlyPrice: available && entry && entry.price !== null ? entry.price : undefined,
     per: entry?.per,
@@ -280,6 +296,14 @@ export const ADD_ONS: AddOn[] = [
     id: 'fax',
     group: 'number',
     replaces: 'Replaces a physical fax line.',
+    /* A fax line is bought for one person, so it is bought where that person
+       is: their row in People. The numbers wizard stopped selling fax when it
+       turned out to ask "which number" and never "for whom". */
+    soldAt: {
+      to: '/admin-settings/people',
+      label: 'Add a fax line',
+      how: 'Open People, then the menu on the row of the person the line is for, and choose Add a fax line.',
+    },
   }),
   fromCatalogue('porting', {
     id: 'porting',
@@ -362,7 +386,7 @@ export const addOnsInGroup = (addOns: AddOn[], group: AddOnGroup): AddOn[] =>
 
 /* ------------------------------------------------------------- entitlement */
 
-export type AddOnState = 'included' | 'not-included' | 'unknown' | 'unavailable';
+export type AddOnState = 'included' | 'not-included' | 'unknown' | 'unavailable' | 'sold-elsewhere';
 
 /* Whether this company already has an add-on.
  *
@@ -372,8 +396,16 @@ export type AddOnState = 'included' | 'not-included' | 'unknown' | 'unavailable'
  * buy a thing they already have on the strength of it.
  *
  * `unavailable` is different again: nobody has it because it is not built yet.
+ *
+ * `sold-elsewhere` is neither. The thing is built and on sale, on another
+ * screen, and whether this company has any is counted there rather than read
+ * off a plan flag. It is checked first because such an add-on is also marked
+ * not `available` - that flag means "can be ordered from this list" - and
+ * falling through would label something people are buying today "Not
+ * available yet".
  */
 export const addOnState = (features: any, addOn: AddOn): AddOnState => {
+  if (addOn.soldAt) return 'sold-elsewhere';
   if (!addOn.available) return 'unavailable';
   /* No flag exists for this one, so nothing can be concluded about it. */
   if (!addOn.featureKey) return 'unknown';
@@ -402,6 +434,7 @@ export const STATE_LABEL: Record<AddOnState, string> = {
      number cannot be had. */
   unknown: 'Cannot tell from your plan',
   unavailable: 'Not available yet',
+  'sold-elsewhere': 'Bought with the number',
 };
 
 /* A one-line summary for the top of the screen. Counting only what is known,
@@ -409,13 +442,22 @@ export const STATE_LABEL: Record<AddOnState, string> = {
 export const countByState = (
   features: any,
   addOns: AddOn[] = ADD_ONS,
-): { included: number; notIncluded: number; unknown: number; unavailable: number } => {
-  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0 };
+): {
+  included: number;
+  notIncluded: number;
+  unknown: number;
+  unavailable: number;
+  soldElsewhere: number;
+} => {
+  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0, soldElsewhere: 0 };
   addOns.forEach((addOn) => {
     const state = addOnState(features, addOn);
     if (state === 'included') counts.included += 1;
     else if (state === 'not-included') counts.notIncluded += 1;
     else if (state === 'unavailable') counts.unavailable += 1;
+    /* Counted on its own: not "not built yet", which it is, and not "cannot
+       tell", which would make a readable plan look unreadable. */
+    else if (state === 'sold-elsewhere') counts.soldElsewhere += 1;
     else counts.unknown += 1;
   });
   return counts;
@@ -424,6 +466,65 @@ export const countByState = (
 /* What the price line says when there is no price to print, in one place rather
    than in six. */
 export const priceText = (): string => 'Not available yet';
+
+/* What the price line says for something bought on another screen. Words, not
+   a figure: its price is quoted where it is bought. */
+export const PRICED_ELSEWHERE = 'Priced with the number';
+
+export type PriceLine =
+  | { kind: 'money'; amount: number; per: string }
+  | { kind: 'words'; text: string };
+
+/* What the price cell of a card prints.
+ *
+ * The rule this exists for: A PRICE OF ZERO IS NOT A PRICE. In a catalogue, 0
+ * is what an unset price looks like - the server's row for fax is
+ * `{ price: 0, purchasable: false }`, meaning nobody has put a figure there,
+ * not that fax is free. Printed as money it reads "$0.00 per number", which is
+ * an offer, and somebody will hold us to it. So a figure is printed only when
+ * it is a real, positive amount for something sold from this list; everything
+ * else is said in words.
+ *
+ * In order of what the reader most needs to know:
+ *   bought on another screen  -> say so; that screen quotes the price
+ *   not built                 -> "Not available yet"
+ *   a plan record not read yet -> "Loading price…" rather than "not available"
+ *   no positive price         -> "Not available yet"
+ */
+export const priceLine = (addOn: AddOn, pricePending = false): PriceLine => {
+  if (addOn.soldAt) return { kind: 'words', text: PRICED_ELSEWHERE };
+  if (!addOn.available) return { kind: 'words', text: priceText() };
+
+  const amount = Number(addOn.monthlyPrice);
+  if (addOn.monthlyPrice === undefined || !Number.isFinite(amount) || amount <= 0) {
+    return {
+      kind: 'words',
+      text: pricePending && addOn.source.kind === 'plan' ? 'Loading price…' : priceText(),
+    };
+  }
+
+  return { kind: 'money', amount, per: addOn.per ?? 'month' };
+};
+
+/* How many fax lines a company has, as the card says it.
+ *
+ * `null` is "not known" - the list is still loading, or the request failed -
+ * and it is never shown as nought. "None yet" beside a button that buys one
+ * would tell somebody who already has three to buy a fourth.
+ */
+export const faxLineCount = (numbers: unknown): number | null => {
+  if (!Array.isArray(numbers)) return null;
+  return numbers.filter((row: any) => {
+    const flag = row?.is_fax_enabled;
+    return flag === true || flag === 1 || flag === '1' || flag === 'true';
+  }).length;
+};
+
+export const faxLineCountText = (count: number | null, loading = false): string => {
+  if (count === null) return loading ? 'Counting…' : 'Could not be counted just now';
+  if (count === 0) return 'None yet';
+  return count === 1 ? '1 fax line' : `${count} fax lines`;
+};
 
 /* There is still no self-serve purchase for add-ons in this UI. The only buying
    endpoint, /api/user/buy-license, buys seats of the company's plan - it takes a

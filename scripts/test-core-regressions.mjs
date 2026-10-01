@@ -71,6 +71,15 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'sign-out-test.cjs'), join(tests, 'sign-out-test.cjs'));
   run(process.execPath, [join(tests, 'sign-out-test.cjs')]);
+  /* What each add-on card may claim - above all that a catalogue price of 0
+     is an unset price and is never printed as one. Reads the product-plans
+     bundle the first loop built. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
+  run(process.execPath, [join(tests, 'addons-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
