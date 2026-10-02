@@ -212,10 +212,12 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
               <button
                 type="button"
                 className={muted ? 'muted' : ''}
-                disabled={!controlsAvailable || muted === null || Boolean(activeAction)}
+                /* A held caller is muted by the hold itself; unmuting them would let
+                   the room hear them while they listen to the hold music. */
+                disabled={!controlsAvailable || muted === null || held === true || Boolean(activeAction)}
                 aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
                 aria-pressed={muted === true}
-                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : `${muted ? 'Unmute' : 'Mute'} ${name}`}
+                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : held ? `Resume ${name} first` : `${muted ? 'Unmute' : 'Mute'} ${name}`}
                 onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
               >
                 {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
