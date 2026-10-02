@@ -3,8 +3,11 @@ import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { useDialpad } from '@/hooks/use-dialpad';
 import { normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { initialsOf } from './copilot-adapter';
+import { conferenceMemberIdentity } from '@/lib/conference-member-identity';
+import { initialsOf, realNameOrEmpty } from './copilot-adapter';
+import { useCallerName } from './use-caller-name';
 
 type ConferenceMember = {
   name?: string;
@@ -26,11 +29,6 @@ type ConferenceMember = {
 
 type MemberAction = 'mute' | 'unmute' | 'hold' | 'unhold' | 'drop';
 type PendingAction = { action: MemberAction; expiresAt: number };
-
-const displayName = (m: ConferenceMember) =>
-  `${m?.name || m?.username || ''}`.trim() ||
-  `${m?.number || m?.extension || ''}`.trim() ||
-  'Unknown';
 
 const identifierOf = (value: unknown): string => {
   const v = normalizeDialTargetUserPart(value).toLowerCase();
@@ -71,6 +69,8 @@ const elapsed = (fromMs: number | null, nowMs: number): string => {
 const ConferenceParticipants = ({ session }: { session: DialpadSession | null }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
+  const dialpad = useDialpad();
+  const { callerName, resolveName } = useCallerName();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
 
@@ -101,6 +101,27 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
       .forEach((v) => set.add(v));
     return set;
   }, [user]);
+
+  /* Each browser call by its switch leg ids, so a member can be matched to the
+     call it was before the merge - that call still knows who was dialled. */
+  const callByLeg = useMemo(() => {
+    const map = new Map<string, { name: string; number: string }>();
+    Object.values(dialpad.sessions || {}).forEach((leg: any) => {
+      const live = leg?.liveCallData || {};
+      const identity = { name: callerName(leg), number: String(leg?.remoteNumber || '').trim() };
+      [live.b_leg_uuid, live.leg_uuid, live.member_uuid, live.call_uuid]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+        .forEach((id) => { if (!map.has(id)) map.set(id, identity); });
+    });
+    return map;
+  }, [dialpad.sessions, callerName]);
+  const identityOf = (member: ConferenceMember) =>
+    conferenceMemberIdentity(member, {
+      resolveName,
+      realName: realNameOrEmpty,
+      callForLeg: (id) => callByLeg.get(id) || null,
+    });
 
   const isMe = (m: ConferenceMember) =>
     [m?.extension, m?.number, m?.username, m?.uniqueId]
@@ -164,7 +185,7 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
         <p className="console-participants-note" role="status">Connecting callers…</p>
       ) : callers.map((member, index) => {
         const uniqueId = String(member.uniqueId || '').trim();
-        const name = displayName(member);
+        const { name, number } = identityOf(member);
         const muted = mutedOf(member);
         const held = heldOf(member);
         const activeAction = pending[uniqueId]?.action;
@@ -178,7 +199,7 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
               <span className="console-live-leg-name">
                 <strong>{name}</strong>
                 <small>
-                  {member.number || member.extension ? <span className="num">{member.number || member.extension}</span> : 'Caller'}
+                  {number && number !== name ? <span className="num">{number}</span> : number ? 'Not in contacts' : 'Caller'}
                   {since ? <span> · {since}</span> : null}
                   <span> · {index === 0 ? 'First caller' : index === 1 ? 'Second caller' : `Caller ${index + 1}`}</span>
                 </small>
