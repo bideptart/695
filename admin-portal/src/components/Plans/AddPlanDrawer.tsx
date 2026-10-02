@@ -48,10 +48,10 @@ import FormTextarea from "../FormTextArea";
 import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
-import { cycleWords, planState } from "@/lib/planState";
-import { mayLeave } from "@/lib/leaveGuard";
+import { planState } from "@/lib/planState";
+import { mayCloseDrawer } from "@/lib/leaveGuard";
 import PlanAddonsEditor from "./PlanAddonsEditor";
-import { allowanceForPayload, allowanceText, PLAN_ALLOWANCES, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
+import { allowanceForPayload, allowanceText, fullYearWords, PLAN_ALLOWANCES, pricePreview, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
 
 const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
 
@@ -512,7 +512,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
 
     /* Saving the plan closes the form. Add-on settings changed below and not
        saved with their own button would go with it: ask first. */
-    if (!mayLeave()) return;
+    if (!mayCloseDrawer()) return;
 
     mutateAddFeatures(payload);
   };
@@ -548,7 +548,9 @@ const AddPlanDrawer = ({ initialData = null }) => {
         const key = typeMap[item?.type];
         if (key) {
           setValue(key, {
-            original_price: toTwoDecimalNumber(item?.original_price),
+            /* A monthly price that is not set stays an empty box: the form
+               does not make a plan free by opening it. */
+            original_price: key === "monthly_cost" && (item?.original_price === null || item?.original_price === undefined || item?.original_price === "") ? "" : toTwoDecimalNumber(item?.original_price),
             discount_price: toTwoDecimalNumber(item?.discount_price),
             discount: item?.discount || 0,
             type: item?.type,
@@ -967,7 +969,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                       checked={watchYearlyDiscount}
                       onChange={(e) => setValue("yearly_cost.discount_enabled", e.target.checked, { shouldValidate: true })}
                       label="Discount the annual price"
-                      description={watchYearlyDiscount && yearlySave ? `Customers save ${yearlySave}% against ${money(yearlyFull)}` : `Full year is ${money(yearlyFull)}`}
+                      description={watchYearlyDiscount && yearlySave ? `Customers save ${yearlySave}% against ${money(yearlyFull)}` : fullYearWords(monthlyCost?.original_price)}
                     />
                     {watchYearlyDiscount ? (
                       <div>
@@ -1000,28 +1002,25 @@ const AddPlanDrawer = ({ initialData = null }) => {
                   )}
                 </div>
 
-                {/* What the customer will see, derived from the numbers above. */}
-                <div className={`grid gap-px overflow-hidden rounded-lg border border-grey-300 bg-grey-300 ${isPoolPlan ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-4"}`}>
-                  {[
-                    { label: "Monthly", full: monthlyPrice, pays: monthlySave ? Number(monthlyCost?.discount_price) : monthlyPrice, months: 1 },
-                    /* Quarterly, 6-month and yearly are the monthly price
-                       multiplied out. A pool is bought a month at a time, so
-                       those three would be prices nobody offers. */
-                    ...(isPoolPlan
-                      ? []
-                      : [
-                          { label: cycleWords(3), full: monthlyPrice * 3, pays: monthlyPrice * 3, months: 3 },
-                          { label: cycleWords(6), full: monthlyPrice * 6, pays: monthlyPrice * 6, months: 6 },
-                          { label: cycleWords(12), full: yearlyFull, pays: yearlySave ? Number(yearlyCost?.discount_price) : yearlyFull, months: 12 },
-                        ]),
-                  ].map((term) => (
+                {/* What the customer will see, derived from the numbers above
+                    (lib/planForm.pricePreview). With no monthly price typed
+                    it says "not set" - never $0.00, the price of a free plan. */}
+                <div data-price-preview className={`grid gap-px overflow-hidden rounded-lg border border-grey-300 bg-grey-300 ${isPoolPlan ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-4"}`}>
+                  {pricePreview({
+                    monthly: monthlyCost?.original_price,
+                    monthlyDiscountOn: !!watchMonthlyDiscount,
+                    monthlyDiscountPrice: monthlyCost?.discount_price,
+                    annualDiscountOn: !!watchYearlyDiscount,
+                    annualDiscountPrice: yearlyCost?.discount_price,
+                    pool: !!isPoolPlan,
+                  }).map((term) => (
                     <div key={term.label} className="bg-white px-3 py-2.5">
                       <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-grey-600">{term.label}</p>
-                      <p className="mt-1 text-[15px] font-semibold tabular-nums text-secondary">
-                        {money(term.pays)}
-                        {term.pays < term.full ? <span className="ml-1.5 text-[12px] font-normal text-grey-500 line-through">{money(term.full)}</span> : null}
+                      <p className={`mt-1 text-[15px] tabular-nums ${term.set ? "font-semibold text-secondary" : "italic text-grey-600"}`}>
+                        {term.pays}
+                        {term.struck ? <span className="ml-1.5 text-[12px] font-normal text-grey-500 line-through">{term.struck}</span> : null}
                       </p>
-                      <p className="text-[11px] text-grey-600">{term.months === 1 ? (isPoolPlan ? "for the whole pool" : "per month") : `${money(term.pays / term.months)} / mo`}</p>
+                      {term.per ? <p className="text-[11px] text-grey-600">{term.per}</p> : null}
                     </div>
                   ))}
                 </div>
@@ -1250,7 +1249,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 type="button"
                 className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
                 onClick={() => {
-                  if (!mayLeave()) return;
+                  if (!mayCloseDrawer()) return;
                   dispatch(setCloseDrawer());
                   navigate("/add-ons");
                 }}
@@ -1314,7 +1313,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
               type="button"
               className="rounded-lg border border-grey-400 bg-white px-4 py-2 text-sm font-semibold text-grey-800 transition-colors hover:bg-grey-100"
               onClick={() => {
-                if (mayLeave()) dispatch(setCloseDrawer());
+                if (mayCloseDrawer()) dispatch(setCloseDrawer());
               }}
             >
               Cancel

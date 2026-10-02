@@ -162,5 +162,18 @@ console.log('  --- activate and deactivate say what they will do first ---');
 console.log('  --- the fax add-on ---');
 t('is told by its key', A.isFaxAddon('fax') && A.isFaxAddon(' FAX ') && !A.isFaxAddon('fax-pro'));
 
+console.log('  --- leaving the form with something changed ---');
+{
+  const opened = A.formFromAddon({ addon_key: 'fax', name: 'Fax line', price: '9.0000', setup_fee: '5.00', per: 'number', max_qty: 20, purchasable: 1, status: 'A', sort_order: 1 });
+  t('a form nobody touched has nothing changed', A.changedFields(opened, { ...opened }).length === 0 && A.addonFormLeaveQuestion({ fields: 0, plans: false, grants: false }, false) === null);
+  t('a changed box is named', A.changedFields(opened, { ...opened, name: 'Fax' }).join(',') === 'name' && A.changedFields(opened, { ...opened, price: '10', purchasable: false }).join(',') === 'price,purchasable');
+  t('put back as it was, it is not changed', A.changedFields(opened, { ...opened, name: 'Fax line' }).length === 0);
+  t('the question says what would be lost', A.addonFormLeaveQuestion({ fields: 1, plans: false, grants: false }, false) === 'Changes to this add-on are not saved (its details). Leave without saving?');
+  t('all three parts', A.addonFormLeaveQuestion({ fields: 2, plans: true, grants: true }, false) === 'Changes to this add-on are not saved (its details, its per-plan settings and what it grants). Leave without saving?');
+  t('a per-plan setting alone', A.addonFormLeaveQuestion({ fields: 0, plans: true, grants: false }, false) === 'Changes to this add-on are not saved (its per-plan settings). Leave without saving?');
+  t('a new add-on that is being typed', A.addonFormLeaveQuestion({ fields: 1, plans: false, grants: false }, true) === 'This new add-on is not saved. Leave without saving?');
+  t('a new add-on nobody typed anything into asks nothing', A.addonFormLeaveQuestion({ fields: 0, plans: false, grants: false }, true) === null);
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

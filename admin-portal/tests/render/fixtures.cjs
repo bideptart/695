@@ -13,6 +13,14 @@ const cost = (monthly, yearly, yearlyDiscount) => [
   { type: "YEARLY", original_price: yearly, discount_price: yearlyDiscount || 0, discount: 0, discount_enabled: !!yearlyDiscount },
 ];
 
+/* As the live plans are stored: a row of 0 for the two cycles nobody priced. */
+const costBare = (monthly, yearly) => [
+  { type: "MONTHLY", original_price: monthly, discount_price: 0, discount: 0, discount_enabled: false },
+  { type: "QUARTERLY", original_price: 0, discount_price: 0, discount: 0, discount_enabled: false },
+  { type: "SIX_MONTH", original_price: "0.00", discount_price: 0, discount: 0, discount_enabled: false },
+  { type: "YEARLY", original_price: yearly, discount_price: 0, discount: 0, discount_enabled: false },
+];
+
 /* Ids as the live ones are: most are GUIDs, and two plans carry seeded ids
    that are GUID-shaped with letters outside hex. To the screens an id is an
    opaque key either way (these two are made up). */
@@ -62,7 +70,7 @@ const PLANS_OLD_SERVER = [
   basePlan(3, { plan_name: "Business phone Professional", tier: "Professional", tier_rank: 3, cost: cost(25, 300, 240), is_popular: 1, licenses: 200, min_seats: 3 }),
   basePlan(4, { plan_name: "Business phone Enterprise with a very long name that has to wrap somewhere sensible", tier: "Enterprise", tier_rank: 4, billing_model: "QUOTE", cost: cost(0, 0), licenses: null }),
   basePlan(5, { plan_name: "Business phone Legacy 2024", tier: "Legacy", tier_rank: 2, status: "D" }),
-  basePlan(6, { plan_name: "Business phone Partner", tier: "Partner", tier_rank: 5, show_on_pricing: 0, cost: cost(12, 144) }),
+  basePlan(6, { plan_name: "Business phone Partner", tier: "Partner", tier_rank: 5, show_on_pricing: 0, cost: costBare(12, 144) }),
   basePlan(7, { plan_name: "Sell Essentials", tier: "Essentials", tier_rank: 1, product_line: "SELL", cost: cost(49, 588) }),
   basePlan(8, { plan_name: "Sell Advanced", tier: "Advanced", tier_rank: 2, product_line: "SELL", cost: cost(79, 948), sales_led: 1 }),
   basePlan(9, { plan_name: "Support Essentials", tier: "Essentials", tier_rank: 1, product_line: "CX", cost: cost(39, 468) }),
@@ -134,6 +142,8 @@ const PLANS_NEW_SERVER = PLANS_OLD_SERVER.map((plan, index) => {
 
 const overrides = (rows) => rows.map(([planIndex, state, price], i) => ({ uuid: uuid(700 + i), plan_uuid: uuid(planIndex), state, override_price: price === undefined ? null : price }));
 
+const overridesLater = (rows, from) => rows.map(([planIndex, state, price], i) => ({ uuid: uuid(from + i), plan_uuid: uuid(planIndex), state, override_price: price === undefined ? null : price }));
+
 const ADDONS_OLD_SERVER = [
   {
     uuid: uuid(501), addon_key: "fax", name: "Fax line", price: "9.0000", setup_fee: "5.00", per: "number", max_qty: 20, purchasable: 1, reason: null,
@@ -166,6 +176,54 @@ const ADDONS_OLD_SERVER = [
    read by anything. */
 const ADDONS_NEW_SERVER = ADDONS_OLD_SERVER.map((addon) => ({ ...addon, does_something: ["fax", "ai-copilot"].includes(addon.addon_key) }));
 
+/* A provider's real catalogue is longer than the stand-in one above: 24 plans
+   and 18 add-ons, for measuring how many rows a list shows without scrolling. */
+const MORE_PLANS = [
+  ["Sell Premium", "Premium", 3, "SELL", 119],
+  ["Support Premium", "Premium", 3, "CX", 99],
+  ["Contact centre Advanced", "Advanced", 2, "SUPPORT", 89],
+  ["Contact centre Premium", "Premium", 3, "SUPPORT", 129],
+  ["AI agent pool Advanced", "Advanced", 2, "AI", 900],
+  ["Business phone Team", "Team", 3, "BUSINESS", 21],
+  ["Business phone Nonprofit", "Nonprofit", 6, "BUSINESS", 9],
+  ["Sell Starter", "Starter", 0, "SELL", 29],
+  ["Support Starter", "Starter", 0, "CX", 19],
+  ["Business phone Reseller", "Reseller", 7, "BUSINESS", 14],
+].map(([plan_name, tier, tier_rank, product_line, monthly], i) =>
+  basePlan(15 + i, { plan_name, tier, tier_rank, product_line, cost: cost(monthly, monthly * 12), ...(product_line === "AI" ? { billing_model: "POOL", pool_size: 5000 } : {}), ...(i === 6 ? { status: "D" } : {}), ...(i === 9 ? { show_on_pricing: 0 } : {}) }),
+);
+const PLANS_MANY = [...PLANS_OLD_SERVER, ...MORE_PLANS].map((plan, index) => {
+  const n = index + 1;
+  const shown = plan.status === "A" && Number(plan.show_on_pricing) === 1 && !(plan.cost[0].original_price === null);
+  return {
+    ...plan,
+    companies_count: (n * 7) % 40,
+    companies_active_count: (n * 5) % 25 > (n * 7) % 40 ? (n * 7) % 40 : (n * 5) % 25,
+    on_pricing_page:
+      plan.billing_model === "QUOTE" && shown
+        ? { shown: true, reason: "no price" }
+        : { shown, reason: shown ? null : plan.status !== "A" ? "deactivated" : Number(plan.show_on_pricing) !== 1 ? "hidden" : "no price" },
+    addons: addonsFor(plan, n),
+  };
+});
+const MORE_ADDONS = [
+  ["call-recording", "Call recording", "seat", 4],
+  ["voicemail-transcription", "Voicemail transcription", "seat", 2],
+  ["extra-storage", "Extra storage, 50 GB", "company", 15],
+  ["sms-pack", "Text message pack, 1,000", "company", 12],
+  ["mms-pack", "Picture message pack, 500", "company", 14],
+  ["analytics", "Advanced analytics", "seat", 8],
+  ["sso", "Single sign-on", "company", 49],
+  ["crm-sync", "CRM sync", "seat", 5],
+  ["conference-room", "Conference room licence", "device", 18],
+  ["power-dialer", "Power dialer", "seat", 25],
+  ["ai-summaries", "AI call summaries", "seat", 7],
+  ["number-masking", "Number masking", "number", 3],
+].map(([addon_key, name, per, price], i) => ({
+  uuid: uuid(507 + i), addon_key, name, price: `${price}.0000`, setup_fee: "0.00", per, max_qty: 500, purchasable: i === 4 ? 0 : 1, reason: i === 4 ? "Sold with the text message pack." : null,
+  entitlement_key: null, grants: null, status: i === 9 ? "D" : "A", sort_order: 7 + i, plan_overrides: i % 3 === 0 ? overridesLater([[3, "INCLUDED"], [7, "ADD_ON", `${price - 1}.0000`]], 800 + i * 4) : [], does_something: i % 4 !== 1,
+}));
+
 const COMPANIES = [
   {
     uuid: uuid(301), name: "Northwind Traders Ltd", email: "owner@northwind.invalid", plan_uuid: uuid(2), plan_status: "ACTIVE", plan_start_date: "2026-09-02",
@@ -185,4 +243,6 @@ const RATE_CARDS = page([
   { uuid: uuid(903), name: "Calls US" },
 ]);
 
-module.exports = { PLANS_OLD_SERVER, PLANS_NEW_SERVER, ADDONS_OLD_SERVER, ADDONS_NEW_SERVER, COMPANIES, RATE_CARDS, ODD_IDS, page, uuid };
+const ADDONS_MANY = [...ADDONS_NEW_SERVER, ...MORE_ADDONS];
+
+module.exports = { PLANS_OLD_SERVER, PLANS_NEW_SERVER, PLANS_MANY, ADDONS_OLD_SERVER, ADDONS_NEW_SERVER, ADDONS_MANY, COMPANIES, RATE_CARDS, ODD_IDS, page, uuid };

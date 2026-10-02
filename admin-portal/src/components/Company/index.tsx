@@ -46,6 +46,17 @@ import AssignDIDNumber from "./assign-did-number";
 
 /* A billing cycle in the back office's one vocabulary (lib/planState):
    Monthly, Every 3 months, Every 6 months, Annual. */
+/* The table is wider than a laptop's window and scrolls sideways in its own
+   box. The company's name - the THIRD column, with its Manage button - stays
+   in place at the left edge while it does, so a row can always be told from
+   its neighbours and managed. (The shared table takes one class for the whole
+   table, so the column is picked out by its position; the classes are written
+   out in full because the stylesheet is built from the words in this file.)
+   Not on a phone: there the name would take most of the window and leave no
+   room for what is scrolled to. */
+const COMPANY_COLUMN_STAYS =
+  "md:[&_td:nth-child(3)]:sticky md:[&_td:nth-child(3)]:left-0 md:[&_td:nth-child(3)]:z-[2] md:[&_td:nth-child(3)]:bg-white md:[&_td:nth-child(3)]:shadow-[1px_0_0_#e5e7eb] md:[&_th:nth-child(3)]:left-0 md:[&_th:nth-child(3)]:z-[11]! md:[&_th:nth-child(3)]:shadow-[1px_0_0_#e5e7eb]";
+
 const PlanDurationMap = Object.fromEntries(CYCLES.map((cycle) => [cycle.months, cycle.label]));
 
 const PlanStatusMap = {
@@ -141,7 +152,11 @@ const Company: FC = () => {
           <AddCompanyDrawer
             drawerConfig={{
               // title: `Customer Info - ${fullname}`,
-              width: "40%",
+              /* 40% of a desktop, never narrower than a form needs and never
+                 wider than the window: on a phone it is the window's width,
+                 as the other drawers are. (At "40%" it was 152px of a 380px
+                 phone.) */
+              width: "min(calc(100vw - 1rem), max(40%, 40rem))",
               // titleExtraClass: "text-2xl",
             }}
           //   initialData={data}
@@ -801,6 +816,7 @@ const Company: FC = () => {
                   queryKey: "getCompanyList",
                   queryFn: getList,
                   columns: callColumns,
+                  mainClass: COMPANY_COLUMN_STAYS,
                   search,
                   filters: isFilter ? filters : [],
                   log_key: tabSummary.summarySelected.plan_uuid

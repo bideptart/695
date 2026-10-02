@@ -209,6 +209,20 @@ const noneWhenZero = (value: unknown): string => (givenNumber(value) === 0 ? "" 
 /** The form's values for an add-on row as the server sent it. A new add-on
     starts with nothing typed: no price, no limit and no position is put in
     its boxes for it. */
+/** What of the form's own boxes differs from what it was opened with - the
+    names of the fields, for the "not saved" question. */
+export const changedFields = (opened: AddonFormValues, now: AddonFormValues): (keyof AddonFormValues)[] =>
+  (Object.keys(opened) as (keyof AddonFormValues)[]).filter((field) => opened[field] !== now[field]);
+
+/** The question asked before the add-on form is left, or null when nothing in
+    it differs from what it was opened with. */
+export const addonFormLeaveQuestion = (changed: { fields: number; plans: boolean; grants: boolean }, isNew: boolean): string | null => {
+  if (!changed.fields && !changed.plans && !changed.grants) return null;
+  const what = [changed.fields ? "its details" : "", changed.plans ? "its per-plan settings" : "", changed.grants ? "what it grants" : ""].filter(Boolean);
+  const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
+  return `${isNew ? "This new add-on is not saved" : `Changes to this add-on are not saved (${list})`}. Leave without saving?`;
+};
+
 export const formFromAddon = (row: unknown): AddonFormValues => {
   const source = (row ?? null) as Record<string, unknown> | null;
   if (!source) {

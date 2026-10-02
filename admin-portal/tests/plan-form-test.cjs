@@ -90,5 +90,27 @@ console.log('  --- sold by sales only ---');
   t('the form counts it under "Pricing page"', PLAN_SECTIONS.find((s) => s.id === 'pricing-page').fields.includes('sales_led'));
 }
 
+console.log('  --- the price preview ---');
+{
+  const preview = (over) => F.pricePreview({ monthly: '', monthlyDiscountOn: false, monthlyDiscountPrice: '', annualDiscountOn: false, annualDiscountPrice: '', pool: false, ...over });
+  const empty = preview({});
+  t('four cycles, in the tenant portal\'s words', empty.map((term) => term.label).join(',') === 'Monthly,Every 3 months,Every 6 months,Annual');
+  t('with no monthly price typed every cycle reads "not set"', empty.every((term) => term.pays === 'not set' && term.struck === null && term.per === null && term.set === false));
+  t('never $0.00', !/\$0\.00/.test(JSON.stringify(empty)) && !/\$0\.00/.test(JSON.stringify(preview({ monthly: null }))) && !/\$0\.00/.test(JSON.stringify(preview({ monthly: 'abc' }))));
+  t('and the full year says so too', F.fullYearWords('') === 'Follows the monthly price, which is not set' && F.fullYearWords(undefined) === 'Follows the monthly price, which is not set');
+  const free = preview({ monthly: '0' });
+  t('a monthly price of 0 is a free plan: Free, not $0.00', free.every((term) => term.pays === 'Free' && term.per === null) && F.fullYearWords(0) === 'The plan is free');
+  const priced = preview({ monthly: '18' });
+  t('a typed price is multiplied out', priced.map((term) => term.pays).join(',') === '$18.00,$54.00,$108.00,$216.00');
+  t('with what it comes to by the month', priced[0].per === 'per month' && priced[1].per === '$18.00 / mo' && priced[3].per === '$18.00 / mo' && F.fullYearWords('18') === 'Full year is $216.00');
+  const discounted = preview({ monthly: '25', annualDiscountOn: true, annualDiscountPrice: '240', monthlyDiscountOn: true, monthlyDiscountPrice: '20' });
+  t('a discount switched on is what is paid, with the full price struck through', discounted[0].pays === '$20.00' && discounted[0].struck === '$25.00' && discounted[3].pays === '$240.00' && discounted[3].struck === '$300.00' && discounted[3].per === '$20.00 / mo');
+  t('the cycles in between have no discount', discounted[1].pays === '$75.00' && discounted[1].struck === null);
+  t('a discount switched off, of 0, or not below the full price is ignored', preview({ monthly: '25', annualDiscountOn: false, annualDiscountPrice: '240' })[3].pays === '$300.00' && preview({ monthly: '25', annualDiscountOn: true, annualDiscountPrice: '0' })[3].pays === '$300.00' && preview({ monthly: '25', annualDiscountOn: true, annualDiscountPrice: '300' })[3].struck === null);
+  const pool = preview({ monthly: '400', pool: true });
+  t('a pool is priced by the month only', pool.length === 1 && pool[0].pays === '$400.00' && pool[0].per === 'for the whole pool');
+  t('and an unpriced pool is "not set"', preview({ pool: true })[0].pays === 'not set');
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

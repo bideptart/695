@@ -23,7 +23,6 @@
  * inside its own box; the page itself never scrolls sideways.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useBlocker } from "react-router";
 import {
   cellKey,
   cellProblem,
@@ -42,7 +41,7 @@ import {
   type GridAddon,
 } from "@/lib/addonGrid";
 import { isFaxAddon } from "@/lib/addonState";
-import { leaveQuestion, setLeaveGuard } from "@/lib/leaveGuard";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { CANNOT_SEND_FAX, CANNOT_SEND_FAX_WHY, givenNumber, groupByLine, matchesSearch, money, PRODUCT_LINES, type PlanState } from "@/lib/planState";
 import { useAllPlans } from "../PlanPicker/usePlans";
 import OverrideControl from "../PlanPicker/OverrideControl";
@@ -83,28 +82,9 @@ const AddonsByPlan = () => {
   }).length;
 
   /* Leaving with unsaved cells asks first: closing or reloading the window,
-     going to another page of the back office, or switching tab (the Add-ons
-     page asks lib/leaveGuard). */
-  useEffect(() => {
-    if (!count) return undefined;
-    const remove = setLeaveGuard(() => `${count} add-on setting${count === 1 ? " is" : "s are"} changed and not saved. Leave without saving ${count === 1 ? "it" : "them"}?`);
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => {
-      remove();
-      window.removeEventListener("beforeunload", beforeUnload);
-    };
-  }, [count]);
-  const blocker = useBlocker(count > 0);
-  useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    const question = leaveQuestion();
-    if (question === null || window.confirm(question)) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
+     going to another page of the back office by a link, the browser's Back or
+     signing out, or switching tab (lib/leaveGuard says who asks). */
+  useLeaveGuard(count ? `${count} add-on setting${count === 1 ? " is" : "s are"} changed and not saved. Leave without saving ${count === 1 ? "it" : "them"}?` : null);
 
   const companiesKnown = plans.plans.some((plan) => plan.companies.sent);
   const listed = useMemo(

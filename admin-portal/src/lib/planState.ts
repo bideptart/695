@@ -261,8 +261,12 @@ export const priceForCycle = (row: unknown, months: unknown): PriceFigure => {
 
 export interface CyclePrices {
   label: string;
-  /* The undiscounted price of the cycle, or null when the row has none. */
+  /* The undiscounted price of the cycle, or null when it has none: no row, an
+     empty row, or a row that holds 0 - which is a cycle nobody priced (or a
+     free plan), never a list price of $0.00. */
   list: number | null;
+  /* The list price as it is printed: a figure, "Free", or "not set". */
+  listText: string;
   /* The discounted price, when a discount is switched on and above zero. */
   discounted: number | null;
   /* What a company is charged for the cycle. */
@@ -274,9 +278,11 @@ export const cyclePricesOf = (row: unknown): CyclePrices[] => {
   const rows = costRows(row);
   return CYCLES.map((cycle) => {
     const entry = rows.find((candidate) => words(candidate.type).toUpperCase() === cycle.type);
-    const list = entry ? givenNumber(entry.original_price) : null;
+    const stored = entry ? givenNumber(entry.original_price) : null;
+    const list = stored !== null && stored > 0 ? stored : null;
     const discount = entry && (entry.discount_enabled === true || isOn(entry.discount_enabled)) ? givenNumber(entry.discount_price) : null;
-    return { label: cycle.label, list, discounted: discount !== null && discount > 0 ? discount : null, charged: priceForCycle(row, cycle.months) };
+    const figure = priceForCycle(row, cycle.months);
+    return { label: cycle.label, list, listText: list !== null ? money(list) : figure.kind === "free" ? "Free" : NOT_SET, discounted: discount !== null && discount > 0 ? discount : null, charged: figure };
   });
 };
 
@@ -520,17 +526,22 @@ export interface PlanAddonsSummary {
   notSold: number;
   /* One line: "2 included, 1 own price, 1 not sold". Empty when absent. */
   text: string;
+  /* Shorter, for a row of a list: "2 included · 1 sold · 1 not sold" - sold
+     at whichever price; `text` says which. */
+  short: string;
   cells: PlanAddonCell[];
 }
 
 export const ADDONS_UNREAD = "The server could not read this plan's add-ons.";
 export const ADDONS_NONE = "No add-on is on sale";
+/* The same, for a row of a list that has one line to say it in. */
+export const ADDONS_UNREAD_SHORT = "Add-ons could not be read";
 
 export const addonsOf = (row: unknown): PlanAddonsSummary => {
   const list = readPlanAddons(row);
   const empty = { included: 0, ownPrice: 0, cataloguePrice: 0, notSold: 0, cells: [] as PlanAddonCell[] };
-  if (list === undefined) return { status: "absent", ...empty, text: "" };
-  if (list === null) return { status: "unread", ...empty, text: ADDONS_UNREAD };
+  if (list === undefined) return { status: "absent", ...empty, text: "", short: "" };
+  if (list === null) return { status: "unread", ...empty, text: ADDONS_UNREAD, short: ADDONS_UNREAD_SHORT };
   let included = 0;
   let ownPrice = 0;
   let cataloguePrice = 0;
@@ -554,6 +565,7 @@ export const addonsOf = (row: unknown): PlanAddonsSummary => {
     cataloguePrice,
     notSold,
     text: parts.length ? parts.join(", ") : ADDONS_NONE,
+    short: parts.length ? [included ? `${included} included` : "", ownPrice + cataloguePrice ? `${ownPrice + cataloguePrice} sold` : "", notSold ? `${notSold} not sold` : ""].filter(Boolean).join(" · ") : ADDONS_NONE,
     cells: list.map(planAddonCell),
   };
 };
