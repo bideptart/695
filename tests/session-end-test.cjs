@@ -2,7 +2,7 @@
  *
  * The signed-in screens are taken off the page by the guard round them
  * (auth/auth-provider.tsx, proved in the browser by
- * e2e/26-session-end-clears-the-page.spec.ts). This is the clean-up that runs
+ * e2e/27-session-end-clears-the-page.spec.ts). This is the clean-up that runs
  * with it: the messages on screen, the requests in flight, the query cache and
  * what the portal stored for the person. Every step must run whatever the
  * step before it did.
