@@ -30,6 +30,13 @@ t('an object is never printed as text', W.knownText({ a: 1 }) === null && W.know
 t('flags', W.knownFlag(true) === true && W.knownFlag('Y') === true && W.knownFlag('N') === false && W.knownFlag(0) === false && W.knownFlag(null) === null && W.knownFlag('maybe') === null);
 t('plurals', W.plural(1, 'page') === '1 page' && W.plural(1200, 'page') === '1,200 pages' && W.plural(2, 'fax', 'faxes') === '2 faxes');
 
+console.log('  --- the parts a server could not read ---');
+t('a list of names is read', W.unreadParts(['licence', 'usage']).join() === 'licence,usage');
+t('no list names nothing', W.unreadParts(undefined).length === 0 && W.unreadParts(null).length === 0);
+t('something that is not a list names nothing', W.unreadParts('licence').length === 0 && W.unreadParts({ licence: true }).length === 0);
+t('only names are kept', W.unreadParts(['licence', 7, null, '']).join() === 'licence');
+t('the words for it', W.COULD_NOT_BE_READ === 'Could not be read');
+
 console.log('  --- an id is an opaque key ---');
 const ODD = 'PROFESS1-onal-4XyZ-9qrs-UVWXYZghijkl';
 t('a GUID-shaped id with letters outside hex is kept exactly', W.knownId(ODD) === ODD);

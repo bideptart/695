@@ -57,6 +57,18 @@ export const knownId = (value: unknown): string | null => {
 /** An id as one segment of an address in this back office. Encoded, never altered. */
 export const idInPath = (id: string): string => encodeURIComponent(id);
 
+export const COULD_NOT_BE_READ = "Could not be read";
+
+/**
+ * The names in an answer's `unread` list: the parts of it the server could
+ * not read, which it sends as null beside this list. A null that is named
+ * here is "could not be read"; a null that is not is "there is none". A
+ * server that sends no list has named nothing, and every null means what it
+ * always meant.
+ */
+export const unreadParts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((name): name is string => typeof name === "string" && name !== "") : [];
+
 /** true / false as sent ("Y"/"N", 1/0 and "true"/"false" too), or null. */
 export const knownFlag = (value: unknown): boolean | null => {
   if (value === true || value === false) return value;

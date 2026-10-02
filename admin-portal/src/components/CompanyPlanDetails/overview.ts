@@ -20,6 +20,12 @@
  * words - "Could not be worked out" - never as $0.00, which on a bill is a
  * promise. A setting that is not set says "Not set".
  *
+ * "COULD NOT BE READ" IS NOT "NONE". The answer may carry `unread: string[]`
+ * beside its parts, naming the ones the server could not read and sent as
+ * null: "pending_request", "addons", "history", "next_bill.addons". A null
+ * that is named there is said as "could not be read"; one that is not means
+ * there is none. A server that sends no `unread` is read exactly as before.
+ *
  * A server that does not have the overview yet still has the company record
  * (`GET admin/company/info/:uuid`) and the administrator actions
  * (`GET admin/company-ops/history/:uuid`). `overviewFromCompanyRecord` and
@@ -43,6 +49,7 @@ import {
   momentWords,
   moneyWords,
   plural,
+  unreadParts,
 } from "../BackOffice/words";
 
 const record = (value: unknown): Record<string, unknown> | null =>
@@ -75,6 +82,8 @@ export interface NextBillAddon {
 export interface NextBill {
   planAmount: number | null;
   addons: NextBillAddon[];
+  /** The server said it could not read the add-on lines: the empty list above is not "no add-ons". */
+  addonsUnread: boolean;
   addonsAmount: number | null;
   total: number | null;
 }
@@ -117,10 +126,19 @@ export interface CompanyOverview {
   nextBill: NextBill | null;
   /** null: the answer did not say what the company holds (not "holds nothing"). */
   addons: OverviewAddon[] | null;
-  /** undefined: not said. null: said, and nothing is waiting. */
+  /** undefined: not said. null: said, and nothing is waiting - unless `pendingUnread`. */
   pending: PendingRequest | null | undefined;
+  /** The server said it could not read whether something is waiting: the null above is not "nothing". */
+  pendingUnread: boolean;
   /** null: the answer carried no history. */
   history: OverviewHistoryEntry[] | null;
+  /**
+   * The parts the server named as unreadable (`unread`), each sent as null
+   * beside this list: "pending_request", "addons", "history",
+   * "next_bill.addons". Empty on a server that sends no such list - then
+   * every null means what it always meant.
+   */
+  unread: string[];
 }
 
 /* An amount the server sent, or null. A negative amount is not a charge. */
@@ -129,7 +147,7 @@ const amount = (value: unknown): number | null => {
   return parsed !== null && parsed >= 0 ? parsed : null;
 };
 
-const readNextBill = (value: unknown): NextBill | null => {
+const readNextBill = (value: unknown, unread: string[] = []): NextBill | null => {
   const raw = record(value);
   if (!raw) return null;
   const addons: NextBillAddon[] = [];
@@ -152,6 +170,7 @@ const readNextBill = (value: unknown): NextBill | null => {
   return {
     planAmount: amount(raw.plan_amount),
     addons,
+    addonsUnread: !Array.isArray(raw.addons) && unread.includes("next_bill.addons"),
     addonsAmount: amount(raw.addons_amount),
     total: amount(raw.total),
   };
@@ -214,6 +233,8 @@ export const readOverview = (body: unknown): CompanyOverview | null => {
   if (!answer) return null;
   const company = record(answer.company) ?? {};
   const plan = record(answer.plan) ?? {};
+  const unread = unreadParts(answer.unread);
+  const pending = readPending(answer);
   return {
     source: "overview",
     company: {
@@ -233,10 +254,12 @@ export const readOverview = (body: unknown): CompanyOverview | null => {
       status: knownText(plan.status),
       costBoughtAt: amount(plan.cost_bought_at),
     },
-    nextBill: readNextBill(answer.next_bill),
+    nextBill: readNextBill(answer.next_bill, unread),
     addons: readAddons(answer.addons),
-    pending: readPending(answer),
+    pending,
+    pendingUnread: pending === null && unread.includes("pending_request"),
     history: readHistory(answer.history),
+    unread,
   };
 };
 
@@ -273,7 +296,9 @@ export const overviewFromCompanyRecord = (companyInfo: unknown): CompanyOverview
     nextBill: null,
     addons: null,
     pending: undefined,
+    pendingUnread: false,
     history: null,
+    unread: [],
   };
 };
 
@@ -360,9 +385,10 @@ export const planTerms = (overview: CompanyOverview): Term[] => {
         ? "Ends on"
         : company.isTrial === true
           ? "Trial ends on"
-          : upper === "ACTIVE"
+          : upper === "ACTIVE" && !overview.pendingUnread
             ? "Renews on"
-            : "Period ends on";
+            : /* not active, or a cancellation may be waiting and could not be read: no promise of a renewal */
+              "Period ends on";
   add("renews", dateLabel, dayWords(company.planExpirationDate), NOT_SET);
   add("status", "Status", status?.words ?? null, "Not sent", stored ? `stored as ${stored.words.toLowerCase()}` : null, status?.tone ?? "plain");
   add("trial", "Trial", company.isTrial === null ? null : company.isTrial ? "On a trial" : "Not a trial", "Not sent");
@@ -418,6 +444,7 @@ export const heldAddonRows = (addons: OverviewAddon[]): HeldAddonRow[] =>
 /* ---- the next bill ---------------------------------------------------------------- */
 
 export const BEFORE_TAX = "before tax";
+export const ADDON_LINES_NOT_READ = "The add-on lines could not be read";
 export const CANCELLING_TEXT = "A cancellation is waiting, so nothing will be charged when this period ends.";
 
 export interface NextBillLine {
@@ -470,6 +497,11 @@ export const nextBillLines = (bill: NextBill, options: { planName?: string | nul
     lines.push({ key, kind: "addon", label, detail: each ? `${each} each` : null, ...money(addon.amount) });
   });
 
+  if (bill.addonsUnread) {
+    /* Not an empty list: the server could not read them, and says so. */
+    lines.push({ key: "addons-unread", kind: "addon", label: "Add-ons", detail: null, value: ADDON_LINES_NOT_READ, inWords: true });
+  }
+
   lines.push({ key: "total", kind: "total", label: `Total, ${BEFORE_TAX}`, detail: null, ...money(bill.total) });
   return lines;
 };
@@ -481,17 +513,24 @@ export interface PendingWords {
   headline: string;
   detail: string | null;
   cancellation: boolean;
+  /** The server could not read whether anything is waiting. */
+  unread: boolean;
 }
 
 export const NOTHING_WAITING = "No plan change or cancellation is waiting.";
+export const WAITING_NOT_READ = "Could not be read";
+export const WAITING_NOT_READ_DETAIL =
+  "The server could not read whether a plan change or cancellation is waiting. That is not the same as nothing waiting.";
 
-export const pendingWords = (pending: PendingRequest | null): PendingWords => {
-  if (!pending) return { waiting: false, headline: NOTHING_WAITING, detail: null, cancellation: false };
+/** `unread`: the server named the pending request as unreadable; its null is then not "nothing waiting". */
+export const pendingWords = (pending: PendingRequest | null, unread = false): PendingWords => {
+  if (!pending && unread) return { waiting: false, headline: WAITING_NOT_READ, detail: WAITING_NOT_READ_DETAIL, cancellation: false, unread: true };
+  if (!pending) return { waiting: false, headline: NOTHING_WAITING, detail: null, cancellation: false, unread: false };
   const type = (pending.type ?? "").toUpperCase();
   const on = dayWords(pending.effectiveOn);
   const when = on ? `Takes effect on ${on}.` : "The date it takes effect was not sent.";
   if (/CANCEL/.test(type)) {
-    return { waiting: true, headline: "A cancellation is waiting", detail: `${when} Until then the company keeps its plan.`, cancellation: true };
+    return { waiting: true, headline: "A cancellation is waiting", detail: `${when} Until then the company keeps its plan.`, cancellation: true, unread: false };
   }
   const direction = type === "UPGRADE" ? " (an upgrade)" : type === "DOWNGRADE" ? " (a downgrade)" : "";
   const to = pending.planName ?? "a plan the server did not name";
@@ -500,6 +539,7 @@ export const pendingWords = (pending: PendingRequest | null): PendingWords => {
     headline: `A plan change is waiting: to ${to}${direction}`,
     detail: `${when} Until then the company keeps its plan.`,
     cancellation: false,
+    unread: false,
   };
 };
 

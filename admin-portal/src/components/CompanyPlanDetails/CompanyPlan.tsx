@@ -146,7 +146,7 @@ const CompanyPlan = () => {
 
   const loading = overviewQuery.isPending && Boolean(uuid);
   const refused = failure?.kind === "refused";
-  const waiting = overview && overview.pending !== undefined ? pendingWords(overview.pending) : null;
+  const waiting = overview && overview.pending !== undefined ? pendingWords(overview.pending, overview.pendingUnread) : null;
   const bill = overview?.nextBill ?? null;
   /* No seat count beside the plan line: the bill is for the seats the renewal
      will charge, which is fewer than the company's seats while some are being
@@ -218,6 +218,12 @@ const CompanyPlan = () => {
                     <div className="break-words font-medium text-secondary">{waiting.headline}</div>
                     {waiting.detail ? <div className="text-grey-800">{waiting.detail}</div> : null}
                   </div>
+                </div>
+              ) : waiting.unread ? (
+                /* Not "nothing is waiting": the server could not read it, and a cancellation may be. */
+                <div className="px-4 py-3 text-[13px] leading-5" data-testid="company-plan-waiting-unread">
+                  <div className="font-medium text-grey-800">{waiting.headline}</div>
+                  <div className="text-grey-700">{waiting.detail}</div>
                 </div>
               ) : (
                 <Quiet>{waiting.headline}</Quiet>

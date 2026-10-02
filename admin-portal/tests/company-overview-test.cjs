@@ -68,6 +68,41 @@ t('none held is an empty list, not null', Array.isArray(none.addons) && none.add
 const cancel = O.readOverview({ company: { plan_status: 'ACTIVE' }, plan: { name: 'Starter' }, pending_request: { type: 'CANCEL', plan_uuid: null, plan_name: null, effective_on: '2026-10-12' } });
 t('a cancellation carries no plan and says so plainly', O.pendingWords(cancel.pending).headline === 'A cancellation is waiting' && /12 Oct 2026/.test(O.pendingWords(cancel.pending).detail));
 
+console.log('  --- "could not be read" is not "none" ---');
+/* The server keeps its nulls and names, in `unread`, the parts it could not read. */
+const BASE = { company: { uuid: 'c-1', name: 'X', status: 'ACTIVE', is_trial: 'N', plan_status: 'ACTIVE', plan_expiration_date: '2026-10-12', plan_duration: 1, seats: 4 }, plan: { uuid: 'p-1', name: 'Professional', product_line: 'BUSINESS', status: 'A', cost_bought_at: 24 } };
+const unreadAll = O.readOverview({ success: true, message: 'Overview', data: Object.assign({}, BASE, {
+  next_bill: { plan_amount: 96, addons: null, addons_amount: null, total: null },
+  addons: null, pending_request: null, history: null,
+  unread: ['pending_request', 'addons', 'history', 'next_bill.addons'] }) });
+t('the unread list is read', unreadAll.unread.join() === 'pending_request,addons,history,next_bill.addons');
+t('a pending request that could not be read is flagged', unreadAll.pending === null && unreadAll.pendingUnread === true);
+let pw = O.pendingWords(unreadAll.pending, unreadAll.pendingUnread);
+t('and says "Could not be read"', pw.headline === 'Could not be read' && pw.unread === true && pw.waiting === false);
+t('not "No plan change or cancellation is waiting"', pw.headline !== O.NOTHING_WAITING && /not the same as nothing waiting/.test(pw.detail));
+t('with a cancellation possibly waiting, the date does not promise a renewal', O.planTerms(unreadAll).find((x) => x.key === 'renews').label === 'Period ends on');
+t('the add-on lines of the bill are flagged', unreadAll.nextBill.addonsUnread === true && unreadAll.nextBill.addons.length === 0);
+let bl = O.nextBillLines(unreadAll.nextBill, { planName: 'Professional' });
+t('and the bill says they could not be read', bl.length === 3 && bl[1].kind === 'addon' && bl[1].value === 'The add-on lines could not be read' && bl[1].inWords === true);
+t('between the plan line and the total', bl[0].value === '$96.00' && bl[2].kind === 'total' && bl[2].value === 'Could not be worked out');
+t('held add-ons that could not be read stay null, not an empty list', unreadAll.addons === null);
+t('and so does the history', unreadAll.history === null);
+
+const asBefore = O.readOverview({ success: true, message: 'Overview', data: Object.assign({}, BASE, {
+  next_bill: { plan_amount: 96, addons: null, addons_amount: 0, total: 96 }, addons: [], pending_request: null, history: [] }) });
+t('without the list nothing is flagged', asBefore.unread.length === 0 && asBefore.pendingUnread === false && asBefore.nextBill.addonsUnread === false);
+t('a null pending request is "nothing waiting", as before', O.pendingWords(asBefore.pending, asBefore.pendingUnread).headline === O.NOTHING_WAITING);
+t('called the old way it is the same', O.pendingWords(null).headline === O.NOTHING_WAITING && O.pendingWords(null).unread === false);
+t('the date still says Renews on', O.planTerms(asBefore).find((x) => x.key === 'renews').label === 'Renews on');
+bl = O.nextBillLines(asBefore.nextBill, { planName: 'Professional' });
+t('a bill with no add-on lines has only the plan and the total, as before', bl.length === 2 && bl[1].value === '$96.00');
+const named = O.readOverview(Object.assign({}, BASE, { next_bill: { plan_amount: 96, addons: [{ addon_id: 'fax', name: 'Fax line', qty: 1, unit_price: 12, amount: 12, included: false }], addons_amount: 12, total: 108 }, pending_request: { type: 'CANCEL', plan_uuid: null, plan_name: null, effective_on: '2026-10-12' }, unread: ['pending_request', 'next_bill.addons'] }));
+t('a pending request that WAS sent is shown, whatever the list says', named.pendingUnread === false && O.pendingWords(named.pending, named.pendingUnread).headline === 'A cancellation is waiting');
+t('and add-on lines that WERE sent are shown', named.nextBill.addonsUnread === false && O.nextBillLines(named.nextBill).length === 3);
+t('an empty list of names flags nothing', O.readOverview(Object.assign({}, BASE, { pending_request: null, unread: [] })).pendingUnread === false);
+t('a list that is not a list flags nothing', O.readOverview(Object.assign({}, BASE, { pending_request: null, unread: 'pending_request' })).pendingUnread === false);
+t('a server without the overview has nothing flagged', O.overviewFromCompanyRecord({ uuid: 'c', name: 'X' }).pendingUnread === false && O.overviewFromCompanyRecord({ uuid: 'c', name: 'X' }).unread.length === 0);
+
 console.log('  --- the plan and its terms ---');
 let terms = O.planTerms(ov);
 const term = (key, list = terms) => list.find((x) => x.key === key);

@@ -1,7 +1,11 @@
 /* The fax lines table with its filters and paging.
  *
- * Used twice: by the Fax lines screen (every line on the platform, with a
- * company filter) and by a company's Plan Details (that company's lines only).
+ * Used twice: by the Fax lines screen (every line on the platform) and by a
+ * company's Plan Details (that company's lines only).
+ *
+ * One company's lines are reached from the list itself: the search finds a
+ * company by its name, and the funnel beside a company's name narrows the
+ * list to that company by its id. The company list is not asked from here.
  *
  * It is a view. Nothing here assigns, reassigns or releases a line - that
  * stays in the company's own portal - and no fax document, file name or
@@ -13,7 +17,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { RotateCw } from "lucide-react";
+import { ListFilter, RotateCw, X } from "lucide-react";
 import { Link } from "react-router";
 import DataTable, { OneLine, TwoLines, type Column } from "../BackOffice/DataTable";
 import { FailureNotice, StateNotice } from "../BackOffice/Notice";
@@ -21,18 +25,19 @@ import Pager from "../BackOffice/Pager";
 import { Pill, type PillTone } from "../BackOffice/Pill";
 import SearchBox from "../BackOffice/SearchBox";
 import { failureWords, readFailure, type Failure } from "../BackOffice/failure";
-import { countWords, idInPath } from "../BackOffice/words";
-import { askCarrierAboutLine, getCompanyChoices, getFaxLines } from "./action";
+import { idInPath } from "../BackOffice/words";
+import { askCarrierAboutLine, getFaxLines } from "./action";
 import UsageMeter from "./UsageMeter";
 import {
   CARRIER_ID_NOT_KNOWN,
   FAX_LINE_STATES,
-  NO_ALLOWANCE_TEXT,
   carrierWords,
-  companyChoices,
+  companyPinOf,
   faxLinesRequest,
+  includedPagesWords,
   readFaxLines,
   type CarrierWords,
+  type CompanyPin,
   type FaxLineRow,
   type LineStateKind,
 } from "./faxLines";
@@ -53,19 +58,26 @@ const askButton =
   "rounded-lg border border-grey-400 bg-white px-2.5 py-1 text-[12px] font-medium text-secondary hover:border-primary hover:text-primary";
 
 const CarrierCell = memo(({ row, state, onAsk }: { row: FaxLineRow; state: CarrierState | undefined; onAsk: (uuid: string) => void }) => {
-  if (row.carrierIdKnown === false) {
-    return (
-      <span className="line-clamp-2 block whitespace-normal text-[12px] leading-4 text-grey-700" title={CARRIER_ID_NOT_KNOWN}>
-        {CARRIER_ID_NOT_KNOWN}
-      </span>
-    );
-  }
   if (!row.uuid) return <span className="text-[12px] text-grey-700">Line id not sent</span>;
   if (!state) {
+    /* Always offered. The server asks the carrier about a line by its NUMBER,
+       so a line with no carrier id on record can be asked about - and is the
+       line most worth asking about. The note says what is missing; it hides nothing. */
     return (
-      <button type="button" className={askButton} onClick={() => onAsk(row.uuid)}>
-        Ask the carrier
-      </button>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <button type="button" className={askButton} onClick={() => onAsk(row.uuid)}>
+          Ask the carrier
+        </button>
+        {row.carrierIdKnown === false ? (
+          <span
+            className="text-[12px] leading-4 text-grey-700"
+            title="The platform holds no carrier id for this line. The carrier is asked about it by its number."
+            data-testid="carrier-id-note"
+          >
+            {CARRIER_ID_NOT_KNOWN}
+          </span>
+        ) : null}
+      </span>
     );
   }
   if (state.phase === "asking") {
@@ -116,33 +128,6 @@ const rowKey = (row: FaxLineRow) => row.key;
 const selectClass =
   "h-9 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
 
-/* The company filter asks for the company list itself, so a slow list does not hold up the table. */
-const CompanyFilter = memo(({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled: boolean }) => {
-  const { data, isPending, error } = useQuery({
-    queryKey: ["faxLinesCompanyChoices"],
-    queryFn: async () => companyChoices(await getCompanyChoices()),
-    staleTime: 5 * 60000,
-  });
-  return (
-    <select
-      id="fax-company"
-      aria-label="Company"
-      value={value}
-      disabled={disabled || Boolean(error)}
-      onChange={(event) => onChange(event.target.value)}
-      className={`${selectClass} w-full sm:w-64`}
-    >
-      <option value="">{error ? "Companies could not be loaded" : isPending ? "Loading companies…" : "All companies"}</option>
-      {(data ?? []).map((choice) => (
-        <option key={choice.value} value={choice.value}>
-          {choice.label}
-        </option>
-      ))}
-    </select>
-  );
-});
-CompanyFilter.displayName = "CompanyFilter";
-
 interface FaxLinesPanelProps {
   /** Only this company's lines; the company filter and column are left out. */
   companyUuid?: string;
@@ -153,7 +138,8 @@ interface FaxLinesPanelProps {
 }
 
 const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLinesPanelProps) => {
-  const [company, setCompany] = useState("");
+  /* One company, chosen from a row of the list: its id and the name the row gave it. */
+  const [company, setCompany] = useState<CompanyPin | null>(null);
   const [state, setState] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -161,7 +147,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
   const [carrier, setCarrier] = useState<Record<string, CarrierState>>({});
 
   const request = useMemo(
-    () => faxLinesRequest({ companyUuid: companyUuid ?? company, state, search, page, limit }),
+    () => faxLinesRequest({ companyUuid: companyUuid ?? company?.uuid, state, search, page, limit }),
     [companyUuid, company, state, search, page, limit],
   );
 
@@ -172,6 +158,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
     staleTime: 30000,
   });
 
+  const showing = useMemo(() => JSON.stringify(request), [request]);
   const failure = useMemo(() => (error ? readFailure(error) : null), [error]);
   const lacksIt = failure?.kind === "needs-update";
   useEffect(() => {
@@ -189,8 +176,8 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
     setSearch(text);
     setPage(1);
   }, []);
-  const onCompany = useCallback((value: string) => {
-    setCompany(value);
+  const onCompany = useCallback((pin: CompanyPin | null) => {
+    setCompany(pin);
     setPage(1);
   }, []);
   const onLimit = useCallback((value: number) => {
@@ -214,18 +201,30 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         key: "company",
         header: "Company",
         width: 200,
-        cell: (row) =>
-          row.company.uuid ? (
-            <Link
-              to={`/company-info/${idInPath(row.company.uuid)}/plan-details`}
-              title={`${row.company.name} — open its plan details`}
-              className="block truncate leading-5 text-grey-800 hover:text-primary hover:underline"
-            >
-              {row.company.name}
-            </Link>
-          ) : (
-            <OneLine>{row.company.name}</OneLine>
-          ),
+        cell: (row) => {
+          const pin = companyPinOf(row);
+          if (!pin) return <OneLine>{row.company.name}</OneLine>;
+          return (
+            <span className="flex min-w-0 items-center gap-1">
+              <Link
+                to={`/company-info/${idInPath(pin.uuid)}/plan-details`}
+                title={`${pin.name} — open its plan details`}
+                className="min-w-0 truncate leading-5 text-grey-800 hover:text-primary hover:underline"
+              >
+                {pin.name}
+              </Link>
+              <button
+                type="button"
+                aria-label={`Show only ${pin.name}’s fax lines`}
+                title={`Show only ${pin.name}’s fax lines`}
+                onClick={() => onCompany(pin)}
+                className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-grey-700 hover:bg-[#f2f4f7] hover:text-primary"
+              >
+                <ListFilter className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </span>
+          );
+        },
       },
       {
         key: "person",
@@ -237,7 +236,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
       {
         key: "licence",
         header: "Licence",
-        width: 170,
+        width: 262,
         cell: (row) => (
           <TwoLines wrap main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
         ),
@@ -264,7 +263,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
       },
     ];
     return companyUuid ? all.filter((column) => column.key !== "company") : all;
-  }, [companyUuid, onAsk]);
+  }, [companyUuid, onAsk, onCompany]);
 
   const extraFor = useCallback((row: FaxLineRow) => carrier[row.uuid], [carrier]);
 
@@ -305,7 +304,6 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
             onSearch={onSearch}
             className="w-full sm:w-64"
           />
-          {companyUuid ? null : <CompanyFilter value={company} onChange={onCompany} disabled={blocked} />}
           <select
             id="fax-state"
             aria-label="State"
@@ -323,7 +321,29 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
               </option>
             ))}
           </select>
+          {company && !companyUuid ? (
+            <span
+              className="flex h-9 min-w-0 max-w-full items-center gap-1 rounded-lg border border-primary bg-primary/10 pl-3 pr-1 text-[13px] text-primary-900"
+              data-testid="fax-company-pin"
+            >
+              <span className="min-w-0 truncate">Only {company.name}</span>
+              <button
+                type="button"
+                aria-label={`Show every company’s fax lines again`}
+                title="Show every company’s fax lines again"
+                onClick={() => onCompany(null)}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-white"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </span>
+          ) : null}
         </div>
+        {companyUuid ? null : (
+          <div className="mt-2 text-[12px] leading-4 text-grey-700">
+            Search finds a line by its number, its company&rsquo;s name or its person. The funnel beside a company&rsquo;s name shows only that company&rsquo;s lines.
+          </div>
+        )}
       </div>
 
       <DataTable
@@ -337,14 +357,13 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         notice={notice}
         skeletonRows={embedded ? 3 : 10}
         rowHeight={FAX_ROW_HEIGHT}
+        showing={showing}
       />
 
       {/* Under the table, not over it: it arrives with the rows, and here its arrival moves none of them. */}
       {data && !notice ? (
         <div className="shrink-0 border-t border-grey-300 px-4 py-2 text-[12px] leading-4 text-grey-700" data-testid="fax-included-pages">
-          {data.includedPages === null
-            ? NO_ALLOWANCE_TEXT
-            : `Each line includes ${countWords(data.includedPages)} pages a month. The allowance is per line and is not shared; pages beyond it are charged per page.`}
+          {includedPagesWords(data)}
         </div>
       ) : null}
 
