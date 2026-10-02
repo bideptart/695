@@ -170,11 +170,16 @@ if [ "$rc" = 0 ] && ! grep -q would "$WORK/out" && [ "$(grep -c 'already patched
 else
   bad "the first patcher on a tree carrying this patch: rc=$rc" "$(grep would "$WORK/out"; tail -3 "$WORK/err")"
 fi
+# The third round's patcher: none of its edits to make, and of its helpers it
+# says exactly what it said of the tree before this patch. (One of them may be
+# a commit behind, waiting for the number-ageing script: that is not this
+# patch's doing, and this patch does not change it.)
+python3 "$SERVICES/numbers-round-3/patch_dist.py" "$WORK/pristine" --check > "$WORK/round3.before" 2>&1
 python3 "$SERVICES/numbers-round-3/patch_dist.py" "$WORK/tree" --check > "$WORK/out" 2> "$WORK/err"; rc=$?
-if [ "$rc" = 0 ] && ! grep -q would "$WORK/out"; then
-  ok "the third round's patcher finds nothing to do on it"
+if [ "$rc" = 0 ] && ! grep -q 'would patch' "$WORK/out" && diff "$WORK/round3.before" "$WORK/out" > /dev/null; then
+  ok "the third round's patcher finds none of its edits to make on it, and says of it word for word what it said before this patch$(grep -q 'would install' "$WORK/out" && echo " ($(grep -c 'would install' "$WORK/out") helper of its own still a commit behind, as it was)")"
 else
-  bad "the third round's patcher on a tree carrying this patch: rc=$rc" "$(grep would "$WORK/out" | head -5; tail -3 "$WORK/err")"
+  bad "the third round's patcher on a tree carrying this patch: rc=$rc" "$(diff "$WORK/round3.before" "$WORK/out" | head -5; tail -3 "$WORK/err")"
 fi
 if grep -q 'MCM_PLAN_ID_V1' "$WORK/pristine/controllers/Admin/CompanyController.js"; then
   python3 "$SERVICES/plan-id-fix/patch_dist.py" "$WORK/tree" --check > "$WORK/out" 2> "$WORK/err"; rc=$?
