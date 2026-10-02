@@ -17,8 +17,10 @@
  *   product lines   src/lib/pricing-cards.ts, PRODUCT_NAME (the in-app names:
  *                   CX is the Support ladder, SUPPORT the older Contact
  *                   centre one - two lines, never folded into each other)
- *   1 and 12 months Billing > Plans & pricing: "Monthly", "Yearly"
- *                   ("Billed yearly", src/lib/plan-catalogue.ts)
+ *   1 and 12 months "Monthly", "Annual" - the checkout's and the pricing
+ *                   page's words, and the ones lib/planState.ts uses for the
+ *                   Plans list and the plan change (Billing's own toggle says
+ *                   "Yearly"; one word is used across the back office)
  *   3 and 6 months  the checkout's words (src/lib/get-started-flow.ts,
  *                   CYCLE_LABELS); the tenant has no others for them
  *
@@ -41,7 +43,7 @@ export const PLAN_WORDS: {
     1: "Monthly",
     3: "Every 3 months",
     6: "Every 6 months",
-    12: "Yearly",
+    12: "Annual",
   },
 };
 

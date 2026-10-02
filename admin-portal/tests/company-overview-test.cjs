@@ -115,7 +115,7 @@ t('renews on', term('renews').label === 'Renews on' && term('renews').value === 
 t('active', term('status').value === 'Active' && term('status').tone === 'good');
 t('not a trial', term('trial').value === 'Not a trial');
 t('seats', term('seats').value === '14');
-t('twelve months is Yearly, as the Plans list and the tenant\'s Billing say', O.cycleWords(12) === 'Yearly' && O.cycleWords(12) !== 'Annual');
+t('twelve months is Annual, as the Plans list, the plan change and the pricing page say', O.cycleWords(12) === 'Annual' && O.cycleWords(12) !== 'Yearly');
 t('three and six months in the checkout\'s words', O.cycleWords(3) === 'Every 3 months' && O.cycleWords(6) === 'Every 6 months');
 t('a length nobody named is still said', O.cycleWords(24) === 'Every 24 months');
 t('Sell is Sell, not Sales dialer', O.productLineWords('SELL') === 'Sell');
@@ -212,7 +212,7 @@ const fb = O.overviewFromCompanyRecord(RECORD);
 t('the company record gives the plan, its cycle, dates and seats', fb.source === 'record' && fb.plan.name === 'Professional' && fb.company.planDuration === 12 && fb.company.seats === 14 && fb.company.isTrial === false);
 terms = O.planTerms(fb);
 t('the line and the price bought at are left out, not guessed', !term('line') && !term('price'));
-t('what it does know is printed', term('plan').value === 'Professional' && term('cycle').value === 'Yearly' && term('renews').value === '12 Jan 2027' && term('seats').value === '14');
+t('what it does know is printed', term('plan').value === 'Professional' && term('cycle').value === 'Annual' && term('renews').value === '12 Jan 2027' && term('seats').value === '14');
 t('no plan cost of $0 is invented', !terms.some((x) => /\$/.test(x.value)));
 t('what it holds is unknown, not empty', fb.addons === null);
 t('its next bill is unknown', fb.nextBill === null);

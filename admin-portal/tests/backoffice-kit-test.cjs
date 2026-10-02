@@ -32,8 +32,8 @@ t('plurals', W.plural(1, 'page') === '1 page' && W.plural(1200, 'page') === '1,2
 
 console.log('  --- one vocabulary: the tenant portal\'s words for a plan ---');
 t('the five product lines', JSON.stringify(W.PLAN_WORDS.productLines) === JSON.stringify({ BUSINESS: 'Business phone', SELL: 'Sell', CX: 'Support', SUPPORT: 'Contact centre', AI: 'AI agents' }));
-t('the billing cycles', JSON.stringify(W.PLAN_WORDS.cycles) === JSON.stringify({ 1: 'Monthly', 3: 'Every 3 months', 6: 'Every 6 months', 12: 'Yearly' }));
-t('none of the words this replaced', !/Sales dialer|AI agent"|Annual/.test(JSON.stringify(W.PLAN_WORDS)));
+t('the billing cycles', JSON.stringify(W.PLAN_WORDS.cycles) === JSON.stringify({ 1: 'Monthly', 3: 'Every 3 months', 6: 'Every 6 months', 12: 'Annual' }));
+t('none of the words this replaced', !/Sales dialer|AI agent"|Yearly/.test(JSON.stringify(W.PLAN_WORDS)));
 {
   /* The words are the tenant portal's. Where its source is beside this one, they are compared. */
   const fs = require('fs');
@@ -50,7 +50,7 @@ t('none of the words this replaced', !/Sales dialer|AI agent"|Annual/.test(JSON.
     t('the tenant names five product lines', Object.keys(named).length === 5);
     t('and every one is named the same here', Object.keys(named).every((key) => W.PLAN_WORDS.productLines[key] === named[key]));
     const bill = fs.readFileSync(billing, 'utf8');
-    t('the tenant\'s Billing says Monthly and Yearly', />\s*Monthly\s*</.test(bill) && /'Yearly'/.test(bill));
+    t('the tenant\'s checkout says Annual for twelve months', /YEARLY:\s*'Annual'/.test(fs.readFileSync(checkout, 'utf8')));
     const flow = fs.readFileSync(checkout, 'utf8');
     t('its checkout says Every 3 months and Every 6 months', flow.includes("QUARTERLY: 'Every 3 months'") && flow.includes("SIX_MONTH: 'Every 6 months'"));
   } else {
