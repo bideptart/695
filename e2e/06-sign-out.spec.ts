@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { ME_UUID, OTHER_UUID, mockApi, signedIn, socketConnected, socketEmits } from './support/api-mock';
+import { mockApi, signedIn } from './support/api-mock';
+import { openTheConversation, storedText } from './support/messenger';
 
 /* Journey 6 of 6: sign out.
    This journey has no refusal path - nobody is ever told they may not leave -
@@ -77,37 +78,6 @@ test('signing out forgets what the portal stored for the person, and keeps what 
  * So this types a real draft, in a real conversation, and looks for it after
  * signing out and again after somebody signs in. */
 const DRAFT = 'Half a message that was never sent';
-const CHAT_ID = `${ME_UUID}_${OTHER_UUID}`;
-const CHAT_URL = `/messenger?chatType=chat&chatId=${CHAT_ID}&type=direct`;
-
-const openTheConversation = async (page: import('@playwright/test').Page) => {
-  await page.goto(CHAT_URL);
-  const composer = page.locator('[data-slate-editor]');
-  /* The server sends the person's conversations over the socket. Said again
-     until the conversation is open: each page load makes a new connection,
-     and what is said before it is made is not heard. */
-  await expect(async () => {
-    expect(socketConnected(page)).toBe(true);
-    socketEmits(page, 'get-chats', {
-      chats: [{
-        chatId: CHAT_ID,
-        isGroupChat: false,
-        isDeleted: false,
-        unreadCount: 0,
-        updatedAt: new Date().toISOString(),
-        users: [
-          { uuid: ME_UUID, first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.invalid', extension: '1001' },
-          { uuid: OTHER_UUID, first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' },
-        ],
-      }],
-    });
-    await expect(composer).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
-  return composer;
-};
-
-const storedText = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => JSON.stringify({ ...window.sessionStorage }) + JSON.stringify({ ...window.localStorage }));
 
 test('a message that was being typed is not left for the next person: gone from the browser at sign-out, and the composer is empty after the next sign-in', async ({ page }) => {
   await mockApi(page, { socket: {}, messenger: {} });

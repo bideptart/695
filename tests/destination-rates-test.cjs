@@ -126,9 +126,10 @@ is('a negative batch is not a crash', nextToPrice(list, -5).length, 0);
 const csv = toCsv([priced, empty]);
 is('there is a header row', csv.split('\n')[0].includes('Dialling code'), true);
 is('one row per destination plus the header', csv.split('\n').length, 3);
-/* Every dial code starts with +, which a spreadsheet reads as a formula unless
-   it is defused - without this the whole column arrives broken. */
-is('dialling codes are not treated as formulas', csv.includes('"\'+44"'), true);
+/* Every dial code starts with +. A + and digits is a number, not a formula: it
+   cannot call anything, so the shared guard writes it as it is, in quotes - an
+   apostrophe in front would show in the spreadsheet on every row. */
+is('dialling codes are written as they are', [csv.includes('"+44"'), csv.includes("'+44")], [true, false]);
 is('a not-sold row says so rather than showing blank prices', csv.includes('Not sold'), true);
 is('quotes in a name do not break the file', toCsv([{ ...gb, name: 'A "B" C', state: 'unknown' }]).includes('""B""'), true);
 

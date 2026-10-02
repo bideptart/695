@@ -1,5 +1,15 @@
 import { SESSION_NAME } from '@/lib/utils';
-import { dropSessionHere, sessionEndNoticeIsUp, signOutHere, tabMustReloadFor } from '@/lib/session-end';
+import { forgetPersonInThisTab } from '@/lib/sign-out-storage';
+import {
+  dropSessionHere,
+  endSessionForThisTab,
+  sessionEndNoticeIsUp,
+  signOutHere,
+  somethingIsLiveHere,
+  tabIsCutOff,
+  tabMustReloadFor,
+  whenNothingIsLiveHere,
+} from '@/lib/session-end';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
 import { useQuery } from '@tanstack/react-query';
@@ -130,6 +140,36 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea && event.storageArea !== window.localStorage) return;
       if (!tabMustReloadFor({ key: event.key, oldValue: event.oldValue, newValue: event.newValue }, tokenInUseRef.current)) return;
+      /* FIRST, what this tab still holds of the person. The tab that signed
+         out emptied the storage the tabs share; it could not reach this tab's
+         own - what is in memory here, and this tab's session storage, which
+         survives the reload below. An unsent draft typed in this tab was
+         still there for whoever signed in on it next. Local storage is not
+         touched: it may already hold the next person's things. */
+      forgetPersonInThisTab();
+      /* THEN THE SESSION IS ENDED FOR THIS TAB, WHATEVER BECOMES OF THE
+         RELOAD. A reload can be refused: a tab with a live call, joined to a
+         campaign or saving a recording asks "leave this page?", and Stay
+         kept the tab - showing the first person's screens, and after a
+         different token was stored elsewhere, sending the second person's.
+         So the reload is not what takes the screens away. The window is
+         marked, this tab is cut off from the API and the session-ended event
+         is raised: the guard takes the signed-in screens off the page and the
+         softphone takes nothing new. Storage is not touched - never
+         `endSessionHere` here, it would remove the new person's token. */
+      endSessionForThisTab();
+
+      /* NOT UNDER A CALL OR A MEETING. A reload ends both, and the person on
+         the call did not cause this. The call is kept, on the notice's own
+         strip, and the reload waits until what is in progress has ended.
+         Where the Session Terminated notice is up by then, it stays, and its
+         Okay does the leaving. */
+      if (somethingIsLiveHere()) {
+        whenNothingIsLiveHere(() => {
+          if (!sessionEndNoticeIsUp()) window.location.reload();
+        });
+        return;
+      }
       window.location.reload();
     };
     window.addEventListener('storage', onStorage);
@@ -154,6 +194,10 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
          in, so every later attempt fails - and reloading on that would take
          the notice away before it had been read. "Okay" does the leaving. */
       if (sessionEndNoticeIsUp()) return;
+      /* Nor from under a call or a meeting this tab is seeing out after
+         another tab took the session (see the storage listener below): the
+         reload waits for it to end, and storage is the other tab's. */
+      if (tabIsCutOff()) return;
       dropUnusableSession();
       return;
     }

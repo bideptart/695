@@ -4,9 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { SESSION_NAME } from '@/lib/utils';
+import { useDialpad } from '@/hooks/use-dialpad';
+import type { DialpadSession } from '@/context/dialpad-context';
 import {
+  CALL_CONTINUES_NOTICE,
   SESSION_ENDED_EVENT,
   SESSION_ENDED_NOTICE,
+  callClock,
+  callParty,
   cleanUpEndedSession,
   forgetPersonAtSessionEnd,
   markSessionEndNoticeUp,
@@ -77,8 +82,66 @@ export const useSessionEnded = (): boolean => {
  * and clearing storage again here would sign out a session this person may
  * have started in another tab in the meantime.
  */
+/* The calls that are being seen out: answered, or being made by this person,
+   and not over. */
+const callsInProgress = (sessions: Record<string, DialpadSession>): DialpadSession[] =>
+  Object.values(sessions || {}).filter(
+    (call) =>
+      !['ended', 'failed'].includes(String(call?.status || '').toLowerCase()) &&
+      (call.hasAnswered || call.direction === 'outgoing'),
+  );
+
+/* The call that is still connected, on the notice.
+ *
+ * A session can end mid-call for reasons the person did not cause, and the
+ * call is not ended for it (lib/session-end.ts). Everything else on the page
+ * is gone; this strip is what is left of the phone: who the call is with -
+ * only what the softphone already holds for that call, nothing is looked up -
+ * how long it has run, Mute and Hang up. No hold, no transfer, no keypad, no
+ * new call.
+ */
+const CallStrip = ({ call }: { call: DialpadSession }) => {
+  const { endCall, muteCall, unmuteCall } = useDialpad();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5"
+      data-testid="session-ended-call"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-gray-900" data-testid="session-ended-call-party">
+          {callParty(call)}
+        </p>
+        <p className="text-xs tabular-nums text-gray-600" data-testid="session-ended-call-clock">
+          {callClock(call.connectedAt ?? call.startedAt, now)}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-pressed={call.isMuted}
+        onClick={() => (call.isMuted ? unmuteCall(call.id) : muteCall(call.id))}
+      >
+        {call.isMuted ? CALL_CONTINUES_NOTICE.unmute : CALL_CONTINUES_NOTICE.mute}
+      </Button>
+      <Button type="button" variant="destructive" size="sm" onClick={() => endCall(call.id)}>
+        {CALL_CONTINUES_NOTICE.hangUp}
+      </Button>
+    </div>
+  );
+};
+
 const SessionEndedNotice = () => {
   const queryClient = useQueryClient();
+  const { sessions } = useDialpad();
+  const calls = callsInProgress(sessions);
+  const onACall = calls.length > 0;
 
   useEffect(() => {
     markSessionEndNoticeUp();
@@ -112,11 +175,25 @@ const SessionEndedNotice = () => {
         <p id="session-ended-text" className="py-3 text-md text-gray-700">
           {SESSION_ENDED_NOTICE.text}
         </p>
+        {onACall ? (
+          <div className="mb-3 flex flex-col gap-2" data-testid="session-ended-calls">
+            <p className="text-sm font-semibold text-gray-900">{CALL_CONTINUES_NOTICE.heading}</p>
+            <p className="text-sm text-gray-700">{CALL_CONTINUES_NOTICE.text}</p>
+            {calls.map((call) => (
+              <CallStrip key={call.id} call={call} />
+            ))}
+          </div>
+        ) : null}
         <div className="flex justify-end">
+          {/* Not while a call is connected: leaving the page ends it. Hang up
+              is on the strip above; once the call is over this is offered as
+              it always is. */}
           <Button
             type="button"
             variant="primary"
-            autoFocus
+            autoFocus={!onACall}
+            disabled={onACall}
+            title={onACall ? 'Available when the call has ended' : undefined}
             onClick={() => {
               window.location.assign('/');
             }}

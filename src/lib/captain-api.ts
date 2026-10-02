@@ -1,5 +1,5 @@
 import { SESSION_NAME } from '@/lib/utils';
-import { endSessionHere } from '@/lib/session-end';
+import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
 
 /**
  * The one place the captain-api base path is written down.
@@ -29,6 +29,11 @@ export const CAPTAIN_API_BASE = '/captain-api/api/captain';
  * Same signature as `fetch`, so call sites read the same as before.
  */
 export const captainFetch = async (input: string, init: RequestInit = {}) => {
+  /* A tab seeing out a call after another tab signed in as somebody else sends
+     nothing under their token (lib/session-end.ts: tabIsCutOff). */
+  if (tabIsCutOff()) {
+    throw Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true });
+  }
   let token = '';
   try {
     token = localStorage.getItem(SESSION_NAME) || '';

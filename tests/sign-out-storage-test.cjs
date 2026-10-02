@@ -17,6 +17,7 @@ const {
   forgetSignedInPerson,
   forgetsPersonWhenSessionIsLost,
   forgetSignedInPersonHere,
+  forgetPersonInThisTab,
   mayKeepForSession,
   PERSON_FORGOTTEN_EVENT,
 } = require('./sign-out-storage.build.cjs');
@@ -179,8 +180,47 @@ check('every kept key says why', [...KEPT_AT_SIGN_OUT, ...KEPT_PREFIXES_AT_SIGN_
   check('with no browser at all it does nothing, and does not throw', forgetSignedInPersonHere().length === 0);
   delete global.CustomEvent;
 }
+/* ---- a tab that hears its session is gone from another tab ------------------- */
+/* Session storage is the tab's own and survives a reload; local storage is
+   shared and is, by then, the other tab's. So this tab forgets what it holds
+   in memory and its own session storage - and leaves local storage alone. */
+{
+  const local = storageOf({ 'ucaas-public-token': 'the.next.persons.token', 'floatchat.messenger.conversationListFilters': '{"theirs":1}', 'mcm-theme': 'dark' });
+  const session = storageOf({ mcm_chat_drafts_saved: '{"c_main":{"message":"half a message"}}', mcm_chat_drafts_editing: '{}', welcomePopup: 'true' });
+  const order = [];
+  global.CustomEvent = class { constructor(type) { this.type = type; } };
+  global.window = { localStorage: local, sessionStorage: session, dispatchEvent: (event) => { order.push(`${event.type}:${session.length}`); return true; } };
+  forgetPersonInThisTab();
+  check('this tab\'s session storage is emptied, drafts and all', session.length === 0, session.keys().join(', '));
+  check('whatever holds something in memory was told first', JSON.stringify(order) === JSON.stringify([`${PERSON_FORGOTTEN_EVENT}:3`]), order.join(', '));
+  check('local storage is not touched: it may already be the next person\'s', JSON.stringify(local.keys()) === JSON.stringify(['floatchat.messenger.conversationListFilters', 'mcm-theme', 'ucaas-public-token']) && local.getItem('ucaas-public-token') === 'the.next.persons.token', local.keys().join(', '));
+  global.window = { get sessionStorage() { throw new Error('blocked'); }, dispatchEvent: () => { throw new Error('no'); } };
+  let threw = false;
+  try { forgetPersonInThisTab(); } catch { threw = true; }
+  check('it does not throw when storage does', !threw);
+  delete global.window;
+  delete global.CustomEvent;
+  try { forgetPersonInThisTab(); } catch { threw = true; }
+  check('nor with no browser', !threw);
+}
+
 check('something may be kept only while there is a session', mayKeepForSession('a.session.token') === true);
 check('and not without one', [mayKeepForSession(null), mayKeepForSession(undefined), mayKeepForSession(''), mayKeepForSession('   '), mayKeepForSession(0)].every((kept) => kept === false));
+
+/* ---- nothing writes the person back after the wipe --------------------------- */
+/* The softphone marks which tab owns the line under a key that names the
+   person's extension, on a two-second heartbeat. It wrote that key back within
+   two seconds of the wipe. It does not write once the session is over. */
+{
+  const dialpad = fs.readFileSync(path.join(process.cwd(), 'src', 'context', 'dialpad-context.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  const writer = dialpad.slice(dialpad.indexOf('const writeOwnership = () => {'), dialpad.indexOf('const claimOwnership = () => {'));
+  const code = writer.replace(/\/\*[\s\S]*?\*\//g, '');
+  check('the tab-owner heartbeat is found', writer.length > 0 && /window\.localStorage\.setItem\(ownerKey/.test(code));
+  check('it writes nothing once the session is over, or with no session', /^const writeOwnership = \(\) => \{\s*if \(sessionIsOverHere\(\) \|\| !localStorage\.getItem\(SESSION_NAME\)\) return;/.test(code), code.slice(0, 140));
+  const writes = [...dialpad.matchAll(/localStorage\.setItem\(ownerKey/g)].length;
+  check('and it is the only place that key is written', writes === 1, `${writes} writes`);
+  check('the key is not one the browser keeps at sign-out', !isKeptAtSignOut('mcm_sip_owner_v1:sip.example.invalid:1001'));
+}
 
 /* ---- a session that stopped working ---------------------------------------- */
 check('a lost session forgets the person', forgetsPersonWhenSessionIsLost({ paymentRequired: false, planPending: false }) === true);

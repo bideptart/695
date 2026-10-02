@@ -256,8 +256,12 @@ try {
                                 the seat has its included number, and what is
                                 said to each person when the server refuses
        session-end              the clean-up that runs when a session ends:
-                                every step, whatever the one before it did */
-  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number', 'session-end']) {
+                                every step, whatever the one before it did
+       chat-drafts              an unsent chat message is kept under the
+                                person as well as the conversation
+       payment-gate             a stale payment flag does not hold a paid
+                                account, and nothing lets an unpaid one through */
+  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number', 'session-end', 'chat-drafts', 'payment-gate']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
       '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,

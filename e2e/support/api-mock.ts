@@ -593,6 +593,12 @@ export type MockOptions = {
   /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
   plans?: Json[];
   /**
+   * More of what GET /api/user/info says about the COMPANY, laid over the
+   * mock's own: `payment_verified` and `payment_status`, for the journeys
+   * about the payment step. Unset, the company is as it was.
+   */
+  companyInfo?: Json;
+  /**
    * The Messenger screen. It reads a second service (inbox-api: inboxes,
    * labels, teams, conversations) whose lists come in a different envelope -
    * `{ success, data, meta }` - and it does not open on the empty answer the
@@ -1000,6 +1006,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
               ...(options.messenger ? { chat: { IS_SHOW: true, action: { view: true }, access: { DIRECT_MESSAGE: true, TEAM_MESSAGE: true, UPLOAD_FILES: true } } } : {}),
               ...(options.planFeatures || {}),
             },
+            /* What a journey says about the company itself (own block: portal
+               security, the payment step). */
+            ...(options.companyInfo || {}),
           },
           user_info: {
             extension: '1001',

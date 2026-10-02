@@ -158,6 +158,32 @@ export const forgetSignedInPersonHere = (): string[] => {
 };
 
 /**
+ * Forget the person in THIS TAB ONLY: what is held in memory, and this tab's
+ * session storage. Local storage is left alone.
+ *
+ * For a tab that learns from another tab that its session is gone - signed
+ * out there, ended there, or replaced by somebody else's. Local storage is
+ * shared, and by now it is the other tab's: already emptied by the sign-out,
+ * or already holding the next person's things. Session storage is not shared.
+ * It belongs to the tab, it survives the reload that follows, and it is where
+ * the last person's unsent drafts were still sitting when the next person
+ * signed in on that tab.
+ */
+export const forgetPersonInThisTab = (): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(PERSON_FORGOTTEN_EVENT));
+  } catch {
+    /* Storage is still emptied. */
+  }
+  try {
+    forgetSignedInPerson(null, window.sessionStorage);
+  } catch {
+    /* Storage blocked outright: nothing is kept there either. */
+  }
+};
+
+/**
  * Whether something may be written to storage on behalf of a signed-in
  * person: only while there is a session. The token is the first thing a
  * sign-out removes, so anything that checks this cannot write a person's

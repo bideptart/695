@@ -16,12 +16,14 @@ import {
   NUMBERS_PATH,
   assignAnswerOf,
   assignReport,
+  keepsAsking,
   personName,
   splitByIncludedNumber,
+  type AssignAnswer,
   type AssignOutcome,
   type AssignReport,
 } from '@/lib/included-number';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const assignNumberSchemaValidation = yup.object().shape({
@@ -90,6 +92,14 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
 
   const [saving, setSaving] = useState(false);
   const [report, setReport] = useState<AssignReport | null>(null);
+  /* Set when this dialog is taken off the page. The asking stops there. */
+  const closedRef = useRef(false);
+  useEffect(() => {
+    closedRef.current = false;
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
 
   const showName =
     (users?.length || 0) === 1
@@ -139,9 +149,21 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
       return;
     }
 
-    /* One person, one request, one answer - in the order they are listed. */
+    /* One person, one request, one answer - in the order they are listed.
+
+       The asking STOPS when nobody answers (a dropped connection, a gateway
+       that gave up): what the server did with that request is not known, and
+       each further one is another number that may be ordered unseen. It also
+       stops if this dialog is closed part way: the people not yet asked for
+       are left alone, and how many were asked is said. */
     const outcomes: AssignOutcome[] = [];
+    const notAsked: { uuid: string; name: string }[] = [];
+    let stopped = false;
     for (const item of asked) {
+      if (stopped || closedRef.current) {
+        notAsked.push({ uuid: String(item?.uuid || ''), name: personName(item) });
+        continue;
+      }
       const payload = {
         id: String(item?.did_number?.value) || '',
         name: `${item?.first_name || ''} ${item?.last_name || ''}`,
@@ -152,19 +174,32 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
         user_uuid: item?.uuid || '',
       };
       const who = { uuid: String(item?.uuid || ''), name: personName(item), number: String(item?.did_number?.label || '') };
+      let answer: AssignAnswer;
       try {
         const response = await assignNumberQuiet({ users: [payload] });
-        outcomes.push({ ...who, ...assignAnswerOf({ ok: true, response }) });
+        answer = assignAnswerOf({ ok: true, response });
       } catch (error) {
-        outcomes.push({ ...who, ...assignAnswerOf({ ok: false, error }) });
+        answer = assignAnswerOf({ ok: false, error });
       }
+      outcomes.push({ ...who, ...answer });
+      if (!keepsAsking(answer)) stopped = true;
     }
-    setSaving(false);
 
     queryClient.invalidateQueries({ queryKey: ['fetchUsersList'], exact: false, type: 'all' });
     invalidateNumberLists(queryClient);
 
-    const next = assignReport(outcomes);
+    const next = assignReport(outcomes, notAsked);
+    if (closedRef.current) {
+      /* The dialog is gone, so its report has nowhere to be shown. What was
+         sent is said where it can be: how many, and to look before retrying. */
+      handleAlert({
+        text: `${outcomes.length} of ${asked.length} ${asked.length === 1 ? 'request was' : 'requests were'} sent before this was closed. ${next.headline} Check People before assigning again.`,
+        type: next.allAssigned ? 'success' : 'error',
+      });
+      return;
+    }
+    setSaving(false);
+
     if (next.allAssigned && !none.length) {
       handleAlert({ text: next.headline, type: 'success' });
       handleClose();
@@ -172,13 +207,16 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
     }
     setReport(next);
     /* Who leaves the form: those given a number, who must not be asked for
-       twice (that would order a second one), and those whose seat has no
-       included number, for whom asking again gets the same answer. Somebody
-       refused for another reason - the carrier, say - stays, to be tried
-       again. Highest index first, so the positions do not shift. */
+       twice (that would order a second one); those whose seat has no included
+       number, for whom asking again gets the same answer; and those nobody
+       answered for - the order may have gone through, so they are not asked
+       for again from here. Somebody the server refused for another reason -
+       the carrier, say - stays, to be tried again, and so does anybody who
+       was not asked for at all. Highest index first, so the positions do not
+       shift. */
     remove(
       outcomes
-        .map((outcome, index) => (outcome.assigned || outcome.noIncludedNumber ? index : -1))
+        .map((outcome, index) => (outcome.assigned || outcome.noIncludedNumber || outcome.unknown ? index : -1))
         .filter((index) => index >= 0)
         .reverse(),
     );
@@ -193,7 +231,11 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
         <div className="font-semibold truncate text-md flex items-center justify-between">
           Assign Number to {showName ? `${showName}` : ''}
           <div
-            onClick={() => handleClose(false)}
+            onClick={() => {
+              /* Not while requests are going out: see Cancel below. */
+              if (!busy) handleClose(false);
+            }}
+            aria-disabled={busy}
             className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
           >
             <CloseIcon className="w-3 h-3" />
@@ -212,7 +254,8 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
                 key={line.uuid || line.text}
                 data-testid="assign-number-outcome"
                 data-ok={line.ok ? 'yes' : 'no'}
-                className={`text-sm ${line.ok ? 'text-green-800' : 'text-red-700'}`}
+                data-state={line.state}
+                className={`text-sm ${line.state === 'given' ? 'text-green-800' : line.state === 'unknown' ? 'text-amber-800' : 'text-red-700'}`}
               >
                 {line.text}
               </li>
@@ -252,7 +295,10 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
         })}
 
         <div className="mt-3 flex justify-end gap-2">
-          <Button type="button" variant={'transparent'} onClick={handleClose}>
+          {/* Not while requests are going out. Closing would not stop the one
+              in flight, and its answer - the only word on whether a number
+              was ordered - would have nowhere to be shown. */}
+          <Button type="button" variant={'transparent'} onClick={handleClose} disabled={busy}>
             {report || !fields?.length ? 'Close' : 'Cancel'}
           </Button>
           {offerBuy ? (

@@ -29,6 +29,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import useMediaQuery from '@/hooks/use-media-query';
 import { cn, handleAlert, scrollToBottom, SESSION_NAME } from '@/lib/utils';
 import { PERSON_FORGOTTEN_EVENT, mayKeepForSession } from '@/lib/sign-out-storage';
+import { chatDraftKey } from '@/lib/chat-drafts';
 import { normalizeMeetingCallType } from '@/lib/meeting-links';
 import { chatEvents } from '@/context/socket-events';
 import { getAISettingConfig, mediaUploadUrl } from '@/services/api';
@@ -2692,9 +2693,11 @@ export const ChatFooter = ({
   const isRestoringDraft = useRef(false);
   const activeDraftKeyRef = useRef('');
   const lastPathnameRef = useRef(location.pathname);
+  /* The draft is this person's, in this conversation: the key carries both, so
+     whoever signs in next on this tab cannot be handed it (lib/chat-drafts.ts). */
   const currentDraftKey = useMemo(
-    () => (currentChat?.chatId ? `${currentChat?.chatId}_${parentMsgId || 'main'}` : ''),
-    [currentChat?.chatId, parentMsgId],
+    () => chatDraftKey(meetingActorUuid, currentChat?.chatId, parentMsgId || 'main'),
+    [meetingActorUuid, currentChat?.chatId, parentMsgId],
   );
 
   useEffect(() => {

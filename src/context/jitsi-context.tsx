@@ -31,6 +31,7 @@ import moment from 'moment';
 import { createContext, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser } from '@/hooks/use-user';
+import { reportMeetingJoined } from '@/lib/session-end';
 import { useOrganization } from '@/hooks/use-organisation';
 import HandRaiseNotify from '../assets/audio/hand-raise-notify.mp3';
 import { chatEvents } from './socket-events';
@@ -1496,6 +1497,14 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       }
     }
   }, [state.isRoomJoined, state.isLobbyJoined, state.isLobbyEnabled]);
+
+  /* A meeting this person has joined is something a session ending in another
+     tab must not cut short: the tab is not reloaded under it
+     (lib/session-end.ts, context/user-context.tsx). */
+  useEffect(() => {
+    reportMeetingJoined(Boolean(state.isRoomJoined));
+    return () => reportMeetingJoined(false);
+  }, [state.isRoomJoined]);
 
   useEffect(() => {
     if (state.isRoomJoined && state.localVideoTrack && !state.isCreatingLocalTracks) {

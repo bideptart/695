@@ -148,13 +148,29 @@ export const addedPrompt = (people: SeatPerson[] | null | undefined): AddedPromp
 /* ---- one person's answer --------------------------------------------------- */
 
 export interface AssignAnswer {
-  /** Whether this person now has the number. */
+  /** Whether this person is KNOWN to have the number now. */
   assigned: boolean;
   /** The server's sentence, as it was sent; a plain one only where it sent none. */
   message: string;
   /** Refused because the seat has no included number left. */
   noIncludedNumber: boolean;
+  /**
+   * Nobody answered, so it is not known whether the number was ordered.
+   *
+   * The request orders a number at the carrier, which can take longer than a
+   * gateway will wait. A dropped connection, or a 502/503/504 from something
+   * in front of the server, says nothing about what the server went on to do:
+   * the order may have completed. So this is not "refused", the page does not
+   * say that nothing was changed, and it does not offer to ask again - asking
+   * again could order a second number. It says to look at People first.
+   */
+  unknown?: boolean;
 }
+
+/** What is said when nobody answered. It claims nothing about what happened. */
+export const NO_ANSWER_SENTENCE = 'No answer from the server. Check People before trying again.';
+
+const GATEWAY_STATUSES = [502, 503, 504];
 
 const sentence = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -188,13 +204,22 @@ export const assignAnswerOf = (
     return { assigned: true, message: sentence(body?.data?.message) || 'Number assigned.', noIncludedNumber: false };
   }
 
-  const body = (outcome.error as any)?.response?.data;
+  const response = (outcome.error as any)?.response;
+  /* Nobody answered: the connection dropped, or something in front of the
+     server gave up waiting. What the server did is not known. */
+  if (!response || GATEWAY_STATUSES.includes(Number(response?.status))) {
+    return { assigned: false, message: NO_ANSWER_SENTENCE, noIncludedNumber: false, unknown: true };
+  }
+
+  const body = response?.data;
   const errors = errorsOf(body?.data);
   /* The reason for this person, where the server gave one; its headline
      otherwise. "Unable to assign number(s)." is the headline it uses when the
-     reasons differ, and for one person the reason is the better answer. */
+     reasons differ, and for one person the reason is the better answer. With
+     no sentence at all the page says only that it was not assigned: it does
+     not add that nothing was changed, which it cannot know. */
   const headline = sentence(body?.message) || sentence(body?.error?.message);
-  const message = errors[0] || headline || 'The number could not be assigned. Nothing was changed.';
+  const message = errors[0] || headline || 'The server refused, and did not say why.';
   return {
     assigned: false,
     message,
@@ -217,11 +242,15 @@ export interface AssignReport {
   /** One sentence for the whole press. */
   headline: string;
   /** One line a person, in the order they were asked for. */
-  lines: { uuid: string; ok: boolean; text: string }[];
+  lines: { uuid: string; ok: boolean; state: 'given' | 'refused' | 'unknown'; text: string }[];
   /** Somebody was refused for having no included number: say where one is bought. */
   offerBuy: boolean;
-  /** The people who were not given a number, for another try. */
+  /** The people who were refused, for another try. Nobody whose answer never came. */
   refused: string[];
+  /** The people for whom nobody answered. They are not asked for again from here. */
+  unknown: string[];
+  /** The people who were not asked for at all, because the asking was stopped. */
+  notAsked: string[];
 }
 
 /**
@@ -232,33 +261,52 @@ export interface AssignReport {
  * who was refused. That these people exist is not in question here and the
  * words do not put it there: only the number is "not given".
  */
-export const assignReport = (outcomes: AssignOutcome[]): AssignReport => {
+export const assignReport = (
+  outcomes: AssignOutcome[],
+  notAsked: { uuid: string; name: string }[] = [],
+): AssignReport => {
   const given = outcomes.filter((outcome) => outcome.assigned);
-  const refused = outcomes.filter((outcome) => !outcome.assigned);
+  const unknown = outcomes.filter((outcome) => !outcome.assigned && outcome.unknown);
+  const refused = outcomes.filter((outcome) => !outcome.assigned && !outcome.unknown);
   const count = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
+  /* What is known, said first; then what is not. "Not given" is said only of
+     somebody the server refused - never of somebody nobody answered for. */
   let headline: string;
-  if (!refused.length) headline = given.length === 1 ? 'Number assigned.' : `${given.length} numbers assigned.`;
-  else if (!given.length) {
-    headline = outcomes.length === 1
-      ? `${outcomes[0].name} was not given a number.`
-      : `Nobody was given a number: ${count(refused.length)} refused.`;
+  if (!refused.length && !unknown.length && !notAsked.length) {
+    headline = given.length === 1 ? 'Number assigned.' : `${given.length} numbers assigned.`;
   } else {
-    headline = `${count(given.length)} given a number, ${count(refused.length)} not.`;
+    const parts: string[] = [];
+    if (given.length) parts.push(`${count(given.length)} given a number`);
+    if (refused.length) parts.push(given.length ? `${count(refused.length)} not` : `${count(refused.length)} refused`);
+    if (unknown.length) parts.push(`no answer for ${count(unknown.length)}`);
+    if (notAsked.length) parts.push(`${count(notAsked.length)} not asked for`);
+    if (outcomes.length === 1 && refused.length === 1 && !notAsked.length) headline = `${refused[0].name} was not given a number.`;
+    else if (!given.length && refused.length && !unknown.length && !notAsked.length) headline = `Nobody was given a number: ${count(refused.length)} refused.`;
+    else headline = `${parts.join(', ').replace(/^./, (first) => first.toUpperCase())}.`;
   }
 
+  const lineOf = (outcome: AssignOutcome): AssignReport['lines'][number] => {
+    if (outcome.assigned) return { uuid: outcome.uuid, ok: true, state: 'given', text: `${outcome.name} was given ${outcome.number || 'a number'}.` };
+    if (outcome.unknown) return { uuid: outcome.uuid, ok: false, state: 'unknown', text: `${outcome.name}: ${outcome.message}` };
+    return { uuid: outcome.uuid, ok: false, state: 'refused', text: `${outcome.name} was not given a number. ${outcome.message}` };
+  };
+
   return {
-    allAssigned: refused.length === 0 && given.length > 0,
+    allAssigned: given.length > 0 && !refused.length && !unknown.length && !notAsked.length,
     noneAssigned: given.length === 0,
     headline,
-    lines: outcomes.map((outcome) => ({
-      uuid: outcome.uuid,
-      ok: outcome.assigned,
-      text: outcome.assigned
-        ? `${outcome.name} was given ${outcome.number || 'a number'}.`
-        : `${outcome.name} was not given a number. ${outcome.message}`,
-    })),
+    lines: outcomes.map(lineOf),
     offerBuy: refused.some((outcome) => outcome.noIncludedNumber),
     refused: refused.map((outcome) => outcome.uuid),
+    unknown: unknown.map((outcome) => outcome.uuid),
+    notAsked: notAsked.map((person) => person.uuid),
   };
 };
+
+/**
+ * Whether the asking goes on to the next person. Not after a no-answer: the
+ * connection, or the server, is not there, and each further request is one
+ * more number that may be ordered without anybody being told.
+ */
+export const keepsAsking = (answer: AssignAnswer): boolean => !answer.unknown;

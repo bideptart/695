@@ -159,8 +159,8 @@ const TEXTING_WORDS: Record<string, string> = {
  * A label is typed by a customer, an owner's name by whoever added the person,
  * and a town comes from the carrier; any of them may begin with `=`, `+`, `-`
  * or `@`, which a spreadsheet runs as a formula - and this file is made to be
- * sent to somebody else. The number itself begins with `+`, so it is written
- * as text too, exactly as the fax history writes it. */
+ * sent to somebody else. The number itself is a `+` and digits, which cannot
+ * call anything, so the guard writes it as it is - as the fax history does. */
 export const numberExportRow = (
   did: any,
   mainNumber?: Partial<MainNumberSettings> | null,

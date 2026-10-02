@@ -2,7 +2,7 @@ import { getEnv, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError } from 'axios';
 import type { CustomAxiosRequestConfig } from './axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
-import { endSessionHere } from '@/lib/session-end';
+import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
 
 /**
  * Second axios client, for inbox-api (mcm-repos/inbox-api) — the Rails
@@ -51,6 +51,13 @@ export const inboxApiClient = axios.create({
 inboxApiClient.interceptors.request.use(
   (config) => {
     config.headers = config.headers ?? {};
+    /* A tab seeing out a call after another tab signed in as somebody else
+       sends nothing under their token (lib/session-end.ts: tabIsCutOff). */
+    if (tabIsCutOff()) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
     const accessToken = localStorage.getItem(SESSION_NAME) || '';
     if (accessToken) {
       config.headers['Authorization'] = `Bearer ${accessToken}`;

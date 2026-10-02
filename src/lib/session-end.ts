@@ -104,6 +104,7 @@ const flowInProgress = (): { paymentRequired: boolean; planPending: boolean } =>
 
 /** Forget the person unless a sign-up payment or a renewal is in progress. */
 export const forgetPersonAtSessionEnd = (): boolean => {
+  if (storageIsSomebodyElses()) return false;
   if (!forgetsPersonWhenSessionIsLost(flowInProgress())) return false;
   forgetSignedInPersonHere();
   return true;
@@ -116,12 +117,14 @@ const forgetsWithLostSession = (): boolean => hasToken() && forgetsPersonWhenSes
 
 /** Somebody pressed Sign out, or left the renewal page: the token, and everything stored for them. */
 export const signOutHere = (): void => {
+  if (storageIsSomebodyElses()) return;
   removeToken();
   forgetSignedInPersonHere();
 };
 
 /** The session could not be read any more. No notice: there is nothing on screen to explain. */
 export const dropSessionHere = (): void => {
+  if (storageIsSomebodyElses()) return;
   const forget = forgetsWithLostSession();
   removeToken();
   if (forget) forgetSignedInPersonHere();
@@ -141,9 +144,12 @@ export const dropSessionHere = (): void => {
 export const endSessionHere = (): void => {
   if (typeof window === 'undefined') return;
   const mark = window as unknown as { isSessionTerminated?: boolean };
-  const forget = forgetsWithLostSession();
+  /* A tab that was cut off because another tab signed in as somebody else
+     (see `endSessionForThisTab`) has nothing of its own left in storage: what
+     is there is the other person's, and is not this tab's to remove. */
+  const forget = !storageIsSomebodyElses() && forgetsWithLostSession();
   mark.isSessionTerminated = true;
-  removeToken();
+  if (!storageIsSomebodyElses()) removeToken();
   if (forget) forgetSignedInPersonHere();
   try {
     window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
@@ -165,6 +171,198 @@ export const markSessionEndNoticeUp = (): void => {
 };
 export const sessionEndNoticeIsUp = (): boolean => noticeUp;
 
+/* ---- a call in progress when the session ends --------------------------------
+ *
+ * A session can end in the middle of a call for reasons the person on the call
+ * did not cause: the token expires, the same account signs in elsewhere and
+ * this device is put out, an idle rule fires, another tab signs out. Ending
+ * the customer's live call for that is worse than anything it protects. So
+ * the softphone is not simply stopped when a session ends:
+ *
+ *   no call in progress   it is STOPPED, as before: unregistered, connection
+ *                         closed.
+ *   a call in progress    it is UNREGISTERED: nothing new rings and nothing
+ *                         can be dialled, but the call carries on. It is
+ *                         stopped when that call ends - and with two calls,
+ *                         when the last of them does.
+ *
+ * "In progress" is a call that has been answered, or one this person is
+ * making. A call that is only ringing in cannot be answered any more - the
+ * screens it would be answered on are gone - so it is refused.
+ *
+ * Everything else about the ending is unchanged and does not wait: the token
+ * is removed, what was stored is forgotten and the signed-in screens come off
+ * the page at once. What stays is the call, and on the notice a strip with who
+ * it is with (as far as the softphone already holds that for the call), a
+ * timer, Mute and Hang up.
+ *
+ * This is the one rule; the softphone asks it when the session ends and again
+ * each time its calls change (context/dialpad-context.tsx).
+ */
+export interface SoftphoneCall {
+  id: string;
+  /** Not ended and not failed. */
+  live: boolean;
+  /** Somebody picked it up. */
+  answered: boolean;
+  /** This person is making it. */
+  outgoing: boolean;
+}
+
+export interface SoftphonePlan {
+  /** What to do with the softphone itself, now. */
+  action: 'stop' | 'unregister';
+  /** The calls that carry on. */
+  keep: string[];
+  /** The calls that are only ringing in, to be refused. */
+  refuse: string[];
+}
+
+export const softphoneWhenSessionEnds = (calls: SoftphoneCall[] | null | undefined): SoftphonePlan => {
+  const live = (calls || []).filter((call) => call && call.live);
+  const keep = live.filter((call) => call.answered || call.outgoing).map((call) => call.id);
+  const refuse = live.filter((call) => !call.answered && !call.outgoing).map((call) => call.id);
+  return { action: keep.length > 0 ? 'unregister' : 'stop', keep, refuse };
+};
+
+/** Carry a plan out. Each step runs whatever the one before it did. */
+export const carryOutSoftphonePlan = (
+  plan: SoftphonePlan,
+  softphone: { refuse: (id: string) => void; unregister: () => void; stop: () => void },
+): void => {
+  for (const id of plan.refuse) {
+    try {
+      softphone.refuse(id);
+    } catch {
+      /* A call that cannot be refused is still not kept. */
+    }
+  }
+  try {
+    if (plan.action === 'stop') softphone.stop();
+    else softphone.unregister();
+  } catch {
+    /* Nothing more can be done from here. */
+  }
+};
+
+/* What is going on in this tab that a session ending must not cut short: the
+   softphone's calls in progress, and a meeting the person has joined. Said by
+   the two providers that know; asked by the code that would otherwise reload
+   the tab. */
+const liveHere = { calls: 0, meeting: false };
+const idleWaiters = new Set<() => void>();
+
+export const somethingIsLiveHere = (): boolean => liveHere.calls > 0 || liveHere.meeting;
+
+const tellIdleWaiters = (): void => {
+  if (somethingIsLiveHere() || idleWaiters.size === 0) return;
+  const waiting = [...idleWaiters];
+  idleWaiters.clear();
+  for (const done of waiting) {
+    try {
+      done();
+    } catch {
+      /* One waiter failing does not keep the others waiting. */
+    }
+  }
+};
+
+export const reportLiveCalls = (count: number): void => {
+  liveHere.calls = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  tellIdleWaiters();
+};
+
+export const reportMeetingJoined = (joined: boolean): void => {
+  liveHere.meeting = joined === true;
+  tellIdleWaiters();
+};
+
+/** Run `done` once nothing is live here - at once if nothing is. */
+export const whenNothingIsLiveHere = (done: () => void): void => {
+  if (!somethingIsLiveHere()) {
+    done();
+    return;
+  }
+  idleWaiters.add(done);
+};
+
+/* A tab that may no longer use the token in storage. Another tab signed in as
+   somebody else while this one had a call or a meeting in progress: the call
+   is not ended for that, so the tab is not reloaded yet - and until it is, it
+   must not send a single request under the other person's token. The API
+   clients ask this before every request. Only a reload lifts it. */
+let cutOff = false;
+export const tabIsCutOff = (): boolean => cutOff;
+/* Hoisted: the three functions near the top of this file ask it. */
+function storageIsSomebodyElses(): boolean {
+  return cutOff;
+}
+
+/**
+ * The session has ended for THIS TAB because of what another tab did, while
+ * something live is going on here. Storage is not touched - it is the other
+ * tab's now - but the window is marked, this tab is cut off from the API, and
+ * the session-ended event is raised: the signed-in screens come off the page,
+ * the notice is shown, and the softphone winds down by the rule above.
+ */
+export const endSessionForThisTab = (): void => {
+  if (typeof window === 'undefined') return;
+  cutOff = true;
+  (window as unknown as { isSessionTerminated?: boolean }).isSessionTerminated = true;
+  try {
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
+  } catch {
+    /* Nobody to tell. */
+  }
+};
+
+/** Whether this tab is past its session: marked, and with no token it may use. */
+export const sessionIsOverHere = (): boolean => sessionHasEnded() && (cutOff || !hasToken());
+
+/* The words on the notice while a call carries on, and before signing out
+   during one. */
+export const CALL_CONTINUES_NOTICE = {
+  heading: 'Your call is still connected',
+  text: 'You have been signed out, but the call has not been ended. You can sign in again when it is over.',
+  mute: 'Mute',
+  unmute: 'Unmute',
+  hangUp: 'Hang up',
+} as const;
+
+export const SIGN_OUT_DURING_CALL = {
+  title: 'You are on a call',
+  text: 'You are on a call. Signing out will end it.',
+  confirm: 'End the call and sign out',
+  cancel: 'Stay signed in',
+} as const;
+
+/**
+ * Whether Sign out asks first. It ends whatever is in progress - the page is
+ * reloaded - so with a call that is not over, or a meeting the person is in,
+ * it says so and waits for a yes. With neither, it signs out as it always has.
+ */
+export const signOutAsksFirst = (inProgress: { calls: number; meeting: boolean }): boolean =>
+  (Number(inProgress?.calls) || 0) > 0 || inProgress?.meeting === true;
+
+/** The call's clock: m:ss, or h:mm:ss past the hour. Never negative. */
+export const callClock = (startedAt: number | null | undefined, now: number): string => {
+  const seconds = Math.max(0, Math.floor((now - (Number(startedAt) || now)) / 1000));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const two = (value: number) => String(value).padStart(2, '0');
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+};
+
+/** Who a call is with, from what the softphone holds for it and nothing else. */
+export const callParty = (call: { remoteName?: unknown; remoteNumber?: unknown } | null | undefined): string => {
+  const name = typeof call?.remoteName === 'string' ? call.remoteName.trim() : '';
+  const number = typeof call?.remoteNumber === 'string' ? call.remoteNumber.trim() : '';
+  const named = name && name.toLowerCase() !== 'unknown' && name !== number ? name : '';
+  if (named && number) return `${named} (${number})`;
+  return named || number || 'Unknown caller';
+};
+
 /* ---- the other tabs -----------------------------------------------------------
  *
  * Storage is shared between the tabs of one browser, and the session token is
@@ -179,10 +377,13 @@ export const sessionEndNoticeIsUp = (): boolean => noticeUp;
  * the one in storage - removed, or replaced. After the reload it shows whoever
  * storage now says is signed in, or the sign-in page.
  *
- * A tab that holds no session is left alone when one appears. Nobody's state
- * is on it to be mixed with anybody else's, and reloading it would throw away
- * what is on it - a sign-up half filled in, a meeting somebody joined as a
- * guest.
+ * A tab that holds no session is left alone, whatever happens to the token:
+ * when one appears, and when one is removed. Nobody's state is on it to be
+ * mixed with anybody else's, and reloading it would throw away what is on it -
+ * a sign-in half typed, a sign-up half filled in, a meeting somebody joined as
+ * a guest. So the decision is made on the token THIS TAB is using and on
+ * nothing else: what the storage held before says what some tab had, not what
+ * this one had.
  */
 export interface StorageChange {
   /** null when another tab emptied storage whole. */
@@ -196,9 +397,8 @@ export const tabMustReloadFor = (change: StorageChange, tokenInUse: string | nul
   /* Emptied whole: the token went with it, if this tab had one. */
   if (change.key === null) return inUse.length > 0;
   if (change.key !== SESSION_TOKEN_KEY) return false;
-  const before = change.oldValue || inUse;
-  if (!before) return false;
-  return (change.newValue || '') !== before;
+  if (!inUse) return false;
+  return (change.newValue || '') !== inUse;
 };
 
 export interface SessionEndCleanup {

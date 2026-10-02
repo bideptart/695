@@ -1,6 +1,7 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
+import { tabIsCutOff } from '@/lib/session-end';
 
 export interface CustomAgenticAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -21,6 +22,13 @@ export const agenticApiClient = axios.create({
 agenticApiClient.interceptors.request.use(
   (config) => {
     config.headers = config.headers ?? {};
+
+    /* As the other two clients (lib/session-end.ts: tabIsCutOff). */
+    if (tabIsCutOff()) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
 
     const accessToken = localStorage.getItem(SESSION_NAME) || '';
     if (accessToken) {
