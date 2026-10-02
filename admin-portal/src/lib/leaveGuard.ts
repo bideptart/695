@@ -73,8 +73,13 @@ export const mayLeave = (ask: Ask = confirmInTheBrowser, now: number = Date.now(
 };
 
 /** Whether to close the side drawer: asks only about what is in the drawer.
-    The page under it is not being left. */
-export const mayCloseDrawer = (ask: Ask = confirmInTheBrowser): boolean => leaveQuestions("drawer").every((question) => ask(question));
+    The page under it is not being left. `except` is a question not to ask -
+    a form that is about to SAVE its own changes does not ask about them,
+    only about what the save leaves behind. */
+export const mayCloseDrawer = (ask: Ask = confirmInTheBrowser, except: string | null = null): boolean =>
+  leaveQuestions("drawer")
+    .filter((question) => question !== except)
+    .every((question) => ask(question));
 
 /** For the route blocker: whether a change of page has to be stopped and
     asked about - something is unsaved, and nobody has just agreed to leave

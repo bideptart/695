@@ -25,7 +25,7 @@
  *     own button (PlanAddonsEditor); leaving the form with any of them
  *     unsaved asks first.
  */
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDispatch } from "react-redux";
@@ -49,9 +49,10 @@ import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
 import { planState } from "@/lib/planState";
-import { mayCloseDrawer } from "@/lib/leaveGuard";
+import { mayCloseDrawer, mayLeave } from "@/lib/leaveGuard";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import PlanAddonsEditor from "./PlanAddonsEditor";
-import { allowanceForPayload, allowanceText, fullYearWords, PLAN_ALLOWANCES, pricePreview, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
+import { allowanceForPayload, allowanceText, fullYearWords, PLAN_ALLOWANCES, planFormLeaveQuestion, pricePreview, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
 
 const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
 
@@ -512,7 +513,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
 
     /* Saving the plan closes the form. Add-on settings changed below and not
        saved with their own button would go with it: ask first. */
-    if (!mayCloseDrawer()) return;
+    if (!mayCloseDrawer(undefined, planQuestion)) return;
 
     mutateAddFeatures(payload);
   };
@@ -684,9 +685,36 @@ const AddPlanDrawer = ({ initialData = null }) => {
   const yearlySave = watchYearlyDiscount && Number(yearlyCost?.discount_price) > 0 && Number(yearlyCost?.discount_price) < yearlyFull ? Number(yearlyCost?.discount) : 0;
   const rateOptions = (rows) => rows?.result?.rows?.map((item) => ({ label: item?.name, value: item?.uuid })) || [];
 
+  /* LEAVING WITH THE PLAN CHANGED ASKS FIRST - Cancel, the drawer's close
+     button, a link in the navigation, the browser's Back, sign-out
+     (lib/leaveGuard says who asks). "Changed" is the form's own comparison,
+     not react-hook-form's isDirty: this form is filled by setValue as the plan
+     and the rate cards arrive, and its selects and switches change values the
+     same way, so isDirty says nothing true about either.
+
+     What the form holds - every field, and the features chosen in the
+     features drawer - is written out as one string. Until somebody first
+     touches the form (a press, a key, something typed, pasted or dropped -
+     caught before the field's own handler has changed anything) that string
+     is "as it opened", however late the data filled it in; from then on, a
+     difference is a change. So a form nobody
+     touched asks nothing, and one put back as it was asks nothing. Saving
+     does not ask about the plan (it is being saved); it closes the form
+     itself when the server has answered. */
+  const stillLoading = PendingOutboundCallRate || PendingDIDRateList || PendingDIDRateListSms || PendingDIDRateListMms || PendingDIDRateListFax;
+  const heldNow = JSON.stringify([watch(), payloadprop]);
+  const touched = useRef(false);
+  const heldWhenOpened = useRef(heldNow);
+  if (!touched.current) heldWhenOpened.current = heldNow;
+  const planQuestion = planFormLeaveQuestion(touched.current && heldNow !== heldWhenOpened.current && !isPendingAddFeatures, !isEditing);
+  useLeaveGuard(planQuestion, "drawer");
+  const markTouched = () => {
+    if (!stillLoading) touched.current = true;
+  };
+
   return (
-    <>
-      {(PendingOutboundCallRate || PendingDIDRateList || PendingDIDRateListSms || PendingDIDRateListMms || PendingDIDRateListFax) && <FullPageLoader />}
+    <div className="contents" onPointerDownCapture={markTouched} onKeyDownCapture={markTouched} onInputCapture={markTouched} onChangeCapture={markTouched} onPasteCapture={markTouched} onDropCapture={markTouched}>
+      {stillLoading && <FullPageLoader />}
       {/* The drawer opens above the navigation, full height (`header: true`):
           a 3.5rem title bar and a content box of exactly 100vh - 3.5rem, which
           this form fills. (It used to open under the navigation with a top
@@ -1249,7 +1277,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 type="button"
                 className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
                 onClick={() => {
-                  if (!mayCloseDrawer()) return;
+                  if (!mayLeave()) return;
                   dispatch(setCloseDrawer());
                   navigate("/add-ons");
                 }}
@@ -1325,7 +1353,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
         </div>
       </form>
       {showFeatures && <SideDrawer isOpenProp={showFeatures} isHeaderProp={true} contentProp={<FeatureWithTrialTab payloadProp={payloadprop} setPayloadProp={setPayloadProp} initialData={initialData} setFeaturesDrawer={setShowFeatures} />} drawerConfigProp={{ title: "Features", width: "min(calc(100vw - 1rem), 52rem)" }} onClose={() => setShowFeatures(false)} />}
-    </>
+    </div>
   );
 };
 

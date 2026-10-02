@@ -10,6 +10,8 @@ import ChangeEffects from "../PlanPicker/ChangeEffects";
 import { useAllPlans } from "../PlanPicker/usePlans";
 import { heldSwitchesKept, NOTHING_TO_CHANGE, planChangeBody, planChangeEffects, refusalOf } from "@/lib/planChange";
 import { cycleOf } from "@/lib/planState";
+import { manageTabs, unsavedTabsQuestion } from "@/lib/unsavedTabs";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import {
   companyOpsFunds,
   companyOpsHistory,
@@ -258,6 +260,9 @@ const ManageCompanyDrawer = ({ initialData }) => {
   /* The uuid chosen in the picker; until one is, the company's own plan. */
   const [planChoice, setPlanChoice] = useState(null);
   const [seats, setSeats] = useState(String(company?.licenses || 1));
+  /* What the seats box held when the drawer opened, or when the plan was last
+     changed from it: seats that differ from this are a change not yet saved. */
+  const [seatsOpened, setSeatsOpened] = useState(String(company?.licenses || 1));
   const [planReason, setPlanReason] = useState("");
   /* The server's own sentence, when it refused the last plan change. */
   const [planRefusal, setPlanRefusal] = useState("");
@@ -307,6 +312,19 @@ const ManageCompanyDrawer = ({ initialData }) => {
         : newBalance < 0
           ? `The wallet holds ${money(balance)}.`
           : "";
+
+  /* LEAVING WITH SOMETHING ENTERED AND NOT SAVED ASKS FIRST - the drawer's
+     close button, a link in the navigation, the browser's Back, sign-out
+     (lib/leaveGuard says who asks). A tab holds what was entered into it until
+     its own button saves it, and a save empties it: nothing entered asks
+     nothing, and neither does a tab that has just been saved. */
+  useLeaveGuard(
+    unsavedTabsQuestion(
+      manageTabs({ statusTarget, statusReason, planChoice, currentPlan: currentPlanUuid, seats, seatsOpened, planReason, days, date, validityReason, amount, reference, fundsReason }),
+      company?.name,
+    ),
+    "drawer",
+  );
 
   const statusPill = (s) => (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${STATUS_STYLE[s] || "bg-grey-300 text-grey-700"}`}>
@@ -459,6 +477,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
                   applied(res);
                   setPlanChoice(null);
                   setPlanReason("");
+                  setSeatsOpened(seats);
                   return true;
                 } catch (e) {
                   /* Refused: the server's sentence goes beside the plan, and

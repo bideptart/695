@@ -1,6 +1,7 @@
 import { ADDON, PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
 import { chooseFromMenu, drawer, expect, saysAnywhere, test, type Office } from "./support/session";
+import { answer as answerOnce, followLink, pressLogo, refuseAll, signOut, stillSignedIn } from "./support/leaving";
 
 /*
  * Add-ons (docs/BACK-OFFICE-PLANS.md, section B): the list, and the form.
@@ -372,6 +373,118 @@ test.describe("Add-on form - leaving with a change unsaved asks first", () => {
     await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
     await expect(drawer(page)).toHaveCount(0);
     expect(asked).toBe(0);
+  });
+});
+
+test.describe("Add-on form - its own fields are guarded as its per-plan table is", () => {
+  /* The name, the price, the fee and what the add-on grants: a change to any
+     of them asks on every way out, as a changed per-plan setting does. */
+  const nameBox = (form: Loc) => form.getByLabel("Name").first();
+  const changeName = async (page: Page, office: Office) => {
+    const opened = await openForm(page, office, "Paper-free fax");
+    await expect(planRow(opened.form, "Business Partner")).toBeVisible();
+    await nameBox(opened.form).fill("Paper-free fax line");
+    return opened;
+  };
+  const QUESTION = /Changes to this add-on are not saved \(its details\)/;
+
+  test("a navigation link followed by the keyboard asks; No keeps the form and what was typed", async ({ page, office }) => {
+    const { api, form } = await changeName(page, office);
+    const asked = answerOnce(page, false);
+    await followLink(page, "Companies");
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/add-ons$/);
+    await expect(nameBox(form)).toHaveValue("Paper-free fax line");
+    expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+
+  test("a navigation link followed by the keyboard asks; Yes leaves, closes the form and sends nothing", async ({ page, office }) => {
+    const { api } = await changeName(page, office);
+    const asked = answerOnce(page, true);
+    await followLink(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toHaveLength(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+
+  test("the browser's Back button asks; No keeps the screen, the form and what was typed", async ({ page, office }) => {
+    await office.open("/companies");
+    await page.locator("aside").getByRole("link", { name: "Add-ons", exact: true }).click();
+    await expect(addonEntry(page, "Paper-free fax")).toBeVisible();
+    await chooseFromMenu(page, addonEntry(page, "Paper-free fax"), "Edit");
+    const form = drawer(page);
+    await expect(planRow(form, "Business Partner")).toBeVisible();
+    await nameBox(form).fill("Paper-free fax line");
+    const asked = answerOnce(page, false);
+    await page.goBack();
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/add-ons$/);
+    await expect(nameBox(form)).toHaveValue("Paper-free fax line");
+  });
+
+  test("sign-out and the logo ask; No signs nobody out and keeps the form", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    const asked = refuseAll(page);
+    await signOut(page);
+    await expect.poll(() => asked.length, "the browser was asked before signing out").toBe(1);
+    await page.keyboard.press("Escape");
+    await pressLogo(page);
+    await expect.poll(() => asked.length, "the browser was asked before leaving by the logo").toBe(2);
+    expect(asked.every((question) => QUESTION.test(question))).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/add-ons$/);
+    expect(await stillSignedIn(page)).toBe(true);
+    await expect(nameBox(form)).toHaveValue("Paper-free fax line");
+  });
+
+  test("the drawer's own close button asks; No keeps the form", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    const asked = answerOnce(page, false);
+    await form.locator("xpath=./button").first().click();
+    await expect.poll(() => asked.length).toBe(1);
+    await expect(nameBox(form)).toHaveValue("Paper-free fax line");
+  });
+
+  test("a changed price and a changed grant are changes too, and each is named in the question", async ({ page, office }) => {
+    const { form } = await openForm(page, office, "Paper-free fax");
+    await expect(planRow(form, "Business Partner")).toBeVisible();
+    const asked = refuseAll(page);
+    await form.getByLabel(/^Price, per month/).fill("8");
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toMatch(/its details/);
+    await form.getByLabel(/^Price, per month/).fill("7.25");
+    await form.getByRole("group", { name: /pages included/i }).getByRole("radio", { name: /not set/i }).check();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked[1]).toMatch(/what it grants/);
+    expect(asked[1]).not.toMatch(/its details/);
+  });
+
+  test("a name typed and put back as it was asks nothing", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    await nameBox(form).fill("Paper-free fax");
+    const asked = refuseAll(page);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test("saving a changed name does not ask, and nothing is asked afterwards", async ({ page, office }) => {
+    const { api, form } = await changeName(page, office);
+    const asked = refuseAll(page);
+    await saveButton(form).click();
+    await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
+    expect(api.lastBody("admin/addon/upsert")).toMatchObject({ name: "Paper-free fax line" });
+    await expect(drawer(page)).toHaveCount(0);
+    await followLink(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toEqual([]);
   });
 });
 

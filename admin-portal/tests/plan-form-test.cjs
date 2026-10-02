@@ -112,5 +112,12 @@ console.log('  --- the price preview ---');
   t('and an unpriced pool is "not set"', preview({ pool: true })[0].pays === 'not set');
 }
 
+console.log('  --- leaving the form with the plan changed ---');
+{
+  t('an unchanged form asks nothing', F.planFormLeaveQuestion(false, false) === null && F.planFormLeaveQuestion(false, true) === null);
+  t('a changed plan', F.planFormLeaveQuestion(true, false) === 'Changes to this plan are not saved. Leave without saving them?');
+  t('a new plan that is being typed', F.planFormLeaveQuestion(true, true) === 'This new plan is not saved. Leave without saving it?');
+}
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
