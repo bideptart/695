@@ -196,6 +196,16 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
   run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
+  /* The next bill is the server's own - the plan at the company's terms, each
+     held add-on and the total, before tax - printed part by part with nothing
+     added up in the portal, a part the server could not work out said in
+     words, and the old display kept where the answer carries no `next_bill`. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/next-bill.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'next-bill.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'next-bill-test.cjs'), join(tests, 'next-bill-test.cjs'));
+  run(process.execPath, [join(tests, 'next-bill-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
