@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "numbersRound3.js, numbersRound3Store.js and voiceCarrier.js are installed into default-api, which is CommonJS. The repository root is an ES module package, so this folder says otherwise."
+}

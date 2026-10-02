@@ -353,7 +353,12 @@ test("buying is behind the buying permissions; using a line is behind sign-in an
         assert.deepEqual(routes["POST /assign-line"], ["auth", BUY, ASSIGN, "handler"]);
         assert.deepEqual(routes["POST /reassign-line"], ["auth", BUY, ASSIGN, "handler"]);
     }
-    assert.equal(Object.keys(routes).length, LICENSED ? 14 : 10, "a route was added without deciding who may call it");
+    /* The third round (apply-numbers-round-3.sh) adds the fax history: a
+       session, and the controller decides whose lines are shown - tested in
+       ../../numbers-round-3/test/. */
+    const ROUND3 = require("node:fs").existsSync(at("helpers/numbersRound3.js"));
+    if (ROUND3) assert.deepEqual(routes["POST /ledger"], ["auth", "handler"]);
+    assert.equal(Object.keys(routes).length, (LICENSED ? 14 : 10) + (ROUND3 ? 1 : 0), "a route was added without deciding who may call it");
 });
 
 test("FAX_PERMISSION_MODE=report turns the fax guards, and only those, into log lines", () => {

@@ -448,6 +448,23 @@ stub("utils/commonUtils.js", { getDidTypeRequestData: (type) => type, sleep: asy
 stub("controllers/DID/DidwwControllerOwn.js", asDefault(class DidwwControllerOwn {
     async releaseNumber(didNumber) { world.voiceReleases.push(didNumber); return {}; }
 }));
+/* The third round (apply-numbers-round-3.sh) gives a call number back through
+   helpers/voiceCarrier - the carrier is asked for the number, then told to
+   terminate it - instead of DidwwControllerOwn.releaseNumber, whose address
+   the carrier does not have. On a tree that carries it the stand-in below
+   answers "the carrier has it" and records the release in the same place, so
+   the tests in section 6 say the same thing on either tree: a call number
+   still goes back to the voice carrier, and nothing here changed that. What
+   the new path does with each answer the carrier can give is tested in
+   ../../numbers-round-3/test/. */
+if (fs.existsSync(at("helpers/voiceCarrier.js"))) {
+    stub("helpers/voiceCarrier.js", {
+        settings: {},
+        findNumber: async (didNumber) => ({ listed: true, id: `voice:${didNumber}`, terminated: false, expiresAt: null }),
+        terminateNumber: async (id) => { world.voiceReleases.push(String(id).replace(/^voice:/, "")); },
+    });
+    stub("models/WholesaleApiLog.js", asDefault({ create: async () => ({}) }));
+}
 const CronController = require(at("controllers/CronController.js")).default;
 const cron = new CronController();
 
@@ -461,11 +478,18 @@ const heldAtTelnyx = (extra = {}) => Object.assign({ id: NUMBER_ID, phone_number
 const nightly = async (rows, env = {}) => {
     world.softDeleted = rows;
     const saved = process.env.FAX_NUMBER_RELEASE_MODE;
+    const savedVoice = process.env.VOICE_NUMBER_RELEASE_MODE;
     if (env.mode === undefined) delete process.env.FAX_NUMBER_RELEASE_MODE; else process.env.FAX_NUMBER_RELEASE_MODE = env.mode;
+    /* On a tree that carries the third round the voice carrier is only told to
+       let a number go once that has been switched on. These tests are about
+       fax numbers, with a call number beside them that goes back as ever: so
+       it is switched on here. A tree without the third round does not read it. */
+    process.env.VOICE_NUMBER_RELEASE_MODE = "release";
     try {
         return await errorLines(() => cron.cleanupDeletedDIDNumbersCron());
     } finally {
         if (saved === undefined) delete process.env.FAX_NUMBER_RELEASE_MODE; else process.env.FAX_NUMBER_RELEASE_MODE = saved;
+        if (savedVoice === undefined) delete process.env.VOICE_NUMBER_RELEASE_MODE; else process.env.VOICE_NUMBER_RELEASE_MODE = savedVoice;
     }
 };
 const keptUntouched = () => assert.deepEqual([world.voiceReleases, world.archived, world.destroyed, world.unrouted], [[], [], [], []]);

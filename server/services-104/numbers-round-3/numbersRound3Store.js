@@ -1,0 +1,201 @@
+"use strict";
+/* Numbers and fax, third round - the part that reads the database, asks a
+ * carrier, or sends a notice. Thin: every decision it reports is made by
+ * ./numbersRound3, which has no database and no network in it.
+ *
+ * The models and the other helpers are loaded when first used, not when this
+ * file is: several controllers load it, and none should have to load what
+ * only one of its functions needs.
+ *
+ * Installed as dist/helpers/numbersRound3Store.js by
+ * server/services-104/apply-numbers-round-3.sh; exercised by
+ * numbers-round-3/test/patched-*.test.cjs with stand-ins for the models, the
+ * carriers, the SMS service and the notification path.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+
+const numbersRound3 = require("./numbersRound3");
+
+const model = (name) => {
+    const loaded = require(`../models/${name}`);
+    return loaded && loaded.default ? loaded.default : loaded;
+};
+const text = (value) => String(value === null || value === undefined ? "" : value).trim();
+const isFax = (row) => require("./faxSettlement").isFaxNumber(row);
+
+/* --- A2: does the carrier still have a released number? ---------------------------- */
+
+/** What the number's own carrier says about it, read now: `{ carrier, listed,
+ *  terminated }`. A fax number is at Telnyx (helpers/faxCarrier, with the
+ *  company's own key); every other number is at the voice carrier. Throws when
+ *  the carrier cannot be asked - the caller must then change nothing. */
+async function carrierHolds(row) {
+    if (isFax(row)) {
+        const held = await require("./faxCarrier").findNumber(row.did_number, row.company_uuid);
+        return { carrier: "telnyx", listed: held.listed === true, terminated: false };
+    }
+    const held = await require("./voiceCarrier").findNumber(row.did_number);
+    return { carrier: "voice", listed: held.listed === true, terminated: held.terminated === true };
+}
+exports.carrierHolds = carrierHolds;
+
+/** Is a released number in use again, or back in stock? Reads the other rows
+ *  that hold the number - live and released, in either stored form - and its
+ *  row on the shelf, and lets numbersRound3.numberReuse decide. Throws when
+ *  either cannot be read: the caller must then leave the number alone. */
+async function numberInUseAgain(row) {
+    const forms = numbersRound3.storedForms(row && row.did_number);
+    if (!forms.length) throw new Error("there is no number to look up");
+    const others = await model("DIDNumber").findAll({ where: { did_number: forms }, attributes: ["uuid", "company_uuid", "did_number", "deleted_at"], paranoid: false });
+    const shelf = await require("../config/database").sequelize.query(
+        "SELECT status FROM did_inventory WHERE did_number = :number LIMIT 1",
+        { replacements: { number: numbersRound3.digitsOf(row.did_number) }, type: "SELECT" });
+    return numbersRound3.numberReuse(row, others, Array.isArray(shelf) ? shelf[0] : null);
+}
+exports.numberInUseAgain = numberInUseAgain;
+
+/** Keeps the record of a nightly release in wholesale_api_logs, where the
+    carrier calls have always been recorded. It never throws: the carrier has
+    already been told, and a record that cannot be written must not make the
+    release look as if it failed. */
+async function recordRelease(entry) {
+    try {
+        await model("WholesaleApiLog").create(entry);
+    }
+    catch (error) {
+        console.error(`VOICE_NUMBER_RELEASE_NOT_RECORDED number=${(entry && entry.request_payload && entry.request_payload.did_number) || "unknown"} reason=${String((error && error.message) || error).replace(/\s+/g, " ").slice(0, 200)}`);
+    }
+}
+exports.recordRelease = recordRelease;
+
+/* --- F5: is a carrier event about one of our numbers? -------------------------------- */
+
+/** Is any of these numbers a live number on this platform? What the fax
+    webhook asks before it keeps a copy of an event whose signature has not
+    been enforced. */
+async function isOurNumber(...numbers) {
+    const forms = [...new Set(numbers.flatMap((number) => numbersRound3.storedForms(number)))];
+    if (!forms.length) return false;
+    const row = await model("DIDNumber").findOne({ where: { did_number: forms, deleted_at: null }, attributes: ["uuid"] });
+    return Boolean(row);
+}
+exports.isOurNumber = isOurNumber;
+
+/* --- B1: telling the line's person a fax has arrived ----------------------------------- */
+
+/** Tells the person the line belongs to that a fax has arrived, when - and
+ *  only when - the SMS service's answer says this event made the fax
+ *  "received" for the first time. Resolves to a word saying what happened
+ *  ("not-first", "nobody", "sent", "failed"); it NEVER rejects.
+ *
+ *  It is given the line, the sender, the fax id and a page count - and
+ *  nothing of the document: no file name, no address. So nothing of the
+ *  document can be in what it sends or in what it logs. */
+async function notifyFaxReceived({ answer, companyUuid, line, from, faxId, pages } = {}, transport = {}) {
+    try {
+        const received = numbersRound3.faxFirstReceived(answer, pages);
+        if (!received.first) return "not-first";
+        const company = text(companyUuid);
+        const forms = numbersRound3.storedForms(line);
+        const row = company && forms.length
+            ? await model("DIDNumber").findOne({ where: { company_uuid: company, did_number: forms, deleted_at: null }, attributes: ["uuid", "did_number", "user_uuid", "is_fax_enabled"] })
+            : null;
+        const person = row && text(row.user_uuid)
+            ? await model("User").findOne({
+                where: { uuid: row.user_uuid, company_uuid: company },
+                attributes: ["uuid", "company_uuid", "first_name", "last_name", "email", "extension", "notification_settings"],
+            })
+            : null;
+        if (!person) {
+            console.error(numbersRound3.faxNobodyToTellLine({ faxId, companyUuid: company, line }));
+            return "nobody";
+        }
+        const personNotify = require("./personNotify");
+        const companyRow = await model("Company").findOne({ where: { uuid: company }, attributes: ["uuid", "db_name"] });
+        const domain = personNotify.tenantDomain(companyRow && companyRow.db_name);
+        /* The portal's own address, for the link. If it cannot be found the
+           notice says where to look instead of where to click. */
+        let site = "";
+        try {
+            site = await require("./CommonHelper").default.getWebsiteUrl(company);
+        }
+        catch (siteError) {
+            site = "";
+        }
+        const notice = numbersRound3.faxReceivedNotice({ person, domain, site, line: row.did_number, from, faxId, pages: received.pages });
+        const plan = numbersRound3.faxNoticePlan(personNotify.personChoice(person.notification_settings, "sms"), person, domain);
+        const send = transport.sendPersonNotification || personNotify.sendPersonNotification;
+        const summary = await send({ type: notice.type, to: person.email, companyUuid: company, plan, email: notice.email, socket: notice.socket }, transport);
+        console.log(numbersRound3.faxNotifiedLine({ faxId, companyUuid: company, line: row.did_number, summary }));
+        return "sent";
+    }
+    catch (error) {
+        console.error(numbersRound3.faxNotifyFailedLine({ faxId, companyUuid, line, error }));
+        return "failed";
+    }
+}
+exports.notifyFaxReceived = notifyFaxReceived;
+
+/** The same, started and not waited for: the carrier's event is answered
+ *  without it. Nothing it does can fail or hold up the caller - it does not
+ *  even begin until the caller has gone on. */
+function tellFaxReceived(args) {
+    try {
+        setImmediate(() => { notifyFaxReceived(args).catch(() => null); });
+    }
+    catch (error) {
+        /* nothing: a notice that could not even be started is not the webhook's failure */
+    }
+}
+exports.tellFaxReceived = tellFaxReceived;
+
+/* --- C: a company's fax history ---------------------------------------------------------- */
+
+/** `POST /api/fax/ledger`. `callSms(endpoint, data)` asks the SMS service as
+ *  the caller.
+ *
+ *    { ok: true, result: { from, to, total, page, limit, rows } }
+ *    { ok: false, status, message }
+ *
+ *  Who sees what is decided here and in numbersRound3.ledgerScope: somebody
+ *  who may buy numbers sees the company's whole history - the same rule as
+ *  seeing every line's usage, asked the same strict way - and anybody else the
+ *  lines assigned to them. The SMS service answers for the caller's company
+ *  only, whatever line is named. */
+async function faxLedger(auth, body, callSms) {
+    const companyUuid = text(auth && auth.company_uuid);
+    const callerUuid = text(auth && auth.uuid);
+    if (!companyUuid || !callerUuid) return { ok: false, status: 422, message: "Company UUID not found for logged in user." };
+    const asked = numbersRound3.ledgerRequest(body);
+    if (!asked.ok) return asked;
+    const seesAll = await require("./faxLicenceStore").mayDo(auth, "virtual_numbers.action.buy", { strict: true });
+    /* The company's fax lines as they stand: whose each one is, for the
+       names; and, for somebody who sees only their own, which are theirs. */
+    const numbers = await model("DIDNumber").findAll({
+        where: Object.assign({ company_uuid: companyUuid, is_fax_enabled: true, deleted_at: null }, seesAll ? {} : { user_uuid: callerUuid }),
+        attributes: ["uuid", "did_number", "user_uuid"],
+    });
+    const scope = numbersRound3.ledgerScope({ seesAll, ownLines: numbers.map((number) => number.did_number), line: asked.line });
+    const empty = { from: asked.from, to: asked.to, total: 0, page: asked.page, limit: asked.limit, rows: [] };
+    if (!scope.all && scope.lines.length === 0) return { ok: true, result: empty };
+    const read = numbersRound3.readLedger(await callSms("fax/ledger", numbersRound3.ledgerQuery(asked, scope)));
+    if (!read) return { ok: false, status: 502, message: numbersRound3.LEDGER_UNREAD };
+    const owners = [...new Set(numbers.map((number) => text(number.user_uuid)).filter(Boolean))];
+    const people = {};
+    if (owners.length && read.rows.length) {
+        const users = await model("User").findAll({ where: { uuid: owners, company_uuid: companyUuid }, attributes: ["uuid", "first_name", "last_name"] });
+        for (const user of users) people[user.uuid] = user;
+    }
+    return {
+        ok: true,
+        result: {
+            from: read.from || asked.from,
+            to: read.to || asked.to,
+            total: read.total,
+            page: asked.page,
+            limit: asked.limit,
+            rows: numbersRound3.ledgerRows(read.rows, numbers, people),
+        },
+    };
+}
+exports.faxLedger = faxLedger;
