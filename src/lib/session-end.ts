@@ -377,10 +377,13 @@ export const callParty = (call: { remoteName?: unknown; remoteNumber?: unknown }
  * the one in storage - removed, or replaced. After the reload it shows whoever
  * storage now says is signed in, or the sign-in page.
  *
- * A tab that holds no session is left alone when one appears. Nobody's state
- * is on it to be mixed with anybody else's, and reloading it would throw away
- * what is on it - a sign-up half filled in, a meeting somebody joined as a
- * guest.
+ * A tab that holds no session is left alone, whatever happens to the token:
+ * when one appears, and when one is removed. Nobody's state is on it to be
+ * mixed with anybody else's, and reloading it would throw away what is on it -
+ * a sign-in half typed, a sign-up half filled in, a meeting somebody joined as
+ * a guest. So the decision is made on the token THIS TAB is using and on
+ * nothing else: what the storage held before says what some tab had, not what
+ * this one had.
  */
 export interface StorageChange {
   /** null when another tab emptied storage whole. */
@@ -394,9 +397,8 @@ export const tabMustReloadFor = (change: StorageChange, tokenInUse: string | nul
   /* Emptied whole: the token went with it, if this tab had one. */
   if (change.key === null) return inUse.length > 0;
   if (change.key !== SESSION_TOKEN_KEY) return false;
-  const before = change.oldValue || inUse;
-  if (!before) return false;
-  return (change.newValue || '') !== before;
+  if (!inUse) return false;
+  return (change.newValue || '') !== inUse;
 };
 
 export interface SessionEndCleanup {

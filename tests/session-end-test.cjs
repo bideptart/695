@@ -253,6 +253,11 @@ for (const [flag, name] of [['ucaas-payment-required', 'a sign-up payment'], ['u
   is('the same token written again is not a change', tabMustReloadFor(change(TOKEN, 'ada', 'ada'), 'ada'), false);
   is('another tab emptied storage whole: this one reloads, if it had a session', [tabMustReloadFor(change(null, null, null), 'ada'), tabMustReloadFor(change(null, null, null), '')], [true, false]);
   is('a tab with no session is left alone when one appears', [tabMustReloadFor(change(TOKEN, null, 'grace'), ''), tabMustReloadFor(change(TOKEN, null, 'grace'), null), tabMustReloadFor(change(TOKEN, '', 'grace'), undefined)], [false, false, false]);
+  /* It used to decide on what the storage held before, so a tab that was never
+     signed in - a sign-in half typed, a sign-up form, a guest in a meeting -
+     was reloaded when some other tab signed out. */
+  is('and when one is removed, or replaced, in other tabs', [tabMustReloadFor(change(TOKEN, 'ada', null), ''), tabMustReloadFor(change(TOKEN, 'ada', 'grace'), ''), tabMustReloadFor(change(TOKEN, 'ada', null), null), tabMustReloadFor(change(TOKEN, 'ada', ''), undefined)], [false, false, false, false]);
+  is('the decision is made on the token this tab uses, not on what storage held', [tabMustReloadFor(change(TOKEN, 'somebody', 'ada'), 'ada'), tabMustReloadFor(change(TOKEN, 'somebody', 'grace'), 'ada')], [false, true]);
   /* The tab that showed the Session Terminated notice: its own token is gone
      from storage, but it is still showing that it had one. */
   is('a tab whose session ended reloads when somebody signs in elsewhere', tabMustReloadFor(change(TOKEN, null, 'grace'), 'ada'), true);

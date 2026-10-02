@@ -131,6 +131,32 @@ test('a tab that is not signed in is left alone when another tab signs in', asyn
   await expect(second.getByPlaceholder('Enter Your Email')).toHaveValue('half-typed@example.invalid');
 });
 
+/* A tab with no session of its own - a sign-in half typed, a sign-up form, a
+   guest in a meeting - used to be reloaded when some OTHER tab signed out:
+   the rule looked at what storage had held, not at what this tab was using. */
+test('a tab that is not signed in is left alone when another tab signs out', async ({ context }) => {
+  const guest = await context.newPage();
+  const signedInTab = await context.newPage();
+  for (const page of [guest, signedInTab]) await mockApi(page);
+
+  /* The guest tab is opened first, before anybody is signed in. */
+  await guest.goto('/');
+  await expect(guest.getByRole('heading', { name: 'Log in to your account' })).toBeVisible();
+  await guest.getByPlaceholder('Enter Your Email').fill('half-typed@example.invalid');
+  await guest.evaluate(() => { (window as any).__beforeTheChange = true; });
+
+  await signedIn(signedInTab);
+  await signedInTab.goto('/dashboard');
+  await signedInTab.getByRole('button', { name: 'Ada Lovelace', exact: true }).click();
+  await signedInTab.getByText('Sign out', { exact: true }).click();
+  await expect(signedInTab.getByRole('heading', { name: 'Log in to your account' })).toBeVisible({ timeout: 20_000 });
+  await guest.waitForTimeout(2_000);
+
+  expect(await guest.evaluate(() => (window as any).__beforeTheChange)).toBe(true);
+  await expect(guest.getByPlaceholder('Enter Your Email')).toHaveValue('half-typed@example.invalid');
+  await expect(guest.getByTestId('session-ended')).toHaveCount(0);
+});
+
 /*
  * What a second tab still holds.
  *
