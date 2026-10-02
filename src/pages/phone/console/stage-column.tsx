@@ -27,6 +27,7 @@ import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
 import CallRecord from './call-record';
 import ParkedCallsStrip, { type ParkedCall } from './parked-calls-strip';
+import CallParkPanel from './call-park-panel';
 import ConferenceParticipants from './conference-participants';
 import AddParticipant from './add-participant';
 import TransferPanel from './transfer-panel';
@@ -503,9 +504,13 @@ const StageColumn = ({
     sessionId: string;
     caller: string;
     remoteNumberKey: string;
+    /** the slot the agent chose; '' when the switch was left to choose */
+    slot: string;
     baselineRows: string[];
     expiresAt: number;
   } | null>(null);
+  const [parkPanelOpen, setParkPanelOpen] = useState(false);
+  const [parkError, setParkError] = useState<string | null>(null);
   const [observedParkedRows, setObservedParkedRows] = useState<ParkedCall[]>([]);
   const [parkRowsReady, setParkRowsReady] = useState(false);
   const handleParkRowsChange = useCallback((rows: ParkedCall[]) => {
@@ -594,31 +599,46 @@ const StageColumn = ({
   sessionsRef.current = dialpad.sessions;
 
   // The deployed park event is fire-and-forget. Confirmation is a new row from
-  // the switch park lot for this caller. A local SIP leg ending alone is not
-  // enough: that can also be a network failure and must not claim success.
+  // the switch park lot for this call: in the slot the agent chose, or carrying
+  // this caller's number. A local SIP leg ending alone is not enough: that can
+  // also be a network failure and must not claim success.
+  //
+  // The number alone is not reliable. On a call the agent placed, the parked
+  // leg is the outbound one and the switch reports the company's own caller ID
+  // on it, so a park that worked was reported as unconfirmed.
   useEffect(() => {
     if (!parkPending) return;
     const baseline = new Set(parkPending.baselineRows);
-    const confirmed = observedParkedRows.some((row) => {
+    const confirmedRow = observedParkedRows.find((row) => {
       const rowKey = row.uuid || `slot:${row.slot}`;
+      if (baseline.has(rowKey)) return false;
+      if (parkPending.slot) return String(row.slot) === parkPending.slot;
       return (
-        !baseline.has(rowKey) &&
-        Boolean(parkPending.remoteNumberKey) &&
-        parkNumberKey(row.caller_number) === parkPending.remoteNumberKey
+        (Boolean(parkPending.remoteNumberKey) &&
+          parkNumberKey(row.caller_number) === parkPending.remoteNumberKey) ||
+        !sessionsRef.current?.[parkPending.sessionId] ||
+        isTerminalSession(sessionsRef.current?.[parkPending.sessionId])
       );
     });
-    if (confirmed) {
-      toast.success(`${parkPending.caller} is parked. The slot appears under Parked calls.`);
+    if (confirmedRow) {
+      toast.success(`${parkPending.caller} is parked on *${confirmedRow.slot}. Dial *${confirmedRow.slot} or press Pick up under Parked calls.`);
       setParkPending(null);
+      setParkPanelOpen(false);
       return;
     }
     const remaining = Math.max(0, parkPending.expiresAt - Date.now());
     const timer = window.setTimeout(() => {
-      toast.error('The call service did not confirm Park. Check the call and try again.');
+      const message = 'The call service did not confirm Park. Check the call and try again.';
+      toast.error(message);
+      setParkError(message);
       setParkPending(null);
     }, remaining);
     return () => window.clearTimeout(timer);
   }, [observedParkedRows, parkPending]);
+  // The panel belongs to one live call: it closes when that call is gone.
+  useEffect(() => {
+    if (state !== 'active') setParkPanelOpen(false);
+  }, [state]);
   const { conferenceSessions, independentSessions } = useMemo(
     () => groupLiveSessions(liveSessions),
     [liveSessions],
@@ -785,39 +805,58 @@ const StageColumn = ({
     setDial((d) => d + key);
   };
 
-  const parkCall = () => {
+  const openParkPanel = () => {
+    setParkError(null);
+    setPanel(null);
+    setParkPanelOpen(true);
+  };
+
+  /* `slot` is the one the agent chose in the Call Park panel, or '' to let the
+     switch take the first free one. Failures are shown in the panel, where the
+     agent is looking, as well as in a toast. */
+  const parkCall = (slot = '') => {
     if (!session || liveSessions.length !== 1 || parkPending) return;
+    const fail = (message: string) => {
+      setParkError(message);
+      toast.error(message);
+    };
     if (!parkRowsReady) {
-      toast.error('Parked calls are still loading. Try Park again in a moment.');
+      fail('Parked calls are still loading. Try Park again in a moment.');
       return;
     }
     if (!socketEventsManager?.connected) {
-      toast.error('The call service is unavailable. Try Park again when it reconnects.');
+      fail('The call service is unavailable. Try Park again when it reconnects.');
       return;
     }
     const sipCallId = getSessionSipCallId(session);
     if (!sipCallId) {
-      toast.error('This call is missing its call ID, so it cannot be parked safely.');
+      fail('This call is missing its call ID, so it cannot be parked safely.');
+      return;
+    }
+    if (slot && observedParkedRows.some((row) => String(row.slot) === slot)) {
+      fail(`*${slot} already holds a call. Choose a free slot.`);
       return;
     }
     try {
+      setParkError(null);
       socketEventsManager.emit('park-call', {
         data: {
           type: 'park-call',
           sipCallId,
           conferenceOwner: String(user?.user_info?.extension || '').trim(),
+          ...(slot ? { slot } : {}),
         },
       });
       setParkPending({
         sessionId: session.id,
         caller: callerName(session),
         remoteNumberKey: parkNumberKey(session.remoteNumber),
+        slot,
         baselineRows: observedParkedRows.map((row) => row.uuid || `slot:${row.slot}`),
         expiresAt: Date.now() + 12000,
       });
-      toast.info('Requesting a park slot…');
     } catch {
-      toast.error('Could not reach the call service. The call remains connected.');
+      fail('Could not reach the call service. The call remains connected.');
     }
   };
 
@@ -1343,7 +1382,9 @@ const StageColumn = ({
                 onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}>Add call</button>
             )}
             <button type="button" disabled={!isCallConnected || !socketEventsManager?.connected || !parkRowsReady || liveSessions.length !== 1 || Boolean(session?.conferenceData) || Boolean(parkPending)}
-              title={!parkRowsReady ? 'Loading the company park lot' : 'Park this one call for a colleague to pick up'} onClick={parkCall}>
+              className={parkPanelOpen ? 'on' : ''}
+              title={!parkRowsReady ? 'Loading the company park lot' : 'Park this one call for a colleague to pick up'}
+              onClick={() => (parkPanelOpen ? setParkPanelOpen(false) : openParkPanel())}>
               {parkPending ? 'Parking…' : 'Park'}
             </button>
             <button type="button" disabled={mergePending} onClick={() => setPanel(panel === 'more' ? null : 'more')}
@@ -1373,6 +1414,19 @@ const StageColumn = ({
             dialpad={dialpad}
           />
         )}
+        {parkPanelOpen && session ? (
+          <CallParkPanel
+            callerLabel={callerName(session)}
+            callerNumber={String(session.remoteNumber || '')}
+            parkedRows={observedParkedRows}
+            rowsReady={parkRowsReady}
+            pending={Boolean(parkPending)}
+            error={parkError}
+            onCancel={() => setParkPanelOpen(false)}
+            onPark={parkCall}
+          />
+        ) : null}
+
         {mergeUnconfirmed ? (
           <div className="card card-pad console-merge-unconfirmed" role="status">
             Conference confirmation has not arrived. Both calls remain visible. Use each call’s own controls to manage or end it.
@@ -1478,20 +1532,7 @@ const StageColumn = ({
                 hint="Puts the caller in a numbered slot so any colleague can pick them up"
                 disabled={!session || state !== 'active' || !socketEventsManager}
                 disabledHint="Available on a connected call"
-                onClick={() => {
-                  if (!session || !socketEventsManager) return;
-                  socketEventsManager.emit('park-call', {
-                    data: {
-                      type: 'park-call',
-                      sipCallId: getSessionSipCallId(session),
-                      conferenceOwner: String(user?.user_info?.extension || '').trim(),
-                    },
-                  });
-                  setPanel(null);
-                  toast.info(
-                    'Parking. The slot shows in the Parked calls bar; a colleague presses Pick up there, or dials * and the slot number (for example *71).',
-                  );
-                }}
+                onClick={openParkPanel}
               />
               <MoreRow
                 icon="mega"
