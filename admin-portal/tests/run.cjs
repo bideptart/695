@@ -37,6 +37,8 @@ const BUNDLES = {
   "addon-plan-table": "src/lib/addonPlanTable.ts",
   "addon-grants": "src/lib/addonGrants.ts",
   "addon-state": "src/lib/addonState.ts",
+  "addon-grid": "src/lib/addonGrid.ts",
+  "leave-guard": "src/lib/leaveGuard.ts",
 };
 
 /* Suites of modules that are not in this tree. */

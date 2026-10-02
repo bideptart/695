@@ -13,6 +13,10 @@
  * Deactivate. So the list offers Deactivate and Activate, each saying first
  * what it will do, and no Delete that would mean something it does not do.
  *
+ * A second tab, ADD-ONS BY PLAN, is the same settings the other way round:
+ * every plan against every add-on in one grid, set in place (AddonsByPlan).
+ * Leaving it with changes that are not saved asks first.
+ *
  * Names, keys and reasons are the server's text and are rendered as text.
  */
 import { useMemo, useState } from "react";
@@ -22,6 +26,8 @@ import { setOpenDrawer } from "@/services/redux/drawerSlice";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import { addonStatusNotice, effectOf, isFaxAddon, planCountsOf, priceOfAddon, saleOf } from "@/lib/addonState";
 import { CANNOT_SEND_FAX_WHY, idOf } from "@/lib/planState";
+import { mayLeave } from "@/lib/leaveGuard";
+import AddonsByPlan from "./AddonsByPlan";
 import UpsertAddOn from "./UpsertAddOn";
 import { useAllAddons } from "./useAddons";
 import { ADDON_STATUS } from "./constant";
@@ -40,6 +46,7 @@ const AddOns = () => {
   const queryClient = useQueryClient();
   const addons = useAllAddons();
   const plans = useAllPlans();
+  const [view, setView] = useState<"list" | "by-plan">("list");
   const [search, setSearch] = useState("");
   const [sale, setSale] = useState<"all" | "on" | "off">("all");
   const [statusChange, setStatusChange] = useState<{ row: Record<string, unknown>; to: "A" | "D" } | null>(null);
@@ -120,7 +127,7 @@ const AddOns = () => {
     <>
       <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white">
         <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 px-4 pt-4 sm:px-5">
-          <p className="min-w-0 max-w-[75ch] flex-1 text-[13px] text-grey-700">
+          <p className="min-w-[16rem] max-w-[75ch] flex-1 text-[13px] text-grey-700">
             What a company can buy on top of its plan. Each add-on's price, and whether a plan includes it, sells it at its own price or does not sell it, is set here and is what every company's Add-ons page and the
             pricing page show.
           </p>
@@ -139,6 +146,37 @@ const AddOns = () => {
           </div>
         </header>
 
+        <div className="shrink-0 px-4 pt-3 sm:px-5">
+          <div role="tablist" aria-label="Add-ons view" className="inline-flex gap-1 rounded-lg bg-grey-300 p-1">
+            {(
+              [
+                ["list", "Add-ons"],
+                ["by-plan", "Add-ons by plan"],
+              ] as ["list" | "by-plan", string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={view === key}
+                onClick={() => {
+                  /* Leaving the grid with unsaved cells asks first. */
+                  if (view !== key && mayLeave()) setView(key);
+                }}
+                className={`rounded-md px-3 py-1.5 text-sm font-semibold ${view === key ? "bg-white text-secondary shadow-sm" : "text-grey-800 hover:text-secondary"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {view === "by-plan" ? (
+          <div className="mx-4 mt-3 mb-3 flex min-h-0 flex-1 flex-col sm:mx-5">
+            <AddonsByPlan />
+          </div>
+        ) : (
+          <>
         <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2 px-4 pt-3 sm:px-5">
           <label className="flex min-w-[12rem] flex-[2] flex-col gap-1">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-grey-700">Find</span>
@@ -178,7 +216,7 @@ const AddOns = () => {
 
         {/* The list scrolls inside this box, never the page: a table when the
             box is wide enough for its columns, a card per add-on when not. */}
-        <div className="@container mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
+        <div className="@container relative mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
           {state ?? (
             <>
               <ul className="flex flex-col divide-y divide-grey-300 @3xl:hidden" aria-label="Add-ons, in the order companies see them">
@@ -281,6 +319,8 @@ const AddOns = () => {
           {addons.status === "ready" ? <p>{`${listed.length} of ${addons.rows.length} listed, in the order companies see them.`}</p> : null}
           {addons.status === "ready" && !addons.rows.some((row) => "does_something" in row) ? <p>Whether anything on the platform reads each add-on is not shown: this server does not say yet.</p> : null}
         </div>
+          </>
+        )}
       </section>
 
       <Dialog

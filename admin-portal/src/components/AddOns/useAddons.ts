@@ -35,10 +35,13 @@ export interface AllAddons {
   refetch: () => void;
 }
 
+/** Every add-on, as stored now. */
+export const fetchAllAddons = async (): Promise<Record<string, unknown>[]> => readAddonRows(await addonList({ page: 1, limit: MOST }));
+
 export const useAllAddons = (options: { freshOnMount?: boolean } = {}): AllAddons => {
   const query = useQuery({
     queryKey: ALL_ADDONS_KEY,
-    queryFn: async () => readAddonRows(await addonList({ page: 1, limit: MOST })),
+    queryFn: fetchAllAddons,
     retry: false,
     /* The form asks for a fresh read every time it opens. */
     ...(options.freshOnMount ? { refetchOnMount: "always" as const, staleTime: 0 } : {}),

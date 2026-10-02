@@ -105,6 +105,41 @@ console.log('  --- the Add-ons list and the named figures ---');
   t('a figure that is switched on and not typed stops the save', /draftProblems\.length/.test(form));
 }
 
+console.log('  --- a plan\'s add-ons, set in place in the plan form ---');
+{
+  const form = code('components/Plans/AddPlanDrawer.tsx');
+  t('the plan form holds the section', /<PlanAddonsEditor plan=\{described\} \/>/.test(form));
+  t('Cancel asks first when something is unsaved', /if \(mayLeave\(\)\) dispatch\(setCloseDrawer\(\)\)/.test(form));
+  t('and so does saving the plan, which closes the form', /if \(!mayLeave\(\)\) return;\s*mutateAddFeatures\(payload\)/.test(form));
+  const editor = code('components/Plans/PlanAddonsEditor.tsx');
+  t('it reads the add-ons fresh, and waits for that answer before anything can be set', /useAllAddons\(\{\s*freshOnMount:\s*true\s*\}\)/.test(editor) && /!fresh && !addonsQuery\.lastReadFailed\)\) return <ListLoading/.test(editor));
+  t('only this plan\'s changed rows are sent', /saver\.save\(edits, \[planUuid\]\)/.test(editor) && /changedCells\(addons, \[planUuid\], edits\)/.test(editor));
+  t('Save is off with nothing changed', /disabled=\{!count \|\| problems > 0 \|\| saver\.isSaving\}/.test(editor));
+  t('unsaved rows guard the way out', /setLeaveGuard\(/.test(editor) && /beforeunload/.test(editor));
+  t('each row says what was saved or what the server said', /<CellOutcome result=\{saver\.results\[key\]\} \/>/.test(editor));
+  t('it says when a change takes effect', /WHEN_IT_TAKES_EFFECT\.map/.test(editor));
+  t('the fax add-on is marked on a plan with no fax rate card', /isFaxAddon\(addon\.key\) && !plan\.hasFaxRates/.test(editor));
+  const drawer = code('Widgets/SideDrawer/index.tsx');
+  t('the side drawer\'s own close button asks too', /else if \(mayLeave\(\)\)/.test(drawer));
+}
+
+console.log('  --- Add-ons by plan ---');
+{
+  const grid = code('components/AddOns/AddonsByPlan.tsx');
+  t('nothing can be changed or sent until plans, add-ons and settings have all been read', /if \(plans\.status === "loading" \|\| addonsQuery\.status === "loading" \|\| !fresh\) return <ListLoading/.test(grid));
+  t('that return comes before the grid and its Save are drawn', grid.indexOf('return <ListLoading') < grid.indexOf('<table') && grid.indexOf('return <ListLoading') < grid.indexOf('onClick={save}'));
+  t('an unchanged grid has nothing to send: Save is off', /disabled=\{!count \|\| problems > 0 \|\| saver\.isSaving\}/.test(grid));
+  t('every plan is a row - no plan is filtered out before the filters the page shows', /plans\.plans\.filter\(\(plan\) => \{/.test(grid) && !/plan\.active &&/.test(grid.split('const listed')[0]));
+  t('the header row and the first column stay in place', /sticky left-0 top-0 z-30/.test(grid) && /sticky top-0 z-20/.test(grid) && /sticky left-0 z-10/.test(grid));
+  t('the grid scrolls in its own box', /overflow-auto/.test(grid));
+  t('a cell uses the same control as the add-on form\'s table', /<OverrideControl/.test(grid) && /<OverrideControl/.test(code('components/AddOns/UpsertAddOn.tsx')) && /<OverrideControl/.test(code('components/Plans/PlanAddonsEditor.tsx')));
+  t('leaving with unsaved cells asks first: tab, route and window', /setLeaveGuard\(/.test(grid) && /useBlocker\(count > 0\)/.test(grid) && /beforeunload/.test(grid) && /mayLeave\(\)/.test(code('components/AddOns/index.tsx')));
+  const saver = code('components/AddOns/useCellSaver.ts');
+  t('the add-ons are read again before anything is sent', /fetchQuery\(\{ queryKey: ALL_ADDONS_KEY, queryFn: fetchAllAddons, staleTime: 0 \}\)/.test(saver));
+  t('one request per changed cell, each from what the last one left', /for \(const cell of cells\)/.test(saver) && /await upsertAddon\(step\.payload\)/.test(saver) && /storedNow\.set\(addon\.uuid, step\.storedAfter\)/.test(saver));
+  t('a refusal is kept as the server\'s sentence and the run goes on', /catch \(error\) \{[\s\S]{0,200}?upsertRefusal\(error, step\.payload\)/.test(saver) && !/catch \(error\) \{[\s\S]{0,400}?break;/.test(saver));
+}
+
 console.log('  --- the picker ---');
 {
   const picker = code('components/PlanPicker/index.tsx');

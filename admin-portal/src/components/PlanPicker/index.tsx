@@ -143,7 +143,7 @@ const PlanPicker = ({
           <div
             role={choosing ? "radiogroup" : "group"}
             aria-label={label}
-            className={`flex min-w-0 flex-col gap-3 rounded-lg border border-grey-300 bg-white p-2 ${listClass}`}
+            className={`relative flex min-w-0 flex-col gap-3 rounded-lg border border-grey-300 bg-white p-2 ${listClass}`}
           >
             {groups.length === 0 ? (
               <p className="px-2 py-6 text-center text-sm text-grey-700">

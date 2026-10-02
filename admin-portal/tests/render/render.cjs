@@ -61,6 +61,14 @@ const open = async (browser, viewport, server_, route) => {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  /* "Leave without saving?" - answered by whatever the scenario last set. */
+  page.leaveAnswers = [];
+  page.leaveAnswer = false;
+  page.on("dialog", (dialog) => {
+    page.leaveAnswers.push(dialog.message());
+    if (page.leaveAnswer) dialog.accept();
+    else dialog.dismiss();
+  });
   const problems = [];
   page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
   page.on("console", (message) => {
@@ -463,6 +471,195 @@ const SCENARIOS = [
     },
   },
   {
+    name: "22-plan-form-addons-in-place",
+    run: async (page, viewport, ctx) => {
+      const name = "22-plan-form-addons-in-place";
+      await openPlans(page);
+      await rowAction(page, "Business phone Starter", "Edit");
+      await seen(page, "Product and tier").waitFor();
+      await page.locator("#plan-addons").scrollIntoViewIfNeeded();
+      await seen(page, "Its own price:").waitFor();
+      await says(page, name, viewport, ["This plan's add-ons", "at once for the pricing page", "goes on being charged the price on its own row", "Not sold stops further purchases", "$9.00 a number a month", "Own price $", "Set to Add-on, at this plan's own price", "No setting", "Can be bought and does nothing", "Nothing here is changed"]);
+      note(name, viewport.name, await page.getByRole("button", { name: "Save add-on settings" }).isDisabled(), "with nothing changed there is nothing to save");
+      await layout(page, name, viewport, { drawer: true });
+      /* Fax line: from its own price of 8 to Included. AI Copilot: to Not sold. */
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells AI Copilot" }).getByText("Not sold", { exact: true }).click();
+      await says(page, name, viewport, ["2 add-on settings changed and not saved", "Not saved yet - stored: $8.00", "Save 2 add-on settings"]);
+      await shot(page, `${name}-changed`, viewport);
+      /* Leaving asks first, and "no" stays. */
+      page.leaveAnswer = false;
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(200);
+      note(name, viewport.name, page.leaveAnswers.length === 1 && /2 add-on settings of this plan are not saved/.test(page.leaveAnswers[0]), "leaving the form with unsaved add-on settings asks first");
+      note(name, viewport.name, await page.getByRole("button", { name: "Save 2 add-on settings" }).isVisible(), "and answering no keeps the form open");
+      note(name, viewport.name, ctx.upserts.length === 0, "nothing has been sent yet");
+      await page.getByRole("button", { name: "Save 2 add-on settings" }).click();
+      await seen(page, "2 saved.").waitFor();
+      const [fax, copilot] = ctx.upserts;
+      const loadedFax = F.ADDONS_NEW_SERVER[0].plan_overrides.map((o) => ({ plan_uuid: o.plan_uuid, state: o.state, override_price: o.override_price === null ? null : Number(o.override_price) }));
+      const expectedFax = loadedFax.map((o) => (o.plan_uuid === F.ODD_IDS[2] ? { plan_uuid: o.plan_uuid, state: "INCLUDED", override_price: null } : o));
+      note(name, viewport.name, ctx.upserts.length === 2, `one request per changed row (${ctx.upserts.length} sent)`);
+      note(name, viewport.name, !!fax && fax.addon_key === "fax" && JSON.stringify(fax.plan_overrides) === JSON.stringify(expectedFax), "the fax request carries every stored setting untouched and this plan's changed - under the plan's id as the server gave it");
+      note(name, viewport.name, !!fax && fax.price === 9 && fax.name === "Fax line" && JSON.stringify(fax.grants) === JSON.stringify(F.ADDONS_NEW_SERVER[0].grants), "and the add-on itself as it is stored");
+      note(name, viewport.name, !!copilot && copilot.addon_key === "ai-copilot" && copilot.plan_overrides.some((o) => o.plan_uuid === F.ODD_IDS[2] && o.state === "NOT_AVAILABLE") && copilot.plan_overrides.length === 2, "the other add-on gets its own request, with its own stored setting kept");
+      await says(page, name, viewport, ["Saved: own price $8.00 → Included", "Saved: no setting ($10.00 a seat a month) → Not sold", "2 saved."]);
+      note(name, viewport.name, await page.getByRole("button", { name: "Save add-on settings" }).isDisabled(), "and once saved there is nothing left to save");
+      await layout(page, `${name}-saved`, viewport, { drawer: true });
+    },
+  },
+  {
+    name: "23-plan-form-addons-refused",
+    refuseUpsert: (body) => (body.addon_key === "fax" ? '"plan_overrides[1].plan_uuid" must be a valid GUID' : null),
+    run: async (page, viewport, ctx) => {
+      const name = "23-plan-form-addons-refused";
+      await openPlans(page);
+      await rowAction(page, "Business phone Starter", "Edit");
+      await seen(page, "Product and tier").waitFor();
+      await page.locator("#plan-addons").scrollIntoViewIfNeeded();
+      await seen(page, "Its own price:").waitFor();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells AI Copilot" }).getByText("Not sold", { exact: true }).click();
+      await page.getByRole("button", { name: "Save 2 add-on settings" }).click();
+      await seen(page, "1 saved, 1 refused").waitFor();
+      await says(page, name, viewport, ["The server refused this:", '"plan_overrides[1].plan_uuid" must be a valid GUID', "Nothing was saved for it.", "Saved: no setting ($10.00 a seat a month) → Not sold", "1 add-on setting changed and not saved"]);
+      note(name, viewport.name, ctx.upserts.length === 2, "the refused row did not stop the other being sent");
+      note(name, viewport.name, await page.getByRole("button", { name: "Save 1 add-on setting" }).isVisible(), "the refused row keeps its change, ready to be saved again");
+      await layout(page, name, viewport, { drawer: true });
+    },
+  },
+  {
+    name: "24-addons-by-plan",
+    run: async (page, viewport, ctx) => {
+      const name = "24-addons-by-plan";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Business phone Starter").waitFor();
+      await says(page, name, viewport, ["at once for the pricing page", "goes on being charged the price on its own row", "Not sold stops further purchases", "Included", "Not sold", "No setting", "Set to Add-on, at this plan's own price", "$8.00", "$9.00 a number a month", "Cannot send fax", "On sale", "Not on sale: deactivated", "Not on sale: not sold here", "Can be bought and does nothing", "Deactivated", "Not shown: hidden", "128 companies, 120 active", "Contact centre", "Nothing is changed"]);
+      note(name, viewport.name, await page.getByRole("button", { name: "Save changes" }).isDisabled(), "an unchanged grid has nothing to save");
+      await layout(page, name, viewport);
+      /* The header row and the first column stay put while the grid scrolls. */
+      const stuck = await page.evaluate(async () => {
+        const table = document.querySelector("main table");
+        const box = table.parentElement;
+        const corner = table.querySelector("thead th");
+        const firstRowHeader = table.querySelector("tbody tr:nth-child(2) th");
+        const before = { corner: corner.getBoundingClientRect(), row: firstRowHeader.getBoundingClientRect(), box: box.getBoundingClientRect() };
+        box.scrollLeft = 400;
+        box.scrollTop = 300;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const after = { corner: corner.getBoundingClientRect(), row: firstRowHeader.getBoundingClientRect() };
+        const result = {
+          scrolled: box.scrollLeft > 0 && box.scrollTop > 0,
+          headerStays: Math.abs(after.corner.top - before.corner.top) < 1,
+          firstColumnStays: Math.abs(after.corner.left - before.corner.left) < 1 && Math.abs(after.row.left - before.row.left) < 1,
+          boxWithinWindow: before.box.right <= window.innerWidth + 1,
+          pageWide: document.documentElement.scrollWidth - window.innerWidth,
+        };
+        box.scrollLeft = 0;
+        box.scrollTop = 0;
+        return result;
+      });
+      note(name, viewport.name, stuck.scrolled, "the grid scrolls inside its own box");
+      note(name, viewport.name, stuck.headerStays, "the header row stays in place while it does");
+      note(name, viewport.name, stuck.firstColumnStays, "and so does the first column");
+      note(name, viewport.name, stuck.boxWithinWindow && stuck.pageWide <= 1, "the box is inside the window and the page does not scroll sideways");
+      await shot(page, `${name}-top`, viewport);
+      /* Two cells of the same add-on: a plan whose id is not a GUID, and one more. */
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      await page.getByRole("radiogroup", { name: "How Sell Advanced sells Fax line" }).getByText("Not sold", { exact: true }).click();
+      await says(page, name, viewport, ["2 cells changed and not saved", "Not saved - stored: $8.00", "Save 2 changes"]);
+      note(name, viewport.name, ctx.upserts.length === 0, "nothing is sent while cells are only changed");
+      /* Switching tab with unsaved cells asks first. */
+      page.leaveAnswer = false;
+      await page.getByRole("tab", { name: "Add-ons", exact: true }).click();
+      await page.waitForTimeout(200);
+      note(name, viewport.name, page.leaveAnswers.length === 1 && /2 add-on settings are changed and not saved/.test(page.leaveAnswers[0]) && (await page.getByRole("button", { name: "Save 2 changes" }).isVisible()), "leaving the grid with unsaved cells asks first, and no stays");
+      await page.getByRole("button", { name: "Save 2 changes" }).click();
+      await seen(page, "2 saved.").waitFor();
+      const loaded = F.ADDONS_NEW_SERVER[0].plan_overrides.map((o) => ({ plan_uuid: o.plan_uuid, state: o.state, override_price: o.override_price === null ? null : Number(o.override_price) }));
+      const first = loaded.map((o) => (o.plan_uuid === F.ODD_IDS[2] ? { plan_uuid: o.plan_uuid, state: "INCLUDED", override_price: null } : o));
+      const second = [...first, { plan_uuid: F.uuid(8), state: "NOT_AVAILABLE", override_price: null }];
+      note(name, viewport.name, ctx.upserts.length === 2, `one request per changed cell (${ctx.upserts.length} sent)`);
+      note(name, viewport.name, JSON.stringify(ctx.upserts[0] && ctx.upserts[0].plan_overrides) === JSON.stringify(first), "the first carries only its own change, the non-GUID plan id as it came, and everything else as stored");
+      note(name, viewport.name, JSON.stringify(ctx.upserts[1] && ctx.upserts[1].plan_overrides) === JSON.stringify(second), "the second starts from what the first left, and adds only its own");
+      await says(page, name, viewport, ["Saved: own price $8.00 → Included", "2 saved."]);
+      note(name, viewport.name, await page.getByRole("button", { name: "Save changes" }).isDisabled(), "and once saved there is nothing left to save");
+      await layout(page, `${name}-saved`, viewport);
+    },
+  },
+  {
+    name: "25-addons-by-plan-refused-cell",
+    refuseUpsert: (body) => {
+      const at = body.plan_overrides.findIndex((o) => o.plan_uuid === F.ODD_IDS[2] && o.state === "INCLUDED");
+      return at === -1 ? null : `"plan_overrides[${at}].plan_uuid" must be a valid GUID`;
+    },
+    run: async (page, viewport, ctx) => {
+      const name = "25-addons-by-plan-refused-cell";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      await page.getByRole("radiogroup", { name: "How Sell Advanced sells Fax line" }).getByText("Not sold", { exact: true }).click();
+      await page.getByRole("button", { name: "Save 2 changes" }).click();
+      await seen(page, "1 saved, 1 refused").waitFor();
+      await says(page, name, viewport, ["The server refused this:", "must be a valid GUID", "Nothing was saved for it.", "1 cell changed and not saved", "Saved: no setting ($9.00 a number a month) → Not sold"]);
+      note(name, viewport.name, ctx.upserts.length === 2 && !ctx.upserts[1].plan_overrides.some((o) => o.plan_uuid === F.ODD_IDS[2] && o.state === "INCLUDED"), "the refused cell did not ride along in the next request, and the other cell was saved");
+      note(name, viewport.name, await page.getByRole("button", { name: "Save 1 change", exact: true }).isVisible(), "the refused cell keeps its change");
+      await layout(page, name, viewport);
+    },
+  },
+  {
+    name: "26-addons-by-plan-filters-and-loading",
+    slowPlans: true,
+    run: async (page, viewport, ctx) => {
+      const name = "26-addons-by-plan-filters-and-loading";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Loading every plan, every add-on and their settings").waitFor();
+      note(name, viewport.name, (await page.getByRole("radiogroup").count()) === 0 && (await page.getByRole("button", { name: /^Save/ }).count()) === 0, "while the plans are loading there is nothing to change and nothing to save");
+      note(name, viewport.name, ctx.upserts.length === 0, "and nothing was sent");
+      await layout(page, name, viewport);
+    },
+  },
+  {
+    name: "27-addons-by-plan-filters",
+    run: async (page, viewport) => {
+      const name = "27-addons-by-plan-filters";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByLabel("Active plans only").check();
+      await doesNotSay(page, name, viewport, ["Business phone Legacy 2024"]);
+      await page.getByLabel("Plans with companies only").check();
+      await doesNotSay(page, name, viewport, ["Business phone Basic", "Sell Advanced"]);
+      await says(page, name, viewport, ["Business phone Starter", "Sell Essentials"]);
+      await page.getByLabel("Product line").selectOption("SELL");
+      await doesNotSay(page, name, viewport, ["Business phone Starter"]);
+      await says(page, name, viewport, ["Sell Essentials", "1 of 14 plans"]);
+      await layout(page, name, viewport);
+    },
+  },
+  {
+    name: "28-addons-by-plan-old-server",
+    server: "old",
+    run: async (page, viewport) => {
+      const name = "28-addons-by-plan-old-server";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Business phone Starter").waitFor();
+      await says(page, name, viewport, ["Plans with companies only (not known on this server)", "No setting", "Included"]);
+      await doesNotSay(page, name, viewport, ["Can be bought and does nothing", "companies,"]);
+      note(name, viewport.name, await page.getByLabel(/Plans with companies only/).isDisabled(), "the companies filter is off where the server does not count them");
+      await layout(page, name, viewport);
+    },
+  },
+  {
     name: "17-company-plan-change",
     run: async (page, viewport, ctx) => {
       await openManagePlan(page);
@@ -558,9 +755,22 @@ const SCENARIOS = [
     if (only && !only.some((prefix) => scenario.name.startsWith(prefix))) continue;
     for (const viewport of VIEWPORTS) {
       const ctx = { sent: {} };
+      /* The stand-in server keeps what it is sent, as the real one does:
+         an upsert replaces that add-on's per-plan settings, and the next
+         list answers with them. */
+      const kind = serverKinds[scenario.server || "new"];
+      ctx.addons = JSON.parse(JSON.stringify(kind.addons));
+      ctx.upserts = [];
       const extra = {
+        "admin/addon/list": () => F.page(ctx.addons),
         "admin/addon/upsert": (request) => {
-          ctx.sent["admin/addon/upsert"] = request.postDataJSON();
+          const body = request.postDataJSON();
+          ctx.sent["admin/addon/upsert"] = body;
+          ctx.upserts.push(body);
+          const refusal = scenario.refuseUpsert ? scenario.refuseUpsert(body) : null;
+          if (refusal) return { status: 422, body: { status: false, message: refusal, errors: refusal } };
+          const stored = ctx.addons.find((addon) => addon.uuid === body.uuid);
+          if (stored) stored.plan_overrides = body.plan_overrides.map((o, i) => ({ uuid: `saved-${i}`, plan_uuid: o.plan_uuid, state: o.state, override_price: o.override_price === null ? null : o.override_price.toFixed(4) }));
           return { success: true, data: { message: "Add-on updated successfully" } };
         },
         /* The status change is a PUT with everything in its address. */
@@ -592,7 +802,7 @@ const SCENARIOS = [
       }
       /* A scenario that has the stand-in server refuse something expects the
          browser to say so in its console. */
-      const real = problems.filter((problem) => !(scenario.extra && /status of (403|422|500)|Request failed/.test(problem)));
+      const real = problems.filter((problem) => !((scenario.extra || scenario.refuseUpsert) && /status of (403|422|500)|Request failed/.test(problem)));
       note(scenario.name, viewport.name, real.length === 0, real.length ? `browser errors: ${real.slice(0, 3).join(" || ")}` : "no browser errors");
       await context.close();
     }

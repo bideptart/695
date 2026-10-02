@@ -19,12 +19,17 @@
  *     next Save wrote BUSINESS over a Support plan;
  *   - calling minutes, texts and MMS a month have a field each (`free_calls`,
  *     `free_sms`, `free_outbound_mms`) - empty is "not set" and is sent as
- *     null, never as 0 - and so has "Sold by sales only" (`sales_led`).
+ *     null, never as 0 - and so has "Sold by sales only" (`sales_led`);
+ *   - "This plan's add-ons" sets, in place, how this plan sells every add-on.
+ *     Those settings belong to the add-ons and are saved by that section's
+ *     own button (PlanAddonsEditor); leaving the form with any of them
+ *     unsaved asks first.
  */
 import { useMemo, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDispatch } from "react-redux";
+import { useNavigate } from "react-router";
 import { setCloseDrawer } from "../../services/redux/drawerSlice";
 import TextInput from "../TextInput";
 import FullPageLoader from "../FullPageLoader";
@@ -44,6 +49,8 @@ import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
 import { planState } from "@/lib/planState";
+import { mayLeave } from "@/lib/leaveGuard";
+import PlanAddonsEditor from "./PlanAddonsEditor";
 import { allowanceForPayload, allowanceText, PLAN_ALLOWANCES, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
 
 const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
@@ -226,6 +233,7 @@ const MoneyInput = ({ unit, error, inputProps }) => (
 
 const AddPlanDrawer = ({ initialData = null }) => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   /* The plan as every other screen describes it: Active or Deactivated. */
   const described = useMemo(() => (initialData?.uuid ? planState(initialData) : null), [initialData]);
@@ -501,6 +509,10 @@ const AddPlanDrawer = ({ initialData = null }) => {
     const isValid = await trigger();
 
     if (!isValid) return;
+
+    /* Saving the plan closes the form. Add-on settings changed below and not
+       saved with their own button would go with it: ask first. */
+    if (!mayLeave()) return;
 
     mutateAddFeatures(payload);
   };
@@ -1229,6 +1241,28 @@ const AddPlanDrawer = ({ initialData = null }) => {
             </div>
           </Section>
 
+          {/* ---------------------------------------- This plan's add-ons */}
+          <Section
+            id="plan-addons"
+            title="This plan's add-ons"
+            hint="How this plan sells each add-on: included in it, at its own price, at the add-on's own price, or not sold on it."
+            actions={
+              <button
+                type="button"
+                className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
+                onClick={() => {
+                  if (!mayLeave()) return;
+                  dispatch(setCloseDrawer());
+                  navigate("/add-ons");
+                }}
+              >
+                Open the Add-ons page
+              </button>
+            }
+          >
+            <PlanAddonsEditor plan={described} />
+          </Section>
+
           {/* -------------------------------------------------- Features */}
           <Section
             id="features"
@@ -1277,7 +1311,13 @@ const AddPlanDrawer = ({ initialData = null }) => {
             )}
           </span>
           <div className="flex items-center gap-2">
-            <button type="button" className="rounded-lg border border-grey-400 bg-white px-4 py-2 text-sm font-semibold text-grey-800 transition-colors hover:bg-grey-100" onClick={() => dispatch(setCloseDrawer())}>
+            <button
+              type="button"
+              className="rounded-lg border border-grey-400 bg-white px-4 py-2 text-sm font-semibold text-grey-800 transition-colors hover:bg-grey-100"
+              onClick={() => {
+                if (mayLeave()) dispatch(setCloseDrawer());
+              }}
+            >
               Cancel
             </button>
             <button type="submit" disabled={isPendingAddFeatures} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-800 disabled:cursor-wait disabled:opacity-70">
