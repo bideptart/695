@@ -215,7 +215,7 @@ test('a call number that is still routed is released as it stands, and the dialo
   const path = `/api/did/delete-did/${VOICE_NUMBER_ROW.did_number}`;
   await expect.poll(() => api.count(path)).toBe(1);
   await expect(
-    page.getByText('Number released. It is kept for 30 days in case you need it back, then given back to the carrier.'),
+    page.getByText('Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.'),
   ).toBeVisible();
   await expect(rowOf(page, 'Main DID')).toHaveCount(0);
 });

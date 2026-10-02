@@ -141,6 +141,8 @@ export const PLAN_ADDON_PRICE_NOT_SET_TEXT = 'Price not set';
 export const PLAN_ADDON_SOLD_SEPARATELY_TEXT = 'Sold separately';
 export const PLAN_ADDON_SOLD_SEPARATELY_HINT = 'On this plan it is not bought from the Add-ons page; it is sold separately.';
 export const PLAN_ADDON_NOT_AVAILABLE_TEXT = 'Not available on this plan.';
+/* What the server answers when the signed-in company's plan does not sell an add-on. */
+const SERVER_NOT_ON_PLAN_TEXT = 'Not available on your plan.';
 export const PLAN_ADDON_NOT_LISTED_TEXT = 'Not offered on this plan.';
 export const PLAN_ADDON_UNKNOWN_TEXT = 'Not said for this plan.';
 /* In place of the rows, when no plan row carries an add-on list. */
@@ -249,7 +251,9 @@ export const planAddonTable = (plans: unknown[], money: (amount: number) => stri
 export const planAddonCellHint = (cell: PlanAddonCell, signedIn = false): string | null => {
   switch (cell.kind) {
     case 'not-available':
-      return signedIn && cell.reason && cell.reason !== PLAN_ADDON_NOT_AVAILABLE_TEXT
+      /* The server's plain "Not available on your plan." says the same thing
+         again; only a reason that adds something is put after the plan's wording. */
+      return signedIn && cell.reason && cell.reason !== PLAN_ADDON_NOT_AVAILABLE_TEXT && cell.reason !== SERVER_NOT_ON_PLAN_TEXT
         ? `${PLAN_ADDON_NOT_AVAILABLE_TEXT} ${cell.reason}`
         : PLAN_ADDON_NOT_AVAILABLE_TEXT;
     case 'sold-separately':

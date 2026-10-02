@@ -1291,7 +1291,15 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           },
           ...pendingRelease,
         ];
-        return json({ success: true, data: { message: 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.' } });
+        /* The server's two sentences: a fax number goes back to its carrier, a call number does not. */
+        return json({
+          success: true,
+          data: {
+            message: isFaxRow(row)
+              ? 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.'
+              : 'Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.',
+          },
+        });
       }
 
       /* The numbers that can still be brought back, and for how long. */

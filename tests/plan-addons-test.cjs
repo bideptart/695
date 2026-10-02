@@ -83,6 +83,7 @@ is('not available: no price, though the entry carries the catalogue\'s', cellOf(
 is('nothing of that price reaches the cell', /10|\$/.test(JSON.stringify(cellOf(notOnPlan))), false);
 is('signed out, the dash is explained by the plan - not by a sentence about "your plan"', f.planAddonCellHint(cellOf(notOnPlan)), f.PLAN_ADDON_NOT_AVAILABLE_TEXT);
 is('signed in, the plan\'s wording comes first and the server\'s sentence after it', f.planAddonCellHint(cellOf(notOnPlan), true), 'Not available on this plan. Fax is not available on your plan yet.');
+is('the server\'s plain "Not available on your plan." is not said a second time after the plan\'s wording', f.planAddonCellHint(cellOf({ ...notOnPlan, reason: 'Not available on your plan.' }), true), f.PLAN_ADDON_NOT_AVAILABLE_TEXT);
 is('with no reason sent, the plan\'s wording alone, signed in or out', [f.planAddonCellHint(cellOf(fax('NOT_AVAILABLE'))), f.planAddonCellHint(cellOf(fax('NOT_AVAILABLE')), true)], [f.PLAN_ADDON_NOT_AVAILABLE_TEXT, f.PLAN_ADDON_NOT_AVAILABLE_TEXT]);
 is('the plan\'s wording says "this plan", never "your plan"', [/this plan/.test(f.PLAN_ADDON_NOT_AVAILABLE_TEXT), /your plan/i.test(f.PLAN_ADDON_NOT_AVAILABLE_TEXT + f.PLAN_ADDON_SOLD_SEPARATELY_HINT + f.PLAN_ADDON_NOT_LISTED_TEXT)], [true, false]);
 
