@@ -19,7 +19,11 @@ const UserInfoLayout = () => {
   const companyInfo = data?.data?.result;
  
   return (
-    <div className="flex gap-4 w-full h-full p-3">
+    /* Below 768px the company's menu becomes a strip across the top and the
+       tab under it takes the full width: side by side, the menu left a phone
+       about 120px for the tab itself. Every tab's root is a <section> sized
+       for the side-by-side layout, so the narrow layout is set here, once. */
+    <div className="flex gap-4 w-full h-full p-3 max-md:flex-col max-md:gap-3 max-md:[&>section]:w-full max-md:[&>section:not(:first-of-type)]:h-auto max-md:[&>section:not(:first-of-type)]:min-h-0 max-md:[&>section:not(:first-of-type)]:flex-1">
       {isLoading && <FullPageLoader />}
       <Sidebar companyUUID={companyUUID} companyInfo={companyInfo} />
       <Outlet context={{ companyInfo, companyUUID }} />
