@@ -449,7 +449,7 @@ S_OLDSIG="FAKEoldStyleSigAbCd9"; S_SIG="FAKEsigvalue0123456789abcdef"
   printf '[2026-09-20T10:00:04.100Z] Response: 200 - Body: {"name":"caf\xc3\xa9 \xff\xfe bytes that are not text"}\n'
   printf '\n[2026-09-20T10:00:05.000Z] Request: POST IP: 10.0.0.8 URL: api.example.test/api/fax/upload-url - Body: {"name":"file.pdf"}\n'
   printf '[2026-09-20T10:00:05.100Z] Response: 200 - Body: {"upload_url":"https://uploads.example.test/faxes/abc/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=%s%%2F20260920%%2Fus-east-1%%2Fs3%%2Faws4_request&X-Amz-Date=20260920T100005Z&X-Amz-Expires=3600&X-Amz-Signature=%s&X-Amz-SignedHeaders=host"}\n' "$S_CRED" "$S_SIGV4"
-  printf '\n[2026-09-20T10:00:06.000Z] Request: POST IP: 10.0.0.9 URL: api.example.test/api/fax/webhook - Body: {"preview_url":"https://media.example.test/fax/preview/doc-1.pdf?AWSAccessKeyId=AKIAEXAMPLEFAKE0002&Expires=1790000000&Signature=%s%%3D"}\n' "$S_OLDSIG"
+  printf '\n[2026-09-20T10:00:06.000Z] Request: POST IP: 10.0.0.9 URL: api.example.test/api/fax/webhook - Body: {"link":"https://media.example.test/fax/preview/doc-1.pdf?AWSAccessKeyId=AKIAEXAMPLEFAKE0002&Expires=1790000000&Signature=%s%%3D"}\n' "$S_OLDSIG"
   printf '[2026-09-20T10:00:06.100Z] Response: 200 - Body: {"ok":true}\n'
   printf 'a last line with no newline at its end'
 } > "$L/requests-2026-09-20.log"
@@ -462,11 +462,23 @@ printf '[%sT00:10:00.000Z] Response: 200 - Body: {"otp":"%s"}\nan ordinary line\
 printf '[%sT00:20:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"to":"+15550103","telnyx_details":{"telnyx_api_key":"%s","telnyx_fax_app_id":"2755550001"}}\n' "$TODAY" "$S_TELNYX_TODAY" > "$SL/requests-$TODAY.log"
 printf '[2026-09-21T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"to":"+15550101","telnyx_details":{"telnyx_api_key":"%s","telnyx_fax_app_id":"2755550001"}}\n[2026-09-21T10:00:00.200Z] Response: 200 - Body: {"queued":true}\n' "$S_TELNYX" > "$SL/requests-2026-09-21.log"
 printf '[2026-09-21T10:00:01.000Z] Request: POST sms.example.test/api/v1/fax/webhook - Body: {"media_url":"https://files.example.test/preview/fax-1.pdf?sig=%s&page=1"}\n' "$S_SIG" >> "$SL/requests-2026-09-21.log"
-touch -d '2026-09-20 12:00:00 UTC' "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$L/requests-2026-09-18.log.1.gz" "$L/requests-2026-09-17.log" "$SL/requests-2026-09-21.log"
+# The other logs a service writes, which hold the address of a fax document:
+# the whole answer of an internal call (combined-), and the line of the request
+# that fetched one (api.log and its rotated copies). The file name is what
+# opens the document; `c-1` is whose it is.
+S_DOC="FAKEdoc21281509aaaa4bbb.pdf"; S_DOC2="FAKEdoc0c0ffee5d00d.pdf"
+printf '{"level":"info","message":"Sms API call successful: http://localhost:3004/api/v1/fax/list","responseData":{"data":{"result":{"rows":[{"faxId":"f-1","storedMediaUrl":"https://api.example.test/api/media/direct/c-1/fax/%s","pageCount":2}]}}},"timestamp":"2026-09-20T10:00:00.000Z"}\n{"level":"info","message":"an ordinary line"}\n' "$S_DOC" > "$L/combined-2026-09-20.log"
+printf 'GET /api/media/direct/c-1/fax/%s 200 3.1 ms 48213\nPOST /api/login 422 35.1 ms 93\n' "$S_DOC2" > "$L/api.log.1"
+printf 'GET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\n' "$S_DOC2" | gzip > "$L/api.log.2.gz"
+printf 'GET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\nGET /api/user/info 200 1.0 ms 512\n' "$S_DOC" > "$L/api.log"   # the one being appended to
+printf '{"level":"error","message":"nothing to hide here"}\n' > "$L/errors-2026-09-20.log"
+touch -d '2026-09-20 12:00:00 UTC' "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$L/requests-2026-09-18.log.1.gz" "$L/requests-2026-09-17.log" "$SL/requests-2026-09-21.log" \
+  "$L/combined-2026-09-20.log" "$L/api.log.1" "$L/api.log.2.gz" "$L/errors-2026-09-20.log"
+APILOG_BEFORE=$(stat -c '%i %s %Y' "$L/api.log")
 MTIME=$(date -u -d '2026-09-20 12:00:00 UTC' +%s)
 CLEAN_BEFORE=$(stat -c '%i %a %Y' "$L/requests-2026-09-17.log")
 TODAYS_BEFORE=$(stat -c '%i %s %Y' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")
-SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL $S_TELNYX_TODAY_TAIL $S_SIGV4 $S_CRED $S_OLDSIG $S_SIG"
+SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL $S_TELNYX_TODAY_TAIL $S_SIGV4 $S_CRED $S_OLDSIG $S_SIG $S_DOC $S_DOC2"
 leaked() { local s n=0; for s in $SECRETS; do printf '%s' "$1" | grep -qaF -- "$s" && n=$((n + 1)); done; echo $n; }
 SCRUB=("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT")
 
@@ -482,8 +494,13 @@ has "--scrub-old alone: today's file is read and counted, and said not to be rew
     "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today: the service is appending to it; run the scrub again after 00:00 UTC"
 has "--scrub-old alone: the carrier key the SMS service wrote today is counted too" "$SQ" \
     "requests-$TODAY.log 1 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
-has "--scrub-old alone: says it only reported, today's files not in the count" "$OUT" "report only - no file was changed. 4 files would be rewritten (11 lines, 13 masks)"
-has "--scrub-old alone: says what waits in today's files" "$OUT" "today's files hold 2 more lines to mask (2 masks)"
+has "--scrub-old alone: the combined log's fax document address is counted" "$SQ" "combined-2026-09-20.log 2 lines, 1 would change, 1 masks would be applied"
+has "--scrub-old alone: a rotated access log is counted, plain and .gz" "$SQ" "api.log.1 2 lines, 1 would change, 1 masks would be applied"
+has "--scrub-old alone: ...the .gz one" "$(printf '%s' "$OUT" | grep 'api.log.2.gz' | tr -s ' ')" "1 lines, 1 would change, 1 masks"
+has "--scrub-old alone: api.log itself is read and counted, and said not to be rewritten: the service is appending to it" "$SQ" \
+    "api.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
+has "--scrub-old alone: says it only reported, today's files not in the count" "$OUT" "report only - no file was changed. 7 files would be rewritten (14 lines, 16 masks)"
+has "--scrub-old alone: says what waits in today's files" "$OUT" "today's files hold 3 more lines to mask (3 masks)"
 is "--scrub-old alone: prints none of the values it would mask" "$(leaked "$OUT")" 0
 OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/no-such-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
 fails "the helper missing: --scrub-old --apply stops" [ "$RC" = 0 ]
@@ -511,8 +528,17 @@ holds "after the scrub: a pre-signed upload address keeps its host, path, date a
    'https://uploads.example.test/faxes/abc/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=*****&X-Amz-Date=20260920T100005Z&X-Amz-Expires=3600&X-Amz-Signature=*****&X-Amz-SignedHeaders=host' "$L/requests-2026-09-20.log"
 holds "after the scrub: an old-style signed link keeps its host, path and Expires; the Signature is hidden" grep -qF \
    'https://media.example.test/fax/preview/doc-1.pdf?AWSAccessKeyId=AKIAEXAMPLEFAKE0002&Expires=1790000000&Signature=*****' "$L/requests-2026-09-20.log"
-holds "after the scrub: a ?sig= link keeps its host, path and other parameters; the sig is hidden" grep -qF \
-   'https://files.example.test/preview/fax-1.pdf?sig=*****&page=1' "$SL/requests-2026-09-21.log"
+holds "after the scrub: the carrier's address of a fax document (media_url) is hidden whole - its name and its signature" grep -qF \
+   '{"media_url":"*****"}' "$SL/requests-2026-09-21.log"
+fails "after the scrub: ...nothing of that address is left" grep -qF 'files.example.test/preview' "$SL/requests-2026-09-21.log"
+is "after the scrub: no fax document's name is left in the combined log or in a rotated access log (plain, .gz)" \
+   "$(leaked "$(cat "$L/combined-2026-09-20.log" "$L/api.log.1"; gzip -dc < "$L/api.log.2.gz")")" 0
+holds "after the scrub: whose document it was stays readable in the access log; the file's name does not" grep -qF 'GET /api/media/direct/c-1/fax/***** 200 3.1 ms 48213' "$L/api.log.1"
+holds "after the scrub: the combined log keeps the answer, with the document's address hidden" grep -qF '"faxId":"f-1","storedMediaUrl":"*****","pageCount":2' "$L/combined-2026-09-20.log"
+holds "after the scrub: the other line of the access log is byte for byte what it was" grep -qxF 'POST /api/login 422 35.1 ms 93' "$L/api.log.1"
+holds "after the scrub: api.log itself, being appended to, still holds what it held" grep -qF "$S_DOC" "$L/api.log"
+is "after the scrub: api.log was not replaced or touched (same inode, size, time)" "$(stat -c '%i %s %Y' "$L/api.log")" "$APILOG_BEFORE"
+is "after the scrub: an error log with nothing to hide was not rewritten" "$(stat -c '%Y' "$L/errors-2026-09-20.log")" "$MTIME"
 holds "after the scrub: a payment keeps its id, only the secret part is hidden" grep -qF 'pi_3FAKEabc987_secret_*****' "$L/requests-2026-09-20.log"
 holds "after the scrub: the bytes that are not text are still there" grep -qaF "$(printf '\xff\xfe')" "$L/requests-2026-09-20.log"
 is "after the scrub: mode 600, same owner, same time" "$(stat -c '%a %u:%g %Y' "$L/requests-2026-09-20.log")" "600 $MYIDS $MTIME"

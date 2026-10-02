@@ -148,7 +148,7 @@ test("a signed address keeps its address and loses what makes it work", () => {
     /* the older kind of signed link, and the short spellings - in an address line and inside a body */
     assert.equal(redactLogText("GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=abcDEF123%2Bxyz%3D 200"),
         `GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=${MASK} 200`);
-    assert.equal(redactLogText('{"previewUrl":"https://carrier.example.com/p/1.png?sig=Zm9vYmFyYmF6&exp=1790000000"}'), `{"previewUrl":"https://carrier.example.com/p/1.png?sig=${MASK}&exp=1790000000"}`);
+    assert.equal(redactLogText('{"link":"https://carrier.example.com/p/1.png?sig=Zm9vYmFyYmF6&exp=1790000000"}'), `{"link":"https://carrier.example.com/p/1.png?sig=${MASK}&exp=1790000000"}`);
     assert.equal(redactLogText("GET /download?token=abc123def456&page=2 200"), `GET /download?token=${MASK}&page=2 200`);
     for (const name of ["x-amz-signature", "X-AMZ-SIGNATURE", "signature", "SIG"]) assert.equal(redactLogText(`https://h/f?a=1&${name}=secretvalue123&b=2`), `https://h/f?a=1&${name}=${MASK}&b=2`, name);
     /* JSON text that was escaped inside another string: the value still ends where it ends */
@@ -215,6 +215,67 @@ test("a raw body is described from a copy: parsed when it is JSON, by size when 
     assert.equal(redactLogText(JSON.stringify(described)).includes("Zk9Example"), false);
     assert.equal(bodyForLog(Buffer.from([0xff, 0xd8, 0xff, 0x00])), "[raw body, 4 bytes]");
     assert.equal(bodyForLog(Buffer.alloc(1024 * 1024 + 1, 0x20)), "[raw body, 1048577 bytes]");
+});
+
+/* --- a document's address ------------------------------------------------------ */
+
+const COMPANY = "c0000000-0000-4000-8000-000000000001";
+const FILE = "21281509-aaaa-4bbb-8ccc-0123456789ab.pdf";
+const DOCUMENT = `https://api.example.com/api/media/direct/${COMPANY}/fax/${FILE}`;
+const MASKED = `https://api.example.com/api/media/direct/${COMPANY}/fax/${MASK}`;
+
+test("NEGATIVE CONTROL: a fax document's address - the only thing protecting the document - does not reach a log, wherever it turns up", () => {
+    const lines = [
+        /* the access log, when the carrier fetches it */
+        `::ffff:192.76.120.10 - GET /api/media/direct/${COMPANY}/fax/${FILE} HTTP/1.1 200 48213`,
+        /* a request log's address line */
+        `[2026-10-02T07:00:00.000Z] Request: GET api.example.com/api/media/direct/${COMPANY}/fax/${FILE} - Body: {}`,
+        /* in free text, and inside text that was escaped into another string */
+        `{"note":"the fax is at ${DOCUMENT}, please look"}`,
+        JSON.stringify({ info: { message: "call ok", data: JSON.stringify({ rows: [{ label: "page 1", link: DOCUMENT }] }) } }),
+        /* carried inside another address */
+        `GET /redirect?next=${encodeURIComponent(DOCUMENT)}&x=1 200`,
+        /* twice on one line */
+        `${DOCUMENT} and again ${DOCUMENT}`,
+    ];
+    for (const line of lines) {
+        const out = redactLogText(line);
+        assert.equal(out.includes(FILE), false, out);
+        assert.equal(out.includes("21281509"), false, out);
+        assert.ok(out.includes(COMPANY), "whose document it was stays readable");
+        assert.equal(redactLogText(out), out, "running it twice changes nothing more");
+    }
+    assert.equal(redactLogText(`GET /api/media/direct/${COMPANY}/fax/${FILE} 200`), `GET /api/media/direct/${COMPANY}/fax/${MASK} 200`);
+    assert.equal(redactLogText(`{"link":"${DOCUMENT}"}`), `{"link":"${MASKED}"}`);
+    /* a meeting recording is served with no sign-in too */
+    assert.equal(redactLogText(`GET /api/media/direct/${COMPANY}/video_recording/meet-2026-10-02.mp4 200`), `GET /api/media/direct/${COMPANY}/video_recording/${MASK} 200`);
+});
+
+test("the fields that carry a document's address - ours and the carrier's - are hidden whole, by name", () => {
+    for (const name of ["mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "media_url", "original_media_url", "preview_url", "MEDIA_URL", "media_urls"]) assert.equal(isSecretKey(name), true, name);
+    const carrier = "https://s3.amazonaws.com/faxes-prod/9f8e/in.pdf";
+    const out = redactLogText(`Request: POST h/api/fax/webhook/inbound - Body: {"data":{"payload":{"fax_id":"f-1","media_url":"${carrier}?X-Amz-Signature=abcdef0123","original_media_url":"${carrier}","preview_url":"https://s3.amazonaws.com/faxes-prod/9f8e/p.png","page_count":2}}}`);
+    assert.equal(out, `Request: POST h/api/fax/webhook/inbound - Body: {"data":{"payload":{"fax_id":"f-1","media_url":"${MASK}","original_media_url":"${MASK}","preview_url":"${MASK}","page_count":2}}}`);
+    assert.equal(redactLogText(`{"rows":[{"faxId":"f-1","storedMediaUrl":"${DOCUMENT}","mediaUrl":"${DOCUMENT}","previewUrl":null,"pageCount":2}]}`).includes(FILE), false);
+    /* escaped inside another string, as an internal call's answer is logged */
+    const nested = redactLogText(JSON.stringify({ data: JSON.stringify({ storedMediaUrl: DOCUMENT, originalMediaUrl: carrier }) }));
+    assert.equal(nested.includes(FILE) || nested.includes("faxes-prod"), false, nested);
+    /* in an address */
+    assert.equal(redactLogText("GET /x?media_url=https%3A%2F%2Fh%2Fa.pdf&page=1 200"), `GET /x?media_url=${MASK}&page=1 200`);
+});
+
+test("NEGATIVE CONTROL: what is not a document served without sign-in is left to be read", () => {
+    /* a recording, a greeting: fetched with a session, or by the switch with its secret - the name alone opens nothing */
+    for (const plain of [
+        `GET /api/media/${COMPANY}/recording/call-1.mp3 200`,
+        `GET /api/media/direct/${COMPANY}/recording/call-1.mp3 401`,
+        `GET /api/media/direct/${COMPANY}/greeting/welcome.wav 200`,
+        "POST /api/media/direct/upload/url 200",
+        "POST /api/media/upload/url 200",
+        '{"media":"email","url":"https://example.com/help","fileName":"contract.pdf","file_name":"contract.pdf"}',
+        `/api/media/direct/${COMPANY}/fax/`,
+    ]) assert.equal(redactLogText(plain), plain);
+    for (const name of ["media", "url", "fileName", "file_name", "preview", "mediaType", "social_media"]) assert.equal(isSecretKey(name), false, name);
 });
 
 /* --- it must never break the request it is logging --------------------------- */

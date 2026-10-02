@@ -45,12 +45,22 @@ const NAMES = [
     "authorization", "Authorization", "card_number", "cardNumber", "cvc", "cvv", "card_cvc",
     "api_key", "apiKey", "APIKey", "private_key", "privateKey", "securityCode", "security_code", "x-secure-code", "secureCode",
     "telnyx_details", "telnyxDetails", "TELNYX_DETAILS", "telnyx_api_key", "telnyxApiKey", "telnyx_fax_connection_id",
-    "from", "to", "pageCount", "mediaUrl", "fax_rate", "idempotency_key", "payment_intent", "amount", "name", "details", "telnyx",
+    "mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "media_url", "original_media_url", "preview_url", "media_urls", "media", "url", "fileName", "file_name",
+    "from", "to", "pageCount", "fax_rate", "idempotency_key", "payment_intent", "amount", "name", "details", "telnyx",
     "", " ", "a".repeat(200), "ключ", "to-ken", "t.o.k.e.n", "tokens", "secretary", "keynote",
 ];
 const NAME_INPUTS: unknown[] = [...NAMES, null, undefined, 0, 12, true, {}, [], ["token"], { toString() { throw new Error("no name"); } }];
 
+const DOC_COMPANY = "c0000000-0000-4000-8000-000000000001";
+const DOC = `https://api.example.com/api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`;
 const TEXTS = [
+    /* A fax document's address: plain, as a field, escaped, inside another address, and what must be left alone. */
+    `GET /api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf HTTP/1.1 200`,
+    `{"storedMediaUrl":"${DOC}","mediaUrl":"${DOC}","previewUrl":null,"media_url":"https://s3.example/f.pdf?X-Amz-Signature=abc","original_media_url":"https://s3.example/f.pdf","preview_url":"https://s3.example/p.png"}`,
+    JSON.stringify({ data: JSON.stringify({ link: DOC, storedMediaUrl: DOC }) }),
+    `GET /redirect?next=${encodeURIComponent(DOC)}&x=1`,
+    `GET /api/media/direct/${DOC_COMPANY}/video_recording/meet.mp4 and /api/media/direct/${DOC_COMPANY}/recording/call.mp3 and /api/media/direct/upload/url`,
+    `${DOC} twice ${DOC}`,
     /* The carrier's key: as an object, as text, escaped, in the address, twice, and beside other things. */
     `Request: POST host/api/v1/fax/send - Body: {"from":"+12125550100","to":"+14155550199","telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"3061048511446386562"}}`,
     `{"telnyx_details":"*****","to":"+14155550199"}`,
@@ -160,7 +170,7 @@ test("the comparison with default-api's rules must not be skipped where it was a
 test("the carrier's credentials are a secret by name, and the key is one by its shape", () => {
     for (const name of ["telnyx_details", "telnyxDetails", "telnyx_api_key", "telnyxApiKey", "api_key"]) assert.equal(isSecretKey(name), true, name);
     /* The fax application's id is not a credential on its own; it is hidden with the object it arrives in. */
-    for (const name of ["telnyx_fax_connection_id", "from", "to", "pageCount", "mediaUrl", "idempotency_key"]) assert.equal(isSecretKey(name), false, name);
+    for (const name of ["telnyx_fax_connection_id", "from", "to", "pageCount", "idempotency_key"]) assert.equal(isSecretKey(name), false, name);
 
     /* Whatever the field is called and however it is quoted, the secret part does not survive. */
     for (const text of [`{"anything":"${FAKE_KEY}"}`, `note: ${FAKE_KEY}.`, `\\"${FAKE_KEY}\\"`, `x?k=${FAKE_KEY}`, `${FAKE_KEY}${"\n"}${FAKE_KEY}`]) {
@@ -258,6 +268,28 @@ test("what makes a signed address work is hidden; the address, and a body's `sig
     assert.equal(redactLogText('{"note":"open \\"https://f.example/p.pdf?Signature=dGhpcw\\" today"}'), `{"note":"open \\"https://f.example/p.pdf?Signature=${MASK}\\" today"}`);
     /* Not in an address: left exactly as it is. */
     for (const plain of ['{"signature":"Kind regards, Alice","sig":"A."}', "signature=Kind+regards", "Signature: dGhpcw=="]) assert.equal(redactLogText(plain), plain);
+});
+
+test("a fax document's address does not reach the log: the file part of our own address, and the fields that carry one, ours and the carrier's", () => {
+    const company = "c0000000-0000-4000-8000-000000000001";
+    const file = "21281509-aaaa-4bbb-8ccc-0123456789ab.pdf";
+    const ours = `https://api.example.com/api/media/direct/${company}/fax/${file}`;
+    const carrier = "https://s3.amazonaws.com/faxes-prod/9f8e/in.pdf";
+    for (const name of ["mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "media_url", "original_media_url", "preview_url"]) assert.equal(isSecretKey(name), true, name);
+    /* what default-api sends with a fax, as this service's logger sees it */
+    assert.deepEqual(requestBodyForLog({ from: "+12125550100", to: "+14155550199", mediaUrl: ours, pageCount: 2, fileName: "contract.pdf" }),
+        { from: "+12125550100", to: "+14155550199", mediaUrl: MASK, pageCount: 2, fileName: "contract.pdf" });
+    /* a carrier event, and a list answered to default-api */
+    assert.deepEqual(requestBodyForLog({ data: { payload: { fax_id: "f-1", media_url: carrier, original_media_url: carrier, preview_url: `${carrier}.png` } } }),
+        { data: { payload: { fax_id: "f-1", media_url: MASK, original_media_url: MASK, preview_url: MASK } } });
+    const answer = JSON.stringify({ success: true, data: { result: { rows: [{ faxId: "f-1", storedMediaUrl: ours, originalMediaUrl: carrier, previewUrl: null, pageCount: 2 }] } } });
+    const logged = redactLogText(`Response: 200 - Body: ${responseBodyForLog(answer)}`);
+    assert.equal(logged.includes(file) || logged.includes("faxes-prod"), false, logged);
+    /* and wherever the address is plain text */
+    assert.equal(redactLogText(`Request: GET host/api/media/direct/${company}/fax/${file} - Body: {}`), `Request: GET host/api/media/direct/${company}/fax/${MASK} - Body: {}`);
+    assert.equal(redactLogText(`{"note":"sent ${ours} today"}`), `{"note":"sent https://api.example.com/api/media/direct/${company}/fax/${MASK} today"}`);
+    /* a file's name on its own, and other media, are left to be read */
+    for (const plain of ['{"fileName":"contract.pdf","file_name":"3f2b.pdf"}', `GET /api/media/${company}/recording/call.mp3`]) assert.equal(redactLogText(plain), plain);
 });
 
 test("the code an internal call is let in by is hidden in the address and in a body", () => {
