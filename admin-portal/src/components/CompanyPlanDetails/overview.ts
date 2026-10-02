@@ -37,6 +37,7 @@
 import {
   COULD_NOT_BE_WORKED_OUT,
   NOT_SET,
+  PLAN_WORDS,
   answerList,
   answerWith,
   countWords,
@@ -315,27 +316,19 @@ export interface Term {
   tone: "plain" | "good" | "warn" | "bad";
 }
 
-const LINE_WORDS: Record<string, string> = {
-  BUSINESS: "Business phone",
-  SUPPORT: "Contact centre",
-  CX: "Support",
-  SELL: "Sales dialer",
-  AI: "AI agent",
-};
-
 /* A line this back office has no name for is printed as it was sent. It is
    never called "Business phone" for want of a name - that is how a Support
    plan came to be saved as a Business phone one. */
 export const productLineWords = (value: string | null): string | null => {
   if (!value) return null;
-  return LINE_WORDS[value.toUpperCase()] ?? value;
+  /* The line's key is one of five words in capitals, not an id: it is matched as written by the server. */
+  const key = value.toUpperCase();
+  return Object.prototype.hasOwnProperty.call(PLAN_WORDS.productLines, key) ? PLAN_WORDS.productLines[key] : value;
 };
 
 export const cycleWords = (months: number | null): string | null => {
   if (months === null || months <= 0) return null;
-  if (months === 1) return "Monthly";
-  if (months === 12) return "Annual";
-  return `Every ${countWords(months)} months`;
+  return Object.prototype.hasOwnProperty.call(PLAN_WORDS.cycles, months) ? PLAN_WORDS.cycles[months] : `Every ${countWords(months)} months`;
 };
 
 const STATUS_WORDS: Record<string, { words: string; tone: Term["tone"] }> = {

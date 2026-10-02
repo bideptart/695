@@ -30,6 +30,34 @@ t('an object is never printed as text', W.knownText({ a: 1 }) === null && W.know
 t('flags', W.knownFlag(true) === true && W.knownFlag('Y') === true && W.knownFlag('N') === false && W.knownFlag(0) === false && W.knownFlag(null) === null && W.knownFlag('maybe') === null);
 t('plurals', W.plural(1, 'page') === '1 page' && W.plural(1200, 'page') === '1,200 pages' && W.plural(2, 'fax', 'faxes') === '2 faxes');
 
+console.log('  --- one vocabulary: the tenant portal\'s words for a plan ---');
+t('the five product lines', JSON.stringify(W.PLAN_WORDS.productLines) === JSON.stringify({ BUSINESS: 'Business phone', SELL: 'Sell', CX: 'Support', SUPPORT: 'Contact centre', AI: 'AI agents' }));
+t('the billing cycles', JSON.stringify(W.PLAN_WORDS.cycles) === JSON.stringify({ 1: 'Monthly', 3: 'Every 3 months', 6: 'Every 6 months', 12: 'Yearly' }));
+t('none of the words this replaced', !/Sales dialer|AI agent"|Annual/.test(JSON.stringify(W.PLAN_WORDS)));
+{
+  /* The words are the tenant portal's. Where its source is beside this one, they are compared. */
+  const fs = require('fs');
+  const path = require('path');
+  const tenant = path.join(__dirname, '..', '..', 'src');
+  const cards = path.join(tenant, 'lib', 'pricing-cards.ts');
+  const billing = path.join(tenant, 'pages', 'admin-settings', 'billing', 'plans-pricing', 'index.tsx');
+  const checkout = path.join(tenant, 'lib', 'get-started-flow.ts');
+  if (fs.existsSync(cards) && fs.existsSync(billing) && fs.existsSync(checkout)) {
+    const text = fs.readFileSync(cards, 'utf8');
+    const block = text.slice(text.indexOf('export const PRODUCT_NAME'), text.indexOf('};', text.indexOf('export const PRODUCT_NAME')));
+    const named = {};
+    block.replace(/(\w+):\s*'([^']+)'/g, (_, key, word) => { named[key] = word; return ''; });
+    t('the tenant names five product lines', Object.keys(named).length === 5);
+    t('and every one is named the same here', Object.keys(named).every((key) => W.PLAN_WORDS.productLines[key] === named[key]));
+    const bill = fs.readFileSync(billing, 'utf8');
+    t('the tenant\'s Billing says Monthly and Yearly', />\s*Monthly\s*</.test(bill) && /'Yearly'/.test(bill));
+    const flow = fs.readFileSync(checkout, 'utf8');
+    t('its checkout says Every 3 months and Every 6 months', flow.includes("QUARTERLY: 'Every 3 months'") && flow.includes("SIX_MONTH: 'Every 6 months'"));
+  } else {
+    console.log('    SKIP  the customer portal\'s source is not beside this one; its words were not compared');
+  }
+}
+
 console.log('  --- the parts a server could not read ---');
 t('a list of names is read', W.unreadParts(['licence', 'usage']).join() === 'licence,usage');
 t('no list names nothing', W.unreadParts(undefined).length === 0 && W.unreadParts(null).length === 0);

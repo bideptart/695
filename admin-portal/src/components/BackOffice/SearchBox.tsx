@@ -55,7 +55,7 @@ const SearchBox = ({ id, label, placeholder, onSearch, delay = SEARCH_PAUSE_MS, 
         onKeyDown={(event) => {
           if (event.key === "Enter") sendNow(text);
         }}
-        className="h-9 w-full min-w-0 rounded-lg border border-grey-400 bg-white pl-8 pr-8 text-[13px] text-secondary outline-none placeholder:normal-case! placeholder:text-grey-700 focus:border-primary [&::-webkit-search-cancel-button]:hidden"
+        className="h-8 w-full min-w-0 rounded-lg border border-grey-400 bg-white pl-8 pr-8 text-[13px] text-secondary outline-none placeholder:normal-case! placeholder:text-grey-700 focus:border-primary [&::-webkit-search-cancel-button]:hidden"
       />
       {text ? (
         <button

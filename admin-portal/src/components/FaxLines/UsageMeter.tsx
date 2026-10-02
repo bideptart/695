@@ -34,7 +34,7 @@ const UsageMeter = ({ usage }: { usage: UsageMeterState }) => {
           <div className={`h-full rounded-full ${FILL[usage.tone]}`} style={{ width: `${usage.percent}%` }} />
         </div>
       ) : null}
-      {note ? <div className={`mt-0.5 line-clamp-2 whitespace-normal break-words text-[12px] leading-4 ${noteTone}`}>{note}</div> : null}
+      {note ? <div className={`mt-0.5 truncate text-[12px] leading-4 ${noteTone}`}>{note}</div> : null}
     </div>
   );
 };
