@@ -28,7 +28,8 @@
  *   which is how a field of ordinary text becomes a broken cell, and in the
  *   nastier version how a value somebody typed into a name box runs when the
  *   file is opened. A single quote in front makes it text again, which is what
- *   the spreadsheet itself does when you type one.
+ *   the spreadsheet itself does when you type one. (A cell that is only a phone
+ *   number or only a signed figure cannot call anything and is left alone.)
  *
  * It is pure: no React, no network, no clock. Give it rows, get back a string.
  */

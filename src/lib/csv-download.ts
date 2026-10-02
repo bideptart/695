@@ -36,8 +36,17 @@ export const csvValue = (value: CsvCell): string => {
  *     is guarded whatever follows.
  *
  * A real number is left alone: -1.5 is a figure, not a formula, and with an
- * apostrophe it would stop adding up. Only a JavaScript number counts - a
- * number that arrives as text is treated as text.
+ * apostrophe it would stop adding up.
+ *
+ * TWO KINDS OF TEXT THAT BEGIN WITH A SIGN ARE LEFT ALONE TOO, because they
+ * cannot call anything and the apostrophe does harm - it shows in the
+ * spreadsheet, and it breaks the file when it is imported again:
+ *   - a cell that is ONLY a signed number: `-12.50`, `+5`;
+ *   - a `+` followed by digits and spaces and nothing else: a phone number,
+ *     `+16146359495`, `+44 20 7946 0000`.
+ * "Only" is exact. A sign followed by anything that is not a plain number -
+ * `-2+3`, `+1+cmd|' /C calc'!A0`, `-5%`, `+1 (614) 635-9495`, a sign behind a
+ * space - is guarded like everything else.
  *
  * EVERY CSV THE PORTAL WRITES GOES THROUGH THIS. `csvText` (and so
  * `downloadCsv`) applies it to every cell; a writer that builds its own lines
@@ -45,9 +54,18 @@ export const csvValue = (value: CsvCell): string => {
  * and fails on a writer that does neither.
  */
 const FORMULA_START = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
+/* The whole cell, with the plain ASCII sign only: a full-width sign, or white
+   space on either side, is not a plain number. */
+const ONLY_A_SIGNED_NUMBER = /^[+-]\d+(?:\.\d+)?$/;
+const ONLY_A_PHONE_NUMBER = /^\+\d[\d ]*$/;
+
+/** Text that begins with a sign and still cannot be a formula. */
+export const csvIsPlainSignedValue = (value: string): boolean =>
+  ONLY_A_SIGNED_NUMBER.test(value) || (ONLY_A_PHONE_NUMBER.test(value) && !value.endsWith(' '));
 
 export const csvSafeCell = (value: CsvCell): CsvCell => {
   if (typeof value !== 'string') return value;
+  if (csvIsPlainSignedValue(value)) return value;
   let start = 0;
   while (start < value.length && (value.charCodeAt(start) <= 32 || /\s/.test(value[start]))) start += 1;
   return FORMULA_START.test(value.slice(start)) || /^[\t\r\n]/.test(value) ? `'${value}` : value;
