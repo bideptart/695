@@ -294,6 +294,34 @@ has "another rotation of the same logs: says which file" "$OUT" "another logrota
 is "another rotation of the same logs: nothing was changed" "$(digest)" "$BEFORE"
 is "in all of it pm2 was only ever asked for its list" "$(sort -u "$SB/tmp/pm2.calls" | tr '\n' ' ')" "jlist "
 
+# ====== 3b. default-api's SECOND log directory (dist/logs/): the daily job and the modes
+# Two of default-api's files write their logs one directory deeper than the
+# rest do. It is covered like the first - and nothing else under dist/ is touched.
+fresh
+DL="$SB/default-api/dist/logs"; mkdir -p "$DL"
+D10=$(day 10)
+printf '{"level":"info","message":"x"}\n' > "$DL/combined-$TODAY.log"
+for i in $(seq 1 50); do echo "line $i"; done > "$DL/errors-$D10.log"; touch -d "10 days ago" "$DL/errors-$D10.log"
+printf '"use strict";\n' > "$SB/default-api/dist/app.js"
+chmod 755 "$SB/default-api/dist" "$DL"; chmod 644 "$DL"/* "$SB/default-api/dist/app.js"
+BEFORE=$(digest)
+OUT=$(script 2>&1); RC=$?
+is "a second log directory: the report completes and changes nothing" "$RC $(digest)" "0 $BEFORE"
+has "a second log directory: the report names it, apart from the first" "$OUT" "default-api's dist/logs: $DL - 2 files"
+has "a second log directory: ...and what it is now" "$(printf '%s' "$OUT" | grep -A6 "default-api's dist/logs: " | grep 'modes now')" "modes now: directory 755 $MYIDS; files 2 x 644"
+OUT=$(script --apply 2>&1); RC=$?
+is "a second log directory: --apply completes" "$RC" 0
+holds "a second log directory: the daily job is told of it, between the two it knew" grep -qF "LOG_DIRS=\"\${LOG_DIRS:-$SB/default-api/logs=$MYIDS $DL=$MYIDS $SB/sms-api/logs=$MYIDS}\"" "$JOB"
+is "a second log directory: it is owner-only, the service's user" "$(stat -c '%a %u:%g' "$DL")" "700 $MYIDS"
+is "a second log directory: every log file in it is 600" "$(find "$DL" -type f -printf '%m %U:%G\n' | sort -u)" "600 $MYIDS"
+is "NEGATIVE CONTROL a second log directory: dist/ itself and the code beside it are left exactly as they were" "$(stat -c '%a' "$SB/default-api/dist" "$SB/default-api/dist/app.js" | tr '\n' ' ')" "755 644 "
+"${RUN[@]}" bash "$JOB" > /dev/null 2>&1; RC=$?
+is "a second log directory: the daily job completes" "$RC" 0
+holds "a second log directory: a finished file there is compressed" [ -e "$DL/errors-$D10.log.gz" ]
+is "a second log directory: ...with every line in it, once" "$(account 50 "$DL/errors-$D10.log.gz")" "missing=0 twice=0 malformed=0"
+holds "a second log directory: today's file there is left alone" [ -f "$DL/combined-$TODAY.log" ]
+is "a second log directory: nothing but log files was ever in the job's way: the code is byte for byte what it was" "$(cat "$SB/default-api/dist/app.js")" '"use strict";'
+
 # ============================ 4. pm2's logs: rename, signal, reopen - no line lost
 fresh; make_writer
 script --apply > /dev/null 2>&1 || no "sandbox for the rotation test could not be set up"
@@ -602,6 +630,75 @@ is "a second --scrub-old --apply: completes" "$RC" 0
 has "a second --scrub-old --apply: masks nothing" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks), and 0 files scrubbed in place (0 lines, 0 masks)."
 is "a second --scrub-old --apply: changed nothing at all" "$(digest)" "$BEFORE"
 is "the scrub never asked pm2 for anything but its list" "$(sort -u "$SB/tmp/pm2.calls" | tr '\n' ' ')" "jlist "
+
+# ---- a file being appended to, scrubbed in place: NOT A LINE IS LOST ------------
+# api.log as default-api holds it: two lines that need masking among its first,
+# and a writer that holds the file open and appends to it all the while - before
+# the scrub, during it and after it.
+fresh; make_writer
+L="$SB/default-api/logs"
+SCRUB=("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT")
+S_LIVE="liveFAKEsecret222"; S_LIVEDOC="FAKEdoc7e577e577e57.pdf"
+{ printf 'GET /api/x?token=%s 200\n' "$S_LIVE"; printf 'GET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\n' "$S_LIVEDOC"; } > "$L/api.log"
+start_writer "$L/api.log" hold "$SB/ctl/live"
+wait_for "$SB/ctl/live/started"
+n=0; until [ "$(stat -c %s "$L/api.log")" -ge 200000 ]; do sleep 0.05; n=$((n + 1)); [ $n -lt 600 ] || break; done
+LIVE_INODE=$(stat -c %i "$L/api.log")
+OUT=$("${SCRUB[@]}" --scrub-old --apply 2>&1); RC=$?
+SIZE_AT_SCRUB=$(stat -c %s "$L/api.log")
+sleep 0.2; : > "$SB/ctl/live/stop"; wait_for "$SB/ctl/live/count"; LAST=$(cat "$SB/ctl/live/count")
+is "in place, under a writer: the scrub completes" "$RC" 0
+has "in place, under a writer: it says it scrubbed api.log where it stands" "$(printf '%s' "$OUT" | grep ' api.log ' | tr -s ' ')" "2 changed, 2 masks applied IN PLACE"
+is "in place, under a writer: every one of the $LAST lines the writer wrote - before, during and after the scrub - is in the file, once; the two masked lines are the only others" \
+   "$(account "$LAST" "$L/api.log")" "missing=0 twice=0 malformed=2"
+holds "in place, under a writer: the writer went on writing after the scrub (the file grew)" [ "$(stat -c %s "$L/api.log")" -gt "$SIZE_AT_SCRUB" ]
+is "in place, under a writer: it is the same file" "$(stat -c %i "$L/api.log")" "$LIVE_INODE"
+is "in place, under a writer: neither value is left in it" "$(grep -caF -e "$S_LIVE" -e "$S_LIVEDOC" "$L/api.log")" 0
+holds "in place, under a writer: the masked lines kept their place and their length" [ "$(head -2 "$L/api.log" | wc -c)" = "$(printf 'GET /api/x?token=%s 200\nGET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\n' "$S_LIVE" "$S_LIVEDOC" | wc -c)" ]
+# THE CONTROL: the usual way to clean a file - a clean copy moved over its name -
+# on a file a service is appending to. What the service writes next goes to the
+# file it has open, which no longer has a name: those lines are in no file.
+start_writer "$L/held.log" pause "$SB/ctl/moved"
+wait_for "$SB/ctl/moved/paused"
+sed 's/secret/*****/' "$L/held.log" > "$L/held.log.new" && mv "$L/held.log.new" "$L/held.log"
+: > "$SB/ctl/moved/resume"; wait_for "$SB/ctl/moved/count"
+is "THE CONTROL: a clean copy moved over the name of a file being appended to loses every line written after it, and the count shows it" \
+   "$(account 200 "$L/held.log")" "missing=100 twice=0 malformed=0"
+# ...and the scrubber's own rewrite refuses such a file rather than do that.
+start_writer "$L/requests-2026-09-15.log" hold "$SB/ctl/refused"
+wait_for "$SB/ctl/refused/started"
+printf '{"otp":"%s"}\n' "$S_LIVE" >> "$L/requests-2026-09-15.log"
+OUT=$("$NODE" "$ROOT/log-rotation/scrub-request-logs.cjs" "$HELPER" write 64 "$L/requests-2026-09-15.log" 2>/dev/null); RC=$?
+: > "$SB/ctl/refused/stop"; wait_for "$SB/ctl/refused/count"; LAST=$(cat "$SB/ctl/refused/count")
+has "the rewrite, handed a file that is being appended to: refuses it (it changed while it was being read) and leaves it" "$(printf '%s' "$OUT" | cut -f1,6)" "failed	it changed while it was being read"
+is "the rewrite, handed a file that is being appended to: ...not a line of it was lost" "$(account "$LAST" "$L/requests-2026-09-15.log")" "missing=0 twice=0 malformed=1"
+
+# ---- in place: a mask longer than what it hides ------------------------------------
+# One digit becomes one star, not five; an empty value has nothing to hide and
+# stays as it is; a one-letter address stays (its first letter and its domain
+# are all of it); and a line whose masked form cannot be made to fit is
+# withheld whole - written as stars, and counted.
+fresh
+PL="$SB/pm2/logs/default-api-error.log"
+printf '{"otp":"7"}\n{"otp":""}\n2026-09-20T10:00:00: [MASTER_OTP] bypass used email=a@example.test device=d-1\nan ordinary line\n' > "$PL"
+SIZE=$(stat -c '%i %s' "$PL")
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+is "in place, a short value: completes" "$RC" 0
+is "in place, a short value: the same file at the same size" "$(stat -c '%i %s' "$PL")" "$SIZE"
+is "in place, a short value: one digit is one star; an empty value and a one-letter address, which hide nothing, are as they were; the last line is untouched" "$(cat "$PL")" \
+   "$(printf '{"otp":"*"}\n{"otp":""}\n2026-09-20T10:00:00: [MASTER_OTP] bypass used email=a@example.test device=d-1\nan ordinary line')"
+lacks "in place, a short value: no line was withheld" "$OUT" "withheld whole"
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1)
+has "in place, a short value: a second run finds nothing left" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks), and 0 files scrubbed in place (0 lines, 0 masks)."
+# A helper whose masked line is longer whatever is done to its stars.
+printf 'exports.redactLogText = (text) => text.replace("grows", "grows-and-grows-*****");\n' > "$SB/tmp/growing-helper.js"
+printf 'before\na line that grows\nafter\n' > "$PL"
+SIZE=$(stat -c '%i %s' "$PL")
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/growing-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+is "in place, a line that cannot be fitted: completes" "$RC" 0
+is "in place, a line that cannot be fitted: it is written as stars, whole, at its own length; its neighbours are untouched" "$(cat "$PL")" "$(printf 'before\n*****************\nafter')"
+is "in place, a line that cannot be fitted: the same file at the same size" "$(stat -c '%i %s' "$PL")" "$SIZE"
+has "in place, a line that cannot be fitted: the report counts it" "$OUT" "In place, 1 lines were withheld whole"
 fi   # node
 
 echo

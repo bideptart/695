@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stops the logs on this host growing without limit, makes the services' own
 # log directories readable by their owner only, and (--scrub-old) takes the
-# secrets out of the request logs that were written before the logger hid them.
+# secrets out of the logs that were written before the logger hid them.
 # Item F4 of docs/FAX-ROUND-3.md, and F7 for the scrub.
 #
 # WHAT WAS WRONG
@@ -63,7 +63,12 @@
 #    week. No application is restarted or reloaded.
 #
 # 2. The services' own logs/ directories (default-api, SMS service), files
-#    named for a day: requests-<date>.log and did-<date>.log are opened,
+#    named for a day. default-api has TWO such directories: logs/ beside dist/,
+#    and dist/logs/ - two of its files (dist/services/admin/TenantApiService.js
+#    and VideoApiService.js) work out "../../logs" from one directory deeper
+#    than the others do, and their errors- and combined- logs land there. Both
+#    are covered: the daily job, the owner-only modes and the scrub.
+#    requests-<date>.log and did-<date>.log are opened,
 #    appended to and closed for every line (fs.appendFile) under the date of
 #    the moment; errors-<date>.log and combined-<date>.log are opened once when
 #    the service starts, under THAT day's date, and held open until it stops -
@@ -111,7 +116,7 @@
 #   bash server/services-104/install-log-rotation.sh                       # report: what is there, what it would write. Changes nothing
 #   bash server/services-104/install-log-rotation.sh --apply               # write the two files, set the modes. Restarts nothing
 #   bash server/services-104/install-log-rotation.sh --scrub-old           # report: what the scrub would mask, counts only. Changes nothing
-#   bash server/services-104/install-log-rotation.sh --scrub-old --apply   # rewrite the old request logs through the redaction
+#   bash server/services-104/install-log-rotation.sh --scrub-old --apply   # pass every log already on disk through the redaction
 #
 # WHAT --apply WRITES (and nothing else; a file it replaces is copied to
 # /var/backups/mcm-log-rotation first, and what it wrote is checked - logrotate's
@@ -122,7 +127,7 @@
 #                                       log-rotation/sweep-service-logs.sh with the
 #                                       settings written in
 #   the services' logs/ directories     to mode 700 and the files in them to 600,
-#                                       owned by the user the service runs as (found
+#   (default-api's dist/logs/ too)      owned by the user the service runs as (found
 #                                       from its pm2 process; root here). What they
 #                                       were is recorded beside the backups
 #
@@ -137,35 +142,62 @@
 # directory, but under /root, which is 700: no other user can reach them, and
 # their modes are left as they are (pm2 would make the next file 644 again).
 #
-# --scrub-old passes every log a service's own logger writes that is already on
-# disk - requests-<date>.log, combined-<date>.log, errors-<date>.log and the
-# rotated copies of api.log (plain, .1 and .gz alike, in both services) -
-# through redactLogText of
-# fax-settlement/requestLogRedaction.js - the file the live logger uses - one
-# line at a time, as a stream: memory is bounded by the longest line
-# (SCRUB_MAX_LINE_MB, 64; the longest on this host is 5 MB), not by the file.
-# It prints counts and never a value. With --apply a file that needs masking is
-# read a second time and written anew beside the original (mode 600, same owner
-# and times), flushed to disk, and renamed over it - never truncated in place;
-# a file that needs none is not touched, nor is its directory. Today's file is
-# read and counted - so what it holds is known today - but never rewritten, with
-# --apply or without: the service is appending to it. Run the scrub again after
-# 00:00 UTC to cover it. A file a process has open is skipped. The scrub and the daily
-# job take the same lock on a directory, so they never work on one at once.
-# THERE IS NO WAY BACK FROM THE SCRUB, on purpose: a copy of the old file would
-# be a copy of the secrets. It masks what the logger would have masked - no more,
-# and, where the logger's rules are broad, no less (a field named otp_set is
-# masked like otp). combined-, errors- and api.log were left out of it at first:
-# they are not request logs. But combined-<date>.log keeps the whole answer of
-# every internal call - a fax list's answer, with the address of each document
-# - and api.log keeps the line of every request, the carrier fetching a fax
-# among them. A fax document is served to whoever has its address, so no log
-# may keep one, and these are scrubbed with the rest. api.log itself is the
-# file being appended to - read and counted, never rewritten - like today's
-# dated files; its rotated copies (api.log.1, .2.gz ...) are rewritten.
-# Without node, or without the helper, it stops and changes nothing.
+# --scrub-old passes every log of the two services that is already on disk -
+# requests-<date>.log, combined-<date>.log, errors-<date>.log, api.log and its
+# rotated copies (plain, .1 and .gz alike) in every directory above, and each
+# service's own out and error log at pm2 with their rotated copies (the lines
+# its console.* calls write: nothing redacts those on the way) - through
+# redactLogText of fax-settlement/requestLogRedaction.js - the file the live
+# logger uses - one line at a time, as a stream: memory is bounded by the
+# longest line (SCRUB_MAX_LINE_MB, 64; the longest on this host is 5 MB), not
+# by the file. It prints counts and never a value. Another application's log at
+# pm2 is not read.
 #
-# WHAT THIS DOES NOT CHANGE: no file under any service's dist/, no .env, no pm2
+# EVERY FILE IS SCRUBBED THE WAY THAT IS SAFE FOR IT, and there are two ways:
+#
+#   rewritten    a file nothing has open and nothing appends to any more (a
+#                dated file of an earlier day, a rotated copy, a .gz): with
+#                --apply a file that needs masking is read a second time and
+#                written anew beside the original (mode 600, same owner and
+#                times), flushed to disk, and renamed over it - never truncated
+#                in place; a file that needs none is not touched, nor is its
+#                directory
+#   in place     a file a service IS APPENDING TO, or that a process holds open
+#                - today's dated files, api.log itself (held open by default-api
+#                until it restarts, and renamed only at API_LOG_RENAME_MB: its
+#                old lines would otherwise stay for weeks), a combined- log of
+#                the day the service started, pm2's log of the service: every
+#                line that needs masking is overwritten WHERE IT STANDS with
+#                exactly as many bytes as it had. The file is not renamed, not
+#                truncated, not made a byte longer or shorter, and nothing at or
+#                after the size it had when the scrub opened it is read or
+#                written. The service appends at the end of its file, so what it
+#                writes meanwhile lands after everything the scrub touches: NOT
+#                A LINE CAN BE LOST. (Neither of the usual two can promise that:
+#                copy-then-truncate loses what is written between the copy and
+#                the truncate - measured above - and a file renamed over the
+#                name is a file the service is not writing to.) To keep the
+#                length a masked line is padded with spaces; where the mask is
+#                LONGER than what it hides the line's masks are written as one
+#                star each (or left out, where the value was empty); and a line
+#                that still does not fit is written as stars, whole - withheld,
+#                and counted in the report. A last line
+#                with no line end yet is left for the next run. A .gz that a
+#                process has open is skipped, and said.
+#
+# The scrub and the daily job take the same lock on a directory, so they never
+# work on one at once. THERE IS NO WAY BACK FROM THE SCRUB, on purpose: a copy
+# of the old file would be a copy of the secrets. It masks what the logger would
+# have masked - no more, and, where the logger's rules are broad, no less (a
+# field named otp_set is masked like otp). A file scrubbed in place holds only
+# what was in it when the scrub read it: what the service writes afterwards is
+# written by the logger it is running - so run apply-log-redaction.sh --apply
+# (default-api) and install-sms-api-fax.sh --apply (the SMS service) FIRST, and
+# the scrub after them. Without node, or without the helper, it stops and
+# changes nothing.
+#
+# WHAT THIS DOES NOT CHANGE: no code under any service's dist/ (only the log
+# files in default-api's dist/logs/, as above), no .env, no pm2
 # configuration, no pm2 module. It restarts and reloads no application; the only
 # thing ever sent to pm2 is the reopen signal, by logrotate, at rotation.
 #

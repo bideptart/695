@@ -36,10 +36,14 @@
  *             To keep the length, a masked line is padded with spaces before
  *             its line end; if the mask makes the line LONGER than it was (a
  *             one-digit value becomes five stars) the masks in that line are
- *             written as one star each; and if it is still too long the whole
- *             line is written as stars - withheld, and counted. A last line
- *             with no line end yet is left for the next run: its writer may
- *             be in the middle of it. A .gz file is never scrubbed this way.
+ *             written as one star each; if that is still too long (the value
+ *             was empty: there was nothing to hide) they are left out; and if
+ *             it is STILL too long the whole line is written as stars -
+ *             withheld, and counted. None of the three forms can hold what
+ *             was masked: each is the redacted line with stars taken away.
+ *             A last line with no line end yet is left for the next run: its
+ *             writer may be in the middle of it. A .gz file is never scrubbed
+ *             this way.
  *
  * How a file is read: as a stream, one line at a time - a line being what the
  * logger wrote in one go - so memory is bounded by the longest line, not by the
@@ -198,6 +202,7 @@ function fitted(want, redacted) {
     let bytes = Buffer.from(redacted, "utf8");
     let withheld = false;
     if (bytes.length > want) bytes = Buffer.from(redacted.replace(STAR_RUN, "*"), "utf8");
+    if (bytes.length > want) bytes = Buffer.from(redacted.replace(STAR_RUN, ""), "utf8");
     if (bytes.length > want) { bytes = Buffer.alloc(want, 0x2a); withheld = true; }
     if (bytes.length < want) bytes = Buffer.concat([bytes, Buffer.alloc(want - bytes.length, 0x20)], want);
     return { bytes, withheld };
