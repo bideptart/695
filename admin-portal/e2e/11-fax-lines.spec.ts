@@ -1,7 +1,7 @@
 import { COMPANY, FAX_INCLUDED_PAGES, dayOnScreen } from "./support/api-mock";
 import { atEveryWidth, settle, sidewaysOverflow } from "./support/layout";
 import { FAX_LINES } from "./support/api-mock";
-import { because, expect, pending, saysAnywhere, test, type Office } from "./support/session";
+import { expect, saysAnywhere, test, type Office } from "./support/session";
 
 /*
  * Fax lines (docs/BACK-OFFICE-PLANS.md, section E).
@@ -137,18 +137,34 @@ test.describe("Fax lines - what every line says", () => {
     });
   }
 
-  pending(
-    "a licence that is cancelled says so, and when it ends - on a laptop, on the line or in its tooltip",
-    because('DEFECT (feature/back-office a39c2a7d; new with the folded layout of 6a2b1a7b): from about 1262 to 1901px wide the Fax lines list folds the licence under the pages meter and prints only its first words ("Included with the plan — no charge", or "$7.25 · Cancelled") - faxLines.ts underTheMeter leaves out licence.detail. That a licence is Cancelled (for one the plan includes) and the day it ends are then nowhere on the line, and not in its tooltip either. The eight-column table and the card both say them.'),
-    async ({ page, office }) => {
-      await openFaxLines(page, office, { faxLines: paid });
-      await loaded(page);
-      await expect(panel(page)).toHaveAttribute("data-layout", "folded");
-      const said = await saysAnywhere(line(page, "12125550142"));
-      expect(said).toMatch(/cancelled/i);
-      expect(said).toContain(dayOnScreen(18));
-    },
-  );
+  /* From about 1262 to 1901px wide the list folds the licence under the pages
+     meter. It printed only the licence's first words there, so that a licence
+     was Cancelled (for one the plan includes) and the day it ends were nowhere
+     on the line nor in its tooltip. Now the line says both, first and in
+     colour, and the tooltip has the whole sentence. */
+  test("a licence that is cancelled says so, and when it ends - on a laptop, on the line or in its tooltip", async ({ page, office }) => {
+    await openFaxLines(page, office, { faxLines: paid });
+    await loaded(page);
+    await expect(panel(page)).toHaveAttribute("data-layout", "folded");
+    const said = await saysAnywhere(line(page, "12125550142"));
+    expect(said).toMatch(/cancelled/i);
+    expect(said).toMatch(dayOnScreen(18));
+  });
+
+  test("on a laptop a cancelled licence is on the line itself, in sight and coloured - it is not left to a tooltip", async ({ page, office }) => {
+    await openFaxLines(page, office, { faxLines: paid });
+    await loaded(page);
+    await expect(panel(page)).toHaveAttribute("data-layout", "folded");
+    const ending = line(page, "12125550142");
+    await expect(ending).toContainText(/cancelled, ends/i);
+    await expect(ending).toContainText(dayOnScreen(18));
+    /* Marked as ending, and none of its words cut off by the cell. */
+    const alert = ending.locator('[data-licence-alert="ending"]');
+    await expect(alert).toBeVisible();
+    expect(await alert.evaluate((el) => { const words = el.querySelector("span span") ?? el; return words.scrollWidth <= words.clientWidth + 1; })).toBe(true);
+    /* A licence that is simply running carries no such mark. */
+    await expect(line(page, "12125550141").locator("[data-licence-alert]")).toHaveCount(0);
+  });
 
   test("a licence the company's plan includes says so, and is not priced as if it were charged", async ({ page, office }) => {
     await openFaxLines(page, office);
@@ -190,9 +206,16 @@ test.describe("Fax lines - what every line says", () => {
     });
   }
 
-  /* On a laptop (folded) that figure is the cell's tooltip alone, as the test
-     above reads it: with no bar to draw, the line under "Allowance could not
-     be read" is the licence. The eight columns and the card print it. */
+  /* On a laptop (folded) there is no bar to read the pages from either: the
+     line prints them under "Allowance could not be read", with what was
+     charged, and the licence under that. */
+  test("with the allowance unread the pages used and charged are printed on the line - folded, on a laptop", async ({ page, office }) => {
+    await openFaxLines(page, office, { couldNotRead: ["fax.included_pages"] });
+    await loaded(page);
+    await expect(panel(page)).toHaveAttribute("data-layout", "folded");
+    await expect(line(page, "12125550141")).toContainText("37 pages used");
+    await expect(line(page, "12125550142")).toContainText(/120 pages used · 11 charged · \$0\.66/);
+  });
 
   test("pages used of the pages included this month", async ({ page, office }) => {
     await openFaxLines(page, office);

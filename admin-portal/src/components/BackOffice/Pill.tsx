@@ -14,10 +14,11 @@ const TONE: Record<PillTone, { box: string; dot: string }> = {
   blue: { box: "bg-[#eaf2ff] text-[#1f4f9c]", dot: "bg-[#2b6fd6]" },
 };
 
-export const Pill = ({ tone, children, title }: { tone: PillTone; children: ReactNode; title?: string }) => (
+/** `dense`: no taller than a line of small text, for a pill that sits on a line under something else. */
+export const Pill = ({ tone, children, title, dense = false }: { tone: PillTone; children: ReactNode; title?: string; dense?: boolean }) => (
   <span
     title={title}
-    className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold leading-4 ${TONE[tone].box}`}
+    className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2 text-[12px] font-semibold leading-4 ${dense ? "py-0" : "py-0.5"} ${TONE[tone].box}`}
   >
     <i aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE[tone].dot}`} />
     <span className="min-w-0 truncate">{children}</span>

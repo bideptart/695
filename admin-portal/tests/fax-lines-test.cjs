@@ -53,11 +53,11 @@ console.log('  --- no allowance set ---');
 m = F.usageMeter({ used: 12, faxes: 3, charged_pages: 12, cost: 0.084 }, null);
 t('it says so in the tenant\'s words', m.text === F.NO_ALLOWANCE_TEXT && m.tone === 'none');
 t('and draws no bar', m.percent === null);
-t('what was charged is still said', m.detail === '3 faxes · 12 pages charged · $0.084');
+t('the pages used and what was charged are still said', m.detail === '12 pages used · 3 faxes · 12 pages charged · $0.084');
 t('0 included pages is no allowance', F.usageMeter({ used: 5 }, 0).tone === 'none');
 /* As the server sends it: remaining is null when no allowance is set. */
 m = F.usageMeter({ used: 40, remaining: null, faxes: 9, charged_pages: 40, cost: 0.28 }, null);
-t('no allowance and a null remaining is still "no allowance", with what was charged', m.tone === 'none' && m.percent === null && m.detail === '9 faxes · 40 pages charged · $0.28');
+t('no allowance and a null remaining is still "no allowance", with what was charged', m.tone === 'none' && m.percent === null && m.detail === '40 pages used · 9 faxes · 40 pages charged · $0.28');
 m = F.usageMeter({ used: 12, charged_pages: 12, cost: null }, null);
 t('a cost that was not sent is said to be missing', /cost not sent/.test(m.detail) && !/\$0/.test(m.detail));
 t('a line may carry its own allowance', F.usageMeter({ used: 250, included_pages: 500 }, 1000).text === '250 of 500 included pages used');
@@ -161,7 +161,7 @@ t('and is not warned about pages still to send - it sends none', m.warning === n
 m = F.usageMeter({ state: 'released', used: 900, remaining: 100 }, 1000);
 t('nor told how many are left before pages are charged', m.warning === null && m.detail === 'up to its release');
 m = F.usageMeter({ state: 'released', used: 12, charged_pages: 12, cost: 0.084 }, null);
-t('with no allowance it is labelled too', m.text === F.NO_ALLOWANCE_TEXT && m.detail === 'up to its release · 12 pages charged · $0.084');
+t('with no allowance it is labelled too', m.text === F.NO_ALLOWANCE_TEXT && m.detail === 'up to its release · 12 pages used · 12 pages charged · $0.084');
 m = F.usageMeter({ state: 'live', used: 900, remaining: 100, faxes: 3 }, 1000);
 t('a live line is not labelled, and is warned as before', m.detail === '3 faxes' && /100 pages left/.test(m.warning));
 t('a row with no state is not labelled', F.usageMeter({ used: 10, faxes: 1 }, 1000).detail === '1 fax');
@@ -199,12 +199,74 @@ t('due tonight stays due tonight', F.lineStateWords({ state: 'released', days_le
 t('days left not sent is still said', F.lineStateWords({ state: 'released' }).brief === 'Released · days left not sent');
 t('live and gone are one word either way', F.lineStateWords({ state: 'live' }).brief === 'Live' && F.lineStateWords({ state: 'gone' }).brief === 'Gone');
 t('the carrier\'s answer in a word', F.carrierWords({ listed: true, status: 'active', application: null }).brief === 'Listed' && F.carrierWords({ listed: false }).brief === 'Not listed' && F.carrierWords({ status: 'active' }).brief === 'Answered');
+let u;
 r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12 }, used: 120, remaining: 880, faxes: 20 }, 1000);
-t('under the meter of the folded table: the licence, then what else was counted', F.underTheMeter(r) === '$12.00 · Active · 20 faxes');
+u = F.underTheMeter(r);
+t('under the meter of the folded table: the licence, then what else was counted', u.licence === '$12.00 · Active' && u.rest === '20 faxes' && u.alert === null);
+t('a running licence is not coloured', u.alert === null && r.licence.tone === 'ok' && r.licence.alert === null);
 r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12, included: true }, used: null }, 1000);
-t('with usage unknown it is the licence alone', F.underTheMeter(r) === F.LICENCE_INCLUDED_TEXT);
+u = F.underTheMeter(r);
+t('with usage unknown it is the licence alone', u.licence === F.LICENCE_INCLUDED_TEXT && u.rest === null);
 r = F.faxLineRow({ uuid: 'l', state: 'released', licence: null, used: 5, remaining: 995, faxes: 1 }, 1000);
-t('a released line: none now, up to its release', F.underTheMeter(r) === 'None now · up to its release · 1 fax');
+u = F.underTheMeter(r);
+t('a released line: no licence now, up to its release', u.licence === 'No licence now' && u.rest === 'up to its release · 1 fax' && u.alert === null);
+t('a licence that could not be read is named as the licence on that line', F.underTheMeter(F.faxLineRow({ uuid: 'l', state: 'live', licence: null, unread: ['licence'], used: 1 }, 1000)).licence === 'Licence could not be read');
+
+console.log('  --- a cancelled or ending licence is not missed on a laptop ---');
+/* The defect: the folded line printed only the licence's first words - "Included with the plan — no charge",
+   "$7.25 · Cancelled" - so that it was cancelled (for an included one) and the day it ends were nowhere on the
+   line and not in its tooltip. The eight columns and the card said both. */
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'CANCELLED', unit_price: 7.25, ends_at: '2026-10-20', included: true }, used: 120, remaining: 0, faxes: 22, charged_pages: 11, cost: 0.66 }, 120);
+u = F.underTheMeter(r);
+t('an included licence that is cancelled says so on the line, and when it ends', u.licence === 'Cancelled, ends 20 Oct 2026 · included');
+t('the alert comes first, so it is what stays if the line is cut', /^Cancelled, ends 20 Oct 2026/.test(u.licence));
+t('it is coloured as ending', u.alert === 'ending' && r.licence.tone === 'ending' && r.licence.alert === 'Cancelled, ends 20 Oct 2026');
+t('the tooltip has the whole of it', u.title === 'Licence: Included with the plan — no charge — Cancelled · ends on 20 Oct 2026 · list price $7.25, not charged');
+t('and what was charged is on the first line', r.usage.line === '120 of 120 pages · 11 charged · $0.66');
+t('the eight columns and the card still say it in full', r.licence.words === F.LICENCE_INCLUDED_TEXT && /Cancelled/.test(r.licence.detail) && /ends on 20 Oct 2026/.test(r.licence.detail));
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'CANCELLED', unit_price: 7.25, ends_at: '2026-10-20', included: false }, used: 5, remaining: 115 }, 120);
+u = F.underTheMeter(r);
+t('a paid one that is cancelled: when it ends, then its price', u.licence === 'Cancelled, ends 20 Oct 2026 · $7.25' && u.alert === 'ending');
+t('and its tooltip', u.title === 'Licence: $7.25 · Cancelled — ends on 20 Oct 2026');
+l = F.licenceWords({ status: 'CANCELLED', unit_price: 7.25, ends_at: null }, 'live');
+t('cancelled with no end date sent says that', l.alert === 'Cancelled, end date not sent' && l.brief === 'Cancelled, end date not sent · $7.25' && l.tone === 'ending');
+l = F.licenceWords({ status: 'ACTIVE', unit_price: 7.25, ends_at: '2026-10-20' }, 'live');
+t('an active one with a day it ends on is ending too', l.alert === 'Ends 20 Oct 2026' && l.tone === 'ending' && l.brief === 'Ends 20 Oct 2026 · $7.25');
+l = F.licenceWords({ status: 'ENDED', unit_price: 7.25, ends_at: '2026-08-31' }, 'live');
+t('one that has ended is ended, not ending', l.alert === 'Ended 31 Aug 2026' && l.tone === 'ended' && l.brief === 'Ended 31 Aug 2026 · $7.25');
+t('with no date', F.licenceWords({ status: 'ENDED', unit_price: 7.25 }, 'live').alert === 'Ended');
+l = F.licenceWords({ status: 'CANCELLED', unit_price: null, ends_at: '2026-10-20' }, 'live');
+t('a price that is not set is said on that line too', l.brief === 'Cancelled, ends 20 Oct 2026 · price not set');
+t('no licence, none now and unread carry no alert', [F.licenceWords(null, 'live'), F.licenceWords(null, 'gone'), F.licenceWords(null, 'live', true)].every((x) => x.alert === null));
+{
+  const meter = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/UsageMeter.tsx'), 'utf8');
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/FaxLinesPanel.tsx'), 'utf8');
+  t('the folded line draws the alert as a coloured pill', /under\.alert \? \(/.test(meter) && /<Pill tone=\{ALERT_TONE\[under\.alert\]\}/.test(meter) && /ending: "amber", ended: "red"/.test(meter));
+  t('and puts the whole licence in the tooltip', /under\?\.title/.test(meter));
+  t('the eight columns and the card colour it too', (panel.match(/LICENCE_ALERT_TONE\[/g) || []).length >= 3);
+}
+
+console.log('  --- a line with no bar prints its pages ---');
+/* With the allowance not set, or not read, there is no meter to read the pages from: on a laptop they were in the tooltip only. */
+m = F.usageMeter({ state: 'live', used: 37, remaining: null, faxes: 9, charged_pages: 0, cost: 0 }, { includedPages: null, includedUnread: true });
+t('allowance unread: the pages used are printed', m.figures === '37 pages used' && m.line === 'Allowance could not be read');
+m = F.usageMeter({ state: 'live', used: 37, remaining: null, faxes: 9, charged_pages: 11, cost: 0.66 }, { includedPages: null, includedUnread: true });
+t('with what was charged and its cost', m.figures === '37 pages used · 11 charged · $0.66');
+m = F.usageMeter({ state: 'live', used: 40, remaining: null, faxes: 9, charged_pages: 40, cost: 0.28 }, null);
+t('no allowance set: the same', m.figures === '40 pages used · 40 charged · $0.28' && m.line === F.NO_ALLOWANCE_TEXT);
+m = F.usageMeter({ state: 'live', used: 40, remaining: null, charged_pages: 40, cost: null }, null);
+t('a cost the server did not send is said to be missing, not left off', m.figures === '40 pages used · 40 charged · cost not sent');
+m = F.usageMeter({ state: 'live', used: 1, remaining: null, charged_pages: 0 }, null);
+t('one page is one page', m.figures === '1 page used');
+m = F.usageMeter({ used: null }, null);
+t('usage that is not known prints no figure', m.figures === null && m.line === 'Pages could not be asked' && m.text === 'Could not be asked');
+t('in the folded cell it is named as the pages - the licence may be unread there too', F.usageMeter({ used: null, unread: ['usage'] }, 1000).line === 'Pages could not be read');
+m = F.usageMeter({ used: 37, remaining: 83, faxes: 9, charged_pages: 0, cost: 0 }, 120);
+t('with a bar the first line is the usual one and nothing more is printed', m.figures === null && m.line === '37 of 120 included pages used' && m.line === m.text);
+m = F.usageMeter({ used: 120, remaining: 0, faxes: 22, charged_pages: 11, cost: 0.66 }, 120);
+t('with a bar and pages charged beyond it, the first line says what was charged', m.line === '120 of 120 pages · 11 charged · $0.66' && m.text === '120 of 120 included pages used');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12 }, used: 37, remaining: null, faxes: 9, charged_pages: 0 }, { includedPages: null, includedUnread: true });
+t('and under it the licence stands alone, not cut by figures', F.underTheMeter(r).rest === null && F.underTheMeter(r).licence === '$12.00 · Active');
 
 console.log('  --- one row, and the list ---');
 const ANSWER = { success: true, data: { message: 'Success', result: {

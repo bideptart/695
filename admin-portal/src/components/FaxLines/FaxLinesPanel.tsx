@@ -185,6 +185,25 @@ const StateCell = ({ row }: { row: FaxLineRow }) => (
   </span>
 );
 
+const LICENCE_ALERT_TONE: Partial<Record<FaxLineRow["licence"]["tone"], PillTone>> = { ending: "amber", ended: "red" };
+
+/* The licence in a column of its own. One that is cancelled, ending or ended
+   says so in colour under what it is: it is the thing an operator must not miss. */
+const LicenceCell = ({ row }: { row: FaxLineRow }) => {
+  const { licence } = row;
+  const tone = licence.alert ? LICENCE_ALERT_TONE[licence.tone] : undefined;
+  const title = [licence.words, licence.detail].filter(Boolean).join(" — ");
+  if (!tone || !licence.alert) return <TwoLines main={licence.words} sub={licence.detail} title={title} />;
+  return (
+    <span className="block min-w-0" title={title} data-licence-alert={licence.tone}>
+      <span className="block truncate leading-5 text-secondary">{licence.words}</span>
+      <Pill tone={tone} dense>
+        {licence.alert}
+      </Pill>
+    </span>
+  );
+};
+
 type FaxColumn = Column<FaxLineRow, CarrierState | undefined>;
 
 const numberCell = (row: FaxLineRow) => <span className="tabular-nums">{row.number}</span>;
@@ -196,14 +215,7 @@ const fullColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin)
   { key: "company", header: "Company", width: 200, cell: (row) => <CompanyName row={row} onCompany={onCompany} /> },
   { key: "person", header: "Belongs to", width: 150, cell: personCell },
   { key: "added", header: "Added", width: 100, cell: (row) => <OneLine>{row.addedOn}</OneLine> },
-  {
-    key: "licence",
-    header: "Licence",
-    width: 250,
-    cell: (row) => (
-      <TwoLines main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
-    ),
-  },
+  { key: "licence", header: "Licence", width: 250, cell: (row) => <LicenceCell row={row} /> },
   { key: "usage", header: "Pages this month", width: 260, cell: (row) => <UsageMeter usage={row.usage} /> },
   { key: "state", header: "State", width: 235, cell: (row) => <StateCell row={row} /> },
   { key: "carrier", header: "The carrier says", width: 235, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
@@ -224,7 +236,7 @@ const foldedColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPi
   {
     key: "company",
     header: "Company · belongs to",
-    width: 180,
+    width: 170,
     cell: (row) => (
       <span className="block min-w-0">
         <CompanyName row={row} onCompany={onCompany} />
@@ -235,15 +247,15 @@ const foldedColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPi
     ),
   },
   /* On a company's own page there is no company to name: the cell is whose line it is. */
-  { key: "person", header: "Belongs to", width: 180, cell: personCell },
+  { key: "person", header: "Belongs to", width: 170, cell: personCell },
   {
     key: "usage",
     header: "Pages this month · licence",
-    width: 250,
+    width: 290,
     cell: (row) => <UsageMeter usage={row.usage} under={underTheMeter(row)} />,
   },
-  { key: "state", header: "State", width: 200, cell: (row) => <StateCell row={row} /> },
-  { key: "carrier", header: "The carrier says", width: 170, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
+  { key: "state", header: "State", width: 180, cell: (row) => <StateCell row={row} /> },
+  { key: "carrier", header: "The carrier says", width: 160, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
 ];
 
 /* A card for one line: everything about it, each sentence whole. */
@@ -276,10 +288,17 @@ const FaxLineCard = memo(
         {row.assigned ? `Belongs to ${row.person}` : "Belongs to nobody"} &middot; added {row.addedOn}
       </div>
       <UsageMeter usage={row.usage} wrap />
-      <div className="break-words text-[12px] leading-4 text-grey-800">
+      <div className="break-words text-[12px] leading-4 text-grey-800" data-licence-alert={row.licence.alert ? row.licence.tone : undefined}>
         <span className="text-grey-700">Licence: </span>
         {row.licence.words}
         {row.licence.detail ? <span className="text-grey-700"> &middot; {row.licence.detail}</span> : null}
+        {row.licence.alert && LICENCE_ALERT_TONE[row.licence.tone] ? (
+          <span className="mt-1 block">
+            <Pill tone={LICENCE_ALERT_TONE[row.licence.tone] ?? "amber"} dense>
+              {row.licence.alert}
+            </Pill>
+          </span>
+        ) : null}
       </div>
       <CarrierCell row={row} state={state} onAsk={onAsk} card />
     </article>
