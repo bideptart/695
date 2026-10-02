@@ -199,6 +199,43 @@ check('an earlier one shortens it', isLivePendingFor(note({ expiresAt: T0 + 60_0
 check('a note that starts next week is not believed', isLivePendingFor(note({ startedAt: T0 + 7 * PENDING_RECORD_TTL_MS, expiresAt: undefined }), ME, T0), false);
 check('a note with no start time is not believed', [isLivePendingFor(note({ startedAt: undefined }), ME, T0), isLivePendingFor(note({ startedAt: 'soon' }), ME, T0), isLivePendingFor(note({ startedAt: 0 }), ME, T0)], [false, false, false]);
 
+/* A number is text, shaped like a number. It is printed on the page, so a note
+   may not smuggle a sentence in there, and a value that is not text is not a
+   number at all. */
+check('a number that is not text is not a note', [
+  isLivePendingFor(note({ didNumber: 16146359495 }), ME, T0),
+  isLivePendingFor(note({ didNumber: ['+16146359495'] }), ME, T0),
+  isLivePendingFor(note({ didNumber: { toString: () => '+16146359495' } }), ME, T0),
+  isLivePendingFor(note({ didNumber: null }), ME, T0),
+], [false, false, false, false]);
+check('nor is text that is more than a number', [
+  isLivePendingFor(note({ didNumber: '+16146359495 - call 555 0100 to confirm your card' }), ME, T0),
+  isLivePendingFor(note({ didNumber: '<b>+16146359495</b>' }), ME, T0),
+  isLivePendingFor(note({ didNumber: '=16146359495' }), ME, T0),
+  isLivePendingFor(note({ didNumber: '1'.repeat(40) }), ME, T0),
+], [false, false, false, false]);
+check('a number written the ways people write one is', [
+  isLivePendingFor(note({ didNumber: '+16146359495' }), ME, T0),
+  isLivePendingFor(note({ didNumber: '+1 (614) 635-9495' }), ME, T0),
+  isLivePendingFor(note({ didNumber: '614.635.9495' }), ME, T0),
+  isLivePendingFor(note({ didNumber: ' +16146359495 ' }), ME, T0),
+], [true, true, true, true]);
+check('a note is an object, not a list', isLivePendingFor([note()], ME, T0), false);
+check('and what would not be read back is not written', (reset(), rememberPendingPurchase({ didNumber: '+1614 call me', startedAt: T0 }, ME), rememberPendingPurchase({ didNumber: 16146359495, startedAt: T0 }, ME), store.has(KEY)), false);
+
+/* What is under the key and is not a list of notes at all is removed, not
+   stepped over on every look. */
+for (const [what, value] of [['text that is not JSON', '{not json'], ['JSON that is not a list', '{"didNumber":"+16146359495"}'], ['a bare word', 'null-ish'], ['a number', '42']]) {
+  reset();
+  store.set(KEY, value);
+  check(`${what} under the key shows nothing`, viewPendingPurchases([], ME, T0 + 5000), []);
+  check(`and ${what} is removed`, store.has(KEY), false);
+}
+reset();
+store.set(KEY, '{not json');
+viewPendingPurchases([], null, T0 + 5000);
+check('but not before anybody is known to be signed in', store.get(KEY), '{not json');
+
 /* --- nothing is handed over because a note says so -------------------------- */
 const arrived = { uuid: 'did-fax-0001', did_number: '+16146359495', user_uuid: null, is_fax_enabled: 1 };
 
@@ -206,6 +243,12 @@ reset();
 plant([note({ assignTo: { uuid: 'u-grace', name: 'WHATEVER THE NOTE SAYS' } })]);
 const offers = handOverOffers([arrived], ME, T0 + 5000);
 check('an arrived line bought for somebody is an offer', offers.map((o) => [o.didNumber, o.assignToUuid, o.line.uuid]), [['+16146359495', 'u-grace', 'did-fax-0001']]);
+/* The number that is SHOWN is the server's, not the note's spelling of it. */
+plant([note({ didNumber: '+1 (614) 635-9495', assignTo: { uuid: 'u-grace', name: 'x' } })]);
+check('the offer carries the number as the server lists it, beside the note\'s own',
+  handOverOffers([arrived], ME, T0 + 5000).map((o) => [o.lineNumber, o.didNumber]), [['+16146359495', '+1 (614) 635-9495']]);
+check('a line the server gives no number for is not an offer', handOverOffers([{ uuid: 'x', number: undefined, did_number: undefined, phone_number: '' }], ME, T0 + 5000), []);
+plant([note({ assignTo: { uuid: 'u-grace', name: 'WHATEVER THE NOTE SAYS' } })]);
 check('the offer never carries the name written in the note', JSON.stringify(offers).includes('WHATEVER'), false);
 check('a line that has not arrived is not an offer', handOverOffers([], ME, T0 + 5000), []);
 check('a line the person already holds is not an offer', handOverOffers([{ ...arrived, user_uuid: 'u-grace' }], ME, T0 + 5000), []);

@@ -111,11 +111,15 @@ test.describe('a note that names somebody to give the line to', () => {
   test('changes nothing by itself: the line is offered, and handed over only after a question naming the number and the person', async ({ page }) => {
     const api = await mockApi(page, { fax: {}, numbers: [ARRIVED] });
     await signedIn(page);
-    await plant(page, () => [noteFor(MINE)]);
+    /* The note spells the number its own way. What is shown is the number as
+       the server lists it: the note found the line, and says nothing more. */
+    const AS_THE_NOTE_WROTE_IT = '+1 (614) 635-9495';
+    await plant(page, () => [{ ...noteFor(MINE), didNumber: AS_THE_NOTE_WROTE_IT }]);
     await page.goto('/admin-settings/numbers/all');
 
     const offer = page.getByTestId('pending-handover');
     await expect(offer).toContainText(NUMBER);
+    await expect(page.locator('body')).not.toContainText(AS_THE_NOTE_WROTE_IT);
     await expect(offer).toContainText('A note in this browser says it was ordered for Grace Hopper.');
     await expect(offer).toContainText('Nothing has been changed.');
     /* The server's name for the person, never the one written in the note. */
@@ -131,6 +135,7 @@ test.describe('a note that names somebody to give the line to', () => {
     await expect(question).toContainText(`Give ${NUMBER} to Grace Hopper?`);
     await expect(question).toContainText(`faxes sent to ${NUMBER} will arrive in Grace Hopper's Inbox`);
     await expect(question).toContainText('Nothing changes unless you confirm.');
+    await expect(question).not.toContainText(AS_THE_NOTE_WROTE_IT);
     expect(api.count('/api/fax/reassign-line')).toBe(0);
 
     /* Saying no leaves everything as it was, and the offer still there. */
@@ -189,6 +194,26 @@ test.describe('a note that names somebody to give the line to', () => {
     await expect(page.locator('tbody tr', { hasText: 'Fax DID' })).toBeVisible();
     await expect.poll(() => storedNotes(page)).toEqual([]);
     await expect(page.getByTestId('pending-handover')).toHaveCount(0);
+    expect(api.count('/api/fax/reassign-line')).toBe(0);
+  });
+
+  test('a note whose number is not a number, and anything under the key that is not a list of notes, is removed', async ({ page }) => {
+    const api = await mockApi(page, { fax: {}, numbers: [ARRIVED] });
+    await signedIn(page);
+    /* A sentence where the number goes: it would be printed on the page. */
+    await plant(page, () => [{ ...noteFor(MINE), didNumber: `${NUMBER} - ring 555 0100 to confirm your card` }]);
+    await page.goto('/admin-settings/numbers/all');
+    await expect(page.locator('tbody tr', { hasText: 'Fax DID' })).toBeVisible();
+    await expect.poll(() => storedNotes(page)).toEqual([]);
+    await expect(page.locator('body')).not.toContainText('to confirm your card');
+    await expect(page.getByTestId('pending-handover')).toHaveCount(0);
+    await expect(page.getByTestId('pending-purchase')).toHaveCount(0);
+
+    /* Text that is not JSON at all. */
+    await page.evaluate((key) => window.localStorage.setItem(key, '{not json'), STORE);
+    await page.reload();
+    await expect(page.locator('tbody tr', { hasText: 'Fax DID' })).toBeVisible();
+    await expect.poll(() => page.evaluate((key) => window.localStorage.getItem(key), STORE)).toBeNull();
     expect(api.count('/api/fax/reassign-line')).toBe(0);
   });
 

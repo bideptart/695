@@ -164,7 +164,7 @@ const ProvisioningPanel = () => {
     mutationFn: (offer: HandOverOffer) =>
       faxReassignLine({ uuid: String(offer.line.uuid), assign_to_user_uuid: offer.assignToUuid }),
     onSuccess: (_answer, offer) => {
-      handleAlert({ text: `${offer.didNumber} now belongs to ${nameOf(offer.assignToUuid)}.`, type: 'success' });
+      handleAlert({ text: `${offer.lineNumber} now belongs to ${nameOf(offer.assignToUuid)}.`, type: 'success' });
       dismissOffer(offer);
       setAsking(null);
       invalidateNumberLists(queryClient);
@@ -179,7 +179,7 @@ const ProvisioningPanel = () => {
   if (!rows.length && !shownOffers.length) return null;
 
   const question = asking
-    ? handOverQuestion(asking.didNumber, nameOf(asking.assignToUuid), holderName(asking.line) || null)
+    ? handOverQuestion(asking.lineNumber, nameOf(asking.assignToUuid), holderName(asking.line) || null)
     : null;
 
   return (
@@ -194,7 +194,8 @@ const ProvisioningPanel = () => {
             className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2.5"
           >
             <span className="flex shrink-0 items-center gap-2">
-              <span className="text-sm font-semibold text-gray-900">{offer.didNumber}</span>
+              {/* The number as the server lists it, not as the note wrote it. */}
+              <span className="text-sm font-semibold text-gray-900">{offer.lineNumber}</span>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
                 Fax · Arrived
               </span>
@@ -220,7 +221,7 @@ const ProvisioningPanel = () => {
                 type="button"
                 onClick={() => dismissOffer(offer)}
                 className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                aria-label={`Dismiss ${offer.didNumber}`}
+                aria-label={`Dismiss ${offer.lineNumber}`}
                 title="Dismiss: leave the line as it is"
               >
                 <X className="h-4 w-4" />

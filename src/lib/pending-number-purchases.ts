@@ -126,12 +126,23 @@ export const pendingOwnerOf = (user: unknown): PendingOwner | null => {
 /* Every read and write is guarded. Storage throws outright in some privacy
    modes, and a checkout that explodes because it could not write a progress
    note would be a worse bug than the one this fixes. */
-const readStored = (): unknown[] => {
+/* What is under the key: the list, or `null` when what is there is not a list
+   of notes at all - text that is not JSON, or JSON that is not an array. That
+   is told apart from "nothing there" so that it can be removed rather than
+   stepped over every time the page looks. */
+const readStored = (): unknown[] | null => {
+  let raw: string | null = null;
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    raw = window.localStorage.getItem(STORAGE_KEY);
   } catch {
     return [];
+  }
+  if (raw === null || raw === '') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
   }
 };
 
@@ -144,11 +155,17 @@ const writeRaw = (rows: PendingPurchase[]): void => {
   }
 };
 
+/* What a number in a note may look like: text, and nothing in it but what a
+   phone number is written with. The number is printed on the page ("quote
+   +1614… to support"), so a note may not smuggle a sentence in there, and a
+   value that is not text at all - an object, an array - is not a number. */
+const NUMBER_SHAPE = /^[+\d][\d\s().-]{2,31}$/;
+
 /** Rules 1 and 2 above, for one stored value. */
 export const isLivePendingFor = (record: unknown, owner: PendingOwner | null, now: number = Date.now()): boolean => {
-  if (!owner || !record || typeof record !== 'object') return false;
+  if (!owner || !record || typeof record !== 'object' || Array.isArray(record)) return false;
   const row = record as PendingPurchase;
-  if (!digitsOf(row.didNumber)) return false;
+  if (typeof row.didNumber !== 'string' || !NUMBER_SHAPE.test(row.didNumber.trim()) || !digitsOf(row.didNumber)) return false;
   if (clean(row.owner?.userUuid) !== owner.userUuid || clean(row.owner?.companyUuid) !== owner.companyUuid) return false;
   const startedAt = Number(row.startedAt);
   if (!Number.isFinite(startedAt) || startedAt <= 0 || startedAt > now + CLOCK_SKEW_MS) return false;
@@ -164,6 +181,11 @@ export const isLivePendingFor = (record: unknown, owner: PendingOwner | null, no
 const readRaw = (owner: PendingOwner | null, now: number = Date.now()): PendingPurchase[] => {
   if (!owner) return [];
   const stored = readStored();
+  if (stored === null) {
+    /* Not a list of notes: removed, not left for the next look. */
+    writeRaw([]);
+    return [];
+  }
   const mine = stored.filter((record) => isLivePendingFor(record, owner, now)) as PendingPurchase[];
   if (mine.length !== stored.length) writeRaw(mine);
   return mine;
@@ -191,6 +213,8 @@ export const rememberPendingPurchase = (
 ): void => {
   const wanted = digitsOf(purchase.didNumber);
   if (!wanted || !owner) return;
+  /* What would not be read back is not written. */
+  if (typeof purchase.didNumber !== 'string' || !NUMBER_SHAPE.test(purchase.didNumber.trim())) return;
 
   const rows = readRaw(owner, now);
   const existing = rows.find((p) => digitsOf(p.didNumber) === wanted);
@@ -267,7 +291,10 @@ export const viewPendingPurchases = (
 
 /** An arrived line that its note says was bought for somebody else. */
 export interface HandOverOffer {
+  /** The number as the NOTE wrote it. Used to find the note again, and for nothing shown. */
   didNumber: string;
+  /** The number as the SERVER lists it. This is the one that is shown. */
+  lineNumber: string;
   /** The id of the person the note names. The page asks the server who this is. */
   assignToUuid: string;
   /** The row the server lists for the number, as it sent it. */
@@ -279,8 +306,12 @@ export interface HandOverOffer {
  *
  * An OFFER, and nothing more: it is what the page may ask about. It does not
  * carry the name written in the note - a note can say anything - and nothing
- * in this file calls the server. A line that already belongs to the person
- * named is not an offer; there is nothing left to do for it.
+ * in this file calls the server. The number the page shows is the server's
+ * own (`lineNumber`, the row's `did_number`), not the note's spelling of it:
+ * the two match digit for digit or there would be no offer, but only one of
+ * them was written by something the server vouches for. A line that already
+ * belongs to the person named is not an offer; there is nothing left to do
+ * for it.
  */
 export const handOverOffers = (
   liveNumbers: unknown[],
@@ -298,7 +329,9 @@ export const handOverOffers = (
     const line = live.get(digitsOf(record.didNumber));
     if (!assignToUuid || !line) continue;
     if (clean(line?.user_uuid) === assignToUuid) continue;
-    offers.push({ didNumber: record.didNumber, assignToUuid, line });
+    const lineNumber = clean(line?.did_number ?? line?.number ?? line?.phone_number);
+    if (!lineNumber) continue;
+    offers.push({ didNumber: record.didNumber, lineNumber, assignToUuid, line });
   }
   return offers;
 };
