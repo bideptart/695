@@ -268,6 +268,11 @@ export const planValidationSchema = () =>
 
     /* ---- Plan includes ------------------------------------------------- */
     credits: nonNegativeNumber("Free credit").notRequired(),
+    /* What the plan includes each month. Optional: an empty box is "not set"
+       and is sent as null, never as 0. */
+    free_calls: nonNegativeWholeNumber("Calling minutes included").notRequired(),
+    free_sms: nonNegativeWholeNumber("Texts included").notRequired(),
+    free_outbound_mms: nonNegativeWholeNumber("MMS included").notRequired(),
     ai_message_free_reply: sixDigitWholeNumber("AI chatbot free conversations").when("$hasAiChatAccess", {
       is: true,
       then: (schema) => schema.test("required", "AI chatbot free conversations are required when AI chat is on", (value) => !isBlank(value)),
@@ -291,12 +296,12 @@ export const planValidationSchema = () =>
 export const PLAN_SECTIONS: { id: string; title: string; fields: string[] }[] = [
   { id: "product", title: "Product and tier", fields: ["product_line", "tier", "tier_rank", "billing_model", "min_seats", "pool_size"] },
   { id: "basics", title: "Basics", fields: ["plan_name", "description", "is_active", "is_trial", "trial_period", "trial_requires_card"] },
-  { id: "pricing-page", title: "Pricing page", fields: ["show_on_pricing", "is_popular", "sort_order", "pricing_bullets"] },
+  { id: "pricing-page", title: "Pricing page", fields: ["show_on_pricing", "is_popular", "sales_led", "sort_order", "pricing_bullets"] },
   { id: "plan-cost", title: "Plan cost", fields: ["monthly_cost", "yearly_cost"] },
   { id: "seats", title: "Seats and numbers", fields: ["licenses", "unlimited_licenses", "did_count", "did_countries", "did_number_type"] },
   { id: "storage", title: "Storage", fields: ["free_storage", "per_gb_price"] },
   { id: "rates", title: "Rate cards", fields: ["outbound_rate_card", "sms_rate_card_uuid", "mms_rate_card_uuid", "fax_rate_card_uuid", "tollfree_rates", "ai_message_rate", "ai_call_rate"] },
-  { id: "includes", title: "Plan includes", fields: ["credits", "ai_message_free_reply", "ai_call_free_minutes"] },
+  { id: "includes", title: "Plan includes", fields: ["credits", "free_calls", "free_sms", "free_outbound_mms", "ai_message_free_reply", "ai_call_free_minutes"] },
   { id: "countries", title: "Countries", fields: ["call_countries", "country_sms", "fax_countries"] },
 ];
 

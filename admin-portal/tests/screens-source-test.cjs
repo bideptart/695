@@ -64,6 +64,47 @@ console.log('  --- a company\'s plan change ---');
   t('and shows what the server refused beside the plan', /planRefusals\.map/.test(many) && /refusalOf\(e\)\.message/.test(many));
 }
 
+console.log('  --- the plan form: what a plan includes, and sold by sales only ---');
+{
+  const form = code('components/Plans/AddPlanDrawer.tsx');
+  for (const field of ['free_calls', 'free_sms', 'free_outbound_mms']) {
+    t(`${field} is sent, through allowanceForPayload (an empty box is null, not 0)`, new RegExp(`${field}:\\s*allowanceForPayload\\(getValues\\("${field}"\\)\\)`).test(form));
+  }
+  t('each has a box, read from the plan as it is stored', /PLAN_ALLOWANCES\.map\(/.test(form) && /setValue\(allowance\.field, allowanceText\(initialData\?\.\[allowance\.field\]\)\)/.test(form));
+  t('the boxes say "not set", they are not filled with 0', /placeholder="not set"/.test(form));
+  t('sold by sales only is sent, and read back', /sales_led:\s*getValues\("sales_led"\) \? 1 : 0/.test(form) && /setValue\("sales_led", salesLedFromRow\(initialData\)\)/.test(form));
+}
+
+console.log('  --- the Plans list ---');
+{
+  const list = code('components/Plans/index.tsx');
+  t('every plan is read once, and the filters work on what was read', /useAllPlans\(\)/.test(list) && /matchesFilters\(plan, filters\)/.test(list) && !/CommonTable/.test(list));
+  t('activate and deactivate open a notice first', /setStatusChange\(\{ plan, to: "A" \}\)/.test(list) && /setStatusChange\(\{ plan, to: "D" \}\)/.test(list) && /statusChangeNotice\(statusChange\.plan, statusChange\.to\)/.test(list));
+  t('and the status is only changed from that notice', (list.match(/statusMutation\.mutate\(/g) || []).length === 1 && /onSubmit=\{\(\) => statusChange && statusMutation\.mutate\(/.test(list));
+  t('a plan with companies on it cannot be deleted from the notice', /hideSubmit=\{!removal\?\.allowed\}/.test(list) && /deleteNotice\(deleting\)/.test(list));
+  t('the columns only a newer server can fill are left out when no row carries them', /showCompanies \? /.test(list) && /showAddons \? /.test(list));
+  t('loading, empty, refused and failed are drawn by the shared states', /listStateFor\(/.test(list));
+  t('the list scrolls inside its own box', /overflow-auto/.test(list) && /@container/.test(list));
+  t('there is a Pricing page view', /<PricingPageView /.test(list) && exists('components/Plans/PricingPageView.tsx'));
+  const pricing = code('components/Plans/PricingPageView.tsx');
+  t('which lays the plans out with the shared order, and lists the rest underneath', /pricingPageLayout\(plans\)/.test(pricing) && /Not on the page/.test(pricing) && /line\.publicNote/.test(pricing));
+  t('and says when "shown" was worked out here', /PRICING_DERIVED_NOTE/.test(pricing));
+}
+
+console.log('  --- the Add-ons list and the named figures ---');
+{
+  const list = code('components/AddOns/index.tsx');
+  t('the "does nothing" warning is the module\'s, shown where it gives one', /effectOf\(row\)/.test(list) && /addon\.effect\.warning \?/.test(list));
+  t('on how many plans, counted against the whole plan list', /planCountsOf\(row, planUuids\)/.test(list));
+  t('activate and deactivate say first what they will do', /addonStatusNotice\(statusChange\.row, statusChange\.to\)/.test(list) && (list.match(/statusMutation\.mutate\(/g) || []).length === 1);
+  t('no Delete is offered: the server never removes an add-on', !/deleteAddon/.test(list) && !/name: "Delete"/.test(list));
+  t('loading, empty, refused and failed are drawn by the shared states', /listStateFor\(/.test(list));
+  const form = code('components/AddOns/UpsertAddOn.tsx');
+  t('the figures the platform reads have a field each', /fieldsFor\(values\.addon_key, grants\)/.test(form) && /namedFields\.map\(/.test(form));
+  t('"Not set" is a choice, and takes the key out', /Not set/.test(form) && /setGrant\(grants, field\.key, null\)/.test(form));
+  t('a figure that is switched on and not typed stops the save', /draftProblems\.length/.test(form));
+}
+
 console.log('  --- the picker ---');
 {
   const picker = code('components/PlanPicker/index.tsx');

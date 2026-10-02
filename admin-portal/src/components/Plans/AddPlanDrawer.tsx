@@ -13,10 +13,13 @@
  * marks, inline error text, and the money section, which now shows what the
  * customer will actually see.
  *
- * 2 Oct 2026 (docs/BACK-OFFICE-PLANS.md, lib/planForm): all FIVE product lines
- * are offered and a plan opens on the line it has. CX (Support) was missing,
- * the form fell back to Business phone, and the next Save wrote BUSINESS over
- * a Support plan.
+ * 2 Oct 2026 (docs/BACK-OFFICE-PLANS.md, lib/planForm):
+ *   - all FIVE product lines are offered and a plan opens on the line it has.
+ *     CX (Support) was missing, the form fell back to Business phone, and the
+ *     next Save wrote BUSINESS over a Support plan;
+ *   - calling minutes, texts and MMS a month have a field each (`free_calls`,
+ *     `free_sms`, `free_outbound_mms`) - empty is "not set" and is sent as
+ *     null, never as 0 - and so has "Sold by sales only" (`sales_led`).
  */
 import { useMemo, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -40,7 +43,8 @@ import FormTextarea from "../FormTextArea";
 import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
-import { productLineForPayload, productLineOption } from "@/lib/planForm";
+import { planState } from "@/lib/planState";
+import { allowanceForPayload, allowanceText, PLAN_ALLOWANCES, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
 
 const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
 
@@ -48,7 +52,7 @@ const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
 
 /* A deep link the admin can copy: one click copies, the toast confirms. */
 const PlanLink = ({ label, href }: { label: string; href: string }) => (
-  <div className="flex min-w-0 items-center gap-3 rounded-lg border border-hairline bg-grey-100/60 px-3 py-2">
+  <div className="flex min-w-0 items-center gap-3 rounded-lg border border-grey-300 bg-grey-100/60 px-3 py-2">
     <span className="w-24 shrink-0 text-[12px] font-medium text-grey-700">{label}</span>
     <code className="min-w-0 flex-1 truncate text-[12px] text-secondary">{href}</code>
     <button
@@ -167,8 +171,8 @@ const Switch = ({ checked, onChange, label, description, disabled = false }) => 
   <label className={`flex items-start gap-3 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
     <span className="relative mt-0.5 inline-flex shrink-0 items-center">
       <input type="checkbox" className="peer sr-only" checked={!!checked} onChange={onChange} disabled={disabled} />
-      <span className="h-5 w-9 rounded-full bg-grey-400 transition-colors duration-[var(--duration-fast)] peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/30" />
-      <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-[var(--duration-fast)] peer-checked:translate-x-4" />
+      <span className="h-5 w-9 rounded-full bg-grey-400 transition-colors duration-150 peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/30" />
+      <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
     </span>
     <span className="min-w-0">
       <span className="block text-sm font-medium text-grey-900">{label}</span>
@@ -190,10 +194,10 @@ const Checkbox = ({ label, description, ...rest }) => (
 /* One card per section. `id` matches PLAN_SECTIONS so a failed save can
    scroll straight to it. */
 const Section = ({ id, title, hint, errorCount = 0, children, actions = null }) => (
-  <section id={id} className="scroll-mt-4 rounded-xl border border-hairline bg-white shadow-[var(--shadow-card)]">
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-hairline px-5 py-3.5">
+  <section id={id} className="scroll-mt-4 rounded-xl border border-grey-300 bg-white shadow-sm">
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-grey-300 px-5 py-3.5">
       <div className="min-w-0">
-        <h3 className="text-[15px] font-semibold text-secondary">{title}</h3>
+        <h3 className="text-[15px]! font-semibold text-secondary">{title}</h3>
         {hint ? <p className="mt-0.5 text-[12px] text-grey-600">{hint}</p> : null}
       </div>
       <div className="flex items-center gap-2">
@@ -223,6 +227,8 @@ const MoneyInput = ({ unit, error, inputProps }) => (
 const AddPlanDrawer = ({ initialData = null }) => {
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
+  /* The plan as every other screen describes it: Active or Deactivated. */
+  const described = useMemo(() => (initialData?.uuid ? planState(initialData) : null), [initialData]);
 
   const [showFeatures, setShowFeatures] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -463,6 +469,12 @@ const AddPlanDrawer = ({ initialData = null }) => {
       show_on_pricing: getValues("show_on_pricing") ? 1 : 0,
       sort_order: Number(getValues("sort_order")) || 0,
       is_popular: getValues("is_popular") ? 1 : 0,
+      /* The card prints the price and offers Talk to sales in place of Buy now. */
+      sales_led: getValues("sales_led") ? 1 : 0,
+      /* What the plan includes each month. An empty box is not set: null. */
+      free_calls: allowanceForPayload(getValues("free_calls")),
+      free_sms: allowanceForPayload(getValues("free_sms")),
+      free_outbound_mms: allowanceForPayload(getValues("free_outbound_mms")),
       trial_requires_card: getValues("trial_requires_card")?.value === "N" ? "N" : "Y",
       pricing_bullets: String(getValues("pricing_bullets") || "")
         .split("\n")
@@ -605,6 +617,8 @@ const AddPlanDrawer = ({ initialData = null }) => {
     setValue("show_on_pricing", initialData?.show_on_pricing === undefined || initialData?.show_on_pricing === null ? true : Number(initialData?.show_on_pricing) === 1);
     setValue("sort_order", Number(initialData?.sort_order) || 0);
     setValue("is_popular", Number(initialData?.is_popular) === 1);
+    setValue("sales_led", salesLedFromRow(initialData));
+    for (const allowance of PLAN_ALLOWANCES) setValue(allowance.field, allowanceText(initialData?.[allowance.field]));
     setValue("trial_requires_card", TrialCardOptions.find((o) => o.value === (initialData?.trial_requires_card === "N" ? "N" : "Y")) || TrialCardOptions[0]);
     setValue("pricing_bullets", Array.isArray(initialData?.pricing_bullets) ? initialData.pricing_bullets.join("\n") : "");
 
@@ -667,12 +681,12 @@ const AddPlanDrawer = ({ initialData = null }) => {
           margin (xxl, 4rem) plus the title bar with room to spare. */}
       <form className="flex h-[calc(100vh-8rem)] flex-col" onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate>
         {/* Sub-header: what this is, and how required fields are marked. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hairline bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-grey-300 bg-white px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
             {isEditing ? (
               <>
                 <span className="truncate text-sm font-semibold text-secondary">{initialData?.plan_name}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${initialData?.status === "A" ? "bg-green/10 text-green" : "bg-grey-300 text-grey-700"}`}>{initialData?.status === "A" ? "Active" : "Inactive"}</span>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${described?.active ? "bg-green/10 text-green-900" : "bg-red/10 text-red"}`}>{described?.statusLabel}</span>
                 {initialData?.is_default ? <span className="rounded-full bg-grey-300 px-2 py-0.5 text-[11px] font-semibold text-grey-700">Default plan</span> : null}
               </>
             ) : (
@@ -685,7 +699,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
         </div>
 
         {/* Body. One column by default, two from tablet, three from desktop. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-canvas px-5 py-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-grey-100 px-5 py-4">
           {submitAttempted && totalErrors > 0 ? (
             <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red/30 bg-red/5 px-4 py-3 text-[13px] text-secondary">
               <strong className="font-semibold text-red">
@@ -693,7 +707,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
               </strong>
               <span className="text-grey-700">in</span>
               {errorSections.map((section) => (
-                <button key={section.id} type="button" className="rounded-md bg-white px-2 py-0.5 text-[12px] font-medium text-primary ring-1 ring-hairline hover:bg-primary/5" onClick={() => document.getElementById(section.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                <button key={section.id} type="button" className="rounded-md bg-white px-2 py-0.5 text-[12px] font-medium text-primary ring-1 ring-grey-300 hover:bg-primary/5" onClick={() => document.getElementById(section.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
                   {section.title} · {section.count}
                 </button>
               ))}
@@ -800,7 +814,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 <FormTextarea label={req("Description")} placeholder="One or two sentences that tell a customer who this plan is for." rows={3} maxLength={250} resize="resize-y" {...register("description")} error={errors?.description?.message} />
                 <ErrorText message={errors?.description?.message} />
               </div>
-              <div className="flex flex-col justify-center rounded-lg border border-hairline bg-grey-100/60 px-3 py-2.5">
+              <div className="flex flex-col justify-center rounded-lg border border-grey-300 bg-grey-100/60 px-3 py-2.5">
                 <Checkbox
                   label="Plan is active"
                   description={watch("is_active") === false ? "Off: hidden everywhere - pricing page, buy links and Change plan. Customers already on it keep it." : "On: sellable now. Turn off to build a plan without offering it yet, or to retire one."}
@@ -820,6 +834,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
               <div className="flex flex-col gap-3 lg:col-span-1">
                 <Checkbox label="Show on the pricing page" description="Off: the plan is only reachable by its link." {...register("show_on_pricing")} />
                 <Checkbox label={'"Most popular" badge'} description="Highlights this card. Use it on one plan." {...register("is_popular")} />
+                <Checkbox label={SALES_LED_LABEL} description={watch("sales_led") ? SALES_LED_ON : SALES_LED_OFF} {...register("sales_led")} />
                 <div className="max-w-[12rem]">
                   <TextInput {...register("sort_order")} label="Position" placeholder="0" type="number" maxLengthToValidate={3} error={errors?.sort_order?.message} />
                   <ErrorText message={errors?.sort_order?.message} />
@@ -862,7 +877,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 fields are not merely hidden - nothing is asked for and
                 nothing is sent, so an old price cannot leak onto the card. */}
             {isQuotePlan ? (
-              <div className="rounded-lg border border-hairline bg-grey-100/50 px-4 py-3.5">
+              <div className="rounded-lg border border-grey-300 bg-grey-100/50 px-4 py-3.5">
                 <p className="text-sm font-medium text-grey-900">This plan is quoted, so no price is published.</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-grey-600">
                   The card on the pricing page reads <span className="font-semibold text-secondary">Talk to sales</span> and its button opens the enquiry form. Any price this plan had is cleared when it is saved.
@@ -898,7 +913,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 <Hint>{isPoolPlan ? "What the whole pool costs each month. $0.00 makes it free." : "$0.00 makes the plan free."}</Hint>
               </div>
 
-              <div className="flex flex-col gap-3 rounded-lg border border-hairline bg-grey-100/50 p-4 lg:col-span-2">
+              <div className="flex flex-col gap-3 rounded-lg border border-grey-300 bg-grey-100/50 p-4 lg:col-span-2">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-2.5">
                     <Switch
@@ -975,7 +990,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 </div>
 
                 {/* What the customer will see, derived from the numbers above. */}
-                <div className={`grid gap-px overflow-hidden rounded-lg border border-hairline bg-hairline ${isPoolPlan ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-4"}`}>
+                <div className={`grid gap-px overflow-hidden rounded-lg border border-grey-300 bg-grey-300 ${isPoolPlan ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-4"}`}>
                   {[
                     { label: "Monthly", full: monthlyPrice, pays: monthlySave ? Number(monthlyCost?.discount_price) : monthlyPrice, months: 1 },
                     /* Quarterly, 6-month and yearly are the monthly price
@@ -1043,7 +1058,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 </div>
               </div>
               ) : (
-                <div className="rounded-lg border border-hairline bg-grey-100/50 px-4 py-3">
+                <div className="rounded-lg border border-grey-300 bg-grey-100/50 px-4 py-3">
                   <p className="text-sm font-medium text-grey-900">Seats are not counted on this plan.</p>
                   <p className="mt-1 text-[12px] leading-relaxed text-grey-600">{isPoolPlan ? "A conversation pool is bought once a month, whatever the number of users." : "A quoted plan agrees its seats with the customer."}</p>
                 </div>
@@ -1163,6 +1178,31 @@ const AddPlanDrawer = ({ initialData = null }) => {
                 <ErrorText message={errors?.credits?.message} />
                 <Hint>Calling credit added to the account each month.</Hint>
               </div>
+              {PLAN_ALLOWANCES.map((allowance) => (
+                <div key={allowance.field}>
+                  <p className="mb-1.5 text-sm font-medium text-grey-900">{allowance.label}</p>
+                  <div className={`flex overflow-hidden rounded-lg border bg-white shadow-sm transition-colors focus-within:border-primary ${errors?.[allowance.field] ? "border-red" : "border-grey-400 hover:border-primary"}`}>
+                    <TextInput
+                      mainClasses="w-full gap-0"
+                      inputClass="flex-row"
+                      extraClasses="border-0! rounded-none! shadow-none! focus:ring-0! placeholder:normal-case!"
+                      border="border-0!"
+                      radius=""
+                      shadow=""
+                      type="number"
+                      maxLengthToValidate={9}
+                      {...register(allowance.field)}
+                      placeholder="not set"
+                      aria-label={allowance.label}
+                      aria-invalid={!!errors?.[allowance.field]}
+                      onChange={(event) => handleWholeNumberChange(event, allowance.field)}
+                    />
+                    <span className="flex select-none items-center whitespace-nowrap border-l border-grey-300 bg-grey-100 px-3 text-[12px] font-medium text-grey-600">{allowance.unit}</span>
+                  </div>
+                  <ErrorText message={errors?.[allowance.field]?.message} />
+                  <Hint>{`${allowance.hint} Leave empty for not set.`}</Hint>
+                </div>
+              ))}
               {hasAiChatAccess ? (
                 <div>
                   <TextInput {...register("ai_message_free_reply")} label={req("AI chatbot conversations")} placeholder="e.g. 100" type="number" maxLengthToValidate={6} onChange={(event) => handleWholeNumberChange(event, "ai_message_free_reply")} error={errors?.ai_message_free_reply?.message} />
@@ -1224,16 +1264,16 @@ const AddPlanDrawer = ({ initialData = null }) => {
         </div>
 
         {/* Footer: sticky, and it says why a save is being refused. */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-grey-300 bg-white px-5 py-3">
           <span className="text-[12px] text-grey-600">
             {submitAttempted && totalErrors > 0 ? (
               <span className="font-medium text-red">
                 {totalErrors} {totalErrors === 1 ? "field" : "fields"} to fix before this can be saved
               </span>
             ) : isEditing ? (
-              "Changes apply to new sign-ups; existing customers keep their current terms until renewal."
+              "Changes apply to new sign-ups. A company already on the plan goes on renewing at the price it bought at."
             ) : (
-              "The plan is created inactive; activate it from the list when it is ready."
+              "A new plan is saved active, unless \"Plan is active\" is switched off above."
             )}
           </span>
           <div className="flex items-center gap-2">

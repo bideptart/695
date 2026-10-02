@@ -1,186 +1,306 @@
-//@ts-nocheck
-import { FC, useRef, useState } from "react";
+/* Add-ons.
+ *
+ * A row per add-on that says: what it costs, whether it is on sale and why
+ * not, on how many plans it is included, sold at a plan's own price, sold at
+ * its own price and not sold - and a warning when it CAN BE BOUGHT AND DOES
+ * NOTHING (the server says which: `does_something: false`).
+ *
+ * What the list says about an add-on is lib/addonState's, tested there. The
+ * counts of plans are counted against the whole plan list; until that has
+ * loaded the row says so rather than invent a number of plans.
+ *
+ * The server never removes an add-on: its "delete" sets the same status as
+ * Deactivate. So the list offers Deactivate and Activate, each saying first
+ * what it will do, and no Delete that would mean something it does not do.
+ *
+ * Names, keys and reasons are the server's text and are rendered as text.
+ */
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDispatch } from "react-redux";
 import { setOpenDrawer } from "@/services/redux/drawerSlice";
-import { ConfirmationAlert, FormSelect, Search } from "@/Widgets";
-import { CommonButton, CommonTable } from "@/components";
-import { Icon } from "../../assets";
-import { addonList, changeAddonStatus, deleteAddon } from "./action";
 import { showSuccessToast } from "@/Widgets/Toaster";
+import { addonStatusNotice, effectOf, isFaxAddon, planCountsOf, priceOfAddon, saleOf } from "@/lib/addonState";
+import { CANNOT_SEND_FAX_WHY, idOf } from "@/lib/planState";
 import UpsertAddOn from "./UpsertAddOn";
+import { useAllAddons } from "./useAddons";
 import { ADDON_STATUS } from "./constant";
+import { useAllPlans } from "../PlanPicker/usePlans";
+import RowMenu from "../PlanPicker/RowMenu";
+import { Badge } from "../PlanPicker/PlanBadges";
+import { changeAddonStatus, Dialog, messageOf } from "../PlanPicker/typed";
+import { listStateFor } from "../ListState";
 
-/* Row actions, as data - the same shape and reasoning as
-   Plans/index.tsx's rowActionsFor: pure, so it can be checked without a
-   browser, and Activate/Deactivate only ever shows the one action that
-   applies to the row's current status. */
-export const rowActionsFor = (addon) => [
-  { id: 1, name: "Edit", value: "edit", kind: "edit" },
-  ...(addon?.status === ADDON_STATUS.ACTIVE ? [{ id: 2, name: "Deactivate", value: "deactivate", kind: "deactivate" }] : []),
-  ...(addon?.status === ADDON_STATUS.DEACTIVE ? [{ id: 3, name: "Activate", value: "activate", kind: "activate" }] : []),
-  { id: 4, name: "Delete", value: "delete", kind: "delete" },
-];
+export const ADDON_DRAWER_WIDTH = "min(calc(100vw - 1rem), 64rem)";
 
-const ROW_ACTION_ICONS = {
-  edit: <Icon name="Pen" />,
-  deactivate: <Icon name="CloseIcon" className="w-[17px] h-2.5 text-red" />,
-  activate: <Icon name="Check" className="w-4 h-4 text-green" />,
-  delete: <Icon name="TrashBin" />,
-};
+const text = (value: unknown): string => String(value ?? "").trim();
 
-const AddOns: FC = () => {
+const AddOns = () => {
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
+  const addons = useAllAddons();
+  const plans = useAllPlans();
   const [search, setSearch] = useState("");
-  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(null);
-  const tableRef = useRef(null);
+  const [sale, setSale] = useState<"all" | "on" | "off">("all");
+  const [statusChange, setStatusChange] = useState<{ row: Record<string, unknown>; to: "A" | "D" } | null>(null);
 
-  const { mutate: mutateChangeStatus } = useMutation({
+  const statusMutation = useMutation({
     mutationFn: changeAddonStatus,
-    onSuccess: (data) => {
+    onSuccess: (answer) => {
       queryClient.invalidateQueries({ queryKey: ["addonList"] });
-      showSuccessToast(data?.data?.message || "Add-on updated successfully");
+      /* How each plan sells its add-ons has changed with it. */
+      queryClient.invalidateQueries({ queryKey: ["planList"] });
+      showSuccessToast(messageOf(answer) || "Add-on updated");
+      setStatusChange(null);
     },
   });
 
-  const { mutate: mutateDeleteAddon } = useMutation({
-    mutationFn: deleteAddon,
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["addonList"] });
-      showSuccessToast(data?.data?.message || "Add-on deactivated successfully");
-    },
-  });
+  const planUuids = useMemo(() => (plans.status === "ready" ? plans.plans.map((plan) => plan.uuid) : null), [plans.status, plans.plans]);
+  const plansWithoutFaxRates = useMemo(() => (plans.status === "ready" ? plans.plans.filter((plan) => !plan.hasFaxRates).length : null), [plans.status, plans.plans]);
 
-  const openDrawer = (initialData = null) => {
+  const listed = useMemo(() => {
+    const asked = search.trim().toLowerCase();
+    return addons.rows.filter((row) => {
+      if (asked && !text(row.name).toLowerCase().includes(asked) && !text(row.addon_key).toLowerCase().includes(asked)) return false;
+      const onSale = saleOf(row).onSale;
+      return sale === "all" || (sale === "on" ? onSale : !onSale);
+    });
+  }, [addons.rows, search, sale]);
+
+  const openForm = (row: Record<string, unknown> | null) => {
     dispatch(
       setOpenDrawer({
-        content: (
-          <UpsertAddOn
-            drawerConfig={{ title: initialData ? "Edit add-on" : "Add add-on", width: "min(calc(100vw - 1rem), 64rem)" }}
-            initialData={initialData}
-          />
-        ),
+        content: <UpsertAddOn key={idOf(row?.uuid) || "new"} drawerConfig={{ title: row ? "Edit add-on" : "Add add-on", width: ADDON_DRAWER_WIDTH }} initialData={row} />,
         header: false,
       }),
     );
   };
 
-  const optionsAssigned = (props) => {
-    const handlers = {
-      edit: () => openDrawer(props),
-      deactivate: () => mutateChangeStatus({ uuid: props?.uuid, status: ADDON_STATUS.DEACTIVE }),
-      activate: () => mutateChangeStatus({ uuid: props?.uuid, status: ADDON_STATUS.ACTIVE }),
-      delete: () => setShowDeleteConfirmation(props),
+  /* What a row says, worked out once for the card and for the table row. */
+  const describe = (row: Record<string, unknown>) => {
+    const active = text(row.status).toUpperCase() !== "D";
+    const name = text(row.name) || "Unnamed add-on";
+    return {
+      row,
+      key: idOf(row.uuid),
+      name,
+      active,
+      onSale: saleOf(row),
+      price: priceOfAddon(row),
+      counts: planCountsOf(row, planUuids),
+      effect: effectOf(row),
+      faxNote:
+        isFaxAddon(row.addon_key) && plansWithoutFaxRates
+          ? `${plansWithoutFaxRates} plan${plansWithoutFaxRates === 1 ? " has" : "s have"} no fax rate card and cannot send fax, whatever is set.`
+          : "",
+      actions: [
+        { key: "edit", name: "Edit", onSelect: () => openForm(row) },
+        active
+          ? { key: "deactivate", name: "Deactivate", danger: true, onSelect: () => setStatusChange({ row, to: "D" }) }
+          : { key: "activate", name: "Activate", onSelect: () => setStatusChange({ row, to: "A" }) },
+      ],
     };
-    return rowActionsFor(props).map(({ kind, ...option }) => ({
-      ...option,
-      icon: ROW_ACTION_ICONS[kind],
-      cb: handlers[kind],
-    }));
   };
+  const described = listed.map(describe);
+  const countingNote = planUuids === null ? (plans.status === "failed" ? "The plan list could not be read, so the plans are not counted." : "Counting the plans…") : "";
 
-  const columns = [
-    { header: "Name", accessor: "name" },
-    { header: "Key", accessor: "addon_key" },
-    {
-      header: "Price",
-      accessor: "price",
-      cell: (_, data) => (
-        <small>
-          ${Number(data?.price ?? 0).toFixed(2)}
-          {Number(data?.setup_fee) > 0 ? ` + $${Number(data.setup_fee).toFixed(2)} set-up` : ""}
-        </small>
-      ),
-    },
-    { header: "Per", accessor: "per" },
-    {
-      header: "Purchasable",
-      accessor: "purchasable",
-      cell: (_, data) => <small>{Number(data?.purchasable) === 1 ? "Yes" : "No - " + (data?.reason || "not sold here")}</small>,
-    },
-    {
-      header: "Included on",
-      accessor: "plan_overrides",
-      cell: (_, data) => {
-        const overrides = Array.isArray(data?.plan_overrides) ? data.plan_overrides : [];
-        const included = overrides.filter((o) => o?.state === "INCLUDED").length;
-        const blocked = overrides.filter((o) => o?.state === "NOT_AVAILABLE").length;
-        if (!included && !blocked) return <small className="text-grey-600">Every plan, as an add-on</small>;
-        return (
-          <small>
-            {included ? `${included} plan${included === 1 ? "" : "s"} free` : null}
-            {included && blocked ? " · " : ""}
-            {blocked ? `${blocked} plan${blocked === 1 ? "" : "s"} blocked` : null}
-          </small>
-        );
-      },
-    },
-    {
-      header: "Status",
-      accessor: "status",
-      cell: (status) => (
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${status === "A" ? "bg-green/10 text-green" : "bg-grey-300 text-grey-700"}`}>
-          <i className={`h-1.5 w-1.5 rounded-full ${status === "A" ? "bg-green" : "bg-grey-500"}`} />
-          {status === "A" ? "Active" : "Inactive"}
-        </span>
-      ),
-    },
-    {
-      header: "Action",
-      accessor: "action",
-      cell: (_, props) => (
-        <span className="flex mt-2 text-center">
-          <FormSelect
-            bgClasses="bg-none"
-            extraClasses="border-0 shadow-none"
-            btnMinWidth="min-w-1"
-            padding="p-0"
-            icon={<Icon name="MenuDots" className="rotate-90 w-4 h-4 ml-auto" />}
-            options={optionsAssigned(props)}
-            isActionDropdown={true}
-            rowData={props}
-          />
-        </span>
-      ),
-    },
-  ];
+  const notice = statusChange ? addonStatusNotice(statusChange.row, statusChange.to) : null;
+  const doesNothing = addons.rows.filter((row) => effectOf(row).warning).length;
+
+  const state = listStateFor({
+    what: "add-ons",
+    isLoading: addons.status === "loading",
+    error: addons.status === "failed" ? (addons.error ?? new Error("")) : null,
+    isEmpty: addons.status === "ready" && addons.rows.length === 0,
+    onRetry: addons.refetch,
+    empty: { title: "There are no add-ons yet.", detail: "Add the first one with Add add-on." },
+  });
 
   return (
     <>
-      <section className="min-h-full w-full bg-canvas">
-        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-6 sm:px-6">
-          <header className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 className="text-[24px] font-semibold tracking-tight text-secondary">Add-ons</h1>
-              <p className="mt-1 max-w-[70ch] text-[13px] text-grey-700">
-                What a company can buy on top of its plan. Price, unit and which plans include it free live here; the billing
-                add-ons screen and the purchase flow read it live.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Search placeholder="Search add-ons" onChange={(e) => setSearch(e.target.value)} value={search} />
-              <CommonButton submitText="Add add-on" onClick={() => openDrawer(null)} bgColor="bg-primary" textColor="text-white" />
-            </div>
-          </header>
+      <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white">
+        <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 px-4 pt-4 sm:px-5">
+          <p className="min-w-0 max-w-[75ch] flex-1 text-[13px] text-grey-700">
+            What a company can buy on top of its plan. Each add-on's price, and whether a plan includes it, sells it at its own price or does not sell it, is set here and is what every company's Add-ons page and the
+            pricing page show.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={addons.refetch}
+              disabled={addons.isFetching}
+              className="rounded-lg border border-grey-400 bg-white px-3 py-1.5 text-sm font-semibold text-grey-900 hover:border-primary hover:text-primary disabled:cursor-wait disabled:opacity-60"
+            >
+              {addons.isFetching ? "Refreshing…" : "Refresh"}
+            </button>
+            <button type="button" onClick={() => openForm(null)} className="rounded-lg border border-primary bg-primary px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary/90">
+              Add add-on
+            </button>
+          </div>
+        </header>
 
-          <CommonTable
-            {...{ queryKey: "addonList", queryFn: addonList, columns, search }}
-            ref={tableRef}
-          />
+        <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2 px-4 pt-3 sm:px-5">
+          <label className="flex min-w-[12rem] flex-[2] flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-grey-700">Find</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Add-on name or key"
+              className="w-full rounded-lg border border-grey-400 bg-white px-3 py-1.5 text-sm text-grey-900 placeholder:text-grey-600 placeholder:normal-case! focus:border-primary focus:outline-none"
+            />
+          </label>
+          <label className="flex min-w-[9rem] flex-1 flex-col gap-1 sm:flex-none">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-grey-700">On sale</span>
+            <select
+              value={sale}
+              onChange={(event) => setSale(event.target.value as "all" | "on" | "off")}
+              className="w-full rounded-lg border border-grey-400 bg-white px-2 py-1.5 text-sm text-grey-900 focus:border-primary focus:outline-none"
+            >
+              <option value="all">On sale or not</option>
+              <option value="on">On sale</option>
+              <option value="off">Not on sale</option>
+            </select>
+          </label>
+          {addons.status === "ready" ? (
+            <p className="pb-1.5 text-[13px] text-grey-800">
+              <span className="font-semibold text-secondary">{addons.rows.length}</span> add-on{addons.rows.length === 1 ? "" : "s"} · <span className="font-semibold text-secondary">{addons.rows.filter((row) => saleOf(row).onSale).length}</span> on
+              sale
+              {doesNothing ? (
+                <>
+                  {" · "}
+                  <span className="font-semibold text-red">{`${doesNothing} can be bought and ${doesNothing === 1 ? "does" : "do"} nothing`}</span>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+
+        {/* The list scrolls inside this box, never the page: a table when the
+            box is wide enough for its columns, a card per add-on when not. */}
+        <div className="@container mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
+          {state ?? (
+            <>
+              <ul className="flex flex-col divide-y divide-grey-300 @3xl:hidden" aria-label="Add-ons, in the order companies see them">
+                {described.length === 0 ? <li className="px-3 py-10 text-center text-sm text-grey-700">No add-on matches.</li> : null}
+                {described.map((addon) => (
+                  <li key={addon.key} className={`flex flex-col gap-2 px-3 py-3 ${addon.active ? "" : "bg-red/5"}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-semibold text-grey-900">{addon.name}</p>
+                        <code className="text-[12px] text-grey-700">{text(addon.row.addon_key)}</code>
+                      </div>
+                      <RowMenu label={`Actions for ${addon.name}`} actions={addon.actions} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Badge tone={addon.onSale.onSale ? "green" : addon.active ? "amber" : "red"}>{addon.onSale.label}</Badge>
+                      {addon.price.set ? <span className="text-[13px] text-grey-900">{addon.price.text}</span> : <span className="text-[13px] italic text-grey-600">{`Price ${addon.price.text}`}</span>}
+                      {addon.price.fee ? <span className="text-[12px] text-grey-700">{addon.price.fee}</span> : null}
+                    </div>
+                    {addon.onSale.why ? <p className="break-words text-[12px] text-grey-700">{addon.onSale.why}</p> : null}
+                    <p className="text-[13px] text-grey-900">
+                      <span className="text-[11px] text-grey-700">On the plans: </span>
+                      {addon.counts.text}
+                    </p>
+                    {countingNote ? <p className="text-[12px] italic text-grey-600">{countingNote}</p> : null}
+                    {addon.faxNote ? <p className="text-[12px] text-red">{addon.faxNote}</p> : null}
+                    {addon.effect.warning ? (
+                      <p role="alert" className="rounded-md border border-red/30 bg-red/5 px-2 py-1 text-[12px] text-red">
+                        <span className="font-semibold">{addon.effect.warning}.</span> {addon.effect.note}
+                      </p>
+                    ) : addon.effect.note ? (
+                      <p className="text-[12px] text-grey-700">{addon.effect.note}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              <table className="hidden w-full min-w-[46rem] border-collapse text-sm @3xl:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
+                <caption className="sr-only">Add-ons, in the order companies see them</caption>
+                <thead className="sticky top-0 z-10 bg-grey-100 text-left text-[12px] text-grey-800">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 font-semibold">Add-on</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Price</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">On sale</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">On the plans</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Position</th>
+                    <th scope="col" className="px-3 py-2 text-right font-semibold">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {described.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-10 text-center text-sm text-grey-700">
+                        No add-on matches.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {described.map((addon) => (
+                    <tr key={addon.key} className={`border-t border-grey-300 align-top ${addon.active ? "" : "bg-red/5"}`}>
+                      <th scope="row" className="w-[30%] min-w-[12rem] px-3 py-2 text-left font-normal">
+                        <span className="block break-words font-semibold text-grey-900">{addon.name}</span>
+                        <code className="text-[12px] text-grey-700">{text(addon.row.addon_key)}</code>
+                        {addon.effect.warning ? (
+                          <span role="alert" className="mt-1 block rounded-md border border-red/30 bg-red/5 px-2 py-1 text-[12px] text-red">
+                            <span className="font-semibold">{addon.effect.warning}.</span> {addon.effect.note}
+                          </span>
+                        ) : addon.effect.note ? (
+                          <span className="mt-1 block text-[12px] text-grey-700">{addon.effect.note}</span>
+                        ) : null}
+                      </th>
+                      <td className="min-w-[10rem] px-3 py-2">
+                        {addon.price.set ? <span className="text-grey-900">{addon.price.text}</span> : <span className="italic text-grey-600">{addon.price.text}</span>}
+                        {addon.price.fee ? <span className="block text-[12px] text-grey-700">{addon.price.fee}</span> : null}
+                      </td>
+                      <td className="px-3 py-2">
+                        <Badge tone={addon.onSale.onSale ? "green" : addon.active ? "amber" : "red"}>{addon.onSale.label}</Badge>
+                        {addon.onSale.why ? <span className="mt-1 block break-words text-[12px] text-grey-700">{addon.onSale.why}</span> : null}
+                      </td>
+                      <td className="px-3 py-2 text-[13px]">
+                        <span className="text-grey-900">{addon.counts.text}</span>
+                        {countingNote ? <span className="block text-[12px] italic text-grey-600">{countingNote}</span> : null}
+                        {addon.faxNote ? (
+                          <span className="mt-1 block text-[12px] text-red" title={CANNOT_SEND_FAX_WHY}>
+                            {addon.faxNote}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums text-grey-900">{text(addon.row.sort_order) === "" ? <span className="italic text-grey-600">not set</span> : text(addon.row.sort_order)}</td>
+                      <td className="px-3 py-2 text-right">
+                        <RowMenu label={`Actions for ${addon.name}`} actions={addon.actions} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+        <div className="shrink-0 px-4 pb-3 text-[12px] text-grey-700 sm:px-5">
+          {addons.status === "ready" ? <p>{`${listed.length} of ${addons.rows.length} listed, in the order companies see them.`}</p> : null}
+          {addons.status === "ready" && !addons.rows.some((row) => "does_something" in row) ? <p>Whether anything on the platform reads each add-on is not shown: this server does not say yet.</p> : null}
         </div>
       </section>
 
-      <ConfirmationAlert
-        show={!!showDeleteConfirmation}
-        onClose={() => setShowDeleteConfirmation(null)}
-        onConfirm={() => {
-          mutateDeleteAddon(showDeleteConfirmation?.uuid);
-          setShowDeleteConfirmation(null);
-        }}
-        btnText="Delete"
-        message={`Deactivate "${showDeleteConfirmation?.name}"? It stops appearing on the billing add-ons screen and cannot be bought again; companies who already hold it keep it.`}
-      />
+      <Dialog
+        show={!!notice}
+        title={notice?.title}
+        mainClass="w-full max-w-xl"
+        onClose={() => setStatusChange(null)}
+        onSubmit={() => statusChange && statusMutation.mutate({ uuid: idOf(statusChange.row.uuid), status: statusChange.to === "A" ? ADDON_STATUS.ACTIVE : ADDON_STATUS.DEACTIVE })}
+        onSubmitText={statusMutation.isPending ? "Saving…" : notice?.confirm}
+        isSubmitDisabled={statusMutation.isPending}
+      >
+        <dl className="flex flex-col gap-3">
+          {notice?.lines.map((line) => (
+            <div key={line.about}>
+              <dt className="text-[12px] font-semibold uppercase tracking-wide text-grey-700">{line.about}</dt>
+              <dd className="text-sm text-grey-900">{line.text}</dd>
+            </div>
+          ))}
+        </dl>
+      </Dialog>
     </>
   );
 };

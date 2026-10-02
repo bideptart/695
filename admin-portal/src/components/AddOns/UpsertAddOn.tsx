@@ -10,7 +10,8 @@
  *     which plans there were, which were active, on the pricing page, or able
  *     to send a fax.
  *   - Grants were one line of raw JSON. When it did not parse, Save did
- *     nothing and said nothing.
+ *     nothing and said nothing. The fax add-on's two figures could be set no
+ *     other way.
  *   - The position in the list could not be set.
  *
  * WHAT IT DOES NOW
@@ -23,8 +24,8 @@
  *     choice and - for "Add-on" - an optional own price; with a choice for a
  *     whole product line and for everything listed. A row nobody touched is
  *     sent back exactly as it was loaded (lib/addonPlanTable).
- *   - The grants are checked as they are typed, and what is wrong with them is
- *     said in words; a save that would send nothing is refused out loud
+ *   - The figures the platform reads have a field each, "not set" is a choice
+ *     of its own, and the raw JSON under Advanced says what is wrong with it
  *     (lib/addonGrants).
  *   - A plan's id is an opaque key: every per-plan setting is sent under the
  *     exact id the server gave, and when the server refuses the save its own
@@ -38,7 +39,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDispatch } from "react-redux";
 import { setCloseDrawer } from "@/services/redux/drawerSlice";
 import { showSuccessToast } from "@/Widgets/Toaster";
-import { grantsText, parseGrantsText, readGrants, type Grants } from "@/lib/addonGrants";
+import { fieldProblem, fieldsFor, fieldValue, grantsText, isSet, otherKeys, parseGrantsText, readGrants, setGrant, type Grants } from "@/lib/addonGrants";
 import {
   buildTable,
   countRows,
@@ -149,6 +150,8 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   const [grants, setGrants] = useState<Grants | null>(null);
   const [rawText, setRawText] = useState("");
   const [rawError, setRawError] = useState<string | null>(null);
+  /* A named figure that is switched to "set" and has no usable number yet. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   /* What the server said when it refused the last save, and the body it
      refused - so the plan it names can be pointed at. */
@@ -199,8 +202,13 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
 
   const guard = saveGuard({ plans: plans.status, addon: addonStatus });
   const problems = formProblems(values);
+  const namedFields = fieldsFor(values.addon_key, grants);
+  const draftProblems = namedFields
+    .filter((field) => field.key in drafts)
+    .map((field) => ({ key: field.key, message: fieldProblem(field, drafts[field.key]) ?? "" }))
+    .filter((entry) => entry.message);
   const rowProblems = table ? tableProblems(table) : [];
-  const problemCount = Object.keys(problems).length + rowProblems.length + (rawError ? 1 : 0);
+  const problemCount = Object.keys(problems).length + draftProblems.length + rowProblems.length + (rawError ? 1 : 0);
   const show = (field: keyof AddonFormValues): string | undefined => (tried ? problems[field] : undefined);
   const set = (patch: Partial<AddonFormValues>) => setValues((current) => ({ ...current, ...patch }));
 
@@ -209,23 +217,36 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   const counts = table ? countRows(table, planUuids) : null;
   const changed = table ? isChanged(table) : false;
 
-  /* ---- grants ---- */
+  /* ---- grants: one object is the truth. A named field writes its key into
+     it; the raw text is that object written out. ---- */
+  const applyGrants = (next: Grants | null) => {
+    setGrants(next);
+    setRawText(grantsText(next));
+    setRawError(null);
+  };
   const onRawChange = (text: string) => {
     setRawText(text);
     const read = parseGrantsText(text);
     if (read.ok) {
       setGrants(read.grants);
       setRawError(null);
+      setDrafts({});
     } else {
       setRawError(read.error);
     }
   };
+  const dropDraft = (key: string) =>
+    setDrafts((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
     if (!guard.allowed || !table || problemCount > 0 || isPending) {
-      const first = Object.keys(problems).length ? "addon-basics" : rowProblems.length ? "addon-plans" : rawError ? "addon-advanced" : "";
+      const first = Object.keys(problems).length ? "addon-basics" : draftProblems.length ? "addon-grants" : rowProblems.length ? "addon-plans" : rawError ? "addon-advanced" : "";
       if (first) document.getElementById(first)?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -410,6 +431,85 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
         </Section>
 
         <Section
+          id="addon-grants"
+          title="What it brings"
+          hint="The figures the platform reads from this add-on. A figure that is not set is left out - it is never stored as 0."
+        >
+          <div className="flex flex-col gap-4">
+            {namedFields.length === 0 ? (
+              <p className="text-sm text-grey-800">This add-on has no figure with a field of its own. A figure can still be given under Advanced, below.</p>
+            ) : null}
+            {namedFields.map((field) => {
+              const on = isSet(grants, field.key) || field.key in drafts;
+              const typed = field.key in drafts ? drafts[field.key] : fieldValue(grants, field.key);
+              const problem = on ? (field.key in drafts ? fieldProblem(field, typed) : null) : null;
+              const note = on && !problem && field.noteFor ? field.noteFor(Number(typed)) : null;
+              return (
+                <fieldset key={field.key} disabled={!!rawError} className="min-w-0 rounded-lg border border-grey-300 p-3 disabled:opacity-60">
+                  <legend className="px-1 text-sm font-medium text-grey-900">{field.label}</legend>
+                  <div className="flex flex-col gap-2">
+                    <label className="flex cursor-pointer items-start gap-2 text-sm text-grey-900">
+                      <input
+                        type="radio"
+                        name={`grant-${field.key}`}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                        checked={!on}
+                        onChange={() => {
+                          dropDraft(field.key);
+                          applyGrants(setGrant(grants, field.key, null));
+                        }}
+                      />
+                      <span>
+                        <span className="font-medium">Not set</span>
+                        <span className="block text-[12px] text-grey-700">{field.whenNotSet}</span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer flex-wrap items-center gap-2 text-sm text-grey-900">
+                      <input
+                        type="radio"
+                        name={`grant-${field.key}`}
+                        className="h-4 w-4 shrink-0 accent-primary"
+                        checked={on}
+                        onChange={() => {
+                          if (!on) setDrafts((current) => ({ ...current, [field.key]: "" }));
+                        }}
+                      />
+                      <span className="font-medium">Set to</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={on ? typed : ""}
+                        aria-label={`${field.label}, in ${field.unit}`}
+                        aria-invalid={!!problem}
+                        onChange={(event) => {
+                          const text = event.target.value;
+                          if (fieldProblem(field, text) === null) {
+                            dropDraft(field.key);
+                            applyGrants(setGrant(grants, field.key, Number(text.trim())));
+                          } else {
+                            setDrafts((current) => ({ ...current, [field.key]: text }));
+                          }
+                        }}
+                        className={`w-28 rounded-md border bg-white px-2 py-1 text-sm text-grey-900 focus:border-primary focus:outline-none ${problem ? "border-red" : "border-grey-400"}`}
+                      />
+                      <span className="text-[13px] text-grey-800">{field.unit}</span>
+                    </label>
+                    {problem ? (
+                      <p role="alert" className="text-[12px] text-red">
+                        {problem}
+                      </p>
+                    ) : null}
+                    {note ? <p className="text-[12px] text-[#8a4b00]">{note}</p> : null}
+                    <p className="text-[12px] text-grey-700">{field.readBy}</p>
+                  </div>
+                </fieldset>
+              );
+            })}
+            {rawError ? <p className="text-[12px] text-red">The fields above are switched off until the JSON under Advanced is put right.</p> : null}
+          </div>
+        </Section>
+
+        <Section
           id="addon-plans"
           title="On each plan"
           hint="Every plan sells this add-on at the add-on's own price unless it is given another choice here: Included, Not sold, or its own price."
@@ -476,7 +576,7 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
           <Field label="The switch it turns on (optional)" htmlFor="addon-switch" error={show("entitlement_key")} hint="The dotted path in a company's feature tree that buying this add-on switches on, e.g. advance_call_management.access.TRANSCRIPTION. Empty: it switches nothing on.">
             <input id="addon-switch" className={inputClass(!!show("entitlement_key"))} value={values.entitlement_key} maxLength={160} onChange={(event) => set({ entitlement_key: event.target.value })} autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label="Grants (JSON)" htmlFor="addon-raw" error={rawError ?? undefined} hint="The figures this add-on carries: an object of names and numbers. A figure that is not set is left out - it is never written as 0. Empty: no figures.">
+          <Field label="Grants (JSON)" htmlFor="addon-raw" error={rawError ?? undefined} hint={otherKeys(values.addon_key, grants).length ? `The same figures as raw JSON. Figures with no field of their own: ${otherKeys(values.addon_key, grants).join(", ")}.` : "The same figures as raw JSON: an object of names and numbers. A figure that is not set is left out - it is never written as 0. Empty: no figures."}>
             <textarea
               id="addon-raw"
               rows={5}

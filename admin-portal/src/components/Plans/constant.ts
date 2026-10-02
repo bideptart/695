@@ -143,6 +143,8 @@ export const planInitialState = {
   show_on_pricing: true,
   sort_order: 0,
   is_popular: false,
+  /* Sold by sales only: the card prints the price and offers Talk to sales. */
+  sales_led: false,
   trial_requires_card: TrialCardOptions[0],
   pricing_bullets: "",
   is_trial: TrialPlanOptions[1],
@@ -178,6 +180,11 @@ export const planInitialState = {
   countries: [],
   call_countries: [],
   credits: 0,
+  /* What the plan includes each month. Empty is "not set" and is sent as
+     null; no figure is put in these for anybody. */
+  free_calls: "",
+  free_sms: "",
+  free_outbound_mms: "",
   country_sms: [], // New state for Country SMS
   // inbound_ratecard_uuid: {},
   outbound_rate_card: {},
