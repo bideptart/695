@@ -162,6 +162,7 @@ jobs:
           node --test server/services-104/fax-licence/test/scripts.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
           node --test server/services-104/numbers-round-3/test/rules.test.cjs
+          node --test server/services-104/numbers-round-3/test/exposure-rules.test.cjs
           node --test server/services-104/plan-wiring/test/rules.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts
 

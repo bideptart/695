@@ -617,3 +617,80 @@ test("NEGATIVE CONTROL voiceCarrier: an error, an unreadable answer and a missin
         await assert.rejects(carrier.terminateNumber("abc"), /address is not set/);
     } finally { restore(); }
 });
+
+/* =============================================================================
+ * THE RULE (the product owner, 2 October 2026): a number that has been
+ * released, or has expired, never goes back on sale.
+ *
+ * The platform's stock is the table did_inventory; "on sale" is a row there
+ * that says `free` (or `held`, which becomes free again). A number a company
+ * bought off the stock and then released stays `sold` to that company through
+ * its 30 days, and when the carrier has let it go - tonight, or already, or
+ * because it expired there - its row becomes `released`, for good.
+ * ========================================================================== */
+
+test("a number that has been released, or has expired, never goes back on sale", async () => {
+    const ON_SALE = ["free", "held", "ordering"];
+    const endings = [
+        ["its 30 days are up and the carrier is told to let it go", () => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false }; }, "release", "released"],
+        ["the carrier already has it down as terminated", () => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: true }; }, "release", "released"],
+        ["it has expired: the carrier's account no longer has it", () => {}, "release", "released"],
+        ["already terminated, with the release switched off", () => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: true }; }, undefined, "released"],
+        ["expired, with the release switched off", () => {}, undefined, "released"],
+        /* the carrier still rents it and the release is switched off: it waits, still sold to the company that released it */
+        ["its 30 days are up and the release is switched off", () => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false }; }, undefined, "sold"],
+    ];
+    for (const [what, prepare, mode, status] of endings) {
+        start([voiceRow()]);
+        world.inventory["12055550111"] = OWN_SALE();
+        prepare();
+        await nightly({ VOICE_NUMBER_RELEASE_MODE: mode });
+        const shelf = world.inventory["12055550111"];
+        assert.equal(shelf.status, status, what);
+        assert.equal(ON_SALE.includes(shelf.status), false, `${what}: not on sale`);
+        if (status === "sold") assert.equal(shelf.company_uuid, COMPANY, `${what}: and to nobody else`);
+    }
+    /* released, and still inside its 30 days: nothing is written, it stays sold to the company that released it */
+    start([voiceRow({ deleted_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000) })]);
+    world.inventory["12055550111"] = OWN_SALE();
+    await nightly();
+    assert.deepEqual([world.inventory["12055550111"], world.inventoryWrites], [OWN_SALE(), []]);
+    /* a second night changes nothing: `released` is where a row ends */
+    start([voiceRow()]);
+    world.inventory["12055550111"] = { status: "released", company_uuid: COMPANY, status_note: "given back to the carrier 2026-10-01, after its 30 days released" };
+    await nightly();
+    assert.equal(world.inventory["12055550111"].status, "released");
+
+    /* THE WHOLE TREE: every statement that can put a stock row on sale. There
+       are three, and none of them is reached by a release or by an expiry:
+       two let go of a HOLD that was never a sale (somebody choosing a number
+       who went away), and one puts back a number claimed a moment ago by a
+       purchase that then failed in the same request - a number nobody held.
+       A fourth would be a way back on sale, and fails this test. */
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const toFree = [];
+    const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith(".js")) {
+                const src = fs.readFileSync(full, "utf8");
+                for (const found of src.matchAll(/UPDATE did_inventory\s+SET status = '(\w+)'[\s\S]*?WHERE ([^`"]*)/g)) {
+                    if (ON_SALE.includes(found[1])) toFree.push(`${path.relative(W.DIST, full)}: to ${found[1]} where ${found[2].replace(/\s+/g, " ").replace(/\$\{.*$/, "").trim()}`);
+                }
+            }
+        }
+    };
+    walk(W.DIST);
+    assert.deepEqual(toFree.sort(), [
+        "controllers/DID/DidInventoryController.js: to free where held_by = :token AND status = 'held'",
+        "controllers/DID/DidInventoryController.js: to free where status = 'held' AND held_until IS NOT NULL AND held_until < NOW()",
+        "controllers/DID/DidInventoryController.js: to held where did_number = :number AND status = 'free'",
+        "helpers/didInventory.js: to free where did_number = :number AND status = 'sold'",
+    ]);
+    /* and what the release itself writes is `released`, to the one row sold to the releasing company */
+    const store = fs.readFileSync(at("helpers/numbersRound3Store.js"), "utf8");
+    assert.deepEqual((store.match(/UPDATE did_inventory SET status = '\w+'/g) || []), ["UPDATE did_inventory SET status = 'released'"]);
+    assert.match(store, /WHERE did_number = :number AND status = 'sold' AND company_uuid = :company/);
+});

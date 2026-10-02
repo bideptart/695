@@ -137,8 +137,10 @@
 # directory, but under /root, which is 700: no other user can reach them, and
 # their modes are left as they are (pm2 would make the next file 644 again).
 #
-# --scrub-old passes every requests-<date>.log already on disk (plain, .1 and
-# .gz alike, in both services) through redactLogText of
+# --scrub-old passes every log a service's own logger writes that is already on
+# disk - requests-<date>.log, combined-<date>.log, errors-<date>.log and the
+# rotated copies of api.log (plain, .1 and .gz alike, in both services) -
+# through redactLogText of
 # fax-settlement/requestLogRedaction.js - the file the live logger uses - one
 # line at a time, as a stream: memory is bounded by the longest line
 # (SCRUB_MAX_LINE_MB, 64; the longest on this host is 5 MB), not by the file.
@@ -153,9 +155,15 @@
 # THERE IS NO WAY BACK FROM THE SCRUB, on purpose: a copy of the old file would
 # be a copy of the secrets. It masks what the logger would have masked - no more,
 # and, where the logger's rules are broad, no less (a field named otp_set is
-# masked like otp). errors-, combined- and api.log are not request logs and are
-# not touched by it. Without node, or without the helper, it stops and changes
-# nothing.
+# masked like otp). combined-, errors- and api.log were left out of it at first:
+# they are not request logs. But combined-<date>.log keeps the whole answer of
+# every internal call - a fax list's answer, with the address of each document
+# - and api.log keeps the line of every request, the carrier fetching a fax
+# among them. A fax document is served to whoever has its address, so no log
+# may keep one, and these are scrubbed with the rest. api.log itself is the
+# file being appended to - read and counted, never rewritten - like today's
+# dated files; its rotated copies (api.log.1, .2.gz ...) are rewritten.
+# Without node, or without the helper, it stops and changes nothing.
 #
 # WHAT THIS DOES NOT CHANGE: no file under any service's dist/, no .env, no pm2
 # configuration, no pm2 module. It restarts and reloads no application; the only
@@ -318,12 +326,14 @@ if [ $SCRUB = 1 ]; then
   for dir in $SERVICE_DIRS; do
     service_facts "$dir"
     SECTION=$((SECTION + 1))
-    say "$SECTION. $S_NAME's request logs: $S_LOGS"
+    say "$SECTION. $S_NAME's logs: $S_LOGS"
     if [ ! -d "$S_LOGS" ]; then echo "   not there - nothing to do"; continue; fi
     LIST=(); TODAYS=()
     while IFS= read -r name; do
-      day=${name#requests-}; day=${day%%.log*}
-      if [[ "$name" == *.log ]] && [[ ! "$day" < "$TODAY" ]]; then
+      # The file a service is appending to: a dated file of today (or later,
+      # by its name), and api.log itself, which has no date in its name.
+      day=${name#*-}; day=${day%%.log*}
+      if [ "$name" = "api.log" ] || { [[ "$name" == *-*.log ]] && [[ ! "$day" < "$TODAY" ]]; }; then
         TODAYS+=("$S_LOGS/$name"); continue
       fi
       if is_open "$S_LOGS/$name"; then
@@ -331,7 +341,7 @@ if [ $SCRUB = 1 ]; then
         continue
       fi
       LIST+=("$S_LOGS/$name")
-    done < <(find "$S_LOGS" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -E '^requests-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log(\.[0-9]+)?(\.gz)?$' | sort)
+    done < <(find "$S_LOGS" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -E '^((requests|combined|errors)-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log(\.[0-9]+)?(\.gz)?|api\.log(-[0-9]{4}-[0-9]{2}-[0-9]{2})?(\.[0-9]+)?(\.gz)?)$' | sort)
     STALE=$(find "$S_LOGS" -maxdepth 1 -type f -name '*.scrub-tmp-*' 2>/dev/null | wc -l)
     [ "$STALE" = 0 ] || echo "   NOTE: $STALE *.scrub-tmp-* files are lying here from a scrub that was cut short. They are part-scrubbed copies: remove them."
     # The file the service is appending to today is READ, so that what it holds
@@ -349,7 +359,7 @@ if [ $SCRUB = 1 ]; then
       read -r L M < "$WORK/today.sum" || { L=0; M=0; }
       WAIT_LINES=$((WAIT_LINES + L)); WAIT_MASKS=$((WAIT_MASKS + M))
     fi
-    if [ ${#LIST[@]} = 0 ]; then echo "   no request log of an earlier day to read"; continue; fi
+    if [ ${#LIST[@]} = 0 ]; then echo "   no log of an earlier day to read"; continue; fi
     (
       if [ $APPLY = 1 ] && command -v flock > /dev/null 2>&1; then
         # The daily job takes the same lock: the two never work on one directory at once.

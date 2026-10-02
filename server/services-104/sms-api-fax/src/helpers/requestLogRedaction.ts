@@ -45,6 +45,13 @@ const SECRET_NAME_PARTS = [
        whole object is hidden where it is logged as an object, and
        `telnyx_api_key` is caught by "api_key" above wherever it is text. */
     "telnyx_details",
+    /* The address of a document. A fax is fetched by its carrier with no
+       sign-in, so its address is the only thing between the document and
+       whoever reads this file: `mediaUrl`, `storedMediaUrl`, `media_url`,
+       `original_media_url`, `preview_url` - ours and the carrier's - are
+       hidden whole. (An MMS attachment's `media_urls` are the same kind of
+       thing, and go the same way.) */
+    "media_url", "preview_url",
 ];
 /* Short enough to turn up inside other words, so these must be a word of the
    name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
@@ -138,6 +145,11 @@ const NAME_CHAR = '(?:[^"\\\\]|\\\\.)';
    by name itself; this is for a body it could not parse, or logged as text. */
 const JSON_PAIR = new RegExp(
     `"(${NAME_CHAR}{0,80}?${NAME_HINT}${NAME_CHAR}{0,80}?)"(\\s*:\\s*)(?!"\\*{5}")("(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, "gi");
+/* The same pair inside JSON that was itself written into a string - \\"name\\":\\"value\\"
+   - as an answer is when it is logged inside another answer. One level of it,
+   and a value that is text: that is the shape the logs hold. */
+const ESCAPED_JSON_PAIR = new RegExp(
+    `\\\\"([A-Za-z0-9_.-]{0,80}?${NAME_HINT}[A-Za-z0-9_.-]{0,80}?)\\\\"(\\s*:\\s*)\\\\"(?!\\*{5}\\\\")((?:(?!\\\\").)*?)\\\\"`, "gi");
 /* ?name=value and &name=value, in the address or a form body. */
 const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
 const QUERY_PAIR = new RegExp(
@@ -151,6 +163,15 @@ const QUERY_PAIR = new RegExp(
    `token=` and `X-Amz-Security-Token=` are already hidden by their names. */
 const SIGNED_ADDRESS_PAIR = /([?&])(X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|Signature|sig)=(?!\*{5}(?:[&\s"'#\\]|$))([^&\s"'#\\]+)/gi;
 
+/* A document served with no sign-in - a fax, a meeting recording - wherever
+   its address turns up: in the line of the request that fetched it, in an
+   answer, inside escaped text, as a value of an address. The company's part
+   stays readable; the file's name, which is what opens the document, does
+   not. Written twice: as it is typed, and as it is when an address is carried
+   inside another address (%2F for /). */
+const DOCUMENT_ADDRESS = /(\/api\/media\/direct\/[^/\s"'\\?#&]+\/(?:fax|video_recording)\/)(?!\*{5}(?:[\s"'\\?#&]|$))[^/\s"'\\?#&]+/gi;
+const DOCUMENT_ADDRESS_ENCODED = /(%2Fapi%2Fmedia%2Fdirect%2F(?:(?!%2F)[^\s"'\\?#&])+%2F(?:fax|video_recording)%2F)(?!\*{5}(?:[\s"'\\?#&]|$))(?:(?!%2F)[^\s"'\\?#&])+/gi;
+
 function redact(text: string): string {
     return text
         .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
@@ -158,8 +179,11 @@ function redact(text: string): string {
         .replace(BEARER, `$1${MASK}`)
         .replace(TELNYX_KEY, `$1${MASK}`)
         .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
+        .replace(ESCAPED_JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `\\"${name}\\"${colon}\\"${MASK}\\"` : pair))
         .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
         .replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`)
+        .replace(DOCUMENT_ADDRESS, `$1${MASK}`)
+        .replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`)
         .replace(CARD_CANDIDATE, maskCard);
 }
 

@@ -45,12 +45,19 @@ is one source for each and the earlier scripts stay repeatable:
         spare licence is one that is staying; a plan with no fax rate card is
         not sold a licence
     helpers/requestLogRedaction.js   the carrier's key and the log viewer's
-        code are secrets too
+        code are secrets too; and the file part of a fax document's address,
+        and the carrier's addresses of a fax, are masked
 
 The plans-and-add-ons wiring that joined this round (W1-W6) is applied by the
 same run: its decisions are in ../plan-wiring/ (planWiring.js, planWiringStore.js,
 installed as helpers), and the edits below under "Plans and add-ons, wired
 through" are where they are called.
+
+The security pass that joined this round (S2-S8), and what the independent
+review of the same day added (SR1-SR5), are applied by the same run too: the
+decisions are in exposure.js and exposureStore.js beside this file (installed as
+helpers), and the edits are under "Closing data exposure" and "What the
+independent security review added" below.
 
 Marker: MCM_NUMBERS_ROUND3_V1. docs/FAX-ROUND-3.md is the specification.
 """
@@ -1543,6 +1550,600 @@ def plan_guard(src):
 ''', 'plan guard: fax is a licence, not a plan switch')
 
 
+# =====================================================================================
+# Closing data exposure (S2-S7 of the security pass that joined round 3). The
+# decisions are in exposure.js and exposureStore.js; what is patched here is
+# where they are called.
+# =====================================================================================
+
+# --- S2: middlewares/SecurityAlertBarrier.js ------------------------------------------
+
+def security_barrier(src):
+    return edit(src, '''    const secureCode = String(req.headers["x-secure-code"] || "").trim() ||
+        String(((_a = req.query) === null || _a === void 0 ? void 0 : _a.securityCode) || "").trim() ||
+        String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.securityCode) || "").trim();
+''', '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* The internal code is taken from the header (or the body) - no longer
+       from the address. Every caller sends the header; an address is what
+       access logs, proxies and browser histories keep. */
+    const secureCode = String(req.headers["x-secure-code"] || "").trim() ||
+        String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.securityCode) || "").trim();
+''', 'internal-call barrier: the code is not read from the address')
+
+
+# --- S3: controllers/AuthController.js, POST /api/logout ---------------------------------
+
+def auth_controller(src):
+    return edit(src, '''                const normalizedUserUuid = String((_a = user_uuid !== null && user_uuid !== void 0 ? user_uuid : authUser === null || authUser === void 0 ? void 0 : authUser.uuid) !== null && _a !== void 0 ? _a : "").trim();
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHOSE SESSIONS ARE ENDED: the caller's own. The person was
+                   taken from the body's `user_uuid`, so anybody signed in
+                   could end every session of anybody at all, in any company,
+                   by naming them. A body that names somebody else is refused
+                   and nothing is ended (helpers/exposure: signOutTarget).
+                   Ending another person's sessions is an administrator's act
+                   with its own route, POST /api/person/sign-out/:uuid. */
+                const signOut = require("../helpers/exposure").signOutTarget(authUser, req.body);
+                if (!signOut.ok) {
+                    return res.status(signOut.status).json({ success: false, message: signOut.message });
+                }
+                const normalizedUserUuid = signOut.userUuid;
+''', 'logout: whose sessions')
+
+
+# --- S4, S5: routers/didRoute.js -----------------------------------------------------------
+
+DID_ROUTE_GUARDS = '''/*MCM_NUMBERS_ROUND3_V1*/
+/* CLOSING DATA EXPOSURE (helpers/exposureStore):
+     retired            a route nothing calls any more answers 410 and reads
+                        nothing: the legacy order route (it charged the amount
+                        the browser sent), the route that ordered a number when
+                        the BODY said the payment had succeeded, and the two
+                        that answered the carrier account's whole list of
+                        numbers - every company's - to anybody at all
+     aSessionOrSignup   holding, letting go of and claiming a number from the
+                        platform's own stock asked for no sign-in: anybody
+                        could mark the whole stock held, or sold to a company
+                        of their choosing. A session, or the token the sign-up
+                        handed back; and a claim is for the caller's own
+                        company, whatever the body says. Reading what is in
+                        stock stays open: sign-up has no token yet. */
+const exposureStore = require("../helpers/exposureStore");
+const aSessionOrSignup = exposureStore.sessionOrSignupToken;
+'''
+
+
+def did_route_exposure(src):
+    src = after(src, RELEASE_GUARD, DID_ROUTE_GUARDS, 'number routes: the exposure guards')
+    src = edit(src, 'didRoute.get("/list", (0, responseHelper_1.catchErrors)(list));\n',
+               'didRoute.get("/list", exposureStore.retired());\n', 'number routes: the carrier account list is retired')
+    src = edit(src, 'didRoute.get("/owned-list", (0, responseHelper_1.catchErrors)(owned));\n',
+               'didRoute.get("/owned-list", exposureStore.retired());\n', 'number routes: the owned list is retired')
+    src = edit(src, 'didRoute.post("/create-order", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)(`${NUMBERS}.buy`, shadow), (0, responseHelper_1.catchErrors)(createOrder));\n',
+               'didRoute.post("/create-order", AuthMiddleware_1.default, exposureStore.retired("Numbers are bought with POST /api/didw/create-order."));\n', 'number routes: the legacy order is retired')
+    src = edit(src, 'didRoute.post("/inventory/hold", RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.hold));\n',
+               'didRoute.post("/inventory/hold", RateLimit_1.RateLimit, aSessionOrSignup, (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.hold));\n', 'number routes: stock hold')
+    src = edit(src, 'didRoute.post("/inventory/release", (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.release));\n',
+               'didRoute.post("/inventory/release", aSessionOrSignup, (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.release));\n', 'number routes: stock release')
+    src = edit(src, 'didRoute.post("/inventory/claim", RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.claim));\n',
+               'didRoute.post("/inventory/claim", RateLimit_1.RateLimit, aSessionOrSignup, exposureStore.ownCompanyOnly, (0, responseHelper_1.catchErrors)(DidInventoryController_1.default.claim));\n', 'number routes: stock claim')
+    return edit(src, 'didRoute.post("/complete-did-process", RateLimit_1.RateLimit, AuthMiddleware_1.default, SignupTokenAuth_1.ownCompanyDidProcess, (0, responseHelper_1.catchErrors)(completeDidProcess));\n',
+                'didRoute.post("/complete-did-process", RateLimit_1.RateLimit, AuthMiddleware_1.default, exposureStore.retired("A number is ordered when its payment is confirmed; nothing more needs to be sent."));\n', 'number routes: order-on-the-body\'s-word is retired')
+
+
+# --- S4: routers/didWRoute.js ----------------------------------------------------------------
+
+DIDW_ROUTE_GUARDS = '''/*MCM_NUMBERS_ROUND3_V1*/
+/* CLOSING DATA EXPOSURE (helpers/exposureStore). Reserving a number at the
+   carrier asked for no sign-in; it asks now for a session or the token the
+   sign-up handed back - the two things the pages that reserve always hold. The
+   test route that placed a carrier order, and the two that answered the
+   carrier account's own list of numbers, are retired: nothing calls them. */
+const exposureStore = require("../helpers/exposureStore");
+'''
+
+
+def didw_route_exposure(src):
+    src = after(src, "const canReleaseNumbers = (0, PermissionGuard_1.RequirePermission)(\"virtual_numbers.action.release\", numberReleaseGuardMode);\n",
+                DIDW_ROUTE_GUARDS, 'didw routes: the exposure guards')
+    src = edit(src, 'didRoute.post("/list", (0, responseHelper_1.catchErrors)(list));\n',
+               'didRoute.post("/list", exposureStore.retired());\n', 'didw routes: the carrier account list is retired')
+    src = edit(src, 'didRoute.get("/owned-list", (0, responseHelper_1.catchErrors)(owned));\n',
+               'didRoute.get("/owned-list", exposureStore.retired());\n', 'didw routes: the owned list is retired')
+    src = edit(src, 'didRoute.post("/reservation/general", (0, responseHelper_1.catchErrors)(reservation)); //used\n',
+               'didRoute.post("/reservation/general", exposureStore.sessionOrSignupToken, (0, responseHelper_1.catchErrors)(reservation)); //used\n', 'didw routes: reservation')
+    src = edit(src, 'didRoute.post("/reservation/quantity", (0, responseHelper_1.catchErrors)(reservationQuantity)); //used\n',
+               'didRoute.post("/reservation/quantity", exposureStore.sessionOrSignupToken, (0, responseHelper_1.catchErrors)(reservationQuantity)); //used\n', 'didw routes: reservation by quantity')
+    return edit(src, 'didRoute.post("/order", (0, responseHelper_1.catchErrors)(createOrderNEW)); //used for testing\n',
+                'didRoute.post("/order", exposureStore.retired("Numbers are bought with POST /api/didw/create-order."));\n', 'didw routes: the test order is retired')
+
+
+# --- S4, S7: controllers/DID/DidwwControllerOwn.js ------------------------------------------------
+
+CALLBACK_LOG_WAS = '''                const rawBody = req.body;
+                // Log the webhook
+                yield WholesaleApiLog_1.default.create({
+                    action: "Call Back Webhook",
+                    response_payload: rawBody,
+                    success: true,
+                });
+'''
+
+CALLBACK_LOG = '''                const rawBody = req.body;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* A CARRIER'S CALLBACK, WITH NO SIGN-IN. It kept a copy of
+                   whatever anybody posted and then rewrote `did_numbers` rows
+                   by the order id in the body - and a body with no order id
+                   matched every row that has none. Nothing registers this
+                   address with the carrier any more (an order's number is
+                   known when the order is placed), so what is left is the
+                   least it must do safely (helpers/exposureStore:
+                   applyOrderCallback): act only on an order this platform
+                   placed, fill in a number only on a row that is still
+                   waiting for one - never rewrite a row that holds a number -
+                   and keep a copy only of a callback that is about an order of
+                   ours. The answer is the same whatever was done. */
+                const orderCallback = yield require("../../helpers/exposureStore").applyOrderCallback(rawBody, (given) => CommonHelper_1.default.normalizePurchasedDidNumber(given) || CommonHelper_1.default.addPlusIfNotExist(String(given !== null && given !== void 0 ? given : "")));
+                if (!orderCallback.ours) {
+                    res.status(200).send(require("../../helpers/exposure").CALLBACK_ANSWER);
+                    return;
+                }
+'''
+
+CALLBACK_WRITE_WAS = '''                if (type && type == "modify_order_status") {
+                    const updateResult = yield DIDNumber_1.default.update({
+                        did_status_response: rawBody,
+                    }, {
+                        where: { did_order_id }
+                    });
+                }
+                else {
+                    // ----- UPDATE DB -----
+                    const updateResult = yield DIDNumber_1.default.update({
+                        did_number: did_number,
+                        did_id: did_id,
+                    }, {
+                        where: { did_order_id }
+                    });
+                }
+'''
+
+CALLBACK_WRITE = '''                /* (What was written here - by the order id alone, onto rows
+                   that already held a number - is now applyOrderCallback's,
+                   above.) */
+'''
+
+PACKAGE_TYPE_WAS = '''                const { packages_type, country_iso } = req.body;
+                const { email, company_uuid, uuid: user_uuid } = req.auth;
+'''
+
+PACKAGE_TYPE = '''                const { packages_type, country_iso } = req.body;
+                const { email, company_uuid, uuid: user_uuid } = req.auth;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* `packages_type` was written into the statement below as
+                   text. It is held to the shape a number type has - letters,
+                   digits, "_" and "-" - and anything else is refused before
+                   any statement is made; and what is left is handed to the
+                   statement as a value (below), not pasted into it. */
+                if (require("../../helpers/exposure").packageType(packages_type) === null) {
+                    return _super.sendError.call(this, res, require("../../helpers/exposure").UNKNOWN_NUMBER_TYPE, null, 422);
+                }
+'''
+
+
+def didww_own_exposure(src):
+    src = edit(src, CALLBACK_LOG_WAS, CALLBACK_LOG, 'order callback: what is kept, and whose order it is')
+    src = edit(src, CALLBACK_WRITE_WAS, CALLBACK_WRITE, 'order callback: the two writes')
+    return edit(src, PACKAGE_TYPE_WAS, PACKAGE_TYPE, 'billing details: the number type in the statement')
+
+
+# --- S5: controllers/DID/DidController.js, POST /api/did/assign-number ---------------------------------
+
+SEAT_WAS = '''                        attributes: ["uuid", "first_name", "last_name", "extension"],
+                        transaction,
+                    });
+                    if (!targetUser) {
+                        throw new Error(`User ${currentDid.user_uuid} not found or deleted`);
+                    }
+'''
+
+SEAT = '''                        attributes: ["uuid", "first_name", "last_name", "extension", "did_entitlement_total", "did_entitlement_used"],
+                        transaction,
+                        lock: transaction.LOCK.UPDATE,
+                    });
+                    if (!targetUser) {
+                        throw new Error(`User ${currentDid.user_uuid} not found or deleted`);
+                    }
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* THIS ROUTE ORDERS A NUMBER AT THE CARRIER AND TAKES NO
+                       PAYMENT. That is right for one thing: the number a seat
+                       includes. It never looked whether the seat had one left,
+                       so anybody who could assign numbers could order as many
+                       as they liked, free. The seat is read under a lock, must
+                       have an included number left (helpers/exposure:
+                       includedNumberLeft - the count POST /api/didw/claim-included
+                       keeps), and that number is counted as used below, in the
+                       same transaction as the row. */
+                    const includedNumber = require("../../helpers/exposure").includedNumberLeft(targetUser);
+                    if (!includedNumber.ok) {
+                        throw new Error(includedNumber.message);
+                    }
+'''
+
+SEAT_USED_WAS = '''                    yield transaction.commit();
+                    successCount++;
+'''
+
+SEAT_USED = '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    yield User_1.default.update({ did_entitlement_used: includedNumber.used + 1 }, { where: { uuid: targetUser.uuid, company_uuid }, transaction });
+                    yield transaction.commit();
+                    successCount++;
+'''
+
+
+def did_controller_exposure(src):
+    src = edit(src, SEAT_WAS, SEAT, 'assign-number: the seat has an included number left')
+    return edit(src, SEAT_USED_WAS, SEAT_USED, 'assign-number: the included number is counted')
+
+
+# --- S4: routers/planRoute.js (the tax quote, the contact form) and the renewal session -----------------
+
+def plan_route_exposure(src):
+    src = after(src, 'const canChangePlan = (0, PermissionGuard_1.RequirePermission)("billing.action.change_plan", planChangeGuardMode);\n',
+                '''/*MCM_NUMBERS_ROUND3_V1*/
+/* The tax quote is asked for by people who have no account yet (the sign-up's
+   price), so it has no sign-in - and it answered ANY company's billing address
+   and plan price to anybody who put that company's id in the body. A request
+   that names no company goes through as it is; one that names a company must
+   come with a session or the sign-up's token, and the company must be the
+   caller's own (helpers/exposureStore: ownCompanyWhenNamed). The contact form
+   on the pricing page is for people who are not signed in by design; it is
+   held to the strict per-address limit that guards the other open forms. */
+const exposureStore = require("../helpers/exposureStore");
+const RateLimit_1 = require("../middlewares/RateLimit");
+''', 'plan routes: the exposure guards')
+    src = edit(src, 'planRoute.post("/calculate-tax", (0, responseHelper_1.catchErrors)(Main.calculatePlanTax));\n',
+               'planRoute.post("/calculate-tax", exposureStore.ownCompanyWhenNamed, (0, responseHelper_1.catchErrors)(Main.calculatePlanTax));\n', 'plan routes: the tax quote')
+    return edit(src, 'planRoute.post("/customize-plan", (0, responseHelper_1.catchErrors)(Main.customizePlan));\n',
+                'planRoute.post("/customize-plan", RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(Main.customizePlan));\n', 'plan routes: the contact form')
+
+
+def auth_middleware_exposure(src):
+    return after(src, '    "POST:/api/payment/plan-renew",\n',
+                 '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* The renewal screen prices the renewal before it is paid for, naming its
+       own company. That request now has to prove whose it is, so the session
+       it is made with must be let through to it. */
+    "POST:/api/plan/calculate-tax",
+''', 'renewal session: the tax quote for its own renewal')
+
+
+# --- S6: controllers/Media/MediaController.js --------------------------------------------------------------
+
+UPLOAD_WAS = '''                const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("upload/url", "POST", requestData);
+'''
+
+UPLOAD = '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHOSE STORAGE. The company came from the body: a signed-in
+                   person could be handed an upload address inside another
+                   company's storage by naming it. With a session the company
+                   is the session's, and a body that names another is refused
+                   (helpers/exposure: mediaCompany). The internal route - which
+                   proves itself with the internal secret and has no session -
+                   is as it was. */
+                const uploadOwner = require("../../helpers/exposure").mediaCompany(request.auth, requestData.uuid);
+                if (!uploadOwner.ok) {
+                    return response.status(uploadOwner.status).send(new ResponseModel_1.ResponseModel({
+                        success: false,
+                        error: { message: uploadOwner.message },
+                    }));
+                }
+                const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("upload/url", "POST", requestData);
+'''
+
+BUCKET_WAS = '''                const requestData = request.body;
+                const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("get-bucket-size", "POST", requestData);
+'''
+
+BUCKET = '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* How much a company stores is that company's to ask: the
+                   session's company, not one named in the body. */
+                const storageOwner = require("../../helpers/exposure").mediaCompany(request.auth || {}, request.body && request.body.uuid, require("../../helpers/exposure").STORAGE_OWN_COMPANY);
+                if (!storageOwner.ok) {
+                    return response.status(storageOwner.status).send(new ResponseModel_1.ResponseModel({
+                        success: false,
+                        error: { message: storageOwner.message },
+                    }));
+                }
+                const requestData = Object.assign({}, request.body, { uuid: storageOwner.company });
+                const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("get-bucket-size", "POST", requestData);
+'''
+
+
+def media_controller(src):
+    src = edit(src, UPLOAD_WAS, UPLOAD, 'media: whose storage an upload goes into')
+    return edit(src, BUCKET_WAS, BUCKET, 'media: whose storage is measured')
+
+
+# --- S7: controllers/Admin/PlansController.js ------------------------------------------------------------------
+
+def plans_controller(src):
+    return edit(src, '''                    permission: sequelize_2.default.literal(`
+                        JSON_MERGE_PATCH(
+                            permission,
+                            '${JSON.stringify(partialPermission)}'
+                        )
+                        `),
+''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The same statement, with the features handed to it as a
+                       VALUE. They were pasted between quotes into the
+                       statement's own text: a quote or a backslash in a
+                       feature's name or label broke the statement, and could
+                       have been made to end it and begin another. */
+                    permission: sequelize_2.default.fn("JSON_MERGE_PATCH", sequelize_2.default.col("permission"), JSON.stringify(partialPermission)),
+''', 'back office: plan features into the role trees')
+
+
+# =====================================================================================
+# What the independent security review added (SR1, SR4, SR5), and the same
+# shape wherever else it was found: a row found by its id alone, a list
+# narrowed by a column the caller names, a company taken from the body.
+# The rules are helpers/exposure.js; the lookups helpers/exposureStore.js.
+# =====================================================================================
+
+# --- SR1: routers/numberRoute.js, GET /api/numbers/release/:uuid ---------------------------
+
+def number_route(src):
+    return edit(src, 'numberRoute.get("/release/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(release));\n',
+                '''/*MCM_NUMBERS_ROUND3_V1*/
+/* RETIRED. This emptied the call handling of the number with that uuid - ANY
+   company's - for anybody signed in: no company in the match, no permission.
+   Nothing in the portal calls it, and no request for it is in any kept log.
+   Taking call handling off a number is POST /api/did/remove-forward-call-actions
+   (the caller's own number, behind the remove-forwarding permission). The
+   handler itself is kept to the caller's company too, should anything ever be
+   pointed at it again (controllers/DID/DidController: release). */
+numberRoute.get("/release/:uuid", AuthMiddleware_1.default, require("../helpers/exposureStore").retired(require("../helpers/exposure").RELEASE_INSTEAD));
+''', 'numbers routes: the release by uuid alone')
+
+
+# --- SR1: controllers/DID/DidController.js, the release handler and the list's filter -----------
+
+def did_controller_review(src):
+    src = edit(src, '                yield DIDNumber_1.default.update({ forward_call_actions: null }, { where: { uuid } });\n',
+               '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* (No route reaches this any more - routers/numberRoute.) The
+                   number is matched by its uuid AND the caller's company; it
+                   was matched by its uuid alone. */
+                yield DIDNumber_1.default.update({ forward_call_actions: null }, { where: { uuid, company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
+''', 'numbers: the release handler')
+    return edit(src, '''            if (Array.isArray(filter) && filter.length) {
+                filter.forEach((_value) => {
+                    const { key, value } = _value;
+                    where[key] = { [sequelize_1.Op.like]: `${value}%` };
+                });
+            }
+''', '''            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The filter names the column to narrow by, and was taken at its
+               word AFTER the company had been set: { key: "company_uuid",
+               value: "" } answered every company's numbers, and "user_uuid"
+               let somebody who sees only their own see everybody's. It may
+               name only a column this list shows (helpers/exposure:
+               listFilter, NUMBER_LIST_COLUMNS); any other pair is dropped. */
+            if (Array.isArray(filter) && filter.length) {
+                require("../../helpers/exposure").listFilter(filter, require("../../helpers/exposure").NUMBER_LIST_COLUMNS).forEach((_value) => {
+                    const { key, value } = _value;
+                    where[key] = { [sequelize_1.Op.like]: `${value}%` };
+                });
+            }
+''', 'numbers: the list filter')
+
+
+# --- SR1: controllers/BillingController.js, the list's filter ---------------------------------------
+
+def billing_controller(src):
+    return edit(src, '''            if (filter.length > 0) {
+                filter.forEach(({ key, value }) => {
+                    where[key] = { [sequelize_1.Op.like]: `%${value}%` };
+                });
+            }
+''', '''            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The same as the numbers list: { key: "company_uuid", value: "" }
+               answered every company's payments. The filter may name only a
+               column of the bill that is searched by (helpers/exposure:
+               listFilter, BILLING_LIST_COLUMNS - the portal sends bill_no). */
+            {
+                require("../helpers/exposure").listFilter(filter, require("../helpers/exposure").BILLING_LIST_COLUMNS).forEach(({ key, value }) => {
+                    where[key] = { [sequelize_1.Op.like]: `%${value}%` };
+                });
+            }
+''', 'billing: the list filter')
+
+
+# --- SR1: controllers/UserController.js, the people list, the devices list, a saved card -----------------
+
+def user_controller_review(src):
+    src = edit(src, '''            if (Array.isArray(filter) && filter.length) {
+                filter.forEach((_value) => {
+                    const { key, value } = _value;
+                    if (key === "site_name") {
+''', '''            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A filter pair naming the company column replaced the caller's
+               company with "anything" - the list then answered every
+               company's people - and one naming a secret column searched it.
+               Such a pair is dropped (helpers/exposure: listFilter). */
+            if (Array.isArray(filter) && filter.length) {
+                require("../helpers/exposure").listFilter(filter).forEach((_value) => {
+                    const { key, value } = _value;
+                    if (key === "site_name") {
+''', 'people: the list filter')
+    src = edit(src, '''                if (Array.isArray(filter) && filter.length > 0) {
+                    filter.forEach(({ key, value }) => {
+                        whereCond[key] = { [sequelize_1.Op.like]: `%${value}%` };
+                    });
+                }
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* As the people list: a pair naming the company column made
+                   this every company's signed-in devices. */
+                if (Array.isArray(filter) && filter.length > 0) {
+                    require("../helpers/exposure").listFilter(filter).forEach(({ key, value }) => {
+                        whereCond[key] = { [sequelize_1.Op.like]: `%${value}%` };
+                    });
+                }
+''', 'people: the devices list filter')
+    return edit(src, '''                    const cardDetail = yield Card_1.default.findOne({
+                        where: {
+                            uuid: payment === null || payment === void 0 ? void 0 : payment.card_id,
+                        },
+                    });
+''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* A saved card is the caller's company's, or it is not
+                       there. It was found by its uuid alone. */
+                    const cardDetail = yield Card_1.default.findOne({
+                        where: {
+                            uuid: payment === null || payment === void 0 ? void 0 : payment.card_id,
+                            company_uuid: require("../helpers/exposureStore").callerCompany(req),
+                        },
+                    });
+''', 'licences: the saved card')
+
+
+# --- SR1: controllers/Ai/AIController.js, a number given to an AI agent --------------------------------------
+
+def ai_controller(src):
+    src = edit(src, '''                    // const forward_call_actions = agent?.data?.data?.result?.forward_call_actions
+                    forward_call_actions.call_handling.business_hours = {
+''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The number must be the caller's company's. The call
+                       handling in the body was written onto the number with
+                       that uuid - ANY company's - so anybody signed in could
+                       send another company's calls wherever they liked.
+                       Another company's number is answered as one that is not
+                       there (helpers/exposureStore: ownNumber). */
+                    const ownNumber = yield require("../../helpers/exposureStore").ownNumber(userData, did_uuid);
+                    if (!ownNumber) {
+                        return response.status(422).send(new ResponseModel_1.ResponseModel({
+                            success: false,
+                            error: {
+                                message: require("../../helpers/exposure").NUMBER_NOT_FOUND,
+                            },
+                        }));
+                    }
+                    // const forward_call_actions = agent?.data?.data?.result?.forward_call_actions
+                    forward_call_actions.call_handling.business_hours = {
+''', 'AI: the number an agent is given')
+    src = edit(src, '''                        where: { uuid: did_uuid }, // Condition to match the record
+''', '''                        where: { uuid: ownNumber.uuid, company_uuid: ownNumber.company_uuid }, // Condition to match the record
+''', 'AI: the write onto the number')
+    src = edit(src, '''                    const findDid = yield DIDNumber_1.default.findOne({
+                        where: {
+                            uuid: did_uuid,
+                        },
+                    });
+''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The caller's company's number, or none: this cleared the
+                       business-hours handling of any company's number. */
+                    const findDid = yield DIDNumber_1.default.findOne({
+                        where: {
+                            uuid: did_uuid,
+                            company_uuid: require("../../helpers/exposureStore").callerCompany(userData),
+                        },
+                    });
+''', 'AI: the number an agent gives back')
+    return edit(src, '''                                where: { uuid: did_uuid },
+                                attributes: ["uuid", "did_number"],
+''', '''                                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's numbers only */
+                                where: { uuid: did_uuid, company_uuid: require("../../helpers/exposureStore").callerCompany(userData) },
+                                attributes: ["uuid", "did_number"],
+''', 'AI: the numbers shown beside an agent', times=2)
+
+
+# --- SR1: controllers/Stripe/PaymentController.js, a saved card ----------------------------------------------
+
+def payment_controller_review(src):
+    # Three handlers (wallet top-up, the end of a trial, a renewal) with the one
+    # line; whatever its indentation, the whole of the line's own text is matched.
+    return edit(src, '''const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id } });
+''', '''/*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id, company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
+''', 'payments: the saved card', times=3)
+
+
+# --- SR1: routers/paymentRoute.js, the company a payment is for --------------------------------------------------
+
+def payment_route(src):
+    src = after(src, 'const RateLimit_1 = require("../middlewares/RateLimit");\n',
+                '''/*MCM_NUMBERS_ROUND3_V1*/
+/* Two routes took the company to act on from the BODY: anybody signed in
+   could pay to change another company's plan and seat count, or to end
+   another company's trial, and had their card attached to that company's
+   payment account. The company is the caller's own; another is refused
+   (helpers/exposureStore: ownCompanyOnly). Changing the plan by paying for it
+   also asks for the permission that asking for a plan change does
+   (routers/planRoute), in the same mode. */
+const exposureStore = require("../helpers/exposureStore");
+const PermissionGuard_1 = require("../middlewares/PermissionGuard");
+const planChangeGuardMode = String(process.env.PLAN_CHANGE_PERMISSION_MODE || "").trim().toLowerCase() === "report" ? { mode: "report" } : {};
+const canChangePlan = (0, PermissionGuard_1.RequirePermission)("billing.action.change_plan", planChangeGuardMode);
+''', 'payment routes: the guards')
+    src = edit(src, 'PaymentRoute.post("/charge", AuthMiddleware_1.default, paymentActionGuard, (0, responseHelper_1.catchErrors)(Main.charge));\n',
+               'PaymentRoute.post("/charge", AuthMiddleware_1.default, exposureStore.ownCompanyOnly, canChangePlan, paymentActionGuard, (0, responseHelper_1.catchErrors)(Main.charge));\n', 'payment routes: the plan change paid for')
+    return edit(src, 'PaymentRoute.post("/upgrade-trial-plan", AuthMiddleware_1.default, renewalActionGuard, (0, responseHelper_1.catchErrors)(Main.upgradeTrialPlan));\n',
+                'PaymentRoute.post("/upgrade-trial-plan", AuthMiddleware_1.default, exposureStore.ownCompanyOnly, renewalActionGuard, (0, responseHelper_1.catchErrors)(Main.upgradeTrialPlan));\n', 'payment routes: the end of a trial')
+
+
+# --- SR1: controllers/Identity/IdentityController.js, the number an identity is put on --------------------------------
+
+def identity_controller(src):
+    return edit(src, '''                const { uuid: user_uuid } = req.auth;
+                const didResult = yield DIDNumber_1.default.findOne({
+                    where: { did_number },
+                });
+''', '''                const { uuid: user_uuid } = req.auth;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The caller's company's number, or none. It was found by the
+                   number alone, and the carrier was then asked to put the
+                   identity on it - another company's number included. */
+                const didResult = yield DIDNumber_1.default.findOne({
+                    where: { did_number: String(did_number === null || did_number === undefined ? "" : did_number), company_uuid: require("../../helpers/exposureStore").callerCompany(req) },
+                });
+''', 'identity: the number an identity is put on')
+
+
+# --- SR4: controllers/DID/DidwwControllerOwn.js, the number type as a VALUE ------------------------------------------------
+
+def didww_own_review(src):
+    return edit(src, '''                        [sequelize_1.Op.and]: sequelize_1.Sequelize.literal(`
+                    JSON_CONTAINS(
+                        packages_cost,
+                        JSON_OBJECT('type', '${packages_type}'),
+                        '$'
+                    )
+                    `)
+''', '''                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* The same test, with the type handed to the
+                           statement as a VALUE - it is no longer part of the
+                           statement's text at all. (The path '$' - the whole
+                           document, which is what JSON_CONTAINS looks in when
+                           it is given no path - is left out: this library
+                           writes a "$" in a function's argument as "$$".) */
+                        [sequelize_1.Op.and]: sequelize_1.Sequelize.where(sequelize_1.Sequelize.fn("JSON_CONTAINS", sequelize_1.Sequelize.col("packages_cost"), sequelize_1.Sequelize.fn("JSON_OBJECT", "type", String(packages_type))), 1)
+''', 'billing details: the number type as a value')
+
+
+# --- SR5: app.js, the interactive API documents ----------------------------------------------------------------------------
+
+def app_js_docs(src):
+    return edit(src, '''    if (String(process.env.ENVIRONMENT || "").toLowerCase() !== "production" ||
+        String(process.env.SWAGGER_PUBLIC || "").toLowerCase() === "true") {
+''', '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* Served ONLY when SWAGGER_PUBLIC=true is set, on purpose. They were also
+       served whenever ENVIRONMENT was anything but "production" - an empty or
+       mistyped ENVIRONMENT put every route, with its parameters, on the
+       public internet. Without the setting the path does not exist (404). */
+    if (String(process.env.SWAGGER_PUBLIC || "").trim().toLowerCase() === "true") {
+''', 'the interactive API documents')
+
+
 def chain(*edits):
     """One file, several edits, in order."""
     def run(src):
@@ -1554,26 +2155,35 @@ def chain(*edits):
 
 # (file, the edit)
 FILES = [
-    ("controllers/DID/DidController.js", did_controller),
+    ("controllers/DID/DidController.js", chain(did_controller, did_controller_exposure, did_controller_review)),
     ("controllers/DID/DidwwController.js", release_handler),
-    ("controllers/DID/DidwwControllerOwn.js", cooling_off_handler),
+    ("controllers/DID/DidwwControllerOwn.js", chain(cooling_off_handler, didww_own_exposure, didww_own_review)),
     ("helpers/CommonHelper.js", common_helper),
-    ("controllers/Stripe/PaymentController.js", chain(payment_controller, payment_controller_wiring)),
+    ("controllers/Stripe/PaymentController.js", chain(payment_controller, payment_controller_wiring, payment_controller_review)),
     ("controllers/CronController.js", chain(cron_controller, cron_controller_wiring)),
     ("controllers/FaxController.js", fax_controller),
-    ("controllers/UserController.js", chain(user_controller, user_controller_next_bill)),
+    ("controllers/UserController.js", chain(user_controller, user_controller_next_bill, user_controller_review)),
     ("controllers/PlanController.js", plan_controller),
-    ("routers/planRoute.js", plan_route),
+    ("routers/planRoute.js", chain(plan_route, plan_route_exposure)),
+    ("middlewares/SecurityAlertBarrier.js", security_barrier),
+    ("controllers/AuthController.js", auth_controller),
+    ("controllers/Media/MediaController.js", media_controller),
+    ("controllers/Admin/PlansController.js", plans_controller),
+    ("routers/numberRoute.js", number_route),
+    ("controllers/BillingController.js", billing_controller),
+    ("controllers/Ai/AIController.js", ai_controller),
+    ("routers/paymentRoute.js", payment_route),
+    ("controllers/Identity/IdentityController.js", identity_controller),
     ("helpers/AddonRenewal.js", addon_renewal),
     ("controllers/Admin/CompanyOpsController.js", company_ops_controller),
     ("helpers/PlanEntitlementGuard.js", plan_guard),
     ("routers/faxRoute.js", fax_route),
     ("routers/smsV1Route.js", sms_v1_route),
-    ("routers/didRoute.js", did_route),
-    ("routers/didWRoute.js", didw_route),
+    ("routers/didRoute.js", chain(did_route, did_route_exposure)),
+    ("routers/didWRoute.js", chain(didw_route, didw_route_exposure)),
     ("routers/companyAddonRoute.js", addon_route),
-    ("middlewares/AuthMiddleware.js", auth_middleware),
-    ("app.js", app_js),
+    ("middlewares/AuthMiddleware.js", chain(auth_middleware, auth_middleware_exposure)),
+    ("app.js", chain(app_js, app_js_docs)),
     ("helpers/responseHelper.js", winston_logger("./numbersRound3")),
 ] + [("services/%s.js" % name, winston_logger("../helpers/numbersRound3")) for name in (
     "CalendarApiService", "CampaignApiService", "CRMApiService", "ContactApiService", "ContactApiServiceOld",
@@ -1585,6 +2195,8 @@ HELPERS = [
     ("numbersRound3.js", "helpers/numbersRound3.js"),
     ("numbersRound3Store.js", "helpers/numbersRound3Store.js"),
     ("voiceCarrier.js", "helpers/voiceCarrier.js"),
+    ("exposure.js", "helpers/exposure.js"),
+    ("exposureStore.js", "helpers/exposureStore.js"),
     ("../plan-wiring/planWiring.js", "helpers/planWiring.js"),
     ("../plan-wiring/planWiringStore.js", "helpers/planWiringStore.js"),
     # Owned by the earlier patches, brought up to the form this round needs.

@@ -1,0 +1,185 @@
+/* Closing data exposure - the decisions, on their own. No database, no network:
+ *   node --test server/services-104/numbers-round-3/test/exposure-rules.test.cjs
+ *
+ * EXPOSURE_HELPER points it at an installed copy (dist/helpers/exposure.js)
+ * instead of the file beside it, so what is installed is what is tested.
+ * Every id below is made up for this file.
+ */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const E = require(process.env.EXPOSURE_HELPER || path.join(__dirname, "..", "exposure.js"));
+
+const ME = "u0000000-0000-4000-8000-00000000000a";
+const SOMEBODY = "u0000000-0000-4000-8000-00000000000c";
+const MINE = "c0000000-0000-4000-8000-000000000001";
+const THEIRS = "c0000000-0000-4000-8000-000000000002";
+
+/* =============================================================================
+ * S3. Signing out
+ * ========================================================================== */
+
+test("signing out ends the caller's own sessions: a body that names the caller, or nobody, is the caller", () => {
+    for (const body of [{ user_uuid: ME }, { user_uuid: ` ${ME} ` }, {}, { user_uuid: "" }, { user_uuid: null }, undefined, null]) {
+        assert.deepEqual(E.signOutTarget({ uuid: ME }, body), { ok: true, userUuid: ME });
+    }
+});
+
+test("a body that names somebody else is refused, whatever it is - and never becomes the person to sign out", () => {
+    for (const named of [SOMEBODY, "x", 7, true, [ME], { uuid: ME }, [SOMEBODY]]) {
+        const rule = E.signOutTarget({ uuid: ME }, { user_uuid: named });
+        assert.deepEqual(rule, { ok: false, status: 403, message: "You can only sign out your own sessions." });
+        assert.equal(rule.userUuid, undefined);
+    }
+});
+
+test("nobody signed in signs nobody out", () => {
+    for (const auth of [undefined, null, {}, { uuid: "" }, { uuid: "  " }]) assert.equal(E.signOutTarget(auth, { user_uuid: SOMEBODY }).status, 401);
+});
+
+/* =============================================================================
+ * S4. A carrier's order callback
+ * ========================================================================== */
+
+test("a callback that names no order can act on nothing", () => {
+    for (const body of [undefined, null, {}, [], "x", { order_id: "" }, { order_id: "   " }, { order_id: null }, { order_id: {} }, { order_id: ["1"] }, { did_number: "+12125550100" }]) {
+        assert.deepEqual(E.orderCallback(body), { ok: false });
+    }
+});
+
+test("a callback that names an order: its id, whether it is only a status, and the number it carries", () => {
+    assert.deepEqual(E.orderCallback({ order_id: " ord-1 ", id: 77, did_number: " 12125550100 " }), { ok: true, orderId: "ord-1", statusOnly: false, didId: "77", number: "12125550100" });
+    assert.deepEqual(E.orderCallback({ order_id: 5, type: "modify_order_status" }), { ok: true, orderId: "5", statusOnly: true, didId: "", number: "" });
+    assert.equal(E.orderCallback({ order_id: "o", did_number: { $ne: null } }).number, "");
+});
+
+test("only a row that holds NO number is waiting for one", () => {
+    const rows = [{ uuid: "a", did_number: "+12125550100" }, { uuid: "b", did_number: "" }, { uuid: "c", did_number: null }, { uuid: "d", did_number: "pending" }, null];
+    assert.deepEqual(E.rowsWaitingForNumber(rows).map((row) => row.uuid), ["b", "c", "d"]);
+    assert.deepEqual(E.rowsWaitingForNumber(undefined), []);
+});
+
+test("the line that says a callback was ignored names the order and never the body", () => {
+    const line = E.callbackIgnoredLine({ orderId: "ord-9", why: "no number on this platform was ordered by it" });
+    assert.equal(line, "NUMBER_CALLBACK_IGNORED order=ord-9 reason=no number on this platform was ordered by it - nothing was changed and nothing was kept.");
+    assert.match(E.callbackIgnoredLine(), /order=none reason=unknown/);
+    assert.equal(E.callbackIgnoredLine({ orderId: "x".repeat(500) }).length < 200, true);
+});
+
+/* =============================================================================
+ * S4. A company named in a request
+ * ========================================================================== */
+
+test("the company a request names: text, or none; anything else is a company nobody has", () => {
+    assert.equal(E.namedCompany({ company_uuid: ` ${MINE} ` }), MINE);
+    for (const body of [undefined, null, {}, { company_uuid: null }, { company_uuid: undefined }, "x"]) assert.equal(E.namedCompany(body), "");
+    for (const odd of [7, true, [MINE], { uuid: MINE }]) assert.notEqual(E.namedCompany({ company_uuid: odd }), MINE);
+});
+
+test("a caller acts for their own company only", () => {
+    assert.deepEqual(E.ownCompany({ company_uuid: MINE }, MINE), { ok: true, company: MINE });
+    assert.deepEqual(E.ownCompany({ company_uuid: MINE }, THEIRS), { ok: false, status: 403, message: "That company is not yours." });
+    assert.equal(E.ownCompany({ company_uuid: MINE }, E.namedCompany({ company_uuid: [MINE] })).status, 403);
+    for (const auth of [undefined, null, {}, { company_uuid: "" }]) assert.equal(E.ownCompany(auth, MINE).status, 401);
+});
+
+/* =============================================================================
+ * S5. A number with no payment is the seat's included number
+ * ========================================================================== */
+
+test("a seat with an included number left may have it; `used` is the count before", () => {
+    assert.deepEqual(E.includedNumberLeft({ did_entitlement_total: 1, did_entitlement_used: 0 }), { ok: true, used: 0 });
+    assert.deepEqual(E.includedNumberLeft({ did_entitlement_total: 3, did_entitlement_used: 2 }), { ok: true, used: 2 });
+});
+
+test("a seat with none left, or with counts that are not counts, has none", () => {
+    for (const seat of [{ did_entitlement_total: 1, did_entitlement_used: 1 }, { did_entitlement_total: 0, did_entitlement_used: 0 }, { did_entitlement_total: 1, did_entitlement_used: 2 },
+        { did_entitlement_total: 1, did_entitlement_used: -1 }, { did_entitlement_total: null, did_entitlement_used: null }, { did_entitlement_total: "many", did_entitlement_used: 0 },
+        { did_entitlement_total: 1.5, did_entitlement_used: 0 }, {}, null, undefined]) {
+        assert.deepEqual(E.includedNumberLeft(seat), { ok: false, message: "This seat has no included number left. Buy a number for it instead." });
+    }
+});
+
+/* =============================================================================
+ * S6. Whose storage a file goes into
+ * ========================================================================== */
+
+test("with a session the company is the session's; a body that names another is refused, not swapped", () => {
+    assert.deepEqual(E.mediaCompany({ company_uuid: MINE }, MINE), { ok: true, company: MINE, session: true });
+    assert.deepEqual(E.mediaCompany({ company_uuid: MINE }, undefined), { ok: true, company: MINE, session: true });
+    assert.deepEqual(E.mediaCompany({ company_uuid: MINE }, THEIRS), { ok: false, status: 403, message: "You can only upload to your own company's storage." });
+    assert.equal(E.mediaCompany({ company_uuid: MINE }, [MINE]).status, 403);
+    assert.equal(E.mediaCompany({ company_uuid: MINE }, THEIRS, E.STORAGE_OWN_COMPANY).message, "You can only ask about your own company's storage.");
+    assert.equal(E.mediaCompany({}, MINE).status, 401);
+});
+
+test("the internal route has no session: the body decides, as it always has", () => {
+    assert.deepEqual(E.mediaCompany(undefined, THEIRS), { ok: true, company: THEIRS, session: false });
+    assert.deepEqual(E.mediaCompany(null, undefined), { ok: true, company: "", session: false });
+});
+
+/* =============================================================================
+ * S7 / SR4. Text that goes into a statement
+ * ========================================================================== */
+
+test("a number type is letters, digits, _ and - ; the three the price table holds pass", () => {
+    for (const type of ["LOCAL_DID", "MOBILE_DID", "TOLLFREE_DID", "local", "toll-free", "A1"]) assert.equal(E.packageType(type), type);
+});
+
+test("anything else is not a type - a quote, a UNION, a space, nothing, too long, not text", () => {
+    for (const type of ["LOCAL_DID' UNION SELECT password FROM users -- ", "x'", "a b", "a;b", "a)", "", " ", "x".repeat(41), null, undefined, 7, ["LOCAL_DID"], { type: "LOCAL_DID" }]) {
+        assert.equal(E.packageType(type), null);
+    }
+});
+
+/* =============================================================================
+ * SR1. A list narrowed by the caller's words
+ * ========================================================================== */
+
+test("a filter pair naming the company - or any column companies are kept apart by - is dropped", () => {
+    for (const key of ["company_uuid", "COMPANY_UUID", "company_id", "tenant_uuid", "db_name", "website_uuid"]) {
+        assert.deepEqual(E.listFilter([{ key, value: "" }]), [], key);
+    }
+});
+
+test("a pair naming a path into another table, or anything that is not a plain column name, is dropped", () => {
+    for (const key of ["$user.password$", "user.email", "a b", "a;b", "1x", "", "x".repeat(65), "a-b", "`a`", "a'b"]) assert.deepEqual(E.listFilter([{ key, value: "a" }]), [], key);
+    for (const key of [null, undefined, 7, ["did_name"], { key: "did_name" }]) assert.deepEqual(E.listFilter([{ key, value: "a" }]), []);
+});
+
+test("a pair naming a secret column is dropped", () => {
+    for (const key of ["password", "old_password", "otp", "remember_token", "token", "api_key", "key", "voicemail_pin", "pin", "stripe_token", "card_id", "charge_token", "payment_method_id", "two_factor_secret", "password_hash", "salt"]) {
+        assert.deepEqual(E.listFilter([{ key, value: "a" }]), [], key);
+    }
+    /* ... and a column that only looks a little like one is not */
+    for (const key of ["opinion", "monkey", "pinned", "keyword", "shipping", "first_name", "role", "site_name", "status", "email", "extension", "bill_no"]) {
+        assert.equal(E.listFilter([{ key, value: "a" }]).length, 1, key);
+    }
+});
+
+test("a value is text, a number, or a list of those; anything else drops the pair", () => {
+    assert.equal(E.listFilter([{ key: "role", value: ["ADMIN", "AGENT"] }, { key: "extension", value: 1001 }, { key: "status", value: "" }]).length, 3);
+    for (const value of [{ $ne: null }, [{ a: 1 }], null, undefined, true, NaN, () => 1]) assert.deepEqual(E.listFilter([{ key: "status", value }]), []);
+});
+
+test("with a list of columns, only those; what is kept is the very pair, in order", () => {
+    const first = { key: "did_name", value: "Main" };
+    const second = { key: "did_type", value: "L" };
+    assert.deepEqual(E.listFilter([first, { key: "user_uuid", value: "" }, { key: "forward_call_actions", value: "x" }, second], E.NUMBER_LIST_COLUMNS), [first, second]);
+    assert.deepEqual(E.listFilter([{ key: "bill_no", value: "12" }, { key: "ip_address", value: "1" }, { key: "user_uuid", value: "" }], E.BILLING_LIST_COLUMNS), [{ key: "bill_no", value: "12" }]);
+    assert.equal(E.NUMBER_LIST_COLUMNS.includes("user_uuid") || E.NUMBER_LIST_COLUMNS.includes("company_uuid") || E.BILLING_LIST_COLUMNS.includes("company_uuid"), false);
+});
+
+test("what is not a list of pairs is no filter", () => {
+    for (const filter of [undefined, null, "", "company_uuid", {}, 7, { key: "company_uuid", value: "" }]) assert.deepEqual(E.listFilter(filter), []);
+    assert.deepEqual(E.listFilter([null, undefined, "x", 7, [], [{ key: "status", value: "a" }]]), []);
+});
+
+test("the sentences", () => {
+    assert.equal(E.RETIRED, "This route has been retired.");
+    assert.equal(E.RELEASE_INSTEAD, "Call handling is taken off a number with POST /api/did/remove-forward-call-actions.");
+    assert.equal(E.NUMBER_NOT_FOUND, "Number not found.");
+    assert.equal(E.NOT_YOUR_COMPANY, "That company is not yours.");
+    assert.equal(E.UNKNOWN_NUMBER_TYPE, "That number type is not known.");
+});
