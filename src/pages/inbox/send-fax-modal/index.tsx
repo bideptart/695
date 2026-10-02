@@ -368,8 +368,12 @@ const SendFaxModal = ({
            cannot count still has to send something the server accepts (a
            positive integer), and the composer says so above the button. */
         pageCount: pagesToSend && pagesToSend > 0 ? pagesToSend : 1,
-        storePreview: true,
-        previewFormat: 'pdf',
+        /* The name the document had when it was attached. The upload gives it
+           a random name of its own, and that was what the conversation showed.
+           The server keeps a cleaned copy of this one and sends it back.
+           (No preview is asked of the carrier any more: the portal opens its
+           own stored copy, and the carrier's link expired within the hour.) */
+        fileName: faxFile.name,
         idempotency_key: idempotencyKey,
       });
     } catch (error: any) {

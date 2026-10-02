@@ -93,7 +93,8 @@ const faxThreads = (count: number) =>
     };
   });
 
-const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean } = {}) => {
+type FaxFailureOption = { reason?: string | null; detail?: string | null; settledCost?: number | null };
+const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean; failure?: FaxFailureOption } = {}) => {
   const [ours, theirs] = faxMessageId.split('_').map((digits) => `+${digits}`);
   return Array.from({ length: count }, (_, i) => {
     /* `failedFax` makes the newest fax one we sent that failed - the fax
@@ -115,7 +116,10 @@ const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: 
       from: outbound ? ours : theirs,
       to: outbound ? theirs : ours,
       status: failed ? 'failed' : outbound ? 'delivered' : 'received',
-      failureReason: failed ? 'receiver_call_dropped' : null,
+      failureReason: failed ? (forcedFailure && extras.failure && 'reason' in extras.failure ? extras.failure.reason : 'receiver_call_dropped') : null,
+      /* The carrier's internal reason and the settled bill, when a journey says so. */
+      ...(forcedFailure && extras.failure?.detail ? { failureDetail: extras.failure.detail } : {}),
+      ...(forcedFailure && extras.failure && 'settledCost' in extras.failure ? { settledCost: extras.failure.settledCost } : {}),
       pageCount: (i % 9) + 1,
       /* One deliberately long name: file names are the customer's, not ours. */
       fileName: i === 1 ? 'Master services agreement - countersigned copy with all annexes (final) (2).pdf' : `document-${i}.pdf`,
@@ -141,9 +145,14 @@ type FaxState = {
      in that conversation's list from then on, with an id of its own. */
   arrivals: Map<number, { faxId: string; at: string }[]>;
   arrivalCount: number;
+  /* The fax that is still on its way (`fax.inFlight`): how it stands now. */
+  inFlight: { status: string; extra: Json; at: string };
 };
 const faxStates = new WeakMap<Page, FaxState>();
-const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set(), arrivals: new Map(), arrivalCount: 0 });
+const newFaxState = (unread: number[] = []): FaxState => ({
+  usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set(), arrivals: new Map(), arrivalCount: 0,
+  inFlight: { status: 'sending', extra: {}, at: new Date(Date.UTC(2026, 9, 2, 6, 0)).toISOString() },
+});
 const faxState = (page: Page): FaxState => {
   const state = faxStates.get(page);
   if (!state) throw new Error('mockApi(page) has to be installed before the fax mock is used');
@@ -238,6 +247,16 @@ export const faxPushArrives = (
   if (payload === null) socketEmits(page, 'fax_received');
   else socketEmits(page, 'fax_received', payload);
   socketEmits(page, 'notification-unread', { unread: state.notifications.filter((row) => row.unread).length, unreadSMS: 0 });
+};
+
+/**
+ * The carrier reports how the fax that was still on its way (`fax.inFlight`)
+ * ended: delivered, or failed with a reason. Nothing is pushed to the page -
+ * a sent fax has no notice of its own - so the page only finds out by asking.
+ */
+export const faxSettles = (page: Page, status: 'delivered' | 'failed', extra: Json = {}) => {
+  const state = faxState(page);
+  state.inFlight = { status, extra, at: new Date(Date.UTC(2026, 9, 2, 6, 2)).toISOString() };
 };
 
 const FAX_KEY_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -438,6 +457,15 @@ export type MockOptions = {
     failedFax?: boolean;
     /** The oldest fax of every conversation was cut short by the carrier and its bill settled. */
     settledFax?: boolean;
+    /** With `failedFax`: why that fax failed, as the server reports it (`failureReason`, `failureDetail`, `settledCost`). */
+    failure?: FaxFailureOption;
+    /**
+     * The first conversation holds one more fax: one we sent that is still on
+     * its way ("sending") until `faxSettles` says how it ended. `fileName` is
+     * the name the server kept for the document; `null` is a server that kept
+     * none, which leaves only the name it was stored under.
+     */
+    inFlight?: { fileName?: string | null };
     /**
      * How POST /api/fax/send behaves. Left out, every fax is sent - once per
      * `idempotency_key`: a key seen before is answered `duplicate: true`.
@@ -948,6 +976,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           metaData: {
             ...thread.metaData,
             ...(state.arrived.has(i) ? { lastMessage: 'received', direction: 'inbound' } : {}),
+            ...(options.fax?.inFlight && i === 0 ? { lastMessage: state.inFlight.status, direction: 'outbound', timestamp: state.inFlight.at } : {}),
             unread: state.unread[i] ?? 0,
           },
         }));
@@ -988,7 +1017,28 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           faxCost: null,
           createdAt: fax.at,
         }));
-        const list = [...faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax), ...arrivedHere]
+        /* The fax still on its way, in the first conversation. Its document
+           is stored under a random name; `fileName` is the one it had when it
+           was attached, as the server kept it. */
+        const inFlightHere = options.fax.inFlight && conversation === 0
+          ? [{
+              _id: 'fax-in-flight',
+              faxId: 'fax-in-flight',
+              faxMessageId: id,
+              direction: 'outbound',
+              from: ours,
+              to: theirs,
+              status: state.inFlight.status,
+              failureReason: null,
+              pageCount: 1,
+              ...(options.fax.inFlight.fileName === null ? {} : { fileName: options.fax.inFlight.fileName ?? 'fax-test-page.pdf' }),
+              storedMediaUrl: 'https://api.example.invalid/api/media/direct/c/fax/21281509-6f1c-4c1e-9d3a-7b0c5a1e2f33.pdf',
+              faxCost: 0.007,
+              createdAt: new Date(Date.UTC(2026, 9, 2, 6, 0)).toISOString(),
+              ...state.inFlight.extra,
+            }]
+          : [];
+        const list = [...faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax), ...arrivedHere, ...inFlightHere]
           .filter((fax) => !filters.direction || fax.direction === filters.direction)
           .filter((fax) => !filters.status || (filters.status === 'pending' ? !final.includes(fax.status) : fax.status === filters.status));
         return json(rows(list));

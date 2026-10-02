@@ -58,8 +58,11 @@ export const useFaxArrivalPush = () => {
       if (!push) return;
 
       /* Every reader of the conversation list - the Fax tab's total and the
-         list itself - shares this key. Only what is on screen is asked for. */
+         list itself - shares this key. Only what is on screen is asked for.
+         The conversation that is open is read again too, so a fax that has
+         arrived in it is there at once. */
       queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
 
       /* An event with nothing in it at all - no sender and no fax id. The
          server does not send one like this; if one ever arrives, who it is

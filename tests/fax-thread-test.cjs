@@ -28,6 +28,12 @@ const {
   seeFaxUnread,
   newFaxSince,
   newFaxText,
+  faxStatusWord,
+  faxIsInFlight,
+  anyFaxInFlight,
+  faxFailure,
+  faxWasNotCharged,
+  faxDocumentName,
 } = require('./fax-thread.build.cjs');
 
 let passed = 0;
@@ -130,6 +136,96 @@ check('the body is the fax\'s own, with the stored copy and the new key', sendAg
 check('with no stored copy the original link is used', sendAgainBody({ ...failedFax, storedMediaUrl: null }, 'k').mediaUrl, failedFax.mediaUrl);
 /* The server refuses a page count below 1, and the question says "1 page". */
 check('a fax with no page count is sent as one page', sendAgainBody({ ...failedFax, pageCount: 0 }, 'k').pageCount, 1);
+
+/* --- how a fax stands, in words --- */
+
+check('the row and the bubble say it as a word', [faxStatusWord('delivered'), faxStatusWord('received'), faxStatusWord('failed')], ['Delivered', 'Received', 'Failed']);
+check('a fax we are sending is "Sending…" at every step', ['queued', 'processing', 'sending', 'pending'].map((status) => faxStatusWord(status, 'outbound')), ['Sending…', 'Sending…', 'Sending…', 'Sending…']);
+check('one that is arriving is "Receiving…"', [faxStatusWord('receiving'), faxStatusWord('queued', 'inbound')], ['Receiving…', 'Receiving…']);
+check('whatever case it was stored in', [faxStatusWord('FAILED'), faxStatusWord(' Delivered ')], ['Failed', 'Delivered']);
+check('a status this page has not met is printed as words, not hidden', faxStatusWord('media_rejected'), 'Media rejected');
+check('no status at all is a fax on its way', faxStatusWord(undefined), 'Sending…');
+
+check('a fax is on its way until it is delivered, received or failed', ['queued', 'processing', 'sending', 'receiving', 'pending'].map((status) => faxIsInFlight({ status })), [true, true, true, true, true]);
+check('a finished fax is not', ['delivered', 'received', 'failed'].map((status) => faxIsInFlight({ status })), [false, false, false]);
+/* Or a conversation holding one would be asked for every five seconds for ever. */
+check('nor is one with a status this page does not know, or none', [faxIsInFlight({ status: 'cancelled' }), faxIsInFlight({}), faxIsInFlight(null)], [false, false, false]);
+check('a conversation is worth asking for again while one fax in it is under way', anyFaxInFlight([{ status: 'delivered' }, { status: 'sending' }]), true);
+check('and not once every fax in it is finished', [anyFaxInFlight([{ status: 'delivered' }, { status: 'failed' }]), anyFaxInFlight([]), anyFaxInFlight(undefined)], [false, false, false]);
+
+/* --- why a fax failed --- */
+
+const failedWith = (failureReason, extra = {}) => ({ direction: 'outbound', status: 'failed', failureReason, ...extra });
+const NOT_CHARGED = { settledCost: 0 };
+
+/* The fax that was sent on the live site on 2 Oct 2026. */
+const signalling = faxFailure(failedWith('fax_signaling_error', { ...NOT_CHARGED, failureDetail: 'fs_fax_diconnected_after_permitted_retries' }));
+check('a signalling error: what happened, that nothing was charged, and what to do', signalling.sentence,
+  'The other fax machine answered, but the two could not complete the connection. This is usually temporary. Nothing was charged - try Send again.');
+check('the carrier\'s code is kept for the small print, with its own reason after it', signalling.smallPrint,
+  'Carrier code: fax_signaling_error · fs_fax_diconnected_after_permitted_retries');
+check('the internal reason is in the small print and nowhere else', signalling.sentence.includes('fs_fax'), false);
+check('trying again is sensible', signalling.retry, true);
+
+/* "Nothing was charged" is the fax's own figures speaking, or it is not said. */
+check('with no settled figure nothing is said about the charge', faxFailure(failedWith('fax_signaling_error')).sentence,
+  'The other fax machine answered, but the two could not complete the connection. This is usually temporary. Try Send again.');
+check('nor when something was charged', faxFailure(failedWith('user_busy', { settledCost: 0.007 })).sentence.includes('Nothing was charged'), false);
+check('a settled cost of 0 sent as text counts', faxWasNotCharged(failedWith('user_busy', { settledCost: '0' })), true);
+check('a figure not sent is not 0', [faxWasNotCharged(failedWith('user_busy', { settledCost: null })), faxWasNotCharged(failedWith('user_busy', { settledCost: '' })), faxWasNotCharged(failedWith('user_busy'))], [false, false, false]);
+
+/* Every reason the carrier sends has a sentence of its own kind. */
+const said = (reason) => faxFailure(failedWith(reason, NOT_CHARGED));
+const sameAs = (reasons) => new Set(reasons.map((reason) => said(reason).sentence)).size === 1;
+check('not a fax machine', [said('fax_initial_communication_timeout').sentence, sameAs(['fax_initial_communication_timeout', 'receiver_incompatible_destination'])],
+  ['The number answered, but it is not a fax machine. Nothing was charged - check the number: Send again will not help unless a fax machine answers it.', true]);
+check('and trying again is not sensible', said('receiver_incompatible_destination').retry, false);
+check('busy', said('user_busy').sentence, 'The other fax line was busy. Nothing was charged - try Send again in a few minutes.');
+check('no answer', [said('receiver_no_answer').sentence, sameAs(['receiver_no_answer', 'receiver_no_response'])],
+  ['Nobody answered at the other end. Nothing was charged - check that their fax machine is switched on, then try Send again.', true]);
+check('cut off', [said('receiver_call_dropped').sentence, sameAs(['receiver_call_dropped', 'sender_call_dropped', 'receiver_communication_error'])],
+  ['The call was cut off before the fax had gone through. Nothing was charged - try Send again.', true]);
+check('declined', said('receiver_decline').sentence, 'The other end refused the call. Nothing was charged - check the number with the person you are faxing, then try Send again.');
+check('no such number: check it, and Send again will not help', [said('receiver_unallocated_number').sentence, sameAs(['receiver_unallocated_number', 'destination_invalid', 'receiver_invalid_number_format']), said('destination_invalid').retry],
+  ['This number does not exist. Nothing was charged - check it: Send again will not help.', true, false]);
+check('a destination the account may not fax', [said('destination_not_in_countries_whitelist').sentence, sameAs(['destination_not_in_countries_whitelist', 'destination_not_in_service_plan']), said('destination_not_in_service_plan').retry],
+  ['Faxes to this destination are not allowed on this account. Nothing was charged - contact your administrator.', true, false]);
+check('too many at once', [said('connection_channel_limit_exceeded').sentence, sameAs(['connection_channel_limit_exceeded', 'user_channel_limit_exceeded', 'outbound_profile_channel_limit_exceeded'])],
+  ['Too many faxes were going out at once. Nothing was charged - try Send again in a minute.', true]);
+check('could not be reached', [said('service_unavailable').sentence, sameAs(['service_unavailable', 'destination_unreachable'])],
+  ['The other end could not be reached just now. Nothing was charged - try Send again in a few minutes.', true]);
+check('a problem on our side: support, with the code', [said('account_disabled').sentence, sameAs(['account_disabled', 'no_outbound_profile', 'outbound_profile_daily_spend_limit_exceeded']), said('no_outbound_profile').retry],
+  ['This fax could not be sent because of a problem on our side. Nothing was charged - contact support and quote the code below.', true, false]);
+
+/* What is not in the list still gets a sentence, and still shows its code. */
+const unknown = faxFailure(failedWith('some_new_reason'));
+check('a reason this page has not met: a plain sentence', unknown.sentence, 'The fax could not be sent. Try Send again; if it keeps failing, contact support and quote the code below.');
+check('and its code', unknown.smallPrint, 'Carrier code: some_new_reason');
+check('no reason given at all', [faxFailure(failedWith(null)).sentence, faxFailure(failedWith(null)).smallPrint],
+  ['The fax could not be sent, and the carrier gave no reason. Try Send again; if it keeps failing, contact support.', null]);
+check('the internal reason alone is still small print', faxFailure(failedWith('', { failureDetail: 'fs_no_route' })).smallPrint, 'Carrier code: fs_no_route');
+check('a code written with spaces or capitals is the same code', faxFailure(failedWith('Fax Signaling Error')).smallPrint, 'Carrier code: fax_signaling_error');
+check('every sentence ends as a sentence', ['fax_signaling_error', 'user_busy', 'receiver_decline', 'destination_invalid', 'account_disabled', 'x'].every((reason) => /[.]$/.test(said(reason).sentence)), true);
+check('no sentence carries a carrier code in it', ['fax_signaling_error', 'user_busy', 'receiver_no_answer', 'destination_invalid', 'service_unavailable', 'account_disabled', 'x_y'].some((reason) => /_/.test(said(reason).sentence)), false);
+
+check('a fax that did not fail has nothing to explain', [faxFailure({ direction: 'outbound', status: 'delivered' }), faxFailure({ direction: 'outbound', status: 'sending', failureReason: 'user_busy' })], [null, null]);
+/* A fax somebody sent us that failed to arrive is not ours to send again. */
+const inboundFailure = faxFailure({ direction: 'inbound', status: 'failed', failureReason: 'receiver_call_dropped' });
+check('one we were receiving says to ask the sender, and never "Send again"', [inboundFailure.sentence, inboundFailure.retry, /Send again/.test(inboundFailure.sentence)],
+  ['This fax did not arrive in full. Ask the sender to send it again.', false, false]);
+
+/* --- the document's name --- */
+
+const STORED = 'https://api.example.invalid/api/media/direct/c/fax/21281509-6f1c-4c1e-9d3a-7b0c5a1e2f33.pdf';
+check('the name the server kept for the document is the one shown', faxDocumentName({ fileName: 'fax-test-page.pdf', storedMediaUrl: STORED }), 'fax-test-page.pdf');
+check('with none kept, the name it was stored under', faxDocumentName({ storedMediaUrl: STORED }), '21281509-6f1c-4c1e-9d3a-7b0c5a1e2f33.pdf');
+check('whatever follows the name in the address is not part of it', faxDocumentName({ storedMediaUrl: `${STORED}?X-Signature=abc&expires=1` }), '21281509-6f1c-4c1e-9d3a-7b0c5a1e2f33.pdf');
+check('an encoded name is read back', faxDocumentName({ mediaUrl: 'https://x.invalid/fax/Signed%20contract.pdf' }), 'Signed contract.pdf');
+check('nothing at all still has a name', faxDocumentName({}), 'Fax document.pdf');
+check('a name is only ever text', faxDocumentName({ fileName: '<img src=x onerror=alert(1)>.pdf' }), '<img src=x onerror=alert(1)>.pdf');
+/* Sending a failed fax again carries its own name, so the new fax is called the same. */
+check('Send again keeps the document\'s name', sendAgainBody({ ...failedWith('user_busy'), from: '+12125550100', to: '+14155551000', storedMediaUrl: STORED, pageCount: 2, fileName: 'fax-test-page.pdf' }, 'k').fileName, 'fax-test-page.pdf');
+check('and asks the carrier for no preview', ['storePreview', 'previewFormat'].filter((field) => field in sendAgainBody({ ...failedWith('user_busy'), from: '+1', to: '+2', storedMediaUrl: STORED }, 'k')), []);
 
 /* --- unread --- */
 
