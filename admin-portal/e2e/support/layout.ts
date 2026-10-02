@@ -50,19 +50,26 @@ export const settle = (page: Page, ms = 120) =>
     ms,
   );
 
-export type OutOfReach = { what: string; where: "beyond the right edge" | "beyond the left edge" | "below the window"; edge: number; window: number };
+export type OutOfReach = {
+  what: string;
+  where: "beyond the right edge" | "beyond the left edge" | "below the window" | "under the navigation";
+  edge: number;
+  window: number;
+};
 
 /**
  * Words and controls that lie beyond the window and cannot be scrolled to:
  * past the right (or left) edge with no ancestor that scrolls sideways, or
  * below the bottom edge with no ancestor that scrolls down and a page that
- * does not scroll either. `within` narrows the search to one part of the page
+ * does not scroll either - and ones that are in the window but lie under the
+ * portal's fixed navigation or header (a drawer wider than the room beside
+ * the navigation slides under it). `within` narrows the search to one part of the page
  * (a selector). A closed drawer, which sits off-screen on purpose, is never
  * counted.
  */
 export const outOfReach = (page: Page, within = "main"): Promise<OutOfReach[]> =>
   page.evaluate((selector) => {
-    type Found = { what: string; where: "beyond the right edge" | "beyond the left edge" | "below the window"; edge: number; window: number };
+    type Found = { what: string; where: "beyond the right edge" | "beyond the left edge" | "below the window" | "under the navigation"; edge: number; window: number };
     const root = document.querySelector(selector) || document.body;
     const windowWidth = window.innerWidth;
     const windowHeight = window.innerHeight;
@@ -103,6 +110,16 @@ export const outOfReach = (page: Page, within = "main"): Promise<OutOfReach[]> =
       } else if (rect.top >= windowHeight - 1 && !pageScrollsDown && !scrolls(el.parentElement, "y")) {
         where = "below the window";
         edge = Math.round(rect.top);
+      } else if (rect.left >= 0 && rect.right <= windowWidth && rect.top >= 0 && rect.bottom <= windowHeight) {
+        /* In the window - but is it the thing one would touch there? The
+           portal's navigation and header are fixed and sit above a drawer:
+           a control under them is on the page and cannot be reached. */
+        const top = document.elementFromPoint(rect.left + Math.min(rect.width / 2, 12), rect.top + rect.height / 2);
+        const chrome = top ? top.closest("aside, header") : null;
+        if (chrome && !chrome.contains(el) && !root.contains(chrome)) {
+          where = "under the navigation";
+          edge = Math.round(rect.left);
+        }
       }
       if (!where) continue;
       const words = (own || (el as HTMLInputElement).placeholder || el.getAttribute("aria-label") || el.textContent || el.tagName).trim().slice(0, 50);

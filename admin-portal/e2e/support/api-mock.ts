@@ -1143,7 +1143,16 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       const json = (payload: unknown, status = 200) =>
         route.fulfill({ status, headers: cors, contentType: "application/json", body: JSON.stringify(payload) }).catch(() => undefined);
-      const notFound = () => json({ success: false, message: `Cannot ${method} /api/${path}` }, 404);
+      /* A path this server does not have, the way Express says it. */
+      const notFound = () =>
+        route
+          .fulfill({
+            status: 404,
+            headers: cors,
+            contentType: "text/html; charset=utf-8",
+            body: `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot ${method} /api/${path}</pre>\n</body>\n</html>\n`,
+          })
+          .catch(() => undefined);
       const is = (verb: string, suffix: string) => method === verb && path === suffix;
       const under = (verb: string, prefix: string) => method === verb && path.startsWith(`${prefix}/`);
       const tail = (prefix: string) => path.slice(prefix.length + 1).split("/");

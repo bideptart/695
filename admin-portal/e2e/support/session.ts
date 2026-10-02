@@ -181,3 +181,17 @@ export const chooseRowAction = async (row: ReturnType<Page["locator"]>, action: 
   await row.locator("td").last().locator("button").first().click();
   await row.locator('[role="menu"]').first().getByText(action, { exact: true }).click();
 };
+
+/**
+ * Choose from the actions menu of a row or card (the new lists: a button named
+ * "Actions for <name>" and a menu of menu items). The row is brought into view
+ * first and given a frame: a menu that closes itself when anything scrolls
+ * would otherwise be closed by the scroll that reached its own button.
+ */
+export const chooseFromMenu = async (page: Page, entry: ReturnType<Page["locator"]>, action: string) => {
+  const button = entry.getByRole("button", { name: /actions/i }).first();
+  await button.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await button.click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+};
