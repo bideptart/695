@@ -53,7 +53,11 @@ import { DERIVED_FOOTNOTE, FaxBadge, PlanBadges, PriceText, PricingBadge, Status
 import { AddPlanDrawer, deletePlan, Dialog, FeaturesForAccess, FeatureWithTrialTab, messageOf, SideDrawer, updatePlanStatus } from "../PlanPicker/typed";
 import { listStateFor } from "../ListState";
 
-/* Wide enough for the form on a desktop, never wider than the window. */
+/* Wide enough for the form on a desktop, never wider than the window. The
+   form opens ABOVE the navigation, over a backdrop (`header: true`, as the
+   company Manage drawer does): opened under it, at 1024 to 1400 pixels wide
+   the navigation lay on top of the form's left edge and the controls there
+   could not be clicked. */
 export const PLAN_DRAWER_WIDTH = "min(calc(100vw - 1rem), 72rem)";
 const SIDE_DRAWER_WIDTH = "min(calc(100vw - 1rem), 52rem)";
 
@@ -121,7 +125,7 @@ const Plans = () => {
     dispatch(
       setOpenDrawer({
         content: <AddPlanDrawer drawerConfig={{ title: plan ? "Update plan" : "Add plan", width: PLAN_DRAWER_WIDTH }} initialData={plan ? plan.row : null} />,
-        header: false,
+        header: true,
       }),
     );
   };
@@ -269,11 +273,15 @@ const Plans = () => {
             {/* The list scrolls inside this box, never the page. It lays itself
                 out by the box's own width: a table when there is room for its
                 columns, a card per plan when there is not. (The stylesheet sets
-                every table cell not to wrap; these cells are told to.) */}
+                every table cell not to wrap; these cells are told to.) The table
+                appears only once the box is as wide as the table needs, so it
+                does not scroll sideways; and should it ever have to (a longer
+                word than these were measured with), the plan's name and the
+                Actions button stay in place at its two edges. */}
             <div className="@container relative mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
               {state ?? (
                 <>
-                  <ul className="flex flex-col divide-y divide-grey-300 @5xl:hidden" aria-label="Plans, in the pricing page's order">
+                  <ul className="flex flex-col divide-y divide-grey-300 @4xl:hidden" aria-label="Plans, in the pricing page's order">
                     {listed.length === 0 ? <li className="px-3 py-10 text-center text-sm text-grey-700">No plan matches these filters.</li> : null}
                     {listed.map((plan) => (
                       <li key={plan.uuid} className={`flex flex-col gap-2 px-3 py-3 ${plan.active ? "" : "bg-red/5"}`}>
@@ -326,18 +334,18 @@ const Plans = () => {
                       </li>
                     ))}
                   </ul>
-                <table className="hidden w-full min-w-[64rem] border-collapse text-sm @5xl:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
+                <table className="hidden w-full min-w-[56rem] border-collapse text-sm @4xl:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
                   <caption className="sr-only">Plans, in the pricing page's order</caption>
                   <thead className="sticky top-0 z-10 bg-grey-100 text-left text-[12px] text-grey-800">
                     <tr>
-                      <th scope="col" className="px-3 py-2 font-semibold">Plan</th>
-                      <th scope="col" className="px-3 py-2 font-semibold">Status, pricing page, fax</th>
-                      <th scope="col" className="px-3 py-2 font-semibold">Product line</th>
-                      <th scope="col" className="px-3 py-2 font-semibold">Price</th>
-                      <th scope="col" className="px-3 py-2 font-semibold">Seats</th>
-                      {showCompanies ? <th scope="col" className="px-3 py-2 font-semibold">Companies on it</th> : null}
-                      {showAddons ? <th scope="col" className="px-3 py-2 font-semibold">Add-ons</th> : null}
-                      <th scope="col" className="px-3 py-2 text-right font-semibold">
+                      <th scope="col" className="sticky left-0 z-[1] bg-grey-100 px-2 py-2 font-semibold">Plan</th>
+                      <th scope="col" className="px-2 py-2 font-semibold">Status, pricing page, fax</th>
+                      <th scope="col" className="px-2 py-2 font-semibold">Product line</th>
+                      <th scope="col" className="px-2 py-2 font-semibold">Price</th>
+                      <th scope="col" className="px-2 py-2 font-semibold">Seats</th>
+                      {showCompanies ? <th scope="col" className="px-2 py-2 font-semibold">Companies on it</th> : null}
+                      {showAddons ? <th scope="col" className="px-2 py-2 font-semibold">Add-ons</th> : null}
+                      <th scope="col" className="sticky right-0 z-[1] bg-grey-100 px-2 py-2 text-right font-semibold">
                         <span className="sr-only">Actions</span>
                       </th>
                     </tr>
@@ -352,7 +360,7 @@ const Plans = () => {
                     ) : null}
                     {listed.map((plan) => (
                       <tr key={plan.uuid} className={`border-t border-grey-300 align-top ${plan.active ? "" : "bg-red/5"}`}>
-                        <th scope="row" className="w-[22%] min-w-[11rem] px-3 py-2 text-left font-normal">
+                        <th scope="row" className={`sticky left-0 z-[1] w-[20%] min-w-[10rem] px-2 py-2 text-left font-normal ${plan.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
                           <button
                             type="button"
                             onClick={() => navigate(`/company-plan-details/${plan.uuid}`, { state: { planData: plan.row } })}
@@ -369,7 +377,7 @@ const Plans = () => {
                             {plan.salesLed ? <span>· Sold by sales</span> : null}
                           </span>
                         </th>
-                        <td className="px-3 py-2">
+                        <td className="px-2 py-2">
                           <span className="flex flex-col items-start gap-1">
                             <StatusBadge plan={plan} />
                             <PricingBadge plan={plan} />
@@ -378,8 +386,8 @@ const Plans = () => {
                           {plan.pricing.shownNote ? <span className="mt-1 block max-w-[14rem] text-[11px] leading-snug text-grey-700">{plan.pricing.shownNote}</span> : null}
                           {plan.pricing.shown && plan.line.publicNote ? <span className="mt-1 block max-w-[14rem] text-[11px] leading-snug text-grey-700">{plan.line.publicNote}</span> : null}
                         </td>
-                        <td className="px-3 py-2 text-grey-900">{plan.line.label}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-2 py-2 text-grey-900">{plan.line.label}</td>
+                        <td className="px-2 py-2">
                           <span className="flex flex-col gap-0.5">
                             <span className="flex items-baseline gap-1.5">
                               <span className="text-[11px] text-grey-700">Monthly</span>
@@ -391,9 +399,9 @@ const Plans = () => {
                             </span>
                           </span>
                         </td>
-                        <td className="px-3 py-2">{plan.seats.set ? <span className="text-grey-900">{plan.seats.text}</span> : <span className="italic text-grey-600">{plan.seats.text}</span>}</td>
+                        <td className="px-2 py-2">{plan.seats.set ? <span className="text-grey-900">{plan.seats.text}</span> : <span className="italic text-grey-600">{plan.seats.text}</span>}</td>
                         {showCompanies ? (
-                          <td className="px-3 py-2">
+                          <td className="px-2 py-2">
                             {plan.companies.sent ? (
                               plan.companies.total === null ? (
                                 <span className="italic text-grey-600">{plan.companies.text}</span>
@@ -406,7 +414,7 @@ const Plans = () => {
                           </td>
                         ) : null}
                         {showAddons ? (
-                          <td className="min-w-[11rem] px-3 py-2 text-[13px]">
+                          <td className="min-w-[9rem] px-2 py-2 text-[13px]">
                             {plan.addons.status === "sent" ? (
                               <span className="text-grey-900">{plan.addons.text}</span>
                             ) : (
@@ -414,7 +422,7 @@ const Plans = () => {
                             )}
                           </td>
                         ) : null}
-                        <td className="px-3 py-2 text-right">
+                        <td className={`sticky right-0 z-[1] px-2 py-2 text-right ${plan.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
                           <RowMenu label={`Actions for ${plan.name}`} actions={menuFor(plan)} />
                         </td>
                       </tr>

@@ -11,13 +11,11 @@ import CustomSelect from "../CustomSelect";
 import PhoneInput from "react-phone-input-2";
 import { useMutation } from "@tanstack/react-query";
 import { assignDIDNumber } from "./action";
+import { CYCLES } from "@/lib/planState";
 
-const DID_PERIOD_MAP = {
-  1: "Monthly",
-  3: "Quarterly",
-  6: "Half Yearly",
-  12: "Yearly",
-};
+/* The period is named as the tenant portal names a billing cycle
+   (lib/planState.CYCLES); only the number of months is sent. */
+const DID_PERIOD_MAP = Object.fromEntries(CYCLES.map((cycle) => [cycle.months, cycle.label]));
 
 const didSchema = yup.object().shape({
   did_name: yup.string().required("DID Name is required"),

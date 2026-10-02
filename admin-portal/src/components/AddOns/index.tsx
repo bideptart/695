@@ -37,6 +37,9 @@ import { Badge } from "../PlanPicker/PlanBadges";
 import { changeAddonStatus, Dialog, messageOf } from "../PlanPicker/typed";
 import { listStateFor } from "../ListState";
 
+/* Never wider than the window, and opened above the navigation over a
+   backdrop (`header: true`): under it, the navigation covered the form's
+   left-hand fields on a laptop. */
 export const ADDON_DRAWER_WIDTH = "min(calc(100vw - 1rem), 64rem)";
 
 const text = (value: unknown): string => String(value ?? "").trim();
@@ -78,7 +81,7 @@ const AddOns = () => {
     dispatch(
       setOpenDrawer({
         content: <UpsertAddOn key={idOf(row?.uuid) || "new"} drawerConfig={{ title: row ? "Edit add-on" : "Add add-on", width: ADDON_DRAWER_WIDTH }} initialData={row} />,
-        header: false,
+        header: true,
       }),
     );
   };
@@ -256,12 +259,12 @@ const AddOns = () => {
                 <caption className="sr-only">Add-ons, in the order companies see them</caption>
                 <thead className="sticky top-0 z-10 bg-grey-100 text-left text-[12px] text-grey-800">
                   <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold">Add-on</th>
+                    <th scope="col" className="sticky left-0 z-[1] bg-grey-100 px-3 py-2 font-semibold">Add-on</th>
                     <th scope="col" className="px-3 py-2 font-semibold">Price</th>
                     <th scope="col" className="px-3 py-2 font-semibold">On sale</th>
                     <th scope="col" className="px-3 py-2 font-semibold">On the plans</th>
                     <th scope="col" className="px-3 py-2 font-semibold">Position</th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">
+                    <th scope="col" className="sticky right-0 z-[1] bg-grey-100 px-3 py-2 text-right font-semibold">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>
@@ -276,7 +279,7 @@ const AddOns = () => {
                   ) : null}
                   {described.map((addon) => (
                     <tr key={addon.key} className={`border-t border-grey-300 align-top ${addon.active ? "" : "bg-red/5"}`}>
-                      <th scope="row" className="w-[30%] min-w-[12rem] px-3 py-2 text-left font-normal">
+                      <th scope="row" className={`sticky left-0 z-[1] w-[30%] min-w-[12rem] px-3 py-2 text-left font-normal ${addon.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
                         <span className="block break-words font-semibold text-grey-900">{addon.name}</span>
                         <code className="text-[12px] text-grey-700">{text(addon.row.addon_key)}</code>
                         {addon.effect.warning ? (
@@ -305,7 +308,7 @@ const AddOns = () => {
                         ) : null}
                       </td>
                       <td className="px-3 py-2 tabular-nums text-grey-900">{text(addon.row.sort_order) === "" ? <span className="italic text-grey-600">not set</span> : text(addon.row.sort_order)}</td>
-                      <td className="px-3 py-2 text-right">
+                      <td className={`sticky right-0 z-[1] px-3 py-2 text-right ${addon.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
                         <RowMenu label={`Actions for ${addon.name}`} actions={addon.actions} />
                       </td>
                     </tr>

@@ -4,6 +4,11 @@
 #
 #   bash admin-portal/tests/render/run.sh [output directory]
 #   ONLY=12,17 bash admin-portal/tests/render/run.sh        # some scenarios
+#   WIDTHS=1280,1366 bash admin-portal/tests/render/run.sh  # some widths
+#
+# Every scenario is drawn at 380, 768, 1024, 1100, 1280, 1366, 1440 and 1920
+# pixels wide: a phone, a tablet, and the laptop widths at which the navigation
+# is on screen beside the page. The whole run takes about a quarter of an hour.
 #
 # What it needs, and why it is not part of `npm run test`:
 #   - docker, and the image $PLAYWRIGHT_IMAGE (a browser cannot start on this
@@ -42,5 +47,5 @@ grep -q 'api.standin.invalid' "$WORK/app/dist/assets/"index-*.js || { echo "STOP
 echo "== drawing the screens ($PLAYWRIGHT_IMAGE)"
 docker run --rm --network none --ipc=host \
   -v "$WORK/app/dist:/dist:ro" -v "$HERE:/render:ro" -v "$PLAYWRIGHT_MODULES:/pw/node_modules:ro" -v "$OUT:/out" \
-  -e DIST=/dist -e OUT=/out -e PLAYWRIGHT=/pw/node_modules -e ONLY="${ONLY:-}" \
+  -e DIST=/dist -e OUT=/out -e PLAYWRIGHT=/pw/node_modules -e ONLY="${ONLY:-}" -e WIDTHS="${WIDTHS:-}" \
   "$PLAYWRIGHT_IMAGE" node /render/render.cjs

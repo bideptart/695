@@ -261,14 +261,14 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   /* ---- the form cannot start ---- */
   if (addonStatus === "loading") {
     return (
-      <div className="flex h-[calc(100vh-8rem)] flex-col">
+      <div className="flex h-full flex-col">
         <ListLoading what="this add-on's stored settings" />
       </div>
     );
   }
   if (addonStatus === "failed" || addonStatus === "missing") {
     return (
-      <div className="flex h-[calc(100vh-8rem)] flex-col gap-3 p-4">
+      <div className="flex h-full flex-col gap-3 p-4">
         {addonStatus === "failed" && failureKind(addons.error) === "refused" ? (
           <ListRefused what="add-ons" />
         ) : (
@@ -330,7 +330,7 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   };
 
   return (
-    <form className="flex h-[calc(100vh-8rem)] flex-col" onSubmit={onSubmit} noValidate>
+    <form className="flex h-full flex-col" onSubmit={onSubmit} noValidate>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-grey-100 px-3 py-4 sm:px-5">
         {effect.warning ? (
           <p role="alert" className="rounded-xl border border-red/30 bg-red/5 px-4 py-3 text-[13px] text-red">
