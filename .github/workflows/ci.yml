@@ -188,6 +188,8 @@ jobs:
         run: |
           bash -n server/services-104/apply-back-office-api.sh
           bash -n server/services-104/back-office-api/test/patch-tree.test.sh
+          bash -n server/services-104/back-office-api/round3-state.sh
+          bash -n server/services-104/back-office-api/test/round3-state.test.sh
           python3 -m py_compile server/services-104/back-office-api/patch_dist.py
           # the second round (apply-back-office-api-2.sh): its rules are in the same file, with the first's
           bash -n server/services-104/apply-back-office-api-2.sh

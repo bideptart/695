@@ -61,6 +61,9 @@ fresh() {
     /* sold, and no number row at all: reported, never changed. One is in the archive of released numbers, one is not */
     tables.did_inventory.push(stock("s-orphan-1", "12125552435", "sold", { company_uuid: OTHER, sold_at: "2026-09-11 12:22:20" }), stock("s-orphan-2", "12125558235", "sold", { company_uuid: OTHER, sold_at: "2026-09-15 08:52:43" }));
     tables.deleted_did_numbers.push({ did_number: "+12125552435" });
+    /* put back on sale by the nightly job once its number had aged (number ageing): on sale by the rule - left on sale, always */
+    tables.did_inventory.push(stock("s-relisted-1", "12125559310", "free", { status_note: "back on sale 2026-11-03: released 2026-09-18, aged 45 days" }));
+    tables.deleted_did_numbers.push({ did_number: "+12125559310" });
     if (process.env.KIND === "matching") {
       /* ON SALE, for a number a company has had */
       tables.did_inventory.push(
@@ -100,7 +103,9 @@ is "a wrong argument: no row changed" "$(digest)" "$BEFORE"
 OUT=$("${RUN[@]}" bash "$SCRIPT" 2>&1); RC=$?
 is "the bare run: completes" "$RC" 0
 has "the bare run: says the column can hold the word" "$OUT" 'it can hold "released" and "sold"'
-has "the bare run: counts what there is" "$OUT" "rows that say free or sold: 9   free: 6   sold: 3"
+has "the bare run: counts what there is" "$OUT" "rows that say free or sold: 10   free: 7   sold: 3"
+has "the bare run: a row the nightly job put back on sale after its number aged is counted apart, and left on sale" "$OUT" "free, put back on sale by the nightly job once the number had aged: 1 - on sale by the rule, and left as they are"
+lacks "NEGATIVE CONTROL the bare run: the re-listed row is not among the rows to be taken off sale" "$OUT" "s-relisted-1"
 has "the bare run: says what it leaves on sale" "$OUT" "free, for a number no company has had: 2 - on sale, and left as they are"
 has "the bare run: four rows would be taken off sale" "$OUT" "would be taken off sale: 4"
 has "the bare run: a released number -> released" "$OUT" "12125551627  (row s-rel-1)  released and still kept (1 number row)"
@@ -135,6 +140,7 @@ is "--apply: the other released number is released" "$(row s-rel-2)" "released -
 is "--apply: a number only in the archive is released" "$(row s-arch-1)" "released - -"
 is "--apply: a number on an account now is sold, to the company that has it" "$(row s-live-1)" "sold $OTHER -"
 is "NEGATIVE CONTROL --apply: a number no company has had is still on sale" "$(row s-new-1) / $(row s-new-2)" "free - - / free - -"
+is "NEGATIVE CONTROL --apply: a number the nightly job put back on sale after it aged is still on sale - not taken off a second time" "$(row s-relisted-1)" "free - -"
 is "NEGATIVE CONTROL --apply: an ordinary sold row is untouched" "$(row s-sold-1)" "sold $MINE -"
 is "NEGATIVE CONTROL --apply: a held row is untouched" "$(row s-held-1)" "held - tok"
 is "NEGATIVE CONTROL --apply: the sold rows with no number row are untouched" "$(row s-orphan-1) / $(row s-orphan-2)" "sold $OTHER - / sold $OTHER -"

@@ -79,10 +79,14 @@ const datesRead = (rows) => (rows.some((row) => row.deleted_at !== null && !Numb
     await check("one number's stock row", store.SHELF_READ, { number: released.length ? rules.digitsOf(released[0].did_number) : NOBODY }, (rows) => has(rows, ["status", "company_uuid", "status_note"]));
     const waiting = (await check("the released number rows past their 30 days", store.RELEASED_NUMBERS, { undo: rules.cutoffs(now, 0).undo }, (rows) => has(rows, ["did_number", "deleted_at", "is_fax_enabled"]) || datesRead(rows))) || [];
     const numbers = [...new Set(waiting.map((row) => rules.digitsOf(row.did_number)).filter(Boolean))];
-    await check("which of them are stock numbers", store.STOCK_NUMBERS, { numbers: numbers.length ? numbers : [NOBODY] }, (rows) => has(rows, ["did_number"]));
+    await check("which of them are stock numbers, in either stored form", store.STOCK_NUMBERS, { numbers: numbers.length ? numbers.flatMap((number) => [number, `+${number}`]) : [NOBODY] }, (rows) => has(rows, ["did_number"]));
+    await check("the stock numbers known to be held, asked about on a night the carrier's answer is in doubt", store.KNOWN_HELD, {}, (rows) => has(rows, ["did_number", "didww_did_id"]) || (rows.length > 3 ? "more than three" : null));
+    /* what the archive requires of a number row is there to be read */
+    await check("the number table's columns the archive requires", "SELECT company_uuid, created_by, did_number, did_country, monthly_cost, deleted_at FROM did_numbers LIMIT 1", {},
+        (rows) => has(rows, rules.ARCHIVE_REQUIRES));
 
     /* THE CONDITIONS OF THE STATEMENT THAT PUTS A NUMBER BACK ON SALE, asked as a count. */
-    const at = store.RELIST.indexOf(" WHERE did_number = :number AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers ");
+    const at = store.RELIST.indexOf(" WHERE did_number IN (:number, :plus) AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers ");
     if (!/^UPDATE did_inventory SET status = 'free', /.test(store.RELIST) || at < 0) {
         bad("the statement that puts a number back on sale", "it is not the statement this check was written for");
     }
@@ -104,6 +108,7 @@ const datesRead = (rows) => (rows.some((row) => row.deleted_at !== null && !Numb
             const number = rules.digitsOf(row.did_number);
             if (!number) continue;
             const { days } = rules.ageingDays(process.env.NUMBER_AGEING_DAYS, number);
+            if (days === null) { disagreed.push("NUMBER_AGEING_DAYS is set and cannot be read: no age can be worked out"); continue; }
             try {
                 const held = await read(store.NUMBER_ROWS, { number, plus: `+${number}` });
                 const archived = await read(store.ARCHIVED_ROWS, { number, plus: `+${number}` });

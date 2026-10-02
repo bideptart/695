@@ -33,8 +33,15 @@ const isFax = (row) => row && (row.is_fax_enabled === true || row.is_fax_enabled
 const RELIST_TAG = "CRON:- relistAgedNumbersCron";
 
 /* --- the statements ---------------------------------------------------------------- */
-/* Each is one text, here, so that what the tests hold it to is what is sent. */
+/* Each is one text, here, so that what the tests hold it to is what is sent.
+   A stock row is found by its number in EITHER stored form - bare digits, as
+   the stock script writes them, or with a "+" before them, as a row entered
+   by hand may be: a row that could not be found would make its number look
+   like one ordered straight from the carrier, which the release switch may
+   give back. */
 
+/* (Asked once for each stored form, the second only when the first finds no
+   row: the statement is the one the third round's own checks know.) */
 exports.SHELF_READ = "SELECT status, company_uuid, status_note FROM did_inventory WHERE did_number = :number";
 
 /* A stock number's ageing begins: its row stops saying `sold`. Only the row
@@ -42,7 +49,7 @@ exports.SHELF_READ = "SELECT status, company_uuid, status_note FROM did_inventor
    and is nobody's (released, or a failed order), is written - never a row
    that is on sale, held, or another company's. */
 exports.START_AGEING = "UPDATE did_inventory SET status = 'released', status_note = :note, held_until = NULL, held_by = NULL, updated_at = NOW()"
-    + " WHERE did_number = :number AND ((status = 'sold' AND company_uuid = :company) OR status IN ('released', 'failed'))";
+    + " WHERE did_number IN (:number, :plus) AND ((status = 'sold' AND company_uuid = :company) OR status IN ('released', 'failed'))";
 
 exports.RELEASED_ROWS = "SELECT did_number, status_note, didww_did_id FROM did_inventory WHERE status = 'released' ORDER BY did_number";
 exports.NUMBER_ROWS = "SELECT deleted_at FROM did_numbers WHERE did_number IN (:number, :plus)";
@@ -60,11 +67,18 @@ exports.ARCHIVED_ROWS = "SELECT deleted_at FROM deleted_did_numbers WHERE did_nu
      - a release of it, with a date, IS recorded: a number whose age cannot be
        established is not put back on sale */
 exports.RELIST = "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL, status_note = :note, updated_at = NOW()"
-    + " WHERE did_number = :number AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged)) AND NOT EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :aged)) AND (EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged) OR EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged))";
+    + " WHERE did_number IN (:number, :plus) AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged)) AND NOT EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :aged)) AND (EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged) OR EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged))";
 
-/* The carrier no longer has it: the row stays `released`, and its note says
-   why it is never offered (helpers/numberAgeing: GONE_NOTE_PREFIX). */
-exports.MARK_GONE = "UPDATE did_inventory SET status_note = :note, updated_at = NOW() WHERE did_number = :number AND status = 'released'";
+/* What the carrier said about a number that is not held under its row's id:
+   written on the row, which stays `released` (helpers/numberAgeing:
+   notHeldStep). Only a note. */
+exports.NOTE_NOT_HELD = "UPDATE did_inventory SET status_note = :note, updated_at = NOW() WHERE did_number IN (:number, :plus) AND status = 'released'";
+
+/* Numbers the stock believes the carrier holds - not released, and with the
+   carrier's id recorded: asked about only on a night when nothing else that
+   was asked about was there, to tell a number that is gone from a carrier
+   that is answering for another account. */
+exports.KNOWN_HELD = "SELECT did_number, didww_did_id FROM did_inventory WHERE status IN ('sold', 'free', 'held') AND didww_did_id IS NOT NULL AND did_number IS NOT NULL ORDER BY updated_at DESC LIMIT 3";
 
 /* For the count of call numbers that did NOT come from the stock. */
 exports.RELEASED_NUMBERS = "SELECT did_number, deleted_at, is_fax_enabled FROM did_numbers WHERE deleted_at IS NOT NULL AND deleted_at <= :undo";
@@ -79,17 +93,67 @@ const write = async (sql, replacements, transaction) => {
     return Number(changed) || 0;
 };
 
-/* --- the night a stock number's 30 days are up --------------------------------------- */
+/* --- what the carrier said tonight ---------------------------------------------------- */
+
+/* The release work asks the carrier about every call number whose 30 days are
+   up; the step after it counts the ones that have aged and are still held.
+   The same question is not asked twice in one night: what the release work
+   was told is kept here until the step has run (or for an hour, if it never
+   does), and nowhere else. */
+const HEARD_FOR_MS = 60 * 60 * 1000;
+const heardTonight = new Map();
+
+/** The release work was told this about a number. Never throws. */
+function heard(didNumber, held) {
+    try {
+        const number = numberAgeing.digitsOf(didNumber);
+        if (number && held && typeof held === "object") heardTonight.set(number, { held, at: Date.now() });
+    }
+    catch (error) {
+        /* nothing: an answer that could not be kept is asked for again */
+    }
+}
+exports.heard = heard;
+
+const recall = (number) => {
+    const kept = heardTonight.get(number);
+    return kept && Date.now() - kept.at >= 0 && Date.now() - kept.at < HEARD_FOR_MS ? kept.held : null;
+};
+
+/* --- the night a number's 30 days are up ------------------------------------------------ */
+
+/** A row about to be archived: given the country the archive requires when
+ *  it has none (helpers/numberAgeing: archiveCountry) - on the snapshot that
+ *  is archived, never on the number row - and then held to everything else
+ *  the archive requires. Resolves to the country it supplied, or null when
+ *  the row had its own. THROWS when the row cannot be archived: the caller
+ *  must then do nothing with the number - ask no carrier, clear no routing -
+ *  so that nothing is done every night for a row that can never be finished. */
+function readyForArchive(snapshot) {
+    const rule = numberAgeing.archiveCountry(snapshot);
+    if (rule.defaulted) snapshot.did_country = rule.country;
+    const missing = numberAgeing.archiveMissing(snapshot);
+    if (missing.length) throw new Error(numberAgeing.notArchivableMessage(missing));
+    return rule.defaulted ? rule.country : null;
+}
+exports.readyForArchive = readyForArchive;
+
+/** Said once the row is archived with a country that was supplied. */
+function countryDefaulted(snapshot, country) {
+    console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numberAgeing.countryDefaultedLine({ didNumber: snapshot && snapshot.did_number, country })}`);
+}
+exports.countryDefaulted = countryDefaulted;
 
 /** Is this released call number the provider's own stock - so that it ages
  *  and is sold again, and is NEVER given back to the carrier? Reads its stock
- *  row: a number that has one is the provider's (numberAgeing.agesInStock).
- *  Throws when the stock cannot be read: the caller must then keep the row,
- *  and tell the carrier nothing. */
+ *  row, in either stored form of the number: a number that has one is the
+ *  provider's (numberAgeing.agesInStock). Throws when the stock cannot be
+ *  read: the caller must then keep the row, and tell the carrier nothing. */
 async function agesInStock(row) {
     const number = numberAgeing.digitsOf(row && row.did_number);
     if (!number) return false;
-    return numberAgeing.agesInStock(await read(exports.SHELF_READ, { number }));
+    const bare = await read(exports.SHELF_READ, { number });
+    return numberAgeing.agesInStock(bare.length ? bare : await read(exports.SHELF_READ, { number: `+${number}` }));
 }
 exports.agesInStock = agesInStock;
 
@@ -104,7 +168,7 @@ async function startAgeing(row, transaction, when = new Date()) {
     const company = text(row && row.company_uuid);
     const { days } = numberAgeing.ageingDays(process.env.NUMBER_AGEING_DAYS, number);
     const note = numberAgeing.ageingNote({ releasedAt: row && row.deleted_at, days, when });
-    const changed = number ? await write(exports.START_AGEING, { number, company, note }, transaction) : 0;
+    const changed = number ? await write(exports.START_AGEING, { number, plus: `+${number}`, company, note }, transaction) : 0;
     if (changed < 1) throw new Error(numberAgeing.STOCK_ROW_CHANGED);
     console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numberAgeing.ageingStartedLine({ didNumber: row.did_number, releasedAt: row.deleted_at, days })}`);
     return changed;
@@ -113,12 +177,13 @@ exports.startAgeing = startAgeing;
 
 /* --- the night it has aged --------------------------------------------------------------- */
 
-/** One released stock row. Adds to `count`, writes its line, and - in
- *  `relist` mode only - writes the stock. Throws when the database cannot be
- *  read or written: the caller counts the number as failed and goes on. */
-async function relistOne(row, { now, mode, count, daysFor, carrier }) {
+/** One released stock row, looked at: where it stands, and - if it has aged -
+ *  what the carrier says of it. Adds to `count` for everything that ends
+ *  here, and resolves to `{ row, number, plus, days, state, how }` for a row
+ *  the carrier was asked about, or null. Writes nothing. Throws when the
+ *  database cannot be read: the caller counts the number as failed. */
+async function lookAt(row, { now, count, daysFor, carrier }) {
     const number = numberAgeing.digitsOf(row.did_number);
-    if (numberAgeing.isGoneNote(row.status_note)) { count.goneBefore += 1; return; }
     const plus = `+${number}`;
     const days = daysFor(number);
     const state = numberAgeing.releaseState({
@@ -126,12 +191,12 @@ async function relistOne(row, { now, mode, count, daysFor, carrier }) {
         archived: await read(exports.ARCHIVED_ROWS, { number, plus }),
         now, days,
     });
-    if (state.state === "in-use") { count.inUse += 1; return; }
-    if (state.state === "undo" || state.state === "ageing") { count.ageing += 1; return; }
+    if (state.state === "in-use") { count.inUse += 1; return null; }
+    if (state.state === "undo" || state.state === "ageing") { count.ageing += 1; return null; }
     if (state.state === "undated") {
         count.undated += 1;
         console.error(`${RELIST_TAG} ${numberAgeing.relistUndatedLine({ didNumber: number })}`);
-        return;
+        return null;
     }
     /* It has aged. Does the carrier still hold it - under the id the stock
        row recorded when the provider bought it? A read; and when it cannot
@@ -143,20 +208,20 @@ async function relistOne(row, { now, mode, count, daysFor, carrier }) {
     catch (error) {
         count.unasked += 1;
         console.error(`${RELIST_TAG} ${numberAgeing.relistUnaskedLine({ didNumber: number, error })}`);
-        return;
+        return null;
     }
     const how = numberAgeing.stockHolding(held, row.didww_did_id);
     if (how === "unconfirmed") {
         count.unconfirmed += 1;
         console.error(`${RELIST_TAG} ${numberAgeing.relistUnconfirmedLine({ didNumber: number })}`);
-        return;
     }
-    if (how !== "held") {
-        count.gone += 1;
-        const marked = mode === "relist" && (await write(exports.MARK_GONE, { number, note: numberAgeing.goneNote({ how, when: now }) })) > 0;
-        console.error(`${RELIST_TAG} ${numberAgeing.relistGoneLine({ didNumber: number, how, marked })}`);
-        return;
-    }
+    return { row, number, plus, days, state, how };
+}
+
+/** A number that has aged and that the carrier holds under its row's id: back
+ *  on sale - in `relist` mode. In any other it says what it would have done. */
+async function relist(seen, { now, mode, count }) {
+    const { number, plus, days, state } = seen;
     if (mode !== "relist") {
         count.wouldRelist += 1;
         console.log(`${RELIST_TAG} ${numberAgeing.relistReportLine({ didNumber: number, releasedAt: state.releasedAt, agedDays: state.agedDays })}`);
@@ -174,11 +239,59 @@ async function relistOne(row, { now, mode, count, daysFor, carrier }) {
     }
 }
 
+/** A number that has aged and is NOT held under its row's id tonight. One
+ *  night is not taken as final (helpers/numberAgeing: notHeldStep); and on a
+ *  night when nothing the carrier was asked about was there (`suspect`),
+ *  nothing is written about it at all. */
+async function notHeld(seen, { now, mode, count, suspect }) {
+    const { row, number, plus, how } = seen;
+    const rule = numberAgeing.notHeldStep(row.status_note, how, now);
+    if (rule.step === "still") { count.goneBefore += 1; return; }
+    if (suspect || rule.step === "wait") { count.absent += 1; return; }
+    if (rule.step === "gone" && mode === "relist") {
+        await write(exports.NOTE_NOT_HELD, { number, plus, note: rule.note });
+        count.gone += 1;
+        console.error(`${RELIST_TAG} ${numberAgeing.relistGoneLine({ didNumber: number, how, since: rule.since })}`);
+        return;
+    }
+    /* the first night - or, when nothing may be written, every night: said, and in `relist` mode noted on the row */
+    count.absent += 1;
+    const noted = mode === "relist" && (await write(exports.NOTE_NOT_HELD, { number, plus, note: rule.note })) > 0;
+    console.error(`${RELIST_TAG} ${numberAgeing.relistAbsentLine({ didNumber: number, how, noted })}`);
+}
+
+/** Is the carrier's "not there" to be believed tonight? When every stock
+ *  number asked about came back as not on the account, up to three numbers
+ *  the stock believes ARE held are asked about too: if none of them is there
+ *  either, the carrier is answering for another account, or for none. */
+async function carrierSuspect(answers, carrier) {
+    if (!numberAgeing.carrierSuspect(answers)) return false;
+    let known = [];
+    try {
+        known = await read(exports.KNOWN_HELD);
+    }
+    catch (error) {
+        known = [];
+    }
+    for (const row of known) {
+        const number = numberAgeing.digitsOf(row && row.did_number);
+        if (!number) continue;
+        try {
+            if (numberAgeing.stockHolding(await carrier.findNumber(`+${number}`), row.didww_did_id) === "held") return false;
+        }
+        catch (error) {
+            /* it could not be asked: that tells nothing either way */
+        }
+    }
+    return true;
+}
+
 /** How many call numbers that were ordered straight from the carrier (no
  *  stock row) were released long enough ago to have aged, and are still held
  *  at the carrier. They are not put on sale by this job: counted, for the
- *  summary. The carrier is asked about each (a read); one it cannot be asked
- *  about is counted apart. */
+ *  summary. What the release work was told about a number a moment ago is
+ *  used; the carrier is asked (a read) only about one it was not asked
+ *  about. One it cannot be asked about is counted apart. */
 async function carrierOriginPastAgeing({ now, count, daysFor, carrier }) {
     const at = now.getTime();
     const { undo } = numberAgeing.cutoffs(now, 0);
@@ -190,11 +303,12 @@ async function carrierOriginPastAgeing({ now, count, daysFor, carrier }) {
         if (Number.isFinite(released) && at - released >= daysFor(number) * DAY_MS) aged.set(number, true);
     }
     if (!aged.size) return 0;
-    for (const row of await read(exports.STOCK_NUMBERS, { numbers: [...aged.keys()] })) aged.delete(numberAgeing.digitsOf(row && row.did_number));
+    const forms = [...aged.keys()].flatMap((number) => [number, `+${number}`]);
+    for (const row of await read(exports.STOCK_NUMBERS, { numbers: forms })) aged.delete(numberAgeing.digitsOf(row && row.did_number));
     let held = 0;
     for (const number of aged.keys()) {
         try {
-            if (numberAgeing.carrierHolds(await carrier.findNumber(`+${number}`))) held += 1;
+            if (numberAgeing.carrierHolds(recall(number) || (await carrier.findNumber(`+${number}`)))) held += 1;
         }
         catch (error) {
             count.carrierOriginUnasked += 1;
@@ -221,6 +335,7 @@ async function relistAged({ now = new Date(), env = process.env, carrier = requi
     const mode = numberAgeing.relistMode(env.NUMBER_RELIST_MODE);
     const count = numberAgeing.newCount(mode);
     const setting = env.NUMBER_AGEING_DAYS;
+    const figure = numberAgeing.ageingDays(setting, "12000000000");
     const said = new Set();
     /* a figure that is not used as it is written is said once a run, for each reason */
     const daysFor = (number) => {
@@ -232,31 +347,60 @@ async function relistAged({ now = new Date(), env = process.env, carrier = requi
         return rule.days;
     };
     try {
-        for (const row of await read(exports.RELEASED_ROWS)) {
-            if (!numberAgeing.digitsOf(row && row.did_number)) continue;
-            count.released += 1;
+        const rows = (await read(exports.RELEASED_ROWS)).filter((row) => numberAgeing.digitsOf(row && row.did_number));
+        count.released = rows.length;
+        if (figure.unreadable !== null) {
+            /* The setting is there and cannot be read: no age is worked out, and nothing is put back on sale. */
+            count.unreadable = figure.unreadable;
+            console.error(`${RELIST_TAG} ${numberAgeing.daysUnreadableLine(figure.unreadable)}`);
+        }
+        else {
+            /* First every row is looked at, and the carrier asked about the ones that have aged ... */
+            const asked = [];
+            for (const row of rows) {
+                try {
+                    const seen = await lookAt(row, { now, count, daysFor, carrier });
+                    if (seen) asked.push(seen);
+                }
+                catch (error) {
+                    count.failed += 1;
+                    console.error(`${RELIST_TAG} ${numberAgeing.relistFailedLine({ didNumber: row.did_number, error })}`);
+                }
+            }
+            /* ... then, knowing what it said about ALL of them, whether its "not there" is to be believed ... */
+            const notThere = asked.filter((seen) => seen.how !== "held" && seen.how !== "unconfirmed");
+            if (notThere.length && (await carrierSuspect(asked.map((seen) => seen.how), carrier))) {
+                count.suspect = true;
+                console.error(`${RELIST_TAG} ${numberAgeing.carrierSuspectLine({ asked: asked.length })}`);
+            }
+            /* ... and only then is anything written. */
+            for (const seen of asked) {
+                if (seen.how === "unconfirmed") continue;
+                try {
+                    if (seen.how === "held") await relist(seen, { now, mode, count });
+                    else await notHeld(seen, { now, mode, count, suspect: count.suspect });
+                }
+                catch (error) {
+                    count.failed += 1;
+                    console.error(`${RELIST_TAG} ${numberAgeing.relistFailedLine({ didNumber: seen.number, error })}`);
+                }
+            }
             try {
-                await relistOne(row, { now, mode, count, daysFor, carrier });
+                count.carrierOrigin = await carrierOriginPastAgeing({ now, count, daysFor, carrier });
             }
             catch (error) {
-                count.failed += 1;
-                console.error(`${RELIST_TAG} ${numberAgeing.relistFailedLine({ didNumber: row.did_number, error })}`);
+                count.carrierOrigin = null;
             }
-        }
-        try {
-            count.carrierOrigin = await carrierOriginPastAgeing({ now, count, daysFor, carrier });
-        }
-        catch (error) {
-            count.carrierOrigin = null;
         }
     }
     catch (error) {
         count.notRun = true;
         console.error(`${RELIST_TAG} ${numberAgeing.relistNotRunLine({ error })}`);
     }
+    heardTonight.clear();
     try {
         const line = numberAgeing.relistSummaryLine(count, {
-            days: numberAgeing.ageingDays(setting, "12000000000").days,
+            days: figure.days,
             otherDays: numberAgeing.ageingDays(setting, "440000000000").days,
         });
         (numberAgeing.needsAPerson(count) ? console.error : console.log)(`${RELIST_TAG} ${line}`);

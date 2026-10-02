@@ -20,7 +20,7 @@ tree without that round - its last cut, with the put-back that looks for a
 number row inside its own statement - is refused before anything is worked
 out: exit 4, nothing written.
 
-WHAT IT CHANGES. Two new files are installed, one file of the third round's is
+WHAT IT CHANGES. Two new files are installed, the third round's helpers are
 brought up to date, and two existing files are edited - each edit an exact-text
 anchor that must occur exactly once. If default-api has changed underneath,
 this stops and names the anchor rather than guessing, and writes nothing at
@@ -29,22 +29,29 @@ all: every file is worked out before the first is written.
     new   helpers/numberAgeing.js        the decisions
           helpers/numberAgeingStore.js   the stock, the number rows, the carrier (asked only)
 
-    kept  helpers/exposure.js            the third round's own helper, from that
-    up to                                round's folder: the line written for an
-    date                                 ignored number callback no longer lets
-                                         the order id it was sent begin a second
-                                         log line. Installed whenever the tree's
-                                         copy differs, as that round's patcher
-                                         would install it
+    kept  the third round's helpers      every helper that round installs, from
+    up to                                that round's own list and folders,
+    date                                 whenever the tree's copy differs from
+                                         this checkout's - as that round's
+                                         patcher would install it. Today that
+                                         is helpers/exposure.js: the line
+                                         written for an ignored number callback
+                                         no longer lets the order id it was
+                                         sent begin a second log line
 
-    edit  controllers/CronController.js  the nightly release asks whether a call
-                                         number is the provider's own stock
-                                         before it would give it back to the
-                                         carrier, and begins its ageing instead;
+    edit  controllers/CronController.js  the nightly release first makes sure a
+                                         row can be archived (and supplies the
+                                         country the archive requires), then
+                                         asks whether a call number is the
+                                         provider's own stock before it would
+                                         give it back to the carrier, and
+                                         begins its ageing instead;
                                          a new method, relistAgedNumbersCron,
                                          puts aged numbers back on sale
           app.js                         the 02:30 UTC job runs that method
-                                         after the release work
+                                         after the release work - also when
+                                         the release work threw, whose error
+                                         is then thrown on as before
 
 WHICH CUT. Every file this edits ends with a line naming the cut of the patch
 that wrote it (MCM_NUMBER_AGEING_CUT, a short name for this file's exact
@@ -91,6 +98,7 @@ BACKING OUT HAS AN ORDER: this patch FIRST, then the third round.
 Marker: MCM_NUMBER_AGEING_V1.
 """
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -144,10 +152,32 @@ def cron_controller(src):
                 '        /*MCM_NUMBER_AGEING_V1*/\n'
                 '        this.relistAgedNumbersCron = this.relistAgedNumbersCron.bind(this);\n',
                 'cron: the new method is bound')
+    # A row the archive could not take is not started on: nothing is asked of a
+    # carrier and no routing is cleared for a number whose row would then be
+    # kept, every night, for ever.
+    src = before(src, '                    const faxRelease = faxSettlement.carrierReleaseFor(didSnapshot, process.env.FAX_NUMBER_RELEASE_MODE);\n',
+                 '''                    /*MCM_NUMBER_AGEING_V1*/
+                    /* FIRST: can this row be archived at all? The archive
+                       requires what a number row may not have - a country,
+                       above all. A row with none was started on every night:
+                       its carrier asked, its routing cleared - and then the
+                       archive failed and all but the cleared routing was
+                       rolled back. The country is supplied on the snapshot
+                       that is archived (a +1 number's is the one +1 rows
+                       carry; the number row is not changed), and a row that
+                       still cannot be archived stops HERE, before anything
+                       is asked or cleared: it is kept, and the line says
+                       what it lacks (helpers/numberAgeing). */
+                    const countryDefaulted = numberAgeingStore.readyForArchive(archivedDidSnapshot);
+''', 'cron: a row that cannot be archived is not started on')
     # The release of a call number whose 30 days are up: a stock number that the
     # carrier still holds is not given back.
     src = after(src, '            const step = numbersRound3.voiceReleaseStep(held, Boolean(dbName));\n',
                 '''            /*MCM_NUMBER_AGEING_V1*/
+            /* What the carrier said of this number is kept for the step that
+               runs after the release work, so that it is not asked twice in
+               one night. */
+            numberAgeingStore.heard(didNumber, held);
             /* A number that has a row in the provider's own stock, and that
                the carrier still holds, is NEVER given back to the carrier
                by this job: it is the provider's number, and it goes back on
@@ -174,7 +204,12 @@ def cron_controller(src):
                            a note of when it was released; the second step of
                            the nightly job puts it back on sale once it has
                            aged. In this transaction, as the other: both, or
-                           neither and the row is kept for the next night. */
+                           neither and the row is kept for the next night.
+                           (And a row archived with a country that had to be
+                           supplied says so, once, here.) */
+                        if (countryDefaulted !== null) {
+                            numberAgeingStore.countryDefaulted(archivedDidSnapshot, countryDefaulted);
+                        }
                         if (givenUp === "ageing") {
                             yield numberAgeingStore.startAgeing(didSnapshot, transaction);
                         }
@@ -210,14 +245,31 @@ def cron_controller(src):
 # --- app.js --------------------------------------------------------------------------------
 
 def app_js(src):
-    return after(src, '            yield cronHandle.cleanupDeletedDIDNumbersCron();\n',
-                 '''            /*MCM_NUMBER_AGEING_V1*/
-            /* After the release work: the provider's own stock numbers that
-               have aged long enough since their company released them go
-               back on sale (controllers/CronController: relistAgedNumbersCron;
-               NUMBER_RELIST_MODE). It never throws. */
+    return edit(src, '            yield cronHandle.cleanupDeletedDIDNumbersCron();\n',
+                '''            /*MCM_NUMBER_AGEING_V1*/
+            /* The release work, and then - WHATEVER BECAME OF IT - the step
+               that puts aged stock numbers back on sale
+               (controllers/CronController: relistAgedNumbersCron;
+               NUMBER_RELIST_MODE). The release work has no catch of its own
+               around all of it: a database that cannot be read while it
+               looks a company up throws out of it. That used to end the
+               night's job, and still does - the error is thrown on below,
+               exactly as it was - but not before the second step has run:
+               a number that has aged does not wait for a release that
+               failed. The second step never throws. */
+            let releaseWorkError = null;
+            try {
+                yield cronHandle.cleanupDeletedDIDNumbersCron();
+            }
+            catch (error) {
+                releaseWorkError = error;
+                console.error(`CRON:- cleanupDeletedDIDNumbersCron NUMBER_RELEASE_WORK_THREW reason=${String((error && error.message) || error).replace(/\\s+/g, " ").slice(0, 240)} - the release work did not finish tonight. The step that puts aged numbers back on sale runs all the same, and the error is then thrown on as it always was.`);
+            }
             yield cronHandle.relistAgedNumbersCron();
-''', 'app: the nightly job puts aged numbers back on sale after the release work')
+            if (releaseWorkError) {
+                throw releaseWorkError;
+            }
+''', 'app: the nightly job puts aged numbers back on sale after the release work, whatever became of it')
 
 
 # (file, the edit)
@@ -226,13 +278,29 @@ FILES = [
     ("app.js", app_js),
 ]
 
-# (source file, relative to this folder; where it is installed).
+def round3_helpers():
+    """The third round's helpers, as its own patcher lists them: (source file,
+    where it is installed). Read from that patcher, so that this one brings up
+    to date exactly what that one would."""
+    spec = importlib.util.spec_from_file_location("mcm_round3_patch_dist", os.path.join(HERE, "..", "numbers-round-3", "patch_dist.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return [(os.path.normpath(os.path.join("..", "numbers-round-3", name)), rel) for name, rel in module.HELPERS]
+
+
+# (source file, relative to this folder; where it is installed). This patch's
+# own two, and every helper of the third round - which are compared by
+# content, so that a tree whose copy of one is older than this checkout's is
+# brought up to date by this patch exactly as that round's own patcher would
+# bring it (today that is one file: helpers/exposure.js, whose line for an
+# ignored number callback no longer lets an order id begin a second log
+# line). Afterwards that round's patcher, and every script that asks it
+# whether the round is whole, finds nothing to do.
 HELPERS = [
     ("numberAgeing.js", "helpers/numberAgeing.js"),
     ("numberAgeingStore.js", "helpers/numberAgeingStore.js"),
-    # Owned by the third round, brought up to the form this patch needs.
-    ("../numbers-round-3/exposure.js", "helpers/exposure.js"),
-]
+] + round3_helpers()
 
 # The files that are this patch's alone: nothing else writes them, so one that
 # is not what an apply wrote was written by another apply of this patch.
