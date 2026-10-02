@@ -1,6 +1,6 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, chooseFromMenu, expect, pending, test } from "./support/session";
+import { chooseFromMenu, expect, planLineOnList, saysAnywhere, test } from "./support/session";
 
 /*
  * Plans (docs/BACK-OFFICE-PLANS.md, section A): the list that says of every
@@ -66,14 +66,16 @@ test.describe("Plans list - what every plan says at a glance", () => {
   test("its product line, monthly and annual price and seats", async ({ page, office }) => {
     await openPlans(page, office);
     const starter = planEntry(page, "Business Starter");
-    await expect(starter).toContainText("Business phone");
+    /* The line is the heading of the plan's group (a39c2a7d); it was a column of every row. */
+    expect(await planLineOnList(starter)).toBe("Business phone");
     await expect(starter).toContainText("$17.35");
     /* The annual price is what a year is charged at: the discounted one. */
     await expect(starter).toContainText("$166.56");
     await expect(starter).toContainText(/25/);
 
-    await expect(planEntry(page, "Support Essentials")).toContainText("Support");
-    await expect(planEntry(page, "Support Essentials")).not.toContainText("Business phone");
+    expect(await planLineOnList(planEntry(page, "Support Essentials"))).toBe("Support");
+    expect(await planLineOnList(planEntry(page, "Contact Centre Classic"))).toBe("Contact centre");
+    expect(await planLineOnList(planEntry(page, "Sell Enterprise"))).toBe("Sell");
     await expect(planEntry(page, "Sell Enterprise")).toContainText(/quot/i);
     await expect(planEntry(page, "Business Professional")).toContainText(/unlimited/i);
   });
@@ -90,9 +92,12 @@ test.describe("Plans list - what every plan says at a glance", () => {
 
     /* fax is Included on Professional, sold at Starter's own price, not sold on Partner. */
     await expect(planEntry(page, "Business Professional")).toContainText(/1 included/);
-    await expect(planEntry(page, "Business Starter")).toContainText(/1 own price/);
     await expect(planEntry(page, "Business Partner")).toContainText(/1 not sold/);
     await expect(planEntry(page, "Sell Essentials")).toContainText(/1 included.*1 not sold/);
+    /* The compact row (a39c2a7d) counts what is sold at either price as "sold";
+       which of them are at the plan's own price is the cell's tooltip. */
+    await expect(planEntry(page, "Business Starter")).toContainText(/\d+ sold/);
+    expect(await saysAnywhere(planEntry(page, "Business Starter"))).toMatch(/1 own price/);
   });
 
   test("filters for those states narrow the list", async ({ page, office }) => {
@@ -139,17 +144,19 @@ test.describe("Plans list - what a row opens", () => {
     await expect(prices.getByRole("row").filter({ hasText: "Annual" })).toContainText("$263.04");
   });
 
-  pending(
-    "View prices never prints $0.00 for a cycle nobody priced",
-    because('DEFECT, small (feature/back-office 2213ea71, as at 938ded62): the Prices dialog prints "List price $0.00" on the "Every 3 months" and "Every 6 months" rows of a plan that has no price for them, beside "Charged: not set" on the same row. The standing rule is that a price that is not set is said in words, never as 0.'),
-    async ({ page, office }) => {
-      await openPlans(page, office);
-      await rowAction(page, "Business Professional", "View prices");
-      const prices = page.locator(".fixed.inset-0").filter({ hasText: "Prices of Business Professional" }).last();
-      await expect(prices).toContainText("$27.40");
-      await expect(prices).not.toContainText("$0.00");
-    },
-  );
+  /* Was pending until a39c2a7d: the dialog printed "List price $0.00" for the two cycles nobody priced. */
+  test("View prices never prints $0.00 for a cycle nobody priced", async ({ page, office }) => {
+    await openPlans(page, office);
+    await rowAction(page, "Business Professional", "View prices");
+    const prices = page.locator(".fixed.inset-0").filter({ hasText: "Prices of Business Professional" }).last();
+    await expect(prices).toContainText("$27.40");
+    await expect(prices).not.toContainText("$0.00");
+    for (const cycle of ["Every 3 months", "Every 6 months"]) {
+      const row = prices.getByRole("row").filter({ hasText: cycle });
+      await expect(row).toContainText(/not set/i);
+      await expect(row).not.toContainText("$");
+    }
+  });
 
   test("finding a plan narrows what was read; the server is not asked again", async ({ page, office }) => {
     const api = await openPlans(page, office);
@@ -179,7 +186,7 @@ test.describe("Plans - what the server could not read", () => {
 
   test("add-ons the server could not read are said so - not printed as none", async ({ page, office }) => {
     await openPlans(page, office, { couldNotRead: ["plan.addons"] });
-    await expect(planEntry(page, "Business Professional")).toContainText(/could not read/i);
+    await expect(planEntry(page, "Business Professional")).toContainText(/could not (be )?read/i);
     await expect(planEntry(page, "Business Professional")).not.toContainText(/included/i);
   });
 

@@ -1,6 +1,6 @@
 import { ADDON, PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { chooseFromMenu, drawer, expect, test, type Office } from "./support/session";
+import { chooseFromMenu, drawer, expect, saysAnywhere, test, type Office } from "./support/session";
 
 /*
  * Add-ons (docs/BACK-OFFICE-PLANS.md, section B): the list, and the form.
@@ -94,7 +94,9 @@ test.describe("Add-ons list - what every add-on says", () => {
     await expect(addonEntry(page, "Paper-free fax")).toContainText("On sale");
     const brand = addonEntry(page, "Texting brand registration");
     await expect(brand).not.toContainText("On sale");
-    await expect(brand).toContainText("Registered on the Numbers page.");
+    await expect(brand).toContainText("Not sold here");
+    /* Why not is the badge's tooltip on the compact row (a39c2a7d); it was printed under the badge. */
+    expect(await saysAnywhere(brand)).toContain("Registered on the Numbers page.");
     await expect(addonEntry(page, "Launch bundle 2024")).toContainText("Deactivated");
   });
 
@@ -303,6 +305,73 @@ test.describe("Add-on form - it cannot be saved before everything has loaded", (
     await expect(form.getByRole("alert").filter({ hasText: /plans/i }).first()).toBeVisible();
     await expect(saveButton(form)).toBeDisabled();
     expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+});
+
+test.describe("Add-on form - leaving with a change unsaved asks first", () => {
+  /* New with a39c2a7d: the form asks on every way out of it, and saving does not ask. */
+  const answer = (page: Page, accept: boolean) => {
+    const asked: string[] = [];
+    page.once("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (accept ? dialog.accept() : dialog.dismiss());
+    });
+    return asked;
+  };
+  const changeOne = async (page: Page, office: Office) => {
+    const opened = await openForm(page, office, "Paper-free fax");
+    await choose(opened.form, "Sell Essentials", "Included");
+    return opened;
+  };
+
+  test("Cancel asks; No keeps the form and the change", async ({ page, office }) => {
+    const { api, form } = await changeOne(page, office);
+    const asked = answer(page, false);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toMatch(/not saved.*per-plan settings/i);
+    await expect(choice(form, "Sell Essentials", "Included")).toBeChecked();
+    expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+
+  test("a navigation link followed by the keyboard asks; No stays, Yes leaves and sends nothing", async ({ page, office }) => {
+    const { api, form } = await changeOne(page, office);
+    const link = page.locator("aside").getByRole("link", { name: "Companies", exact: true });
+    let asked = answer(page, false);
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => asked.length).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/add-ons$/);
+    await expect(choice(form, "Sell Essentials", "Included")).toBeChecked();
+
+    asked = answer(page, true);
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toHaveLength(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+
+  test("an unchanged form closes without asking, and saving does not ask", async ({ page, office }) => {
+    const { api, form } = await openForm(page, office, "Paper-free fax");
+    await expect(planRow(form, "Business Partner")).toBeVisible();
+    let asked = 0;
+    page.on("dialog", (dialog) => {
+      asked += 1;
+      void dialog.dismiss();
+    });
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toBe(0);
+
+    await chooseFromMenu(page, addonEntry(page, "Paper-free fax"), "Edit");
+    await choose(drawer(page), "Sell Essentials", "Included");
+    await saveButton(drawer(page)).click();
+    await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toBe(0);
   });
 });
 

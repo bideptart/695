@@ -1,6 +1,6 @@
 import { ADDON, ADDONS, PLAN, inOrder, storedSettings, type Setting } from "./support/api-mock";
 import type { MockOptions } from "./support/api-mock";
-import { because, chooseFromMenu, drawer, expect, pending, refusalOf, test, type Office } from "./support/session";
+import { chooseFromMenu, drawer, expect, refusalOf, test, type Office } from "./support/session";
 
 /*
  * The plan form's "This plan's add-ons": how THIS plan sells every add-on of
@@ -384,7 +384,7 @@ test.describe("This plan's add-ons - leaving with a change unsaved asks first", 
   });
 
   test("while the form is open the navigation cannot be clicked: the form's backdrop lies over it", async ({ page, office }) => {
-    /* Since 2213ea71 the plan form opens above the navigation, over a backdrop. */
+    /* Since 2213ea71 the plan form opens above the navigation, over a backdrop: the mouse cannot reach a navigation link. */
     await page.setViewportSize({ width: 1600, height: 900 });
     await changeOne(page, office);
     const link = page.locator("aside").getByRole("link", { name: "Companies", exact: true });
@@ -396,43 +396,54 @@ test.describe("This plan's add-ons - leaving with a change unsaved asks first", 
     expect(onTop, "the Companies link is the top element at its own centre").toBe(false);
   });
 
-  const NO_ROUTE_BLOCKER =
-    "DEFECT (feature/back-office 2213ea71; was 'the navigation click leaves without asking' at 938ded62): the plan form now opens over a backdrop, so the navigation cannot be clicked - but the form still registers no route blocker (the Add-ons by plan grid does, with useBlocker), and LeftSidebar.handleNavClick still closes the drawer without asking lib/leaveGuard. ";
+  /* The two below were pending until a39c2a7d: the plan form had no route
+     blocker and the navigation closed the drawer without asking. Under the
+     backdrop a navigation link is followed by the keyboard. */
+  const byKeyboard = async (page: Page, name: string) => {
+    await page.locator("aside").getByRole("link", { name, exact: true }).focus();
+    await page.keyboard.press("Enter");
+  };
 
-  pending(
-    "going to another screen by the keyboard asks as well",
-    because(`${NO_ROUTE_BLOCKER}Focus is not kept inside the form: a navigation link under the backdrop takes the keyboard, and Enter on it closes the form and opens the other screen with the change lost.`),
-    async ({ page, office }) => {
-      await page.setViewportSize({ width: 1600, height: 900 });
-      const { form } = await changeOne(page, office);
-      const asked = answer(page, false);
-      await page.locator("aside").getByRole("link", { name: "Companies", exact: true }).focus();
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(500);
-      expect(asked.length, "the browser was asked before leaving").toBe(1);
-      await expect(form.getByRole("button", { name: "Update plan" })).toBeVisible();
-      await expect(page).toHaveURL(/\/plans$/);
-    },
-  );
+  test("going to another screen by the keyboard asks; No keeps the form and the change", async ({ page, office }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const { api, form } = await changeOne(page, office);
+    const asked = answer(page, false);
+    await byKeyboard(page, "Companies");
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(/1 add-on setting.*not saved/i);
+    await page.waitForTimeout(300);
+    await expect(form.getByRole("button", { name: "Update plan" })).toBeVisible();
+    await expect(addon(form, "Call notes").getByRole("radio", { name: "Included", exact: true })).toBeChecked();
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(upserts(api)).toEqual([]);
+  });
 
-  pending(
-    "the browser's Back button asks as well",
-    because(`${NO_ROUTE_BLOCKER}Smaller than the keyboard's: the browser's Back changes the screen under the open form without asking - the form stays open, over the other screen, with the change still in it.`),
-    async ({ page, office }) => {
-      /* Arrive at Plans from another screen, so that Back is a change of screen and not a page load. */
-      await office.open("/companies");
-      await page.locator("aside").getByRole("link", { name: "Plans", exact: true }).click();
-      await expect(planEntry(page, "Business Starter")).toBeVisible();
-      await chooseFromMenu(page, planEntry(page, "Business Starter"), "Edit");
-      const form = drawer(page);
-      await loaded(form);
-      await choose(form, "Call notes", "Included");
-      const asked = answer(page, false);
-      await page.goBack();
-      await page.waitForTimeout(500);
-      expect(asked.length, "the browser was asked before leaving").toBe(1);
-      await expect(page).toHaveURL(/\/plans$/);
-      await expect(addon(form, "Call notes").getByRole("radio", { name: "Included", exact: true })).toBeChecked();
-    },
-  );
+  test("going to another screen by the keyboard asks; Yes leaves, closes the form and sends nothing", async ({ page, office }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const { api } = await changeOne(page, office);
+    const asked = answer(page, true);
+    await byKeyboard(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toHaveLength(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(upserts(api)).toEqual([]);
+  });
+
+  test("the browser's Back button asks; No keeps the screen, the form and the change", async ({ page, office }) => {
+    /* Arrive at Plans from another screen, so that Back is a change of screen and not a page load. */
+    await office.open("/companies");
+    await page.locator("aside").getByRole("link", { name: "Plans", exact: true }).click();
+    await expect(planEntry(page, "Business Starter")).toBeVisible();
+    await chooseFromMenu(page, planEntry(page, "Business Starter"), "Edit");
+    const form = drawer(page);
+    await loaded(form);
+    await choose(form, "Call notes", "Included");
+    const asked = answer(page, false);
+    await page.goBack();
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/plans$/);
+    await expect(addon(form, "Call notes").getByRole("radio", { name: "Included", exact: true })).toBeChecked();
+    await expect(planEntry(page, "Business Starter")).toBeAttached();
+  });
 });

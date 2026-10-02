@@ -175,6 +175,29 @@ export const because = (reason: string) => ({ annotation: { type: "pending", des
 /** The side drawer (Widgets/SideDrawer), whichever of its two uses is open. */
 export const drawer = (page: Page) => page.locator("#drawer-example.translate-x-0").last();
 
+/**
+ * Everything a row, a card or a cell says: what is printed on it and its
+ * tooltips. The compact lists keep a first line in sight and the rest of the
+ * sentence in a tooltip; a test that asks "is it said at all" reads both, and
+ * one that asks "is it in sight" reads the text alone.
+ */
+export const saysAnywhere = (entry: ReturnType<Page["locator"]>) =>
+  entry.evaluate((el) =>
+    [el.textContent || "", el.getAttribute("title") || "", ...Array.from(el.querySelectorAll("[title]")).map((node) => node.getAttribute("title") || "")].join(" | "),
+  );
+
+/**
+ * The product line a plan is listed under on the Plans list: the heading row
+ * of its group in the table (since a39c2a7d the line is said once, above its
+ * plans), or the line under its name on a card.
+ */
+export const planLineOnList = (entry: ReturnType<Page["locator"]>) =>
+  entry.evaluate((el) => {
+    if (el.tagName === "LI") return (el.querySelector("button + span")?.textContent || "").split(" · ")[0].trim();
+    const heading = el.closest("tbody")?.querySelector("th[scope='colgroup']");
+    return (heading?.textContent || "").split(" · ")[0].trim();
+  });
+
 /** A row of a table on the page (or in a part of it), found by words in it. */
 export const rowWith = (scope: Page | ReturnType<Page["locator"]>, words: string | RegExp) => scope.locator("tbody tr").filter({ hasText: words }).first();
 

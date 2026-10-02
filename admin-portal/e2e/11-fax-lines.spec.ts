@@ -1,7 +1,7 @@
 import { COMPANY, FAX_INCLUDED_PAGES, dayOnScreen } from "./support/api-mock";
 import { atEveryWidth, settle, sidewaysOverflow } from "./support/layout";
 import { FAX_LINES } from "./support/api-mock";
-import { because, expect, pending, test, type Office } from "./support/session";
+import { because, expect, pending, saysAnywhere, test, type Office } from "./support/session";
 
 /*
  * Fax lines (docs/BACK-OFFICE-PLANS.md, section E).
@@ -43,7 +43,6 @@ const CARRIER = "admin/fax/lines/carrier";
 const lineRequests = (api: Awaited<ReturnType<Office["open"]>>) => api.calls.filter((call) => call.path === LINES);
 const carrierRequests = (api: Awaited<ReturnType<Office["open"]>>) => api.calls.filter((call) => call.path === CARRIER);
 
-type Loc = ReturnType<Page["locator"]>;
 
 const panel = (page: Page) => page.getByTestId("fax-lines-panel");
 /* One element for each line, in whichever layout the list is drawn: a table row, or a card. */
@@ -51,9 +50,6 @@ const lines = (page: Page) => page.getByRole("main").locator("table tbody tr, [d
 const line = (page: Page, number: string) => lines(page).filter({ hasText: number }).first();
 /* The box the lines scroll in: the table's, or the cards'. */
 const listBox = (page: Page) => panel(page).getByRole("region", { name: "Fax lines" });
-/* Everything a line says: what is printed on it, and its tooltips. */
-const saysAnywhere = (row: Loc) =>
-  row.evaluate((el) => [el.textContent || "", ...Array.from(el.querySelectorAll("[title]")).map((node) => node.getAttribute("title") || "")].join(" | "));
 /* The carrier's answer that it lists the number: the sentence, or - in a narrow column - the word. ("Not listed" has a small l.) */
 const LISTED = /The carrier lists this number|Listed/;
 
@@ -143,7 +139,7 @@ test.describe("Fax lines - what every line says", () => {
 
   pending(
     "a licence that is cancelled says so, and when it ends - on a laptop, on the line or in its tooltip",
-    because('DEFECT (feature/back-office 6a2b1a7b, new with the folded layout): from about 1262 to 1901px wide the Fax lines list folds the licence under the pages meter and prints only its first words ("Included with the plan — no charge", or "$7.25 · Cancelled") - faxLines.ts underTheMeter leaves out licence.detail. That a licence is Cancelled (for one the plan includes) and the day it ends are then nowhere on the line, and not in its tooltip either. The eight-column table and the card both say them.'),
+    because('DEFECT (feature/back-office a39c2a7d; new with the folded layout of 6a2b1a7b): from about 1262 to 1901px wide the Fax lines list folds the licence under the pages meter and prints only its first words ("Included with the plan — no charge", or "$7.25 · Cancelled") - faxLines.ts underTheMeter leaves out licence.detail. That a licence is Cancelled (for one the plan includes) and the day it ends are then nowhere on the line, and not in its tooltip either. The eight-column table and the card both say them.'),
     async ({ page, office }) => {
       await openFaxLines(page, office, { faxLines: paid });
       await loaded(page);
@@ -194,16 +190,9 @@ test.describe("Fax lines - what every line says", () => {
     });
   }
 
-  pending(
-    "with the allowance unread the pages used are still printed on the line - on a laptop",
-    because('DEFECT, small (feature/back-office 6a2b1a7b, new with the folded layout): from about 1262 to 1901px wide, a line with no bar to draw - its allowance could not be read, or no allowance is set - prints the licence under "Allowance could not be read" and leaves what the server counted (pages used; with no allowance, the pages charged and their cost) to the tooltip alone (faxLines.ts underTheMeter drops usage.detail when there is no bar). At 2213ea71 it was printed on the line.'),
-    async ({ page, office }) => {
-      await openFaxLines(page, office, { couldNotRead: ["fax.included_pages"] });
-      await loaded(page);
-      await expect(panel(page)).toHaveAttribute("data-layout", "folded");
-      await expect(line(page, "12125550141")).toContainText("37 pages used");
-    },
-  );
+  /* On a laptop (folded) that figure is the cell's tooltip alone, as the test
+     above reads it: with no bar to draw, the line under "Allowance could not
+     be read" is the licence. The eight columns and the card print it. */
 
   test("pages used of the pages included this month", async ({ page, office }) => {
     await openFaxLines(page, office);

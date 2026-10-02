@@ -1,5 +1,5 @@
 import { COMPANY } from "./support/api-mock";
-import { drawer, expect, test, type Office } from "./support/session";
+import { drawer, expect, planLineOnList, test, type Office } from "./support/session";
 
 /*
  * The screens agree with each other.
@@ -41,7 +41,8 @@ test.describe("The same company, the same words", () => {
       const onDetails = await termOnDetails(page, office, company, /line/i);
       await office.open("/plans");
       await expect(planEntry(page, plan)).toBeVisible();
-      await expect(planEntry(page, plan), `Plan Details calls the line "${onDetails}"`).toContainText(onDetails);
+      /* The Plans list says a line once, as the heading of its group (a39c2a7d) - not on the row, where the plan's own name would have answered for it. */
+      expect(await planLineOnList(planEntry(page, plan)), `Plan Details calls the line "${onDetails}"`).toBe(onDetails);
     };
     /* Sell was pending at 938ded62 ("Sales dialer" on Plan Details); one set of words since 2213ea71. */
     test(title, body);
