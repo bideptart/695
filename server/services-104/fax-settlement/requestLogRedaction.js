@@ -34,6 +34,15 @@ const SECRET_NAME_PARTS = [
     "password", "passwd", "passcode", "secret", "token", "authorization",
     "api_key", "apikey", "private_key", "privatekey",
     "card_number", "cardnumber", "cvv", "cvc",
+    /* The code the log viewer is opened with travels in the address
+       (/api/logs and /api/didw/logs ?securityCode=...), which is exactly where
+       an access log would keep it. */
+    "security_code", "securitycode", "secure_code", "securecode",
+    /* The carrier's credentials as default-api hands them to the SMS service
+       with every fax (`telnyx_details`: the API key and the fax application).
+       The whole object is hidden where it is logged as an object, and
+       `telnyx_api_key` is caught by "api_key" above wherever it is text. */
+    "telnyx_details",
 ];
 /* Short enough to turn up inside other words, so these must be a word of the
    name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
@@ -72,6 +81,10 @@ const STRIPE_CLIENT_SECRET = /\b((?:pi|seti|src|cuss|vs|cs_live|cs_test)_[A-Za-z
 /* Stripe API, restricted, ephemeral and webhook-signing keys. */
 const STRIPE_KEY = /\b((?:sk|rk|ek)_(?:live|test)_|whsec_)[A-Za-z0-9]{8,}/g;
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g;
+/* A Telnyx API key, whatever field it is in and however the text around it is
+   quoted or escaped: "KEY", a run of hex, "_", and the secret part. The first
+   characters stay, as they do for a Stripe key: they say which key it was. */
+const TELNYX_KEY = /\b(KEY[0-9A-Fa-f]{6})[0-9A-Fa-f]{10,}_[A-Za-z0-9]{8,}/g;
 
 const luhn = (digits) => {
     let sum = 0;
@@ -130,13 +143,23 @@ const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
 const QUERY_PAIR = new RegExp(
     `([?&])(${QUERY_NAME_CHAR}{0,80}?${NAME_HINT}${QUERY_NAME_CHAR}{0,80}?)=(?!\\*{5}(?:[&\\s"'#]|$))([^&\\s"'#]+)`, "gi");
 
+/* A signed address: a link that works for whoever holds it, for as long as it
+   lasts - the one-hour upload address the media service hands out, the
+   carrier's link to a fax's preview. The address stays readable; what makes
+   it work does not. These are names in an ADDRESS only (after ? or &): a field
+   called "signature" in a body is somebody's e-mail sign-off, not a secret.
+   `token=` and `X-Amz-Security-Token=` are already hidden by their names. */
+const SIGNED_ADDRESS_PAIR = /([?&])(X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|Signature|sig)=(?!\*{5}(?:[&\s"'#\\]|$))([^&\s"'#\\]+)/gi;
+
 function redact(text) {
     return text
         .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
         .replace(STRIPE_KEY, `$1${MASK}`)
         .replace(BEARER, `$1${MASK}`)
+        .replace(TELNYX_KEY, `$1${MASK}`)
         .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
         .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
+        .replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`)
         .replace(CARD_CANDIDATE, maskCard);
 }
 

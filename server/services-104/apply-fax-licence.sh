@@ -100,8 +100,17 @@
 # for a few seconds. If default-api does not come back the script restores the
 # files it changed and restarts again by itself.
 #
-# A patched dist/ does not survive a rebuild or a host move. Re-run the three
-# scripts then, in order: purchase rules, settlement, this.
+# THIRD ROUND (docs/FAX-ROUND-3.md, MCM_FAX_LICENCE_V2 - in the two helpers
+# only): a SPARE licence is one that is staying. A licence that has been stopped
+# and is running out its period is still held, and still counts towards the most
+# a company may hold, but a line can no longer be added on it. And a plan with
+# no fax rate card is not sold a licence ("Fax is not available on your plan
+# yet."): it could not send a fax with one. On a tree that carries the earlier
+# helpers this script reports "would install" for them and --apply brings them
+# up to date; apply-numbers-round-3.sh installs the same two files.
+#
+# A patched dist/ does not survive a rebuild or a host move. Re-run the four
+# scripts then, in order: purchase rules, settlement, this, numbers round 3.
 set -uo pipefail
 
 case "${1:-}" in

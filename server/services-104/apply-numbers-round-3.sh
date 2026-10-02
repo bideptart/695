@@ -1,0 +1,361 @@
+#!/usr/bin/env bash
+# The default-api half of the third round of numbers and fax work. The
+# specification is docs/FAX-ROUND-3.md; the letters below are its sections, and
+# those after F4 were added to it while this was being built.
+#
+# What was wrong, and what this changes in default-api (compiled dist/, patched
+# in place):
+#
+#   A1  WHOSE NUMBER IT IS. Six number routes found the number, or its row, by
+#       the number or the id alone: anybody signed in to any company could give
+#       another company's free number to one of their own people, take its call
+#       handling off or rewrite it, clear its people's caller IDs, or take it
+#       off its account, by naming it. Each now looks inside the caller's own
+#       company, and answers a number that is another company's exactly as one
+#       that is not there. What happens to a company's own number is unchanged.
+#         controllers/DID/DidController.js   assign-did, remove-assign-did,
+#                                            remove-forward-call-actions,
+#                                            call-forwarding, release-forwarding
+#
+#   A2  RELEASING A CALL NUMBER ENDS IN ONE STATE. The portal's Release
+#       terminated the number at the carrier at once and then marked the row
+#       by its bare digits - numbers are stored with a "+", so the row stayed
+#       live - while its dialog promised 30 days and an Undo. And the nightly
+#       job's release posted to an address the carrier does not have, so it
+#       could only fail. Now, for every number, on either release route: out of
+#       service at once (the row found on the caller's account, by its id),
+#       kept 30 days, restorable from Numbers > Released; Undo asks the
+#       number's carrier first and does not bring back one the carrier no
+#       longer has, nor one that has been given out again or returned to
+#       stock; and the nightly job gives a call number back the carrier's own
+#       way, by its number, once - when that has been switched on (below) -
+#       and never a number that is in use again.
+#         controllers/DID/DidwwController.js     DELETE /api/did/delete-did
+#         controllers/DID/DidwwControllerOwn.js  DELETE /api/didw/delete-did
+#         controllers/DID/DidController.js       POST /api/did/undo-release
+#         controllers/CronController.js          cleanupDeletedDIDNumbersCron;
+#                                                and a number whose company has
+#                                                no database name is no longer
+#                                                skipped before anything asks
+#                                                which carrier holds it
+#         helpers/voiceCarrier.js                new: the carrier's list, and
+#                                                the termination
+#
+#   A3  A CALL NUMBER IS CHARGED WHAT THE SERVER WORKS OUT. The purchase charged
+#       the amount the browser sent, and that prorated first charge was kept as
+#       the number's monthly cost, which renewals then charged. The handler's
+#       own sum is charged now; a browser amount more than a cent away is
+#       refused (422, with the right amount) and nothing is authorised; and the
+#       row keeps the package's monthly price.
+#         controllers/DID/DidwwControllerOwn.js  POST /api/didw/create-order
+#         helpers/CommonHelper.js                addDidNumber
+#
+#   A4  A LINE NEEDS A LICENCE THAT IS STAYING, and  A6  A PLAN WITH NO FAX
+#       RATES IS NOT SOLD A LICENCE. Both are in the fax licence helpers
+#       (helpers/faxLicence.js, helpers/faxLicenceStore.js - MCM_FAX_LICENCE_V2),
+#       which this script brings up to date from ../fax-licence/.
+#
+#   A8  WHO MAY SPEND THE COMPANY'S MONEY, AND RELEASE ITS NUMBERS. Buying or
+#       stopping an add-on asked only for a session; the release routes asked
+#       for a permission key no role tree has, and only logged. They ask for
+#       `billing.action.change_plan` and `virtual_numbers.action.release`, the
+#       keys the role trees carry, under PERMISSION_ENFORCE.
+#         routers/companyAddonRoute.js, routers/didRoute.js, routers/didWRoute.js
+#
+#   B1  A FAX HAS ARRIVED. The person the line belongs to is told in the
+#       browser and by e-mail, once per fax, without holding up the answer to
+#       the carrier. No document is attached and none is linked.
+#   C   A COMPANY'S FAX HISTORY. POST /api/fax/ledger.
+#   F5  A CARRIER EVENT IS KEPT ONLY ONCE IT IS KNOWN TO BE OURS, unless the
+#       signature is enforced.
+#         controllers/FaxController.js, routers/faxRoute.js
+#
+#   H1  THE CARRIER IS TOLD THE EVENT WAS TAKEN, AND NOTHING ELSE. The fax
+#       webhooks answered with the whole event back and whose line it was (the
+#       person's id, their company's id, their name), and with a different
+#       status for a number that is ours than for one that is not. Every path
+#       answers `{ success: true }` now; an event that could not be settled is
+#       answered a bare 503 so that the carrier sends it again. The two older
+#       addresses (/api/v1/webhook/fax, /fax-failover) follow the same rules.
+#         controllers/FaxController.js, routers/faxRoute.js, routers/smsV1Route.js
+#
+#   F1  A person's numbers say which are fax lines.
+#         controllers/DID/DidController.js, controllers/UserController.js
+#   F2  A plan-renewal session may sign out - itself.
+#         middlewares/AuthMiddleware.js
+#   F3  logs/api.log and logs/errors-, combined-<date>.log go through the
+#       request log's redaction.          app.js, helpers/responseHelper.js and
+#                                         the thirteen services/*ApiService.js
+#   F7  THE CARRIER'S KEY LEAVES THE REQUEST BODY. default-api sent the Telnyx
+#       key to the SMS service in the body of every fax send, and that service's
+#       request log writes every body. It goes in a header (x-fax-carrier),
+#       which that log does not write.    services/SmsApiService.js
+#
+#   helpers/numbersRound3.js, helpers/numbersRound3Store.js   new: the decisions,
+#                                         and the reads and calls they need
+#
+#   bash server/services-104/apply-numbers-round-3.sh            # patch a COPY, test it, change nothing
+#   bash server/services-104/apply-numbers-round-3.sh --apply    # also patch the live files and restart default-api
+#
+# IT GOES ON TOP OF THE THREE FAX PATCHES (purchase rules, settlement, licence).
+# On a tree that does not carry them it refuses and changes nothing.
+#
+# THE SMS SERVICE GOES FIRST. --apply refuses unless the running SMS service
+# reads the x-fax-carrier header (install-sms-api-fax.sh --apply): this patch
+# stops sending the carrier's key in the body, and an SMS service that still
+# looks for it there would refuse every fax ("Fax is not configured").
+#
+# BEFORE --apply, read these:
+#   * ROLES. After this, a person whose role does not hold
+#     `virtual_numbers.action.release` cannot release a number or bring one
+#     back, and one whose role does not hold `billing.action.change_plan`
+#     cannot buy or stop an add-on. The account owner always can. If somebody
+#     who should be able to is refused: NUMBER_RELEASE_PERMISSION_MODE=report
+#     or ADDON_PERMISSION_MODE=report in default-api's .env, and a restart,
+#     turns that one check back into a log line while the role is put right.
+#   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
+#     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
+#     restarted). Until then, for a call number whose 30 days are up and which
+#     the carrier still holds, it writes VOICE_NUMBER_RELEASE_REPORT - what it
+#     WOULD have terminated - and keeps the row. It is off by default for three
+#     reasons, and each wants a person to look before it is switched on:
+#       - the termination request has never been tried against the real
+#         carrier. Reading the carrier's list was (a read); telling it to let a
+#         number go cannot be tried without giving a real number up
+#       - the carrier account is shared with another deployment, and this
+#         database began as a copy of that deployment's: a number that is
+#         released HERE may be one the other deployment still serves
+#       - a termination cannot be taken back once the number's period ends
+#     Look at what the job would meet:
+#         SELECT did_number, company_uuid, deleted_at FROM did_numbers
+#          WHERE is_fax_enabled = 0 AND deleted_at IS NOT NULL ORDER BY deleted_at;
+#     and read a night or two of VOICE_NUMBER_RELEASE_REPORT lines. Then, to
+#     prove the request on ONE number you are content to lose: release it in
+#     the portal, set its deleted_at back 31 days, set the mode to release,
+#     wait for 02:30 UTC, and look for VOICE_NUMBER_RELEASED in the log, a row
+#     in wholesale_api_logs (action releaseNumber, terminated true) and the
+#     number marked terminated in the carrier's own portal.
+#   * WHAT THE JOB DOES IN EITHER MODE, because it tells the carrier nothing:
+#     a released number that is ON AN ACCOUNT AGAIN, was released a second
+#     time since, or is back in the platform's own stock (did_inventory) is
+#     never given back on account of its old row - the old row is archived
+#     (NUMBER_RELEASE_SUPERSEDED); and a row whose number the carrier no
+#     longer lists is archived (VOICE_NUMBER_ALREADY_RELEASED).
+#
+# Sessions are in the database, so the restart signs nobody out. The API is away
+# for a few seconds. If default-api does not come back, or the access log is
+# still showing a secret, the script restores the files it changed and restarts
+# again by itself.
+#
+# A patched dist/ does not survive a rebuild or a host move. Re-run the four
+# scripts then, in order: purchase rules, settlement, licence, this.
+set -uo pipefail
+
+case "${1:-}" in
+  "")      APPLY=0 ;;
+  --apply) APPLY=1 ;;
+  *)       echo "STOPPING: unknown argument '$1'. Use no argument to test a copy, or exactly --apply." >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "STOPPING: unexpected extra argument '$2'. Nothing was changed." >&2; exit 2; }
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RULES="$HERE/numbers-round-3"
+LICENCE="$HERE/fax-licence"
+SETTLEMENT="$HERE/fax-settlement"
+PURCHASE="$HERE/fax-purchase-rules"
+LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
+SMS_LIVE="${SMS_API_DIR:-/var/www/prod/sms-api}"
+STAMP=$(date +%Y%m%d-%H%M%S)
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+say() { echo; echo "== $*"; }
+die() { echo; echo "STOPPING: $*" >&2; exit 1; }
+[ -f "$RULES/patch_dist.py" ] && [ -f "$LICENCE/faxLicence.js" ] && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $LICENCE, $SETTLEMENT or $LIVE"
+
+PATCHED_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^patched //p' | tr '\n' ' ')
+HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^helper //p' | tr '\n' ' ')
+[ -n "$PATCHED_FILES" ] && [ -n "$HELPER_FILES" ] || die "the patch could not say which files it touches"
+
+say "1. what would change in the live files"
+python3 "$RULES/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WORK/live.err"; LIVE_RC=$?
+case $LIVE_RC in
+  0) cat "$WORK/live.check" ;;
+  4) cat "$WORK/live.err" >&2; die "the live files do not carry the three fax patches this one stands on. Nothing was changed." ;;
+  *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
+esac
+
+# The SMS service must read the carrier's key from the header before default-api
+# stops sending it in the body.
+SMS_BUNDLE="$SMS_LIVE/dist/src/index.js"
+SMS_READY=0
+if [ -f "$SMS_BUNDLE" ] && grep -q 'x-fax-carrier' "$SMS_BUNDLE" && grep -q 'fax/ledger' "$SMS_BUNDLE"; then SMS_READY=1; fi
+if [ $SMS_READY = 1 ]; then
+  echo "   the running SMS service reads the x-fax-carrier header and has the fax history route"
+else
+  echo "   the running SMS service does NOT yet read the x-fax-carrier header (or has no fax history route):"
+  echo "   run install-sms-api-fax.sh --apply first. --apply here will refuse until it has been."
+fi
+
+say "2. patch a copy and test the copy"
+cp -a "$LIVE/dist" "$WORK/dist" && ln -s "$LIVE/node_modules" "$WORK/node_modules" || die "could not copy $LIVE/dist"
+python3 "$RULES/patch_dist.py" "$WORK/dist" > /dev/null || die "the copy could not be patched"
+COUNT=0
+for f in $PATCHED_FILES $HELPER_FILES; do
+  node --check "$WORK/dist/$f" || die "$f does not parse after patching"
+  COUNT=$((COUNT + 1))
+done
+echo "   all $COUNT files parse"
+python3 "$RULES/patch_dist.py" "$WORK/dist" --check | grep -q 'would' && die "patching the copy a second time would change it again - the patch is not repeatable"
+echo "   a second run finds nothing left to do"
+# The earlier patchers must find nothing to do on a tree that carries this one:
+# the three helpers this patch installs for them are their own files.
+for earlier in "$PURCHASE" "$SETTLEMENT" "$LICENCE"; do
+  python3 "$earlier/patch_dist.py" "$WORK/dist" --check 2>&1 | grep -qE 'would|STOPPING' && die "$(basename "$earlier")/patch_dist.py would change, or refuses, a tree that carries this patch"
+done
+echo "   the three earlier patches find nothing to do on it either"
+
+summary() { grep -E '^# (tests|pass|fail|skipped) ' "$1" | tr '\n' ' '; echo; }
+FAILED=0
+OUTS=""
+run() { # <label> <name> <command...>
+  local label="$1" out="$WORK/$2.out"; shift 2
+  "$@" > "$out" 2>&1 || FAILED=1
+  OUTS="$OUTS $out"
+  printf '   %-46s' "$label"; summary "$out"
+}
+D="$WORK/dist"
+# The rules as written here, and the same file as installed on the copy.
+run "the rules:" rules node --test "$RULES/test/rules.test.cjs"
+run "the rules, as installed:" installed env NUMBERS_ROUND3_HELPER="$D/helpers/numbersRound3.js" node --test "$RULES/test/rules.test.cjs"
+run "numbers: whose they are, release, Undo:" numbers env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-numbers.test.cjs"
+run "a call number's price, with the real webhook:" purchase env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-purchase.test.cjs"
+run "the nightly release of a call number:" cron env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-cron.test.cjs"
+run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-fax.test.cjs"
+run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
+run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
+run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-logs.test.cjs"
+# The three earlier patches are in the same files. Their own tests are run on
+# this copy too, so that this patch cannot quietly undo one of them.
+run "licence rules (now with a staying licence):" l-rules node --test "$LICENCE/test/licence.test.cjs"
+run "licence rules, as installed:" l-installed env FAX_LICENCE_HELPER="$D/helpers/faxLicence.js" node --test "$LICENCE/test/licence.test.cjs"
+run "licence: lines, send, usage, same copy:" l-dist env FAX_LICENCE_DIST="$D" node --test "$LICENCE/test/patched-dist.test.cjs"
+run "licence: add-ons, same copy:" l-addons env FAX_LICENCE_DIST="$D" node --test "$LICENCE/test/patched-addons.test.cjs"
+run "licence: a paid add-on, same copy:" l-fulfil env FAX_LICENCE_DIST="$D" node --test "$LICENCE/test/patched-fulfil.test.cjs"
+run "licence: assign-did, same copy:" l-numbers env FAX_LICENCE_DIST="$D" node --test "$LICENCE/test/patched-numbers.test.cjs"
+run "the log redaction (now with the carrier's key):" s-redaction node --test "$SETTLEMENT/test/redaction.test.cjs"
+run "settlement rules:" s-rules node --test "$SETTLEMENT/test/settlement.test.cjs"
+run "settlement, same copy:" s-dist env FAX_SETTLEMENT_DIST="$D" node --test "$SETTLEMENT/test/patched-dist.test.cjs"
+run "releasing a number, same copy:" s-release env FAX_SETTLEMENT_DIST="$D" node --test "$SETTLEMENT/test/patched-release.test.cjs"
+run "the purchase rules, same copy:" p-dist env FAX_RULES_DIST="$D" node --test "$PURCHASE/test/patched-dist.test.cjs"
+if [ $FAILED != 0 ]; then
+  # shellcheck disable=SC2086
+  grep -h -E '^not ok' -A10 $OUTS | head -80
+  die "the tests failed on the patched copy. The live files were not touched."
+fi
+
+if [ $APPLY = 0 ]; then
+  say "report only - the live files were not touched. Re-run with --apply to patch them and restart default-api."
+  [ $SMS_READY = 1 ] || echo "   (--apply will refuse until install-sms-api-fax.sh --apply has been run.)"
+  exit 0
+fi
+if ! grep -q 'would' "$WORK/live.check"; then
+  say "nothing to do - the live files already carry this patch"
+  exit 0
+fi
+[ $SMS_READY = 1 ] || die "the running SMS service does not read the x-fax-carrier header yet. Run install-sms-api-fax.sh --apply first: with this patch default-api stops sending the carrier's key in the body, and every fax send would be refused. Nothing was changed."
+
+say "3. applying to the live files"
+EXISTED=""
+for f in $HELPER_FILES; do [ -f "$LIVE/dist/$f" ] && EXISTED="$EXISTED $f"; done
+PATCH_STAMP="$STAMP" python3 "$RULES/patch_dist.py" "$LIVE/dist" || die "patching failed part-way. Compare the .bak-numbers3-$STAMP files with the originals before restarting anything."
+restore() {
+  for f in $PATCHED_FILES; do
+    [ -f "$LIVE/dist/$f.bak-numbers3-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-numbers3-$STAMP" "$LIVE/dist/$f"
+  done
+  # The helpers last: a patched file must never be left without its helper. One
+  # that was there before goes back to what it was; one that is new is removed.
+  for f in $HELPER_FILES; do
+    case " $EXISTED " in
+      *" $f "*) [ -f "$LIVE/dist/$f.bak-numbers3-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-numbers3-$STAMP" "$LIVE/dist/$f" ;;
+      *)        rm -f "$LIVE/dist/$f" ;;
+    esac
+  done
+}
+for f in $PATCHED_FILES $HELPER_FILES; do
+  node --check "$LIVE/dist/$f" || { restore; die "$f does not parse on the live tree. The originals were restored; nothing was restarted."; }
+done
+echo "   patched and parsing (originals kept as *.bak-numbers3-$STAMP)"
+
+pm2 restart default-api > /dev/null || { restore; die "pm2 could not restart default-api. The originals were restored."; }
+echo "   default-api restarted"
+
+say "4. is default-api up, are the routes behind sign-in, and is the access log clean?"
+PORT=$( { grep -E '^PORT=' "$LIVE/.env" || true; } | tail -1 | cut -d= -f2- | tr -d '\r"'); PORT=${PORT:-3000}
+# A made-up value under a secret name, in the address of a route that refuses
+# anybody not signed in. The access log writes one line per request, so the line
+# must appear - and must not carry the value.
+PROBE_ID="mcmprobe$STAMP"
+PROBE_SECRET="probe-value-$STAMP-$RANDOM"
+probe() { curl -s -o /dev/null -m 5 -w '%{http_code}' -X "${2:-POST}" -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT$1"; }
+UP=0
+for _ in $(seq 1 40); do
+  code=$(probe "/api/fax/list?probe=$PROBE_ID&securityCode=$PROBE_SECRET")
+  [ "$code" = "401" ] && { UP=1; break; }
+  sleep 1
+done
+sleep 4
+STATE=$(pm2 jlist 2>/dev/null | python3 -c 'import sys,json,time
+for p in json.load(sys.stdin):
+    if p["name"]=="default-api": e=p["pm2_env"]; print(e["status"], int((time.time()*1000-e["pm_uptime"])/1000))' 2>/dev/null)
+echo "   POST /api/fax/list with no session: ${code:-no answer}   process: ${STATE:-unknown} s"
+# With no session each of these is refused before its handler is reached: 401
+# says the route exists and is behind sign-in. A route that is not there is 404.
+ROUTES_OK=1
+for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence" "POST /api/company-addon/buy" "POST /api/company-addon/cancel" "POST /api/company-addon/quote" \
+             "DELETE /api/did/delete-did/0" "DELETE /api/didw/delete-did/0" "POST /api/did/undo-release/0" "GET /api/did/release-forwarding/0" "POST /api/did/assign-did/0" \
+             "POST /api/did/call-forwarding" "POST /api/did/remove-forward-call-actions" "POST /api/didw/create-order" "POST /api/did/user-assigned" "POST /api/logout"; do
+  set -- $route
+  answer=$(probe "$2" "$1")
+  echo "   $route with no session: $answer"
+  [ "$answer" = "401" ] || ROUTES_OK=0
+done
+# The carrier's webhook, sent an event that names nothing. While the signature
+# is only observed it reaches the handler, which keeps no copy of it (it names
+# no number of ours) and must answer exactly {"success":true}; once the
+# signature is enforced it is refused at the door with 401. Either is right.
+# Anything else - the event sent back, an error's sentence - is not.
+HOOK=$(curl -s -m 5 -w ' %{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/api/fax/webhook/inbound")
+case "$HOOK" in
+  '{"success":true} 200') HOOK_OK=1; echo "   POST /api/fax/webhook/inbound with an empty event: answered {\"success\":true} and nothing else" ;;
+  *' 401')                HOOK_OK=1; echo "   POST /api/fax/webhook/inbound with an empty event: 401 (the signature is enforced)" ;;
+  *)                      HOOK_OK=0; echo "   POST /api/fax/webhook/inbound with an empty event: NOT the bare answer it should give (status ${HOOK##* })" ;;
+esac
+LOGGED=0; LEAKED=0
+grep -a -F -q "probe=$PROBE_ID" "$LIVE/logs/api.log" 2>/dev/null && LOGGED=1
+grep -a -F -q "$PROBE_SECRET" "$LIVE/logs/api.log" 2>/dev/null && LEAKED=1
+echo "   the probe request is in the access log: $([ $LOGGED = 1 ] && echo yes || echo NO)   its secret value is in the access log: $([ $LEAKED = 1 ] && echo YES || echo no)"
+
+case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
+if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
+  say "DONE - the third round is live in default-api"
+  echo
+  echo "The nightly job (02:30 UTC) does NOT yet tell the voice carrier to let any number go: for each call"
+  echo "number released more than 30 days ago that the carrier still holds, it writes"
+  echo "VOICE_NUMBER_RELEASE_REPORT and keeps the row. When those lines have been read and the request has"
+  echo "been proved on one number (the top of this script says how): VOICE_NUMBER_RELEASE_MODE=release in"
+  echo "$LIVE/.env, then restart default-api."
+  echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
+  echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
+  echo
+  echo "To back out: copy each *.bak-numbers3-$STAMP file under $LIVE/dist back over its original, remove"
+  echo "dist/helpers/numbersRound3.js, dist/helpers/numbersRound3Store.js and dist/helpers/voiceCarrier.js,"
+  echo "and restart default-api."
+  exit 0
+fi
+
+echo
+echo "   default-api did not come back as expected - restoring the originals"
+restore
+pm2 restart default-api > /dev/null
+die "the patch was rolled back and default-api restarted on the original files. Look at: pm2 logs default-api --err --lines 40"

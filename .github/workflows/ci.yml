@@ -136,9 +136,16 @@ jobs:
       # what the request log may not hold, and how fax is sold as a licence -
       # what a licence is after a plan's override, licences held against lines
       # in use, the pages a line includes, what a first purchase costs against
-      # a renewal, and what the two licence scripts would write. The tests that
-      # need the services themselves run inside the install scripts, on the
-      # server, before anything is changed.
+      # a renewal, and what the two licence scripts would write. And the third
+      # round's: what a call number is charged and what its row keeps, when a
+      # released number may come back and how the nightly job gives one up,
+      # what a person is told when a fax arrives (and that no document goes
+      # with it), what a fax history may ask for and what its rows may carry,
+      # that a plan-renewal session can sign out only itself, and that the
+      # carrier's key travels in a header and is masked wherever a log might
+      # hold it - in both services, by rules that are checked to agree. The
+      # tests that need the services themselves run inside the install
+      # scripts, on the server, before anything is changed.
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -150,6 +157,23 @@ jobs:
           node --test server/services-104/fax-licence/test/licence.test.cjs
           node --test server/services-104/fax-licence/test/scripts.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
+          node --test server/services-104/numbers-round-3/test/rules.test.cjs
+          node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts
+
+      # The log rotation, the owner-only modes and the request-log scrub, run
+      # for real in a throwaway directory tree: the bare run changes nothing,
+      # a wrong argument is refused, --apply writes exactly what it says, a
+      # second --apply changes nothing, and - with a writer holding a log open
+      # throughout - no line is lost to a rotation.
+      - name: Log rotation and request-log scrub (sandbox)
+        run: |
+          bash -n server/services-104/install-log-rotation.sh
+          bash -n server/services-104/log-rotation/sweep-service-logs.sh
+          bash -n server/services-104/log-rotation/test/install-log-rotation.test.sh
+          bash -n server/services-104/apply-numbers-round-3.sh
+          shellcheck --severity=error server/services-104/install-log-rotation.sh server/services-104/log-rotation/sweep-service-logs.sh server/services-104/log-rotation/test/install-log-rotation.test.sh
+          command -v logrotate >/dev/null || [ -x /usr/sbin/logrotate ] || sudo apt-get install -y --no-install-recommends logrotate
+          REQUIRE_LOGROTATE=1 REQUIRE_NODE=1 bash server/services-104/log-rotation/test/install-log-rotation.test.sh
 
       # main stays undeployable until the owner lifts the freeze. This does not
       # fail the build - the change that lifts it has to travel up through

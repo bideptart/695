@@ -29,6 +29,10 @@ exports.ADDON_KEY = "fax";
 /* The sentences. Wording only - none of them carries a figure of its own. */
 exports.NOT_ON_SALE = "Fax licences are not on sale.";
 exports.NOT_ON_PLAN = "Fax licences are not available on your plan.";
+/* MCM_FAX_LICENCE_V2 - a plan with no fax rate card cannot send a fax (there is
+   nothing to price a page by), so it is not sold a licence either. */
+exports.NO_RATE_CARD = "Fax is not available on your plan yet.";
+exports.NO_RATE_CARD_SEND = "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected.";
 exports.NO_PRICE = "Fax licences have no price yet.";
 exports.NO_SPARE = "No fax licence is spare.";
 exports.RETIRED = "Fax lines are added with a fax licence. Buy a licence, then add the line.";
@@ -131,13 +135,35 @@ function effectiveAddon(entry, override) {
 }
 exports.effectiveAddon = effectiveAddon;
 
+/** Does what is known of the plan say it has no fax rate card? Only an
+    explicit `fax_rate_card: false` does: nothing said is not "no". */
+function planLacksFaxRates(plan) {
+    return Boolean(plan) && plan.fax_rate_card === false;
+}
+exports.planLacksFaxRates = planLacksFaxRates;
+
+/** What is known of a plan, from its row: `{ fax_rate_card }`. No row - the
+    company has no plan, or it is gone - has no rate card either. */
+function planFacts(planRow) {
+    const row = plain(planRow);
+    return { fax_rate_card: Boolean(row) && text(row.fax_rate_card_uuid) !== "" };
+}
+exports.planFacts = planFacts;
+
 /** The fax licence as the document's answers state it:
  *  `{ on_sale, reason, price, setup_fee, included_pages, max_pages_per_fax, max_lines }`.
  *
  *  `null` is "not set". The allowance and the page limit are reported whether
  *  or not licences are on sale: lines that exist keep working, and they keep
- *  working under the figures the provider set. */
-function licenceConfig(entry, override) {
+ *  working under the figures the provider set.
+ *
+ *  `plan` is what is known of the company's plan: `{ fax_rate_card: boolean }`
+ *  (MCM_FAX_LICENCE_V2). A plan with no fax rate card is treated exactly like
+ *  a plan the licence is NOT_AVAILABLE on - a send from it is refused before a
+ *  page is priced, so selling it a licence would sell something that cannot
+ *  be used. A caller that says nothing about the plan (an older caller) is
+ *  answered as before. */
+function licenceConfig(entry, override, plan) {
     const addon = effectiveAddon(entry, override);
     if (!addon) {
         return {
@@ -153,6 +179,7 @@ function licenceConfig(entry, override) {
     let reason = null;
     if (!addon.purchasable) reason = text(addon.reason) || exports.NOT_ON_SALE;
     else if (addon.plan_state === "NOT_AVAILABLE") reason = exports.NOT_ON_PLAN;
+    else if (planLacksFaxRates(plan)) reason = exports.NO_RATE_CARD;
     /* Sold, but with nothing it could be sold for: that is a licence nobody
        has priced yet, not a free one. Free is said with INCLUDED. */
     else if (!free && (addon.price === null || (price === null && !(setupFee > 0)))) reason = exports.NO_PRICE;
@@ -179,9 +206,10 @@ exports.licenceConfig = licenceConfig;
  *    included in the plan    price 0, no one-off fee, included true
  *
  *  So the card states what the quote will charge. For the `fax` row the
- *  licence's own "not on sale" - no price yet - is applied as well, so the card
- *  and `POST /api/fax/licence` cannot disagree about whether it can be bought. */
-function catalogueCard(entry, override) {
+ *  licence's own "not on sale" - no price yet, or a plan with no fax rate card
+ *  (`plan`, as in licenceConfig) - is applied as well, so the card and
+ *  `POST /api/fax/licence` cannot disagree about whether it can be bought. */
+function catalogueCard(entry, override, plan) {
     const row = plain(entry);
     const addon = effectiveAddon(row, override);
     if (!addon) return null;
@@ -215,7 +243,7 @@ function catalogueCard(entry, override) {
         card.price = addon.price;
     }
     if (addon.id === exports.ADDON_KEY && card.purchasable) {
-        const config = licenceConfig(row, override);
+        const config = licenceConfig(row, override, plan);
         if (!config.on_sale) {
             card.purchasable = false;
             card.reason = config.reason;
@@ -359,8 +387,15 @@ const qtyOf = (row) => whole(row && row.qty) || 0;
 /** `held`: the quantity on the company's `fax` rows that are ACTIVE, or
  *  CANCELLED and not yet at their end date (the same test the renewal uses to
  *  mark a row ENDED). `consumed`: its fax numbers that are not released.
- *  `spare = held - consumed`, never below 0. `continuing` is the ACTIVE part
- *  of `held`: what is left once the cancelled licences run out. */
+ *  `continuing` is the ACTIVE part of `held`: what is left once the cancelled
+ *  licences run out.
+ *
+ *  MCM_FAX_LICENCE_V2 - `spare = continuing - consumed`, never below 0. It was
+ *  `held - consumed`: a licence that had been stopped and was only running out
+ *  its period still counted as spare, so a line could be added on it - and
+ *  that line then outlived its licence. A line needs a licence that is
+ *  staying. `held` is unchanged: a stopped licence is still held, and still
+ *  counts towards the most a company may hold, until its period ends. */
 function capacity(addonRows, lineCount, today) {
     const now = day(today);
     let held = 0;
@@ -371,7 +406,7 @@ function capacity(addonRows, lineCount, today) {
         else if (row.status === "CANCELLED" && !(row.ends_at && now && day(row.ends_at) <= now)) held += qtyOf(row);
     }
     const consumed = whole(lineCount) || 0;
-    return { held, consumed, spare: Math.max(held - consumed, 0), continuing };
+    return { held, consumed, spare: Math.max(continuing - consumed, 0), continuing };
 }
 exports.capacity = capacity;
 

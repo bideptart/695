@@ -1,0 +1,273 @@
+/**
+ * What the request log may hold. No database, no network:
+ *   node --experimental-strip-types src/helpers/requestLogRedaction.test.ts
+ *
+ * Two things are tested. That this service's rules ARE default-api's: one
+ * table of inputs is put through both files and what comes out is compared
+ * character for character. And what this service's logger adds to them.
+ *
+ * default-api's file is server/services-104/fax-settlement/requestLogRedaction.js
+ * in the repository this module is kept in. Run from there - as CI does - it is
+ * found beside this module. Run in a copy of the service's source it is not
+ * there, unless FAX_REDACTION_REFERENCE says where it is: with nothing to
+ * compare with, the comparison says so and is skipped.
+ *
+ * Every "secret" below is made up for this file.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import * as ours from "./requestLogRedaction.ts";
+
+const { MASK, WITHHELD, bodyForLog, isSecretKey, looksLikeCardNumber, maskedCopy, redactLogText, requestBodyForLog, responseBodyForLog } = ours;
+
+/* Put together here so that no line of this file looks like a real key to a
+   secret scanner. The shape is a Telnyx API key's: KEY, 32 hex, "_", 22 letters. */
+const KEY_ID = ["KEY", "0193A4B5C6D7", "E8F90A1B2C3D", "4E5F6071"].join("");
+const KEY_SECRET = ["qWertYuiop", "AsdfGhjkl", "Zxc"].join("");
+const FAKE_KEY = `${KEY_ID}_${KEY_SECRET}`;
+const made = (...parts: string[]) => parts.join("_");
+
+/* --- the two services hide the same things ----------------------------------- */
+
+const here = path.dirname(path.resolve(process.argv[1]));
+const named = process.env.FAX_REDACTION_REFERENCE;
+const referencePath = named || path.resolve(here, "../../../fax-settlement/requestLogRedaction.js");
+const referenceThere = fs.existsSync(referencePath);
+const theirs: any = referenceThere ? createRequire(path.join(here, "requestLogRedaction.test.ts"))(referencePath) : null;
+
+const NAMES = [
+    "password", "new_password", "confirmPassword", "PASSWORD", "passwd", "passcode",
+    "otp", "OTP", "email_otp", "verifyOtp", "otp_code", "loginOTP", "totp", "hotplug", "laptop", "option", "optOut",
+    "client_secret", "clientSecret", "secret", "webhook_secret", "token", "access_token", "refreshToken", "device_token",
+    "authorization", "Authorization", "card_number", "cardNumber", "cvc", "cvv", "card_cvc",
+    "api_key", "apiKey", "APIKey", "private_key", "privateKey", "securityCode", "security_code", "x-secure-code", "secureCode",
+    "telnyx_details", "telnyxDetails", "TELNYX_DETAILS", "telnyx_api_key", "telnyxApiKey", "telnyx_fax_connection_id",
+    "from", "to", "pageCount", "mediaUrl", "fax_rate", "idempotency_key", "payment_intent", "amount", "name", "details", "telnyx",
+    "", " ", "a".repeat(200), "ключ", "to-ken", "t.o.k.e.n", "tokens", "secretary", "keynote",
+];
+const NAME_INPUTS: unknown[] = [...NAMES, null, undefined, 0, 12, true, {}, [], ["token"], { toString() { throw new Error("no name"); } }];
+
+const TEXTS = [
+    /* The carrier's key: as an object, as text, escaped, in the address, twice, and beside other things. */
+    `Request: POST host/api/v1/fax/send - Body: {"from":"+12125550100","to":"+14155550199","telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"3061048511446386562"}}`,
+    `{"telnyx_details":"*****","to":"+14155550199"}`,
+    `{"telnyx_api_key":"${FAKE_KEY}"}`,
+    `{"note":"the key is ${FAKE_KEY}, keep it"}`,
+    `{"note":"escaped \\"${FAKE_KEY}\\" inside"}`,
+    `Authorization: Bearer ${FAKE_KEY}`,
+    `host/api/v1/fax/send?telnyx_api_key=${FAKE_KEY}&to=%2B14155550199`,
+    `${FAKE_KEY} and again ${FAKE_KEY}`,
+    `${KEY_ID}`, `${KEY_ID}_short`, `KEY_${KEY_SECRET}`, `MONKEY${KEY_ID.slice(3)}_${KEY_SECRET}`, `key${KEY_ID.slice(3)}_${KEY_SECRET}`,
+    `{"telnyx_details":{"telnyx_api_key":"k","telnyx_fax_connection_id":"c"}}`,
+    `{"telnyx_details":null}`, `{"telnyx_details":17}`, `{"telnyx_details":"text"}`, `{"telnyx_details":[1,2]}`, `{"telnyxDetails":{"a":1}}`,
+    /* Stripe, as default-api's own tests have it. */
+    'Response: 200 - Body: {"success":true,"data":{"result":{"payment_intent":"pi_3QxTestAbc123_secret_Zk9ExampleExample","amount":5.79}}}',
+    '{"setup":"seti_1QxTestAbc_secret_Pq7ExampleExample"}',
+    "URL: host/api/pay/return?payment_intent=pi_3QxAbc&payment_intent_client_secret=pi_3QxAbc_secret_Zk9Example&redirect_status=succeeded - Body: {}",
+    "confirm with pi_3QxAbc_secret_Zk9Example now, or pi_3QxDef_secret_Other99 later",
+    '{"payment_intent":"pi_3QxTestAbc123","setup_intent":"seti_1QxTestAbc","status":"requires_capture"}',
+    `key ${made("sk", "live", "51ExampleExample")} used`, `key ${made("sk", "test", "51ExampleExample")} used`,
+    `${made("rk", "live", "51ExampleExample")} and ${made("whsec", "ExampleExample12")}`,
+    '{"note":"Authorization: Bearer abcdefghijklmnop.1234567890"}', "Bearer short",
+    /* Names, in JSON text and in the address. */
+    '{"password":"hunter2","new_password":"x","confirmPassword":"y","otp":"123456","email_otp":482913,"hotplug":"yes"}',
+    '{"token":"abc","access_token":"def","refreshToken":"ghi","apiKey":"jkl","api_key":"mno","secret":"pqr","note":"token"}',
+    '{"password":"*****","otp":"*****"}', '{"password" : "spaced" , "otp":  7}', '{"password":null,"otp":true,"token":[1],"secret":{"a":1}}',
+    '{"pass\\"word":"odd name","to\\\\ken":"odd"}', '{"PASSWORD":"UP","Otp":"1"}',
+    "host/api/v1/sms/list?securityCode=open-sesame&page=2", "host/x?token=abc&otp=123456&to=%2B1415&secure_code=zzz#frag",
+    "host/x?token=*****&page=1", "host/x?hotplug=1&laptop=2", "a=1&password=p%40ss&b=2", "?otp=", "?otp", "&=x",
+    /* Signed addresses: what makes the link work is hidden, in an address and nowhere else. */
+    '{"success":true,"data":{"result":{"url":"https://bucket.example/c/fax/3f2b.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIDEXAMPLE%2F20261002%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261002T090000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0","file_name":"3f2b.pdf"}}}',
+    "PUT https://bucket.example/c/fax/3f2b.pdf?X-Amz-Security-Token=FwoGZXIvYXdzExample%2F%2F&X-Amz-Signature=abcdef0123456789 done",
+    "https://files.example/preview.pdf?AWSAccessKeyId=AKIDEXAMPLE&Expires=1790000000&Signature=dGhpcyBpcyBub3QgcmVhbA%3D%3D",
+    "https://carrier.example/media/in.pdf?sig=Zm9vYmFyYmF6&exp=1790000000", "https://carrier.example/media/in.pdf?exp=1790000000&SIG=Zm9vYmFyYmF6#page=1",
+    '{"note":"open \\"https://files.example/p.pdf?Signature=dGhpcw%3D%3D&x=1\\" today"}',
+    '{"preview":"https:\\/\\/files.example\\/p.pdf?X-Amz-Signature=abcdef0123\\u0026x=1"}',
+    "https://files.example/p.pdf?Signature=*****&x=1", "https://files.example/p.pdf?sig=", "https://files.example/p.pdf?signature_id=7&design=2&sign=ok",
+    /* A field of a body called `signature` is somebody's sign-off, not a secret. */
+    '{"signature":"Kind regards, Alice","sig":"A.","Signature":"Bob","message":"x-amz-signature is a header"}',
+    "signature=Kind+regards&sig=A", "Signature: dGhpcw==", "x?a=1&X-Amz-SignedHeaders=host&X-Amz-Expires=3600",
+    /* Card numbers: real schemes with a valid check digit, and long numbers that are not cards. */
+    "card 4242424242424242 was used", "card 4242 4242 4242 4242 was used", "card 4242-4242-4242-4242", "amex 378282246310005",
+    "5555555555554444 and 2223003122003222 and 6011111111111117 and 3530111333300000",
+    "not a card: 4242424242424241, 1234567812345678, 12125550100, 1759400000000, 306104851144638656",
+    "x4242424242424242", "4242424242424242x", "+4242424242424242", "id_4242424242424242", "4242424242424242.5",
+    '{"card_number":"4242424242424242","cvc":"123","cvv":456}',
+    /* Nothing secret: left exactly as it is. */
+    "", " ", "\n", "plain text", '{"from":"+12125550100","to":"+14155550199","pageCount":7}', "Response: 200 - Body: undefined",
+    '{"success":false,"error":{"message":"Limit must be a whole number from 1 to 200"}}',
+    "unbalanced {\"password\":\"abc", "\"password\":", '{"a":"b\\"c","password":"q\\"r"}', "\u0000\u2028 odd bytes \ud83d\ude00 token=abc",
+    `${"x".repeat(5000)}"token":"abc"${"y".repeat(5000)}`,
+];
+const TEXT_INPUTS: unknown[] = [...TEXTS, null, undefined, 42, true, { a: 1 }, ["token=abc"], { toString() { throw new Error("no text"); } }];
+
+const BODY_INPUTS: unknown[] = [
+    undefined, null, "", "text", 7, true, { a: 1, telnyx_details: { telnyx_api_key: FAKE_KEY } }, [1, 2],
+    Buffer.from('{"a":1,"password":"p"}'), Buffer.from("not json"), Buffer.from(""), Buffer.from("[1,2,3]"), Buffer.from("null"),
+    new Uint8Array([123, 125]), new Uint8Array(1024 * 1024 + 1), Buffer.alloc(1024 * 1024, 49),
+];
+
+const CARD_INPUTS = [
+    "4242424242424242", "4242424242424241", "378282246310005", "371449635398431", "5555555555554444", "2223003122003222",
+    "6011111111111117", "3530111333300000", "1234567812345678", "12125550100", "", "abc", "4242 4242 4242 4242", "42424242424242424",
+];
+
+test("this service's rules are default-api's: every input comes out of both the same, character for character",
+    { skip: referenceThere ? false : `default-api's requestLogRedaction.js is not here to compare with (${referencePath})` }, () => {
+        assert.equal(ours.MASK, theirs.MASK);
+        assert.equal(ours.WITHHELD, theirs.WITHHELD);
+        for (const name of NAME_INPUTS) assert.equal(isSecretKey(name), theirs.isSecretKey(name), `isSecretKey(${String(JSON.stringify(name)).slice(0, 60)})`);
+        for (const text of TEXT_INPUTS) {
+            const [mine, other] = [redactLogText(text), theirs.redactLogText(text)];
+            assert.equal(typeof mine, "string");
+            assert.ok(mine === other, `redactLogText differs for ${String(JSON.stringify(text)).slice(0, 80)}`);
+        }
+        for (const body of BODY_INPUTS) {
+            assert.deepEqual(bodyForLog(body), theirs.bodyForLog(body));
+            assert.equal(JSON.stringify(bodyForLog(body)), JSON.stringify(theirs.bodyForLog(body)));
+        }
+        for (const digits of CARD_INPUTS) assert.equal(looksLikeCardNumber(digits), theirs.looksLikeCardNumber(digits), digits);
+
+        /* Every name against every way a value is written, in a body and in the address. */
+        const values = ['"abc"', "123", "true", "null", `"${FAKE_KEY}"`, '"pi_3QxAbc_secret_Zk9Example"', '"4242424242424242"', '{"inner":"x"}', '["x"]', '"*****"', '""'];
+        let compared = 0;
+        for (const name of NAMES) {
+            for (const value of values) {
+                const texts = [
+                    `{"first":1,${JSON.stringify(name)}:${value},"last":"z"}`,
+                    `host/api/v1/x?first=1&${name}=${value.replace(/"/g, "")}&last=z`,
+                    `{"outer":{${JSON.stringify(name)} : ${value}}}`,
+                ];
+                for (const text of texts) {
+                    assert.ok(redactLogText(text) === theirs.redactLogText(text), `redactLogText differs for ${text.slice(0, 120)}`);
+                    compared += 1;
+                }
+            }
+        }
+        assert.equal(compared, NAMES.length * values.length * 3);
+    });
+
+test("the comparison with default-api's rules must not be skipped where it was asked for", () => {
+    /* Whoever names the file wants the comparison. A name that leads nowhere is a mistake, not a reason to skip. */
+    if (named) assert.equal(referenceThere, true, `FAX_REDACTION_REFERENCE names a file that is not there: ${named}`);
+});
+
+/* --- the carrier's key --------------------------------------------------------- */
+
+test("the carrier's credentials are a secret by name, and the key is one by its shape", () => {
+    for (const name of ["telnyx_details", "telnyxDetails", "telnyx_api_key", "telnyxApiKey", "api_key"]) assert.equal(isSecretKey(name), true, name);
+    /* The fax application's id is not a credential on its own; it is hidden with the object it arrives in. */
+    for (const name of ["telnyx_fax_connection_id", "from", "to", "pageCount", "mediaUrl", "idempotency_key"]) assert.equal(isSecretKey(name), false, name);
+
+    /* Whatever the field is called and however it is quoted, the secret part does not survive. */
+    for (const text of [`{"anything":"${FAKE_KEY}"}`, `note: ${FAKE_KEY}.`, `\\"${FAKE_KEY}\\"`, `x?k=${FAKE_KEY}`, `${FAKE_KEY}${"\n"}${FAKE_KEY}`]) {
+        const out = redactLogText(text);
+        assert.equal(out.includes(KEY_SECRET), false, out);
+        assert.equal(out.includes(KEY_ID), false, out);
+        /* Its first characters stay: they say which key it was. */
+        assert.equal(out.includes(`${KEY_ID.slice(0, 9)}${MASK}`), true, out);
+    }
+    assert.equal(redactLogText(`{"anything":"${FAKE_KEY}"}`), `{"anything":"${KEY_ID.slice(0, 9)}${MASK}"}`);
+});
+
+test("a body is logged with the carrier's credentials replaced by the mask, and the body itself is not touched", () => {
+    const details = { telnyx_api_key: FAKE_KEY, telnyx_fax_connection_id: "3061048511446386562" };
+    const body = { from: "+12125550100", to: "+14155550199", pageCount: 7, telnyx_details: details, password: "p", nested: { list: [{ access_token: "t", keep: 1 }] } };
+    const before = JSON.stringify(body);
+
+    const logged: any = requestBodyForLog(body);
+    assert.deepEqual(logged, {
+        from: "+12125550100", to: "+14155550199", pageCount: 7, telnyx_details: MASK, password: MASK, nested: { list: [{ access_token: MASK, keep: 1 }] },
+    });
+    /* The handler runs next, on the request as it arrived: the same objects, holding what they held. */
+    assert.equal(JSON.stringify(body), before);
+    assert.equal(body.telnyx_details, details);
+    assert.equal(body.telnyx_details.telnyx_api_key, FAKE_KEY);
+    /* And nothing of the copy is the request's own: writing to the copy cannot reach the handler. */
+    assert.notEqual(logged, body);
+    assert.notEqual(logged.nested, body.nested);
+    assert.notEqual(logged.nested.list, body.nested.list);
+    assert.notEqual(logged.nested.list[0], body.nested.list[0]);
+
+    /* The line the logger writes, as it writes it. */
+    const line = redactLogText(`[2026-10-02T09:00:00.000Z] Request: POST localhost:3004/api/v1/fax/send - Body: ${JSON.stringify(logged)}\n`);
+    assert.equal(line.includes(KEY_SECRET) || line.includes(KEY_ID) || line.includes("3061048511446386562"), false, line);
+    assert.equal(line.includes(`"telnyx_details":"${MASK}"`), true);
+    assert.equal(line.includes(`"to":"+14155550199"`), true, "an ordinary field is still there to be read");
+});
+
+test("what the service's own logger did before would have written the key", () => {
+    /* The negative control: the logger as it was - a copy of the top of the body, `password` hidden - on the same request. */
+    const body: any = { to: "+14155550199", password: "p", telnyx_details: { telnyx_api_key: FAKE_KEY } };
+    const asItWas = { ...body };
+    if (asItWas?.password) asItWas.password = "*****";
+    assert.equal(JSON.stringify(asItWas).includes(FAKE_KEY), true);
+    assert.equal(JSON.stringify(requestBodyForLog(body)).includes(FAKE_KEY), false);
+});
+
+test("a request with no body is logged as it always was, and one that cannot be read is not logged at all", () => {
+    assert.deepEqual(requestBodyForLog(undefined), {});
+    assert.deepEqual(requestBodyForLog(null), {});
+    assert.deepEqual(requestBodyForLog({}), {});
+    assert.deepEqual(requestBodyForLog([{ token: "t" }, 2]), [{ token: MASK }, 2]);
+    assert.equal(requestBodyForLog("text"), "text");
+    /* A raw body that is JSON is read and masked by name; one that is not is only measured. */
+    assert.deepEqual(requestBodyForLog(Buffer.from(`{"telnyx_details":{"telnyx_api_key":"${FAKE_KEY}"},"to":"+1415"}`)), { telnyx_details: MASK, to: "+1415" });
+    assert.equal(requestBodyForLog(Buffer.from("not json")), "[raw body, 8 bytes]");
+
+    /* Deeper than any body is, or pointing at itself: nothing of it is written. */
+    const loop: any = { a: 1 };
+    loop.self = loop;
+    assert.equal(maskedCopy(loop), "[body withheld: it could not be read for the log]");
+    let deep: any = { telnyx_details: { telnyx_api_key: FAKE_KEY } };
+    for (let i = 0; i < 100; i += 1) deep = { inner: deep };
+    assert.equal(JSON.stringify(maskedCopy(deep)).includes("KEY"), false);
+    /* A date is not a bag of fields. */
+    const at = new Date("2026-10-02T09:00:00.000Z");
+    assert.equal(JSON.stringify(maskedCopy({ at })), '{"at":"2026-10-02T09:00:00.000Z"}');
+});
+
+test("a response is logged as it was sent unless it holds a secret-named field, and then with the field hidden", () => {
+    const plain = '{"success":true,"data":{"message":"Success","result":{"total":0,"rows":[]}}}';
+    assert.equal(responseBodyForLog(plain), plain);
+    assert.equal(responseBodyForLog(Buffer.from(plain)), plain);
+    /* Not a character of an ordinary answer changes - not its spacing, and not a number too big to be read back exactly. */
+    const exact = '{ "id": 12345678901234567890 , "ratio": 1.0 }';
+    assert.equal(responseBodyForLog(exact), exact);
+    for (const other of ["OK", "", "<html></html>", "{not json", undefined, null, 17]) assert.equal(responseBodyForLog(other), other);
+
+    const telling = `{"success":true,"data":{"telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"306"},"to":"+1415"}}`;
+    assert.equal(responseBodyForLog(telling), `{"success":true,"data":{"telnyx_details":"${MASK}","to":"+1415"}}`);
+    assert.equal(responseBodyForLog(Buffer.from(telling)), `{"success":true,"data":{"telnyx_details":"${MASK}","to":"+1415"}}`);
+    /* A key under a name that says nothing is caught afterwards, in the finished text. */
+    const quiet = `{"data":{"note":"${FAKE_KEY}"}}`;
+    assert.equal(responseBodyForLog(quiet), quiet);
+    assert.equal(redactLogText(`Response: 200 - Body: ${responseBodyForLog(quiet)}`).includes(KEY_SECRET), false);
+});
+
+test("what makes a signed address work is hidden; the address, and a body's `signature`, are left to be read", () => {
+    const signed = "https://bucket.example/c/fax/3f2b.pdf?X-Amz-Credential=AKIDEXAMPLE%2Fs3&X-Amz-Expires=3600&X-Amz-Signature=0f1e2d3c4b5a6978";
+    assert.equal(redactLogText(`Response: 200 - Body: {"url":"${signed}","file_name":"3f2b.pdf"}`),
+        `Response: 200 - Body: {"url":"https://bucket.example/c/fax/3f2b.pdf?X-Amz-Credential=${MASK}&X-Amz-Expires=3600&X-Amz-Signature=${MASK}","file_name":"3f2b.pdf"}`);
+    assert.equal(redactLogText("https://files.example/p.pdf?Expires=1790000000&Signature=dGhpcw%3D%3D"), `https://files.example/p.pdf?Expires=1790000000&Signature=${MASK}`);
+    assert.equal(redactLogText("https://carrier.example/in.pdf?sig=Zm9vYmFy&exp=1"), `https://carrier.example/in.pdf?sig=${MASK}&exp=1`);
+    /* Inside a string inside a string, the value ends at the backslash before the closing quote. */
+    assert.equal(redactLogText('{"note":"open \\"https://f.example/p.pdf?Signature=dGhpcw\\" today"}'), `{"note":"open \\"https://f.example/p.pdf?Signature=${MASK}\\" today"}`);
+    /* Not in an address: left exactly as it is. */
+    for (const plain of ['{"signature":"Kind regards, Alice","sig":"A."}', "signature=Kind+regards", "Signature: dGhpcw=="]) assert.equal(redactLogText(plain), plain);
+});
+
+test("the code an internal call is let in by is hidden in the address and in a body", () => {
+    assert.equal(redactLogText("Request: POST localhost:3004/api/v1/sms/list?securityCode=open-sesame&page=2 - Body: {}"),
+        `Request: POST localhost:3004/api/v1/sms/list?securityCode=${MASK}&page=2 - Body: {}`);
+    assert.deepEqual(requestBodyForLog({ securityCode: "open-sesame", page: 2 }), { securityCode: MASK, page: 2 });
+});
+
+test("an entry that cannot be checked is withheld, never written as it is", () => {
+    const out = redactLogText({ toString() { throw new Error("no text"); } });
+    assert.equal(out, WITHHELD);
+    assert.equal(redactLogText(undefined), "undefined");
+});

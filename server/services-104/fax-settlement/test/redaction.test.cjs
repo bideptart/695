@@ -95,6 +95,73 @@ test("a secret name in the address line or a form body is hidden; other paramete
 
 /* --- card numbers ------------------------------------------------------------ */
 
+test("the code the log viewer is opened with is hidden in the address line, however it is spelt", () => {
+    /* made up for this file */
+    const code = "viewer-code-7Hq2ExampleExample";
+    for (const name of ["securityCode", "security_code", "SECURITYCODE", "secureCode", "secure_code"]) {
+        assert.equal(isSecretKey(name), true, name);
+        assert.equal(redactLogText(`GET /api/didw/logs?${name}=${code}&file=requests-2026-10-02.log 200 3.1 ms 120`),
+            `GET /api/didw/logs?${name}=${MASK}&file=requests-2026-10-02.log 200 3.1 ms 120`, name);
+        assert.equal(redactLogText(`{"endpoint":"/api/logs?file=a.log&${name}=${code}","level":"error"}`).includes(code), false, name);
+    }
+    /* and the words either side of it are not secret on their own */
+    for (const name of ["security", "code", "country_code", "postal_code", "accountCode", "secure", "security_level"]) assert.equal(isSecretKey(name), false, name);
+    assert.equal(redactLogText("GET /api/x?country_code=US&code=1234 200"), "GET /api/x?country_code=US&code=1234 200");
+});
+
+test("the carrier's API key is hidden wherever it turns up: by its name, by its shape, and inside text that was escaped", () => {
+    /* made up for this file: the shape of a Telnyx key, not a real one */
+    const key = "KEY0199A1B2C3D4E5F60718293A4B5C6D7E_zYxWvUtSrQpOnMlKjIhGfE";
+    const body = { from: "+12125550100", to: "+14155550199", telnyx_details: { telnyx_api_key: key, telnyx_fax_connection_id: "2791200000000000001" } };
+    /* as text: the name hides it */
+    const asText = redactLogText(`Request: POST URL: localhost:3003/api/v1/fax/send - Body: ${JSON.stringify(body)}`);
+    assert.equal(asText.includes(key), false);
+    assert.equal(asText.includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    assert.equal(asText.includes('"from":"+12125550100"'), true, "the rest of the line is still readable");
+    /* escaped inside another string, where a name cannot be matched: the shape hides it */
+    const escaped = redactLogText(JSON.stringify({ level: "info", message: "call", data: JSON.stringify(body) }));
+    assert.equal(escaped.includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    /* under a name that says nothing, and bare in a sentence */
+    assert.equal(redactLogText(`{"note":"${key}"}`), `{"note":"KEY0199A1${MASK}"}`);
+    assert.equal(redactLogText(`sent with ${key} today`), `sent with KEY0199A1${MASK} today`);
+    /* in an address line */
+    assert.equal(redactLogText(`GET /api/x?k=${key}&page=2 200`).includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    /* the whole object is secret by its name: the request logger replaces it where it logs an object */
+    assert.equal(isSecretKey("telnyx_details"), true);
+    assert.equal(isSecretKey("telnyx_api_key"), true);
+    assert.equal(isSecretKey("telnyxDetails"), true);
+    /* and things that merely start the same way are left alone */
+    assert.equal(redactLogText("KEYBOARD_layout_us and KEY123 and a key"), "KEYBOARD_layout_us and KEY123 and a key");
+});
+
+test("a signed address keeps its address and loses what makes it work", () => {
+    /* made up for this file: the shape of a pre-signed upload address */
+    const signature = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0";
+    const credential = "AKIAEXAMPLEEXAMPLE12%2F20261002%2Fus-east-1%2Fs3%2Faws4_request";
+    const sessionToken = "IQoJb3JpZ2luX2VjEXAMPLEEXAMPLEEXAMPLE";
+    const upload = `https://s3.example.com/bucket/c-1/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${credential}&X-Amz-Date=20261002T070000Z&X-Amz-Expires=3600&X-Amz-Security-Token=${sessionToken}&X-Amz-Signature=${signature}&X-Amz-SignedHeaders=host`;
+    const line = `Response: 200 - Body: {"success":true,"data":{"result":{"url":"${upload}","file_name":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"}}}`;
+    const out = redactLogText(line);
+    for (const secret of [signature, credential, sessionToken]) assert.equal(out.includes(secret), false);
+    assert.ok(out.includes(`https://s3.example.com/bucket/c-1/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${MASK}&X-Amz-Date=20261002T070000Z&X-Amz-Expires=3600&X-Amz-Security-Token=${MASK}&X-Amz-Signature=${MASK}&X-Amz-SignedHeaders=host"`), out);
+    assert.ok(out.includes('"file_name":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"'), "the rest of the line is as it was");
+    /* the older kind of signed link, and the short spellings - in an address line and inside a body */
+    assert.equal(redactLogText("GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=abcDEF123%2Bxyz%3D 200"),
+        `GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=${MASK} 200`);
+    assert.equal(redactLogText('{"previewUrl":"https://carrier.example.com/p/1.png?sig=Zm9vYmFyYmF6&exp=1790000000"}'), `{"previewUrl":"https://carrier.example.com/p/1.png?sig=${MASK}&exp=1790000000"}`);
+    assert.equal(redactLogText("GET /download?token=abc123def456&page=2 200"), `GET /download?token=${MASK}&page=2 200`);
+    for (const name of ["x-amz-signature", "X-AMZ-SIGNATURE", "signature", "SIG"]) assert.equal(redactLogText(`https://h/f?a=1&${name}=secretvalue123&b=2`), `https://h/f?a=1&${name}=${MASK}&b=2`, name);
+    /* JSON text that was escaped inside another string: the value still ends where it ends */
+    assert.equal(redactLogText(JSON.stringify({ data: JSON.stringify({ url: "https://h/f.pdf?X-Amz-Signature=deadbeefdeadbeef" }) })).includes("deadbeefdeadbeef"), false);
+    /* running it twice changes nothing more */
+    assert.equal(redactLogText(out), out);
+    /* NOT in an address, these names are not secrets: a field of a body is left alone ... */
+    assert.equal(redactLogText('{"signature":"Kind regards, Ada","sig":"AA"}'), '{"signature":"Kind regards, Ada","sig":"AA"}');
+    assert.equal(isSecretKey("signature"), false);
+    /* ... and names that merely contain them are other things */
+    assert.equal(redactLogText("GET /x?design=blue&signature_required=yes&assigned=1 200"), "GET /x?design=blue&signature_required=yes&assigned=1 200");
+});
+
 test("a card number is hidden down to its last four digits, however it is spaced", () => {
     assert.equal(redactLogText('{"number":"4242424242424242"}'), '{"number":"************4242"}');
     assert.equal(redactLogText("card 4242 4242 4242 4242 exp 12/30"), "card ************4242 exp 12/30");
