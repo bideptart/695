@@ -2,10 +2,12 @@
 
 Written 2 Oct 2026 as the contract between the server half and the portal half.
 Brought up to date the same day so that it describes the round **as built**, at
-the integration commit `9de9b715`. A lot joined the round after the contract was
-written - the safety of a number through its whole life, the fax history, the
-plans and add-ons wiring (W), a security pass on default-api (S and SR), four
-last items (Z) and the included-number rule - and all of it is here now.
+the integration commit `65af1b9d` (the default-api patch's cut there is
+`ddf3913f18a2`). A lot joined the round after the contract was written - the
+safety of a number through its whole life, the fax history, the plans and
+add-ons wiring (W), a security pass on default-api (S and SR), four last items
+(Z), the included-number rule and what their review added (R) - and all of it is
+here now.
 
 Background, already live since 2 Oct 2026 05:12 UTC: `docs/FAX-V2-CONTRACT.md`
 (send once, settlement by the carrier's page count, unread, filters, release) and
@@ -16,15 +18,15 @@ How a rule is written here: what the server does; the sentence a person is
 shown, copied from the code; the status; the way out, where there is one; and
 the test that pins it. Sections and rule numbers are the ones the code's own
 comments use (A1, F7, W3, S5, SR1, Z1 ...), so a comment that says "docs/
-FAX-ROUND-3.md, A3" lands on A3 below. There is no A7 and no F6: neither is
-named anywhere in the code. Section N is new and has no letter in the code: it
-tells the life of a number in order, and points at the rules that make it so.
+FAX-ROUND-3.md, A3" lands on A3 below. Section N is new and has no letter in
+the code: it tells the life of a number in order, and points at the rules that
+make it so.
 
 Where the code is, all under `server/services-104/`:
 
 | What | Where | Installed by |
 |---|---|---|
-| default-api's changes: 44 compiled files patched, 10 helpers installed, marker `MCM_NUMBERS_ROUND3_V1` | `numbers-round-3/patch_dist.py` | `apply-numbers-round-3.sh` |
+| default-api's changes: 45 compiled files patched, 10 helpers installed, marker `MCM_NUMBERS_ROUND3_V1` | `numbers-round-3/patch_dist.py` | `apply-numbers-round-3.sh` |
 | the decisions about numbers and fax, and the reads and calls they need | `numbers-round-3/numbersRound3.js`, `numbersRound3Store.js`, `voiceCarrier.js` | the same |
 | the decisions that close data exposure | `numbers-round-3/exposure.js`, `exposureStore.js` | the same |
 | the plans and add-ons decisions | `plan-wiring/planWiring.js`, `planWiringStore.js` | the same |
@@ -32,6 +34,7 @@ Where the code is, all under `server/services-104/`:
 | the log redaction, brought up to date | `fax-settlement/requestLogRedaction.js` | the same |
 | the SMS service's fax module | `sms-api-fax/` | `install-sms-api-fax.sh` |
 | log rotation, and the scrub of old logs | `log-rotation/` | `install-log-rotation.sh` |
+| the one-off that takes off sale the stock rows of numbers a company has already had | `retire-released-stock.sh`, `numbers-round-3/retireStock.js` | run by a person; not installed into default-api |
 
 Test files are named below by these short forms:
 
@@ -185,7 +188,9 @@ When a call number is ordered, the platform's own stock is asked first. If the
 number is on it, the claim turns that row from `free` or `held` to `sold`, to
 the buyer, and no carrier is called for it; an order of stock numbers only is
 answered from the stock. If the rest of an order has to go to the carrier, what
-the order took from the stock is put back - and only that (Z1).
+the order took from the stock is put back - and only that (Z1). And whichever
+way a number is bought, its stock row is taken for the buyer again at the moment
+its number row is written (R2).
 
 Three routes that ordered a number some other way - with no sign-in, at the
 amount the browser sent, or on the body's word that a payment had succeeded -
@@ -353,7 +358,13 @@ nowhere is it left to chance:
    never one whose row merely reads `sold`, never for another company, and never
    while any number row - live, or released and waiting out its 30 days - holds
    the number. A number left where it is, is logged `NUMBER_SHELF_NOT_PUT_BACK`.
-7. **The test** "a number that has been released, or has expired, never goes
+7. **No number row is written for a number that is on sale, or somebody
+   else's** (R2): before any number row is written, the number's stock row is
+   taken for that company again and read back, so two orders of one company can
+   no longer leave a number on an account and on sale.
+8. **The stock rows that were put back on sale before this round** are taken off
+   sale by a one-off script, `retire-released-stock.sh` (R4).
+9. **The test** "a number that has been released, or has expired, never goes
    back on sale" (`R3/patched-cron.test.cjs`) runs every way the nightly job can
    end such a number and checks the stock row is never on sale afterwards; then
    it reads every file of the patched tree for a statement that updates a stock
@@ -361,7 +372,8 @@ nowhere is it left to chance:
    release or an expiry: one places a hold on a free number, two let go of a
    hold that was never a sale, and one is the put-back of point 6. A fifth such
    statement fails the test. The test reads statements that update a stock row;
-   how a new stock row is first added is outside it.
+   how a new stock row is first added - an insert by the stock purchase script
+   - is outside it.
 
 ## B. Knowing a fax has arrived
 
@@ -742,8 +754,10 @@ session the company is the session's; a body that names another is refused, 403,
 and the media service is not asked: "You can only upload to your own company's
 storage." `POST /api/media/get-bucket-size` is answered for the caller's own
 company; another named: 403 "You can only ask about your own company's
-storage." The internal upload route, which proves itself with the internal
-secret and has no session, is as it was. Test: `R3/patched-exposure.test.cjs`.
+storage." What the media service is then asked with is the session's own
+company, not the body's text for it (R1). The internal upload route, which
+proves itself with the internal secret and has no session, is as it was. Test:
+`R3/patched-exposure.test.cjs`.
 
 **S7 and SR4. Nothing from a request is pasted into a statement.** The number
 type in the price lookup (`packages_type`) was written into the statement as
@@ -792,11 +806,11 @@ alone.** The same shape, wherever it was found:
 | Route | Before | Now |
 |---|---|---|
 | `GET /api/numbers/release/:uuid` | see the retired routes | retired; its handler is kept to the caller's company as well |
-| `POST /api/ai/receptionist/add-did`, `/remove-did` | the body's call handling was written onto any company's number | the number must be the caller's company's; another is answered as one that is not there, 422 "Number not found.", and is not touched |
+| `POST /api/ai/receptionist/add-did`, `/remove-did` | the body's call handling was written onto any company's number | the number must be the caller's company's; another is answered as one that is not there, 422 "Number not found.", and is not touched. The agent is told the id of the row that was found (R1) |
 | `POST /api/numbers/list` | a filter pair naming the company column replaced the caller's company with "anything": every company's numbers | a filter may name only a column the list shows; any other pair is dropped |
 | `POST /api/billing/list` | the same: every company's payments | a filter may name only a column of the bill that is searched by (the portal sends `bill_no`) |
 | `POST /api/user/list`, `POST /api/user/device-securities` | the same: every company's people, and signed-in devices | a pair naming a column companies are kept apart by, or a secret column, is dropped |
-| a saved card (a wallet top-up, the end of a trial, a renewal, a seat purchase) | found by its id alone | the caller's company's, or it is not there |
+| a saved card (a wallet top-up, the end of a trial, a renewal, a seat purchase) | found by its id alone | the caller's company's, or it is not there; an id that is not plain text finds nothing (R1) |
 | `POST /api/payment/charge`, `POST /api/payment/upgrade-trial-plan` | took the company from the body: anybody signed in could pay to change another company's plan and seats, or end its trial | the company is the caller's own; another named: 403 "That company is not yours." `charge` also asks for `billing.action.change_plan` (403 without; way out `PLAN_CHANGE_PERMISSION_MODE=report`) |
 | `POST /api/identity/did/assign` | found the number by the number alone | the caller's company's number, or "Didnumber not found" (Z4 has the rest) |
 
@@ -821,8 +835,8 @@ only when THIS order took it (the claim's own count of rows changed), only for
 the company whose order it was, and never when a number row holds the number -
 on an account, or released and waiting out its 30 days. A row left where it is,
 is logged `NUMBER_SHELF_NOT_PUT_BACK`. If it cannot be found out, nothing is put
-on sale and the order goes on. Tests: `R3/patched-stock.test.cjs`,
-`R3/rules.test.cjs`.
+on sale and the order goes on. What the review added to it is R2. Tests:
+`R3/patched-stock.test.cjs`, `R3/rules.test.cjs`.
 
 **Z2. The six back-office mounts were audited; nothing was changed.** Six
 back-office routers are mounted with no guard at the mount (`/api/admin/company`,
@@ -857,7 +871,9 @@ provided address ID does not exist."). And the carrier's answer about a
 verification (`POST /api/identity/did/assign/callback` - no sign-in, and nothing
 in a request proves it is the carrier's) is acted on and kept only when it names
 a verification this platform started; one that does not is answered as ever,
-changes nothing, is not kept, and is logged `IDENTITY_CALLBACK_IGNORED`. Test:
+changes nothing, is not kept, and is logged `IDENTITY_CALLBACK_IGNORED` with
+its status (R3). An id that is not plain text finds nothing, and the carrier is
+handed the ids of the rows that were found (R1). Test:
 `R3/patched-exposure.test.cjs`.
 
 **The included-number rule (S5, and its way out).** `POST /api/did/assign-number`
@@ -865,7 +881,11 @@ changes nothing, is not kept, and is logged `IDENTITY_CALLBACK_IGNORED`. Test:
 takes no payment. That is right for one thing: the number a seat includes. So
 the seat is read under a lock and must have an included number left
 (`users.did_entitlement_total` less `did_entitlement_used`); the number is then
-counted as used, in the same transaction as the row. A seat with none left is
+counted as used, in the same transaction as the row. Why a seat can have none:
+the migration that added the two columns
+(`migrations/20260907140000-add-did-entitlement-to-users.js` in default-api) set
+every seat that had never had a number to 0, by the owner's ruling of 7 Sep 2026
+- no giveaway; such a seat can still buy a number - and gave new seats 1. A seat with none left is
 refused before anything is ordered, 422, and the answer's message - which is
 what the portal shows - is: **"This seat has no included number left. Buy a
 number for it instead."** When several people were refused for different
@@ -876,16 +896,100 @@ is ordered with no payment as it was before, and nothing is counted - until it
 is decided what such a seat should be offered. Any other value is not the
 switch. Tests: `R3/patched-exposure.test.cjs`, `R3/exposure-rules.test.cjs`.
 
-## After the review (to be filled)
+## R. After the review
 
-**PLACEHOLDER - nothing in this section is built at this cut, and nothing above
-depends on it.** A further small change set is being made on top of `9de9b715`
-after the review. When it is merged, write here, for each change: what the
-server does, the sentence, the status, the way out and the test - and correct
-any rule above that it changes. The topics announced for it, none of which is
-described in this page as done: the identity ownership check and an id sent as a
-list; the stock row when a stock number's row is written; the status logged by
-the ignored identity callback; a one-off script, `retire-released-stock.sh`.
+What the review of the last four items asked for. It is in the cut at
+`65af1b9d`. **This last change set is under independent review and may change
+slightly.**
+
+**R1. What is checked is what is sent.** An id is plain text or a finite number.
+A LIST sent where an id belongs found any one of its members - the caller's own
+row - passed the ownership check, and was then handed on whole, somebody else's
+id in it; and a field of the body could stand in for the id that had been
+checked. Now:
+
+* a lookup of an identity, an address or a proof (Z4) answers a list, an object
+  or an operator written as an object exactly as a row that does not exist -
+  "The provided identity ID does not exist.", "The provided address ID does not
+  exist.", "Didnumber not found" - and the carrier is handed nothing and no row
+  is changed;
+* the carrier is handed the id of the row that was found, not the body's value a
+  second time: when an identity is changed, when an address is added to one or
+  changed, on the three uploads (a proof for an identity, a proof for an
+  address, a supporting document), and when an identity is put on a number -
+  the number, the identity and the address are the three rows that were found;
+* an AI agent is told the id of the number row that was found, when it is given
+  a number and when it gives one back; a list finds nothing (422);
+* a saved card's id is plain text or it finds nothing ("Invalid card!") - in a
+  wallet top-up, the end of a trial, a renewal and a seat purchase;
+* an upload address is asked of the media service for the session's own company
+  as the session has it; a company sent as a list or an object is refused, 403.
+
+Tests: `R3/patched-exposure.test.cjs`, `R3/exposure-rules.test.cjs`.
+
+**R2. A number row is written only for a number whose stock row is the
+company's.** Two orders of one company could both believe they held a stock
+number - the second is told "it is already yours", as a payment tried again must
+be - so the first, failing, put it back on sale and the second then wrote its
+number row: a number on an account and on sale. Two hooks on the number model
+(`beforeCreate` and `beforeBulkCreate`, in `models/DIDNumber.js` - the 45th
+patched file) now run before any number row is written, by any purchase path,
+one row or several. The number's stock row, if it has one, is taken for the
+row's company again (`free` or `held` becomes `sold`), in the transaction the
+number row is written in, and read back, locked:
+
+| The stock says | The number row |
+|---|---|
+| nothing: the number was bought at the carrier and was never in the stock | written, as before |
+| `sold`, to this company | written |
+| `sold`, to another company or to nobody | **not written**: "That number has just been taken. Please choose another." When several rows are written at once, none is |
+| `released`, `failed`, `ordering` | the stock has nothing to say: written |
+| it cannot be read or written at all | written as it always was, and said in the error log: `NUMBER_STOCK_NOT_CHECKED number=... reason=...` - a broken stock table must not stop every number on the platform from being bought |
+
+There is no way out switch. Tests: `R3/patched-model.test.cjs` (the real model
+file), `R3/patched-stock.test.cjs` (the two orders, step by step),
+`R3/rules.test.cjs`.
+
+**R3. An ignored identity callback says its status.** The line is now
+
+    IDENTITY_CALLBACK_IGNORED verification=<id> status=<status> reason=... - nothing was changed and nothing was kept.
+
+The status is the one thing of an ignored callback that is written down - as
+plain text, at most 40 characters, `none` when there is none, and nothing else
+of the body - so that a genuine answer which arrived before this platform had
+recorded the verification it is about can be put in by hand. Tests:
+`R3/exposure-rules.test.cjs`, `R3/patched-exposure.test.cjs`.
+
+**R4. The stock that is already there.** Everything above keeps the rule for
+what happens from now on. `retire-released-stock.sh` is for the stock rows that
+were put back on sale before it: a one-off, run by a person, report-only unless
+`--apply`. It does not need the round-3 patch to be installed, is not installed
+into default-api, and restarts nothing.
+
+* **What it changes**: a stock row that says `free` - on sale - for a number a
+  company has had. If the number is on an account now, the row becomes `sold`,
+  to that company; if it was on an account and has been released (its number row
+  is kept for its 30 days, or it is in the archive of released numbers), the row
+  becomes `released`. The note the row had is kept inside the new note ("not for
+  sale since <date>: ...").
+* **What it only reports**: a stock row that says `sold` for a number that has no
+  number row at all. It is not on sale, so the rule is not broken; what it should
+  say is for a person to decide. It is listed, and never changed.
+* **What it leaves alone**: a `free` row for a number no company has had - that
+  is stock, on sale - and every `held`, `released`, `failed` and `ordering` row.
+* **How `--apply` writes**: first it keeps what every row it is about to change
+  says now, and the statements that put each one back, in
+  `/var/backups/mcm-retire-released-stock/before-<stamp>.json` and
+  `put-back-<stamp>.sql` (owner-only). Then one transaction: the rows are read
+  again, locked, and if anything about them has changed since they were shown it
+  stops and changes nothing; each row is changed only while it still says
+  `free`, and every statement must change exactly one row. It refuses, and
+  changes nothing, if the stock's status column cannot hold the words. A second
+  run finds nothing to do.
+
+On 2 Oct 2026 its report found 10 stock rows it would take off sale and 2 `sold`
+rows with no number row. Tests: `R3/retire-stock.test.cjs` (the decisions),
+`R3/retire-released-stock.test.sh` (the script, against a stand-in database).
 
 ## Not in this round, on purpose
 
@@ -931,8 +1035,14 @@ a test:
   S8).
 * **Three older tests of "a call number is terminated at Release" are skipped
   as superseded** on a tree that carries this round (`SET/patched-release.test.cjs`).
-* **The never-back-on-sale test** reads statements that update a stock row, not
-  how a stock row is first added (N11).
+* **The never-back-on-sale test** reads statements that update a stock row. It
+  does not cover a stock row being added - an insert by the stock purchase
+  script - for a number the stock has already let go of (N11).
+* **The note on a fax number's stock row** always reads "given back to the
+  carrier", also when Telnyx no longer listed the number when its 30 days were
+  up. It only shows if a fax number has a stock row; it is noted, not changed.
+* **`sold` stock rows whose number has no number row** are reported by
+  `retire-released-stock.sh` and left as they are (R4).
 
 ## The switches
 
