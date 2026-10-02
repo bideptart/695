@@ -83,6 +83,26 @@ later (at a company's next renewal), the screen says so.
 
 One shared plan picker serves B and C.
 
+### D. Number stock
+The Number stock screen (`admin-portal/src/components/DIDInventory`) is hard to
+use: it does not fit a narrow window and it stutters. It must work from a
+phone-width window to a wide one (the table scrolls inside its own container,
+never the page; filters and totals wrap), keep its header and filters in place
+while rows scroll, show loading and empty states that do not jump, and not
+refetch or re-render the whole table on every keystroke or tab change. A stock
+number says what it is: on the shelf, held, sold (and to which company),
+released (never back on sale - the owner's rule), and whether a fax line.
+
+### E. Fax lines
+The back office shows no fax number at all today. A new screen, **Fax lines**
+(under Numbers), lists every fax line on the platform: the number, the company
+that holds it, the person it belongs to (or "nobody"), when it was added, the
+licence behind it (price, status, ends on), pages used of pages included this
+month, whether it is live, released and waiting (with the days left), or gone;
+and what the carrier says about it when asked. Filters by company and state;
+a company's own fax lines also appear on that company's Plan Details. It is a
+view: assigning and releasing stay in the tenant's own portal.
+
 ## What the admin API adds (default-api)
 
 All behind `AdminMiddleware`. Nothing existing is renamed or removed.
@@ -119,6 +139,32 @@ says so in words; it is not this field.)
 
 `next_bill` is the same object the tenant's current-plan answer carries. A part
 that cannot be worked out is `null`, never 0.
+
+    POST /api/admin/fax/lines   { company_uuid?, state?, search?, page?, limit? }
+      -> { total, page, limit, included_pages, rows: [{
+             uuid, did_number, company_uuid, company_name,
+             user_uuid, user_name,
+             state: "live" | "released" | "gone",
+             added_on, released_at, release_on, days_left,
+             licence: { status, unit_price, ends_at } | null,
+             used, remaining, faxes, charged_pages, cost,
+             carrier_id_known: boolean }] }
+
+`state` filter takes the same three words. `used` and the figures beside it are
+this month's, from the SMS service's usage answer, and `null` when it could not
+be asked. A line's licence is the company's fax licence row made for or covering
+it; `null` when the company holds none. No document, file name or fax content is
+ever in this answer: it is the same metadata the tenant's own Billing shows.
+
+    POST /api/admin/fax/lines/carrier   { uuid }
+      -> { listed: boolean, status: string | null, application: string | null }
+
+asks the carrier, read-only, about one line - on demand, never for the whole
+list.
+
+The stock list (`admin/did/inventory/list`) rows gain `is_fax_line`,
+`sold_to: { company_uuid, company_name } | null`, and `state` spelt out
+("free", "held", "sold", "released", "failed") if they do not carry them already.
 
 The screens must work, saying less, against a server that does not have these
 additions yet (the two are installed in separate steps).
