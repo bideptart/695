@@ -161,6 +161,23 @@ const CARD_INPUTS = [
     "6011111111111117", "3530111333300000", "1234567812345678", "12125550100", "", "abc", "4242 4242 4242 4242", "42424242424242424",
 ];
 
+/* Thousands of made names: each word, written every way, with everything that can stand before and after it. */
+const WORD_NAMES: string[] = (() => {
+    const before = ["", "a", "z", "A", "Z", "1", "_", "-", ".", "x_", "email_", "verify", "VERIFY", "aB", "AB", "A1", "\u00e9", "my.", "user[", "%5B"];
+    const after = ["", "s", "S", "x", "X", "1", "_", "_code", "Code", "CODE", "C", "Cd", "CDe", "-x", ".x", "]", "\u00e9", "s_at"];
+    const cased = (word: string): string[] => {
+        const all = new Set([word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)]);
+        if (word.length <= 4) for (let mask = 0; mask < 2 ** word.length; mask += 1) all.add(Array.from(word).map((letter, i) => ((mask >> i) & 1 ? letter.toUpperCase() : letter)).join(""));
+        else for (let i = 0; i < word.length; i += 1) all.add(word.slice(0, i) + word[i].toUpperCase() + word.slice(i + 1));
+        return Array.from(all);
+    };
+    const names: string[] = [];
+    for (const word of ["otp", "totp", "credential", "credentials", "hotplug", "footprint", "slot"]) {
+        for (const written of cased(word)) for (const lead of before) for (const tail of after) names.push(`${lead}${written}${tail}`);
+    }
+    return names;
+})();
+
 test("this service's rules are default-api's: every input comes out of both the same, character for character",
     { skip: referenceThere ? false : `default-api's requestLogRedaction.js is not here to compare with (${referencePath})` }, () => {
         assert.equal(ours.MASK, theirs.MASK);
@@ -194,7 +211,52 @@ test("this service's rules are default-api's: every input comes out of both the 
             }
         }
         assert.equal(compared, NAMES.length * values.length * 3);
+
+        /* The same rules, by name and in the same order; the same ceiling; and the same answer for a text over it. */
+        assert.deepEqual(ours.RULES.map((rule) => rule.name), theirs.RULES.map((rule: { name: string }) => rule.name));
+        assert.equal(ours.LEARNING.name, theirs.LEARNING.name);
+        assert.equal(ours.SCAN_MAX, theirs.SCAN_MAX);
+        const long = `{"password":"p"}${" ".repeat(ours.SCAN_MAX)}`;
+        assert.ok(redactLogText(long) === theirs.redactLogText(long) && ours.redactStoredLogText(long) === theirs.redactStoredLogText(long));
+        /* Every made name, and every piece of the text made to be slow (a few kB of each), through both. */
+        for (const name of WORD_NAMES) {
+            assert.equal(isSecretKey(name), theirs.isSecretKey(name), name);
+            const text = `{"${name}":"v-1"} ?${name}=v-1`;
+            assert.ok(redactLogText(text) === theirs.redactLogText(text), `redactLogText differs for ${text}`);
+        }
+        const slow = createRequire(path.join(here, "requestLogRedaction.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
+        for (const { name, piece } of slow.pieces()) {
+            const text = slow.repeated(piece, 4096);
+            assert.ok(redactLogText(text) === theirs.redactLogText(text), `redactLogText differs for 4 kB of ${name}`);
+        }
     });
+
+test("NEGATIVE CONTROL: a text longer than the ceiling is not searched at all - it is written as its length, and nothing of it", () => {
+    assert.equal(ours.SCAN_MAX, 256 * 1024);
+    const secret = '"password":"hunter2-made-up"';
+    const within = `{${secret},"pad":"${"x".repeat(ours.SCAN_MAX - secret.length - 11)}"}`;
+    assert.equal(within.length, ours.SCAN_MAX);
+    assert.ok(redactLogText(within).startsWith(`{"password":"${MASK}","pad":"xxx`), "at the ceiling an entry is searched as ever");
+    const over = `${within} `;
+    assert.equal(redactLogText(over), `[withheld: ${over.length} bytes, too long to scan]`);
+    assert.equal(redactLogText(`\n${over}\n`), `\n[withheld: ${over.length + 2} bytes, too long to scan]\n`);
+    assert.equal(redactLogText(redactLogText(over)), redactLogText(over));
+    const stored = ours.redactStoredLogText(over);
+    assert.equal(stored.includes("hunter2"), false);
+    assert.equal(stored.length, over.length - "hunter2-made-up".length + MASK.length);
+});
+
+test("a name is secret in text exactly when isSecretKey says so: a word of the name, never a part of another word", () => {
+    let made = 0, secret = 0;
+    for (const name of WORD_NAMES) {
+        const wanted = isSecretKey(name);
+        made += 1; if (wanted) secret += 1;
+        assert.equal(redactLogText(`{"a":1,"${name}":"v-1","b":2}`), wanted ? `{"a":1,"${name}":"${MASK}","b":2}` : `{"a":1,"${name}":"v-1","b":2}`, `JSON: ${name}`);
+        if (/^[A-Za-z0-9_.-]+$/.test(name)) assert.equal(redactLogText(`{\\"${name}\\":\\"v-1\\"}`), wanted ? `{\\"${name}\\":\\"${MASK}\\"}` : `{\\"${name}\\":\\"v-1\\"}`, `escaped JSON: ${name}`);
+        if (/^[A-Za-z0-9_.%[\]-]+$/.test(name)) assert.equal(redactLogText(`GET /x?a=1&${name}=v-1&b=2 200`), wanted ? `GET /x?a=1&${name}=${MASK}&b=2 200` : `GET /x?a=1&${name}=v-1&b=2 200`, `address: ${name}`);
+    }
+    assert.ok(made > 10000 && secret > 500 && secret < made / 2, `${made} names, ${secret} of them secret`);
+});
 
 test("the comparison with default-api's rules must not be skipped where it was asked for", () => {
     /* Whoever names the file wants the comparison. A name that leads nowhere is a mistake, not a reason to skip. */

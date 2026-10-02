@@ -228,8 +228,19 @@ jobs:
       # need default-api itself - its service files with their own loggers, its
       # request logger, its access log - run inside apply-log-redaction.sh, on
       # the server, before anything is changed.
+      #
+      # AND HOW LONG EACH RULE TAKES ON TEXT MADE TO BE SLOW. The request logger
+      # runs the rules on the event loop, on whatever a request carries, before
+      # anybody has signed in; two rules took time that grew with the square
+      # of the text. Every rule of both copies is run on every piece of
+      # test/adversarial.cjs at 1 MB and 5 MB - none may take more than 500 ms
+      # at 5 MB - and the whole redaction at its ceiling, the most one request
+      # can cost. (REDACTION_TIMING_LIMIT_MS, for a runner slower than that.)
       - name: Log redaction gaps
         run: |
+          cmp server/services-104/fax-settlement/test/adversarial.cjs server/services-104/sms-api-fax/test/adversarial.cjs
+          REDACTION_TIMING_TABLE=1 node --test server/services-104/fax-settlement/test/redaction-timing.test.cjs
+          (cd server/services-104/sms-api-fax && REDACTION_TIMING_TABLE=1 node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts)
           bash -n server/services-104/apply-log-redaction.sh
           bash -n server/services-104/log-redaction/test/patch-tree.test.sh
           python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/log-redaction/patch_dist.py server/services-104/log-redaction/test/dying_patcher.py

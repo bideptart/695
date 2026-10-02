@@ -283,6 +283,28 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   check("...whose document it was stays readable, and what is hidden is said to be hidden",
     [written.includes(`"endpoint":"direct/${COMPANY}/fax/*****"`), written.includes(`/api/v1/direct/${COMPANY}/fax/*****`), written.includes('"credential":"*****"'), written.includes("seen=*****")], [true, true, true, true]);
 
+  /* A body made to be slow to search - what held default-api for seconds -
+     through the BUILT bundle: the logger is not held by it. (This service
+     takes a JSON body of 100 kB at most - express's own limit - so a body
+     longer than the redaction's ceiling never reaches its logger: it is
+     refused at the door, and nothing of it is written.) */
+  for (const piece of ["eyJaaaaaaaaa-", "[MASTER_OTP] ", '\\"otp\\": \\"']) {
+    mark = logMark();
+    let started = Date.now();
+    r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550147", password: "hunter2-smoke-pass", note: piece.repeat(Math.ceil(50 * 1024 / piece.length)) }, { ...tenant, ...carrier });
+    let took = Date.now() - started;
+    written = loggedSince(mark);
+    check(`50 kB of ${JSON.stringify(piece)} in a body: answered and logged in under two seconds, searched, and the password in it masked`,
+      [took < 2000, written.includes("hunter2"), written.includes('"password":"*****"'), written.includes('"to":"+14155550147"')], [true, false, true, true]);
+    mark = logMark();
+    started = Date.now();
+    r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550148", password: "hunter2-smoke-pass", note: piece.repeat(Math.ceil(300 * 1024 / piece.length)) }, { ...tenant, ...carrier });
+    took = Date.now() - started;
+    written = loggedSince(mark);
+    check(`...300 kB of it: refused at the door (the body is over this service's limit), quickly, and nothing of it is in the log`,
+      [r.status, took < 2000, written.includes("hunter2"), written.includes(piece.repeat(3))], [413, true, false, false]);
+  }
+
   /* The internal code, in the ADDRESS: it is no longer accepted there, and the log does not keep it. */
   mark = logMark();
   r = await call(port, `fax/list?securityCode=${SECRET}`, {}, { "x-tenant-company_uuid": COMPANY, "x-user-uuid": "user-1" });

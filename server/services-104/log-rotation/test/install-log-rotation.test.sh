@@ -699,6 +699,22 @@ is "in place, a line that cannot be fitted: completes" "$RC" 0
 is "in place, a line that cannot be fitted: it is written as stars, whole, at its own length; its neighbours are untouched" "$(cat "$PL")" "$(printf 'before\n*****************\nafter')"
 is "in place, a line that cannot be fitted: the same file at the same size" "$(stat -c '%i %s' "$PL")" "$SIZE"
 has "in place, a line that cannot be fitted: the report counts it" "$OUT" "In place, 1 lines were withheld whole"
+
+# ---- a long line of an old log: searched and kept, not replaced by its length ---------
+fresh
+L="$SB/default-api/logs"
+LONG=$(head -c 300000 /dev/zero | tr '\0' 'x')
+printf '{"level":"info","message":"call successful","responseData":{"pad":"%s","token":"%s","after":"kept"}}\n{"level":"info","message":"an ordinary line"}\n' "$LONG" "longFAKEtoken999" > "$L/combined-2026-09-20.log"
+touch -d '2026-09-20 12:00:00 UTC' "$L/combined-2026-09-20.log"
+SIZE_BEFORE=$(stat -c %s "$L/combined-2026-09-20.log")
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+is "a long line: the scrub completes" "$RC" 0
+fails "a long line (300 kB) of an old log: its secret is gone" grep -qF "longFAKEtoken999" "$L/combined-2026-09-20.log"
+holds "a long line of an old log: the line is KEPT - what stood after the secret is still there" grep -qF '"token":"*****","after":"kept"}}' "$L/combined-2026-09-20.log"
+is "a long line of an old log: the file is shorter by exactly what the mask saved" "$(stat -c %s "$L/combined-2026-09-20.log")" "$((SIZE_BEFORE - 16 + 5))"
+is "NEGATIVE CONTROL a long line: the LIVE logger's function would not have searched it - it writes its length" \
+   "$("$NODE" -e 'const h = require(process.argv[1]); const line = "{\"token\":\"longFAKEtoken999\",\"pad\":\"" + "x".repeat(300000) + "\"}"; process.stdout.write(h.redactLogText(line))' "$HELPER")" "[withheld: 300037 bytes, too long to scan]"
+
 fi   # node
 
 echo

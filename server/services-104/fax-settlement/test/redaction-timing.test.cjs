@@ -1,0 +1,73 @@
+/* How long each rule of the log redaction takes on text made to be slow.
+ *
+ *   node --test server/services-104/fax-settlement/test/redaction-timing.test.cjs
+ *   REDACTION_HELPER=/path/to/dist/helpers/requestLogRedaction.js node --test ...   (the installed copy)
+ *
+ * The request logger runs the rules on the event loop, on whatever anybody
+ * sends, before they have signed in. Two rules took time that grew with the
+ * square of the text (a megabyte of "eyJaaaaaaaaa-" was a minute); this is the
+ * test that would have said so, and says so of any rule added later:
+ *
+ *   EVERY rule the helper exports - the very functions redactLogText runs, and
+ *   the learning of names that goes before them - is run on EVERY piece of
+ *   test/adversarial.cjs, repeated to 1 MB and to 5 MB. None may take more
+ *   than 500 ms at 5 MB.
+ *
+ * and, because the logger does not search a text longer than its ceiling at
+ * all: the whole of redactLogText on every piece repeated to exactly the
+ * ceiling - what one request can cost at most - may not take more than 250 ms.
+ *
+ * A time over three fifths of its limit is taken again, twice, and the best of
+ * the three counts: a machine that was busy for a moment is not a slow rule.
+ * REDACTION_TIMING_TABLE=1 prints, for every rule, its slowest piece at each size.
+ */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pieces, timeRules, timeAtTheCeiling, table } = require("./adversarial.cjs");
+
+const helperPath = process.env.REDACTION_HELPER ? path.resolve(process.env.REDACTION_HELPER) : path.join(__dirname, "..", "requestLogRedaction.js");
+const helper = require(helperPath);
+const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
+const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
+
+test("the helper exports its rules, and they are the ones redactLogText runs", () => {
+    assert.ok(Array.isArray(helper.RULES) && helper.RULES.length >= 15, "RULES");
+    assert.equal(typeof helper.LEARNING.run, "function");
+    for (const rule of helper.RULES) assert.ok(typeof rule.name === "string" && rule.name && typeof rule.run === "function", String(rule && rule.name));
+    assert.equal(new Set(helper.RULES.map((rule) => rule.name)).size, helper.RULES.length, "every rule has a name of its own");
+    /* the rules, one after the other, are what redactLogText does to a text under its ceiling */
+    const samples = ['{"password":"x","otp":1,"blob":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJl"}', "GET /api/media/direct/c-1/fax/document-one.pdf?token=abc 200 and document-one.pdf again",
+        "[MASTER_OTP] bypass used email=ada.lovelace@example.com device=d", "card 4242 4242 4242 4242 Bearer abcdefghijklmnopqrstuvwxyz"];
+    for (const sample of samples) {
+        let out = sample;
+        /* (the names are learned by the helper itself: a rule is handed what LEARNING found) */
+        const names = helper.learnedNames ? helper.learnedNames(sample) : undefined;
+        for (const rule of helper.RULES) out = rule.run(out, names);
+        assert.equal(out, helper.redactLogText(sample), sample);
+        assert.notEqual(out, sample);
+    }
+});
+
+test("the two copies of the pieces are one: the SMS service's tests time its rules against the same text", () => {
+    const other = path.join(__dirname, "..", "..", "sms-api-fax", "test", "adversarial.cjs");
+    if (!fs.existsSync(other)) return;   /* (this file, on its own in a service's source) */
+    assert.equal(fs.readFileSync(other, "utf8"), fs.readFileSync(path.join(__dirname, "adversarial.cjs"), "utf8"));
+});
+
+test(`NEGATIVE CONTROL: no rule takes more than ${LIMIT_AT_5_MB} ms on 5 MB of any piece of text made to be slow`, () => {
+    assert.ok(pieces().length > 200, `${pieces().length} pieces`);
+    const result = timeRules(helper, LIMIT_AT_5_MB);
+    if (process.env.REDACTION_TIMING_TABLE) for (const line of table(result, path.basename(helperPath))) console.log(`# ${line}`);
+    assert.deepEqual(result.over, []);
+});
+
+test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - the most one request can cost - takes no more than ${LIMIT_AT_THE_CEILING} ms, and a character more is not searched`, () => {
+    assert.equal(typeof helper.SCAN_MAX, "number");
+    const { worst, searched } = timeAtTheCeiling(helper, LIMIT_AT_THE_CEILING);
+    if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction at the ceiling (${helper.SCAN_MAX} characters): slowest ${worst.ms.toFixed(0)} ms, ${worst.piece}`);
+    assert.deepEqual(searched, []);
+    assert.ok(worst.ms <= LIMIT_AT_THE_CEILING, `${Math.round(worst.ms)} ms on ${worst.piece}`);
+});

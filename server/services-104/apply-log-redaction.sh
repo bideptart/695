@@ -176,7 +176,7 @@ say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] \
   && [ -f "$ROUND3/patch_dist.py" ] && [ -f "$ROUND3/patch-tree.sh" ] && [ -f "$ROUND3/numbersRound3.js" ] \
-  && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] \
+  && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
   && [ -f "$HERE/apply-numbers-round-3.sh" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $ROUND3, $SETTLEMENT or $LIVE"
 
 # restore_tree and patch_tree: how a tree is patched, and put back if the
@@ -294,6 +294,11 @@ run() { # <label> <name> <command...>
 # The rules as written here; the copy's helpers are these very files (the last
 # of this patch's tests compares them byte for byte).
 run "the rules:" rules node --test "$SETTLEMENT/test/redaction.test.cjs"
+# How long each rule takes on text made to be slow - of the helper AS INSTALLED
+# on the copy: every rule on every piece at 1 MB and 5 MB (none over 500 ms),
+# and the whole redaction at the ceiling.
+run "each rule's time on text made to be slow:" timing env REDACTION_HELPER="$D/helpers/requestLogRedaction.js" REDACTION_TIMING_TABLE=1 node --test "$SETTLEMENT/test/redaction-timing.test.cjs"
+grep -E '^# \\?#? ?the whole redaction at the ceiling' "$WORK/timing.out" | sed -E 's/^# \\?#? ?/     (/; s/$/)/' | head -1
 # This patch's tests, on the copy: the real service files and their loggers,
 # the real request logger, morgan through the installed stream, the edited
 # lines as the installed files write them.

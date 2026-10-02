@@ -50,6 +50,13 @@
  * file (a 1 GB file is fine; a line longer than the limit given fails the file
  * and leaves it as it is). A .gz file is unpacked and packed again on the way.
  *
+ * WHICH REDACTION. The live logger does not search an entry longer than its
+ * ceiling (256 kB) at all - it writes its length instead - because a request
+ * waits while it searches. Nobody waits for this: where the helper has
+ * redactStoredLogText (the same rules, no ceiling) that is what a line is put
+ * through, so a long line of an old log is searched and KEPT, not replaced by
+ * its length. A helper from before that function is used as it always was.
+ *
  * How a file is written (write only, and only if a first reading found something
  * to mask - so it is read twice): to a new file beside it, mode 0600, with the owner and the times of the original;
  * flushed to disk; then renamed over the original. The original is never
@@ -83,6 +90,7 @@ if (typeof helper.redactLogText !== "function") {
     process.stderr.write("the redaction helper has no redactLogText\n");
     process.exit(2);
 }
+const redactLine = typeof helper.redactStoredLogText === "function" ? helper.redactStoredLogText : helper.redactLogText;
 const MAX_LINE = Number(maxLineMb) * 1024 * 1024;
 const STAR_RUN = /\*{5,}/g;
 const starRuns = (text) => (text.match(STAR_RUN) || []).length;
@@ -136,7 +144,7 @@ async function scrub(file, WRITE) {
     const line = async (bytes) => {
         lines += 1;
         const text = bytes.toString("utf8");
-        const redacted = helper.redactLogText(text);
+        const redacted = redactLine(text);
         if (redacted === text) return keep(bytes);
         if (typeof redacted !== "string" || redacted === helper.WITHHELD) throw new Refused("a line could not be checked");
         changed += 1;
@@ -223,7 +231,7 @@ function scrubInPlace(file, WRITE) {
             const body = bytes.subarray(0, bytes.length - 1);
             if (body.length === 0) return;
             const text = body.toString("utf8");
-            const redacted = helper.redactLogText(text);
+            const redacted = redactLine(text);
             if (redacted === text) return;
             if (typeof redacted !== "string" || redacted === helper.WITHHELD) throw new Refused("a line could not be checked");
             const made = fitted(body.length, redacted);

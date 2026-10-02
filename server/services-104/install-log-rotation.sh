@@ -185,6 +185,15 @@
 #                with no line end yet is left for the next run. A .gz that a
 #                process has open is skipped, and said.
 #
+# A LONG LINE OF AN OLD LOG IS SEARCHED AND KEPT. The live logger no longer
+# searches an entry of more than 256 kB at all (it writes its length instead: a
+# request waits while it searches). The scrub is nobody's request: it puts every
+# line, however long, through the same rules with no such ceiling
+# (redactStoredLogText), masks what they mask, and keeps the rest of the line.
+# So the scrub does NOT take the bodies of old answers - lists of users, of
+# contacts - out of the old combined- logs: those stay until the daily job
+# deletes the file.
+#
 # The scrub and the daily job take the same lock on a directory, so they never
 # work on one at once. THERE IS NO WAY BACK FROM THE SCRUB, on purpose: a copy
 # of the old file would be a copy of the secrets. It masks what the logger would

@@ -484,11 +484,91 @@ test("an entry that cannot be checked is withheld, not written as it is", () => 
     assert.match(redaction.WITHHELD, /withheld/);
 });
 
+test("a name is secret in text exactly when isSecretKey says so: a word of the name, never a part of another word", () => {
+    /* thousands of made names: each word, written every way, with everything that can stand before and after it */
+    const before = ["", "a", "z", "A", "Z", "1", "_", "-", ".", "x_", "email_", "verify", "VERIFY", "aB", "AB", "A1", "é", "my.", "user[", "%5B"];
+    const after = ["", "s", "S", "x", "X", "1", "_", "_code", "Code", "CODE", "C", "Cd", "CDe", "-x", ".x", "]", "é", "s_at"];
+    const cased = (word) => {
+        const all = new Set([word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)]);
+        /* every way of writing the three letters of "otp"; for the long words, a capital in each place */
+        if (word.length <= 4) for (let mask = 0; mask < 2 ** word.length; mask += 1) all.add([...word].map((letter, i) => ((mask >> i) & 1 ? letter.toUpperCase() : letter)).join(""));
+        else for (let i = 0; i < word.length; i += 1) all.add(word.slice(0, i) + word[i].toUpperCase() + word.slice(i + 1));
+        return [...all];
+    };
+    let made = 0, secret = 0;
+    for (const word of ["otp", "totp", "credential", "credentials", "hotplug", "footprint", "slot"]) {
+        for (const written of cased(word)) {
+            for (const lead of before) {
+                for (const tail of after) {
+                    const name = `${lead}${written}${tail}`;
+                    const wanted = isSecretKey(name);
+                    made += 1; if (wanted) secret += 1;
+                    assert.equal(redactLogText(`{"a":1,"${name}":"v-1","b":2}`), wanted ? `{"a":1,"${name}":"${MASK}","b":2}` : `{"a":1,"${name}":"v-1","b":2}`, `JSON: ${name}`);
+                    assert.equal(redactLogText(`{"${name}": 7}`), wanted ? `{"${name}": "${MASK}"}` : `{"${name}": 7}`, `JSON, a number: ${name}`);
+                    if (/^[A-Za-z0-9_.-]+$/.test(name)) assert.equal(redactLogText(`{\\"${name}\\":\\"v-1\\"}`), wanted ? `{\\"${name}\\":\\"${MASK}\\"}` : `{\\"${name}\\":\\"v-1\\"}`, `escaped JSON: ${name}`);
+                    if (/^[A-Za-z0-9_.%[\]-]+$/.test(name)) assert.equal(redactLogText(`GET /x?a=1&${name}=v-1&b=2 200`), wanted ? `GET /x?a=1&${name}=${MASK}&b=2 200` : `GET /x?a=1&${name}=v-1&b=2 200`, `address: ${name}`);
+                }
+            }
+        }
+    }
+    assert.ok(made > 10000 && secret > 500 && secret < made / 2, `${made} names, ${secret} of them secret`);
+    /* a fragment is found anywhere in a name, whatever the letters' case - as isSecretKey finds it */
+    for (const name of ["password", "PASSWORD", "newPassword", "x_password_y", "apiKey", "APIKEY", "api_key", "api-key", "Api.Key", "cardNumber", "CARD_NUMBER", "telnyxDetails", "mediaUrl", "previewUrl", "securityCode", "id_token", "idToken"]) {
+        assert.equal(isSecretKey(name), true, name);
+        assert.equal(redactLogText(`{"${name}":"v-1"}`), `{"${name}":"${MASK}"}`, name);
+        assert.equal(redactLogText(`?${name}=v-1&z=1`), `?${name}=${MASK}&z=1`, name);
+    }
+});
+
+test("NEGATIVE CONTROL: a text longer than the ceiling is not searched at all - it is written as its length, and nothing of it", () => {
+    assert.equal(redaction.SCAN_MAX, 256 * 1024);
+    const secret = '"password":"hunter2-made-up"';
+    const within = `{${secret},"pad":"${"x".repeat(redaction.SCAN_MAX - secret.length - 11)}"}`;
+    assert.equal(within.length, redaction.SCAN_MAX);
+    assert.ok(redactLogText(within).startsWith(`{"password":"${MASK}","pad":"xxx`), "at the ceiling an entry is searched as ever");
+    const over = `${within} `;
+    assert.equal(redactLogText(over), `[withheld: ${over.length} bytes, too long to scan]`);
+    /* an entry of the request log begins and ends with a line end, and a line of a file ends with one: they are kept */
+    assert.equal(redactLogText(`\n${over}\n`), `\n[withheld: ${over.length + 2} bytes, too long to scan]\n`);
+    assert.equal(redactLogText(`${over}\n`), `[withheld: ${over.length + 1} bytes, too long to scan]\n`);
+    /* its length in bytes, as the file would have had it */
+    assert.equal(redactLogText("é".repeat(redaction.SCAN_MAX + 1)), `[withheld: ${2 * (redaction.SCAN_MAX + 1)} bytes, too long to scan]`);
+    /* what is written is itself an entry that is left as it is */
+    assert.equal(redactLogText(redactLogText(over)), redactLogText(over));
+    /* a file already on disk is another matter: nobody's request waits, and its long lines are searched and kept */
+    const stored = redaction.redactStoredLogText(over);
+    assert.equal(stored.length, over.length - "hunter2-made-up".length + MASK.length);
+    assert.equal(stored.includes("hunter2"), false);
+    assert.equal(redaction.redactStoredLogText("{\"otp\":\"771904\"}"), redactLogText("{\"otp\":\"771904\"}"), "under the ceiling the two are the same");
+});
+
+test("a signed token is found where a run of its characters begins - and a text of such runs is not searched twice", () => {
+    const token = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", "eyJlbWFpbCI6ImFkYUBleGFtcGxlLmNvbSJ9", "c2lnbmF0dXJlLW1hZGUtdXA"].join(".");
+    for (const lead of ['"', "'", " ", "=", ":", "/", "(", "\n", ".", ","]) assert.equal(redactLogText(`x${lead}${token} y`), `x${lead}${MASK} y`, JSON.stringify(lead));
+    assert.equal(redactLogText(token), MASK);
+    assert.equal(redactLogText(`${token}.${token}`), `${MASK}.${MASK}`);
+    /* glued to the end of another run of the same characters it is part of that run, and is left to the rules that go by names */
+    assert.equal(redactLogText(`ref-${token}`), `ref-${token}`);
+    assert.equal(redactLogText(`{"token":"ref-${token}"}`), `{"token":"${MASK}"}`);
+});
+
 test("a large body is handled in a time that does not grow out of hand", () => {
     const row = '{"uuid":"c0000000-0000-4000-8000-000000000001","did_number":"+12125550100","note":"4242 4242 4242 4241 and 1234567890123456","token":"abc"},';
+    /* under the ceiling: searched */
+    const some = `Response: 200 - Body: {"rows":[${row.repeat(1500)}{}]}`;
+    assert.ok(some.length < redaction.SCAN_MAX);
+    let started = Date.now();
+    let out = redactLogText(some);
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms for ${some.length} bytes`);
+    assert.equal(out.includes('"token":"abc"'), false);
+    assert.equal(out.length, some.length + 1500 * 2);
+    /* over it: not searched by the logger; searched, and kept, when it is a line of a file already on disk */
     const big = `Response: 200 - Body: {"rows":[${row.repeat(20000)}{}]}`;
-    const started = Date.now();
-    const out = redactLogText(big);
+    started = Date.now();
+    assert.equal(redactLogText(big), `[withheld: ${big.length} bytes, too long to scan]`);
+    assert.ok(Date.now() - started < 100, `took ${Date.now() - started} ms to withhold ${big.length} bytes`);
+    started = Date.now();
+    out = redaction.redactStoredLogText(big);
     assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms for ${big.length} bytes`);
     assert.equal(out.includes('"token":"abc"'), false);
     assert.equal(out.length, big.length + 20000 * 2);

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs every fax test for the SMS service:
 #
-#   1. the rules            (no database, no network), and what the request
-#                            log may hold
+#   1. the rules            (no database, no network), what the request log
+#                            may hold, and how long each of its rules takes
+#                            on text made to be slow
 #   2. the repository       (a real MongoDB; carrier, media store and numbers
 #                            table replaced by stand-ins)
 #   3. the built bundle     (the file that is actually deployed, over HTTP, with
@@ -64,6 +65,10 @@ grep -E '^not ok' "$BOX/unit.out"; summary < "$BOX/unit.out"
 echo "== 1b. what the request log may hold"
 node --experimental-strip-types src/helpers/requestLogRedaction.test.ts > "$BOX/redaction.out" 2>&1 || FAILED=1
 grep -E '^not ok' "$BOX/redaction.out"; summary < "$BOX/redaction.out"
+
+echo "== 1c. how long each log rule takes on text made to be slow (5 MB of each piece: none over 500 ms)"
+node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts > "$BOX/timing.out" 2>&1 || FAILED=1
+grep -E '^not ok|ms on ' "$BOX/timing.out" | head -12; summary < "$BOX/timing.out"
 
 echo "== 2. the repository, against a real MongoDB"
 TS_NODE_PROJECT=tsconfig.json node -r ts-node/register/transpile-only -r tsconfig-paths/register \
