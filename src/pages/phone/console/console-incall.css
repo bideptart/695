@@ -613,15 +613,49 @@
   font-size: 12px;
 }
 .mcm-console .console-call-done {
-  padding: 40px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 44px 24px 40px;
   text-align: center;
 }
+.mcm-console .console-call-done h2 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.mcm-console .console-call-done p {
+  max-width: 300px;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
 .mcm-console .console-call-done .btn {
-  margin-top: 22px;
+  min-width: 200px;
+  height: 44px;
+  margin-top: 26px;
+  padding: 0 22px;
+  font-size: 14px;
+}
+.mcm-console .console-call-done .btn:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
 }
 .mcm-console .console-done-mark {
-  color: #16a379;
-  font-size: 38px;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  background: var(--live-wash);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--live-wash) 45%, transparent);
+  color: var(--live);
+}
+.mcm-console .console-done-mark .ic {
+  stroke-width: 2.4;
 }
 /* Match the existing Unified blue used by the approved dialer reference. */
 .mcm-console .dial-actions > .btn.primary,
