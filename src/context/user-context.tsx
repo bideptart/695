@@ -1,5 +1,5 @@
 import { SESSION_NAME } from '@/lib/utils';
-import { dropSessionHere, sessionEndNoticeIsUp, signOutHere } from '@/lib/session-end';
+import { dropSessionHere, sessionEndNoticeIsUp, signOutHere, tabMustReloadFor } from '@/lib/session-end';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
 import { useQuery } from '@tanstack/react-query';
@@ -119,6 +119,22 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   function dropUnusableSession() {
     endLocalSession(dropSessionHere);
   }
+
+  /* Another tab signed out, or signed in as somebody else. This tab was using
+     the token that is no longer the one in storage, so it reloads rather than
+     go on showing one person's screens with another's session - or with none
+     (lib/session-end.ts: tabMustReloadFor). */
+  const tokenInUseRef = useRef<string>('');
+  tokenInUseRef.current = typeof user?.token === 'string' ? user.token : '';
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      if (!tabMustReloadFor({ key: event.key, oldValue: event.oldValue, newValue: event.newValue }, tokenInUseRef.current)) return;
+      window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     window.addEventListener('online', handleInternetConnectivity);

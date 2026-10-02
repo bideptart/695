@@ -23,6 +23,7 @@ const {
   endSessionHere,
   dropSessionHere,
   forgetPersonAtSessionEnd,
+  tabMustReloadFor,
 } = require('./session-end.build.cjs');
 
 let passed = 0;
@@ -223,6 +224,24 @@ for (const [flag, name] of [['ucaas-payment-required', 'a sign-up payment'], ['u
   is('the softphone is stopped when the session ends, and is not started again',
     [/addEventListener\(SESSION_ENDED_EVENT, onSessionEnded\)/.test(dialpad), /const onSessionEnded = \(\) => \{\s*if \(uaRef\.current\) disconnectSip\(\);/.test(dialpad), /if \(sessionEnded && !localStorage\.getItem\(SESSION_NAME\)\) \{\s*if \(uaRef\.current\) disconnectSip\(\);\s*return;/.test(dialpad)],
     [true, true, true]);
+}
+
+/* ---- the other tabs ---------------------------------------------------------- */
+/* Storage is shared between tabs. A tab that holds a session reloads when the
+   token it was using is no longer the one in storage. */
+{
+  const TOKEN = 'ucaas-public-token';
+  const change = (key, oldValue, newValue) => ({ key, oldValue, newValue });
+  is('another tab signed out: this one reloads', tabMustReloadFor(change(TOKEN, 'ada', null), 'ada'), true);
+  is('another tab signed in as somebody else: this one reloads', tabMustReloadFor(change(TOKEN, 'ada', 'grace'), 'ada'), true);
+  is('the same token written again is not a change', tabMustReloadFor(change(TOKEN, 'ada', 'ada'), 'ada'), false);
+  is('another tab emptied storage whole: this one reloads, if it had a session', [tabMustReloadFor(change(null, null, null), 'ada'), tabMustReloadFor(change(null, null, null), '')], [true, false]);
+  is('a tab with no session is left alone when one appears', [tabMustReloadFor(change(TOKEN, null, 'grace'), ''), tabMustReloadFor(change(TOKEN, null, 'grace'), null), tabMustReloadFor(change(TOKEN, '', 'grace'), undefined)], [false, false, false]);
+  /* The tab that showed the Session Terminated notice: its own token is gone
+     from storage, but it is still showing that it had one. */
+  is('a tab whose session ended reloads when somebody signs in elsewhere', tabMustReloadFor(change(TOKEN, null, 'grace'), 'ada'), true);
+  is('and not when the token that appears is its own back again', tabMustReloadFor(change(TOKEN, null, 'ada'), 'ada'), false);
+  is('any other key is none of its business', [tabMustReloadFor(change('mcm-theme', 'light', 'dark'), 'ada'), tabMustReloadFor(change('ucaas-device-id', 'a', null), 'ada')], [false, false]);
 }
 
 const main = async () => {

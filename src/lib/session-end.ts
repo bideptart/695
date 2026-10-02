@@ -165,6 +165,42 @@ export const markSessionEndNoticeUp = (): void => {
 };
 export const sessionEndNoticeIsUp = (): boolean => noticeUp;
 
+/* ---- the other tabs -----------------------------------------------------------
+ *
+ * Storage is shared between the tabs of one browser, and the session token is
+ * in it. Signing out in one tab removed the token from under the others, which
+ * went on showing the person's screens; signing in as somebody else in one tab
+ * left the others sending the new person's token while showing the first
+ * person's state - their name in the header, their lists in memory.
+ *
+ * A tab is told when another tab changes storage (the `storage` event; a tab
+ * is never told about its own writes). This says what it does with that: a
+ * tab that HOLDS a session reloads when the token it was using is no longer
+ * the one in storage - removed, or replaced. After the reload it shows whoever
+ * storage now says is signed in, or the sign-in page.
+ *
+ * A tab that holds no session is left alone when one appears. Nobody's state
+ * is on it to be mixed with anybody else's, and reloading it would throw away
+ * what is on it - a sign-up half filled in, a meeting somebody joined as a
+ * guest.
+ */
+export interface StorageChange {
+  /** null when another tab emptied storage whole. */
+  key: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+}
+
+export const tabMustReloadFor = (change: StorageChange, tokenInUse: string | null | undefined): boolean => {
+  const inUse = typeof tokenInUse === 'string' ? tokenInUse : '';
+  /* Emptied whole: the token went with it, if this tab had one. */
+  if (change.key === null) return inUse.length > 0;
+  if (change.key !== SESSION_TOKEN_KEY) return false;
+  const before = change.oldValue || inUse;
+  if (!before) return false;
+  return (change.newValue || '') !== before;
+};
+
 export interface SessionEndCleanup {
   /** Close whatever messages are on screen: they can quote a name or a number. */
   dismissMessages: () => void;
