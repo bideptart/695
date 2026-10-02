@@ -125,6 +125,18 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-ledger-test.cjs'), join(tests, 'fax-ledger-test.cjs'));
   run(process.execPath, [join(tests, 'fax-ledger-test.cjs')]);
+  /* D: the fax cover page - what it says, that it is counted as a page, and - by
+     really making one - that the uploaded document is the attached PDF with
+     one page in front and nothing else. The test reads the finished PDF back
+     with the PDF library, so it is run from the repository, where node_modules
+     is, and told where the fresh bundles are. */
+  for (const name of ['fax-cover-page', 'fax-cover-pdf']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  run(process.execPath, [join(root, 'tests/fax-cover-page-test.cjs'), tests]);
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */
