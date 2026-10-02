@@ -95,6 +95,13 @@ patch touches is another patch's too. For every file that apply touched:
 A helper put back is the helper as it was before this patch: the redaction
 then has the gaps again. Nothing else of the third round is disturbed.
 
+A STAMP NO APPLY EVER HAD is an error: exit 7, "nothing on this tree was left
+by an apply with that stamp", nothing put back - a stamp typed wrongly must not
+answer "restored". (The script that applies this asks for the restore of a
+stamp it made itself, after a patcher that did not finish; a patcher that
+died before it kept a single original has left nothing, and for the script -
+log-redaction/restore-tree.sh - that answer means "nothing to put back".)
+
 Marker: MCM_LOG_REDACTION_V1.
 """
 import hashlib
@@ -364,6 +371,12 @@ def restore(dist, stamp):
             refused.append(rel)
         else:
             left_alone.append(rel)
+    began = os.path.isfile(note) or bool(leftovers) or bool(notes) or any(
+        os.path.isfile("%s.%s-%s" % (os.path.join(dist, rel), BACKUP, stamp)) for rel in files)
+    if not began:
+        sys.stderr.write("STOPPING: nothing on this tree was left by an apply with stamp %s - no kept original, no note of what it wrote. "
+                         "Is the stamp right? It is the one in the names of the *.%s-<stamp> files beside the patched files. Nothing was put back.\n" % (stamp, BACKUP))
+        return 7
     if refused:
         sys.stderr.write(
             "STOPPING: %s %s not what the apply with stamp %s wrote, and still %s this patch (%s): something else has written to %s since - "

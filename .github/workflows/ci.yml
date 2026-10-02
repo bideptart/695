@@ -242,6 +242,8 @@ jobs:
           REDACTION_TIMING_TABLE=1 node --test server/services-104/fax-settlement/test/redaction-timing.test.cjs
           (cd server/services-104/sms-api-fax && REDACTION_TIMING_TABLE=1 node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts)
           bash -n server/services-104/apply-log-redaction.sh
+          bash -n server/services-104/log-redaction/restore-tree.sh
+          node --check server/services-104/log-redaction/test/lines.cjs
           bash -n server/services-104/log-redaction/test/patch-tree.test.sh
           python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/log-redaction/patch_dist.py server/services-104/log-redaction/test/dying_patcher.py
           python3 server/services-104/log-redaction/patch_dist.py . --list | grep -qx 'helper helpers/requestLogRedaction.js'

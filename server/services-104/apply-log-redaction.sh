@@ -174,7 +174,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
-[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] \
+[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] && [ -f "$RULES/test/lines.cjs" ] && [ -f "$RULES/restore-tree.sh" ] \
   && [ -f "$ROUND3/patch_dist.py" ] && [ -f "$ROUND3/patch-tree.sh" ] && [ -f "$ROUND3/numbersRound3.js" ] \
   && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
   && [ -f "$HERE/apply-numbers-round-3.sh" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $ROUND3, $SETTLEMENT or $LIVE"
@@ -185,6 +185,10 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 NUMBERS3_PATCHER="$RULES/patch_dist.py"
 # shellcheck source=numbers-round-3/patch-tree.sh
 . "$ROUND3/patch-tree.sh"
+# ...with this patch's restore_tree: a stamp under which nothing was ever kept
+# is, for this script, "nothing to put back" (log-redaction/restore-tree.sh).
+# shellcheck source=log-redaction/restore-tree.sh
+. "$RULES/restore-tree.sh"
 
 PATCHED_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^patched //p' | tr '\n' ' ')
 HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^helper //p' | tr '\n' ' ')

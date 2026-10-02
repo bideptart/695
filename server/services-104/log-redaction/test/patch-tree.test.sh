@@ -39,6 +39,10 @@ PLAN_ID="$SERVICES/plan-id-fix/patch_dist.py"
 NUMBERS3_PATCHER="$PATCHER"
 # shellcheck source=../../numbers-round-3/patch-tree.sh
 . "$SERVICES/numbers-round-3/patch-tree.sh"
+# ...with this patch's restore_tree in place of that file's: a stamp under which
+# nothing was ever kept is, for the script, "nothing to put back" (restore-tree.sh).
+# shellcheck source=../restore-tree.sh
+. "$RULES/restore-tree.sh"
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "ok $((PASS + FAIL)) - $1"; }
@@ -191,11 +195,17 @@ if [ "$rc" = 0 ] && [ -z "$(find "$WORK/tree" -name '*again*')" ] && diff -r "$W
 else
   bad "a second apply: rc=$rc" "$(find "$WORK/tree" -name '*again*' | head -3)"
 fi
-restore_tree "$WORK/tree" nosuchstamp > "$WORK/out" 2>&1; rc=$?
-if [ "$rc" = 0 ] && grep -q '0 files put back, 0 new files removed' "$WORK/out" && diff -r "$WORK/patched" "$WORK/tree" > /dev/null; then
-  ok "--restore with a stamp no apply had puts nothing back and changes nothing"
+python3 "$PATCHER" "$WORK/tree" --restore nosuchstamp > "$WORK/out" 2>&1; rc=$?
+if [ "$rc" = 7 ] && grep -q 'STOPPING: nothing on this tree was left by an apply with stamp nosuchstamp' "$WORK/out" && grep -q 'Nothing was put back' "$WORK/out" && ! grep -q 'restored:' "$WORK/out" && diff -r "$WORK/patched" "$WORK/tree" > /dev/null; then
+  ok "NEGATIVE CONTROL: --restore with a stamp no apply ever had is an ERROR (exit 7): it does not say 'restored', and changes nothing"
 else
   bad "--restore with an unknown stamp: rc=$rc" "$(cat "$WORK/out")"
+fi
+restore_tree "$WORK/tree" nosuchstamp > "$WORK/out" 2>&1; rc=$?
+if [ "$rc" = 0 ] && grep -q 'the patcher had not begun' "$WORK/out" && diff -r "$WORK/patched" "$WORK/tree" > /dev/null; then
+  ok "...and for the script, which asks about a stamp it made itself after a patcher that did not finish, that answer is 'nothing to put back'"
+else
+  bad "restore_tree with a stamp under which nothing was kept: rc=$rc" "$(cat "$WORK/out")"
 fi
 # The third round's own patcher on the tree as this patch leaves it: its files
 # are up to date, and so is every one of its helpers - it has nothing to write.
