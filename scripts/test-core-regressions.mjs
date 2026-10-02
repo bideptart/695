@@ -225,6 +225,16 @@ try {
      plan-catalogue and pricing-cards bundles made at the top. */
   copyFileSync(join(root, 'tests', 'no-typed-plan-prices-test.cjs'), join(tests, 'no-typed-plan-prices-test.cjs'));
   run(process.execPath, [join(tests, 'no-typed-plan-prices-test.cjs')]);
+  /* What the Roles screens say the server does about the billing permissions:
+     the September census is left as measured, and the four billing routes that
+     have begun to refuse since - add-on buy and stop, plan change and its
+     withdrawal - are a dated amendment the labels are derived from. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/server-enforcement-truth.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'server-enforcement-truth.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'server-enforcement-amendments-test.cjs'), join(tests, 'server-enforcement-amendments-test.cjs'));
+  run(process.execPath, [join(tests, 'server-enforcement-amendments-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
