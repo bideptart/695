@@ -216,7 +216,11 @@ LR_NAME="mcm-pm2-logs"
 CRON_NAME="mcm-service-logs"
 LR_DEST="$LOGROTATE_CONF_DIR/$LR_NAME"
 CRON_DEST="$CRON_DAILY_DIR/$CRON_NAME"
-SERVICE_DIRS="$DEFAULT_API_DIR $SMS_API_DIR"
+# Every directory a service writes its own logs into, as "<service directory>=<log directory>".
+# default-api has two: logs/ beside dist/, and dist/logs/ - two of its files
+# (dist/services/admin/TenantApiService.js and VideoApiService.js) work out
+# "../../logs" from one directory deeper than the others do, and land there.
+LOG_TARGETS="$DEFAULT_API_DIR=$DEFAULT_API_DIR/logs $DEFAULT_API_DIR=$DEFAULT_API_DIR/dist/logs $SMS_API_DIR=$SMS_API_DIR/logs"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
 say() { echo; echo "== $*"; }
@@ -284,10 +288,14 @@ else
 fi
 
 # The user a service runs as: its pm2 process if there is one, else the owner of
-# the newest file in its logs/. Sets S_NAME S_LOGS S_PID S_UID S_GID S_UMASK S_HOW.
+# the newest file in its log directory. Takes one entry of LOG_TARGETS. Sets
+# S_NAME S_LOGS S_WHAT S_PID S_UID S_GID S_UMASK S_HOW S_PM2_LOGS (the service's
+# own out and error log at pm2, as pm2 says they are called).
 service_facts() {
-  local dir="$1" newest
-  S_NAME=${dir##*/}; S_LOGS="$dir/logs"; S_UMASK=""; S_UID=""; S_GID=""
+  local dir="${1%%=*}" newest
+  S_NAME=${dir##*/}; S_LOGS="${1#*=}"; S_UMASK=""; S_UID=""; S_GID=""
+  S_WHAT="$S_NAME's ${S_LOGS#"$dir"/}"
+  S_PM2_LOGS=$(awk -F'\t' -v d="$dir" '$5 == d { for (i = 6; i <= 7; i++) if ($i != "" && $i != "/dev/null") print $i }' "$APPS" | sort -u | tr '\n' ' ')
   S_PID=$(awk -F'\t' -v d="$dir" '$5 == d && $2 ~ /^[1-9][0-9]*$/ { print $2; exit }' "$APPS")
   if [ -n "$S_PID" ] && [ -r "/proc/$S_PID/status" ]; then
     S_UID=$(awk '/^Uid:/ { print $3 }' "/proc/$S_PID/status"); S_GID=$(awk '/^Gid:/ { print $3 }' "/proc/$S_PID/status")
@@ -322,54 +330,68 @@ if [ $SCRUB = 1 ]; then
   fi
   echo "   only counts are printed. A value that is masked is never shown."
   TODAY=$(date -u +%Y-%m-%d)
-  SECTION=1; FAILED=0; GRAND_FILES=0; GRAND_LINES=0; GRAND_MASKS=0; WAIT_LINES=0; WAIT_MASKS=0
-  for dir in $SERVICE_DIRS; do
-    service_facts "$dir"
-    SECTION=$((SECTION + 1))
-    say "$SECTION. $S_NAME's logs: $S_LOGS"
-    if [ ! -d "$S_LOGS" ]; then echo "   not there - nothing to do"; continue; fi
-    LIST=(); TODAYS=()
+  SECTION=1; FAILED=0; GRAND_FILES=0; GRAND_LINES=0; GRAND_MASKS=0; PLACE_FILES=0; PLACE_LINES=0; PLACE_MASKS=0; PLACE_WITHHELD=0
+  DATED_OR_API='^((requests|combined|errors)-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log(\.[0-9]+)?(\.gz)?|api\.log(-[0-9]{4}-[0-9]{2}-[0-9]{2}|-[0-9]{8}(-[0-9]{6})?)?(\.[0-9]+)?(\.gz)?)$'
+  # One directory's files, each scrubbed the way that is safe for it:
+  #   LIST    nothing has it open and nothing appends to it any more: written
+  #           anew beside the original and renamed over it
+  #   PLACE   a service is appending to it (today's dated file, api.log), or a
+  #           process holds it open (a combined- log of the day the service
+  #           started, pm2's own log): every line that needs it is overwritten
+  #           where it stands, at the same length. Never renamed, never
+  #           truncated - log-rotation/scrub-request-logs.cjs says why not a
+  #           line can be lost that way. A .gz is never written to in place.
+  scrub_directory() { # <directory> <"dated" | the plain names to take, space-separated>
+    local where="$1" which="$2" name day base RC L M X F W
+    LIST=(); PLACE=()
     while IFS= read -r name; do
-      # The file a service is appending to: a dated file of today (or later,
-      # by its name), and api.log itself, which has no date in its name.
+      if [[ "$name" == *.gz ]]; then
+        if is_open "$where/$name"; then echo "   $name: skipped - a process has it open, and a .gz file is not written to in place"; continue; fi
+        LIST+=("$where/$name"); continue
+      fi
+      # The file a service is appending to: a dated file of today (or later, by
+      # its name), api.log itself, a log pm2 holds - and anything a process has open.
       day=${name#*-}; day=${day%%.log*}
-      if [ "$name" = "api.log" ] || { [[ "$name" == *-*.log ]] && [[ ! "$day" < "$TODAY" ]]; }; then
-        TODAYS+=("$S_LOGS/$name"); continue
+      if [ "$which" != dated ]; then
+        if is_open "$where/$name" || [[ " $which " == *" $name "* ]]; then PLACE+=("$where/$name"); else LIST+=("$where/$name"); fi
+      elif [ "$name" = "api.log" ] || { [[ "$name" =~ ^(requests|combined|errors)-[0-9-]+\.log$ ]] && [[ ! "$day" < "$TODAY" ]]; } || is_open "$where/$name"; then
+        PLACE+=("$where/$name")
+      else
+        LIST+=("$where/$name")
       fi
-      if is_open "$S_LOGS/$name"; then
-        echo "   $name: skipped - a process has it open"
-        continue
-      fi
-      LIST+=("$S_LOGS/$name")
-    done < <(find "$S_LOGS" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -E '^((requests|combined|errors)-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log(\.[0-9]+)?(\.gz)?|api\.log(-[0-9]{4}-[0-9]{2}-[0-9]{2})?(\.[0-9]+)?(\.gz)?)$' | sort)
-    STALE=$(find "$S_LOGS" -maxdepth 1 -type f -name '*.scrub-tmp-*' 2>/dev/null | wc -l)
+    done < <(
+      if [ "$which" = dated ]; then
+        find "$where" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -E "$DATED_OR_API" | sort
+      else
+        # pm2's logs of this service: each log as pm2 names it, and its rotated copies (<name>-<date>, .gz)
+        for base in $which; do find "$where" -maxdepth 1 -type f \( -name "$base" -o -name "$base-[0-9]*" \) -printf '%f\n' 2>/dev/null; done | sort -u
+      fi)
+    STALE=$(find "$where" -maxdepth 1 -type f -name '*.scrub-tmp-*' 2>/dev/null | wc -l)
     [ "$STALE" = 0 ] || echo "   NOTE: $STALE *.scrub-tmp-* files are lying here from a scrub that was cut short. They are part-scrubbed copies: remove them."
-    # The file the service is appending to today is READ, so that what it holds
-    # is known today - and never rewritten, with --apply or without: a line the
-    # service appended while it was being replaced would be lost.
-    if [ ${#TODAYS[@]} != 0 ]; then
-      "$NODE_BIN" "$SCRUBBER" "$REDACTION_HELPER" report "$SCRUB_MAX_LINE_MB" "${TODAYS[@]}" > "$WORK/today.tsv" 2> "$WORK/today.err" || FAILED=1
-      [ "$(wc -l < "$WORK/today.tsv")" = "${#TODAYS[@]}" ] || { FAILED=1; echo "   today's file could not be read through (the scrubber stopped; its error output is withheld here)"; }
-      awk -F'\t' '
-        { n = split($5, parts, "/"); name = parts[n] }
-        $1 == "failed" { printf "   %-34s could not be read: %s - and is not rewritten today in any case\n", name, ($6 == "" ? "no reason given" : $6); next }
-        $3 == 0        { printf "   %-34s %8d lines, nothing to mask so far - NOT rewritten today in any case: the service is appending to it\n", name, $2; next }
-                       { printf "   %-34s %8d lines, %6d would change, %6d masks would be applied - NOT rewritten today: the service is appending to it; run the scrub again after 00:00 UTC\n", name, $2, $3, $4; lines += $3; masks += $4 }
-        END { printf "%d %d\n", lines, masks > "/dev/stderr" }' "$WORK/today.tsv" 2> "$WORK/today.sum"
-      read -r L M < "$WORK/today.sum" || { L=0; M=0; }
-      WAIT_LINES=$((WAIT_LINES + L)); WAIT_MASKS=$((WAIT_MASKS + M))
-    fi
-    if [ ${#LIST[@]} = 0 ]; then echo "   no log of an earlier day to read"; continue; fi
+    if [ ${#LIST[@]} = 0 ] && [ ${#PLACE[@]} = 0 ]; then echo "   no log here to read"; return 0; fi
     (
       if [ $APPLY = 1 ] && command -v flock > /dev/null 2>&1; then
         # The daily job takes the same lock: the two never work on one directory at once.
-        exec 9< "$S_LOGS" && flock -n 9 || exit 75
+        exec 9< "$where" && flock -n 9 || exit 75
       fi
-      exec "$NODE_BIN" "$SCRUBBER" "$REDACTION_HELPER" "$SCRUB_MODE" "$SCRUB_MAX_LINE_MB" "${LIST[@]}"
-    ) > "$WORK/scrub.tsv" 2> "$WORK/scrub.err"
+      rc=0
+      if [ ${#PLACE[@]} != 0 ]; then "$NODE_BIN" "$SCRUBBER" "$REDACTION_HELPER" "$PLACE_MODE" "$SCRUB_MAX_LINE_MB" "${PLACE[@]}" > "$WORK/place.tsv" 2> "$WORK/place.err" || rc=1; else : > "$WORK/place.tsv"; fi
+      if [ ${#LIST[@]} != 0 ]; then "$NODE_BIN" "$SCRUBBER" "$REDACTION_HELPER" "$SCRUB_MODE" "$SCRUB_MAX_LINE_MB" "${LIST[@]}" > "$WORK/scrub.tsv" 2> "$WORK/scrub.err" || rc=1; else : > "$WORK/scrub.tsv"; fi
+      exit $rc
+    )
     RC=$?
-    if [ $RC = 75 ]; then echo "   the daily job is at work in this directory - nothing was read. Try again in a minute."; FAILED=1; continue; fi
+    if [ $RC = 75 ]; then echo "   the daily job is at work in this directory - nothing was read. Try again in a minute."; FAILED=1; return 0; fi
     # Counts only. The scrubber's error output is not shown: it is the one place a log line could be quoted.
+    awk -F'\t' -v would="$WOULD" '
+      { n = split($5, parts, "/"); name = parts[n]; held = $6; sub(/^withheld=/, "", held) }
+      $1 == "failed" { printf "   %-34s NOT scrubbed: %s\n", name, ($6 == "" ? "it could not be read" : $6); failed++; next }
+      $1 == "clean"  { clean++; cleanlines += $2; next }
+                     { printf "   %-34s %8d lines, %6d %s, %6d masks %s IN PLACE (the file is being appended to, or held open: same file, same size)%s\n", name, $2, $3, (would == "" ? "changed" : "would change"), $4, (would == "" ? "applied" : "would be applied"), (held + 0 > 0 ? "; " held " lines withheld whole" : ""); files++; lines += $3; masks += $4; withheld += held }
+      END { if (clean) printf "   %d files being appended to or held open (%d lines): nothing to mask - %s\n", clean, cleanlines, (would == "" ? "not touched" : "would not be touched")
+            printf "%d %d %d %d %d\n", files, lines, masks, failed, withheld > "/dev/stderr" }' "$WORK/place.tsv" 2> "$WORK/place.sum"
+    read -r F L M X W < "$WORK/place.sum" || { F=0; L=0; M=0; X=1; W=0; }
+    PLACE_FILES=$((PLACE_FILES + F)); PLACE_LINES=$((PLACE_LINES + L)); PLACE_MASKS=$((PLACE_MASKS + M)); PLACE_WITHHELD=$((PLACE_WITHHELD + W))
+    [ "$X" = 0 ] && [ "$(wc -l < "$WORK/place.tsv")" = "${#PLACE[@]}" ] || FAILED=1
     awk -F'\t' -v would="$WOULD" '
       { n = split($5, parts, "/"); name = parts[n] }
       $1 == "failed"      { printf "   %-34s NOT scrubbed: %s\n", name, ($6 == "" ? "it could not be read" : $6); failed++; next }
@@ -382,15 +404,34 @@ if [ $SCRUB = 1 ]; then
     GRAND_FILES=$((GRAND_FILES + F)); GRAND_LINES=$((GRAND_LINES + L)); GRAND_MASKS=$((GRAND_MASKS + M))
     if [ $RC != 0 ] || [ "$X" != 0 ]; then
       FAILED=1
-      [ "$(wc -l < "$WORK/scrub.tsv")" = "${#LIST[@]}" ] || echo "   the scrubber stopped early (exit $RC); $(wc -l < "$WORK/scrub.err") lines of its error output are withheld here"
+      [ "$(wc -l < "$WORK/scrub.tsv")" = "${#LIST[@]}" ] || echo "   the scrubber stopped early; $(cat "$WORK/scrub.err" "$WORK/place.err" 2>/dev/null | wc -l) lines of its error output are withheld here"
     fi
+  }
+  [ $APPLY = 1 ] && PLACE_MODE="inplace" || PLACE_MODE="report-inplace"
+  SEEN_PM2=" "
+  for target in $LOG_TARGETS; do
+    service_facts "$target"
+    SECTION=$((SECTION + 1))
+    say "$SECTION. $S_WHAT: $S_LOGS"
+    if [ ! -d "$S_LOGS" ]; then echo "   not there - nothing to do"
+    else scrub_directory "$S_LOGS" dated; fi
+    # The service's own out and error log at pm2 (once for a service, whichever of its directories came first).
+    case "$SEEN_PM2" in *" $S_NAME "*) continue ;; esac
+    SEEN_PM2="$SEEN_PM2$S_NAME "
+    NAMES=""
+    for path in $S_PM2_LOGS; do [ "$(dirname "$path")" = "$PM2_LOG_DIR" ] && NAMES="${NAMES:+$NAMES }${path##*/}"; done
+    SECTION=$((SECTION + 1))
+    say "$SECTION. $S_NAME's own log at pm2: $PM2_LOG_DIR"
+    if [ -z "$NAMES" ]; then echo "   pm2 was not running, or names no log of $S_NAME in that directory - nothing read"
+    else scrub_directory "$PM2_LOG_DIR" "$NAMES"; fi
   done
   if [ $APPLY = 0 ]; then
-    say "report only - no file was changed. $GRAND_FILES files would be rewritten ($GRAND_LINES lines, $GRAND_MASKS masks). Re-run with --scrub-old --apply to do it. There is no way back from it, on purpose."
+    say "report only - no file was changed. $GRAND_FILES files would be rewritten ($GRAND_LINES lines, $GRAND_MASKS masks), and $PLACE_FILES files that are being appended to or held open would be scrubbed in place ($PLACE_LINES lines, $PLACE_MASKS masks). Re-run with --scrub-old --apply to do it. There is no way back from it, on purpose."
   else
-    say "DONE - $GRAND_FILES files rewritten ($GRAND_LINES lines, $GRAND_MASKS masks). No copy of the old files was kept, on purpose."
+    say "DONE - $GRAND_FILES files rewritten ($GRAND_LINES lines, $GRAND_MASKS masks), and $PLACE_FILES files scrubbed in place ($PLACE_LINES lines, $PLACE_MASKS masks). No copy of the old files was kept, on purpose."
   fi
-  [ $WAIT_LINES = 0 ] || echo "   Not in that count: today's files hold $WAIT_LINES more lines to mask ($WAIT_MASKS masks). They are being appended to and are not rewritten until a run after 00:00 UTC."
+  [ "$PLACE_WITHHELD" = 0 ] || echo "   In place, $PLACE_WITHHELD lines $([ $APPLY = 1 ] && echo were || echo 'would be') withheld whole - written as stars: their masked form is longer than the line was, and a file being appended to is never made longer."
+  echo "   A file scrubbed in place holds only what was in it when the scrub read it: what the service writes afterwards is written by the logger it is running."
   [ $FAILED = 0 ] || die "some files could not be scrubbed - see above. They are as they were."
   exit 0
 fi
@@ -436,11 +477,11 @@ LOG_OWNER=$(stat -c %U "$PM2_LOG_DIR"); LOG_GROUP=$(stat -c %G "$PM2_LOG_DIR")
 
 say "2. the services' own log directories"
 LOG_DIRS_SPEC=""
-for dir in $SERVICE_DIRS; do
-  service_facts "$dir"
-  if [ ! -d "$S_LOGS" ]; then echo "   $S_NAME: $S_LOGS is not there - left out"; continue; fi
+for target in $LOG_TARGETS; do
+  service_facts "$target"
+  if [ ! -d "$S_LOGS" ]; then echo "   $S_WHAT: $S_LOGS is not there - left out"; continue; fi
   LOG_DIRS_SPEC="${LOG_DIRS_SPEC:+$LOG_DIRS_SPEC }$S_LOGS=$S_UID:$S_GID"
-  echo "   $S_NAME: $S_LOGS - $(count_files "$S_LOGS") files, $(du -sh "$S_LOGS" | cut -f1)"
+  echo "   $S_WHAT: $S_LOGS - $(count_files "$S_LOGS") files, $(du -sh "$S_LOGS" | cut -f1)"
   echo "      runs as $(user_of "$S_UID") ($S_HOW)${S_UMASK:+, umask $S_UMASK}"
   holders "$S_LOGS" > "$WORK/svc.holders"
   if [ -s "$WORK/svc.holders" ]; then
@@ -462,7 +503,7 @@ for dir in $SERVICE_DIRS; do
   [ -z "$FOREIGN$WEB" ] || echo "      NOTE: whatever that is will be refused once the directory is 700."
   [ -z "$S_UMASK" ] || echo "      files the service makes itself are born with its umask ($S_UMASK), inside the 700 directory - which no other user can enter; the daily job sets them to 600"
 done
-[ -n "$LOG_DIRS_SPEC" ] || die "neither service has a logs/ directory ($SERVICE_DIRS). Nothing was changed."
+[ -n "$LOG_DIRS_SPEC" ] || die "neither service has a log directory ($LOG_TARGETS). Nothing was changed."
 
 say "3. the settings in force (set them in the environment to change them)"
 echo "   pm2's logs:      rotated $PM2_ROTATE_EVERY, or at the next nightly run once over $PM2_ROTATE_MAXSIZE; $PM2_KEEP_ROTATIONS rotated files kept per log,"

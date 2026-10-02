@@ -472,13 +472,29 @@ printf 'GET /api/media/direct/c-1/fax/%s 200 3.1 ms 48213\nPOST /api/login 422 3
 printf 'GET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\n' "$S_DOC2" | gzip > "$L/api.log.2.gz"
 printf 'GET /api/media/direct/c-1/fax/%s 200 2.0 ms 48213\nGET /api/user/info 200 1.0 ms 512\n' "$S_DOC" > "$L/api.log"   # the one being appended to
 printf '{"level":"error","message":"nothing to hide here"}\n' > "$L/errors-2026-09-20.log"
+# The gaps the first hour of the logs showed (2 October 2026), each in a file of its own kind:
+#   a sign-in with Google posts `credential`, the person's ID token (three runs of base64url)
+#   the document's address in the form the platform uses inside itself - an `endpoint`, the media service's own address
+#   default-api's SECOND log directory, dist/logs/, which two of its files write into
+#   the line pm2's log gets when the support sign-in code is used: the person's address
+S_JWT="FAKEpayloadZm9yLXRoaXMtdGVzdC1vbmx5"; S_DOC3="FAKEdoc5eed5eed5eed.pdf"; S_DOC4="FAKErecording_1790000000-442.mp4"; S_MAIL="adaFAKElovelace"
+printf '[2026-09-16T10:00:00.000Z] Request: POST IP: 10.0.0.9 URL: api.example.test/api/auth/google - Body: {"credential":"eyJhbGciOiJSUzI1NiJ9.eyJ%s.c2lnbmF0dXJlLW1hZGUtdXA","device_id":"d-1"}\n[2026-09-16T10:00:00.100Z] Response: 200 - Body: {"success":true}\n' "$S_JWT" > "$L/requests-2026-09-16.log"
+printf '{"endpoint":"direct/c-1/fax/%s","error":"AxiosError: Request failed with status code 404","level":"error","message":"Media server call failed"}\n{"level":"info","message":"Media server call successful: http://localhost:3005/api/v1/direct/c-1/video_recording/%s","responseStatus":200}\n{"level":"info","message":"an ordinary line"}\n' "$S_DOC3" "$S_DOC4" > "$L/combined-2026-09-16.log"
+mkdir -p "$SB/default-api/dist/logs"; DL="$SB/default-api/dist/logs"
+printf '{"endpoint":"direct/c-1/fax/%s","error":"x","level":"error","message":"Tenant API call failed"}\n' "$S_DOC3" > "$DL/errors-2026-09-16.log"
+printf '{"level":"info","message":"Tenant API call successful: http://localhost:3002/api/v1/x?token=%s"}\n' "$S_TOKEN" > "$DL/combined-$TODAY.log"
+printf '2026-09-20T10:00:00: [MASTER_OTP] bypass used email=%s@example.test device=d-1 ip=203.0.113.9 env=production\n' "$S_MAIL" >> "$SB/pm2/logs/default-api-error.log"
+printf '2026-09-10T10:00:00: [MASTER_OTP] bypass used email=%s@example.test device=d-2 ip=203.0.113.9 env=production\nan ordinary line\n' "$S_MAIL" > "$SB/pm2/logs/default-api-error.log-20260913"
+printf 'GET /api/x?token=%s 200\n' "$S_TOKEN" | gzip > "$SB/pm2/logs/default-api-out.log-20260906.gz"
+printf 'GET /api/x?token=%s 200\n' "$S_TOKEN" > "$SB/pm2/logs/some-other-app-out.log"   # not a log of either service: never read
 touch -d '2026-09-20 12:00:00 UTC' "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$L/requests-2026-09-18.log.1.gz" "$L/requests-2026-09-17.log" "$SL/requests-2026-09-21.log" \
   "$L/combined-2026-09-20.log" "$L/api.log.1" "$L/api.log.2.gz" "$L/errors-2026-09-20.log"
-APILOG_BEFORE=$(stat -c '%i %s %Y' "$L/api.log")
+APILOG_BEFORE=$(stat -c '%i %s' "$L/api.log")
+OTHER_APP_BEFORE=$(stat -c '%i %s %Y' "$SB/pm2/logs/some-other-app-out.log")
 MTIME=$(date -u -d '2026-09-20 12:00:00 UTC' +%s)
 CLEAN_BEFORE=$(stat -c '%i %a %Y' "$L/requests-2026-09-17.log")
-TODAYS_BEFORE=$(stat -c '%i %s %Y' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")
-SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL $S_TELNYX_TODAY_TAIL $S_SIGV4 $S_CRED $S_OLDSIG $S_SIG $S_DOC $S_DOC2"
+TODAYS_BEFORE=$(stat -c '%i %s' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")
+SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL $S_TELNYX_TODAY_TAIL $S_SIGV4 $S_CRED $S_OLDSIG $S_SIG $S_DOC $S_DOC2 $S_JWT $S_DOC3 $S_DOC4 $S_MAIL"
 leaked() { local s n=0; for s in $SECRETS; do printf '%s' "$1" | grep -qaF -- "$s" && n=$((n + 1)); done; echo $n; }
 SCRUB=("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT")
 
@@ -490,17 +506,27 @@ SQ=$(printf '%s' "$OUT" | tr -s ' ')
 has "--scrub-old alone: counts what it would do to the fixture (7 lines, 9 masks)" "$SQ" "requests-2026-09-20.log 22 lines, 7 would change, 9 masks would be applied"
 has "--scrub-old alone: counts the .gz file too" "$(printf '%s' "$OUT" | grep 'requests-2026-09-18.log.1.gz' | tr -s ' ')" "3 lines, 1 would change, 1 masks"
 has "--scrub-old alone: counts the SMS service's file" "$SQ" "requests-2026-09-21.log 3 lines, 2 would change, 2 masks"
-has "--scrub-old alone: today's file is read and counted, and said not to be rewritten today" "$SQ" \
-    "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today: the service is appending to it; run the scrub again after 00:00 UTC"
+has "--scrub-old alone: today's file is read and counted, and said to be scrubbed where it stands" "$SQ" \
+    "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied IN PLACE (the file is being appended to, or held open: same file, same size)"
 has "--scrub-old alone: the carrier key the SMS service wrote today is counted too" "$SQ" \
-    "requests-$TODAY.log 1 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
+    "requests-$TODAY.log 1 lines, 1 would change, 1 masks would be applied IN PLACE"
+has "--scrub-old alone: GAP b - the ID token a sign-in with Google posted is counted" "$SQ" "requests-2026-09-16.log 2 lines, 1 would change, 1 masks would be applied"
+has "--scrub-old alone: GAP a - the document's address in its two internal forms is counted" "$SQ" "combined-2026-09-16.log 3 lines, 2 would change, 2 masks would be applied"
+has "--scrub-old alone: GAP d - default-api's second log directory is read: it has a section of its own" "$OUT" "default-api's dist/logs: $DL"
+has "--scrub-old alone: GAP d - ...a finished file there is counted" "$SQ" "errors-2026-09-16.log 1 lines, 1 would change, 1 masks would be applied"
+has "--scrub-old alone: GAP d - ...and the one it is appending to there, in place" "$SQ" "combined-$TODAY.log 1 lines, 1 would change, 1 masks would be applied IN PLACE"
+has "--scrub-old alone: the service's own log at pm2 has a section" "$OUT" "default-api's own log at pm2: $SB/pm2/logs"
+has "--scrub-old alone: ...the line written when the support sign-in code was used is counted, in the log pm2 writes to" "$SQ" "default-api-error.log 2 lines, 1 would change, 1 masks would be applied IN PLACE"
+has "--scrub-old alone: ...and in a rotated copy of it, plain and .gz" "$SQ" "default-api-error.log-20260913 2 lines, 1 would change, 1 masks would be applied"
+has "--scrub-old alone: ...the .gz one" "$(printf '%s' "$OUT" | grep 'default-api-out.log-20260906.gz' | tr -s ' ')" "1 lines, 1 would change, 1 masks"
+lacks "--scrub-old alone: another application's log at pm2 is not read" "$OUT" "some-other-app"
 has "--scrub-old alone: the combined log's fax document address is counted" "$SQ" "combined-2026-09-20.log 2 lines, 1 would change, 1 masks would be applied"
 has "--scrub-old alone: a rotated access log is counted, plain and .gz" "$SQ" "api.log.1 2 lines, 1 would change, 1 masks would be applied"
 has "--scrub-old alone: ...the .gz one" "$(printf '%s' "$OUT" | grep 'api.log.2.gz' | tr -s ' ')" "1 lines, 1 would change, 1 masks"
-has "--scrub-old alone: api.log itself is read and counted, and said not to be rewritten: the service is appending to it" "$SQ" \
-    "api.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
-has "--scrub-old alone: says it only reported, today's files not in the count" "$OUT" "report only - no file was changed. 7 files would be rewritten (14 lines, 16 masks)"
-has "--scrub-old alone: says what waits in today's files" "$OUT" "today's files hold 3 more lines to mask (3 masks)"
+has "--scrub-old alone: GAP c - api.log itself is read and counted, and said to be scrubbed where it stands" "$SQ" \
+    "api.log 2 lines, 1 would change, 1 masks would be applied IN PLACE"
+has "--scrub-old alone: says it only reported, and counts the two ways of writing apart" "$OUT" \
+    "report only - no file was changed. 12 files would be rewritten (20 lines, 22 masks), and 5 files that are being appended to or held open would be scrubbed in place (5 lines, 5 masks)."
 is "--scrub-old alone: prints none of the values it would mask" "$(leaked "$OUT")" 0
 OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/no-such-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
 fails "the helper missing: --scrub-old --apply stops" [ "$RC" = 0 ]
@@ -509,16 +535,23 @@ fails "node missing: --scrub-old --apply stops" [ "$RC" = 0 ]
 is "the helper or node missing: nothing was changed" "$(digest)" "$BEFORE"
 
 sleep 30 3< "$L/requests-2026-09-19.log.1" & HOLDER=$!; PIDS="$PIDS $HOLDER"; sleep 0.2
+HELD_BEFORE=$(stat -c '%i %s' "$L/requests-2026-09-19.log.1")
 OUT=$("${SCRUB[@]}" --scrub-old --apply 2>&1); RC=$?
 is "--scrub-old --apply: completes" "$RC" 0
 is "--scrub-old --apply: prints none of the values it masked" "$(leaked "$OUT")" 0
-has "--scrub-old --apply: a file a process has open is skipped, and said to be" "$OUT" "requests-2026-09-19.log.1: skipped - a process has it open"
-has "--scrub-old --apply: today's file is still counted, and still said not to be rewritten" "$(printf '%s' "$OUT" | tr -s ' ')" \
-    "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
-holds "--scrub-old --apply: ...and still holds what it held" grep -qF "$S_OLD" "$L/requests-2026-09-19.log.1"
+has "--scrub-old --apply: a file of an earlier day that a process has open is scrubbed where it stands - not skipped, not replaced" "$(printf '%s' "$OUT" | tr -s ' ')" \
+    "requests-2026-09-19.log.1 2 lines, 1 changed, 1 masks applied IN PLACE"
+is "--scrub-old --apply: ...it is the same file (inode) at the same size, and the process still has it" "$(stat -c '%i %s' "$L/requests-2026-09-19.log.1") $(readlink "/proc/$HOLDER/fd/3")" "$HELD_BEFORE $L/requests-2026-09-19.log.1"
+fails "--scrub-old --apply: ...and no longer holds what it held" grep -qF "$S_OLD" "$L/requests-2026-09-19.log.1"
+holds "--scrub-old --apply: ...its other line is byte for byte what it was" grep -qxF 'plain' "$L/requests-2026-09-19.log.1"
+has "--scrub-old --apply: today's file is scrubbed where it stands" "$(printf '%s' "$OUT" | tr -s ' ')" \
+    "requests-$TODAY.log 2 lines, 1 changed, 1 masks applied IN PLACE"
+has "--scrub-old --apply: says what it did, the two ways of writing apart" "$OUT" \
+    "DONE - 11 files rewritten (19 lines, 21 masks), and 6 files scrubbed in place (6 lines, 6 masks)."
 kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
 OUT=$("${SCRUB[@]}" --apply --scrub-old 2>&1); RC=$?                       # the other order
-is "--apply --scrub-old (the other order): completes, and takes the file that is free now" "$RC" 0
+is "--apply --scrub-old (the other order): completes" "$RC" 0
+has "--apply --scrub-old (the other order): finds nothing left - a file scrubbed in place is not scrubbed twice" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks), and 0 files scrubbed in place (0 lines, 0 masks)."
 is "after the scrub: none of the made-up secrets is in any scrubbed file (plain, .1, .gz, SMS service)" \
    "$(leaked "$(cat "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$SL/requests-2026-09-21.log"; gzip -dc < "$L/requests-2026-09-18.log.1.gz")")" 0
 fails "after the scrub: the carrier key is gone from the SMS service's log" grep -qF "KEY0A1B2C3D4E5F6" "$SL/requests-2026-09-21.log"
@@ -536,8 +569,21 @@ is "after the scrub: no fax document's name is left in the combined log or in a 
 holds "after the scrub: whose document it was stays readable in the access log; the file's name does not" grep -qF 'GET /api/media/direct/c-1/fax/***** 200 3.1 ms 48213' "$L/api.log.1"
 holds "after the scrub: the combined log keeps the answer, with the document's address hidden" grep -qF '"faxId":"f-1","storedMediaUrl":"*****","pageCount":2' "$L/combined-2026-09-20.log"
 holds "after the scrub: the other line of the access log is byte for byte what it was" grep -qxF 'POST /api/login 422 35.1 ms 93' "$L/api.log.1"
-holds "after the scrub: api.log itself, being appended to, still holds what it held" grep -qF "$S_DOC" "$L/api.log"
-is "after the scrub: api.log was not replaced or touched (same inode, size, time)" "$(stat -c '%i %s %Y' "$L/api.log")" "$APILOG_BEFORE"
+fails "after the scrub: GAP c - api.log itself, being appended to, no longer holds the document's name" grep -qF "$S_DOC" "$L/api.log"
+is "after the scrub: GAP c - api.log is the same file at the same size: scrubbed where it stands, never replaced, truncated or made longer" "$(stat -c '%i %s' "$L/api.log")" "$APILOG_BEFORE"
+holds "after the scrub: GAP c - whose document it was stays readable; the line keeps its length (padded before its end)" grep -qE '^GET /api/media/direct/c-1/fax/\*{5} 200 2\.0 ms 48213 +$' "$L/api.log"
+holds "after the scrub: GAP c - its other line is byte for byte what it was" grep -qxF 'GET /api/user/info 200 1.0 ms 512' "$L/api.log"
+is "after the scrub: GAP a - neither internal form of a document's address is left: the endpoint, the media service's own address" \
+   "$(leaked "$(cat "$L/combined-2026-09-16.log" "$DL/errors-2026-09-16.log")")" 0
+holds "after the scrub: GAP a - whose document it was stays readable in both" grep -qF '{"endpoint":"direct/c-1/fax/*****","error":"AxiosError: Request failed with status code 404"' "$L/combined-2026-09-16.log"
+holds "after the scrub: GAP a - ...the media service's address" grep -qF 'Media server call successful: http://localhost:3005/api/v1/direct/c-1/video_recording/*****"' "$L/combined-2026-09-16.log"
+holds "after the scrub: GAP b - the ID token is hidden, the rest of the sign-in's line is as it was" grep -qF 'URL: api.example.test/api/auth/google - Body: {"credential":"*****","device_id":"d-1"}' "$L/requests-2026-09-16.log"
+is "after the scrub: GAP d - nothing secret is left in default-api's second log directory, in the finished file or the one being appended to" "$(leaked "$(cat "$DL"/*)")" 0
+is "after the scrub: pm2's log of the service - the one pm2 writes to, its rotated copy, the .gz - no longer holds the person's address or the token" \
+   "$(leaked "$(cat "$SB/pm2/logs/default-api-error.log" "$SB/pm2/logs/default-api-error.log-20260913"; gzip -dc < "$SB/pm2/logs/default-api-out.log-20260906.gz")")" 0
+holds "after the scrub: ...who used the support code stays traceable: the first letter and the domain" grep -qE '\[MASTER_OTP\] bypass used email=a\*{5}@example\.test device=d-1 ip=203\.0\.113\.9 env=production +$' "$SB/pm2/logs/default-api-error.log"
+holds "after the scrub: ...the line before it in pm2's log is byte for byte what it was" grep -qxF 'an error' "$SB/pm2/logs/default-api-error.log"
+is "NEGATIVE CONTROL after the scrub: another application's log at pm2 was not read or touched" "$(stat -c '%i %s %Y' "$SB/pm2/logs/some-other-app-out.log")" "$OTHER_APP_BEFORE"
 is "after the scrub: an error log with nothing to hide was not rewritten" "$(stat -c '%Y' "$L/errors-2026-09-20.log")" "$MTIME"
 holds "after the scrub: a payment keeps its id, only the secret part is hidden" grep -qF 'pi_3FAKEabc987_secret_*****' "$L/requests-2026-09-20.log"
 holds "after the scrub: the bytes that are not text are still there" grep -qaF "$(printf '\xff\xfe')" "$L/requests-2026-09-20.log"
@@ -545,14 +591,15 @@ is "after the scrub: mode 600, same owner, same time" "$(stat -c '%a %u:%g %Y' "
 is "after the scrub: the .gz is still a good .gz, 600, same time" "$(gzip -t "$L/requests-2026-09-18.log.1.gz" && stat -c '%a %Y' "$L/requests-2026-09-18.log.1.gz")" "600 $MTIME"
 is "after the scrub: the lines around the secret in the .gz are untouched" "$(gzip -dc < "$L/requests-2026-09-18.log.1.gz" | sed -n '1p;3p' | tr '\n' ' ')" "before after "
 is "after the scrub: a file with nothing to mask was not rewritten at all" "$(stat -c '%i %a %Y' "$L/requests-2026-09-17.log")" "$CLEAN_BEFORE"
-holds "after the scrub: today's file, being appended to, was left as it is" grep -qF "$S_TODAY" "$L/requests-$TODAY.log"
-holds "after the scrub: the SMS service's file of today still holds what it held - it is not rewritten today" grep -qF "$S_TELNYX_TODAY" "$SL/requests-$TODAY.log"
-is "after the scrub: neither of today's files was replaced or touched (same inode, size, time)" "$(stat -c '%i %s %Y' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")" "$TODAYS_BEFORE"
+fails "after the scrub: today's file, being appended to, no longer holds the code" grep -qF "$S_TODAY" "$L/requests-$TODAY.log"
+fails "after the scrub: the SMS service's file of today no longer holds the carrier's key" grep -qF "$S_TELNYX_TODAY_TAIL" "$SL/requests-$TODAY.log"
+is "after the scrub: both of today's files are the same files at the same sizes" "$(stat -c '%i %s' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")" "$TODAYS_BEFORE"
+holds "after the scrub: today's file keeps its other line byte for byte" grep -qxF 'an ordinary line' "$L/requests-$TODAY.log"
 is "after the scrub: no temporary file is left" "$(find "$SB/default-api" "$SB/sms-api" -name '*.scrub-tmp-*' | wc -l)" 0
 BEFORE=$(digest)
 OUT=$("${SCRUB[@]}" --scrub-old --apply 2>&1); RC=$?
 is "a second --scrub-old --apply: completes" "$RC" 0
-has "a second --scrub-old --apply: masks nothing" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks)"
+has "a second --scrub-old --apply: masks nothing" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks), and 0 files scrubbed in place (0 lines, 0 masks)."
 is "a second --scrub-old --apply: changed nothing at all" "$(digest)" "$BEFORE"
 is "the scrub never asked pm2 for anything but its list" "$(sort -u "$SB/tmp/pm2.calls" | tr '\n' ' ')" "jlist "
 fi   # node

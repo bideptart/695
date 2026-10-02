@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Closes the gaps the first hour of the logs showed in default-api's log
+redaction. Applied to a default-api dist/ tree.
+
+    patch_dist.py <dist dir> --check             say what would change, write nothing
+    patch_dist.py <dist dir>                     write
+    patch_dist.py <dist dir> --restore <stamp>   put back what the apply with that
+                                                 stamp changed
+    patch_dist.py <dist dir> --list              the files it touches, one per line
+
+Used twice by apply-log-redaction.sh: on a scratch copy, which the tests then
+run against, and on the live tree - so what is tested is what is installed.
+
+IT GOES ON TOP OF THE THIRD ROUND (apply-numbers-round-3.sh, marker
+MCM_NUMBERS_ROUND3_V1), which put every log default-api writes through one
+redaction (helpers/requestLogRedaction) by way of one of its own helpers
+(helpers/numbersRound3: redactedFormat, redactedStream). A tree without that
+round is refused before anything is worked out: exit 4, nothing written.
+
+WHAT IT CHANGES. Almost all of it is in two helpers that the third round
+installed and that are compared BY CONTENT, so they need no new cut of that
+round: this patcher brings the third round's helpers up to what this checkout
+has - every one of them, exactly as that round's own patcher would, so that
+afterwards that patcher finds nothing to do. Today that is
+
+    helpers/requestLogRedaction.js   a document's address in the forms the
+                                     platform uses inside itself, the file's
+                                     name beside it, a stored fax's name, the
+                                     `credential` a sign-in with Google posts
+                                     and a signed token under any name; and
+                                     what an internal call's answer is, for
+                                     the service log
+    helpers/numbersRound3.js         redactedFormat: a service-log line is made
+                                     again without the body of the answer it
+                                     carries, before it is redacted
+    helpers/exposure.js              (if number ageing has not brought it up to
+                                     date already: an ignored callback's id)
+
+and two existing files are edited - each edit an exact-text anchor that must
+occur exactly as many times as stated. If default-api has changed underneath,
+this stops and names the anchor rather than guessing, and writes nothing at
+all: every file is worked out before the first is written.
+
+    edit  controllers/AuthController.js        "[MASTER_OTP] bypass used email=":
+                                               the person's address is written
+                                               as its first letter and its
+                                               domain (two places)
+          services/MasterOtpSettingService.js  "[MASTER_OTP] settings changed
+                                               by=": the same
+
+WHICH CUT. Every file this edits ends with a line naming the cut of the patch
+that wrote it (MCM_LOG_REDACTION_CUT, a short name for this file's exact
+contents). A file that carries the marker AND this cut's stamp is up to date. A
+file that carries the marker with another cut's stamp, or with none, was
+written by a different cut of this same patch: it cannot be patched over (its
+anchors are gone), so the run is refused, loudly, naming the files: exit 5,
+nothing written. Put the originals back (--restore) and run again. The helpers
+are not part of the cut: they are compared by content and installed again
+whenever they differ.
+
+HOW IT WRITES. With PATCH_STAMP set, every original is kept first
+(<file>.bak-logredaction-<stamp>), then what is about to be written is noted in
+one place (<dist>/.log-redaction-<stamp>.json: each file and a checksum of its
+new contents), and only then is anything written; each file is written whole or
+not at all (beside its name, then moved onto it), the helpers before the edited
+files. So a patcher that dies has either changed nothing or left every original
+to put back.
+
+HOW IT PUTS BACK, AND WHAT IT WILL NOT PUT BACK. --restore <stamp> puts back
+exactly what that apply changed - and looks first, because every file this
+patch touches is another patch's too. For every file that apply touched:
+
+    it is what the apply wrote         the original is put back
+    it is still the original           nothing to do
+    it is something else, and carries  left alone, and said: it is not this
+    nothing of this patch              patch's any more (the third round, or
+                                       number ageing, has written it since)
+    it is something else, and DOES     REFUSED, exit 6, nothing put back. The
+    carry this patch                   message says what to do
+
+A helper put back is the helper as it was before this patch: the redaction
+then has the gaps again. Nothing else of the third round is disturbed.
+
+Marker: MCM_LOG_REDACTION_V1.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import sys
+
+MARKER = "MCM_LOG_REDACTION_V1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROUND3 = os.path.join(HERE, "..", "numbers-round-3")
+
+# What must already be on the tree, and where: the third round, in the files
+# this patch edits after it, and the helpers it brings up to date.
+NEEDS = [
+    ("controllers/AuthController.js", "MCM_NUMBERS_ROUND3_V1"),
+    ("app.js", 'require("./helpers/numbersRound3").redactedStream(accessLogStream)'),
+    ("helpers/responseHelper.js", "redactedFormat(winston_1.default)"),
+    ("helpers/numbersRound3.js", "redactedFormat"),
+    ("helpers/requestLogRedaction.js", "redactLogText"),
+    ("middlewares/Logger.js", "requestLogRedaction.redactLogText(log)"),
+]
+
+
+class Stop(Exception):
+    pass
+
+
+def edit(src, anchor, replacement, label, times=1):
+    if src.count(anchor) != times:
+        raise Stop("anchor '%s' found %d times, wanted exactly %d" % (label, src.count(anchor), times))
+    return src.replace(anchor, replacement)
+
+
+# --- controllers/AuthController.js ---------------------------------------------------------
+# The sign-in, in its two forms (with a code sent by e-mail, and the second
+# step of a sign-in), writes one line to pm2's log when the support code was
+# used instead of the person's own. The line named the person's address.
+
+def auth_controller(src):
+    return edit(src,
+                '                    console.warn(`[MASTER_OTP] bypass used email=${normalizedEmail} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);\n',
+                '''                    /*MCM_LOG_REDACTION_V1*/
+                    /* Who it was stays traceable - the first letter of the
+                       address and its domain, the device, where from - and
+                       the address itself is not written to pm2's log
+                       (helpers/requestLogRedaction: maskEmail). */
+                    console.warn(`[MASTER_OTP] bypass used email=${require("../helpers/requestLogRedaction").maskEmail(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
+''', 'sign-in: the line written when the support code is used', times=2)
+
+
+# --- services/MasterOtpSettingService.js ----------------------------------------------------
+
+def master_otp_settings(src):
+    return edit(src,
+                '        console.warn(`[MASTER_OTP] settings changed by=${replacements.updated_by_email || replacements.updated_by || "unknown"} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);\n',
+                '''        /*MCM_LOG_REDACTION_V1*/
+        /* The administrator's address as its first letter and its domain
+           (helpers/requestLogRedaction: maskEmail). The row itself keeps who
+           it was, whole: updated_by, updated_by_email. */
+        console.warn(`[MASTER_OTP] settings changed by=${require("../helpers/requestLogRedaction").maskEmail(replacements.updated_by_email || replacements.updated_by || "unknown")} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
+''', 'support code settings: the line written when they are changed')
+
+
+# (file, the edit)
+FILES = [
+    ("controllers/AuthController.js", auth_controller),
+    ("services/MasterOtpSettingService.js", master_otp_settings),
+]
+
+
+def round3_helpers():
+    """The third round's helpers, as its own patcher lists them: (source file,
+    where it is installed). Read from that patcher, so that this one brings up
+    to date exactly what that one would."""
+    spec = importlib.util.spec_from_file_location("mcm_round3_patch_dist", os.path.join(ROUND3, "patch_dist.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return [(os.path.normpath(os.path.join("..", "numbers-round-3", name)), rel) for name, rel in module.HELPERS]
+
+
+# (source file, relative to this folder; where it is installed). All of them
+# are the third round's, or an earlier patch's that the third round installs.
+HELPERS = round3_helpers()
+
+# This patch has no file of its own: nothing here is its alone.
+OWNED = []
+
+BACKUP = "bak-logredaction"
+# Left beside a file that was not there before the patch, so that putting the
+# originals back knows to remove it. Empty.
+CREATED = "new-logredaction"
+# A file on its way to being written. Moved onto its name in one step, so a
+# patcher that is killed never leaves half a file under a real name.
+PARTIAL = "tmp-logredaction"
+CUT_LABEL = "MCM_LOG_REDACTION_CUT"
+
+
+def manifest_path(dist, stamp):
+    """Where an apply notes what it is about to write."""
+    return os.path.join(dist, ".log-redaction-%s.json" % stamp)
+
+
+def this_cut():
+    """Which cut of the patch this file is: a short name for its exact contents."""
+    with open(os.path.abspath(__file__), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()[:12]
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def stamp_of(src):
+    """The cut a patched file says it was written by, or None if it says none."""
+    at = src.rfind("/*%s " % CUT_LABEL)
+    if at < 0:
+        return None
+    end = src.find("*/", at)
+    return src[at + len(CUT_LABEL) + 3:end].strip() if end > 0 else None
+
+
+def stamped(src, cut):
+    return "%s%s/*%s %s*/\n" % (src, "" if src.endswith("\n") else "\n", CUT_LABEL, cut)
+
+
+def missing_groundwork(dist):
+    """What this patch stands on and the tree does not have."""
+    missing = []
+    for rel, token in NEEDS:
+        path = os.path.join(dist, rel)
+        if not os.path.isfile(path) or token not in read(path):
+            missing.append("%s (%s)" % (rel, token))
+    return missing
+
+
+def put(path, text):
+    """Writes a file whole or not at all: beside its name first, then moved onto
+    it. The file keeps the mode and owner it had; a new one takes its folder's
+    owner."""
+    partial = "%s.%s" % (path, PARTIAL)
+    with open(partial, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    like = os.stat(path) if os.path.exists(path) else None
+    owner = like or os.stat(os.path.dirname(path))
+    os.chmod(partial, (like.st_mode & 0o7777) if like else 0o644)
+    try:
+        os.chown(partial, owner.st_uid, owner.st_gid)
+    except OSError:
+        pass  # not root: the file is ours, which is what it would have been
+    os.replace(partial, path)
+
+
+def keep(path, stamp):
+    """Keeps the original of a file that is about to be written, whole or not
+    at all, with its times, mode and owner."""
+    backup = "%s.%s-%s" % (path, BACKUP, stamp)
+    partial = "%s.%s" % (backup, PARTIAL)
+    shutil.copy2(path, partial)
+    like = os.stat(path)
+    try:
+        os.chown(partial, like.st_uid, like.st_gid)
+    except OSError:
+        pass
+    os.replace(partial, backup)
+
+
+def note_created(path, stamp):
+    """Notes that a file was not there before this apply."""
+    open("%s.%s-%s" % (path, CREATED, stamp), "w").close()
+
+
+def restore(dist, stamp):
+    """Puts back what an apply with this stamp changed. It reads only what that
+    apply left beside the files and in its note, so it works on a tree the
+    patcher died half-way through - and on one it never started on. It looks
+    at every file BEFORE it puts anything back (see the top of this file)."""
+    note = manifest_path(dist, stamp)
+    written = {}
+    if os.path.isfile(note):
+        try:
+            written = json.loads(read(note)).get("files", {})
+        except (ValueError, AttributeError):
+            sys.stderr.write("STOPPING: the note of what that apply wrote (%s) cannot be read. Nothing was put back.\n" % note)
+            return 6
+    files = [rel for rel, _ in FILES] + [rel for _, rel in HELPERS]
+    put_back, remove, left_alone, refused, leftovers, notes = [], [], [], [], [], []
+    if os.path.exists("%s.%s" % (note, PARTIAL)):
+        leftovers.append("%s.%s" % (note, PARTIAL))
+    for rel in files:
+        path = os.path.join(dist, rel)
+        backup = "%s.%s-%s" % (path, BACKUP, stamp)
+        created = "%s.%s-%s" % (path, CREATED, stamp)
+        for leftover in ("%s.%s" % (path, PARTIAL), "%s.%s" % (backup, PARTIAL)):
+            if os.path.exists(leftover):
+                leftovers.append(leftover)
+        if os.path.exists(created):
+            notes.append(created)
+        if not os.path.isfile(backup) and not os.path.exists(created):
+            continue  # that apply did not touch this file
+        now = read(path) if os.path.isfile(path) else None
+        was = read(backup) if os.path.isfile(backup) else None
+        if now == was:
+            continue  # never written, or put back already
+        if now is None:
+            put_back.append(rel)  # the file is gone and its original was kept: the original goes back
+        elif rel in written and digest(now) == written[rel]:
+            (put_back if was is not None else remove).append(rel)
+        elif MARKER in now or rel in OWNED:
+            refused.append(rel)
+        else:
+            left_alone.append(rel)
+    if refused:
+        sys.stderr.write(
+            "STOPPING: %s %s not what the apply with stamp %s wrote, and still %s this patch (%s): something else has written to %s since - "
+            "a later apply of this patch (put THAT one back first: its stamp is in the newest *.%s-<stamp> names), or another patch on top of it. "
+            "Putting the rest back would remove the helpers %s. Nothing was put back.\n"
+            % (", ".join(refused), "is" if len(refused) == 1 else "are", stamp, "carries" if len(refused) == 1 else "carry", MARKER,
+               "it" if len(refused) == 1 else "them", BACKUP, "it calls" if len(refused) == 1 else "they call"))
+        return 6
+    for leftover in leftovers:
+        os.remove(leftover)
+    for rel in put_back:
+        path = os.path.join(dist, rel)
+        backup = "%s.%s-%s" % (path, BACKUP, stamp)
+        partial = "%s.%s" % (path, PARTIAL)
+        shutil.copy2(backup, partial)
+        like = os.stat(backup)
+        try:
+            os.chown(partial, like.st_uid, like.st_gid)
+        except OSError:
+            pass
+        os.replace(partial, path)
+    for rel in remove:
+        os.remove(os.path.join(dist, rel))
+    for created in notes:
+        os.remove(created)
+    if os.path.isfile(note):
+        os.remove(note)
+    for rel in left_alone:
+        print("   left alone: %s - it is not what that apply wrote and carries nothing of this patch (the third round, or a patch that brings its helpers up to date, has written it since)" % rel)
+    print("   restored: %d files put back, %d new files removed (stamp %s)" % (len(put_back), len(remove), stamp))
+    return 0
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.stderr.write(__doc__)
+        return 2
+    dist = sys.argv[1]
+    args = sys.argv[2:]
+    if args[:1] == ["--restore"]:
+        if len(args) != 2 or not args[1].replace("-", "").isalnum():
+            sys.stderr.write("STOPPING: --restore takes exactly the stamp of the apply to undo. Nothing was changed.\n")
+            return 2
+        return restore(dist, args[1])
+    extra = [arg for arg in args if arg not in ("--check", "--list")]
+    if extra:
+        sys.stderr.write("STOPPING: unknown argument '%s'. Nothing was changed.\n" % extra[0])
+        return 2
+    if "--list" in args:
+        # For the script that applies this: the files it touches, one per line.
+        for rel, _ in FILES:
+            print("patched %s" % rel)
+        for _, rel in HELPERS:
+            print("helper %s" % rel)
+        return 0
+    check_only = "--check" in args
+    missing = missing_groundwork(dist)
+    if missing:
+        sys.stderr.write("STOPPING: this patch goes on top of the third round of numbers and fax work, which put the logs through the redaction, and this tree does not carry it: %s. "
+                         "Run apply-numbers-round-3.sh --apply first. Nothing was written.\n" % ", ".join(missing))
+        return 4
+    cut = this_cut()
+    planned = []
+    current = []
+    stale = []
+    rel = ""
+    try:
+        for rel, patch in FILES:
+            path = os.path.join(dist, rel)
+            if not os.path.isfile(path):
+                raise Stop("the file is not there")
+            src = read(path)
+            if MARKER in src:
+                # Patched already - but by THIS cut? A file another cut wrote
+                # cannot be patched over (its anchors are gone) and must not be
+                # passed off as up to date.
+                if stamp_of(src) == cut:
+                    current.append(rel)
+                else:
+                    stale.append("%s (%s)" % (rel, stamp_of(src) or "an unstamped cut"))
+                continue
+            planned.append((path, rel, stamped(patch(src), cut)))
+    except Stop as stop:
+        sys.stderr.write("STOPPING: %s (%s). The file has changed; re-cut the patch. Nothing was written.\n" % (stop, rel))
+        return 3
+    if stale:
+        sys.stderr.write("STOPPING: this tree carries ANOTHER cut of this same patch (%s) in %d file%s: %s. This is cut %s. "
+                         "It is not up to date and it cannot be patched over. Put the originals back first - "
+                         "`python3 %s %s --restore <stamp>`, with the stamp in the names of the *.%s-<stamp> files that apply left beside each file - "
+                         "then run this again. Nothing was written.\n"
+                         % (MARKER, len(stale), "" if len(stale) == 1 else "s", ", ".join(stale), cut, os.path.abspath(__file__), dist, BACKUP))
+        return 5
+    for rel in current:
+        print("   already patched: %s" % rel)
+    helpers = []
+    for name, rel in HELPERS:
+        helper_src = read(os.path.join(HERE, name))
+        helper_path = os.path.join(dist, rel)
+        if not (os.path.exists(helper_path) and read(helper_path) == helper_src):
+            helpers.append((helper_path, rel, helper_src))
+    for _, rel, _ in planned:
+        print("   %s: %s" % ("would patch" if check_only else "patched", rel))
+    for _, rel, _ in helpers:
+        print("   %s: %s" % ("would install" if check_only else "installed", rel))
+    if check_only or not (planned or helpers):
+        return 0
+    stamp = os.environ.get("PATCH_STAMP")
+    # First, every original is kept - before anything is written - and then
+    # what is about to be written is noted. A patcher that dies while doing
+    # either has changed nothing; one that dies while writing has every
+    # original to put back (--restore).
+    if stamp:
+        for path, _, _ in helpers:
+            if os.path.exists(path):
+                keep(path, stamp)
+            else:
+                note_created(path, stamp)
+        for path, _, _ in planned:
+            keep(path, stamp)
+        put(manifest_path(dist, stamp), json.dumps({
+            "marker": MARKER, "cut": cut,
+            "files": dict((rel, digest(new_src)) for _, rel, new_src in helpers + planned),
+        }, indent=1, sort_keys=True) + "\n")
+    # Then the helpers: an edited file that is loaded before the file it
+    # calls exists cannot start.
+    for path, _, new_src in helpers:
+        put(path, new_src)
+    for path, _, new_src in planned:
+        put(path, new_src)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

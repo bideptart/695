@@ -54,8 +54,11 @@ const SECRET_NAME_PARTS = [
     "media_url", "preview_url",
 ];
 /* Short enough to turn up inside other words, so these must be a word of the
-   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
-const SECRET_NAME_WORDS = new Set(["otp", "totp"]);
+   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`.
+   `credential` is what a sign-in with Google posts: the field holds Google's
+   ID token for the person, which signs them in wherever it is accepted until
+   it runs out. (`googleCredential`, `credentials` - the same.) */
+const SECRET_NAME_WORDS = new Set(["otp", "totp", "credential", "credentials"]);
 
 const wordsOf = (name: string): string[] => name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -92,6 +95,11 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g;
    quoted or escaped: "KEY", a run of hex, "_", and the secret part. The first
    characters stay, as they do for a Stripe key: they say which key it was. */
 const TELNYX_KEY = /\b(KEY[0-9A-Fa-f]{6})[0-9A-Fa-f]{10,}_[A-Za-z0-9]{8,}/g;
+/* A signed token (JWT: three runs of base64url, the first two the encoding of
+   a JSON object, which begins "eyJ"), whatever field it is in: an ID token
+   from Google, a session's token, an invitation. Nothing of it is kept - its
+   first two parts are the person's name and address, merely encoded. */
+const SIGNED_TOKEN = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 
 const luhn = (digits: string): boolean => {
     let sum = 0;
@@ -168,23 +176,93 @@ const SIGNED_ADDRESS_PAIR = /([?&])(X-Amz-Signature|X-Amz-Credential|X-Amz-Secur
    answer, inside escaped text, as a value of an address. The company's part
    stays readable; the file's name, which is what opens the document, does
    not. Written twice: as it is typed, and as it is when an address is carried
-   inside another address (%2F for /). */
-const DOCUMENT_ADDRESS = /(\/api\/media\/direct\/[^/\s"'\\?#&]+\/(?:fax|video_recording)\/)(?!\*{5}(?:[\s"'\\?#&]|$))[^/\s"'\\?#&]+/gi;
-const DOCUMENT_ADDRESS_ENCODED = /(%2Fapi%2Fmedia%2Fdirect%2F(?:(?!%2F)[^\s"'\\?#&])+%2F(?:fax|video_recording)%2F)(?!\*{5}(?:[\s"'\\?#&]|$))(?:(?!%2F)[^\s"'\\?#&])+/gi;
+   inside another address (%2F for /).
+
+   IN EVERY FORM THE ADDRESS IS WRITTEN IN. The public one is
+   /api/media/direct/<company>/fax/<file>. Inside the platform the same
+   document is asked for as direct/<company>/fax/<file> - the `endpoint` an
+   internal call names when it fails - and at the media service's own address,
+   http://localhost:<port>/api/v1/direct/<company>/fax/<file>. All three end in
+   the same three parts, and the first two parts and the public prefix are no
+   secret: whoever has the file's name has the document. So it is the path
+   from `direct/` on that is looked for, whatever stands before it - as long
+   as `direct` begins a part of a path (not "redirect/", not "indirect/").
+   (Built from text, as the card pattern above is, and for the same reason.) */
+const DOCUMENT_ADDRESS = new RegExp("((?<![A-Za-z0-9_.~-])direct\\/[^/\\s\"'\\\\?#&]+\\/(?:fax|video_recording)\\/)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))[^/\\s\"'\\\\?#&]+", "gi");
+const DOCUMENT_ADDRESS_ENCODED = new RegExp("((?:(?<=%2F)|(?<![A-Za-z0-9_.~%-]))direct%2F(?:(?!%2F)[^\\s\"'\\\\?#&])+%2F(?:fax|video_recording)%2F)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))(?:(?!%2F)[^\\s\"'\\\\?#&])+", "gi");
+
+/* The file's name is what opens the document, so it is hidden wherever else
+   the same entry carries it: a body that names the file beside its address
+   (`fileName`, a recording's `name`), an answer that repeats it. The names are
+   learned from the addresses in the text, before those are hidden; a name too
+   short to be told from an ordinary word is left out, and so is an entry with
+   more addresses than could be a mistake. */
+const DOCUMENT_NAME_MIN = 8;
+const DOCUMENT_NAMES_MAX = 64;
+function documentNames(text: string): Set<string> {
+    const names = new Set<string>();
+    if (!/direct(?:\/|%2F)/i.test(text)) return names;
+    for (const pattern of [DOCUMENT_ADDRESS, DOCUMENT_ADDRESS_ENCODED]) {
+        pattern.lastIndex = 0;
+        let found: RegExpExecArray | null;
+        while ((found = pattern.exec(text)) !== null) {
+            const name = found[0].slice(found[1].length);
+            if (name.length >= DOCUMENT_NAME_MIN && !/^\*+$/.test(name)) names.add(name);
+            if (names.size > DOCUMENT_NAMES_MAX) { pattern.lastIndex = 0; return names; }
+        }
+        pattern.lastIndex = 0;
+    }
+    return names;
+}
+/* A stored fax document is named <uuid>.pdf (or .tif): that name alone, with
+   the company's id - which is in every entry - is the document's address. It
+   is hidden whatever field it is in, with or without an address beside it;
+   the kind of file stays readable. An id on its own is not a file's name and
+   is left as it is. */
+const STORED_FAX_NAME = new RegExp("(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\\.(?:pdf|tiff?))(?![A-Za-z0-9])", "gi");
+
+/* The line default-api's sign-in writes when the support code was used
+   instead of the code sent to the person ("[MASTER_OTP] bypass used
+   email=..."), and the one written when its settings are changed. This
+   service writes neither; the rule is here because the rules are default-api's,
+   one for one. Who it was stays traceable - the first letter and the domain. */
+const MASTER_OTP_ADDRESS = /(\[MASTER_OTP\][^\n]*?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
+
+/** An e-mail address as a log line may carry it: its first character and its
+    domain. Anything that is not an address comes back as it is. Never throws. */
+export function maskEmail(value: unknown): string {
+    try {
+        const text = String(value === null || value === undefined ? "" : value);
+        const at = text.lastIndexOf("@");
+        if (at < 1 || at === text.length - 1 || /\s/.test(text)) return text;
+        if (text.slice(1, at) === MASK) return text;
+        return `${text[0]}${MASK}${text.slice(at)}`;
+    } catch (error) {
+        return MASK;
+    }
+}
 
 function redact(text: string): string {
-    return text
+    const names = documentNames(text);
+    let out = text
         .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
         .replace(STRIPE_KEY, `$1${MASK}`)
         .replace(BEARER, `$1${MASK}`)
         .replace(TELNYX_KEY, `$1${MASK}`)
+        .replace(SIGNED_TOKEN, MASK)
         .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
         .replace(ESCAPED_JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `\\"${name}\\"${colon}\\"${MASK}\\"` : pair))
         .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
         .replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`)
         .replace(DOCUMENT_ADDRESS, `$1${MASK}`)
         .replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`)
+        .replace(STORED_FAX_NAME, `${MASK}$1`)
         .replace(CARD_CANDIDATE, maskCard);
+    names.forEach((name) => {
+        if (out.includes(name)) out = out.split(name).join(MASK);
+    });
+    if (out.includes("[MASTER_OTP]")) out = out.replace(MASTER_OTP_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`);
+    return out;
 }
 
 export const WITHHELD = "\n[request log entry withheld: it could not be checked for secrets]\n";

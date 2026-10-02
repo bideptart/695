@@ -4,18 +4,42 @@
  * live logger now applies - helpers/requestLogRedaction's redactLogText, the
  * same file, given on the command line - so that what was written before the
  * logger had it holds no secret either. Run by install-log-rotation.sh
- * --scrub-old; that script chooses the files (never the one a service is
- * appending to today, never one a process has open).
+ * --scrub-old; that script chooses the files, and for each of them which of
+ * the two ways below it is written.
  *
- *   node scrub-request-logs.cjs <helper.js> report|write <longest line, MB> <file>...
+ *   node scrub-request-logs.cjs <helper.js> report|write|report-inplace|inplace <longest line, MB> <file>...
  *
  * It answers one line per file, tab-separated, and NOTHING ELSE:
  *
- *   <state> <lines read> <lines changed> <masks applied> <file> [<why>]
+ *   <state> <lines read> <lines changed> <masks applied> <file> [<why, or for a file scrubbed in place: "withheld=<n>">]
  *
- * state: clean (nothing to mask), would-scrub (report), scrubbed (write),
- * failed. Counts only. A value that was masked, or any other part of a line, is
- * never printed - not in an error either: an error is reported by its code.
+ * state: clean (nothing to mask), would-scrub (report, report-inplace),
+ * scrubbed (write, inplace), failed. Counts only. A value that was masked, or
+ * any other part of a line, is never printed - not in an error either: an
+ * error is reported by its code.
+ *
+ * TWO WAYS OF WRITING, for two kinds of file.
+ *
+ *   write     a file nothing has open and nothing appends to any more: written
+ *             anew beside the original and renamed over it (below)
+ *   inplace   a file a service is APPENDING TO, or holds open - today's log,
+ *             api.log, a log pm2 holds: every line that needs masking is
+ *             overwritten WHERE IT STANDS, with exactly as many bytes as it
+ *             had. The file is never renamed, never truncated, never made a
+ *             byte longer or shorter, and nothing is written at or after the
+ *             size it had when the scrub opened it. A service appends at the
+ *             END of its file (it opened it for appending), so what it writes
+ *             meanwhile lands after everything this touches: not a line can
+ *             be lost, moved or torn. A new file under the same name, as
+ *             `write` makes, would be a file the service is NOT writing to:
+ *             its next lines would go to the old one and be gone.
+ *             To keep the length, a masked line is padded with spaces before
+ *             its line end; if the mask makes the line LONGER than it was (a
+ *             one-digit value becomes five stars) the masks in that line are
+ *             written as one star each; and if it is still too long the whole
+ *             line is written as stars - withheld, and counted. A last line
+ *             with no line end yet is left for the next run: its writer may
+ *             be in the middle of it. A .gz file is never scrubbed this way.
  *
  * How a file is read: as a stream, one line at a time - a line being what the
  * logger wrote in one go - so memory is bounded by the longest line, not by the
@@ -39,8 +63,8 @@ const { once } = require("events");
 const { finished } = require("stream/promises");
 
 const [helperPath, mode, maxLineMb, ...files] = process.argv.slice(2);
-if (!helperPath || !["report", "write"].includes(mode) || !/^\d+$/.test(maxLineMb || "") || files.length === 0) {
-    process.stderr.write("usage: scrub-request-logs.cjs <helper.js> report|write <longest line, MB> <file>...\n");
+if (!helperPath || !["report", "write", "report-inplace", "inplace"].includes(mode) || !/^\d+$/.test(maxLineMb || "") || files.length === 0) {
+    process.stderr.write("usage: scrub-request-logs.cjs <helper.js> report|write|report-inplace|inplace <longest line, MB> <file>...\n");
     process.exit(2);
 }
 let helper;
@@ -169,17 +193,92 @@ async function scrub(file, WRITE) {
     }
 }
 
+/* A masked line as it is written in place: exactly `want` bytes. */
+function fitted(want, redacted) {
+    let bytes = Buffer.from(redacted, "utf8");
+    let withheld = false;
+    if (bytes.length > want) bytes = Buffer.from(redacted.replace(STAR_RUN, "*"), "utf8");
+    if (bytes.length > want) { bytes = Buffer.alloc(want, 0x2a); withheld = true; }
+    if (bytes.length < want) bytes = Buffer.concat([bytes, Buffer.alloc(want - bytes.length, 0x20)], want);
+    return { bytes, withheld };
+}
+
+/* A file that is being appended to, or held open: scrubbed where it stands. */
+function scrubInPlace(file, WRITE) {
+    if (file.endsWith(".gz")) throw new Refused("a .gz file is not scrubbed in place");
+    const fd = fs.openSync(file, WRITE ? "r+" : "r");
+    try {
+        const stat = fs.fstatSync(fd);
+        if (!stat.isFile()) throw new Refused("not a regular file");
+        /* Nothing at or after this is read or written: it is the service's to append to. */
+        const size = stat.size;
+        let lines = 0, changed = 0, masks = 0, withheld = 0;
+        const line = (bytes, offset) => {
+            lines += 1;
+            const body = bytes.subarray(0, bytes.length - 1);
+            if (body.length === 0) return;
+            const text = body.toString("utf8");
+            const redacted = helper.redactLogText(text);
+            if (redacted === text) return;
+            if (typeof redacted !== "string" || redacted === helper.WITHHELD) throw new Refused("a line could not be checked");
+            const made = fitted(body.length, redacted);
+            /* a line an earlier run already wrote in its shorter form is as it would be written again */
+            if (made.bytes.equals(body)) return;
+            changed += 1;
+            masks += Math.max(1, starRuns(redacted) - starRuns(text));
+            if (made.withheld) withheld += 1;
+            if (WRITE) {
+                let done = 0;
+                while (done < made.bytes.length) done += fs.writeSync(fd, made.bytes, done, made.bytes.length - done, offset + done);
+            }
+        };
+        const chunk = Buffer.allocUnsafe(1 << 20);
+        let position = 0, parts = [], partsBytes = 0, lineStart = 0;
+        while (position < size) {
+            const got = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - position), position);
+            if (got <= 0) break;
+            const read = chunk.subarray(0, got);
+            let from = 0, at;
+            while ((at = read.indexOf(10, from)) !== -1) {
+                const piece = read.subarray(from, at + 1);
+                const whole = parts.length ? Buffer.concat([...parts, piece], partsBytes + piece.length) : Buffer.from(piece);
+                parts = []; partsBytes = 0;
+                line(whole, lineStart);
+                lineStart += whole.length;
+                from = at + 1;
+            }
+            if (from < got) {
+                parts.push(Buffer.from(read.subarray(from))); partsBytes += got - from;
+                if (partsBytes > MAX_LINE) throw new Refused(`a line longer than ${maxLineMb} MB`);
+            }
+            position += got;
+        }
+        if (WRITE && changed) fs.fsyncSync(fd);
+        return { state: changed ? (WRITE ? "scrubbed" : "would-scrub") : "clean", lines, changed, masks, withheld };
+    }
+    finally {
+        fs.closeSync(fd);
+    }
+}
+
 (async () => {
     let failed = 0;
     for (const file of files) {
         let answer;
         try {
-            /* A file is read through first. Only one that needs masking is then
-               written anew: a file with nothing to mask, and its directory, are
-               not touched in any way - no temporary file is ever made beside it. */
-            let result = await scrub(file, false);
-            if (mode === "write" && result.changed) result = await scrub(file, true);
+            let result;
+            if (mode === "inplace" || mode === "report-inplace") {
+                result = scrubInPlace(file, mode === "inplace");
+            }
+            else {
+                /* A file is read through first. Only one that needs masking is then
+                   written anew: a file with nothing to mask, and its directory, are
+                   not touched in any way - no temporary file is ever made beside it. */
+                result = await scrub(file, false);
+                if (mode === "write" && result.changed) result = await scrub(file, true);
+            }
             answer = [result.state, result.lines, result.changed, result.masks, file];
+            if (result.withheld !== undefined) answer.push(`withheld=${result.withheld}`);
         }
         catch (error) {
             failed += 1;

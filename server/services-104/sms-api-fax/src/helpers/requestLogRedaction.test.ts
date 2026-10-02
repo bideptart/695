@@ -47,12 +47,15 @@ const NAMES = [
     "telnyx_details", "telnyxDetails", "TELNYX_DETAILS", "telnyx_api_key", "telnyxApiKey", "telnyx_fax_connection_id",
     "mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "media_url", "original_media_url", "preview_url", "media_urls", "media", "url", "fileName", "file_name",
     "from", "to", "pageCount", "fax_rate", "idempotency_key", "payment_intent", "amount", "name", "details", "telnyx",
+    "credential", "Credential", "credentials", "googleCredential", "google_credential", "X-Amz-Credential", "accredited", "incredible", "credit", "credentialing", "id_token", "idToken",
     "", " ", "a".repeat(200), "ключ", "to-ken", "t.o.k.e.n", "tokens", "secretary", "keynote",
 ];
 const NAME_INPUTS: unknown[] = [...NAMES, null, undefined, 0, 12, true, {}, [], ["token"], { toString() { throw new Error("no name"); } }];
 
 const DOC_COMPANY = "c0000000-0000-4000-8000-000000000001";
 const DOC = `https://api.example.com/api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`;
+/* Made up for this file: three runs of base64url, the shape of a signed token (an ID token, a session's). */
+const SIGNED = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", "eyJlbWFpbCI6ImFkYUBleGFtcGxlLmNvbSIsIm5hbWUiOiJBZGEifQ", "c2lnbmF0dXJlLW1hZGUtdXAtZm9yLXRoaXMtZmlsZQ"].join(".");
 const TEXTS = [
     /* A fax document's address: plain, as a field, escaped, inside another address, and what must be left alone. */
     `GET /api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf HTTP/1.1 200`,
@@ -61,6 +64,34 @@ const TEXTS = [
     `GET /redirect?next=${encodeURIComponent(DOC)}&x=1`,
     `GET /api/media/direct/${DOC_COMPANY}/video_recording/meet.mp4 and /api/media/direct/${DOC_COMPANY}/recording/call.mp3 and /api/media/direct/upload/url`,
     `${DOC} twice ${DOC}`,
+    /* The same document in the forms the platform uses inside itself, and what only looks like one. */
+    `{"endpoint":"direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf","error":"AxiosError: Request failed with status code 404","level":"error"}`,
+    `{"level":"info","message":"Media server call successful: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4","responseStatus":200}`,
+    `Media server call failed endpoint: direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf status 404`,
+    `endpoint=direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4`,
+    `GET /x?next=${encodeURIComponent(`http://localhost:3005/api/v1/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`)}&y=1 200`,
+    `GET /x?endpoint=${encodeURIComponent(`direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4`)} 200`,
+    JSON.stringify({ data: JSON.stringify({ endpoint: `direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf` }) }),
+    `direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`,
+    `GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`, `GET /api/indirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`,
+    `{"endpoint":"direct/${DOC_COMPANY}/recording/call-1.mp3"}`, `{"endpoint":"direct/upload/url"}`, `{"endpoint":"direct/${DOC_COMPANY}/fax/"}`, `{"endpoint":"direct/${DOC_COMPANY}/fax/*****"}`,
+    /* A document's file name, wherever else the same entry carries it; and a stored fax's name on its own. */
+    `Request: POST h/api/v1/webhook/meeting/save-recording - Body: {"meetingId":"m-1","fileName":"room-7731_1790000000-442.mp4","url":"https://h/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}\nResponse: 200 - Body: {"data":{"name":"room-7731_1790000000-442.mp4","size":10}}`,
+    `Request: POST h/api/fax/send - Body: {"from":"+12125550100","to":"+12125550101","mediaUrl":"*****","pageCount":1,"fileName":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"}`,
+    '{"stored":"21281509-AAAA-4BBB-8CCC-0123456789AB.TIFF","other":"21281509-aaaa-4bbb-8ccc-0123456789ab.tif","id":"21281509-aaaa-4bbb-8ccc-0123456789ab","avatar":"21281509-aaaa-4bbb-8ccc-0123456789ab.png","x":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdfx"}',
+    '{"fileName":"contract.pdf","file_name":"Invoice 2026-10.pdf","stored":"*****.pdf"}',
+    `{"link":"/api/media/direct/${DOC_COMPANY}/fax/a.pdf","note":"see a.pdf and data.pdf"}`,
+    Array.from({ length: 80 }, (_, i) => `/api/media/direct/${DOC_COMPANY}/fax/document-number-${i}.pdf`).join(" ") + " document-number-3.pdf document-number-79.pdf",
+    /* What a sign-in with Google posts, and a signed token under any name. */
+    `Request: POST IP: 203.0.113.9 URL: h/api/auth/google - Body: {"credential":"${SIGNED}","device_id":"d-1"}`,
+    `credential=${SIGNED}&g_csrf_token=abc123`, `GET /cb?credential=${SIGNED}&state=1 200`, JSON.stringify({ data: JSON.stringify({ credential: SIGNED }) }),
+    `{"blob":"${SIGNED}"}`, `signed in with ${SIGNED} at noon`, `{"data":{"session":{"value":"${SIGNED}"}}}`, `${SIGNED}.${SIGNED}`,
+    '{"note":"eyJ is how base64 of a JSON object begins"}', '{"half":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9"}', '{"v":"1.2.3"}', '{"credential":"*****"}', '{"credential":null,"credentials":{"a":1},"accredited":"yes"}',
+    /* The line written when the support sign-in code is used. */
+    "2026-10-02T15:17:02: [MASTER_OTP] bypass used email=ada.lovelace@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production",
+    "[MASTER_OTP] settings changed by=ops@example.com ip=203.0.113.9 enabled=true ips=2", "[MASTER_OTP] bypass used email=a*****@example.com device=d ip=1.2.3.4",
+    "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true", "sign-in email=ada.lovelace@example.com ok", '{"email":"ada.lovelace@example.com"}',
+    "[MASTER_OTP] bypass used email= device=d", "[MASTER_OTP] bypass used email=not-an-address device=d", "[MASTER_OTP] changed by=unknown ip=x\nnext line by=bob@example.com",
     /* The carrier's key: as an object, as text, escaped, in the address, twice, and beside other things. */
     `Request: POST host/api/v1/fax/send - Body: {"from":"+12125550100","to":"+14155550199","telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"3061048511446386562"}}`,
     `{"telnyx_details":"*****","to":"+14155550199"}`,
@@ -290,6 +321,30 @@ test("a fax document's address does not reach the log: the file part of our own 
     assert.equal(redactLogText(`{"note":"sent ${ours} today"}`), `{"note":"sent https://api.example.com/api/media/direct/${company}/fax/${MASK} today"}`);
     /* a file's name on its own, and other media, are left to be read */
     for (const plain of ['{"fileName":"contract.pdf","file_name":"3f2b.pdf"}', `GET /api/media/${company}/recording/call.mp3`]) assert.equal(redactLogText(plain), plain);
+});
+
+test("NEGATIVE CONTROL: the gaps the first hour of the logs showed are closed here as they are in default-api", () => {
+    const FILE = "21281509-aaaa-4bbb-8ccc-0123456789ab.pdf";
+    /* the document's address in the forms the platform uses inside itself */
+    assert.equal(redactLogText(`{"endpoint":"direct/${DOC_COMPANY}/fax/${FILE}","error":"x"}`), `{"endpoint":"direct/${DOC_COMPANY}/fax/${MASK}","error":"x"}`);
+    assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4 ok`), `call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/${MASK} ok`);
+    assert.equal(redactLogText(`GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`), `GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`, "`direct` inside another word is not it");
+    /* the file's name beside its address, and a stored fax's name on its own */
+    assert.equal(redactLogText(`{"fileName":"room-7731_1790000000-442.mp4","url":"/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}`),
+        `{"fileName":"${MASK}","url":"/api/media/direct/${DOC_COMPANY}/video_recording/${MASK}"}`);
+    assert.equal(redactLogText(`{"mediaUrl":"${MASK}","fileName":"${FILE}","faxId":"21281509-aaaa-4bbb-8ccc-0123456789ab"}`), `{"mediaUrl":"${MASK}","fileName":"${MASK}.pdf","faxId":"21281509-aaaa-4bbb-8ccc-0123456789ab"}`);
+    assert.equal(redactLogText('{"fileName":"contract.pdf"}'), '{"fileName":"contract.pdf"}');
+    /* Google's credential by its name, and a signed token under any name */
+    for (const name of ["credential", "credentials", "googleCredential"]) assert.equal(isSecretKey(name), true, name);
+    for (const name of ["accredited", "credit", "fileName", "name"]) assert.equal(isSecretKey(name), false, name);
+    assert.equal(redactLogText(`{"credential":"${SIGNED}","device_id":"d-1"}`), `{"credential":"${MASK}","device_id":"d-1"}`);
+    assert.equal(redactLogText(`{"blob":"${SIGNED}"}`), `{"blob":"${MASK}"}`);
+    assert.deepEqual(maskedCopy({ credential: SIGNED, device_id: "d-1" }), { credential: MASK, device_id: "d-1" });
+    /* the support sign-in line: who it was stays traceable, the address does not */
+    assert.equal(ours.maskEmail("ada.lovelace@example.com"), `a${MASK}@example.com`);
+    assert.equal(redactLogText("[MASTER_OTP] bypass used email=ada.lovelace@example.com device=d ip=203.0.113.9"), `[MASTER_OTP] bypass used email=a${MASK}@example.com device=d ip=203.0.113.9`);
+    assert.equal(redactLogText('{"email":"ada.lovelace@example.com"}'), '{"email":"ada.lovelace@example.com"}');
+    if (theirs) for (const value of ["ada.lovelace@example.com", "a@b.co", "", "x", null, undefined, 12, `a${MASK}@example.com`, "two words@example.com"]) assert.equal(ours.maskEmail(value), theirs.maskEmail(value));
 });
 
 test("the code an internal call is let in by is hidden in the address and in a body", () => {

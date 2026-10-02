@@ -143,8 +143,10 @@ test("a signed address keeps its address and loses what makes it work", () => {
     const line = `Response: 200 - Body: {"success":true,"data":{"result":{"url":"${upload}","file_name":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"}}}`;
     const out = redactLogText(line);
     for (const secret of [signature, credential, sessionToken]) assert.equal(out.includes(secret), false);
-    assert.ok(out.includes(`https://s3.example.com/bucket/c-1/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${MASK}&X-Amz-Date=20261002T070000Z&X-Amz-Expires=3600&X-Amz-Security-Token=${MASK}&X-Amz-Signature=${MASK}&X-Amz-SignedHeaders=host"`), out);
-    assert.ok(out.includes('"file_name":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"'), "the rest of the line is as it was");
+    /* (the stored document's own name - <uuid>.pdf - is hidden as well: with the company's id it is the document's address once it is uploaded) */
+    assert.ok(out.includes(`https://s3.example.com/bucket/c-1/fax/${MASK}.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${MASK}&X-Amz-Date=20261002T070000Z&X-Amz-Expires=3600&X-Amz-Security-Token=${MASK}&X-Amz-Signature=${MASK}&X-Amz-SignedHeaders=host"`), out);
+    assert.ok(out.includes(`"file_name":"${MASK}.pdf"`), out);
+    assert.ok(out.startsWith('Response: 200 - Body: {"success":true,"data":{"result":{"url":"https://s3.example.com/bucket/c-1/fax/'), "the rest of the line is as it was");
     /* the older kind of signed link, and the short spellings - in an address line and inside a body */
     assert.equal(redactLogText("GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=abcDEF123%2Bxyz%3D 200"),
         `GET /media/preview.png?AWSAccessKeyId=AKIAEXAMPLE&Expires=1790000000&Signature=${MASK} 200`);
@@ -276,6 +278,186 @@ test("NEGATIVE CONTROL: what is not a document served without sign-in is left to
         `/api/media/direct/${COMPANY}/fax/`,
     ]) assert.equal(redactLogText(plain), plain);
     for (const name of ["media", "url", "fileName", "file_name", "preview", "mediaType", "social_media"]) assert.equal(isSecretKey(name), false, name);
+});
+
+/* --- the gaps the first hour of the logs showed (2 October 2026) ------------------ */
+
+test("NEGATIVE CONTROL: a document's address is hidden in the forms the platform uses inside itself - an internal call's `endpoint`, and the media service's own address", () => {
+    const VIDEO = "room-7731_1790000000-442.mp4";
+    const lines = [
+        /* errors-<date>.log and combined-<date>.log: the endpoint an internal call names when it fails */
+        `{"endpoint":"direct/${COMPANY}/fax/${FILE}","error":"AxiosError: Request failed with status code 404","level":"error","message":"Media server call failed: Request failed with status code 404"}`,
+        `{"endpoint":"direct/${COMPANY}/video_recording/${VIDEO}","error":"x","level":"error"}`,
+        /* combined-<date>.log: the address the call was made to */
+        `{"level":"info","message":"Media server call successful: http://localhost:3005/api/v1/direct/${COMPANY}/fax/${FILE}","responseStatus":200}`,
+        `{"level":"info","message":"Media server call successful: http://localhost:3005/api/v1/direct/${COMPANY}/video_recording/${VIDEO}","responseStatus":200}`,
+        /* a line of plain text, as a service writes it to pm2's log */
+        `Media server call failed endpoint: direct/${COMPANY}/fax/${FILE} status 404`,
+        `endpoint=direct/${COMPANY}/video_recording/${VIDEO}`,
+        /* carried inside another address, and escaped inside another string */
+        `GET /x?next=${encodeURIComponent(`http://localhost:3005/api/v1/direct/${COMPANY}/fax/${FILE}`)}&y=1 200`,
+        `GET /x?endpoint=${encodeURIComponent(`direct/${COMPANY}/video_recording/${VIDEO}`)} 200`,
+        JSON.stringify({ data: JSON.stringify({ endpoint: `direct/${COMPANY}/fax/${FILE}` }) }),
+        /* at the very start of a line */
+        `direct/${COMPANY}/fax/${FILE}`,
+    ];
+    for (const line of lines) {
+        const out = redactLogText(line);
+        assert.equal(out.includes(FILE) || out.includes(VIDEO), false, out);
+        assert.equal(out.includes("21281509") || out.includes("7731"), false, out);
+        assert.ok(out.includes(COMPANY), "whose document it was stays readable");
+        assert.equal(redactLogText(out), out, "running it twice changes nothing more");
+    }
+    assert.equal(redactLogText(`{"endpoint":"direct/${COMPANY}/fax/${FILE}","error":"x"}`), `{"endpoint":"direct/${COMPANY}/fax/${MASK}","error":"x"}`);
+    assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${COMPANY}/video_recording/${VIDEO} ok`), `call: http://localhost:3005/api/v1/direct/${COMPANY}/video_recording/${MASK} ok`);
+    /* the public form is hidden as it was */
+    assert.equal(redactLogText(`GET /api/media/direct/${COMPANY}/fax/${FILE} 200`), `GET /api/media/direct/${COMPANY}/fax/${MASK} 200`);
+    /* NOT a document's address: `direct` inside another word, another kind of file, a path with no file */
+    for (const plain of [
+        `GET /redirect/${COMPANY}/fax/contract-of-sale.pdf 200`,
+        `GET /api/indirect/${COMPANY}/fax/contract-of-sale.pdf 200`,
+        `{"endpoint":"direct/${COMPANY}/recording/call-1.mp3"}`,
+        `{"endpoint":"direct/${COMPANY}/greeting/welcome.wav"}`,
+        `{"endpoint":"direct/upload/url"}`,
+        `{"endpoint":"direct/${COMPANY}/fax/"}`,
+        `{"endpoint":"fax/send","note":"sent direct"}`,
+    ]) assert.equal(redactLogText(plain), plain);
+});
+
+test("NEGATIVE CONTROL: a document's file name is hidden wherever else the same entry carries it, and a stored fax's name is hidden on its own", () => {
+    const VIDEO = "room-7731_1790000000-442.mp4";
+    /* beside its address: the name is learned from the address */
+    const saved = redactLogText(`Request: POST h/api/v1/webhook/meeting/save-recording - Body: {"meetingId":"m-1","fileName":"${VIDEO}","url":"https://h/api/media/direct/${COMPANY}/video_recording/${VIDEO}"}\nResponse: 200 - Body: {"data":{"name":"${VIDEO}","size":10}}`);
+    assert.equal(saved.includes(VIDEO) || saved.includes("7731"), false, saved);
+    assert.ok(saved.includes(`"fileName":"${MASK}"`) && saved.includes(`"name":"${MASK}"`) && saved.includes('"meetingId":"m-1"'), saved);
+    assert.equal(redactLogText(saved), saved);
+    /* a stored fax is <uuid>.pdf: hidden whatever field it is in, with no address beside it - the logger has already hidden `mediaUrl` by its name */
+    assert.equal(redactLogText(`Request: POST h/api/fax/send - Body: {"from":"+12125550100","to":"+12125550101","mediaUrl":"${MASK}","pageCount":1,"fileName":"${FILE}"}`),
+        `Request: POST h/api/fax/send - Body: {"from":"+12125550100","to":"+12125550101","mediaUrl":"${MASK}","pageCount":1,"fileName":"${MASK}.pdf"}`);
+    assert.equal(redactLogText(`{"stored":"21281509-AAAA-4BBB-8CCC-0123456789AB.TIFF","other":"21281509-aaaa-4bbb-8ccc-0123456789ab.tif"}`), `{"stored":"${MASK}.TIFF","other":"${MASK}.tif"}`);
+    /* NOT hidden: an id on its own, another kind of file named by an id, an ordinary file name, a short name that could be any word */
+    for (const plain of [
+        '{"uuid":"21281509-aaaa-4bbb-8ccc-0123456789ab","company_uuid":"c0000000-0000-4000-8000-000000000001"}',
+        '{"avatar":"21281509-aaaa-4bbb-8ccc-0123456789ab.png","export":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdfx"}',
+        '{"fileName":"contract.pdf","file_name":"Invoice 2026-10.pdf"}',
+    ]) assert.equal(redactLogText(plain), plain);
+    const short = redactLogText(`{"link":"/api/media/direct/${COMPANY}/fax/a.pdf","note":"see a.pdf and data.pdf"}`);
+    assert.equal(short, `{"link":"/api/media/direct/${COMPANY}/fax/${MASK}","note":"see a.pdf and data.pdf"}`);
+    for (const name of ["fileName", "file_name", "name"]) assert.equal(isSecretKey(name), false, name);
+});
+
+test("NEGATIVE CONTROL: what a sign-in with Google posts - `credential`, the person's ID token - is hidden by its name, and a signed token is hidden under any name", () => {
+    /* made up for this file: three runs of base64url, the shape of a signed token */
+    const token = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", "eyJlbWFpbCI6ImFkYUBleGFtcGxlLmNvbSIsIm5hbWUiOiJBZGEifQ", "c2lnbmF0dXJlLW1hZGUtdXAtZm9yLXRoaXMtZmlsZQ"].join(".");
+    for (const name of ["credential", "Credential", "credentials", "googleCredential", "google_credential", "id_token", "idToken"]) assert.equal(isSecretKey(name), true, name);
+    for (const name of ["accredited", "incredible", "credit", "credited_at", "credentialing"]) assert.equal(isSecretKey(name), false, name);
+    const posted = redactLogText(`Request: POST IP: 203.0.113.9 URL: h/api/auth/google - Body: {"credential":"${token}","device_id":"d-1"}`);
+    assert.equal(posted, `Request: POST IP: 203.0.113.9 URL: h/api/auth/google - Body: {"credential":"${MASK}","device_id":"d-1"}`);
+    /* a body that could not be parsed, an address line, escaped text */
+    assert.equal(redactLogText(`credential=${token}&g_csrf_token=abc123`), `credential=${MASK}&g_csrf_token=${MASK}`);
+    assert.equal(redactLogText(`GET /cb?credential=${token}&state=1 200`), `GET /cb?credential=${MASK}&state=1 200`);
+    assert.equal(redactLogText(JSON.stringify({ data: JSON.stringify({ credential: token }) })).includes("eyJ"), false);
+    /* under a name nothing would guess, and in plain text: the value says what it is */
+    for (const line of [`{"blob":"${token}"}`, `signed in with ${token} at noon`, `{"data":{"session":{"value":"${token}"}}}`]) {
+        const out = redactLogText(line);
+        assert.equal(out.includes("eyJ"), false, out);
+        assert.equal(redactLogText(out), out);
+    }
+    assert.equal(redactLogText(`{"blob":"${token}"}`), `{"blob":"${MASK}"}`);
+    /* NOT a signed token: text that merely begins the same way, or has fewer parts */
+    for (const plain of ['{"note":"eyJ is how base64 of a JSON object begins"}', '{"half":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9"}', '{"v":"1.2.3"}']) assert.equal(redactLogText(plain), plain);
+});
+
+test("the line written when the support sign-in code is used keeps who it was traceable and not their address", () => {
+    assert.equal(redaction.maskEmail("ada.lovelace@example.com"), `a${MASK}@example.com`);
+    assert.equal(redaction.maskEmail("a@b.co"), `a${MASK}@b.co`);
+    assert.equal(redaction.maskEmail(`a${MASK}@example.com`), `a${MASK}@example.com`, "already masked: left as it is");
+    for (const other of ["", "not-an-address", "@example.com", "ada@", "two words@example.com", null, undefined, 12]) assert.equal(redaction.maskEmail(other), String(other === null || other === undefined ? "" : other));
+    assert.equal(redaction.maskEmail({ toString() { throw new Error("no"); } }), MASK);
+    /* the two lines as pm2's log holds them - what the scrub is given */
+    const used = "2026-10-02T15:17:02: [MASTER_OTP] bypass used email=ada.lovelace@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production";
+    assert.equal(redactLogText(used), `2026-10-02T15:17:02: [MASTER_OTP] bypass used email=a${MASK}@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production`);
+    assert.equal(redactLogText("[MASTER_OTP] settings changed by=ops@example.com ip=203.0.113.9 enabled=true ips=2"), `[MASTER_OTP] settings changed by=o${MASK}@example.com ip=203.0.113.9 enabled=true ips=2`);
+    assert.equal(redactLogText(redactLogText(used)), redactLogText(used));
+    /* NEGATIVE CONTROL: no other line's addresses are touched - a request log is full of them, and that is another question */
+    for (const plain of ['{"email":"ada.lovelace@example.com"}', "sign-in email=ada.lovelace@example.com ok", "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true"]) assert.equal(redactLogText(plain), plain);
+});
+
+/* --- what an internal call's answer is, in the service log ---------------------- */
+
+const ROWS = Array.from({ length: 500 }, (_, i) => ({ uuid: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, email: `person${i}@example.com`, first_name: "Ada", phone: `+1212555${String(i).padStart(4, "0")}` }));
+const ANSWER = { success: true, data: { message: "Contacts", result: { rows: ROWS, count: 500, page: 1, limit: 500 } } };
+const entry = (extra = {}) => Object.assign({ level: "info", message: "Contact API call successful: http://localhost:3004/api/v1/contact/list", responseStatus: 200, responseData: ANSWER, timestamp: "2026-10-02T15:00:00.000Z" }, extra);
+
+test("NEGATIVE CONTROL: the body of a list answer is never written to the service log - a list is written as its length", () => {
+    const info = entry();
+    const whole = JSON.stringify(info);
+    const line = redaction.serviceLogLine(info, whole, undefined);
+    assert.ok(whole.length > 60000 && whole.includes("person499@example.com"), "what the logger made holds every row");
+    assert.equal(line, '{"level":"info","message":"Contact API call successful: http://localhost:3004/api/v1/contact/list","responseStatus":200,"responseData":{"success":true,"data":{"message":"Contacts","result":{"rows":"[list of 500]","count":500,"page":1,"limit":500}}},"timestamp":"2026-10-02T15:00:00.000Z"}');
+    assert.equal(/person\d+@example\.com|\+1212555/.test(line), false, "not one row, not one address, not one number");
+    assert.deepEqual(JSON.parse(line).responseData.data.result, { rows: "[list of 500]", count: 500, page: 1, limit: 500 }, "it is still a line of JSON, and says what came");
+    /* the answer the caller goes on to use is not touched */
+    assert.equal(info.responseData, ANSWER);
+    assert.equal(ANSWER.data.result.rows.length, 500);
+    assert.equal(ANSWER.data.result.rows[499].email, "person499@example.com");
+    /* an answer that IS a list, lists inside lists, an empty list */
+    assert.equal(redaction.answerForLog(ROWS), "[list of 500]");
+    assert.deepEqual(redaction.answerForLog({ a: [[1], [2]], b: [], c: { d: [ROWS[0]] } }), { a: "[list of 2]", b: "[list of 0]", c: { d: "[list of 1]" } });
+});
+
+test("an answer keeps what it says about itself: its own fields to a depth and a width, text cut where it is long", () => {
+    assert.deepEqual(redaction.ANSWER_LIMITS, { text: 300, depth: 4, fields: 40, lineText: 8000 });
+    assert.deepEqual(redaction.answerForLog({ success: false, error: { message: "Limit must be a whole number", code: 422 }, ok: null, n: 0, t: true }),
+        { success: false, error: { message: "Limit must be a whole number", code: 422 }, ok: null, n: 0, t: true });
+    /* depth: below the fourth level an object is how many fields it had */
+    assert.deepEqual(redaction.answerForLog({ a: { b: { c: { d: { e: 1, f: 2 } } } } }), { a: { b: { c: { d: "[object with 2 fields]" } } } });
+    /* width: an object used as a list - keyed by id - is cut too */
+    const keyed = Object.fromEntries(ROWS.slice(0, 100).map((row) => [row.uuid, row.email]));
+    const cut = redaction.answerForLog(keyed);
+    assert.equal(Object.keys(cut).length, 41);
+    assert.equal(cut["..."], "[60 more fields]");
+    /* text */
+    assert.equal(redaction.answerForLog("x".repeat(300)), "x".repeat(300));
+    assert.equal(redaction.answerForLog("x".repeat(301)), `${"x".repeat(300)}...[cut: 301 characters in all]`);
+    /* a number, true, null, short text: the very same value, so a caller can tell nothing was cut */
+    for (const same of [0, 17, -1.5, true, false, null, undefined, "", "ok"]) assert.equal(redaction.answerForLog(same), same);
+    /* what is not data */
+    assert.equal(redaction.answerForLog(Buffer.alloc(2048)), "[2048 bytes]");
+    assert.equal(redaction.answerForLog({ pipe() {}, on() {} }), "[stream]");
+    assert.equal(redaction.answerForLog(new Date("2026-10-02T15:00:00Z")), "2026-10-02T15:00:00.000Z");
+    assert.equal(redaction.answerForLog(10n), "10");
+    assert.equal(redaction.answerForLog(new Error("boom")), "boom");
+    assert.deepEqual(redaction.answerForLog({ f() {}, s: Symbol("x"), kept: 1 }), { kept: 1 });
+    /* something that goes round, or cannot be read: an answer comes back, and nothing throws */
+    const round = { name: "a" }; round.self = round;
+    assert.deepEqual(redaction.answerForLog(round), { name: "a", self: { name: "a", self: { name: "a", self: { name: "a", self: "[object with 2 fields]" } } } });
+    assert.equal(redaction.answerForLog(new Proxy({}, { ownKeys() { throw new Error("no"); } })), "[withheld: it could not be read for the log]");
+});
+
+test("a line with nothing to summarise is the line the logger made, untouched - an error's message and its stack are kept", () => {
+    const stack = `Error: Request failed with status code 404\n${"    at somewhere (file.js:1:1)\n".repeat(40)}`;
+    const info = { level: "error", message: "Media server call failed: Request failed with status code 404", error: stack, endpoint: "fax/list", timestamp: "2026-10-02T15:00:00.000Z" };
+    assert.ok(stack.length > 1000 && stack.length < 8000);
+    assert.equal(redaction.serviceLogLine(info, "THE LINE AS MADE", undefined), "THE LINE AS MADE");
+    assert.equal(redaction.serviceLogLine({ level: "warn", message: "Contact API circuit opened", breaker: "contact" }, "L", undefined), "L");
+    /* text longer than any message or stack is cut, and says so */
+    const long = redaction.serviceLogLine({ level: "error", message: "x", error: "e".repeat(9000) }, "L", undefined);
+    assert.deepEqual(JSON.parse(long), { level: "error", message: "x", error: `${"e".repeat(8000)}...[cut: 9000 characters in all]` });
+    /* an entry that is not an object, and one that cannot be read: nothing throws, and no body is written */
+    for (const odd of [null, undefined, "text", 7]) assert.equal(redaction.serviceLogLine(odd, "L", undefined), "L");
+    const hostile = new Proxy({ level: "info", message: "m" }, { ownKeys() { throw new Error("no"); } });
+    assert.equal(redaction.serviceLogLine(hostile, whole(), undefined), '{"level":"info","message":"m","note":"[the entry\'s other fields are withheld: they could not be summarised]"}');
+    function whole() { return JSON.stringify(entry()); }
+});
+
+test("NEGATIVE CONTROL: only SERVICE_LOG_BODIES=full writes whole answers again - and nothing else does", () => {
+    for (const on of ["full", "FULL", " Full "]) assert.equal(redaction.serviceLogBodies(on), "full", on);
+    for (const off of [undefined, null, "", "summary", "true", "1", "yes", "all", "ful", "full!"]) assert.equal(redaction.serviceLogBodies(off), "summary", String(off));
+    const info = entry();
+    const whole = JSON.stringify(info);
+    assert.equal(redaction.serviceLogLine(info, whole, "full"), whole);
+    for (const off of [undefined, "", "summary", "true", "ful"]) assert.equal(redaction.serviceLogLine(info, whole, off).includes("person"), false, String(off));
 });
 
 /* --- it must never break the request it is logging --------------------------- */
