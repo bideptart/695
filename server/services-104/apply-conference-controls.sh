@@ -8,9 +8,12 @@
 #   1. esl-manager (the call manager)   conference-controls/patch_esl_conference_controls.py
 #        - a colleague on a browser phone is named in the conference by their
 #          extension, not by the random contact their browser registered with
-#          ("e4pl6y6b0g"), so the console can show their name
+#          ("e4pl6y6b0g"): the switch is asked which user it dialled
+#          (uuid_getvar dialed_user) when they join
 #        - new request `conf-member-control`: mute, unmute, hold, resume or hang
-#          up one member, by their conference member id - host only, own tenant
+#          up one member, by their conference member id - host only, own tenant.
+#          Hold mutes them quietly and plays the hold music to them in place
+#          of the room (uuid_displace local_stream://moh); Resume undoes both.
 #        - every member in the roster carries is_muted / is_held, taken from
 #          the switch's own mute / hold events
 #      Restarting it interrupts call control for a few seconds. Audio of calls
@@ -55,7 +58,9 @@ pm2_status() {
 }
 
 echo "=== 1. esl-manager: building a patched copy (nothing live is touched yet) ==="
-if grep -qF 'conf-member-control' "$APP/lib/index.js"; then
+# 'browser-contact-number' arrived with round 2; a call manager that has only
+# round 1 ('conf-member-control' without it) is rebuilt with both.
+if grep -qF 'browser-contact-number' "$APP/lib/index.js"; then
   echo "  already applied"
 else
   mkdir -p "$WORK/app"
@@ -75,7 +80,7 @@ open(path, "w").write(text)
 PY
   (cd "$WORK/app" && npx webpack --mode=production >"$WORK/build.log" 2>&1) || { tail -20 "$WORK/build.log"; echo "build FAILED - nothing changed"; exit 1; }
   BUILT="$WORK/app/lib/index.js"
-  for needle in 'conf-member-control' 'controlConferenceMember' 'is_muted' 'variable_dialed_user' 'callcenter.park.lots' 'callfsevents' 'transcript.request'; do
+  for needle in 'conf-member-control' 'is_muted' 'browser-contact-number' 'uuid_displace' 'local_stream://moh' 'callcenter.park.lots' 'callfsevents' 'transcript.request'; do
     grep -qF -- "$needle" "$BUILT" || { echo "built file lacks '$needle' - nothing changed"; exit 1; }
   done
   node --check "$BUILT" || { echo "built file does not parse - nothing changed"; exit 1; }
