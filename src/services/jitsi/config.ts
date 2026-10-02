@@ -12,7 +12,14 @@ export const MUC = `conference.${JITSI_HOST}`;
 export const FOCUS = `focus.${JITSI_HOST}`;
 export const SERVICEURL = `wss://${JITSI_HOST}/xmpp-websocket`;
 export const WEBSOCKETKEEPALIVEURL = `https://${JITSI_HOST}/_unlock`;
-export const CONFERENCE_REQUEST_URL = `https://${JITSI_HOST}/conference-request/v1`;
+/* Jicofo's HTTP conference-request endpoint. Off unless VITE_JITSI_CONFERENCE_REQUEST
+   is set: on 2 Oct 2026 meet2 answered it with 502 and lib-jitsi-meet then gave
+   up joining ("Could not join the meeting"), while asking focus over the XMPP
+   connection - lib-jitsi-meet's default when this is unset - joined fine. */
+export const CONFERENCE_REQUEST_URL =
+  String(import.meta.env.VITE_JITSI_CONFERENCE_REQUEST || '').trim() === 'true'
+    ? `https://${JITSI_HOST}/conference-request/v1`
+    : undefined;
 export const DEFAULT_MEETING_URL = `https://${JITSI_HOST}`;
 
 interface JitsiConfig {
@@ -53,7 +60,7 @@ interface JitsiConfig {
   bosh: string;
   websocket: string;
   websocketKeepAliveUrl: string;
-  conferenceRequestUrl: string;
+  conferenceRequestUrl?: string;
   clientNode: string;
   desktopSharingSources: string[];
   desktopSharingChromeSources: string[];

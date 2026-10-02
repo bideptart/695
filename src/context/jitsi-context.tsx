@@ -10,7 +10,7 @@ import {
 import { COUNTRY_CODES } from '@/pages/meetings/video-section/utils';
 import { AudioMixerEffect } from '@/services/jitsi/AudioMixerEffect';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { config } from '@/services/jitsi/config';
+import { config, WEBSOCKETKEEPALIVEURL } from '@/services/jitsi/config';
 import {
   detachOwnedMediaElements,
   getNativeTracksFromJitsiTrack,
@@ -734,6 +734,11 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
   const transcriptionEmittedRef = useRef(false);
   const subtitleLanguageRef = useRef<SubtitleLanguage>('en');
   const preJoinVideoMutedRef = useRef(false);
+  /* Only the person's own Camera click. The pre-join preview runs once before
+     any camera is chosen and marks the camera muted; without this the preview
+     that starts a moment later stayed "Camera is off" and Join came in
+     without video. */
+  const userMutedAVVideoRef = useRef(false);
   const preJoinAudioMutedRef = useRef(false);
   const initialVideoTrackEnabledRef = useRef(true);
   const joinToastReadyRef = useRef(false);
@@ -826,9 +831,9 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     let serviceUrl = config.websocket || config.bosh;
     serviceUrl += `?room=${getEnv()?.VITE_APP_SLUG}_${roomCode}`;
     config.serviceUrl = serviceUrl;
-    if (config.websocketKeepAliveUrl) {
-      config.websocketKeepAliveUrl += `?room=${getEnv()?.VITE_APP_SLUG}_${roomCode}`;
-    }
+    // Rebuilt from the base each time: appending to the shared config made every
+    // reconnect add another "?room=..." to the URL.
+    config.websocketKeepAliveUrl = `${WEBSOCKETKEEPALIVEURL}?room=${getEnv()?.VITE_APP_SLUG}_${roomCode}`;
 
     window.JitsiMeetJS.init(initOptions);
     window.JitsiMeetJS.setLogLevel(window.JitsiMeetJS.logLevels.ERROR);
@@ -1073,6 +1078,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     const shouldMute = hasForcedValue ? forceMuted : !isCurrentlyMuted;
 
     preJoinVideoMutedRef.current = shouldMute;
+    userMutedAVVideoRef.current = shouldMute;
     setState((prev) => ({ ...prev, isAVVideoMuted: shouldMute }));
 
     if (!state.AVVideoTrack) return;
@@ -1963,6 +1969,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         setState((prev) => ({
           ...prev,
           AVVideoTrack: screenVideoTrack,
+          isAVVideoMuted: userMutedAVVideoRef.current,
           errors: { ...state.errors, avVideo: '' },
         }));
       } catch (err: any) {

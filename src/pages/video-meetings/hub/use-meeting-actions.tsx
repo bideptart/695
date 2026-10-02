@@ -36,6 +36,7 @@ import MeetingMembersModal from '../meeting-members-modal';
 import ConfirmDialog from './confirm-dialog';
 import DetailsModal, { type DetailsTab } from './details-modal';
 import InviteModal from './invite-modal';
+import MeetingLobby from './meeting-lobby';
 import type { MenuEntry } from './meeting-menu';
 import {
   copyMeetingLink,
@@ -45,7 +46,6 @@ import {
   isHostMember,
   LIST_QUERY_KEY,
   membersOf,
-  openMeeting,
   type ListKey,
 } from './meeting-utils';
 
@@ -73,6 +73,8 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
   const [endLeave, setEndLeave] = useState<any>(null);
   const [attendees, setAttendees] = useState<any>(null);
   const [ending, setEnding] = useState(false);
+  /* The start / join popup: devices and background first, then a new tab. */
+  const [lobby, setLobby] = useState<{ mode: 'start' | 'join'; meeting?: any } | null>(null);
 
   const refresh = (...extra: string[]) => {
     queryClient.invalidateQueries({ queryKey: [LIST_QUERY_KEY[list]] });
@@ -108,9 +110,11 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
 
   /* ---------- actions ---------- */
   const join = (m: any) => {
-    openMeeting(m?.meetingId);
-    refresh();
+    if (!m?.meetingId) return;
+    setDetails(null);
+    setLobby({ mode: 'join', meeting: m });
   };
+  const startNew = () => setLobby({ mode: 'start' });
   const openDetails = (m: any, tab: DetailsTab = 'overview') => setDetails({ meeting: m, tab });
   const edit = (m: any) => {
     setDetails(null);
@@ -320,6 +324,14 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
 
   const element = (
     <>
+      {lobby && (
+        <MeetingLobby
+          mode={lobby.mode}
+          meeting={lobby.meeting}
+          onClose={() => setLobby(null)}
+          onOpened={() => refresh('ongoingMeetingList', 'upcomingList')}
+        />
+      )}
       {details && (
         <DetailsModal
           meeting={detailsMeeting}
@@ -435,6 +447,7 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
     openDetails,
     edit,
     scheduleNew,
+    startNew,
     menuFor,
     hasJoined,
     leaveOrEnd: (m: any) => setEndLeave(m),

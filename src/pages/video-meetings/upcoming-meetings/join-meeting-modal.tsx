@@ -11,6 +11,8 @@ interface IJoinMeeting {
   modalState: boolean;
   setModalState: (state: boolean) => void;
   formInstance?: any;
+  /** Called with the confirmed meeting instead of opening it directly (the hub opens its join popup). */
+  onValidated?: (meeting: { meetingId: string; name?: string; hostName?: string }) => void;
 }
 
 /** Accepts a bare meeting ID or a pasted meeting link (…/video-meet?meetCode=ID). */
@@ -32,7 +34,7 @@ export const parseMeetingInput = (raw: string): string | null => {
 };
 
 /** Prototype "Join Meeting" modal (step 1). The password step happens in the meeting itself. */
-const JoinMeetingModal = ({ modalState, setModalState }: IJoinMeeting) => {
+const JoinMeetingModal = ({ modalState, setModalState, onValidated }: IJoinMeeting) => {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
 
@@ -40,13 +42,15 @@ const JoinMeetingModal = ({ modalState, setModalState }: IJoinMeeting) => {
     mutationFn: validateMeet,
     mutationKey: ['validateMeeting'],
     onSuccess: (data: any) => {
-      const { meetingId } = data?.data?.data?.result || {};
+      const result = data?.data?.data?.result || {};
+      const { meetingId } = result;
       if (!meetingId) {
         setError('No meeting with that ID or link is available to you.');
         return;
       }
-      openMeeting(meetingId);
       setModalState(false);
+      if (onValidated) onValidated({ meetingId, name: result.name || result.meetingName, hostName: result.hostName });
+      else openMeeting(meetingId);
     },
     // Only ever open a meeting the server has confirmed.
     onError: (err: any) =>

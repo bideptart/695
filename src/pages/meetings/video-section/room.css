@@ -2593,3 +2593,56 @@ html:not(.dark) .vmx-room.live-dialog {
 .vmx-room .live-gal-cell .live-chip {
   max-width: calc(100% - 3.5rem);
 }
+
+/* Auto-join from the Meetings page popup: a short "Joining…" card. */
+.vmx-room .lobby-card.lobby-autojoin {
+  max-width: 26rem;
+  margin: auto;
+  padding: 2rem 1.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+.vmx-room .lobby-autojoin-spinner {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 0.1875rem solid var(--live-border);
+  border-top-color: var(--live-acc);
+  animation: vmx-autojoin-spin 0.9s linear infinite;
+}
+@keyframes vmx-autojoin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vmx-room .lobby-autojoin-spinner {
+    animation-duration: 2.5s;
+  }
+}
+
+/* Desktop: keep the in-tab pre-join on one screen. The preview's width
+   follows from the height the window leaves (app header, lobby header,
+   backgrounds, footer), so it stays 16:9 instead of pushing the join
+   buttons below the fold on a laptop screen. */
+@media (min-width: 992px) {
+  .vmx-room .lobby-stage {
+    max-width: calc((100dvh - 27rem) * 16 / 9);
+    margin-inline: auto;
+  }
+}
+
+/* Desktop pre-join: the backgrounds stay on one scrollable row, so the
+   footer with the join buttons is on screen at laptop heights (768px). */
+@media (min-width: 992px) {
+  .vmx-room.vmx-lobby-page .live-bg-grid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 5.25rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+}

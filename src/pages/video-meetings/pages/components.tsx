@@ -1,37 +1,9 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Crown, Lock, User, Users } from 'lucide-react';
-import { useVideoAccess, type VideoTier } from '@/lib/video-access';
+import { Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import '@/styles/video-redesign.css';
 import './pages.css';
-
-const TIER_ICON: Record<VideoTier, typeof Crown> = {
-  admin: Crown,
-  location_admin: Building2,
-  manager: Users,
-  agent: User,
-};
-
-/** The signed-in user's video role, coloured like the prototype's role pill. */
-export const RolePill = () => {
-  const { tier, tierLabel } = useVideoAccess();
-  const TierIcon = TIER_ICON[tier];
-  return (
-    <span className="vmx-role-pill" data-role={tier} title={`Your role: ${tierLabel}`}>
-      <span className="vmx-role-pill-icon" aria-hidden="true">
-        <TierIcon size={13} strokeWidth={2.25} />
-      </span>
-      {tierLabel}
-    </span>
-  );
-};
-
-export const RoleTag = ({ tier, label }: { tier: VideoTier; label: string }) => (
-  <span className="vmx-role-tag" data-role={tier}>
-    {label}
-  </span>
-);
 
 /** Page root: `.vmx` scope, a centred column and the prototype's page banner. */
 export const VideoPage = ({
@@ -52,7 +24,6 @@ export const VideoPage = ({
           <h1>{title}</h1>
           {description ? <p>{description}</p> : null}
         </div>
-        <RolePill />
       </header>
       {children}
     </div>
@@ -60,14 +31,13 @@ export const VideoPage = ({
 );
 
 export const AccessDenied = ({ pageKey }: { pageKey: string }) => {
-  const { tierLabel } = useVideoAccess();
   return (
     <VideoPage title="Access denied">
       <div className="state-box" role="alert">
         <Lock size={34} strokeWidth={1.5} aria-hidden="true" />
         <h4>You do not have access to this page.</h4>
         <p>
-          {tierLabel} is not allowed to open “{pageKey}”.
+          Your role is not allowed to open “{pageKey}”.
         </p>
         <Link to="/video" className="vmx-btn vmx-btn-primary vmx-btn-sm">
           Back to Meetings
