@@ -25,6 +25,8 @@ type ConferenceMember = {
   muted?: boolean | string | null;
   is_held?: boolean | string | null;
   held?: boolean | string | null;
+  /** Extension of whoever brought this person in (from the call manager). */
+  added_by?: string | null;
 };
 
 type MemberAction = 'mute' | 'unmute' | 'hold' | 'unhold' | 'drop';
@@ -128,6 +130,13 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
       .map(identifierOf)
       .filter(Boolean)
       .some((v) => myIdentifiers.has(v));
+  /* Who brought a person in, for everyone on the conference to see. */
+  const addedByLabel = (member: ConferenceMember) => {
+    const extension = String(member?.added_by || '').trim();
+    if (!extension) return '';
+    if (myIdentifiers.has(identifierOf(extension))) return 'Added by you';
+    return `Added by ${realNameOrEmpty(resolveName(extension)) || `ext ${extension}`}`;
+  };
   const canManageOthers = present.some((m) => m.is_owner === true && isMe(m));
   /* The agent owns the workspace controls above. This list is the people on
      the other end of the call, so a two-caller conference stays two equal
@@ -202,6 +211,8 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
                   {number && number !== name ? <span className="num">{number}</span> : number ? 'Not in contacts' : 'Caller'}
                   {since ? <span> · {since}</span> : null}
                   <span> · {index === 0 ? 'First caller' : index === 1 ? 'Second caller' : `Caller ${index + 1}`}</span>
+                  {member.is_owner === true ? <span> · Host</span> : null}
+                  {addedByLabel(member) ? <span> · {addedByLabel(member)}</span> : null}
                 </small>
               </span>
               <span className={`console-live-leg-status${held ? ' held' : ''}`}>
