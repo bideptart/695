@@ -1226,7 +1226,7 @@ export const cases = [
     steps: [
       [`**Admin settings → People** → User B's **More** menu → **Assign a number**: give X to User B.`, `X is User B's number.`],
       [`**Numbers → All numbers** → X's round buttons → **Release Number**.`, `A dialog [[Release number]]: [[Release X? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody’s caller ID. For 30 days it can be brought back from Numbers › Released — unassigned and with no call handling. After 30 days it cannot be brought back.]] Nothing asks you to unassign it first. The 30 is the server's figure.`],
-      [`Press **Release number**.`, `A green message in the server's own words. Write it in the note: for a call number it may say it is given back to the carrier after the 30 days, which is not switched on yet. X leaves **All numbers**.`, 'o'],
+      [`Press **Release number**.`, `[[Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.]] X leaves **All numbers**.`],
       [`**Directory → People**: look at User B.`, `X is no longer their number, and is not their caller ID.`],
     ],
     expect: `A call number is taken out of service at once, off whoever held it, whether or not it was assigned or routed.`,

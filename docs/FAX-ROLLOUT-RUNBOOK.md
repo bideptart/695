@@ -200,8 +200,14 @@ It is off for three reasons, and each wants a person to look first:
    `wholesale_api_logs` (action `releaseNumber`, `terminated` true) and the number
    marked terminated in the carrier's own portal.
 
-Until all three are done the portal's and the server's release sentence ("...then
-given back to the carrier") is not yet true of a call number; it is of a fax line.
+The release sentence does not depend on this switch. For a call number the
+server says "Number released. It is kept for 30 days in case you need it back.
+After that it cannot be brought back." - true in both modes; only a fax line's
+sentence says it is given back to the carrier, and that is done by the nightly
+job whatever this switch says. While the switch is off, each nightly run that
+finds call numbers past their 30 days writes one `VOICE_NUMBER_RELEASE_PENDING
+count=<n>` line to the error log: that count is numbers still rented from the
+carrier with nobody using them.
 
 ## After
 
