@@ -842,11 +842,14 @@ const StageColumn = ({
         <div className="stage-inner">
           {parkedCallsStrip}
           <section className="card card-pad console-call-done">
-            <span className="console-done-mark" aria-hidden="true">✓</span>
-            <h2>After call work complete</h2>
-            <p>Your call has moved through wrap-up.</p>
-            <button type="button" className="btn primary" onClick={() => setShowDone(false)}>
-              Start another call
+            <span className="console-done-mark" aria-hidden="true">
+              <Ic n="check" size={28} />
+            </span>
+            <h2>Wrap-up complete</h2>
+            <p>The call has been saved. You're ready for the next one.</p>
+            <button type="button" className="btn primary" autoFocus onClick={() => setShowDone(false)}>
+              <Ic n="phone" size={16} />
+              New call
             </button>
           </section>
         </div>
