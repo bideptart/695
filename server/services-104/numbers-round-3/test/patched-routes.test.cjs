@@ -33,7 +33,7 @@ const common = () => {
     stub("middlewares/SignupTokenAuth.js", { signupPurchaseAuth: tag("signup"), ownCompanyDidProcess: tag("own-company") });
     stub("middlewares/AuditTrail.js", { AuditTrail: () => (req, res, next) => next(), NUMBER_RULES: {} });
     stub("helpers/responseHelper.js", { catchErrors: (fn) => tag(`handler:${(fn && fn.method) || "?"}`) });
-    for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidController.js", "controllers/DID/DidwwControllerOwn.js", "controllers/FaxController.js", "controllers/CompanyAddonController.js"]) stub(rel, asDefault(anything()));
+    for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidController.js", "controllers/DID/DidwwControllerOwn.js", "controllers/FaxController.js", "controllers/CompanyAddonController.js", "controllers/PlanController.js"]) stub(rel, asDefault(anything()));
     stub("controllers/DID/DidInventoryController.js", asDefault(new Proxy({}, { get: (_, name) => Object.assign(() => {}, { method: String(name) }) })));
 };
 /* 1. the name tags */
@@ -69,7 +69,7 @@ const through = async (guard, auth = {}) => {
     try { await guard({ auth: Object.assign({ company_uuid: COMPANY, uuid: COLLEAGUE }, auth), method: "POST", originalUrl: "/x", body: {}, params: {} }, out, () => { passed = true; }); } finally { console.warn = warn; }
     return { passed, out };
 };
-const cleanEnv = { NUMBER_RELEASE_PERMISSION_MODE: undefined, ADDON_PERMISSION_MODE: undefined, FAX_PERMISSION_MODE: undefined, PERMISSION_ENFORCE: "enforce" };
+const cleanEnv = { NUMBER_RELEASE_PERMISSION_MODE: undefined, ADDON_PERMISSION_MODE: undefined, PLAN_CHANGE_PERMISSION_MODE: undefined, FAX_PERMISSION_MODE: undefined, PERMISSION_ENFORCE: "enforce" };
 
 const RELEASE = "perm:virtual_numbers.action.release";
 const CHANGE = "perm:billing.action.change_plan";
@@ -211,6 +211,54 @@ test("the way out: ADDON_PERMISSION_MODE=report turns the two add-on guards - an
         reset();
         world.permissions = [];
         assert.equal((await through(guard)).passed, true);
+    });
+});
+
+/* =============================================================================
+ * W1. Asking for the company's plan to change, or to stop
+ * ========================================================================== */
+
+test("asking for another plan at the next billing date, and withdrawing that, stand behind the billing permission; the plan list and a plan's details need no session at all", async () => {
+    await withEnv(cleanEnv, async () => {
+        const routes = chains("routers/planRoute.js");
+        assert.deepEqual(routes["POST /change/request"], ["auth", CHANGE, "handler:changePlanRequest"]);
+        assert.deepEqual(routes["GET /cancel/request/:uuid"], ["auth", CHANGE, "handler:cancelPlanRequest"]);
+        /* what the pricing page reads is as it was: nobody is asked who they are */
+        assert.deepEqual([routes["GET /list"], routes["GET /info/:plan_uuid"]], [["handler:list"], ["handler:info"]]);
+        assert.equal(Object.keys(routes).length, 11, "no route was added or lost");
+        assert.equal(Object.values(routes).filter((chain) => chain.includes(CHANGE)).length, 2, "and only these two ask for it");
+    });
+});
+
+test("NEGATIVE CONTROL: a member whose role cannot change the plan cannot schedule the company's plan change or cancellation, nor withdraw one", async () => {
+    await withEnv(cleanEnv, async () => {
+        for (const route of ["POST /change/request", "GET /cancel/request/:uuid"]) {
+            const guard = guardOf("routers/planRoute.js", route);
+            reset();
+            world.permissions = ["billing.action.view", "billing.action.invoice_download", "virtual_numbers.action.buy"];
+            const refused = await through(guard);
+            assert.deepEqual([refused.passed, refused.out.statusCode, refused.out.body.permission], [false, 403, "billing.action.change_plan"], route);
+            world.permissions = ["billing.action.change_plan"];
+            assert.equal((await through(guard)).passed, true, route);
+            world.permissions = null;
+            assert.equal((await through(guard, { uuid: ADMIN })).passed, true, route);
+        }
+    });
+});
+
+test("the way out: PLAN_CHANGE_PERMISSION_MODE=report turns the two plan guards - and only those - back into log lines", async () => {
+    await withEnv(Object.assign({}, cleanEnv, { PLAN_CHANGE_PERMISSION_MODE: "report" }), async () => {
+        const routes = chains("routers/planRoute.js");
+        assert.deepEqual([routes["POST /change/request"], routes["GET /cancel/request/:uuid"]], [["auth", `${CHANGE}:report`, "handler:changePlanRequest"], ["auth", `${CHANGE}:report`, "handler:cancelPlanRequest"]]);
+        assert.deepEqual(chains("routers/companyAddonRoute.js")["POST /buy"], ["auth", CHANGE, "handler:buy"], "the add-on guards are not loosened by it");
+        const guard = guardOf("routers/planRoute.js", "POST /change/request");
+        reset();
+        world.permissions = [];
+        assert.equal((await through(guard)).passed, true);
+    });
+    /* and the add-on way out does not loosen the plan guards */
+    await withEnv(Object.assign({}, cleanEnv, { ADDON_PERMISSION_MODE: "report" }), async () => {
+        assert.deepEqual(chains("routers/planRoute.js")["POST /change/request"], ["auth", CHANGE, "handler:changePlanRequest"]);
     });
 });
 

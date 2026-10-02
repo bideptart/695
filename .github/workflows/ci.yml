@@ -143,7 +143,11 @@ jobs:
       # with it), what a fax history may ask for and what its rows may carry,
       # that a plan-renewal session can sign out only itself, and that the
       # carrier's key travels in a header and is masked wherever a log might
-      # hold it - in both services, by rules that are checked to agree. The
+      # hold it - in both services, by rules that are checked to agree. And
+      # the plans-and-add-ons wiring: that a plan is not changed without a
+      # payment, which price a plan renews at and what the next bill is made
+      # of, the switches a company's held add-ons keep through a change of
+      # plan, and how one plan sells one add-on in the plan list. The
       # tests that need the services themselves run inside the install
       # scripts, on the server, before anything is changed.
       - uses: actions/setup-node@v4
@@ -158,6 +162,7 @@ jobs:
           node --test server/services-104/fax-licence/test/scripts.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
           node --test server/services-104/numbers-round-3/test/rules.test.cjs
+          node --test server/services-104/plan-wiring/test/rules.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts
 
       # The log rotation, the owner-only modes and the request-log scrub, run
