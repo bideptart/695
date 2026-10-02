@@ -55,6 +55,9 @@ t('it says so in the tenant\'s words', m.text === F.NO_ALLOWANCE_TEXT && m.tone 
 t('and draws no bar', m.percent === null);
 t('what was charged is still said', m.detail === '3 faxes · 12 pages charged · $0.084');
 t('0 included pages is no allowance', F.usageMeter({ used: 5 }, 0).tone === 'none');
+/* As the server sends it: remaining is null when no allowance is set. */
+m = F.usageMeter({ used: 40, remaining: null, faxes: 9, charged_pages: 40, cost: 0.28 }, null);
+t('no allowance and a null remaining is still "no allowance", with what was charged', m.tone === 'none' && m.percent === null && m.detail === '9 faxes · 40 pages charged · $0.28');
 m = F.usageMeter({ used: 12, charged_pages: 12, cost: null }, null);
 t('a cost that was not sent is said to be missing', /cost not sent/.test(m.detail) && !/\$0/.test(m.detail));
 t('a line may carry its own allowance', F.usageMeter({ used: 250, included_pages: 500 }, 1000).text === '250 of 500 included pages used');
@@ -66,7 +69,10 @@ s = F.lineStateWords({ state: 'released', released_at: '2026-09-21', release_on:
 t('released says the days left the server sent', s.kind === 'released' && s.words === 'Released, waiting — 19 days left');
 t('and when it goes back to the carrier', s.detail === 'released 21 Sep 2026 · given back to the carrier on 21 Oct 2026');
 t('one day is one day', F.lineStateWords({ state: 'released', days_left: 1 }).words.endsWith('1 day left'));
-t('no days left is the last day', F.lineStateWords({ state: 'released', days_left: 0 }).words.endsWith('last day'));
+s = F.lineStateWords({ state: 'released', released_at: '2026-09-02T10:00:00.000Z', release_on: '2026-10-02', days_left: 0 });
+t('no days left is "due to go tonight", not "0 days left"', s.words === 'Released — due to go tonight' && !/0 days/.test(s.words) && s.dueTonight === true);
+t('and says what happens tonight', s.detail === 'released 2 Sep 2026 · the nightly job gives it back to the carrier tonight');
+t('a line with days left is not due tonight', F.lineStateWords({ state: 'released', days_left: 3 }).dueTonight === false && F.lineStateWords({ state: 'live' }).dueTonight === false);
 s = F.lineStateWords({ state: 'released', days_left: null });
 t('days left not sent is said, not worked out', /days left not sent/.test(s.words) && !/\d/.test(s.words));
 t('and no date is invented', s.detail === 'can still be brought back by the company');
@@ -89,6 +95,12 @@ t('a price that is not set is not $0.00', l.words === 'Price not set · Active')
 t('a genuine price of nothing is printed', F.licenceWords({ status: 'ACTIVE', unit_price: 0 }).words === '$0.00 · Active');
 l = F.licenceWords(null);
 t('no licence says so', l.words === 'No licence' && l.tone === 'none');
+t('a live line with none: the company holds none for it', /holds no fax licence/.test(F.licenceWords(null, 'live').detail));
+/* The server names a licence for a live line only. */
+l = F.licenceWords(null, 'released');
+t('a released line has none behind it now - not "the company holds none"', l.words === 'None now' && /live line only/.test(l.detail) && !/holds no/.test(l.detail));
+t('nor has one that is gone', F.licenceWords(null, 'gone').words === 'None now');
+t('the row hands its state to the licence', F.faxLineRow({ uuid: 'x', state: 'gone', licence: null }, 1000).licence.words === 'None now' && F.faxLineRow({ uuid: 'x', state: 'live', licence: null }, 1000).licence.words === 'No licence');
 
 console.log('  --- one row, and the list ---');
 const ANSWER = { success: true, data: { message: 'Success', result: {

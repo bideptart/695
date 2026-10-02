@@ -145,6 +145,8 @@ export interface LineStateWords {
   kind: LineStateKind;
   words: string;
   detail: string | null;
+  /** A released line on its last day: the nightly job gives it back tonight. */
+  dueTonight: boolean;
 }
 
 /**
@@ -159,16 +161,21 @@ export const lineStateWords = (line: unknown): LineStateWords => {
   const releaseOn = dayWords(row.release_on);
   const daysLeft = knownCount(row.days_left);
 
-  if (state === "live") return { kind: "live", words: "Live", detail: null };
+  if (state === "live") return { kind: "live", words: "Live", detail: null, dueTonight: false };
 
   if (state === "released") {
-    const left =
-      daysLeft === null ? "days left not sent" : daysLeft === 0 ? "last day" : `${plural(daysLeft, "day")} left`;
+    /* No days left is not "0 days left", as if that were a count like any
+       other: the line is due to go back to the carrier tonight. */
+    if (daysLeft === 0) {
+      const parts = [releasedAt ? `released ${releasedAt}` : null, "the nightly job gives it back to the carrier tonight"];
+      return { kind: "released", words: "Released — due to go tonight", detail: parts.filter(Boolean).join(" · "), dueTonight: true };
+    }
+    const left = daysLeft === null ? "days left not sent" : `${plural(daysLeft, "day")} left`;
     const parts = [
       releasedAt ? `released ${releasedAt}` : null,
       releaseOn ? `given back to the carrier on ${releaseOn}` : "can still be brought back by the company",
     ];
-    return { kind: "released", words: `Released, waiting — ${left}`, detail: parts.filter(Boolean).join(" · ") };
+    return { kind: "released", words: `Released, waiting — ${left}`, detail: parts.filter(Boolean).join(" · "), dueTonight: false };
   }
 
   if (state === "gone") {
@@ -176,7 +183,7 @@ export const lineStateWords = (line: unknown): LineStateWords => {
       releasedAt ? `released ${releasedAt}` : null,
       releaseOn ? `given back to the carrier ${releaseOn}` : "given back to the carrier",
     ];
-    return { kind: "gone", words: "Gone", detail: parts.filter(Boolean).join(" · ") };
+    return { kind: "gone", words: "Gone", detail: parts.filter(Boolean).join(" · "), dueTonight: false };
   }
 
   const said = knownText(row.state);
@@ -184,6 +191,7 @@ export const lineStateWords = (line: unknown): LineStateWords => {
     kind: "unknown",
     words: said ? `State “${said}”` : "State not sent",
     detail: "this back office does not know that state",
+    dueTonight: false,
   };
 };
 
@@ -198,8 +206,17 @@ export interface LicenceWords {
 
 const LICENCE_STATUS: Record<string, string> = { ACTIVE: "Active", CANCELLED: "Cancelled", ENDED: "Ended" };
 
-export const licenceWords = (licence: unknown): LicenceWords => {
+/**
+ * The licence behind a line. The server names one for a LIVE line only: a
+ * line that has been released or is gone has none behind it, and that is not
+ * the same as a live line the company holds no licence for.
+ */
+export const licenceWords = (licence: unknown, lineState?: unknown): LicenceWords => {
   if (!licence || typeof licence !== "object") {
+    const state = (knownText(lineState) ?? "").toLowerCase();
+    if (state === "released" || state === "gone") {
+      return { words: "None now", detail: "a licence stands behind a live line only", tone: "none" };
+    }
     return { words: "No licence", detail: "the company holds no fax licence for this line", tone: "none" };
   }
   const row = licence as Record<string, unknown>;
@@ -252,7 +269,7 @@ export const faxLineRow = (input: unknown, includedPages: unknown, index = 0): F
     assigned: Boolean(person || knownId(row.user_uuid)),
     addedOn: dayWords(row.added_on) ?? "Not sent",
     state: lineStateWords(row),
-    licence: licenceWords(row.licence),
+    licence: licenceWords(row.licence, row.state),
     usage: usageMeter(row, includedPages),
     carrierIdKnown: Object.prototype.hasOwnProperty.call(row, "carrier_id_known") ? knownFlag(row.carrier_id_known) : null,
   };

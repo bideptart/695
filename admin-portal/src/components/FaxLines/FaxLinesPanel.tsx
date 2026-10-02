@@ -79,9 +79,14 @@ const CarrierCell = memo(({ row, state, onAsk }: { row: FaxLineRow; state: Carri
   let main: string;
   let sub: string | null;
   if (state.phase === "failed") {
-    const words = failureWords(state.failure, "what the carrier says", FAX_PERMISSION);
-    main = state.failure.kind === "needs-update" ? "Asking needs the server update" : state.failure.kind === "refused" ? "No access to ask the carrier" : "The carrier could not be asked";
-    sub = state.failure.kind === "failed" ? words.body : null;
+    /* The server's own sentence is shown: that the line was not found, or that the carrier could not be asked just now. */
+    main =
+      state.failure.kind === "needs-update"
+        ? "Asking needs the server update"
+        : state.failure.kind === "refused"
+          ? "No access to ask the carrier"
+          : "No answer from the carrier";
+    sub = state.failure.kind === "failed" || state.failure.kind === "session" ? failureWords(state.failure, "what the carrier says", FAX_PERMISSION).body : null;
   } else if (!state.words) {
     main = "The carrier’s answer could not be read";
     sub = null;
@@ -244,7 +249,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         width: 260,
         cell: (row) => (
           <span className="block min-w-0" title={[row.state.words, row.state.detail].filter(Boolean).join(" — ")}>
-            <Pill tone={STATE_TONE[row.state.kind]}>{row.state.words}</Pill>
+            <Pill tone={row.state.dueTonight ? "red" : STATE_TONE[row.state.kind]}>{row.state.words}</Pill>
             {row.state.detail ? (
               <span className="mt-0.5 line-clamp-2 block whitespace-normal break-words text-[12px] leading-4 text-grey-700">{row.state.detail}</span>
             ) : null}
